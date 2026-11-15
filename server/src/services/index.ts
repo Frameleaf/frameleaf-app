@@ -81,6 +81,7 @@ import { EagleImportWorkerService } from 'src/services/eagle-import-worker.servi
 import { EagleImportService } from 'src/services/eagle-import.service.js';
 import { EnrichmentPlanService } from 'src/services/enrichment-plan.service.js';
 import { FolderAlbumService } from 'src/services/folder-album.service.js';
+import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
 import { FoundFilesService } from 'src/services/found-files.service.js';
 import { FrameleafAuthService } from 'src/services/frameleaf-auth.service.js';
 import { FrameleafCloudTourService } from 'src/services/frameleaf-cloud-tour.service.js';
@@ -455,6 +456,7 @@ export const services = [
   LocationHistoryService,
   LocationFillService,
   AssetLedgerService,
+  FaceFolderExclusionService,
   FoundFilesService,
   AlbumMergeService,
   SharedSpaceService,
