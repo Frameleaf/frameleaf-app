@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
@@ -686,26 +687,25 @@ export class LibraryMove {
       if (!library.verificationPassed || library.phase === 'needs-attention') throw new Refusal('media_move_library_needs_attention');
       return { accessChecked: 0, library };
     }
-    const manifest = JSON.parse(await readFile(join(this.state(review.id), 'manifest.json'), 'utf8')) as {
-      path: string;
-      directory: boolean;
-      sha256?: string;
-    }[];
+    // Required here: only this Docker step has the helper's file beside it.
+    const { manifestLines } = createRequire(import.meta.url)('../media-copy.cjs') as {
+      manifestLines(manifest: string): AsyncGenerator<string>;
+    };
     // With thumbnails on their own drive the server reads /data/thumbs from there, not from the copied folder.
     // A thumbnail move's manifest is the thumbnails folder itself, read back at /data/thumbs.
-    const files = manifest.filter(
-      (entry) =>
-        !entry.directory && (moved || !(thumbnails && (entry.path === 'thumbs' || entry.path.startsWith('thumbs/')))),
-    );
+    type Entry = { path: string; directory: boolean; sha256?: string };
+    const files: Entry[] = [];
+    let upload: Entry | undefined, thumbnail: Entry | undefined;
+    for await (const line of manifestLines(join(this.state(review.id), 'manifest.json'))) {
+      const entry = JSON.parse(line) as Entry;
+      if (entry.directory || (!moved && thumbnails && (entry.path === 'thumbs' || entry.path.startsWith('thumbs/')))) continue;
+      if (files.length < 64) files.push(entry);
+      if (/(^|\/)upload\//.test(entry.path)) upload ??= entry;
+      if (/(^|\/)thumbs\//.test(entry.path)) thumbnail ??= entry;
+    }
     const chosen = [
       ...new Map(
-        [
-          files.find((entry) => /(^|\/)upload\//.test(entry.path)),
-          files.find((entry) => /(^|\/)thumbs\//.test(entry.path)),
-          ...files,
-        ]
-          .filter((entry): entry is (typeof files)[number] => !!entry)
-          .map((entry) => [entry.path, entry]),
+        [upload, thumbnail, ...files].filter((entry): entry is Entry => !!entry).map((entry) => [entry.path, entry]),
       ).values(),
     ].slice(0, 64);
     const script = `const fs=require('node:fs/promises'),{createHash}=require('node:crypto'),{join,resolve}=require('node:path');(async()=>{const root=process.argv[1];await fs.access(root);for(const e of JSON.parse(process.argv[2])){const p=join(root,e.path);if(!p.startsWith(root+'/')||await fs.realpath(p)!==p)throw Error();const h=createHash('sha256');const f=await fs.open(p,'r');try{if(!(await f.stat()).isFile())throw Error();for await(const b of f.createReadStream({autoClose:false}))h.update(b);}finally{await f.close();}if(h.digest('hex')!==e.sha256)throw Error();}process.stdout.write('true');})().catch(()=>process.exit(1));`;

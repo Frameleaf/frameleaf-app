@@ -29,8 +29,9 @@ function extendedMetadata(path) {
   };
 }
 
-async function inventory(root) {
-  const entries = [];
+/** Walks the folder in a fixed order, handing each entry on as one line, so no library's size is held in memory. */
+async function inventory(root, each = () => {}) {
+  const total = { files: 0, bytes: 0 };
   const device = (await fs.lstat(root, { bigint: true })).dev;
   async function visit(relative) {
     const path = relative ? join(root, relative) : root;
@@ -67,7 +68,9 @@ async function inventory(root) {
         await file.close();
       }
     }
-    entries.push(entry);
+    if (!entry.directory) total.files++;
+    total.bytes += entry.size;
+    await each(JSON.stringify(entry));
     if (before.isDirectory()) {
       for (const name of (await fs.readdir(path)).sort()) await visit(relative ? join(relative, name) : name);
       const after = await fs.lstat(path, { bigint: true });
@@ -76,31 +79,69 @@ async function inventory(root) {
     }
   }
   await visit('');
-  return entries;
+  return total;
 }
-const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const summary = (entries) => ({
-  files: entries.filter((e) => !e.directory).length,
-  bytes: entries.reduce((n, e) => n + e.size, 0),
-});
-async function freeze(source, manifest) {
-  const entries = await inventory(source);
+/** The manifest's entries, one line each. An earlier Manager froze them as one JSON array. */
+async function* manifestLines(manifest) {
+  const file = await fs.open(manifest, 'r');
   try {
-    const prior = JSON.parse(await fs.readFile(manifest, 'utf8'));
-    if (!equal(prior, entries)) throw new Error('media_source_changed');
+    const first = await file.read(Buffer.alloc(1), 0, 1, 0);
+    if (first.bytesRead && first.buffer[0] === 0x5b) {
+      for (const entry of JSON.parse(await file.readFile('utf8'))) yield JSON.stringify(entry);
+      return;
+    }
+    // Not readline: it also splits at the line separators a file name may hold.
+    let pending = '';
+    for await (const text of file.createReadStream({ start: 0, encoding: 'utf8', autoClose: false })) {
+      const lines = (pending + text).split('\n');
+      pending = lines.pop();
+      yield* lines;
+    }
+    // Every line is written with its end; anything after the last one is not a whole manifest.
+    if (pending) throw new Error('media_source_changed');
+  } finally {
+    await file.close();
+  }
+}
+/** The folder must be exactly the manifest's entries, in order. */
+async function compare(root, manifest, difference) {
+  const expected = manifestLines(manifest);
+  try {
+    const total = await inventory(root, async (line) => {
+      const next = await expected.next();
+      if (next.done || next.value !== line) throw new Error(difference);
+    });
+    if (!(await expected.next()).done) throw new Error(difference);
+    return total;
+  } finally {
+    await expected.return();
+  }
+}
+async function freeze(source, manifest) {
+  try {
+    await fs.stat(manifest);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     await fs.rm(manifest + '.partial', { force: true });
     const file = await fs.open(manifest + '.partial', 'wx', 0o600);
+    let total;
     try {
-      await file.writeFile(JSON.stringify(entries));
+      let pending = '';
+      total = await inventory(source, async (line) => {
+        pending += line + '\n';
+        if (pending.length < 65_536) return;
+        await file.appendFile(pending);
+        pending = '';
+      });
+      await file.appendFile(pending);
       await file.sync();
     } finally {
       await file.close();
     }
     await fs.rename(manifest + '.partial', manifest);
+    return total;
   }
-  return summary(entries);
+  return compare(source, manifest, 'media_source_changed');
 }
 async function cancelled(path) {
   try {
@@ -113,8 +154,7 @@ async function cancelled(path) {
 }
 async function copy(source, destination, manifest, cancel) {
   if (await cancelled(cancel)) throw new Error('media_move_cancelled');
-  const expected = JSON.parse(await fs.readFile(manifest, 'utf8'));
-  if (!equal(await inventory(source), expected)) throw new Error('media_source_changed');
+  await compare(source, manifest, 'media_source_changed');
   // Refuse links/special files before cp sees a partially copied destination.
   await inventory(destination);
   const args = process.platform === 'linux' ? ['-a', '--preserve=all', '--'] : ['-a', '--'];
@@ -143,8 +183,9 @@ async function copy(source, destination, manifest, cancel) {
       );
     });
     if (await cancelled(cancel)) throw new Error('media_move_cancelled');
-    await verify(source, destination, manifest);
-    for (const entry of expected) {
+    const total = await verify(source, destination, manifest);
+    for await (const line of manifestLines(manifest)) {
+      const entry = JSON.parse(line);
       const file = await fs.open(join(destination, entry.path), constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         await file.sync();
@@ -152,18 +193,17 @@ async function copy(source, destination, manifest, cancel) {
         await file.close();
       }
     }
-    return summary(expected);
+    return total;
   } finally {
     clearInterval(timer);
   }
 }
 async function verify(source, destination, manifest) {
-  const expected = JSON.parse(await fs.readFile(manifest, 'utf8'));
-  if (!equal(await inventory(source), expected)) throw new Error('media_source_changed');
-  if (!equal(await inventory(destination), expected)) throw new Error('media_copy_mismatch');
-  return summary(expected);
+  const total = await compare(source, manifest, 'media_source_changed');
+  await compare(destination, manifest, 'media_copy_mismatch');
+  return total;
 }
-module.exports = { freeze, copy, verify, measure: (source) => inventory(source).then(summary) };
+module.exports = { freeze, copy, verify, manifestLines, measure: (source) => inventory(source) };
 if (require.main === module) {
   const action = process.argv[2];
   if (!['measure', 'freeze', 'copy', 'verify'].includes(action)) throw new Error('invalid_media_copy_action');
@@ -172,7 +212,7 @@ if (require.main === module) {
     manifest = '/state/manifest.json',
     cancel = '/state/cancel';
   (action === 'measure'
-    ? inventory(source).then(summary)
+    ? inventory(source)
     : action === 'freeze'
       ? freeze(source, manifest)
       : module.exports[action](source, destination, manifest, cancel)

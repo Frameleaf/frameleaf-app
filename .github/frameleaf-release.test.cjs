@@ -10,6 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createRequire } = require("node:module");
 const {
+  commitsSince,
   VARIANTS,
   SOURCE,
   INSTALL_FILES,
@@ -804,6 +805,38 @@ test("promotion revalidation rejects a different Test attempt than the captured 
   assert.deepEqual(
     await requireTestQualification(sha, fixture.request, unchanged),
     unchanged,
+  );
+});
+
+test("release notes list every commit of a release, however many pages that takes", async () => {
+  const all = Array.from({ length: 263 }, (_, n) => ({
+    commit: { message: `FL-${n}` },
+  }));
+  const asked = [];
+  const request = async (endpoint) => {
+    asked.push(endpoint);
+    const query = new URLSearchParams(endpoint.split("?")[1]);
+    const size = Number(query.get("per_page"));
+    const from = (Number(query.get("page")) - 1) * size;
+    assert(size <= 100);
+    return {
+      total_commits: all.length,
+      commits: all.slice(from, from + size),
+    };
+  };
+  const sha = "a".repeat(40);
+  assert.deepEqual(await commitsSince("frameleaf-v1.2.0", sha, request), all);
+  assert.equal(asked.length, 3);
+  assert.match(
+    asked[0],
+    new RegExp(`^compare/frameleaf-v1\\.2\\.0\\.\\.\\.${sha}\\?`),
+  );
+  await assert.rejects(
+    commitsSince("frameleaf-v1.2.0", sha, async () => ({
+      total_commits: 2,
+      commits: [],
+    })),
+    /incomplete/,
   );
 });
 
