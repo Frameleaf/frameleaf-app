@@ -257,6 +257,12 @@ const refusals: Record<string, string> = {
   rollback_cancelled: 'Going back was cancelled before anything stopped. Frameleaf is still on the newer version.',
   update_failed_rolled_back:
     'The new release did not start, so Manager put back the previous release and the library as it was before the update. Nothing was lost; try the update again later.',
+  update_not_started_rolled_back:
+    'Manager could not install the update, so it started the previous release again. Nothing was lost. Automatic updates wait until an update you start finishes.',
+  update_withdrawn_rolled_back:
+    'This release is no longer offered, so Manager did not install it and started the previous release again. Nothing was lost.',
+  update_previous_release_not_started:
+    'Manager could not install the update or start the previous release again, so Frameleaf is stopped. Nothing was lost. Choose Resume safely to start the previous release.',
   update_review_expired:
     'The reviewed release was withdrawn and this review has expired. Cancel this update, then review the newer release before installing it.',
   database_move_failed_rolled_back:
@@ -360,13 +366,22 @@ export const otherWriters = (containers: string[] | string) => ({
   title: 'Other containers can write to Frameleaf’s folders',
   detail: `${[containers].flat().join(', ')} can write to the folders that hold Frameleaf’s photos or database. That’s fine for external libraries and backups. Make sure nothing else changes or deletes Frameleaf’s own files.`,
 });
-export const readable = (value: string, detail?: string) => {
+export const readable = (value: string, detail?: string): string => {
   if (value.startsWith('source_snapshot_') && !refusals[value])
     return `Manager couldn’t save a copy of the app’s library (${value}). The app’s own data is unchanged; cancel to start it again.${detail ? ' ' + detail : ''}`;
   // FL-1316: Manager matched the failure to a known problem; its wording says what happened and what to do.
   if (value === 'docker_operation_failed' && detail) return detail;
   const refused = /^server_refused_(\d{3})$/.exec(value);
   if (refused) return `The Frameleaf server refused Manager's request (${refused[1]}). Check the server logs, then resume.`;
+  // Each line is why one part did not happen: a code with its own sentence, or the failure's own words.
+  if (detail && ['update_not_started_rolled_back', 'update_previous_release_not_started'].includes(value))
+    detail = detail
+      .split('\n')
+      .map((line) => {
+        const reason = /^([a-z]+(?:_[a-z0-9]+)+)(?:: (.*))?$/.exec(line);
+        return reason ? readable(reason[1], reason[2]) : line;
+      })
+      .join(' ');
   const text = stepNames[value] ?? states[value] ?? moveRefusals[value] ?? refusals[value] ?? value.replaceAll(/[_-]/g, ' ');
   return detail ? `${text} ${detail}` : text;
 };

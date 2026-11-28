@@ -7,6 +7,7 @@ import { Operations } from '../src/operations.js';
 import { Releases } from '../src/releases.js';
 import { compareReleases } from '../src/release-order.js';
 import { Store } from '../src/store.js';
+import { readable } from '../ui/src/presentation.js';
 import { Refusal, databaseImageChangeAllowed, databaseImageMove, postgresMajor, postgresVersion } from '../src/contracts.js';
 import { fileHash } from '../src/files.js';
 import {
@@ -342,9 +343,10 @@ test('a database image change is an in-place update only when the bundle declare
 
 // Review: an update that failed inside apply-release before journaling `release-start-state = 'starting'`
 // never ran its target. It stays cancellable (and recover() restarts the previous release) even when the
-// selected release was withdrawn and its review expired, so retargeting on resume is refused.
+// selected release was withdrawn and its review expired, so retargeting on resume is refused and Resume goes back too.
+for (const via of ['cancel', 'resume'] as const)
 for (const state of [undefined, 'prepared'] as const)
-test(`a failed update that never started its target is cancelled back to the previous release (state=${state})`, async () => {
+test(`a failed update that never started its target goes back to the previous release (state=${state}, ${via})`, async () => {
   process.env.MANAGER_ML_ACCELERATION = 'cpu';
   const directory = await mkdtemp(join(tmpdir(), 'manager-update-cancel-'));
   const bundle = join(directory, 'bundle');
@@ -383,19 +385,14 @@ test(`a failed update that never started its target is cancelled back to the pre
     );
     (operations as any).fencing = { warnMediaWriters: async () => {}, verify: async () => {} };
     assert.equal(operations.history()[0].canCancel, true, 'cancellable before the target started');
+    if (via === 'cancel') await operations.recover(operation.id);
     // Resume cannot retarget: the review expired after the release was withdrawn.
-    operations.resume(operation.id);
+    else operations.resume(operation.id);
     for (const deadline = Date.now() + 5000; store.history()[0].state === 'running' && Date.now() < deadline; )
       await new Promise((pause) => setTimeout(pause, 5));
-    assert.equal(store.history()[0].state, 'failed');
-    assert.equal(store.history()[0].error, 'update_review_expired');
-    // The failed operation keeps its step; history still offers cancellation.
-    assert.equal(store.history()[0].step, 'apply-release');
-    assert.equal(operations.history()[0].canCancel, true);
-    await operations.recover(operation.id);
     const done = store.history()[0];
     assert.equal(done.state, 'complete');
-    assert.equal(done.receipts['cancelled'], 'update_cancelled_previous_release_running');
+    assert.equal(done.error, via === 'cancel' ? 'update_cancelled_previous_release_running' : 'update_withdrawn_rolled_back');
     assert.deepEqual(composed, [[operations.directory(), current.project, 'up']]);
     assert.equal(store.get<any>('installation').release, current.release, 'the previous release is the installation again');
     if (state === 'prepared') {
@@ -1035,11 +1032,9 @@ test(`an update that fails before the new release starts (${point}) puts the pre
     const operations = f.create() as any;
     // GitHub is unreachable for the whole of this: nothing that puts the previous release back may need it.
     operations.releases.acquire = async () => { throw new Refusal('release_service_unavailable', 503); };
-    if (point === 'check') operations.verifySourceUntilTakeover = async () => {};
     if (point === 'check')
-      operations.databaseStorage = { verify: async (installation: any) => {
-        if (installation.release === f.release.nas.tag) throw new Refusal('database_path_changed', 409, 'checked folder');
-      } };
+      // The check keeps failing; the folder never moved, so the release that ran on it a moment ago starts anyway.
+      operations.databaseStorage = { verify: async () => { throw new Refusal('database_path_changed', 409, 'checked folder'); } };
     else {
       const set = f.store.set.bind(f.store);
       t.mock.method(f.store, 'set', (key: string, value: any) => {
@@ -1049,7 +1044,8 @@ test(`an update that fails before the new release starts (${point}) puts the pre
     }
     await operations.applyUpdate(f.operation, review);
     assert.equal(f.operation.receipts['release-start-state'], point === 'stack' ? 'prepared' : undefined);
-    assert.equal(f.operation.receipts['cancelled'], 'update_cancelled_previous_release_running');
+    assert.equal(f.operation.receipts['cancelled'], 'update_not_started_rolled_back');
+    assert.equal(f.store.get<any>('auto-update-failure').code, 'update_not_started_rolled_back', 'Updates says why automatic updates wait');
     assert.equal(f.operation.detail, point === 'check' ? 'database_path_changed: checked folder' : 'disk full');
     assert.deepEqual(f.composed, [['up']], 'the stopped application starts again');
     assert.deepEqual(await f.stackNow(), f.previousCompose);
@@ -1072,11 +1068,110 @@ test('GitHub being unreachable once the application is stopped does not stop a r
       await operations.applyUpdate(f.operation, review);
       const installed = code === 'release_service_unavailable';
       assert.equal(f.store.get<any>('installation').release, installed ? f.release.nas.tag : f.current.release);
-      assert.equal(f.operation.receipts['cancelled'], installed ? undefined : 'update_cancelled_previous_release_running');
+      assert.equal(f.operation.receipts['cancelled'], installed ? undefined : 'update_withdrawn_rolled_back');
       assert.deepEqual(f.composed, [['up']]);
+      if (installed) continue;
+      // The withdrawn release ended this update only: automatic updates go on to the next one.
+      f.operation.state = 'complete';
+      f.operation.error = 'update_withdrawn_rolled_back';
+      f.store.save(f.operation);
+      const asked: string[] = [];
+      operations.releases.available = async () => [{ tag: 'frameleaf-v9.9.9' }];
+      operations.reviewUpdate = async (tag: string) => { asked.push(tag); throw new Refusal('release_download_failed'); };
+      await assert.rejects(operations.autoUpdate(), /release_download_failed/);
+      assert.deepEqual(asked, ['frameleaf-v9.9.9']);
+      f.operation.error = 'update_not_started_rolled_back';
+      f.store.save(f.operation);
+      assert.equal(await operations.autoUpdate(), null, 'any other failure waits for the administrator');
     } finally {
       await f.cleanup();
     }
+  }
+});
+
+for (const at of ['stop', 'resume'] as const)
+test(`an update that cannot ${at === 'stop' ? 'finish stopping the application' : 'be resumed while GitHub is down'} puts the previous release back`, async () => {
+  const f = await databaseMoveFixture();
+  try {
+    f.store.set('update:r', f.review);
+    const operations = f.create() as any;
+    if (at === 'stop') {
+      f.operation.completed = ['download-images'];
+      f.store.save(f.operation);
+      const compose = operations.docker.compose;
+      operations.docker.compose = async (directory: string, project: string, action: string, services?: string[]) => {
+        await compose(directory, project, action, services);
+        if (action === 'stop') throw new Refusal('docker_operation_failed', 503);
+      };
+      await operations.applyUpdate(f.operation, f.review);
+    } else {
+      f.operation.completed = ['stop-application', 'database-checkpoint'];
+      f.operation.state = 'interrupted';
+      f.store.save(f.operation);
+      operations.releases.eligible = operations.releases.acquire = async () => { throw new Refusal('release_service_unavailable', 503); };
+      operations.prune = async () => [];
+      f.operation.state = 'failed';
+      f.store.save(f.operation);
+      const resumed = operations.resume(f.operation.id);
+      while (operations.executing.size) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.equal(resumed.state, 'complete');
+      Object.assign(f.operation, resumed);
+    }
+    assert.equal(f.operation.receipts['cancelled'], 'update_not_started_rolled_back');
+    assert.match(f.operation.detail!, at === 'stop' ? /^docker_operation_failed/ : /^release_service_unavailable/);
+    assert.deepEqual(f.composed.at(-1), ['up']);
+    assert.deepEqual(await f.stackNow(), f.previousCompose);
+    assert.deepEqual(f.store.get<any>('installation'), f.current);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('an update that fails before anything is stopped leaves the running release alone', async () => {
+  const f = await databaseMoveFixture();
+  try {
+    f.operation.completed = [];
+    f.store.save(f.operation);
+    const operations = f.create() as any;
+    operations.releases.eligible = async () => { throw new Refusal('release_service_unavailable', 503); };
+    await assert.rejects(operations.applyUpdate(f.operation, f.review), /release_service_unavailable/);
+    assert.deepEqual(f.composed, []);
+    assert.equal(f.operation.receipts['cancellation-intent'], undefined);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('a previous release that cannot start names both failures, and a later Resume keeps why the update ended', async () => {
+  const f = await databaseMoveFixture();
+  try {
+    f.store.set('update:r', f.review);
+    f.operation.completed = ['download-images', 'stop-application'];
+    f.store.save(f.operation);
+    const operations = f.create() as any;
+    operations.prune = async () => [];
+    operations.backups = { initialize: async () => { throw new Refusal('restic_operation_failed', 503); } };
+    const compose = operations.docker.compose;
+    operations.docker.compose = async () => { throw new Refusal('docker_operation_failed', 503, 'Port 2283 is in use.'); };
+    operations.launch(f.operation, () => operations.applyUpdate(f.operation, f.review));
+    const settled = async () => { while (operations.executing.size) await new Promise((resolve) => setTimeout(resolve, 5)); };
+    await settled();
+    assert.equal(f.operation.state, 'failed');
+    assert.equal(f.operation.error, 'update_previous_release_not_started');
+    assert.equal(f.operation.detail, 'restic_operation_failed\ndocker_operation_failed: Port 2283 is in use.');
+    assert.equal(f.store.get<any>('auto-update-failure').code, 'update_previous_release_not_started');
+    const shown = readable(f.operation.error, f.operation.detail!);
+    assert.match(shown, /so Frameleaf is stopped\./);
+    assert.match(shown, /restic operation failed Port 2283 is in use\.$/);
+    operations.docker.compose = compose;
+    const resumed = operations.resume(f.operation.id);
+    await settled();
+    assert.equal(resumed.state, 'complete');
+    assert.equal(resumed.error, 'database_checkpoint_failed_rolled_back');
+    assert.equal(f.store.get<any>('auto-update-failure').code, 'database_checkpoint_failed_rolled_back');
+    assert.deepEqual(await f.stackNow(), f.previousCompose);
+  } finally {
+    await f.cleanup();
   }
 });
 

@@ -53,18 +53,14 @@ export type LockOwner = {
   host: string | null;
   /** When this container started; nothing from before that still runs. Absent where restic can outlive Manager. */
   started?: number;
-  /** Containers this Manager ran as before. Its state folder has one live owner (entrypoint.sh), so they are gone. */
-  earlier?: string[];
+  /** Docker confirms that this host name was one of its own containers and that it no longer runs. */
+  ended?: (host: string) => Promise<boolean>;
 };
 /** Docker: the container id Docker uses as the host name names one Manager container; any other name could be shared. */
-export function containerLockOwner(earlier: string[], host = hostname()): LockOwner {
-  const id = (name: string) => /^[a-f0-9]{12}$/.test(name);
-  return {
-    host: id(host) ? host : null,
-    started: performance.timeOrigin,
-    earlier: earlier.filter((name) => id(name) && name !== host),
-  };
+export function containerLockOwner(ended: LockOwner['ended'], host = hostname()): LockOwner {
+  return { host: containerHost(host) ? host : null, started: performance.timeOrigin, ended };
 }
+export const containerHost = (name: string) => /^[a-f0-9]{12}$/.test(name);
 const running = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -110,7 +106,7 @@ export class Backups {
       if (!/^[a-f0-9]{64}$/.test(id)) continue;
       try {
         const lock = JSON.parse(await this.execute('restic', this.args(['cat', 'lock', id, '--no-lock'])));
-        if (!this.abandoned(lock)) continue;
+        if (!(await this.abandoned(lock, (await stat(join(folder, id))).mtimeMs))) continue;
         await rm(join(folder, id), { force: true });
         console.warn(`manager: removed the backup repository lock an interrupted restic left (${lock.hostname}, ${lock.time})`);
       } catch (error) {
@@ -118,13 +114,13 @@ export class Backups {
       }
     }
   }
-  private abandoned(lock: { time?: unknown; hostname?: unknown; pid?: unknown }): boolean {
+  private async abandoned(lock: { time?: unknown; hostname?: unknown; pid?: unknown }, modified: number): Promise<boolean> {
     const time = Date.parse(String(lock.time));
     if (Number.isNaN(time) || typeof lock.hostname !== 'string') return false;
-    if (Date.now() - time > LOCK_EXPIRY) return true;
-    const { host, started, earlier } = this.lockOwner;
-    if (earlier?.includes(lock.hostname)) return true;
-    if (lock.hostname !== host) return false;
+    // Both its own clock and the drive's say nothing refreshed it: one clock alone may be wrong.
+    if (Date.now() - Math.max(time, modified) > LOCK_EXPIRY) return true;
+    const { host, started, ended } = this.lockOwner;
+    if (lock.hostname !== host) return !!ended && containerHost(lock.hostname) && (await ended(lock.hostname));
     if (started !== undefined && time < started) return true;
     return Number.isSafeInteger(lock.pid) && (lock.pid as number) > 0 && !running(lock.pid as number);
   }

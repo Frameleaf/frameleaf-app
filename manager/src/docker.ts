@@ -122,6 +122,12 @@ export type CommandOptions = {
   cwd?: string;
   env?: Record<string, string>;
 };
+/** `docker inspect` named something that is not there (any more). */
+export class MissingObject extends Refusal {
+  constructor() {
+    super('docker_operation_failed', 503);
+  }
+}
 /** Only typed adapters call this executor. It is never exposed as an HTTP command runner. */
 export async function command(
   binary: 'docker' | 'restic' | 'openssl' | 'cosign',
@@ -245,6 +251,8 @@ export async function command(
     await Promise.allSettled([exited, ...transfers]);
     const tail = logFailure(binary, args, exit, stderr, error, options.env);
     if (options.outputFile) await rm(`${options.outputFile}.partial`, { force: true });
+    if (binary === 'docker' && args[0] === 'inspect' && exit.startsWith('exit ') && /no such (?:object|container)/i.test(stderr))
+      throw new MissingObject();
     // FL-1316: say what Docker ran into and how to fix it. The fix is fixed wording; stderr never leaves the log.
     if (binary === 'docker' && error instanceof Refusal && error.code === 'docker_operation_failed' && !error.detail) {
       const explained = explainFailure(tail);
@@ -357,8 +365,8 @@ export class Docker {
         const containers = JSON.parse(await this.execute('docker', ['inspect', ...ids])) as Container[];
         return onHost ? containers : containers.map(containerView);
       } catch (error) {
-        // `docker inspect` fails when a listed container is gone by now: list them again.
-        if (attempt === 3 || !(error instanceof Refusal) || error.code !== 'docker_operation_failed') throw error;
+        // A listed container is gone by now: list them again. Any other failure is Docker's own.
+        if (attempt === 3 || !(error instanceof MissingObject)) throw error;
       }
     }
   }
@@ -399,6 +407,10 @@ export class Docker {
       memory: Number.isFinite(info.MemTotal) ? info.MemTotal : null,
       processors: Number.isFinite(info.NCPU) ? info.NCPU : null,
     };
+  }
+  /** This Docker installation's own id; null if it has none. */
+  async engine(): Promise<string | null> {
+    return (await this.execute('docker', ['info', '--format', '{{.ID}}'])).trim() || null;
   }
   async readFile(id: string, path: string): Promise<string> {
     containerId.parse(id);

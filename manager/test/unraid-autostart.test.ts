@@ -7,7 +7,7 @@ import { Refusal } from '../src/contracts.js';
 import { Fencing } from '../src/fencing.js';
 import { Store } from '../src/store.js';
 import { HostAutostart, autostartScript } from '../src/unraid-autostart.js';
-import { Docker, command, type Container } from '../src/docker.js';
+import { Docker, MissingObject, command, type Container } from '../src/docker.js';
 import { Operations } from '../src/operations.js';
 
 const image = `sha256:${'a'.repeat(64)}`;
@@ -272,16 +272,27 @@ test('a container removed between the list and its details never fails the inven
   let lists = 0;
   const execute = async (_binary: string, args: string[]) => {
     if (args[0] === 'ps') return lists++ ? kept : `${kept}\n${gone}`;
-    if (args.includes(gone)) throw new Refusal('docker_operation_failed', 503);
+    if (args.includes(gone)) throw new MissingObject();
     return JSON.stringify([{ Id: kept, Mounts: [] }]);
   };
   assert.deepEqual((await new Docker(execute as never).inventory()).map((c) => c.Id), [kept]);
   assert.equal(lists, 2);
-  lists = 0;
-  const down = new Docker((async (_binary: string, args: string[]) => {
-    if (args[0] === 'ps') { lists++; return kept; }
-    throw new Refusal('docker_operation_failed', 503);
-  }) as never);
-  await assert.rejects(down.inventory(), { message: 'docker_operation_failed' });
-  assert.equal(lists, 3, 'a Docker that keeps failing is reported');
+  for (const [failure, expected] of [[new MissingObject(), 3], [new Refusal('docker_operation_failed', 503), 1]] as const) {
+    lists = 0;
+    const down = new Docker((async (_binary: string, args: string[]) => {
+      if (args[0] === 'ps') { lists++; return kept; }
+      throw failure;
+    }) as never);
+    await assert.rejects(down.inventory(), { message: 'docker_operation_failed' });
+    assert.equal(lists, expected, 'only a container that is gone is asked for again');
+  }
+  // What Docker itself prints, through the real runner.
+  const bin = await mkdtemp(join(tmpdir(), 'manager-inspect-'));
+  try {
+    const docker = join(bin, 'docker');
+    for (const [stderr, missing] of [['Error: No such object: abc', true], ['error: no such object: abc', true], ['Cannot connect to the Docker daemon', false]] as const) {
+      await writeFile(docker, `#!/bin/sh\necho '${stderr}' >&2\nexit 1\n`, { mode: 0o755 });
+      await assert.rejects(command('docker', ['inspect', 'abc'], { executable: docker }), (error) => (error instanceof MissingObject) === missing);
+    }
+  } finally { await rm(bin, { recursive: true, force: true }); }
 });

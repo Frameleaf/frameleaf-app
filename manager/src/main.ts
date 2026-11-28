@@ -35,7 +35,7 @@ import { CloudBackup, reasonOf } from './server-backup-cloud.js';
 import { ServerBackup } from './server-backup.js';
 import { thumbnailMount } from './mounts.js';
 import { Security, trustedProxyList } from './security.js';
-import { Backups, containerLockOwner } from './backups.js';
+import { Backups, containerHost, containerLockOwner } from './backups.js';
 import { Releases } from './releases.js';
 import { CommonImportBootstrapCredentials } from './common-import-runtime.js';
 import { Operations, PhotoAppPrepareInput, ReviewInput } from './operations.js';
@@ -116,12 +116,21 @@ const nativeClaimProof = native && !security.claimed() ? randomBytes(32) : null;
 const seed = store.get<string>('release-seed') ?? randomBytes(32).toString('hex');
 store.createOnce('release-seed', seed);
 const releases = new Releases(join(directory, 'releases'), seed);
-// The containers Manager ran as, newest first, so a lock one of them left in the backup repository is known as its own.
-const managerHosts = [...new Set([hostname(), ...(store.get<string[]>('manager-hosts') ?? [])])].slice(0, 20);
-if (runtime === 'docker') store.set('manager-hosts', managerHosts);
+// The containers Manager ran as, each with the Docker that ran it: a state folder copied to another host claims none there.
+const engine = runtime === 'docker' ? await docker.engine().catch(() => null) : null;
+type ManagerHost = { host: string; engine: string };
+if (engine && containerHost(hostname()))
+  store.set('manager-hosts', [
+    { host: hostname(), engine },
+    ...(store.get<ManagerHost[]>('manager-hosts') ?? []).filter((h) => h.host !== hostname()),
+  ].slice(0, 20));
+const managerEnded = async (host: string) =>
+  !!engine &&
+  !!store.get<ManagerHost[]>('manager-hosts')?.some((h) => h.host === host && h.engine === engine) &&
+  !(await docker.inventory()).some((c) => c.Id.startsWith(host) && c.State.Running);
 const backups = native?.backups ?? new Backups(
   join(backupRoot, 'frameleaf-database'), native?.backupPassword ?? join(directory, 'recovery-key'), native?.backupCommand ?? command,
-  runtime === 'docker' ? containerLockOwner(managerHosts) : undefined,
+  runtime === 'docker' ? containerLockOwner(managerEnded) : undefined,
 );
 const unraidConfig = '/run/frameleaf-host/docker.cfg';
 async function databaseDefaults() {

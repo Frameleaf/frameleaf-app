@@ -17,7 +17,11 @@ test('Manager is wired to release a failed control, cache the library counts and
   // FL-1742: the finish screen shows what a Noodle Gallery import carried.
   assert.match(dashboard, /importedGallery: installation \? \(store\.get\(`import-gallery:\$\{installation\.id\}`\) \?\? null\) : null/);
   // FL-1849: locks left by an earlier Manager container are told from a live one's.
-  assert.match(main, /runtime === 'docker' \? containerLockOwner\(managerHosts\) : undefined/);
+  assert.match(main, /runtime === 'docker' \? containerLockOwner\(managerEnded\) : undefined/);
+  // Only a container of this same Docker that is not running there, so a copied state folder claims none of another's.
+  const ended = /const managerEnded = [\s\S]*?;\n/.exec(main)![0];
+  assert.match(ended, /h\.host === host && h\.engine === engine/);
+  assert.match(ended, /!\(await docker\.inventory\(\)\)\.some\(\(c\) => c\.Id\.startsWith\(host\) && c\.State\.Running\)/);
   // FL-1732: the recovery point actions stay.
   assert.match(main, /@Post\('backup-delete'\)/);
 });

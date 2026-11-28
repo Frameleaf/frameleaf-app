@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -102,32 +102,40 @@ test('a repository lock nothing holds any more is removed; one a restic may stil
     const gone = spawnSync(process.execPath, ['-e', '']).pid!;
     const self = 'a'.repeat(12), before = 'b'.repeat(12), other = 'c'.repeat(12);
     const at = (age: number) => new Date(now - age).toISOString();
-    const locks: Record<string, { time?: string; hostname?: string; pid?: number; exclusive?: boolean; stays: boolean }> = {
+    const locks: Record<string, { time?: string; hostname?: string; pid?: number; exclusive?: boolean; fresh?: boolean; stays: boolean }> = {
       'an earlier container of this Manager': { time: at(60_000), hostname: before, pid: process.pid, exclusive: true, stays: false },
       'this container, killed here': { time: at(0), hostname: self, pid: gone, stays: false },
       'this container before it restarted': { time: at(performance.now() + 60_000), hostname: self, pid: process.pid, stays: false },
       'long expired, whoever made it': { time: at(31 * 60_000), hostname: other, pid: 1, stays: false },
+      'another machine whose clock is wrong, still refreshed': { time: at(31 * 60_000), hostname: other, pid: 1, fresh: true, stays: true },
+      'a copied state folder’s container, not ended here': { time: at(60_000), hostname: 'd'.repeat(12), pid: gone, stays: true },
       'another machine, still refreshed': { time: at(4 * 60_000), hostname: other, pid: gone, exclusive: true, stays: true },
       'a name several machines can share': { time: at(60_000), hostname: 'tower', pid: gone, stays: true },
       'this container, running': { time: at(0), hostname: self, pid: process.pid, stays: true },
       'unreadable': { stays: true },
     };
     const ids = Object.fromEntries(Object.keys(locks).map((name, n) => [id(n + 1), name]));
-    for (const lock of Object.keys(ids)) await writeFile(join(repository, 'locks', lock), '');
+    for (const [lock, name] of Object.entries(ids)) {
+      const path = join(repository, 'locks', lock), { time, fresh } = locks[name];
+      await writeFile(path, '');
+      if (time && !fresh) await utimes(path, new Date(time), new Date(time));
+    }
     const calls: string[][] = [];
     const execute = async (_binary: string, args: string[]) => {
       calls.push(args.slice(args.indexOf('--json') + 1));
       if (!args.includes('lock')) return '';
       assert.ok(args.includes('--no-lock'), 'reading a lock takes none');
-      const { stays: _, ...lock } = locks[ids[args[args.indexOf('lock') + 1]]];
+      const { stays: _, fresh: _fresh, ...lock } = locks[ids[args[args.indexOf('lock') + 1]]];
       return JSON.stringify(lock);
     };
-    const owner = containerLockOwner([self, before, 'tower', 'not-a-container'], self);
-    assert.deepEqual([owner.host, owner.earlier], [self, [before]]);
-    assert.equal(containerLockOwner([], 'tower').host, null);
+    const asked: string[] = [];
+    const owner = containerLockOwner(async (host) => { asked.push(host); return host === before; }, self);
+    assert.equal(owner.host, self);
+    assert.equal(containerLockOwner(undefined, 'tower').host, null);
     await new Backups(repository, key, execute as never, owner).initialize();
     const left = (await readdir(join(repository, 'locks'))).map((lock) => ids[lock]);
     assert.deepEqual(new Set(left), new Set(Object.keys(locks).filter((name) => locks[name].stays)));
+    assert.ok(!asked.includes('tower') && !asked.includes(self));
     assert.deepEqual(calls.at(-1), ['cat', 'config'], 'checked before the repository is opened');
   } finally {
     await rm(repository, { recursive: true });
@@ -155,7 +163,7 @@ test('locks are checked before a backup, a restore and a prune, and opening wait
       if (args.includes('forget')) await held;
       return '';
     };
-    const backups = new Backups(repository, key, execute as never, { host: null, earlier: ['b'.repeat(12)] });
+    const backups = new Backups(repository, key, execute as never, { host: null, ended: async () => true });
     await writeFile(join(repository, 'locks', 'd'.repeat(64)), '');
     const pruned = backups.forget([known]);
     const opened = backups.initialize();
