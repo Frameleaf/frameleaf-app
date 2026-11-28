@@ -1,21 +1,40 @@
-import { BadRequestException, CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import {
+  BadRequestException,
+  CallHandler,
+  ExecutionContext,
+  HttpException,
+  Injectable,
+  NestInterceptor,
+} from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
 import { transformException } from '@nestjs/platform-express/multer/multer/multer.utils';
-import { NextFunction, RequestHandler } from 'express';
+import { NextFunction, Request, RequestHandler } from 'express';
 import multer from 'multer';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream';
-import { Observable } from 'rxjs';
+import { Observable, catchError } from 'rxjs';
 import type { FrameleafFile, UploadFile, UploadFiles } from 'src/types.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { UploadFieldName } from 'src/dtos/asset-media.dto.js';
-import { RouteKey } from 'src/enum.js';
+import { RouteKey, StorageFolder } from 'src/enum.js';
 import { AuthRequest } from 'src/middleware/auth.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { StorageRepository } from 'src/repositories/storage.repository.js';
+import { DiskUsage, StorageRepository } from 'src/repositories/storage.repository.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { asUploadRequest, mapToUploadFile } from 'src/utils/asset.util.js';
+
+/** Uploaded files a route handler took: from then on, the service it passes them to removes what it does not keep. */
+const takenFiles = new WeakSet<object>();
+
+export function takeUploadedFiles(...files: (Express.Multer.File | undefined)[]) {
+  for (const file of files) {
+    if (file) {
+      takenFiles.add(file);
+    }
+  }
+}
 
 export function getFile(files: UploadFiles, property: 'assetData' | 'sidecarData') {
   const file = files[property]?.[0];
@@ -23,6 +42,7 @@ export function getFile(files: UploadFiles, property: 'assetData' | 'sidecarData
 }
 
 export function getFiles(files: UploadFiles) {
+  takeUploadedFiles(...Object.values(files).flat());
   return {
     file: getFile(files, 'assetData') as UploadFile,
     sidecarFile: getFile(files, 'sidecarData'),
@@ -35,6 +55,11 @@ interface Callback<T> {
   (error: Error): void;
   (error: null, result: T): void;
 }
+
+const insufficientStorage = () => new HttpException('Insufficient upload storage', 507);
+
+const asUploadError = (error: NodeJS.ErrnoException) =>
+  error.code === 'ENOSPC' || error.code === 'EDQUOT' ? insufficientStorage() : error;
 
 @Injectable()
 export class FileUploadInterceptor implements NestInterceptor {
@@ -74,8 +99,11 @@ export class FileUploadInterceptor implements NestInterceptor {
 
     const handler: RequestHandler | null = this.getHandler(route as RouteKey);
     if (handler) {
+      if ((route as RouteKey) === RouteKey.Asset) {
+        await this.requireFreeSpace(context_.getRequest());
+      }
       await new Promise<void>((resolve, reject) => {
-        const next: NextFunction = (error) => (error ? reject(transformException(error)) : resolve());
+        const next: NextFunction = (error) => (error ? reject(transformException(asUploadError(error))) : resolve());
         const maybePromise = handler(context_.getRequest(), context_.getResponse(), next);
         Promise.resolve(maybePromise).catch((error) => reject(error));
       });
@@ -83,7 +111,49 @@ export class FileUploadInterceptor implements NestInterceptor {
       this.logger.warn(`Skipping invalid file upload route: ${route}`);
     }
 
-    return next.handle();
+    // the request is checked after its files are stored: those of a refused one are removed
+    return next.handle().pipe(
+      catchError(async (error) => {
+        await this.discardUntakenFiles(context_.getRequest());
+        throw error;
+      }),
+    );
+  }
+
+  /** Refuses an upload the drive has no room for before its bytes are read, as a resumable upload is. */
+  private async requireFreeSpace(request: Request) {
+    const length = Number(request.headers['content-length']);
+    if (!length) {
+      return;
+    }
+    let usage: DiskUsage;
+    try {
+      usage = await this.storageRepository.checkDiskUsage(StorageCore.getBaseFolder(StorageFolder.Upload));
+    } catch (error) {
+      this.logger.debug(`Unable to read the free space for an upload: ${error}`);
+      return;
+    }
+    // a mount that does not report its size reports zeros
+    if (usage.total > 0 && length > usage.available) {
+      throw insufficientStorage();
+    }
+  }
+
+  private async discardUntakenFiles(request: Request) {
+    const files = [request.file, ...Object.values(request.files ?? {}).flat()];
+    for (const file of files) {
+      if (file && !takenFiles.has(file)) {
+        await this.discard(file.path);
+      }
+    }
+  }
+
+  private async discard(path: string) {
+    try {
+      await this.storageRepository.unlinkIfExists(path);
+    } catch (error) {
+      this.logger.warn(`Unable to remove ${path}, left by an upload that failed: ${error}`);
+    }
   }
 
   private fileFilter(request: AuthRequest, file: Express.Multer.File, callback: multer.FileFilterCallback) {
@@ -149,14 +219,15 @@ export class FileUploadInterceptor implements NestInterceptor {
         size += chunk.length;
       });
 
+      // multer removes only files it was told are stored, so one that failed is removed here
       pipeline(file.stream, writeStream, (error) => {
         if (error) {
           hash?.destroy();
           legacyHash?.destroy();
-          return callback(error);
+          return void this.discard(path).then(() => callback(error));
         }
         if (size === 0) {
-          return callback(new BadRequestException('File is empty'));
+          return void this.discard(path).then(() => callback(new BadRequestException('File is empty')));
         }
         callback(null, {
           path,

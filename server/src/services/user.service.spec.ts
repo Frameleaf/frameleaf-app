@@ -387,6 +387,7 @@ describe(UserService.name, () => {
       mocks.user.update.mockResolvedValue({ ...userStub.admin, profileImagePath: file.path });
 
       await expect(sut.createProfileImage(authStub.admin, file)).rejects.toThrowError(BadRequestException);
+      expect(mocks.job.queue.mock.calls).toEqual([[{ name: JobName.FileDelete, data: { files: [file.path] } }]]);
     });
 
     it('should throw an error if the user profile could not be updated with the new image', async () => {
@@ -396,6 +397,12 @@ describe(UserService.name, () => {
       mocks.user.update.mockRejectedValue(new InternalServerErrorException('mocked error'));
 
       await expect(sut.createProfileImage(authStub.admin, file)).rejects.toThrowError(InternalServerErrorException);
+
+      const { profileImagePath } = mocks.user.update.mock.calls[0][1];
+      expect(profileImagePath).toEqual(expect.any(String));
+      expect(mocks.job.queue.mock.calls).toEqual([
+        [{ name: JobName.FileDelete, data: { files: [file.path, profileImagePath] } }],
+      ]);
     });
 
     it('should throw BadRequestException and clean up raw upload when thumbnail processing fails', async () => {

@@ -53,7 +53,7 @@ const setup = () => {
   media.scoreThumbnailCandidate.mockResolvedValue(50);
   media.getImageMetadata.mockResolvedValue({ width: 1280, height: 720 } as never);
   const storage = automock(StorageRepository, { args: [{ setContext: () => {} }] });
-  storage.mkdirSync.mockReturnValue();
+  storage.mkdirSync.mockReturnValue(void 0);
   storage.unlink.mockResolvedValue();
 
   const machineLearning = automock(MachineLearningRepository, { args: [{ setContext: () => {} }] });
