@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import picomatch from 'picomatch';
+import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { LibraryRemovalCounts } from 'src/repositories/library.repository.js';
@@ -59,6 +60,7 @@ import { libraryAssetFromFile, libraryPathsFingerprint } from 'src/utils/library
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
 import { tryPromise } from 'src/utils/promise.js';
+import { ScheduleLock } from 'src/utils/schedule-lock.js';
 
 /**
  * One entry for the administrator audit trail about a library (FL-76), listed in its owner's
@@ -86,7 +88,7 @@ const libraryEvent = (
 @Injectable()
 export class LibraryService extends BaseService {
   private watchLibraries = false;
-  private lock = false;
+  private schedule?: ScheduleLock<SystemConfig>;
   private watchers = new Map<string, () => Promise<void>>();
   private watchRequests = new Map<string, symbol>();
 
@@ -95,35 +97,42 @@ export class LibraryService extends BaseService {
   }
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
-  async onConfigInit({
-    newConfig: {
-      library: { watch, scan },
-    },
-  }: ArgOf<'ConfigInit'>) {
+  async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
     // This ensures that library watching only occurs in one microservice
-    this.lock = await this.databaseRepository.tryLock(DatabaseLock.Library);
-
-    this.watchLibraries = this.lock && watch.enabled;
-
-    if (this.lock) {
-      this.cronRepository.create({
-        name: CronJob.LibraryScan,
-        expression: scan.cronExpression,
-        onTick: () => handlePromiseError(this.jobRepository.queue({ name: JobName.LibraryScanQueueAll }), this.logger),
-        // FL-363: added folders are checked by the overnight schedule (`OvernightService`), so this
-        // timer no longer starts; `scan.enabled` decides whether the overnight step runs.
-        start: false,
-      });
-    }
-
-    if (this.watchLibraries) {
-      await this.watchAll();
-    }
+    const schedule = new ScheduleLock<SystemConfig>({
+      database: this.databaseRepository,
+      logger: this.logger,
+      lock: DatabaseLock.Library,
+      setUp: ({ library: { scan } }) => {
+        this.cronRepository.create({
+          name: CronJob.LibraryScan,
+          expression: scan.cronExpression,
+          onTick: () => schedule.tick(() => this.jobRepository.queue({ name: JobName.LibraryScanQueueAll })),
+          // FL-363: added folders are checked by the overnight schedule (`OvernightService`), so this
+          // timer no longer starts; `scan.enabled` decides whether the overnight step runs.
+          start: false,
+        });
+      },
+      taken: async ({ library: { watch } }) => {
+        this.watchLibraries = watch.enabled;
+        if (this.watchLibraries) {
+          await this.watchAll();
+        }
+      },
+      // another server watches the folders now
+      lost: async () => {
+        this.watchLibraries = false;
+        await this.unwatchAll();
+      },
+    });
+    this.schedule = schedule;
+    await schedule.start(newConfig);
   }
 
   @OnEvent({ name: 'ConfigUpdate', server: true })
-  async onConfigUpdate({ newConfig: { library } }: ArgOf<'ConfigUpdate'>) {
-    if (!this.lock) {
+  async onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
+    const { library } = newConfig;
+    if (!this.schedule?.update(newConfig)) {
       return;
     }
 
@@ -133,7 +142,7 @@ export class LibraryService extends BaseService {
       start: false,
     });
 
-    if (library.watch.enabled !== this.watchLibraries) {
+    if (this.schedule.held && library.watch.enabled !== this.watchLibraries) {
       // Watch configuration changed, update accordingly
       this.watchLibraries = library.watch.enabled;
       await (this.watchLibraries ? this.watchAll() : this.unwatchAll());
@@ -266,14 +275,11 @@ export class LibraryService extends BaseService {
   @OnEvent({ name: 'AppShutdown' })
   async onShutdown() {
     this.watchLibraries = false;
-    await this.unwatchAll();
+    // together: a watcher still getting ready only ends when it is closed
+    await Promise.all([this.schedule?.stop(), this.unwatchAll()]);
   }
 
   private async unwatchAll() {
-    if (!this.lock) {
-      return false;
-    }
-
     const ids = new Set([...this.watchers.keys(), ...this.watchRequests.keys()]);
     const results = await Promise.allSettled([...ids].map((id) => this.unwatch(id)));
     for (const result of results) {
@@ -284,7 +290,7 @@ export class LibraryService extends BaseService {
   }
 
   async watchAll() {
-    if (!this.lock) {
+    if (!this.schedule?.held) {
       return false;
     }
 

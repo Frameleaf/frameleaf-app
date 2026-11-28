@@ -685,6 +685,7 @@ export class BuddyBackupService {
     return withOperationExecution(
       {
         renew: () => this.operations.heartbeat(operation.id, token, LEASE_MS, { requireActiveClaim: true }),
+        leaseMs: LEASE_MS,
         stopped: () => this.stopped,
       },
       () => this.runClaim(operation, token),

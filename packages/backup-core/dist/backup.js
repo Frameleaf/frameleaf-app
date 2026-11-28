@@ -48,18 +48,17 @@ export async function backup(repository, source, options = {}) {
         }
         return { ids, bytes };
     };
+    const held = async (before) => before.type === 'file' &&
+        (await fileChunks(repository, before).then((ids) => ids.every((id) => repository.holds(id)), () => false));
     const file = async (path, now, before) => {
         const { size: _, ...rest } = now;
-        if (before && same(before, now)) {
-            const ids = await fileChunks(repository, before).catch(() => null);
-            if (ids?.every((id) => repository.holds(id))) {
-                unchanged++;
-                return {
-                    ...rest,
-                    size: before.size,
-                    ...(before.lists ? { lists: before.lists } : { chunks: before.chunks ?? [] }),
-                };
-            }
+        if (before && same(before, now) && (await held(before))) {
+            unchanged++;
+            return {
+                ...rest,
+                size: before.size,
+                ...(before.lists ? { lists: before.lists } : { chunks: before.chunks ?? [] }),
+            };
         }
         let read;
         try {
@@ -76,6 +75,10 @@ export async function backup(repository, source, options = {}) {
                 throw error;
             }
             problems.push({ path, message: error.message });
+            if (before && (await held(before))) {
+                options.onKept?.(path, before.size);
+                return before;
+            }
             return null;
         }
         if (read.ids.length <= INLINE_CHUNKS) {
@@ -121,6 +124,9 @@ export async function backup(repository, source, options = {}) {
                 problems.push({ path: child, message: now.unreadable });
                 if (earlier) {
                     entries.push(earlier);
+                    if (await held(earlier)) {
+                        options.onKept?.(child, earlier.size);
+                    }
                 }
                 continue;
             }

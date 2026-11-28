@@ -23,6 +23,7 @@ import {
 } from 'src/services/preservation-worker.service.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { libraryAssetFromFile } from 'src/utils/library-scan.js';
+import { leaseMargin } from 'src/utils/operation-execution.js';
 import {
   PRESERVATION_FORMAT,
   PRESERVATION_SCHEMA_VERSION,
@@ -753,6 +754,9 @@ describe(PreservationWorkerService.name, () => {
           });
           await copy.started;
           await vi.advanceTimersByTimeAsync(PRESERVATION_TICK_MS);
+          // one failed renewal proves nothing: the copy goes on until the lease is nearly over
+          expect(copy.signal.aborted).toBe(renewal === 'refused');
+          await vi.advanceTimersByTimeAsync(PRESERVATION_LEASE_MS - leaseMargin(PRESERVATION_LEASE_MS));
           expect(copy.signal.aborted).toBe(true);
           expect(returned).toBe(false);
 

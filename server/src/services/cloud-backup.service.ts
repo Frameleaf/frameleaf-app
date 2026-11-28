@@ -190,6 +190,7 @@ import {
 import { ownerBackupHistoryPage, ownerThumbnail } from 'src/utils/cloud-backup-owner.js';
 import {
   type BackupRecoveryHistory,
+  type BackupSnapshotRecord,
   appendBackupSnapshot,
   backupRecoveryHistorySchema,
   backupRecoveryPackageSchema,
@@ -286,13 +287,19 @@ import {
 } from 'src/utils/locked-backup.js';
 import { ManagedBackupAuthorizationError, managedBackupSession } from 'src/utils/managed-backup-session.js';
 import { handlePromiseError } from 'src/utils/misc.js';
-import { OperationClaimLostError, settleOperationStop, withOperationExecution } from 'src/utils/operation-execution.js';
+import {
+  OPERATION_HANDBACK_MS,
+  OperationClaimLostError,
+  settleOperationStop,
+  withOperationExecution,
+} from 'src/utils/operation-execution.js';
 import {
   DRILL_REPORT_SIGNING_PREFIX,
   type SignedDrillReport,
   drillReportOf,
   signDrillReport,
 } from 'src/utils/restore-drill-report.js';
+import { ScheduleLock } from 'src/utils/schedule-lock.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
 import { isFileRootReachable } from 'src/utils/storage-reach.js';
 
@@ -473,7 +480,7 @@ export class CloudBackupService {
   private stopping = false;
   private readonly workerId = `cloud-backup-${randomUUID()}`;
   /** FL-164: this process holds the schedule (`DatabaseLock.FrameleafCloudBackupCheck`). */
-  private scheduleLock = false;
+  private schedule?: ScheduleLock<SystemConfig>;
   /** FL-1337: the managed lost-original reads of this process, one after another (each rotates the key). */
   private managedLostOriginalReads: Promise<unknown> = Promise.resolve();
   /** FL-164: the last manifest a restore list read, so paging through it reads the bucket once. */
@@ -1383,21 +1390,24 @@ export class CloudBackupService {
    */
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
-    this.scheduleLock = await this.databaseRepository.tryLock(DatabaseLock.FrameleafCloudBackupCheck);
-    if (!this.scheduleLock) {
-      return;
-    }
-    const backup = newConfig.frameleafCloud.cloudBackup;
-    // FL-362: scheduled runs are started by the one backup schedule (`BackupSequenceService`), after
-    // the library data copy and Buddy Backup; only the verification check keeps a timer here.
-    this.cronRepository.create({
-      name: CLOUD_BACKUP_VERIFY_CRON,
-      expression: VERIFY_CHECK_EXPRESSION,
-      onTick: () =>
-        handlePromiseError(this.jobRepository.queue({ name: JobName.CloudBackupVerify, data: {} }), this.logger),
-      // FL-1677: the hourly check also carries on a run the upload hours paused
-      start: backup.enabled && backup.target !== 'off' && (backup.verifyWeekly || backup.uploadHours.enabled),
+    const schedule = new ScheduleLock<SystemConfig>({
+      database: this.databaseRepository,
+      logger: this.logger,
+      lock: DatabaseLock.FrameleafCloudBackupCheck,
+      setUp: ({ frameleafCloud: { cloudBackup: backup } }) => {
+        // FL-362: scheduled runs are started by the one backup schedule (`BackupSequenceService`), after
+        // the library data copy and Buddy Backup; only the verification check keeps a timer here.
+        this.cronRepository.create({
+          name: CLOUD_BACKUP_VERIFY_CRON,
+          expression: VERIFY_CHECK_EXPRESSION,
+          onTick: () => schedule.tick(() => this.jobRepository.queue({ name: JobName.CloudBackupVerify, data: {} })),
+          // FL-1677: the hourly check also carries on a run the upload hours paused
+          start: backup.enabled && backup.target !== 'off' && (backup.verifyWeekly || backup.uploadHours.enabled),
+        });
+      },
     });
+    this.schedule = schedule;
+    await schedule.start(newConfig);
   }
 
   @OnEvent({ name: 'ConfigUpdate', server: true })
@@ -1406,7 +1416,7 @@ export class CloudBackupService {
     if (backup.keyMode !== 'own-memory' || (oldConfig.frameleafCloud.cloudBackup.enabled && !backup.enabled)) {
       this.clearMemoryKey();
     }
-    if (!this.scheduleLock) {
+    if (!this.schedule?.update(newConfig)) {
       return;
     }
     this.cronRepository.update({
@@ -1729,6 +1739,7 @@ export class CloudBackupService {
   @OnEvent({ name: 'AppShutdown' })
   async onShutdown() {
     this.stopping = true;
+    await this.schedule?.stop();
     if (this.tickHandle) {
       clearInterval(this.tickHandle);
       this.tickHandle = undefined;
@@ -1784,6 +1795,7 @@ export class CloudBackupService {
       {
         renew: () =>
           this.operations.heartbeat(operation.id, claimToken, CLOUD_BACKUP_LEASE_MS, { requireActiveClaim: true }),
+        leaseMs: CLOUD_BACKUP_LEASE_MS,
         stopped: () => this.stopping,
       },
       async () => {
@@ -1793,6 +1805,12 @@ export class CloudBackupService {
           // Stopped mid-run (an upgrade, a restart): hand the run back now so the next worker resumes it from its
           // checkpoint. Left to lapse, the lease sweep fails this kind outright. A run that settled itself no
           // longer holds this claim, so this changes nothing for it.
+          if (executionSignal()?.reason instanceof OperationClaimLostError) {
+            // ended for its claim after its last step, so nothing there settled it
+            await settleOperationStop(this.operations, operation, claimToken).catch((error) =>
+              this.logger.warn(`Cloud backup run ${operation.id} was not handed back: ${error}`),
+            );
+          }
           if (this.stopping) {
             await this.operations
               .requeue(operation.id, claimToken, { delayMs: 0, returnAttempt: true, requireActiveClaim: true })
@@ -2726,7 +2744,10 @@ export class CloudBackupService {
               )
                 controller.abort(stopRequested);
             })
-            .catch((error: unknown) => controller.abort(error));
+            // the lease decides whether the run goes on, not one count that could not be written
+            .catch((error: unknown) =>
+              this.logger.warn(`Cloud backup run ${run.id}: could not write its progress: ${errorMessage(error)}`),
+            );
         },
       });
       run.summary = outcome.summary;
@@ -3195,6 +3216,11 @@ export class CloudBackupService {
       if (current.cancelRequestedAt)
         await this.operations.acknowledgeCancel(operation.id, claimToken, { released: false });
       else if (current.pauseRequestedAt) await this.operations.settlePause(operation.id, claimToken);
+      else
+        await this.operations.requeue(operation.id, claimToken, {
+          delayMs: OPERATION_HANDBACK_MS,
+          returnAttempt: true,
+        });
     }
     return true;
   }
@@ -5623,7 +5649,7 @@ export class CloudBackupService {
         existing.descriptor.manifest.ciphertextSha256 !== stored.ciphertextSha256
       )
         throw new Error('Completed snapshot differs from its trusted receipt');
-      if (run.metadata.target === 'managed') await this.cloudBackup.reportSnapshot(await this.managedApi(), existing);
+      if (run.metadata.target === 'managed') await this.reportSnapshot(history!, existing);
       return;
     }
     const prior = history && selectBackupSnapshot(history).record;
@@ -5654,8 +5680,34 @@ export class CloudBackupService {
       },
       signer,
     );
-    await writeBackupHistory(path, appendBackupSnapshot(history, record));
-    if (run.metadata.target === 'managed') await this.cloudBackup.reportSnapshot(await this.managedApi(), record);
+    const extended = appendBackupSnapshot(history, record);
+    await writeBackupHistory(path, extended);
+    if (run.metadata.target === 'managed') await this.reportSnapshot(extended, record);
+  }
+
+  /**
+   * Report a record of the signed history to Frameleaf Cloud. Cloud takes each record only after the one before
+   * it, so when it says this one does not follow its newest, the records it never received (a report that failed
+   * after the record was signed here) go first, oldest first. A record it already has is accepted again.
+   */
+  private async reportSnapshot(history: BackupRecoveryHistory, record: BackupSnapshotRecord) {
+    const api = await this.managedApi();
+    try {
+      await this.cloudBackup.reportSnapshot(api, record);
+    } catch (error) {
+      if (cloudErrorCode(error) !== 'snapshot-conflict') throw error;
+      const { vaultId, sequence } = record.descriptor;
+      const last = await this.cloudBackup.lastReportedSnapshot(api, vaultId);
+      const missed = history.snapshots
+        .filter(({ descriptor }) => descriptor.sequence > last && descriptor.sequence < sequence)
+        .toSorted((a, b) => a.descriptor.sequence - b.descriptor.sequence);
+      if (missed.length === 0) throw error;
+      for (const earlier of missed) {
+        await this.cloudBackup.reportSnapshot(api, earlier);
+      }
+      this.logger.log(`Reported ${missed.length} earlier cloud backup(s) to Frameleaf Cloud`);
+      await this.cloudBackup.reportSnapshot(api, record);
+    }
   }
 
   private readClientKeys(file: string, legacyKey: Buffer, vaultId: string, cache = true) {

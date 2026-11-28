@@ -31,7 +31,7 @@ import {
   nextBackupPlace,
 } from 'src/utils/backup-sequence.js';
 import { getConfig } from 'src/utils/config.js';
-import { handlePromiseError } from 'src/utils/misc.js';
+import { ScheduleLock } from 'src/utils/schedule-lock.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
 
 export const BACKUP_SEQUENCE_CRON = 'backupSequence';
@@ -62,7 +62,7 @@ const WATCH_INTERVAL_MS = 30_000;
  */
 @Injectable()
 export class BackupSequenceService {
-  private lock = false;
+  private schedule?: ScheduleLock<SystemConfig>;
   private timer?: NodeJS.Timeout;
   private moving?: Promise<void>;
 
@@ -100,23 +100,28 @@ export class BackupSequenceService {
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
-    this.lock = await this.databaseRepository.tryLock(DatabaseLock.BackupSequence);
-    if (!this.lock) {
-      return;
-    }
-    this.cronRepository.create({
-      name: BACKUP_SEQUENCE_CRON,
-      expression: await this.scheduleFor(newConfig),
-      onTick: () => handlePromiseError(this.jobRepository.queue({ name: JobName.BackupSequence }), this.logger),
-      // Always running: which places a run visits is decided when it starts.
-      start: true,
+    const schedule = new ScheduleLock<SystemConfig>({
+      database: this.databaseRepository,
+      logger: this.logger,
+      lock: DatabaseLock.BackupSequence,
+      setUp: async (config) => {
+        this.cronRepository.create({
+          name: BACKUP_SEQUENCE_CRON,
+          expression: await this.scheduleFor(config),
+          onTick: () => schedule.tick(() => this.jobRepository.queue({ name: JobName.BackupSequence })),
+          // Always running: which places a run visits is decided when it starts.
+          start: true,
+        });
+        this.timer = setInterval(() => this.watch(), WATCH_INTERVAL_MS);
+      },
     });
-    this.timer = setInterval(() => this.watch(), WATCH_INTERVAL_MS);
+    this.schedule = schedule;
+    await schedule.start(newConfig);
   }
 
   @OnEvent({ name: 'ConfigUpdate', server: true })
   async onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
-    if (!this.lock) {
+    if (!this.schedule?.update(newConfig)) {
       return;
     }
     this.cronRepository.update({ name: BACKUP_SEQUENCE_CRON, expression: await this.scheduleFor(newConfig) });
@@ -124,6 +129,7 @@ export class BackupSequenceService {
 
   @OnEvent({ name: 'AppShutdown' })
   async onShutdown() {
+    await this.schedule?.stop();
     if (this.timer) {
       clearInterval(this.timer);
     }
@@ -160,7 +166,7 @@ export class BackupSequenceService {
 
   /** Looks whether the place a run waits for has finished. One look at a time. */
   watch() {
-    if (!this.lock || this.moving) {
+    if (!this.schedule?.held || this.moving) {
       return;
     }
     this.moving = this.move()

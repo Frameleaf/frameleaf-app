@@ -1,4 +1,5 @@
 import { type Repository, memoryStore } from '@frameleaf/backup-core';
+import { LOCKED_MAGIC } from '@frameleaf/locked-crypto';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,6 +15,32 @@ import {
 } from 'src/services/cloud-backup-run.js';
 import { fileTreePath, treeKey } from 'src/utils/cloud-backup-catalog.js';
 import { type VaultKeyring, openVault, readVaultCatalog, readVaultFile } from 'src/utils/cloud-backup-vault.js';
+
+/** Files this run cannot look at (`stat`) or cannot read, by path: a stale mount, a failing disk. */
+const broken = vitest.hoisted(() => ({ stat: new Set<string>(), read: new Set<string>() }));
+const failure = vitest.hoisted(
+  () => (code: string, path: string) => Object.assign(new Error(`${code}: ${path}`), { code }),
+);
+vitest.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    stat: (path: string) => (broken.stat.has(path) ? Promise.reject(failure('ESTALE', path)) : actual.stat(path)),
+  };
+});
+vitest.mock('node:fs', async (original) => {
+  const actual = await original<typeof import('node:fs')>();
+  return {
+    ...actual,
+    createReadStream: (path: string, ...rest: never[]) => {
+      const stream = actual.createReadStream(path, ...rest);
+      if (broken.read.has(path)) {
+        stream.destroy(failure('EIO', path));
+      }
+      return stream;
+    },
+  };
+});
 
 const sha256 = (body: Buffer) => createHash('sha256').update(body).digest('hex');
 const OWNER = '0195a1b2-0000-7000-8000-00000000000a';
@@ -72,6 +99,8 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
     vitest.clearAllMocks();
   });
   afterEach(async () => {
+    broken.stat.clear();
+    broken.read.clear();
     await rm(root, { recursive: true, force: true });
   });
 
@@ -241,6 +270,88 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
     expect((await content(first.stored.key, gone)).length).toBe(90_000);
     // Almost nothing new was stored: the sidecar, the trees and the catalog.
     expect(second.stored.snapshot.stats.storedBytes).toBeLessThan(10_000);
+  });
+
+  describe('a file that is there but cannot be read', () => {
+    const touch = (path: string) => utimes(path, new Date(), new Date(Date.now() + 5000));
+
+    it('keeps what the last backup holds of it, described as that backup did, and counts it', async () => {
+      const first = await run();
+      const one = join(media, 'library', 'a', 'one.jpg');
+      const two = join(media, 'library', 'a', 'two.mov');
+      await touch(one);
+      broken.read.add(one);
+      broken.stat.add(two);
+
+      const second = await run();
+      expect(second).toMatchObject({ missing: 2, changed: 0, uploaded: 0, skipped: 3 });
+      const before = await readVaultCatalog(repository, first.stored.snapshot);
+      const catalog = await readVaultCatalog(repository, second.stored.snapshot);
+      for (const [id, path] of [
+        [A1, one],
+        [A2, two],
+      ]) {
+        expect(catalog.assets[id].files[0]).toEqual(before.assets[id].files[0]);
+        const key = catalog.assets[id].files[0].objectKey!;
+        expect((await content(second.stored.key, key)).equals(bodies[path])).toBe(true);
+      }
+      expect(second.summary.originals.map(({ assetId }) => assetId)).toEqual([A1, A2, B1]);
+
+      // and it is backed up as it is once it can be read again
+      broken.read.clear();
+      broken.stat.clear();
+      const body = randomBytes(60_000);
+      await writeFile(one, body);
+      const third = await run();
+      expect(third).toMatchObject({ missing: 0, changed: 0, uploaded: 1 });
+      expect((await readVaultCatalog(repository, third.stored.snapshot)).assets[A1].files[0].sha256).toBe(sha256(body));
+    });
+
+    it('is left out when no earlier backup holds it, and counted', async () => {
+      broken.read.add(join(media, 'library', 'a', 'one.jpg'));
+      broken.stat.add(join(media, 'library', 'a', 'two.mov'));
+      const outcome = await run();
+      expect(outcome).toMatchObject({ missing: 2, changed: 0, uploaded: 3 });
+      const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
+      expect(Object.keys(catalog.assets)).toEqual([A1, B1]);
+      expect(catalog.assets[A1].files.map(({ role }) => role)).toEqual(['sidecar']);
+      expect(outcome.summary.originals.map(({ assetId }) => assetId)).toEqual([B1]);
+    });
+
+    it('is left out when what the last backup holds of it is damaged', async () => {
+      await run();
+      const two = join(media, 'library', 'a', 'two.mov');
+      broken.stat.add(two);
+      await repository.recordDamagedPacks([...new Set(repository.index.values().map(({ pack }) => pack))]);
+      const outcome = await run();
+      expect(outcome).toMatchObject({ missing: 1 });
+      expect(Object.keys((await readVaultCatalog(repository, outcome.stored.snapshot)).assets)).toEqual([A1, B1]);
+    });
+
+    it('keeps the checksum recorded for an encrypted original, and adds none to a plain one', async () => {
+      const two = join(media, 'library', 'a', 'two.mov');
+      await writeFile(two, Buffer.concat([Buffer.from(LOCKED_MAGIC, 'latin1'), bodies[two]]));
+      const using = (checksum: string) => {
+        const made = index();
+        const details = made.getAssetDetails.getMockImplementation()!;
+        made.getAssetDetails.mockImplementation(async (ids) => {
+          const found = await details(ids);
+          for (const item of found.values()) {
+            Object.assign(item.record, { checksum, checksumAlgorithm: 'sha1' });
+          }
+          return found;
+        });
+        return made;
+      };
+      await run({}, using('ab'.repeat(20)));
+      broken.stat.add(join(media, 'library', 'a', 'one.jpg'));
+      broken.stat.add(two);
+      const outcome = await run({}, using('cd'.repeat(20)));
+      const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
+      expect(catalog.assets[A2]).toMatchObject({ checksum: 'ab'.repeat(20), checksumAlgorithm: 'sha1' });
+      expect(catalog.assets[A1].files).toHaveLength(2);
+      expect(catalog.assets[A1]).not.toHaveProperty('checksum');
+    });
   });
 
   it('leaves out the accounts the licence does not cover', async () => {

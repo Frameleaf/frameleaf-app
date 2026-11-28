@@ -55,6 +55,7 @@ import {
 } from 'src/utils/cloud-backup-key-channel.js';
 import {
   type BackupRecoveryHistory,
+  type BackupSnapshotRecord,
   appendBackupSnapshot,
   readBackupHistory,
   selectBackupSnapshot,
@@ -74,6 +75,7 @@ import { lockedKeyBackupFiles } from 'src/utils/locked-backup.js';
 import { ManagedBackupAuthorizationError } from 'src/utils/managed-backup-session.js';
 import { retainFile } from 'src/utils/media-health-roots.js';
 import { OperationDeadlineError, withOperationExecution } from 'src/utils/operation-execution.js';
+import { SCHEDULE_LOCK_INTERVAL_MS } from 'src/utils/schedule-lock.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { packHolding, storeTestBackup, versionedMemoryStore } from 'test/fixtures/cloud-backup-vault.js';
 import { cloudContractFixture, cloudRepositoryGrant } from 'test/fixtures/frameleaf-cloud-contracts.js';
@@ -882,7 +884,7 @@ describe(CloudBackupService.name, () => {
         ).checkpointTask(operation, 'claim-1', { checked: processed }, { processed, total: 10, progress: 10 });
       let advance!: (processed: number) => Promise<string>;
       const task = withOperationExecution(
-        { renew: () => Promise.resolve(true), pollMs: 10, deadlineMs: 100, idleMs: 100 },
+        { renew: () => Promise.resolve(true), leaseMs: 60_000, pollMs: 10, deadlineMs: 100, idleMs: 100 },
         async () => {
           const signal = executionSignal()!;
           const context = operationExecution.getStore()!;
@@ -1892,6 +1894,79 @@ describe(CloudBackupService.name, () => {
       expect(metadata[SystemMetadataKey.FrameleafCloudBackup]).toMatchObject({ lastRun: { status: 'cancelled' } });
     });
 
+    it('hands a run whose claim it still holds back to the queue when its execution ends', async () => {
+      const started = Promise.withResolvers<void>();
+      databaseBackup.createDatabaseBackup.mockImplementationOnce(() => {
+        const signal = executionSignal()!;
+        started.resolve();
+        return new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+        );
+      });
+      operations.getOfKind.mockResolvedValue(runOperation({ claimToken: 'claim-1' }));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const task = sut.run(runOperation(), 'claim-1');
+        await started.promise;
+        sut['stopping'] = true;
+        await vi.advanceTimersByTimeAsync(5000);
+        await task;
+      } finally {
+        sut['stopping'] = false;
+        vi.useRealTimers();
+      }
+      expect(operations.requeue).toHaveBeenCalledWith(
+        RUN_ID,
+        'claim-1',
+        expect.objectContaining({ returnAttempt: true }),
+      );
+      expect(operations.fail).not.toHaveBeenCalled();
+    });
+
+    it('carries on when renewals and progress writes fail for a while', async () => {
+      const started = Promise.withResolvers<AbortSignal>();
+      const release = Promise.withResolvers<void>();
+      const dump = databaseBackup.createDatabaseBackup.getMockImplementation()!;
+      databaseBackup.createDatabaseBackup.mockImplementationOnce(async (...args: unknown[]) => {
+        started.resolve(executionSignal()!);
+        await release.promise;
+        return dump(...args);
+      });
+      const batches = [[asset('asset-1', null), asset('asset-2', null)]];
+      index.listAssets.mockReset().mockImplementation(() => {
+        // the next count is due
+        vi.setSystemTime(Date.now() + 60_000);
+        return Promise.resolve(batches.shift() ?? []);
+      });
+      operations.heartbeat.mockRejectedValue(new Error('pool timeout'));
+      let failed = 0;
+      operations.setBulkResult.mockImplementation((_id: string, _token: string, { result }: any) => {
+        // the counts while files are read, after the checkpoint that names the phase
+        if (result.phase === 'assets' && result.total !== null) {
+          failed++;
+          return Promise.reject(new Error('pool timeout'));
+        }
+        return Promise.resolve(running);
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const task = sut.run(runOperation(), 'claim-1');
+        const signal = await started.promise;
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(operations.heartbeat.mock.calls.length).toBeGreaterThan(5);
+        expect(signal.aborted).toBe(false);
+        vi.useRealTimers();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        release.resolve();
+        await task;
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(failed).toBeGreaterThan(0);
+      expect(operations.complete).toHaveBeenCalled();
+      expect(operations.fail).not.toHaveBeenCalled();
+    });
+
     it('records a stored backup on the next claim when the last one stopped before recording it, once', async () => {
       index.finishManifest.mockRejectedValueOnce(new Error('database went away'));
       operations.fail.mockResolvedValueOnce('retrying');
@@ -2104,6 +2179,42 @@ describe(CloudBackupService.name, () => {
       mocks.user.getAdmin.mockResolvedValue({ id: 'admin-1' } as never);
     });
 
+    it('takes the schedule over when its lock is free, and works only while it holds it', async () => {
+      vi.useFakeTimers();
+      mocks.cron.create.mockReturnValue();
+      try {
+        mocks.database.tryLock.mockResolvedValue(false);
+        await sut.onConfigInit({ newConfig: scheduled() });
+        expect(mocks.cron.create).not.toHaveBeenCalled();
+
+        mocks.database.tryLock.mockResolvedValue(true);
+        await vi.advanceTimersByTimeAsync(SCHEDULE_LOCK_INTERVAL_MS);
+        expect(mocks.cron.create).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: CLOUD_BACKUP_VERIFY_CRON }),
+        );
+
+        const { onTick } = mocks.cron.create.mock.calls[0][0];
+        mocks.database.holdsLock.mockResolvedValue(true);
+        mocks.job.queue.mockClear();
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: JobName.CloudBackupVerify }),
+        );
+
+        mocks.database.holdsLock.mockResolvedValue(false);
+        mocks.database.tryLock.mockResolvedValue(false);
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledTimes(1);
+
+        await sut.onShutdown();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('runs the schedule on the one server that holds its lock', async () => {
       mocks.cron.create.mockReturnValue();
       mocks.cron.update.mockReturnValue();
@@ -2168,6 +2279,30 @@ describe(CloudBackupService.name, () => {
         DatabaseLock.FrameleafCloudBackup,
         { alsoKinds: [MediaOperationKind.CloudRestore] },
       );
+    });
+
+    it('skips that clean-up, and says so, after a run that could not read a file', async () => {
+      keys.read.mockResolvedValue(keyFileOf());
+      // there, but not a file that can be read
+      const originalPath = `${MEDIA.root}/unreadable/asset-9.jpg`;
+      await mkdir(originalPath, { recursive: true });
+      index.listAssets
+        .mockReset()
+        .mockResolvedValueOnce([asset('asset-1', null), { ...asset('asset-9', null), originalPath }])
+        .mockResolvedValue([]);
+
+      const snapshot = { version: 1, bucketRef: ref, keyFingerprint: fingerprint, scheduled: true };
+      await sut.run(operationOf({ snapshot }), 'claim-1');
+
+      expect(operations.complete).toHaveBeenCalled();
+      expect(operations.createExclusive).not.toHaveBeenCalledWith(
+        expect.objectContaining({ snapshot: expect.objectContaining({ task: 'prune' }) }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(metadata[SystemMetadataKey.FrameleafCloudBackup]).toMatchObject({
+        lastRun: { status: 'completed', missing: 1 },
+      });
     });
 
     /** A schedule far from the fixed "now" below, so the quiet hour before a backup never interferes. */
@@ -2336,6 +2471,101 @@ describe(CloudBackupService.name, () => {
       mocks.frameleafCloud.accessToken.mockResolvedValue({ accessToken: 'token' } as never);
       cloudBackup.rotate.mockResolvedValue(rotated);
       vi.mocked(selectBackupLocation).mockResolvedValue({ ...grant.location, probeUrl: grant.endpoint });
+    });
+
+    describe('reporting signed backups in order', () => {
+      const RUNS = ['1', '2', '3'].map((last) => `0195a1b2-0000-7000-8000-00000000e00${last}`);
+      const MANIFESTS = ['1', '2', '3'].map((last) => `0195a1b2-0000-7000-8000-00000000d00${last}`);
+      /** Frameleaf Cloud's side: a record must be one more than its newest and chained to it; the same one again is accepted. */
+      let held: BackupSnapshotRecord[];
+      let failing: number;
+      const down = () => new FrameleafCloudError(MlAdmissionRefusal.CloudUnavailable, 503, 'down', null);
+
+      beforeEach(() => {
+        held = [];
+        failing = 0;
+        index.createManifest.mockReset();
+        for (const id of MANIFESTS) {
+          index.createManifest.mockImplementationOnce(({ key }: { key: string }) => Promise.resolve({ id, key }));
+        }
+        cloudBackup.listSnapshots.mockImplementation((_api: unknown, _vault: string, after: number) =>
+          Promise.resolve(held.filter(({ descriptor }) => descriptor.sequence > after)),
+        );
+        cloudBackup.lastReportedSnapshot = vi.fn(() => Promise.resolve(held.at(-1)?.descriptor.sequence ?? 0));
+        cloudBackup.reportSnapshot.mockImplementation((_api: unknown, record: BackupSnapshotRecord) => {
+          if (failing-- > 0) {
+            return Promise.reject(down());
+          }
+          if (held.some(({ digest }) => digest === record.digest)) {
+            return Promise.resolve();
+          }
+          const head = held.at(-1);
+          if (
+            record.descriptor.sequence !== (head?.descriptor.sequence ?? 0) + 1 ||
+            record.descriptor.previousDigest !== (head?.digest ?? null)
+          ) {
+            return Promise.reject(
+              new FrameleafCloudError(
+                MlAdmissionRefusal.CloudUnavailable,
+                409,
+                'conflict',
+                errorEnvelopeSchema.parse({ code: 'snapshot-conflict' }),
+              ),
+            );
+          }
+          held.push(record);
+          return Promise.resolve();
+        });
+      });
+      const backUp = (id: string) => sut.run({ ...managedOperation(), id }, `claim-${id}`);
+      const local = async () =>
+        (await readBackupHistory(
+          join(
+            identityDir,
+            readdirSync(identityDir).find((name) => name.startsWith('cloud-backup-history-'))!,
+          ),
+        ))!;
+
+      it('reports a backup Cloud did not hear of before the next one, which then succeeds', async () => {
+        failing = 1;
+        await backUp(RUNS[0]);
+        expect(operations.fail).toHaveBeenCalledTimes(1);
+        expect(held).toEqual([]);
+
+        await backUp(RUNS[1]);
+        expect(operations.complete).toHaveBeenCalledTimes(1);
+        expect(held.map(({ descriptor }) => descriptor.sequence)).toEqual([1, 2]);
+        expect((await local()).snapshots.map(({ digest }) => digest)).toEqual(held.map(({ digest }) => digest));
+      });
+
+      it('catches up a server that is several backups behind, and carries on where it stopped', async () => {
+        failing = 1;
+        await backUp(RUNS[0]);
+        // the catch-up itself is cut short: nothing is lost, and nothing is signed again
+        cloudBackup.lastReportedSnapshot.mockRejectedValueOnce(down());
+        await backUp(RUNS[1]);
+        expect(held).toEqual([]);
+        expect(operations.complete).not.toHaveBeenCalled();
+        const signed = (await local()).snapshots;
+
+        await backUp(RUNS[2]);
+        expect(operations.complete).toHaveBeenCalledTimes(1);
+        expect(held.map(({ descriptor }) => descriptor.sequence)).toEqual([1, 2, 3]);
+        expect(held.slice(0, 2)).toEqual(signed);
+      });
+
+      it('refuses a history that does not continue the one Cloud holds', async () => {
+        await backUp(RUNS[0]);
+        held = [{ ...held[0], digest: 'f'.repeat(64) }];
+        await backUp(RUNS[1]);
+        expect(operations.complete).toHaveBeenCalledTimes(1);
+        expect(operations.fail).toHaveBeenCalledWith(
+          RUNS[1],
+          expect.any(String),
+          expect.objectContaining({ error: 'conflict' }),
+        );
+        expect(held).toHaveLength(1);
+      });
     });
 
     it('exports through renewable restore-only managed credentials, including read-only storage', async () => {

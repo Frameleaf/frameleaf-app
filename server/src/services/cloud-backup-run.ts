@@ -74,7 +74,7 @@ export type CloudBackupRunOutcome = {
   /** Files read and sent now, and files taken from the previous backup without reading them. */
   uploaded: number;
   skipped: number;
-  /** Files that were gone, and files that changed or could not be read; the next run backs those up. */
+  /** Files that were gone or could not be read, and files that changed while they were read; the next run backs those up. */
   missing: number;
   changed: number;
   lockedKeyOwners: string[];
@@ -195,6 +195,8 @@ export class CloudBackupRunner {
     await mkdir(options.scratch, { recursive: true, mode: 0o700 });
 
     let summary: CloudBackupRunSummary | undefined;
+    // files that could not be read and stay as the last backup holds them, with their size there
+    const kept = new Map<string, number>();
     const filesTotal = keys.length + files.length + 2;
     const source: BackupSource = new BackupSource(
       [
@@ -204,7 +206,15 @@ export class CloudBackupRunner {
         {
           name: 'catalog',
           files: async () => {
-            summary = await this.writeCatalog(catalogPath, source, [...keys, ...files], databaseKey, options, outcome);
+            summary = await this.writeCatalog(
+              catalogPath,
+              source,
+              [...keys, ...files],
+              databaseKey,
+              kept,
+              options,
+              outcome,
+            );
             return [{ treePath: CATALOG_PATH, path: catalogPath, required: true }];
           },
         },
@@ -218,6 +228,7 @@ export class CloudBackupRunner {
         snapshotId: options.snapshotId,
         time: new Date(options.createdAt),
         signal,
+        onKept: (path, size) => kept.set(treeKey(path), size),
         onProgress: ({ files: done, bytes, storedBytes }) =>
           options.onProgress?.({ files: done, filesTotal, bytes, storedBytes }),
       });
@@ -322,14 +333,16 @@ export class CloudBackupRunner {
    * The catalog, written to a file once the engine has been through everything else. For each file the
    * run listed it records what the snapshot holds: the hash of what the engine read, or, for a file the
    * engine took from the previous backup unread, the hash the previous catalog has for it. A file that was
-   * gone, or that could not be read to its end, is left out and counted. Memory holds one page of item
-   * details at a time.
+   * gone, or that could not be read to its end, is counted as missing: it is left out, unless the engine kept
+   * what the previous backup holds of it, which is then described as that backup's catalog does. Memory holds
+   * one page of item details at a time.
    */
   private async writeCatalog(
     path: string,
     source: BackupSource,
     files: RunFile[],
     databaseKey: string,
+    kept: ReadonlyMap<string, number>,
     options: Parameters<CloudBackupRunner['run']>[0],
     outcome: Omit<CloudBackupRunOutcome, 'stored' | 'summary'>,
   ): Promise<CloudBackupRunSummary> {
@@ -341,7 +354,10 @@ export class CloudBackupRunner {
     const database = { key: databaseKey, sha256: dump.sha256, size: dump.size };
 
     // Read only when something was taken from the previous backup unread. The engine's index is loaded by now.
-    let previous: Map<string, { sha256: string; size: number }> | undefined;
+    type Earlier = CloudBackupManifestFile & {
+      checksum?: Pick<CloudBackupAssetRecord, 'checksum' | 'checksumAlgorithm'>;
+    };
+    let previous: Map<string, Earlier> | undefined;
     const earlier = async (tree: string) => {
       if (!previous) {
         previous = new Map();
@@ -349,27 +365,54 @@ export class CloudBackupRunner {
         if (last) {
           const catalog = await readVaultCatalog(repository, await repository.readSnapshot(last.key));
           for (const file of catalogFiles(catalog)) {
-            previous.set(file.objectKey!, { sha256: file.sha256, size: file.size });
+            previous.set(file.objectKey!, file);
+          }
+          for (const { checksum, checksumAlgorithm, files } of Object.values(catalog.assets)) {
+            const original = checksum && files.find(({ role }) => role === 'original');
+            if (original) {
+              previous.set(original.objectKey!, { ...original, checksum: { checksum, checksumAlgorithm } });
+            }
           }
         }
       }
       return previous.get(tree);
     };
 
+    // A file that could not be read is not in this backup as it is now, so it counts like one that is gone
+    // (FL-1769: the clean-up must not remove an older backup of it); its earlier copy stays in this one if the
+    // engine still holds it and the last catalog says what it is.
+    const leftOut = async (file: RunFile): Promise<CloudBackupManifestFile | null> => {
+      outcome.missing++;
+      const size = kept.get(file.tree);
+      const before = size === undefined ? undefined : await earlier(file.tree);
+      if (!before || before.size !== size) {
+        return null;
+      }
+      if (file.role === 'original' && file.assetId) {
+        keptOriginals.set(file.assetId, before.checksum ?? {});
+      }
+      return {
+        role: file.role,
+        path: file.path,
+        objectKey: file.tree,
+        sha256: before.sha256,
+        size: before.size,
+        mtime: before.mtime,
+      };
+    };
+
     const stored = async (file: RunFile): Promise<CloudBackupManifestFile | null> => {
       const listed = source.listed.get(file.tree);
       if (!listed) {
         // gone when its folder was listed, or it could not be looked at
-        outcome[source.missing.has(file.tree) ? 'missing' : 'changed']++;
-        return null;
+        return leftOut(file);
       }
       let read: { sha256: string; size: number };
       let sealed: string | null;
       if (source.opened.has(file.tree)) {
         const hashed = source.hashed.get(file.tree);
         if (!hashed) {
-          outcome.changed++;
-          return null;
+          return leftOut(file);
         }
         read = hashed;
         // FL-738: encrypted or not as stored, whatever the file on disk is by now
@@ -404,6 +447,8 @@ export class CloudBackupRunner {
       };
     };
     const sealedOriginals = new Map<string, boolean>();
+    /** FL-738: an original kept from the last backup keeps the checksum recorded for it there, or none. */
+    const keptOriginals = new Map<string, Pick<CloudBackupAssetRecord, 'checksum' | 'checksumAlgorithm'>>();
 
     const summary: CloudBackupRunSummary = { assets: 0, files: 0, bytes: 0, originals: [], database };
     const count = (file: CloudBackupManifestFile) => {
@@ -474,6 +519,7 @@ export class CloudBackupRunner {
             ...(known && {
               // FL-738: the item's checksum is kept only for an original that is encrypted in this backup
               ...backupRecordFor(known.record, !!original && (sealedOriginals.get(assetId) ?? false)),
+              ...keptOriginals.get(assetId),
               details: known.details,
             }),
           });

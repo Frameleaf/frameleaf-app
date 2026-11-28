@@ -18,6 +18,7 @@ import {
   UserStatus,
 } from 'src/enum.js';
 import { LibraryService } from 'src/services/library.service.js';
+import { SCHEDULE_LOCK_INTERVAL_MS } from 'src/utils/schedule-lock.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { UserFactory } from 'test/factories/user.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
@@ -122,6 +123,53 @@ describe(LibraryService.name, () => {
       await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
 
       expect(mocks.storage.watch).not.toHaveBeenCalled();
+    });
+
+    it('takes the schedule over when its lock is free, and works only while it holds it', async () => {
+      vi.useFakeTimers();
+      mocks.cron.create.mockReturnValue();
+      mocks.job.queue.mockResolvedValue();
+      const close = vi.fn().mockResolvedValue(undefined);
+      const library = factory.library({ importPaths: ['/foo'] });
+      mocks.library.getAll.mockResolvedValue([library]);
+      mocks.library.get.mockResolvedValue(library);
+      mocks.storage.watch.mockImplementation(makeMockWatcher({ close }));
+      try {
+        mocks.database.tryLock.mockResolvedValue(false);
+        await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+        expect(mocks.cron.create).not.toHaveBeenCalled();
+
+        mocks.database.tryLock.mockResolvedValue(true);
+        await vi.advanceTimersByTimeAsync(SCHEDULE_LOCK_INTERVAL_MS);
+        expect(mocks.cron.create).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: CronJob.LibraryScan }),
+        );
+        // the folders are watched from then on
+        expect(mocks.storage.watch).toHaveBeenCalledTimes(1);
+        expect(close).not.toHaveBeenCalled();
+
+        const { onTick } = mocks.cron.create.mock.calls[0][0];
+        mocks.database.holdsLock.mockResolvedValue(true);
+        mocks.job.queue.mockClear();
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: JobName.LibraryScanQueueAll }),
+        );
+
+        mocks.database.holdsLock.mockResolvedValue(false);
+        mocks.database.tryLock.mockResolvedValue(false);
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledTimes(1);
+        // the server that holds the lock watches them now
+        expect(close).toHaveBeenCalledTimes(1);
+
+        await sut.onShutdown();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('should not initialize library scan cron job when lock is taken', async () => {
@@ -997,6 +1045,22 @@ describe(LibraryService.name, () => {
   describe('onShutdown', () => {
     it('should do nothing if instance does not have the watch lock', async () => {
       await sut.onShutdown();
+    });
+
+    it('ends while a folder is still getting ready to be watched', async () => {
+      const library = factory.library({ importPaths: ['/foo'] });
+      mocks.library.getAll.mockResolvedValue([library]);
+      mocks.library.get.mockResolvedValue(library);
+      mocks.cron.create.mockReturnValue();
+      const close = vi.fn().mockResolvedValue(undefined);
+      // never ready
+      mocks.storage.watch.mockReturnValue(close);
+      const started = sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+      await vi.waitFor(() => expect(mocks.storage.watch).toHaveBeenCalled());
+
+      await sut.onShutdown();
+      await started;
+      expect(close).toHaveBeenCalled();
     });
   });
 
