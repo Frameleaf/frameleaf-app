@@ -72,35 +72,51 @@ describe('people list from stored summaries (FL-1789)', () => {
     await expect(states(user.id)).resolves.toEqual([state]);
   });
 
-  it('waits for a count that takes longer than the lock limit (FL-1845)', async () => {
+  it('waits for a count that takes longer than the lock limit, and counts again only after a change (FL-1845)', async () => {
     const { ctx, sut } = setup();
     const { user } = await ctx.newUser();
-    await personIn(ctx, user.id, 'Ada', 2);
+    const { faces } = await personIn(ctx, user.id, 'Ada', 2);
     await counts(sut, user.id);
-    const [{ viewerKey }] = await states(user.id);
-    await ctx.newAsset({ ownerId: user.id });
-    const held = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const holder = database.transaction().execute(async (tx) => {
-      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`person-summary:${user.id}:${viewerKey}`}, 0))`.execute(
-        tx,
-      );
-      held.resolve();
-      await release.promise;
-    });
-    await held.promise;
-    // a changed token sends both reads to the lock
-    await database
-      .updateTable('person_summary_state')
-      .set({ changeToken: 'old' })
-      .where('ownerId', '=', user.id)
-      .execute();
-    const reads = Promise.all([counts(sut, user.id), counts(sut, user.id)]);
-    await setTimeout(5500);
-    release.resolve();
-    await holder;
-    await expect(reads).resolves.toEqual([{ Ada: 2 }, { Ada: 2 }]);
-    await expect(states(user.id)).resolves.toHaveLength(1);
+    const [first] = await states(user.id);
+    const setToken = (changeToken: string | null) =>
+      database.updateTable('person_summary_state').set({ changeToken }).where('ownerId', '=', user.id).execute();
+    /** Two reads that wait while another session counts; `finished` is what that count leaves behind. */
+    const readWhileCounting = async (wait: number, finished: () => Promise<unknown>) => {
+      await setToken('old');
+      const held = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const holder = database.transaction().execute(async (tx) => {
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`person-summary:${user.id}:${first.viewerKey}`}, 0))`.execute(
+          tx,
+        );
+        held.resolve();
+        await release.promise;
+      });
+      await held.promise;
+      const reads = Promise.all([counts(sut, user.id), counts(sut, user.id)]);
+      try {
+        await setTimeout(wait);
+        await finished();
+      } finally {
+        release.resolve();
+      }
+      await holder;
+      return reads;
+    };
+
+    await expect(readWhileCounting(5500, () => setToken(first.changeToken))).resolves.toEqual([{ Ada: 2 }, { Ada: 2 }]);
+    await expect(states(user.id)).resolves.toEqual([first]);
+
+    await expect(
+      readWhileCounting(200, async () => {
+        await setToken(first.changeToken);
+        await database
+          .updateTable('asset')
+          .set({ deletedAt: new Date() })
+          .where('id', '=', faces[0].asset.id)
+          .execute();
+      }),
+    ).resolves.toEqual([{ Ada: 1 }, { Ada: 1 }]);
   }, 20_000);
 
   it('keeps counts right after a face is assigned, moved and deleted', async () => {

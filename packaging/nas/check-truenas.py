@@ -87,6 +87,7 @@ for enabled, shm_size, db_port in ((False, 2048, 5432), (True, 8192, 5544)):
     assert str(db_port) in str(postgres["healthcheck"])
     assert postgres["environment"]["PGDATA"] == "/var/lib/postgresql/19/docker"
     assert postgres["user"] == "999:999"
+    assert postgres["command"] == ["postgres", "-c", "max_connections=200"]
     assert any(mount["target"] == "/var/lib/postgresql" for mount in postgres["volumes"])
     assert "pg_isready" in str(postgres["healthcheck"])
     db = candidate["images"]["pgvector_19_image"]
