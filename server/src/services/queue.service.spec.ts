@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { SystemConfig, defaults } from 'src/dtos/config.dto.js';
 import {
   AssetType,
+  CronJob,
   DatabaseLock,
   FrameleafWorker,
   JobName,
@@ -14,6 +15,7 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { QueueService } from 'src/services/queue.service.js';
+import { SCHEDULE_LOCK_INTERVAL_MS } from 'src/utils/schedule-lock.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
@@ -45,6 +47,48 @@ describe(QueueService.name, () => {
 
       expect(mocks.job.teardown).toHaveBeenCalledOnce();
       expect(mocks.job.stopWorkers).toHaveBeenCalledWith(12_000);
+    });
+  });
+
+  describe('the overnight schedule', () => {
+    it('takes the schedule over when its lock is free, and works only while it holds it', async () => {
+      vi.useFakeTimers();
+      mocks.cron.create.mockReturnValue();
+      mocks.job.queue.mockResolvedValue();
+      try {
+        mocks.database.tryLock.mockResolvedValue(false);
+        mocks.config.getWorker.mockReturnValue(FrameleafWorker.Api);
+        mocks.config.getEnv.mockReturnValue(mockEnvData({}));
+        mocks.job.stopWorkers.mockResolvedValue();
+        await sut.onConfigInit({ newConfig: defaults });
+        expect(mocks.cron.create).not.toHaveBeenCalled();
+
+        mocks.database.tryLock.mockResolvedValue(true);
+        await vi.advanceTimersByTimeAsync(SCHEDULE_LOCK_INTERVAL_MS);
+        expect(mocks.cron.create).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: CronJob.NightlyJobs }),
+        );
+
+        const { onTick } = mocks.cron.create.mock.calls[0][0];
+        mocks.database.holdsLock.mockResolvedValue(true);
+        mocks.job.queue.mockClear();
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: JobName.OvernightSequence }),
+        );
+
+        mocks.database.holdsLock.mockResolvedValue(false);
+        mocks.database.tryLock.mockResolvedValue(false);
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledTimes(1);
+
+        await sut.onShutdown();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

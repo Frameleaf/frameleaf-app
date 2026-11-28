@@ -1383,6 +1383,7 @@ export class StudioExportService {
           this.operations.heartbeat(job.operation.id, job.claimToken, STUDIO_EXPORT_LEASE_MS, {
             requireActiveClaim: true,
           }),
+        leaseMs: STUDIO_EXPORT_LEASE_MS,
         stopped: () => this.stopping,
       },
       () => this.runClaim(job),
@@ -1440,8 +1441,15 @@ export class StudioExportService {
         })`,
       );
     } catch (error) {
-      if (await settleOperationStop(this.operations, operation, claimToken)) {
-        if (prepared?.sanitized && !published) await this.storage.unlink(prepared.finalPath).catch(() => {});
+      let handedBack = false;
+      const release = async () => {
+        // the next claim prepares from staging again
+        if (prepared && !published) await this.restoreStaged(prepared, operation, claimToken);
+        handedBack = true;
+      };
+      if (await settleOperationStop(this.operations, operation, claimToken, release)) {
+        if (prepared?.sanitized && !published && !handedBack)
+          await this.storage.unlink(prepared.finalPath).catch(() => {});
         return;
       }
       if (published) {

@@ -101,6 +101,8 @@ const UNBOUNDED_WAIT_LOCKS: ReadonlySet<DatabaseLock> = new Set([DatabaseLock.Mi
 @Injectable()
 export class DatabaseRepository {
   private readonly asyncLock = new AsyncLock();
+  /** The database session (backend pid) each lock was last taken on with `tryLock`. */
+  private readonly lockSessions = new Map<DatabaseLock, number>();
 
   constructor(
     @InjectKysely() private db: Kysely<DB>,
@@ -655,8 +657,31 @@ export class DatabaseRepository {
     return !!rows[0]?.ready;
   }
 
-  tryLock(lock: DatabaseLock): Promise<boolean> {
-    return this.db.connection().execute(async (connection) => this.acquireTryLock(lock, connection));
+  async tryLock(lock: DatabaseLock): Promise<boolean> {
+    return this.db.connection().execute(async (connection) => {
+      const { rows } = await sql<{ pid: number | null }>`
+        SELECT CASE WHEN pg_try_advisory_lock(${lock}) THEN pg_backend_pid() END AS pid`.execute(connection);
+      const pid = rows[0].pid;
+      if (pid === null) {
+        return false;
+      }
+      this.lockSessions.set(lock, pid);
+      return true;
+    });
+  }
+
+  /** Whether the session a lock was taken on with `tryLock` still holds it: the pool may have closed it since. */
+  async holdsLock(lock: DatabaseLock): Promise<boolean> {
+    const pid = this.lockSessions.get(lock);
+    if (pid === undefined) {
+      return false;
+    }
+    const { rows } = await sql<{ held: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM pg_locks
+        WHERE locktype = 'advisory' AND objid = ${lock} AND pid = ${pid} AND granted
+      ) AS held`.execute(this.db);
+    return !!rows[0]?.held;
   }
 
   /**

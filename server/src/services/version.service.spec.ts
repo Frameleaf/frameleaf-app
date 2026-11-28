@@ -3,6 +3,7 @@ import { serverVersion } from 'src/constants.js';
 import { defaults } from 'src/dtos/config.dto.js';
 import { CronJob, JobName, JobStatus, ReleaseChannel, SystemMetadataKey, VersionCheckFrequency } from 'src/enum.js';
 import { VersionService } from 'src/services/version.service.js';
+import { SCHEDULE_LOCK_INTERVAL_MS } from 'src/utils/schedule-lock.js';
 import { factory } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -72,6 +73,43 @@ describe(VersionService.name, () => {
 
       await sut.onBootstrap();
       expect(mocks.cron.create).toHaveBeenCalledWith(expect.objectContaining({ name: CronJob.VersionCheck }));
+    });
+
+    it('takes the schedule over when its lock is free, and works only while it holds it', async () => {
+      vi.useFakeTimers();
+      given(null);
+      mocks.versionHistory.getLatest.mockResolvedValue({ id: 'version-1', createdAt: new Date(), version: '3.0.0' });
+      try {
+        mocks.database.tryLock.mockResolvedValue(false);
+        await sut.onBootstrap();
+        expect(mocks.cron.create).not.toHaveBeenCalled();
+
+        mocks.database.tryLock.mockResolvedValue(true);
+        await vi.advanceTimersByTimeAsync(SCHEDULE_LOCK_INTERVAL_MS);
+        expect(mocks.cron.create).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: CronJob.VersionCheck }),
+        );
+
+        const { onTick } = mocks.cron.create.mock.calls[0][0];
+        mocks.database.holdsLock.mockResolvedValue(true);
+        mocks.job.queue.mockClear();
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: JobName.VersionCheck }),
+        );
+
+        mocks.database.holdsLock.mockResolvedValue(false);
+        mocks.database.tryLock.mockResolvedValue(false);
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledTimes(1);
+
+        await sut.onShutdown();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('should create a version check cron job when the database lock is acquired', async () => {

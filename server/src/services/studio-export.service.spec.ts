@@ -37,6 +37,7 @@ import {
 import { StudioExportService, settleStudioExportPublication } from 'src/services/studio-export.service.js';
 import { StudioAuthorizedEntry } from 'src/services/studio-resource.service.js';
 import * as ownerPaths from 'src/utils/cloud-backup-owner-path.js';
+import { executionSignal } from 'src/utils/execution-signal.js';
 import { tryPromise } from 'src/utils/promise.js';
 import { SDR_TEN_BIT_PROFILE } from 'src/utils/render-admission.js';
 import { sealStudioEmbeddedSubtitles } from 'src/utils/studio-embedded-subtitles.js';
@@ -3145,6 +3146,40 @@ describe(StudioExportService.name, () => {
         expect.objectContaining({ errorCode: 'studio_export_source_access_lost' }),
       );
       expect(operations.complete).not.toHaveBeenCalled();
+    });
+
+    it('returns the file to staging and the job to the queue when its execution ends before it published', async () => {
+      const publishing = Promise.withResolvers<void>();
+      repository.publish.mockImplementation(() => {
+        const signal = executionSignal()!;
+        publishing.resolve();
+        return new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+        );
+      });
+      repository.getById.mockResolvedValue(versionRow({ outputPath: staged }));
+      const running = job();
+      operations.heartbeat = vi.fn().mockResolvedValue(true);
+      operations.getOfKind = vi.fn().mockResolvedValue({ ...running.operation, claimToken: running.claimToken });
+      operations.requeue = vi.fn().mockResolvedValue(true);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const task = sut.run(running);
+        await publishing.promise;
+        (sut as unknown as { stopping: boolean }).stopping = true;
+        await vi.advanceTimersByTimeAsync(5000);
+        await task;
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const input = repository.publish.mock.calls[0][0];
+      expect(storage.rename).toHaveBeenLastCalledWith(input.path, staged);
+      expect(operations.requeue).toHaveBeenCalledExactlyOnceWith(PUBLISH, 'claim-p', {
+        delayMs: 5000,
+        returnAttempt: true,
+      });
+      expect(operations.fail).not.toHaveBeenCalled();
     });
 
     it('treats a lost commit acknowledgement as published when the version says this job published it', async () => {

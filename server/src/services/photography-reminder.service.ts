@@ -13,6 +13,7 @@ import { PhotographyWorkspaceRepository } from 'src/repositories/photography-wor
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { getConfig } from 'src/utils/config.js';
 import { getExternalDomain } from 'src/utils/misc.js';
+import { ScheduleLock } from 'src/utils/schedule-lock.js';
 
 export const PHOTOGRAPHY_REMINDERS_CRON = 'PhotographyReminders';
 const DAY = 86_400_000;
@@ -90,7 +91,7 @@ export function dueReminders(value: PhotographyWorkflow, now: Date): DueReminder
 /** Approved design (2026-11-04): Client workflow › Ready to share? › Selection and payment & expiry reminders. */
 @Injectable()
 export class PhotographyReminderService {
-  private lock = false;
+  private schedule?: ScheduleLock;
   constructor(
     private repository: PhotographyWorkflowRepository,
     private workspace: PhotographyWorkspaceRepository,
@@ -107,17 +108,30 @@ export class PhotographyReminderService {
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit() {
-    this.lock = await this.database.tryLock(DatabaseLock.PhotographyReminders);
-    if (!this.lock) {
-      return;
-    }
-    this.cron.create({
-      name: PHOTOGRAPHY_REMINDERS_CRON,
-      // Mid-morning server time, when a reminder is read rather than buried overnight.
-      expression: '0 10 * * *',
-      onTick: () => void this.sendReminders().catch((error) => this.logger.error(`Gallery reminders: ${error}`)),
-      start: true,
+    const schedule = new ScheduleLock({
+      database: this.database,
+      logger: this.logger,
+      lock: DatabaseLock.PhotographyReminders,
+      setUp: () => {
+        this.cron.create({
+          name: PHOTOGRAPHY_REMINDERS_CRON,
+          // Mid-morning server time, when a reminder is read rather than buried overnight.
+          expression: '0 10 * * *',
+          onTick: () =>
+            schedule.tick(() =>
+              this.sendReminders().catch((error) => this.logger.error(`Gallery reminders: ${error}`)),
+            ),
+          start: true,
+        });
+      },
     });
+    this.schedule = schedule;
+    await schedule.start(undefined);
+  }
+
+  @OnEvent({ name: 'AppShutdown' })
+  async onShutdown() {
+    await this.schedule?.stop();
   }
 
   /** Queues today's reminder emails; returns how many. Nothing goes out without email and a public address. */
