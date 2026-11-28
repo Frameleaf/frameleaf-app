@@ -364,7 +364,13 @@ export class MetadataService extends BaseService {
   }
 
   private async linkLivePhotos(
-    asset: { id: string; type: AssetType; ownerId: string; libraryId: string | null },
+    asset: {
+      id: string;
+      type: AssetType;
+      ownerId: string;
+      libraryId: string | null;
+      livePhotoVideoId: string | null;
+    },
     exifInfo: Insertable<AssetExifTable>,
   ): Promise<void> {
     if (!exifInfo.livePhotoCID) {
@@ -386,6 +392,10 @@ export class MetadataService extends BaseService {
     }
 
     const [photoAsset, motionAsset] = asset.type === AssetType.Image ? [asset, match] : [match, asset];
+    if (photoAsset.livePhotoVideoId && photoAsset.livePhotoVideoId !== motionAsset.id) {
+      // a photo keeps the motion part it has: another file that claims the same identifier never replaces it
+      return;
+    }
     await this.assetRepository.update({ id: photoAsset.id, livePhotoVideoId: motionAsset.id });
     await this.assetRepository.update({ id: motionAsset.id, visibility: AssetVisibility.Hidden });
     await this.albumRepository.removeAssetsFromAll([motionAsset.id]);
@@ -792,7 +802,7 @@ export class MetadataService extends BaseService {
 
       await Promise.all(tasks.map((task) => task()));
 
-      if (exifData.livePhotoCID && !imported) {
+      if (exifData.livePhotoCID && !imported && !data.sharedLinkUpload) {
         await this.linkLivePhotos(asset, exifData);
       }
 

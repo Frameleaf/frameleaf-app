@@ -538,17 +538,36 @@ describe(AssetMediaService.name, () => {
 
     it('lets an upload link choose nothing of its owner: no live photo video, favourite or visibility', async () => {
       const visitor = AuthFactory.from().sharedLink({ allowUpload: true }).build();
-      await expect(
-        sut.prepareUploadAsset(visitor, { ...createDto, livePhotoVideoId: 'motion' }, fileStub.livePhotoStill),
-      ).rejects.toThrow('not available through a shared link');
       for (const visibility of [AssetVisibility.Locked, AssetVisibility.Hidden, AssetVisibility.Archive]) {
         await expect(
-          sut.prepareUploadAsset(visitor, { ...createDto, isFavorite: true, visibility }, fileStub.livePhotoStill),
+          sut.prepareUploadAsset(
+            visitor,
+            { ...createDto, livePhotoVideoId: 'motion', isFavorite: true, visibility },
+            fileStub.livePhotoStill,
+          ),
         ).resolves.toMatchObject({
-          asset: { isFavorite: false, visibility: AssetVisibility.Timeline },
+          asset: { livePhotoVideoId: undefined, isFavorite: false, visibility: AssetVisibility.Timeline },
           lock: undefined,
         });
       }
+    });
+
+    it('never writes a visitor’s metadata, and marks the upload as theirs', async () => {
+      const visitor = AuthFactory.from().sharedLink({ allowUpload: true }).build();
+      mocks.sharedLink.addAssets.mockResolvedValue([] as never);
+      await sut.finishUploadAsset(
+        visitor,
+        { ...createDto, metadata: [{ key: 'ml-enrichment', value: { nsfwDetection: {} } }] },
+        fileStub.livePhotoStill,
+        assetEntity,
+        undefined,
+        { preparedFile: true },
+      );
+      expect(mocks.asset.upsertMetadata).not.toHaveBeenCalled();
+      expect(mocks.job.queueUpload).toHaveBeenCalledWith(
+        { name: JobName.AssetExtractMetadata, data: expect.objectContaining({ sharedLinkUpload: true }) },
+        expect.anything(),
+      );
     });
 
     it('prepares the still without hiding or announcing the motion before publication', async () => {

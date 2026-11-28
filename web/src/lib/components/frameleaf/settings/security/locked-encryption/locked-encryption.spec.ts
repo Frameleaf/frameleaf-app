@@ -226,24 +226,40 @@ describe('Locked encryption (FL-721)', () => {
   });
 
   describe('a new recovery key', () => {
-    it('cannot be closed while the key is being made, or before it is saved (FL-1846)', async () => {
-      const made = Promise.withResolvers<{ recoveryKey: string }>();
-      sdkMock.createLockedEncryptionRecoveryKey.mockReturnValue(made.promise as never);
+    it('can be closed after the key could not be made', async () => {
+      sdkMock.createLockedEncryptionRecoveryKey.mockRejectedValue(new Error('offline'));
       const onClose = vi.fn();
       const { container } = render(NewRecoveryKeyModal, { mode: LockedEncryptionMode.Advanced, onClose });
       const dialog = container.ownerDocument.querySelector('dialog')!;
-      const escape = async () => {
-        await expect(fireEvent.keyDown(dialog, { key: 'Escape' })).resolves.toBe(false);
+      await typeInto(dialog.querySelector('input')!, 'correct horse battery');
+      await fireEvent.click(button(en.frameleaf_le_new_key_make));
+      await waitFor(() => expect(dialog.hasAttribute('closedby')).toBe(false));
+      await fireEvent.click(button(en.close));
+      await waitFor(() => expect(onClose).toHaveBeenCalledWith(false));
+    });
+
+    it('cannot be closed while the key is being made, or before it is saved (FL-1846)', async () => {
+      let finish: (made: { recoveryKey: string }) => void = () => {};
+      sdkMock.createLockedEncryptionRecoveryKey.mockReturnValue(new Promise((resolve) => (finish = resolve)) as never);
+      const onClose = vi.fn();
+      const { container } = render(NewRecoveryKeyModal, { mode: LockedEncryptionMode.Advanced, onClose });
+      const dialog = container.ownerDocument.querySelector('dialog')!;
+      const tryToClose = async () => {
+        expect(dialog.getAttribute('closedby')).toBe('none');
         await fireEvent(dialog, new Event('cancel', { cancelable: true }));
         await fireEvent.click(button(en.close));
+        // what a browser without `closedby` does on a repeated Escape or a back gesture
+        dialog.close();
+        await fireEvent(dialog, new Event('close'));
+        expect(dialog.open).toBe(true);
       };
       await typeInto(dialog.querySelector('input')!, 'correct horse battery');
       await fireEvent.click(button(en.frameleaf_le_new_key_make));
       expect(sdkMock.createLockedEncryptionRecoveryKey).toHaveBeenCalledOnce();
-      await escape();
-      made.resolve({ recoveryKey: RECOVERY_KEY });
+      await tryToClose();
+      finish({ recoveryKey: RECOVERY_KEY });
       await waitFor(() => expect(dialog.textContent).toContain(RECOVERY_KEY));
-      await escape();
+      await tryToClose();
       expect(onClose).not.toHaveBeenCalled();
       expect(dialog.textContent).toContain(RECOVERY_KEY);
     });

@@ -434,6 +434,8 @@ export interface IEntityJob extends IBaseJob {
   notify?: boolean;
   reconcileUnfinished?: boolean;
   replacementSidecar?: string;
+  /** Uploaded by a shared link's visitor: never paired with the owner's photos by what the file says of itself. */
+  sharedLinkUpload?: boolean;
 }
 
 export interface IGenerateThumbnailsJob extends IEntityJob {

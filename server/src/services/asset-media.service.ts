@@ -642,11 +642,8 @@ export class AssetMediaService extends BaseService {
 
     requireUploadsNotPaused(auth);
     this.requireQuota(auth, file.size);
-    // A shared link uploads as its owner, so a visitor may not name another of the owner's videos, or choose
-    // what only the owner decides.
-    if (auth.sharedLink && dto.livePhotoVideoId) {
-      throw new BadRequestException('livePhotoVideoId is not available through a shared link');
-    }
+    // A shared link uploads as its owner, so what only the owner decides is left out: a visitor may not name
+    // another of the owner's videos, or choose its visibility.
     const visibility = auth.sharedLink ? undefined : dto.visibility;
     if (
       mimeTypes.isBoardOriginal(file.originalPath) &&
@@ -682,7 +679,7 @@ export class AssetMediaService extends BaseService {
         // `locked` is a lock record, never a stored visibility (FL-34): an upload into the Locked view
         // is stored on the timeline and locked in the same transaction, so nothing lists it unlocked
         visibility: visibility && visibility !== AssetVisibility.Locked ? visibility : AssetVisibility.Timeline,
-        livePhotoVideoId: dto.livePhotoVideoId,
+        livePhotoVideoId: auth.sharedLink ? undefined : dto.livePhotoVideoId,
         originalFileName: dto.filename || file.originalName,
       },
       lock:
@@ -726,7 +723,8 @@ export class AssetMediaService extends BaseService {
       throw new BadRequestException('Durable ingestion claim is required');
     }
     await options.checkIngestion?.();
-    if (!options.quotaCharged && dto.metadata?.length) {
+    // a shared link's visitor may not write the owner's metadata (their reviews and results included)
+    if (!options.quotaCharged && !auth.sharedLink && dto.metadata?.length) {
       await this.assetRepository.upsertMetadata(asset.id, dto.metadata);
     }
 
@@ -781,7 +779,10 @@ export class AssetMediaService extends BaseService {
     await options.checkIngestion?.();
     // FL-1459: the upload joins its device's run; a live photo's hidden motion part comes in without counting
     await this.jobRepository.queueUpload(
-      { name: JobName.AssetExtractMetadata, data: { id: asset.id, source: 'upload' } },
+      {
+        name: JobName.AssetExtractMetadata,
+        data: { id: asset.id, source: 'upload', ...(auth.sharedLink && { sharedLinkUpload: true }) },
+      },
       {
         ownerId: asset.ownerId,
         ...(options.origin ?? (await this.uploadOrigin(auth))),
