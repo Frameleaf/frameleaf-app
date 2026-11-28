@@ -380,6 +380,14 @@
     }
   };
 
+  /**
+   * The answer of an album edit. It carries what the edit may change and leaves out what only reading the album tells
+   * (its folder, smart album state, text cards, contributors, partner origin), so it is laid over the album shown.
+   */
+  const applyAlbumEdit = (edited: AlbumResponseDto) => {
+    album = edited.id === album.id ? { ...album, ...edited } : edited;
+  };
+
   const refreshEverything = async (view = albumView) => {
     const manager = timelineManager;
     if (!isCurrentView(view)) {
@@ -768,7 +776,7 @@
 
   const onAlbumUpdate = async (newAlbum: AlbumResponseDto) => {
     if (newAlbum.id === albumId) {
-      album = newAlbum;
+      applyAlbumEdit(newAlbum);
     }
 
     // invalidating during navigation causes an infinite page load
@@ -837,7 +845,7 @@
       itemCount={assetCount + bookmarkCount}
       {filteredCount}
       pendingInvites={data.pendingInvites}
-      onAlbumChange={(next) => (album = next)}
+      onAlbumChange={applyAlbumEdit}
       onRefresh={() => refreshEverything(view)}
       onAddPhotos={() => handlePromiseError(addPhotosFromLibrary())}
       onSlideshow={() => handlePromiseError(handleStartSlideshow(view))}
@@ -940,7 +948,7 @@
     <LibraryView
       bind:this={libraryView}
       enableRouting
-      selectAll={isSpace ? 'matching' : 'loaded'}
+      selectAll={album.fromFolder || album.folderAlbum ? 'shown' : isSpace ? 'matching' : 'loaded'}
       bind:timelineManager
       {options}
       destination={{ kind: 'album', id: albumId }}

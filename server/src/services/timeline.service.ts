@@ -336,7 +336,12 @@ export class TimelineService extends BaseService {
     // FL-58: a pet is its owner's alone; the bucket SQL also only matches the caller's own pets
     requirePetFilterAllowed(auth, dto.petId ? [dto.petId] : undefined);
 
+    // a link that hides metadata neither sends coordinates nor narrows by a place or a person: both are withheld
+    // from its items (`AlbumService.getPeople`, `getMapMarkers`), so no list may depend on them either
     if (auth.sharedLink && !auth.sharedLink.showExif) {
+      if (dto.bbox || dto.personId) {
+        throw new BadRequestException('This link does not allow filtering by place or person');
+      }
       dto.withCoordinates = false;
     }
   }

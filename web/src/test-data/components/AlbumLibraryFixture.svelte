@@ -6,7 +6,19 @@
     timelineManager = $bindable(),
     children,
     empty,
-  }: { timelineManager?: unknown; children?: Snippet; empty?: Snippet } = $props();
+    selectAll,
+    options,
+  }: {
+    timelineManager?: unknown;
+    children?: Snippet;
+    empty?: Snippet;
+    selectAll?: string;
+    options?: unknown;
+  } = $props();
+  $effect.pre(() => {
+    albumLibraryFixture.selectAll = selectAll;
+    albumLibraryFixture.options = options;
+  });
   // eslint-disable-next-line no-useless-assignment
   timelineManager = albumLibraryFixture.manager;
 </script>

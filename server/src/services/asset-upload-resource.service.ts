@@ -23,7 +23,7 @@ import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { UploadFieldName } from 'src/dtos/asset-media.dto.js';
 import { LivePhotoUploadCommitDto } from 'src/dtos/asset-upload-resource.dto.js';
 import { ConnectUploadCommitDto } from 'src/dtos/connect-media.dto.js';
-import { FrameleafWorker, LibraryScope, Permission, StorageFolder } from 'src/enum.js';
+import { AssetVisibility, FrameleafWorker, LibraryScope, Permission, StorageFolder } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import {
   type AssetUploadResource,
@@ -195,6 +195,8 @@ export class AssetUploadResourceService {
     await this.refuseClaimedItem(ownerId, parsed.metadata.sourceIdentity);
     // FL-813: an item its owner deleted and asked not to have uploaded again is refused before any bytes
     if (this.honoursSkipList(parsed.metadata)) await this.media.refuseDeletedByOwner(auth, [parsed.checksum]);
+    if (parsed.metadata.visibility === AssetVisibility.Locked)
+      await this.media.requireMayLockDuplicate(auth, parsed.metadata, parsed.checksum);
     // The committed resource exists before its URI is sent, including on an interrupted POST.
     if (mode === 'capture') await this.captures.assertNotCancelled(auth, id);
     const resource = await this.uploads.create(id, ownerId, { ...parsed, maxSize: limits.maxSize });
@@ -927,6 +929,8 @@ export class AssetUploadResourceService {
         source?.kind === 'icloud' && source.role === 'edit-render'
           ? undefined
           : await this.media.restoreLostOriginal(auth, this.metadata(row), this.file(row));
+      // FL-1852: before the result is published, so an upload into Locked never answers with a copy left in view
+      await this.lockMatchedCopy(auth, row, restored?.id);
       row = await this.uploads.locked(id, auth.user.id, async (tx, current) => {
         await check(tx);
         if (current.state === 'published') {
@@ -943,6 +947,8 @@ export class AssetUploadResourceService {
           ? this.uploads.publishRestored(tx, current, restored.id, restored.visible)
           : this.uploads.publish(tx, current, prepared, sidecarExists ? { sidecarPath: sidecar } : undefined);
       });
+      // a copy the same bytes created meanwhile (another upload) was not there to lock above
+      if (row.resultStatus === AssetMediaStatus.DUPLICATE) await this.lockMatchedCopy(auth, row);
     }
     if (
       row.state === 'published' &&
@@ -966,6 +972,14 @@ export class AssetUploadResourceService {
       await this.sweepFolder(id, check);
     }
     return current;
+  }
+
+  /** FL-1852: an upload into Locked locks the copy the library already holds (the one it put back, if it did). */
+  private async lockMatchedCopy(auth: AuthDto, row: AssetUploadResource, restoredId?: string) {
+    if (row.metadata.visibility !== AssetVisibility.Locked) return;
+    await (restoredId
+      ? this.media.lockExistingCopy(auth, row.metadata, restoredId)
+      : this.media.lockUploadedDuplicate(auth, row.metadata, row.verifiedChecksum!));
   }
 
   /**

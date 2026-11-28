@@ -53,8 +53,10 @@ import {
 import { AuthRequest } from 'src/middleware/auth.guard.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import { requireUploadAccess, requireUploadsNotPaused } from 'src/utils/access.js';
+import { recordAssetEdit } from 'src/services/partner-copy.service.js';
+import { isGranted, requireUploadAccess, requireUploadsNotPaused } from 'src/utils/access.js';
 import { asUploadRequest, getAssetFiles } from 'src/utils/asset.util.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
@@ -107,6 +109,9 @@ export type AssetUploadPublication = (
 
 /** FL-813: the 409 an upload gets when its owner deleted the item and asked for it not to be uploaded again. */
 export const DELETED_BY_OWNER = 'deleted_by_owner';
+
+/** Where an upload goes; `locked` is the Locked view. */
+type UploadDestination = Pick<AssetMediaCreateDto, 'visibility'>;
 
 type PreparedUploadOriginal = {
   stored: Awaited<ReturnType<PhysicalFileRepository['linkUploadedOriginal']>>;
@@ -854,6 +859,7 @@ export class AssetMediaService extends BaseService {
         if (unused.length > 0) {
           await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: unused } });
         }
+        await this.lockExistingCopy(auth, dto, restored.id);
         // ponytail: reported as created (the file was taken), so every client keeps working unchanged.
         // A photo this session may not see answers exactly like a hidden duplicate: no id, no hint.
         return restored.visible
@@ -897,6 +903,8 @@ export class AssetMediaService extends BaseService {
         const duplicateId = duplicateOptions
           ? await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, file.checksum, duplicateOptions)
           : await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, file.checksum);
+        // before the answer, so a file sent into Locked is never reported in the library and left in view
+        await this.lockUploadedDuplicate(auth, dto, file.checksum);
         if (!duplicateId) {
           // the existing asset is hidden from this session: NSFW privacy mode, or Locked media the session
           // has not unlocked (a shared-link session never has)
@@ -924,6 +932,66 @@ export class AssetMediaService extends BaseService {
       this.logger.error(`Error uploading file ${error}`, error?.stack);
       throw error;
     }
+  }
+
+  /**
+   * FL-1852: an upload into Locked whose bytes the owner's library already holds locks that copy, exactly as Move to
+   * Locked does (the owner's own lock, with its stack and live photo). Session rules decide what the answer may name,
+   * never whether the copy is locked: a lock only hides. A shared link's upload never locks anything, and a copy in
+   * the Trash stays as it is.
+   */
+  async lockUploadedDuplicate(auth: AuthDto, dto: UploadDestination, checksum: Buffer): Promise<void> {
+    const id = await this.findUploadedDuplicate(auth, dto, checksum);
+    if (id) {
+      await this.lockExistingCopy(auth, dto, id);
+    }
+  }
+
+  /** `lockUploadedDuplicate` for a copy the upload is known to have matched or put back. */
+  async lockExistingCopy(auth: AuthDto, dto: UploadDestination, assetId: string): Promise<void> {
+    if (await this.mustLockCopy(auth, dto, assetId)) {
+      // FL-326: locking a partner copy makes its visibility the owner's; copies of it follow, as in `AssetService.lock`
+      await this.lockAssetsAs(auth.user.id, [assetId], (visibilityIds) =>
+        recordAssetEdit(
+          { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+          auth.user.id,
+          visibilityIds,
+          [AssetOriginField.Visibility],
+        ),
+      );
+    }
+  }
+
+  /** FL-1852: refuses, before any bytes are sent, an upload into Locked whose key may not lock the copy it matches. */
+  async requireMayLockDuplicate(auth: AuthDto, dto: UploadDestination, checksum: Buffer): Promise<void> {
+    const id = await this.findUploadedDuplicate(auth, dto, checksum);
+    if (id) {
+      await this.mustLockCopy(auth, dto, id);
+    }
+  }
+
+  private async findUploadedDuplicate(auth: AuthDto, dto: UploadDestination, checksum: Buffer) {
+    return auth.sharedLink || dto.visibility !== AssetVisibility.Locked
+      ? undefined
+      : this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, checksum, { lockedOwnerId: auth.user.id });
+  }
+
+  /** Whether this upload locks the copy; refused for a key that may upload but not change what is in the library. */
+  private async mustLockCopy(auth: AuthDto, dto: UploadDestination, assetId: string): Promise<boolean> {
+    if (auth.sharedLink || dto.visibility !== AssetVisibility.Locked) {
+      return false;
+    }
+    const asset = await this.assetRepository.getById(assetId);
+    if (!asset || asset.ownerId !== auth.user.id || asset.deletedAt) {
+      return false;
+    }
+    if (auth.apiKey && !isGranted({ requested: [Permission.AssetUpdate], current: auth.apiKey.permissions })) {
+      if (isLockedRow(asset)) {
+        return false;
+      }
+      throw new ForbiddenException(`Missing required permission: ${Permission.AssetUpdate}`);
+    }
+    return true;
   }
 
   private activeDocumentReviews = 0;

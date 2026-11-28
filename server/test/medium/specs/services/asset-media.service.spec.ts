@@ -7,7 +7,15 @@ import request from 'supertest';
 import { AssetMediaController } from 'src/controllers/asset-media.controller.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { AssetMediaSize } from 'src/dtos/asset-media.dto.js';
-import { AssetFileType, AssetLockReason, AssetType, CacheControl, Permission, SharedLinkType } from 'src/enum.js';
+import {
+  AssetFileType,
+  AssetLockReason,
+  AssetType,
+  AssetVisibility,
+  CacheControl,
+  Permission,
+  SharedLinkType,
+} from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
@@ -19,12 +27,15 @@ import { EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MetadataRepository } from 'src/repositories/metadata.repository.js';
+import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
+import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
 import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
@@ -43,6 +54,8 @@ const setup = (db?: Kysely<DB>) => {
     real: [
       ConfigRepository,
       SystemMetadataRepository,
+      PartnerOriginRepository,
+      PersonRepository,
       PhysicalFileRepository,
       AssetChecksumRepository,
       AccessRepository,
@@ -53,7 +66,14 @@ const setup = (db?: Kysely<DB>) => {
       ApiKeyRepository,
       SessionRepository,
     ],
-    mock: [EventRepository, LoggingRepository, JobRepository, StorageRepository, MetadataRepository],
+    mock: [
+      EventRepository,
+      LoggingRepository,
+      JobRepository,
+      StorageRepository,
+      MetadataRepository,
+      WebsocketRepository,
+    ],
   });
 };
 
@@ -220,6 +240,56 @@ describe(AssetService.name, () => {
       const assets = update!.assets;
       expect(assets).toHaveLength(1);
       expect(assets[0]).toMatchObject({ id: response.id });
+    });
+
+    it('locks the copy and its live photo when an upload into Locked matches a photo already here (FL-1852)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(StorageRepository).checkFileExists.mockResolvedValue(true);
+      ctx.getMock(EventRepository).emit.mockResolvedValue();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { user: other } = await ctx.newUser();
+      const { asset: motion } = await ctx.newAsset({
+        ownerId: user.id,
+        type: AssetType.Video,
+        visibility: AssetVisibility.Hidden,
+      });
+      const { asset: still } = await ctx.newAsset({ ownerId: user.id, livePhotoVideoId: motion.id });
+      const { asset: trashed } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+      const { asset: theirs } = await ctx.newAsset({ ownerId: other.id, checksum: still.checksum });
+      const auth = factory.auth({ user: { id: user.id } });
+      const upload = (checksum: Buffer, visibility?: AssetVisibility) =>
+        sut.uploadAsset(
+          auth,
+          { fileModifiedAt: new Date(), fileCreatedAt: new Date(), assetData: Buffer.from('some data'), visibility },
+          mediumFactory.uploadFile({ checksum }),
+        );
+      const locked = async () => {
+        const rows = await ctx.database
+          .selectFrom('asset_lock')
+          .select(['assetId', 'reason', 'lockedBy'])
+          .where('assetId', 'in', [still.id, motion.id, trashed.id, theirs.id])
+          .execute();
+        return rows.toSorted((a, b) => a.assetId.localeCompare(b.assetId));
+      };
+
+      await expect(upload(still.checksum)).resolves.toMatchObject({ status: AssetMediaStatus.DUPLICATE });
+      await upload(trashed.checksum, AssetVisibility.Locked);
+      expect(await locked()).toEqual([]);
+
+      await expect(upload(still.checksum, AssetVisibility.Locked)).resolves.toEqual({
+        id: still.id,
+        status: AssetMediaStatus.DUPLICATE,
+      });
+      expect(await locked()).toEqual(
+        [still.id, motion.id]
+          .toSorted((a, b) => a.localeCompare(b))
+          .map((assetId) => ({ assetId, reason: AssetLockReason.Marked, lockedBy: user.id })),
+      );
+      expect(ctx.getMock(EventRepository).emit).toHaveBeenCalledWith('AssetLocked', {
+        assetIds: expect.arrayContaining([still.id, motion.id]),
+      });
     });
 
     it('should add to an album shared link', async () => {

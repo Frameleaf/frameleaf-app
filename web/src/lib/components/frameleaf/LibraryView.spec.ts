@@ -382,6 +382,25 @@ describe('LibraryView', () => {
       expect(sdkMock.searchAssetStatistics).not.toHaveBeenCalled();
     });
 
+    it('selects what is shown on an album whose grid leaves items out, though its request is an ordinary one', async () => {
+      sdkMock.getTimeBuckets.mockResolvedValue(MONTHS);
+      sdkMock.getTimeBucket.mockRejectedValue(new Error('no months in this test'));
+      render(LibraryView, {
+        options: { albumId: 'folder-album', order: AssetOrder.Desc },
+        destination: { kind: 'album', id: 'folder-album' },
+        selectAll: 'shown',
+        syncUrl: false,
+      });
+      await waitFor(() => expect(screen.getByTestId('frameleaf-library')).toBeInTheDocument());
+      librarySession.dispatch({ type: 'selection', ids: ['a'] });
+      const monthRequests = sdkMock.getTimeBucket.mock.calls.length;
+
+      await fireEvent.click(await selectAllButton());
+
+      await waitFor(() => expect(sdkMock.getTimeBucket.mock.calls.length).toBeGreaterThan(monthRequests));
+      expect(librarySession.session.selectionSnapshot).toBeUndefined();
+    });
+
     it('keeps selecting what is loaded where the server cannot return exactly what the page shows', async () => {
       sdkMock.getTimeBuckets.mockResolvedValue(MONTHS);
       sdkMock.getTimeBucket.mockRejectedValue(new Error('no months in this test'));

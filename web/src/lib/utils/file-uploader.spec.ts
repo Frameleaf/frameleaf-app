@@ -8,7 +8,7 @@ import {
 import { toastManager } from '@frameleaf/ui';
 import { addMessages } from 'svelte-i18n';
 import { get } from 'svelte/store';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { uploadManager } from '$lib/managers/upload-manager.svelte';
@@ -316,6 +316,63 @@ describe('fileUploader error handling', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe('a file dropped into Locked that the library already has (FL-1852)', () => {
+    class FakeWorker extends EventTarget {
+      postMessage() {
+        const result = { sha256: 'b'.repeat(64), sha1: 'a'.repeat(40) };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data: { result } })));
+      }
+      terminate() {}
+    }
+    const found = (match: object) =>
+      sdkMock.checkBulkUpload.mockResolvedValue({
+        results: [{ id: mockFile.name, action: 'reject', reason: 'duplicate', ...match }],
+      } as never);
+    beforeEach(() => {
+      authManager.setUser(mockUserObject);
+      vi.stubGlobal('Worker', FakeWorker);
+      sdkMock.lockAssets.mockReset();
+    });
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it('locks the copy in the library instead of sending the file', async () => {
+      found({ assetId: 'existing' });
+      const upload = vi.spyOn(utils, 'uploadRequest');
+      await fileUploadHandler({ files: [mockFile], isLockedAssets: true });
+      expect(sdkMock.lockAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['existing'] } }, expect.anything());
+      expect(upload).not.toHaveBeenCalled();
+      expect(get(uploadAssetsStore)[0].state).toBe(UploadState.DUPLICATED);
+    });
+
+    it('fails the row when the copy could not be locked', async () => {
+      found({ assetId: 'existing' });
+      sdkMock.lockAssets.mockRejectedValue(new Error('no'));
+      await fileUploadHandler({ files: [mockFile], isLockedAssets: true });
+      expect(get(uploadAssetsStore)[0].state).toBe(UploadState.ERROR);
+    });
+
+    it('sends the file when the copy is not named, so the server locks it', async () => {
+      found({});
+      const upload = vi.spyOn(utils, 'uploadRequest').mockResolvedValue({
+        status: 200,
+        data: { id: '00000000-0000-0000-0000-000000000000', status: AssetMediaStatus.Duplicate },
+      });
+      await fileUploadHandler({ files: [mockFile], isLockedAssets: true });
+      expect((upload.mock.calls[0][0].data as FormData).get('visibility')).toBe('locked');
+      expect(sdkMock.lockAssets).not.toHaveBeenCalled();
+      expect(get(uploadAssetsStore)[0].state).toBe(UploadState.DUPLICATED);
+    });
+
+    it('leaves a copy in the Trash, and an upload into the library, alone', async () => {
+      found({ assetId: 'existing', isTrashed: true });
+      await fileUploadHandler({ files: [mockFile], isLockedAssets: true });
+      expect(get(uploadAssetsStore)[0]).toMatchObject({ state: UploadState.DUPLICATED, isTrashed: true });
+      found({ assetId: 'existing' });
+      await fileUploadHandler({ files: [mockFile] });
+      expect(sdkMock.lockAssets).not.toHaveBeenCalled();
+    });
   });
 
   it('retrying a failed upload clears the previous error and re-runs the same file', async () => {

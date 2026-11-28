@@ -14,6 +14,7 @@ import {
   defaults,
   getSupportedMediaTypes,
   getUploadLimits,
+  lockAssets,
   ResumableUploadError,
   resumeResumableUpload,
   startResumableUpload,
@@ -360,6 +361,30 @@ describe('checkForDuplicates', () => {
       ],
       newFiles: [],
     });
+  });
+
+  it('locks the copy the server has when the files are uploaded into Locked', async () => {
+    const rejected = { action: AssetUploadAction.Reject, id: testFilePath, reason: AssetRejectReason.Duplicate };
+    const options = { concurrency: 1, visibility: AssetVisibility.Locked };
+    vi.mocked(lockAssets).mockClear();
+
+    vi.mocked(checkBulkUpload).mockResolvedValue({ results: [{ ...rejected, assetId: 'trashed', isTrashed: true }] });
+    await checkForDuplicates([testFilePath], options);
+    vi.mocked(checkBulkUpload).mockResolvedValue({ results: [{ ...rejected, assetId: 'existing' }] });
+    await checkForDuplicates([testFilePath], { concurrency: 1 });
+    await checkForDuplicates([testFilePath], { ...options, dryRun: true });
+    expect(lockAssets).not.toHaveBeenCalled();
+
+    await expect(checkForDuplicates([testFilePath], options)).resolves.toMatchObject({
+      duplicates: [{ filepath: testFilePath, id: 'existing' }],
+    });
+    expect(lockAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['existing'] } });
+
+    // one that could not be locked is neither uploaded nor a duplicate, so nothing is deleted for it
+    vi.mocked(lockAssets).mockRejectedValue(new Error('Forbidden'));
+    await expect(checkForDuplicates([testFilePath], options)).resolves.toEqual({ newFiles: [], duplicates: [] });
+    vi.mocked(lockAssets).mockReset();
+    process.exitCode = 0;
   });
 
   it('treats a file as a duplicate when only one of its two digests is rejected', async () => {

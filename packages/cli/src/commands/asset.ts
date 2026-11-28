@@ -18,6 +18,7 @@ import {
   getAllAlbums,
   getSupportedMediaTypes,
   getUploadLimits,
+  lockAssets,
   resumeResumableUpload,
   startResumableUpload,
 } from '@frameleaf/sdk';
@@ -210,7 +211,7 @@ const scan = async (pathsToCrawl: string[], options: UploadOptionsDto) => {
 /** `hashes` receives each hashed file's SHA-256, so a resumable upload doesn't read the file twice. */
 export const checkForDuplicates = async (
   files: string[],
-  { concurrency, skipHash, progress }: UploadOptionsDto,
+  { concurrency, dryRun, skipHash, progress, visibility }: UploadOptionsDto,
   hashes = new Map<string, string>(),
 ) => {
   if (skipHash) {
@@ -279,12 +280,21 @@ export const checkForDuplicates = async (
         // server already has the file.
         const checkedFiles = new Set<string>();
         const duplicateAssetIds = new Map<string, string>();
-        for (const { id: filepath, assetId, action } of results) {
+        const toLock = new Set<string>();
+        for (const { id: filepath, assetId, action, isTrashed } of results) {
           checkedFiles.add(filepath);
           if (action !== AssetUploadAction.Accept) {
             // rejects are always duplicates
             duplicateAssetIds.set(filepath, assetId as string);
+            if (assetId && !isTrashed) {
+              toLock.add(assetId);
+            }
           }
+        }
+
+        // A file uploaded into Locked that the library already has is not sent, so its copy is locked here.
+        if (visibility === AssetVisibility.Locked && !dryRun && toLock.size > 0) {
+          await lockAssets({ bulkIdsDto: { ids: [...toLock] } });
         }
 
         // Update progress based on total size of processed files
