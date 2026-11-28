@@ -397,6 +397,8 @@ describe('face decisions through reprocessing (FL-57)', () => {
     const people = ctx.get(PersonRepository);
     await people.update({ ownerId: auth.user.id, personGroupId: ada.personGroupId, faceAssetId: face.id });
     await people.update({ ownerId: auth.user.id, personGroupId: bea.personGroupId, faceAssetId: neighbour.id });
+    // FL-1790: suggestions are worked out by the queued cleanup job, not as they are read
+    await sut.handlePersonCleanup({ mergeCandidatesOwnerId: auth.user.id });
 
     const { suggestions } = await sut.getMergeSuggestions(auth);
     expect(suggestions).toHaveLength(1);
