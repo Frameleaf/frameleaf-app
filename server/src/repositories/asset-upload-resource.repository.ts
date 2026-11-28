@@ -250,33 +250,65 @@ export class AssetUploadResourceRepository {
       .forShare()
       .executeTakeFirst();
   }
+  private endUpload(tx: Transaction<DB>, id: string) {
+    return tx
+      .updateTable('asset_upload_resource')
+      .set({ state: 'cancelled', expiresAt: new Date() })
+      .where('id', '=', id)
+      .execute();
+  }
+  /** FL-1852: a published duplicate that can never be completed is no longer tried again. */
+  async endPublished(id: string, ownerId: string) {
+    await this.locked(id, ownerId, (tx) => this.endUpload(tx, id), true);
+  }
+  /** FL-1852: in the transaction that locks them, the copies this upload into Locked has locked. */
+  recordLockedCopies(tx: Transaction<DB>, id: string, ids: string[]) {
+    return tx
+      .updateTable('asset_upload_resource')
+      .set({
+        metadata: sql`jsonb_set(metadata, '{lockedCopies}',
+          coalesce(metadata->'lockedCopies', '[]'::jsonb) || ${JSON.stringify(ids)}::text::jsonb)`,
+      })
+      .where('id', '=', id)
+      .execute();
+  }
   async completeDuplicate(id: string, ownerId: string) {
-    return this.locked(id, ownerId, async (tx, resource) => {
-      if (resource.state !== 'published' || resource.resultStatus !== AssetMediaStatus.DUPLICATE || resource.ingested) {
-        return;
-      }
-      const asset = await tx
-        .selectFrom('asset')
-        .select('id')
-        .where('id', '=', resource.resultAssetId!)
-        .where('ownerId', '=', ownerId)
-        .where('checksum', '=', resource.verifiedChecksum!)
-        .where('deletedAt', 'is', null)
-        .forShare()
-        .executeTakeFirst();
-      if (!asset) {
-        throw new NotFoundException('Upload result unavailable');
-      }
-      if (await this.pendingCreatedOrigin(tx, ownerId, asset.id, resource.verifiedChecksum!)) {
-        return;
-      }
-      return tx
-        .updateTable('asset_upload_resource')
-        .set({ ingested: true })
-        .where('id', '=', id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
-    });
+    return this.locked(
+      id,
+      ownerId,
+      async (tx, resource) => {
+        if (
+          resource.state !== 'published' ||
+          resource.resultStatus !== AssetMediaStatus.DUPLICATE ||
+          resource.ingested
+        ) {
+          return;
+        }
+        const asset = await tx
+          .selectFrom('asset')
+          .select('id')
+          .where('id', '=', resource.resultAssetId!)
+          .where('ownerId', '=', ownerId)
+          .where('checksum', '=', resource.verifiedChecksum!)
+          .forShare()
+          .executeTakeFirst();
+        // a copy in the Trash is the duplicate it was; one that is gone ends the upload, which can be sent again
+        if (!asset) {
+          await this.endUpload(tx, id);
+          return;
+        }
+        if (await this.pendingCreatedOrigin(tx, ownerId, asset.id, resource.verifiedChecksum!)) {
+          return;
+        }
+        return tx
+          .updateTable('asset_upload_resource')
+          .set({ ingested: true })
+          .where('id', '=', id)
+          .returningAll()
+          .executeTakeFirstOrThrow();
+      },
+      true,
+    );
   }
   /**
    * The upload restored an existing photo's lost original: the file now belongs to that photo, so
@@ -346,6 +378,16 @@ export class AssetUploadResourceRepository {
     const duplicatePending = duplicateId
       ? await this.pendingCreatedOrigin(tx, resource.ownerId, duplicateId, resource.verifiedChecksum)
       : undefined;
+    // FL-1852: a duplicate sent into Locked is complete once its copy is locked (never one in the Trash)
+    const lockPending =
+      !!duplicateId &&
+      !!prepared.lock &&
+      !!(await tx
+        .selectFrom('asset')
+        .select('id')
+        .where('id', '=', duplicateId)
+        .where('deletedAt', 'is', null)
+        .executeTakeFirst());
     let assetId = duplicateId;
     if (!assetId) {
       if (!options.quotaCharged) {
@@ -393,7 +435,7 @@ export class AssetUploadResourceRepository {
         resultAssetId: assetId,
         resultStatus: duplicateId ? AssetMediaStatus.DUPLICATE : AssetMediaStatus.CREATED,
         state: 'published',
-        ingested: !!duplicateId && !duplicatePending,
+        ingested: !!duplicateId && !duplicatePending && !lockPending,
       })
       .where('id', '=', resource.id)
       .returningAll()

@@ -1,1 +1,1 @@
-export const albumLibraryFixture: { manager?: unknown } = {};
+export const albumLibraryFixture: { manager?: unknown; selectAll?: string; options?: unknown } = {};

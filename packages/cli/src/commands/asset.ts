@@ -19,6 +19,7 @@ import {
   getAllAlbums,
   getSupportedMediaTypes,
   getUploadLimits,
+  lockAssets,
   resumeResumableUpload,
   startResumableUpload,
 } from '@frameleaf/sdk';
@@ -229,10 +230,43 @@ const findMatches = (results: AssetBulkUploadCheckResults) => {
   return matches;
 };
 
+const LOCK_BATCH_SIZE = 100;
+
+/**
+ * Locks every copy outside Trash the server named, in small groups; a group the server refuses is locked one item at a
+ * time, so one refusal never fails the others. Returns the files with a copy that could not be locked, with the reason.
+ */
+const lockMatches = async (results: AssetBulkUploadCheckResults) => {
+  const files = new Map<string, Set<string>>();
+  for (const { id: filepath, assetId, action, reason, isTrashed } of results) {
+    if (action === AssetUploadAction.Accept || reason !== AssetRejectReason.Duplicate || !assetId || isTrashed) {
+      continue;
+    }
+    files.set(assetId, (files.get(assetId) ?? new Set()).add(filepath));
+  }
+  const failed = new Map<string, unknown>();
+  for (const ids of chunk(files.keys().toArray(), LOCK_BATCH_SIZE)) {
+    try {
+      await lockAssets({ bulkIdsDto: { ids } });
+    } catch {
+      for (const id of ids) {
+        try {
+          await lockAssets({ bulkIdsDto: { ids: [id] } });
+        } catch (error) {
+          for (const filepath of files.get(id)!) {
+            failed.set(filepath, error);
+          }
+        }
+      }
+    }
+  }
+  return failed;
+};
+
 /** `hashes` receives each hashed file's SHA-256, so a resumable upload doesn't read the file twice. */
 export const checkForDuplicates = async (
   files: string[],
-  { concurrency, skipHash, progress, watch }: UploadOptionsDto,
+  { concurrency, dryRun, skipHash, progress, visibility, watch }: UploadOptionsDto,
   hashes = new Map<string, string>(),
 ) => {
   if (skipHash) {
@@ -291,6 +325,7 @@ export const checkForDuplicates = async (
     const duplicates: Asset[] = [];
     let deletedCount = 0;
     let unnamedCount = 0;
+    const lockFailures = new Map<string, unknown>();
 
     const checkBulkUploadQueue = new Queue<AssetBulkUploadCheckItem[], void>(
       async (assets: AssetBulkUploadCheckItem[]) => {
@@ -310,13 +345,20 @@ export const checkForDuplicates = async (
             .map(({ id, deletedByOwner }) => [id, deletedByOwner]),
         );
 
+        // Into Locked, a file the library already has is not sent, so its copies are locked here. One the server does
+        // not name is sent: the server locks it.
+        const isLockedUpload = visibility === AssetVisibility.Locked;
+        const unlocked = isLockedUpload && !dryRun ? await lockMatches(results) : new Map<string, unknown>();
+
         // Update progress based on total size of processed files
         let processedSize = 0;
         for (const filepath of checkedFiles) {
           const duplicate = matches.get(filepath);
-          if (duplicate) {
+          if (unlocked.has(filepath)) {
+            lockFailures.set(filepath, unlocked.get(filepath));
+          } else if (duplicate) {
             duplicates.push(duplicate);
-          } else if (!refused.has(filepath)) {
+          } else if (!refused.has(filepath) || (isLockedUpload && !refused.get(filepath))) {
             newFiles.push(filepath);
           } else if (refused.get(filepath)) {
             deletedCount++;
@@ -406,8 +448,15 @@ export const checkForDuplicates = async (
         }
       }
     }
+    // A copy that could not be locked is no confirmed duplicate: the file is neither sent nor deleted.
+    if (lockFailures.size > 0) {
+      console.log(`Failed to move ${lockFailures.size} existing item${s(lockFailures.size)} to Locked:`);
+      for (const [filepath, error] of lockFailures) {
+        console.log(`- ${filepath} - ${error}`);
+      }
+    }
     // a watch goes on to later files, so one failure is not how the whole run went
-    if (!watch && (failedTasks.length > 0 || failedChecks.length > 0)) {
+    if (!watch && (failedTasks.length > 0 || failedChecks.length > 0 || lockFailures.size > 0)) {
       process.exitCode = 1;
     }
 

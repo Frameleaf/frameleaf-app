@@ -36,6 +36,9 @@ describe(FileUploadInterceptor.name, () => {
     onUploadError: vi.fn(),
     refuseDeletedUpload: vi.fn(),
     uploadAsset: vi.fn(),
+    refuseDeletedByOwner: vi.fn(),
+    answerReceivedDuplicate: vi.fn(),
+    getUploadDuplicateSize: vi.fn(),
   };
   const users = { createProfileImage: vi.fn() };
   const logger = automock(LoggingRepository, { strict: false });
@@ -58,6 +61,10 @@ describe(FileUploadInterceptor.name, () => {
       .useMocker(() => ({}))
       .compile();
     app = module.createNestApplication();
+    app.use((request: { user?: unknown }, _response: unknown, next: () => void) => {
+      request.user = factory.auth();
+      next();
+    });
     await app.listen(0, '127.0.0.1');
   });
 
@@ -133,6 +140,101 @@ describe(FileUploadInterceptor.name, () => {
     expect(status).toBe(expected);
     expect(media.uploadAsset).not.toHaveBeenCalled();
     await expect(stored()).resolves.toEqual([]);
+  });
+
+  describe('an upload its checksum header names as a duplicate (FL-1852)', () => {
+    const duplicate = { status: AssetMediaStatus.DUPLICATE, id: factory.uuid() };
+    const photo = Buffer.alloc(256 * 1024, 'photo');
+    const send = () => post().set('x-immich-checksum', 'a'.repeat(64));
+    beforeEach(() => {
+      media.getUploadAssetIdByChecksum.mockResolvedValue(duplicate);
+      media.getUploadDuplicateSize.mockResolvedValue(photo.length);
+      media.answerReceivedDuplicate.mockResolvedValue(duplicate);
+    });
+
+    it.each([
+      [
+        'before',
+        (form: request.Test) => form.field({ ...body, visibility: 'locked' }).attach('assetData', photo, 'a.jpg'),
+      ],
+      [
+        'after',
+        (form: request.Test) => form.field(body).attach('assetData', photo, 'a.jpg').field('visibility', 'locked'),
+      ],
+    ])('is received, and answered with its whole form, with visibility %s the file', async (_, fill) => {
+      const { status, body: answer } = await fill(send());
+
+      expect([status, answer]).toEqual([200, duplicate]);
+      const [, dto, file, header] = media.answerReceivedDuplicate.mock.calls[0];
+      expect(dto).toMatchObject({ visibility: 'locked' });
+      expect(file.size).toBe(photo.length);
+      expect(header).toBe('a'.repeat(64));
+      expect(media.uploadAsset).not.toHaveBeenCalled();
+    });
+
+    it('is an ordinary upload when its bytes are not what the header said', async () => {
+      media.answerReceivedDuplicate.mockResolvedValue(void 0);
+      const { status } = await send().field(body).attach('assetData', photo, 'a.jpg').field('filename', 'b.jpg');
+
+      expect(status).toBe(201);
+      expect(media.uploadAsset).toHaveBeenCalledOnce();
+    });
+
+    it('is not answered with a form that is not valid', async () => {
+      const { status } = await send()
+        .field({ ...body, fileCreatedAt: 'yesterday', visibility: 'locked' })
+        .attach('assetData', photo, 'a.jpg');
+
+      expect(status).toBe(400);
+      expect(media.answerReceivedDuplicate).not.toHaveBeenCalled();
+      await expect(stored()).resolves.toEqual([]);
+    });
+
+    it('is refused before its file is received when there is no room for it', async () => {
+      vi.spyOn(storage, 'checkDiskUsage').mockResolvedValue({ available: 100, free: 100, total: 1000 });
+      const { status } = await send()
+        .field({ ...body, visibility: 'locked' })
+        .attach('assetData', photo, 'a.jpg');
+
+      expect(status).toBe(507);
+      await expect(stored()).resolves.toEqual([]);
+    });
+
+    it.each([
+      ['with another visibility before the file', { ...body, visibility: 'timeline' }],
+      ['with the file last in the form', body],
+    ])('answers an ordinary duplicate without its file: %s', async (_, fields) => {
+      const boundary = 'frameleaf';
+      const part = (name: string, value: string) =>
+        `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+      const head = `${Object.entries(fields)
+        .map(([name, value]) => part(name, value))
+        .join(
+          '',
+        )}--${boundary}\r\nContent-Disposition: form-data; name="assetData"; filename="photo.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`;
+      const client = httpRequest({
+        host: '127.0.0.1',
+        port: (app.getHttpServer().address() as AddressInfo).port,
+        method: 'POST',
+        path: '/assets',
+        headers: {
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+          'content-length': head.length + photo.length + `\r\n--${boundary}--\r\n`.length,
+          'x-immich-checksum': 'a'.repeat(64),
+        },
+      });
+      client.on('error', () => {});
+      // only the start of the file is ever sent: the answer does not wait for the rest
+      client.write(head);
+      client.write(photo.subarray(0, 1024));
+      const status = await new Promise((resolve) => client.on('response', ({ statusCode }) => resolve(statusCode)));
+      client.destroy();
+
+      expect(status).toBe(200);
+      expect(media.answerReceivedDuplicate).not.toHaveBeenCalled();
+      expect(media.uploadAsset).not.toHaveBeenCalled();
+      await vi.waitFor(async () => expect(await stored()).toEqual([]));
+    });
   });
 
   it('leaves nothing behind for an empty file', async () => {

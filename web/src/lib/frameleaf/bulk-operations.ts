@@ -560,7 +560,8 @@ export const snapshotSearch = (state: LibraryViewState): SnapshotSearch => {
  * exactly the items that page shows; null when it cannot, and Select all then selects what is loaded.
  *
  * Only these requests qualify (checked against the server's timeline and search queries):
- *  - an album: `{ albumId, order }`;
+ *  - an album: `{ albumId, order }`, unless it was made from a folder: its page hides RAW files and other versions,
+ *    which the search returns, so it asks for `selectAll="shown"` and never gets here;
  *  - a tag with its child tags: `{ visibility: timeline, tagId }`;
  *  - a pet: `{ visibility: timeline, petId }`;
  *  - the archive: `{ visibility: archive }`.

@@ -52,8 +52,8 @@ export const upstreamHost = (host: string | undefined) =>
 
 /**
  * The headers a request reaches the API with: the visitor's own, minus hop-by-hop and connection-named
- * headers, every forwarding header and every `X-Frameleaf-*` header it sent (except the credentials
- * this server issued), plus the edge worker's own `X-Forwarded-For/Proto/Host`, `X-Frameleaf-Via`
+ * headers, every forwarding header and every `X-Frameleaf-*` header it sent (except those
+ * `FRAMELEAF_REQUEST_HEADERS` keeps), plus the edge worker's own `X-Forwarded-For/Proto/Host`, `X-Frameleaf-Via`
  * and `X-Frameleaf-Via-Auth`.
  */
 export const upstreamHeaders = (

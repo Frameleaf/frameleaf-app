@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, MockedFunction, vi } from 'vitest';
+import { afterEach, describe, expect, it, MockedFunction, vi } from 'vitest';
 
 import {
   AssetRejectReason,
@@ -15,6 +15,7 @@ import {
   defaults,
   getSupportedMediaTypes,
   getUploadLimits,
+  lockAssets,
   ResumableUploadError,
   resumeResumableUpload,
   startResumableUpload,
@@ -375,6 +376,62 @@ describe('checkForDuplicates', () => {
         },
       ],
       newFiles: [],
+    });
+  });
+
+  describe('into Locked', () => {
+    const rejected = { action: AssetUploadAction.Reject, id: testFilePath, reason: AssetRejectReason.Duplicate };
+    const options = { concurrency: 1, visibility: AssetVisibility.Locked };
+    beforeEach(() => void vi.mocked(lockAssets).mockReset());
+    afterEach(() => {
+      process.exitCode = 0;
+    });
+
+    it('locks every copy the server names outside Trash', async () => {
+      vi.mocked(checkBulkUpload).mockResolvedValue({ results: [{ ...rejected, assetId: 'trashed', isTrashed: true }] });
+      await checkForDuplicates([testFilePath], options);
+      vi.mocked(checkBulkUpload).mockResolvedValue({
+        results: [
+          { ...rejected, assetId: 'existing' },
+          { ...rejected, assetId: 'older' },
+        ],
+      });
+      await checkForDuplicates([testFilePath], { concurrency: 1 });
+      await checkForDuplicates([testFilePath], { ...options, dryRun: true });
+      expect(lockAssets).not.toHaveBeenCalled();
+
+      await expect(checkForDuplicates([testFilePath], options)).resolves.toMatchObject({
+        duplicates: [{ filepath: testFilePath, id: 'existing' }],
+      });
+      expect(lockAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['existing', 'older'] } });
+    });
+
+    it('sends a file whose copy is not named, so the server locks it', async () => {
+      vi.mocked(checkBulkUpload).mockResolvedValue({ results: [rejected, rejected] });
+      await expect(checkForDuplicates([testFilePath], options)).resolves.toEqual({
+        newFiles: [testFilePath],
+        duplicates: [],
+      });
+    });
+
+    it('keeps one refusal to its own file, neither sent nor a duplicate to delete', async () => {
+      const other = path.join(testDir, 'other.png');
+      fs.writeFileSync(other, 'other');
+      vi.mocked(checkBulkUpload).mockResolvedValue({
+        results: [
+          { ...rejected, assetId: 'refused' },
+          { ...rejected, id: other, assetId: 'existing' },
+        ],
+      });
+      vi.mocked(lockAssets).mockImplementation(({ bulkIdsDto: { ids } }) =>
+        ids.includes('refused') ? Promise.reject(new Error('Forbidden')) : (Promise.resolve() as Promise<never>),
+      );
+      await expect(checkForDuplicates([testFilePath, other], options)).resolves.toEqual({
+        newFiles: [],
+        duplicates: [{ filepath: other, id: 'existing' }],
+      });
+      expect(process.exitCode).toBe(1);
+      fs.unlinkSync(other);
     });
   });
 

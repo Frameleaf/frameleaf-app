@@ -8,6 +8,7 @@ import {
   updateAsset,
   checkBulkUpload,
   getBaseUrl,
+  lockAssets,
   type AssetMediaResponseDto,
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
@@ -338,6 +339,8 @@ async function fileUploader(
     uploadAssetsStore.markStarted(deviceAssetId);
     assertCurrent();
     let responseData: { id: string; status: AssetMediaStatus; isTrashed?: boolean } | undefined;
+    /** The copy already in the library, when the check below found it and the file was not sent. */
+    let existingId: string | undefined;
     let fileSha256: string | undefined;
     if (!context.sharedLink) {
       uploadAssetsStore.updateItem(deviceAssetId, { message: $t('asset_hashing') });
@@ -361,11 +364,12 @@ async function fileUploader(
           { signal },
         );
         assertCurrent();
-        // A duplicate with no id is one this session may not see (Locked, not unlocked): still not sent again
+        // A duplicate with no id is one this session may not see (Locked, not unlocked): still not sent again,
+        // except into Locked, where the server locks the copy it finds
         const checkUploadResult = results.find(
           (result) =>
             result.action === AssetUploadAction.Reject &&
-            (result.assetId || result.reason === AssetRejectReason.Duplicate),
+            (result.assetId || (result.reason === AssetRejectReason.Duplicate && !isLockedAssets)),
         );
         if (checkUploadResult) {
           responseData = {
@@ -373,6 +377,7 @@ async function fileUploader(
             id: checkUploadResult.assetId ?? '',
             isTrashed: checkUploadResult.isTrashed,
           };
+          existingId = checkUploadResult.isTrashed ? undefined : checkUploadResult.assetId;
         }
       } catch (error) {
         assertCurrent();
@@ -454,7 +459,7 @@ async function fileUploader(
         context.sharedLink ||
         existing.ownerId !== context.owner ||
         existing.isTrashed ||
-        existing.visibility === AssetVisibility.Locked
+        (existing.visibility === AssetVisibility.Locked && !isLockedAssets)
       ) {
         throw new Error($t('errors.unable_to_upload_file'));
       }
@@ -462,6 +467,13 @@ async function fileUploader(
         await updateAsset({ id: existing.id, updateAssetDto: { libraryScope: LibraryScope.Both } }, { signal });
         assertCurrent(false);
       }
+    }
+
+    // FL-1852: a photo dropped into Locked that the library already has goes to Locked too (one in the Trash stays
+    // there). A file that was sent is locked by the server; a lock that fails is a failed upload, and Retry locks it.
+    if (isLockedAssets && existingId) {
+      assertCurrent(false);
+      await lockAssets({ bulkIdsDto: { ids: [existingId] } }, { signal });
     }
 
     // An acknowledged upload is saved; cancelling the batch cannot undo it.
