@@ -262,7 +262,7 @@ const refusals: Record<string, string> = {
   update_withdrawn_rolled_back:
     'This release is no longer offered, so Manager did not install it and started the previous release again. Nothing was lost.',
   update_previous_release_not_started:
-    'Manager could not install the update or start the previous release again, so Frameleaf is stopped. Nothing was lost. Choose Resume safely to start the previous release.',
+    'Manager could not install the update and could not confirm that the previous release started again. The update changed nothing. Choose Resume safely to start the previous release.',
   update_review_expired:
     'The reviewed release was withdrawn and this review has expired. Cancel this update, then review the newer release before installing it.',
   database_move_failed_rolled_back:

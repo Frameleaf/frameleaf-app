@@ -3721,10 +3721,12 @@ export class Operations {
         if (!(await this.restoreCheckpointStack(operation, previous, move?.from.image)))
           await this.renderServices(previous, this.application().services);
       }
-      // Without a database move the folder and the source are as they were while this release ran until the stop.
-      if (move) await this.databaseStorage.verify(previous);
+      // Manager going back at once, without a database move: the folder and the source are as they were while this
+      // release ran until the stop. A person may cancel much later, so that checks them again.
+      const check = move || !operation.receipts['cancellation-reason'];
+      if (check) await this.databaseStorage.verify(previous);
       await this.fencing.warnMediaWriters(previous.mounts, previous);
-      if (move && previous.sourceId)
+      if (check && previous.sourceId)
         await this.verifySourceUntilTakeover(this.store.get<Source>(`source:${previous.sourceId}`)!, previous);
       await this.docker.compose(this.directory(), previous.project, 'up');
       return true;

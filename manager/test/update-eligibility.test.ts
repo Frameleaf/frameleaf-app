@@ -1161,7 +1161,7 @@ test('a previous release that cannot start names both failures, and a later Resu
     assert.equal(f.operation.detail, 'restic_operation_failed\ndocker_operation_failed: Port 2283 is in use.');
     assert.equal(f.store.get<any>('auto-update-failure').code, 'update_previous_release_not_started');
     const shown = readable(f.operation.error, f.operation.detail!);
-    assert.match(shown, /so Frameleaf is stopped\./);
+    assert.match(shown, /could not confirm that the previous release started again\./);
     assert.match(shown, /restic operation failed Port 2283 is in use\.$/);
     operations.docker.compose = compose;
     const resumed = operations.resume(f.operation.id);
