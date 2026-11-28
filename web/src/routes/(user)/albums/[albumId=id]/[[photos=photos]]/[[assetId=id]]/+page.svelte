@@ -258,6 +258,7 @@
   };
 
   // FL-1838: an album made from a folder counts what it shows (no hidden RAW, each photo once), as its grid does
+  let albumFolders = $state<AlbumFoldersResponseDto>();
   const assetCount = $derived(
     isCollection
       ? (node?.assetCount ?? collectionAssets.length)
@@ -617,8 +618,8 @@
    * FL-1838: an album made from a folder with folders inside it (Original, RAW, Edits, Video): how each folder shows
    * here, read once the album is known. Everyone who can open the album sees it as those choices make it, the
    * sections too (`fromFolder`); only the library's owner is told the folder and gets the dialog.
+   * (`albumFolders` itself is declared above `assetCount`, which reads it.)
    */
-  let albumFolders = $state<AlbumFoldersResponseDto>();
   /** The folder a chip narrowed the album to. */
   let albumFolder = $state<string>();
   let foldersOpen = $state(false);

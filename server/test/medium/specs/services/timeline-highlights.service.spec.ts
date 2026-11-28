@@ -1,5 +1,6 @@
 import { Kysely } from 'kysely';
 import { AssetMetadataKey, AssetOrder, AssetVisibility, SharedLinkType, TimeBucketDateType } from 'src/enum.js';
+import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { BestPhotosRepository } from 'src/repositories/best-photos.repository.js';
@@ -17,7 +18,7 @@ let defaultDatabase: Kysely<DB>;
 const setup = (db?: Kysely<DB>) => {
   return newMediumService(TimelineService, {
     database: db || defaultDatabase,
-    real: [AssetRepository, AccessRepository, PartnerRepository, SharedLinkRepository],
+    real: [AlbumRepository, AssetRepository, AccessRepository, PartnerRepository, SharedLinkRepository],
     mock: [LoggingRepository],
   });
 };
