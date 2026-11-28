@@ -307,10 +307,12 @@ describe(ImportConnectorWorkerService.name, () => {
         locked: false,
       });
     }),
-    getAlbumFor: vi.fn((_owner: string, folder: string) => Promise.resolve(albumOf.get(folder))),
+    getAlbumFor: vi.fn((_owner: string, source: string, folder: string) =>
+      Promise.resolve(albumOf.get(`${source}/${folder}`)),
+    ),
     isFolderAlbumRemoved: vi.fn().mockResolvedValue(false),
-    setAlbumFor: vi.fn((_owner: string, folder: string, albumId: string) => {
-      albumOf.set(folder, albumId);
+    setAlbumFor: vi.fn((_owner: string, source: string, folder: string, albumId: string) => {
+      albumOf.set(`${source}/${folder}`, albumId);
       return Promise.resolve(albumId);
     }),
     withImport: vi.fn(
