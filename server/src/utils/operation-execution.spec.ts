@@ -192,7 +192,7 @@ describe('operation execution lifetime', () => {
         expect(operations.requeue).not.toHaveBeenCalled();
         return Promise.resolve();
       });
-      await expect(settle(operations, release)).resolves.toBe(true);
+      await expect(settle(operations, release)).resolves.toBe('requeued');
       expect(release).toHaveBeenCalledOnce();
       expect(operations.requeue).toHaveBeenCalledExactlyOnceWith('operation-1', 'claim-1', {
         delayMs: OPERATION_HANDBACK_MS,
@@ -204,8 +204,12 @@ describe('operation execution lifetime', () => {
       const cancelled = repository({ claimToken: 'claim-1', cancelRequestedAt: new Date() });
       const paused = repository({ claimToken: 'claim-1', pauseRequestedAt: new Date() });
       const taken = repository({ claimToken: 'claim-2' });
-      for (const operations of [cancelled, paused, taken]) {
-        await expect(settle(operations)).resolves.toBe(true);
+      for (const [operations, answer] of [
+        [cancelled, 'cancelled'],
+        [paused, 'paused'],
+        [taken, 'gone'],
+      ] as const) {
+        await expect(settle(operations)).resolves.toBe(answer);
         expect(operations.requeue).not.toHaveBeenCalled();
       }
       expect(cancelled.acknowledgeCancel).toHaveBeenCalledOnce();
@@ -214,12 +218,47 @@ describe('operation execution lifetime', () => {
       expect(taken.settlePause).not.toHaveBeenCalled();
     });
 
+    it('settles a cancel or a pause that arrives between reading the row and handing it back', async () => {
+      const cancelled = repository({ claimToken: 'claim-1' });
+      cancelled.requeue.mockImplementation(() => {
+        cancelled.getOfKind.mockResolvedValue({ claimToken: 'claim-1', cancelRequestedAt: new Date() });
+        return Promise.resolve(false);
+      });
+      await expect(settle(cancelled)).resolves.toBe('cancelled');
+      expect(cancelled.acknowledgeCancel).toHaveBeenCalledOnce();
+
+      const paused = repository({ claimToken: 'claim-1', pauseRequestedAt: new Date() });
+      paused.settlePause.mockImplementation(() => {
+        paused.getOfKind.mockResolvedValue({
+          claimToken: 'claim-1',
+          pauseRequestedAt: new Date(),
+          cancelRequestedAt: new Date(),
+        });
+        return Promise.resolve(false);
+      });
+      paused.requeue.mockResolvedValue(false);
+      await expect(settle(paused)).resolves.toBe('cancelled');
+    });
+
+    it('a pause that can no longer stop the job as it is waits in the queue, paused', async () => {
+      const operations = repository({ claimToken: 'claim-1', pauseRequestedAt: new Date() });
+      operations.settlePause.mockResolvedValue(false);
+      await expect(settle(operations)).resolves.toBe('paused');
+      expect(operations.requeue).toHaveBeenCalledOnce();
+    });
+
+    it('gives up on a row it cannot change', async () => {
+      const operations = repository({ claimToken: 'claim-1' });
+      operations.requeue.mockResolvedValue(false);
+      await expect(settle(operations)).resolves.toBe('gone');
+    });
+
     it('tries again when the database does not answer yet', async () => {
       const operations = repository({ claimToken: 'claim-1' });
       operations.getOfKind.mockRejectedValueOnce(new Error('database restarting'));
       const settled = settle(operations);
       await vi.advanceTimersByTimeAsync(OPERATION_HANDBACK_MS + 11);
-      await expect(settled).resolves.toBe(true);
+      await expect(settled).resolves.toBe('requeued');
       expect(operations.requeue).toHaveBeenCalledOnce();
     });
   });

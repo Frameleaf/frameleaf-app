@@ -172,6 +172,22 @@ describe('the one backup schedule (FL-362)', () => {
       }
     });
 
+    it('follows a schedule saved while the server is still setting it up', async () => {
+      const { sut, mocks, config } = setup();
+      const state = Promise.withResolvers<{ settings: { schedule: string } }>();
+      mocks.buddyRepository.state.mockReturnValueOnce(state.promise);
+      const started = sut.onConfigInit({ newConfig: structuredClone(config) as never });
+      await vi.waitFor(() => expect(mocks.buddyRepository.state).toHaveBeenCalled());
+      config.backup.schedule.cronExpression = '30 1 * * *';
+      await sut.onConfigUpdate({ newConfig: config as never, oldConfig: config as never });
+      expect(mocks.cron.update).not.toHaveBeenCalled();
+      state.resolve({ settings: { schedule: '0 4 * * *' } });
+      await started;
+      expect(mocks.cron.create).toHaveBeenCalledTimes(1);
+      expect(mocks.cron.update).toHaveBeenCalledWith({ name: BACKUP_SEQUENCE_CRON, expression: '30 1 * * *' });
+      await sut.onShutdown();
+    });
+
     it('leaves the schedule to the server that holds its lock', async () => {
       const { sut, mocks, config } = setup();
       mocks.database.tryLock.mockResolvedValue(false);

@@ -118,36 +118,55 @@ export async function withOperationExecution<T>(
   });
 }
 
+/** How a claim that its execution no longer holds was settled; `gone` when there was nothing left to settle. */
+export type OperationHandback = 'cancelled' | 'paused' | 'requeued' | 'gone';
+
 /**
- * Claim loss is not a handler failure. Cancellation/pause are acknowledged only after work unwinds. A claim
- * still held when the execution was ended (a shutdown, or renewals that did not get through) goes back to the
- * queue without spending an attempt, after `release` undid what the next claim must not find half done.
- * Answers whether the execution ended because of its claim; the caller then has nothing more to settle.
+ * Settle a claim whose work has unwound: a cancel or a pause the owner asked for, otherwise back to the queue
+ * without spending an attempt, after `release` undid what the next claim must not find half done. A write that
+ * changes nothing means the row moved on since it was read (a cancel just arrived, say), so it is read again.
  */
-export async function settleOperationStop(
+export async function handBackOperation(
   repository: MediaOperationRepository,
   operation: MediaOperation,
   token: string,
   release?: () => Promise<void>,
-) {
-  const stopped = executionSignal()?.reason instanceof OperationClaimLostError;
-  await settleOperationExecution();
-  if (!stopped) return false;
+): Promise<OperationHandback> {
+  const requeue = async () => {
+    await release?.();
+    return repository.requeue(operation.id, token, { delayMs: OPERATION_HANDBACK_MS, returnAttempt: true });
+  };
   for (let attempt = 1; ; attempt++) {
     try {
       const current = await repository.getOfKind(operation.id, operation.kind);
-      if (!current || current.claimToken !== token) return true;
-      if (current.cancelRequestedAt) await repository.acknowledgeCancel(operation.id, token, { released: false });
-      else if (current.pauseRequestedAt) await repository.settlePause(operation.id, token);
-      else {
-        await release?.();
-        await repository.requeue(operation.id, token, { delayMs: OPERATION_HANDBACK_MS, returnAttempt: true });
-      }
-      return true;
+      if (!current || current.claimToken !== token) return 'gone';
+      if (current.cancelRequestedAt) {
+        if (await repository.acknowledgeCancel(operation.id, token, { released: false })) return 'cancelled';
+      } else if (current.pauseRequestedAt && (await repository.settlePause(operation.id, token))) return 'paused';
+      // a job pausing too late to be stopped as it is (validating) goes back too, and waits paused in the queue
+      else if (await requeue()) return current.pauseRequestedAt ? 'paused' : 'requeued';
+      if (attempt >= OPERATION_HANDBACK_ATTEMPTS) return 'gone';
     } catch (error) {
       // what stopped the renewals can stop this too; a claim never handed back is failed by the lease sweep
       if (attempt >= OPERATION_HANDBACK_ATTEMPTS) throw error;
       await new Promise((resolve) => setTimeout(resolve, OPERATION_HANDBACK_MS));
     }
   }
+}
+
+/**
+ * Claim loss is not a handler failure. Cancellation/pause are acknowledged only after work unwinds. A claim
+ * still held when the execution was ended (a shutdown, or renewals that did not get through) is handed back.
+ * Answers how, or false when the execution did not end because of its claim; after an answer the caller has
+ * nothing more to settle.
+ */
+export async function settleOperationStop(
+  repository: MediaOperationRepository,
+  operation: MediaOperation,
+  token: string,
+  release?: () => Promise<void>,
+): Promise<OperationHandback | false> {
+  const stopped = executionSignal()?.reason instanceof OperationClaimLostError;
+  await settleOperationExecution();
+  return stopped && handBackOperation(repository, operation, token, release);
 }

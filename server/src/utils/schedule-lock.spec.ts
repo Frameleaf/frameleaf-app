@@ -6,6 +6,7 @@ describe(ScheduleLock.name, () => {
   const database = { tryLock: vi.fn(), holdsLock: vi.fn() };
   const logger = { error: vi.fn() };
   const setUp = vi.fn();
+  const changed = vi.fn();
   const taken = vi.fn();
   const lost = vi.fn();
   const work = vi.fn();
@@ -22,6 +23,7 @@ describe(ScheduleLock.name, () => {
       logger: logger as never,
       lock: DatabaseLock.BackupSequence,
       setUp,
+      changed,
       taken,
       lost,
     });
@@ -110,6 +112,61 @@ describe(ScheduleLock.name, () => {
     await look();
     expect(sut.ready).toBe(true);
     expect(taken).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the work of a taken lock again when that failed', async () => {
+    database.tryLock.mockResolvedValueOnce(false);
+    await sut.start('config');
+    taken.mockRejectedValueOnce(new Error('not yet'));
+    await look();
+    expect(taken).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalled();
+    await look();
+    await look();
+    expect(taken).toHaveBeenCalledTimes(2);
+  });
+
+  it('notices a lost lock while the work of the taken one has not finished', async () => {
+    database.tryLock.mockResolvedValueOnce(false);
+    await sut.start('config');
+    const first = Promise.withResolvers<void>();
+    taken.mockReturnValueOnce(first.promise);
+    await look();
+    await look();
+    expect(taken).toHaveBeenCalledTimes(1);
+    expect(sut.held).toBe(true);
+
+    database.holdsLock.mockResolvedValue(false);
+    database.tryLock.mockResolvedValue(false);
+    // neither does the work after a loss hold up the next look
+    lost.mockReturnValueOnce(new Promise<void>(() => {}));
+    await look();
+    expect(sut.held).toBe(false);
+    expect(lost).toHaveBeenCalledTimes(1);
+    await tick();
+    expect(work).not.toHaveBeenCalled();
+
+    database.tryLock.mockResolvedValue(true);
+    await look();
+    expect(taken).toHaveBeenCalledTimes(2);
+    // the earlier work ending late changes nothing
+    first.resolve();
+    await look();
+    expect(taken).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows a configuration saved while the schedule is being set up', async () => {
+    const answer = Promise.withResolvers<void>();
+    setUp.mockReturnValueOnce(answer.promise);
+    const started = sut.start('old');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sut.update('new')).toBe(false);
+    answer.resolve();
+    await started;
+    expect(setUp).toHaveBeenCalledExactlyOnceWith('old');
+    expect(changed).toHaveBeenCalledExactlyOnceWith('new');
+    expect(taken).toHaveBeenCalledExactlyOnceWith('new');
+    expect(sut.update('newer')).toBe(true);
   });
 
   it('does nothing more after a shutdown, even for a lock that arrives late', async () => {

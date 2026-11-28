@@ -2303,6 +2303,34 @@ describe(CloudBackupService.name, () => {
       expect(metadata[SystemMetadataKey.FrameleafCloudBackup]).toMatchObject({
         lastRun: { status: 'completed', missing: 1 },
       });
+      expect(mocks.event.emit).toHaveBeenCalledWith(
+        'AdminNotify',
+        expect.objectContaining({
+          dedupeKey: 'cloud-backup:prune-failed',
+          description: expect.stringContaining('left 1 missing or unreadable originals out'),
+        }),
+      );
+    });
+
+    it('is not held up by a preview that is missing', async () => {
+      keys.read.mockResolvedValue(keyFileOf());
+      const preview = `${MEDIA.root}/unreadable/preview-9.jpg`;
+      await mkdir(preview, { recursive: true });
+      index.listAssets
+        .mockReset()
+        .mockResolvedValueOnce([asset('asset-1', null, [{ type: 'preview', path: preview }])])
+        .mockResolvedValue([]);
+
+      const snapshot = { version: 1, bucketRef: ref, keyFingerprint: fingerprint, scheduled: true };
+      await sut.run(operationOf({ snapshot }), 'claim-1');
+
+      expect(operations.createExclusive).toHaveBeenCalledWith(
+        expect.objectContaining({ snapshot: expect.objectContaining({ task: 'prune' }) }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AdminNotify', expect.anything());
+      expect(metadata[SystemMetadataKey.FrameleafCloudBackup]).toMatchObject({ lastRun: { missing: 1 } });
     });
 
     /** A schedule far from the fixed "now" below, so the quiet hour before a backup never interferes. */

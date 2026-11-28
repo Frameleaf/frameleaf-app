@@ -114,6 +114,7 @@ export class BackupSequenceService {
         });
         this.timer = setInterval(() => this.watch(), WATCH_INTERVAL_MS);
       },
+      changed: (config) => this.followSchedule(config),
     });
     this.schedule = schedule;
     await schedule.start(newConfig);
@@ -124,7 +125,11 @@ export class BackupSequenceService {
     if (!this.schedule?.update(newConfig)) {
       return;
     }
-    this.cronRepository.update({ name: BACKUP_SEQUENCE_CRON, expression: await this.scheduleFor(newConfig) });
+    await this.followSchedule(newConfig);
+  }
+
+  private async followSchedule(config: SystemConfig) {
+    this.cronRepository.update({ name: BACKUP_SEQUENCE_CRON, expression: await this.scheduleFor(config) });
   }
 
   @OnEvent({ name: 'AppShutdown' })

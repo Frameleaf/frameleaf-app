@@ -22,7 +22,10 @@ export class ScheduleLock<T = undefined> {
   private timer?: NodeJS.Timeout;
   private looking?: Promise<boolean>;
   private stopped = false;
+  /** Whether `setUp` is done: only `changed` is left to run. */
+  private made = false;
   private working = false;
+  private taking?: Promise<void>;
 
   constructor(
     private options: {
@@ -31,9 +34,14 @@ export class ScheduleLock<T = undefined> {
       lock: DatabaseLock;
       /** Set the schedule up. Once, the first time the lock is held, with the configuration in force then. */
       setUp: (config: T) => void | Promise<void>;
-      /** The lock was taken (after `setUp`, the first time) or lost, for work that runs between ticks. */
-      taken?: (config: T) => unknown;
-      lost?: () => unknown;
+      /** Follow a configuration that was saved while `setUp` was still running. */
+      changed?: (config: T) => void | Promise<void>;
+      /**
+       * The lock was taken (after `setUp`, the first time) or lost, for work that runs between ticks. A `taken`
+       * that fails is run again at the next look; `lost` runs even while a `taken` has not finished.
+       */
+      taken?: (config: T) => void | Promise<void>;
+      lost?: () => void | Promise<void>;
     },
   ) {}
 
@@ -44,6 +52,7 @@ export class ScheduleLock<T = undefined> {
     this.timer ??= setInterval(() => handlePromiseError(this.look(), this.options.logger), SCHEDULE_LOCK_INTERVAL_MS);
     this.timer.unref();
     await this.look();
+    await this.taking;
   }
 
   /** The configuration to set the schedule up with; answers whether it is set up here already. */
@@ -85,20 +94,53 @@ export class ScheduleLock<T = undefined> {
       return false;
     }
     if (!this.held) {
-      if (this.working) {
+      if (this.working || this.taking) {
         this.working = false;
-        await this.options.lost?.();
+        this.taking = undefined;
+        // not waited for: the next look must not depend on it
+        handlePromiseError(this.lose(), this.options.logger);
       }
       return false;
     }
     if (!this.ready) {
-      await this.options.setUp(this.config);
+      await this.setUp();
       this.ready = true;
     }
-    if (!this.working) {
-      this.working = true;
-      await this.options.taken?.(this.config);
+    if (!this.working && !this.taking) {
+      this.take();
     }
     return true;
+  }
+
+  private async setUp() {
+    let config: T;
+    do {
+      ({ config } = this);
+      await (this.made ? this.options.changed?.(config) : this.options.setUp(config));
+      this.made = true;
+    } while (config !== this.config);
+  }
+
+  private async lose() {
+    await this.options.lost?.();
+  }
+
+  /** Runs `taken` beside the looks, so one that never finishes cannot hide that the lock was lost. */
+  private take() {
+    const run = async () => {
+      await this.options.taken?.(this.config);
+    };
+    const taking = run().then(() => {
+      if (this.taking === taking) {
+        this.working = true;
+      }
+    });
+    this.taking = taking;
+    const done = taking.finally(() => {
+      if (this.taking === taking) {
+        this.taking = undefined;
+      }
+    });
+    handlePromiseError(done, this.options.logger);
   }
 }

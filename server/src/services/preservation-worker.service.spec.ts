@@ -775,6 +775,7 @@ describe(PreservationWorkerService.name, () => {
 
       it.each(['cancel', 'pause'])('settles an owner %s only after the copy has unwound', async (request) => {
         const { job } = exportJob();
+        operations.acknowledgeCancel.mockResolvedValue(true);
         operations.heartbeat.mockResolvedValue(false);
         operations.getOfKind.mockResolvedValue({
           ...job.operation,

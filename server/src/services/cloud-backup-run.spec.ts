@@ -1,5 +1,9 @@
 import { type Repository, memoryStore } from '@frameleaf/backup-core';
-import { LOCKED_MAGIC } from '@frameleaf/locked-crypto';
+import {
+  LOCKED_MAGIC,
+  encryptFile as encryptLockedFile,
+  generateKeyPair as generateLockedKeyPair,
+} from '@frameleaf/locked-crypto';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -284,7 +288,7 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
       broken.stat.add(two);
 
       const second = await run();
-      expect(second).toMatchObject({ missing: 2, changed: 0, uploaded: 0, skipped: 3 });
+      expect(second).toMatchObject({ kept: 2, missing: 0, unprotected: 0, changed: 0, uploaded: 0, skipped: 3 });
       const before = await readVaultCatalog(repository, first.stored.snapshot);
       const catalog = await readVaultCatalog(repository, second.stored.snapshot);
       for (const [id, path] of [
@@ -303,7 +307,7 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
       const body = randomBytes(60_000);
       await writeFile(one, body);
       const third = await run();
-      expect(third).toMatchObject({ missing: 0, changed: 0, uploaded: 1 });
+      expect(third).toMatchObject({ kept: 0, missing: 0, changed: 0, uploaded: 1 });
       expect((await readVaultCatalog(repository, third.stored.snapshot)).assets[A1].files[0].sha256).toBe(sha256(body));
     });
 
@@ -311,7 +315,7 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
       broken.read.add(join(media, 'library', 'a', 'one.jpg'));
       broken.stat.add(join(media, 'library', 'a', 'two.mov'));
       const outcome = await run();
-      expect(outcome).toMatchObject({ missing: 2, changed: 0, uploaded: 3 });
+      expect(outcome).toMatchObject({ kept: 0, missing: 2, unprotected: 2, changed: 0, uploaded: 3 });
       const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
       expect(Object.keys(catalog.assets)).toEqual([A1, B1]);
       expect(catalog.assets[A1].files.map(({ role }) => role)).toEqual(['sidecar']);
@@ -324,7 +328,7 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
       broken.stat.add(two);
       await repository.recordDamagedPacks([...new Set(repository.index.values().map(({ pack }) => pack))]);
       const outcome = await run();
-      expect(outcome).toMatchObject({ missing: 1 });
+      expect(outcome).toMatchObject({ kept: 0, missing: 1, unprotected: 1 });
       expect(Object.keys((await readVaultCatalog(repository, outcome.stored.snapshot)).assets)).toEqual([A1, B1]);
     });
 
@@ -351,6 +355,128 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
       expect(catalog.assets[A2]).toMatchObject({ checksum: 'ab'.repeat(20), checksumAlgorithm: 'sha1' });
       expect(catalog.assets[A1].files).toHaveLength(2);
       expect(catalog.assets[A1]).not.toHaveProperty('checksum');
+    });
+
+    it('is never described as another item that has its path now, whoever owns that', async () => {
+      const path = join(media, 'library', 'a', 'two.mov');
+      const key = treeKey(fileTreePath(path));
+      for (const owner of [OWNER, OTHER]) {
+        sequence = 0;
+        store.current = memoryStore();
+        repository = await openVault(store.current, keyring, { create: true });
+        broken.read.clear();
+        assets = [assets[0], asset(A2, OWNER, path)];
+        await run();
+        // the item is gone, and a new one has its path before the next backup
+        assets = [assets[0], asset(B1, owner, path)];
+        await writeFile(path, randomBytes(70_000));
+        broken.read.add(path);
+
+        const outcome = await run();
+        expect(outcome).toMatchObject({ kept: 0, missing: 1, unprotected: 1 });
+        const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
+        expect(Object.keys(catalog.assets)).toEqual([A1]);
+        expect(JSON.stringify(catalog)).not.toContain(JSON.stringify(key));
+        expect(outcome.summary.originals.map(({ assetId }) => assetId)).toEqual([A1]);
+      }
+    });
+
+    it('is never described in another role, or as another person’s picture', async () => {
+      const path = join(media, 'library', 'a', 'one.jpg.xmp');
+      const picture = join(media, 'profile', OWNER, 'me.jpg');
+      await run();
+      assets = [asset(A1, OWNER, join(media, 'library', 'a', 'one.jpg'), [{ type: AssetFileType.Preview, path }])];
+      const using = index();
+      using.listProfileImages.mockResolvedValue([{ userId: OTHER, path: picture }]);
+      broken.stat.add(path);
+      broken.stat.add(picture);
+      const outcome = await run({}, using);
+      // neither is an original: nothing here needs the clean-up to wait
+      expect(outcome).toMatchObject({ kept: 0, missing: 2, unprotected: 0 });
+      const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
+      expect(catalog.assets[A1].files.map(({ role }) => role)).toEqual(['original']);
+      expect(catalog.profiles).toEqual({});
+    });
+
+    describe('encrypted (Locked)', () => {
+      const keyPath = () => join(media, 'locked-keys', `${OWNER}.json`);
+      const two = () => join(media, 'library', 'a', 'two.mov');
+      const makeKey = async () => {
+        const pair = generateLockedKeyPair();
+        const publicKey = pair.publicKey.toString('base64');
+        await writeFile(keyPath(), JSON.stringify({ format: 'frameleaf-locked-key/1', userId: OWNER, publicKey }));
+        return pair;
+      };
+      const seal = async (publicKey: Buffer) => {
+        const plain = join(root, 'plain');
+        await writeFile(plain, 'the photo');
+        await rm(two());
+        await encryptLockedFile(plain, two(), [{ publicKey }], {
+          assetId: A2,
+          kind: 'original',
+          originalFileName: 'two.mov',
+          mime: 'video/quicktime',
+        });
+      };
+      const using = () => {
+        const made = index();
+        const details = made.getAssetDetails.getMockImplementation()!;
+        made.getAssetDetails.mockImplementation(async (ids) => {
+          const found = await details(ids);
+          for (const item of found.values()) {
+            Object.assign(item.record, { checksum: 'ab'.repeat(20), checksumAlgorithm: 'sha1' });
+          }
+          return found;
+        });
+        return made;
+      };
+      beforeEach(() => mkdir(join(media, 'locked-keys'), { recursive: true }));
+
+      it('is kept while its key file is in the backup too, and named with it', async () => {
+        const pair = await makeKey();
+        await seal(pair.publicKey);
+        const first = await run({}, using());
+        broken.stat.add(two());
+        const outcome = await run({}, using());
+        expect(outcome).toMatchObject({ kept: 1, missing: 0, unprotected: 0 });
+        expect(outcome.sealedKeyIds).toEqual(first.sealedKeyIds);
+        expect(outcome.sealedKeyIds).toHaveLength(1);
+        expect(outcome.lockedKeyIds).toEqual(outcome.sealedKeyIds);
+      });
+
+      it('is left out once its owner has another key: the older backup, with its key file, is the one that opens', async () => {
+        const pair = await makeKey();
+        await seal(pair.publicKey);
+        await run({}, using());
+        await makeKey();
+        broken.stat.add(two());
+        const outcome = await run({}, using());
+        expect(outcome).toMatchObject({ kept: 0, missing: 1, unprotected: 1, sealedKeyIds: [] });
+        const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
+        expect(Object.keys(catalog.assets)).toEqual([A1, B1]);
+      });
+
+      it('a key file that cannot be read is kept, and known by the key stored', async () => {
+        const pair = await makeKey();
+        await seal(pair.publicKey);
+        const first = await run({}, using());
+        const held = await readVaultCatalog(repository, first.stored.snapshot);
+        // what is on disk now is not what the backup keeps
+        await makeKey();
+        broken.read.add(keyPath());
+        broken.stat.add(two());
+        const outcome = await run({}, using());
+        expect(outcome).toMatchObject({ kept: 2, missing: 0, unprotected: 0 });
+        expect(outcome.lockedKeyIds).toEqual(first.lockedKeyIds);
+        const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
+        expect(catalog.lockedKeys).toEqual(held.lockedKeys);
+      });
+
+      it('a key file that is neither read nor kept waits for the clean-up like an original', async () => {
+        await makeKey();
+        broken.read.add(keyPath());
+        await expect(run({}, using())).resolves.toMatchObject({ kept: 0, missing: 1, unprotected: 1 });
+      });
     });
   });
 

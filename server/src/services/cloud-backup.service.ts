@@ -288,8 +288,8 @@ import {
 import { ManagedBackupAuthorizationError, managedBackupSession } from 'src/utils/managed-backup-session.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 import {
-  OPERATION_HANDBACK_MS,
   OperationClaimLostError,
+  handBackOperation,
   settleOperationStop,
   withOperationExecution,
 } from 'src/utils/operation-execution.js';
@@ -2757,8 +2757,10 @@ export class CloudBackupService {
         stored: { versionId: outcome.stored.versionId, ciphertextSha256: outcome.stored.ciphertextSha256 },
         uploaded: outcome.uploaded,
         skipped: outcome.skipped,
+        kept: outcome.kept,
         missing: outcome.missing,
         changed: outcome.changed,
+        unprotected: outcome.unprotected,
         bytesUploaded: outcome.stored.snapshot.stats.storedBytes,
         assets: outcome.summary.assets,
         total: outcome.summary.assets,
@@ -2916,19 +2918,27 @@ export class CloudBackupService {
       await this.operations.acknowledgeCancel(id, claimToken, { released: false });
     }
     this.logger.log(
-      `Cloud backup run ${id} finished: ${result.uploaded} uploaded, ${result.skipped} already backed up, ${result.missing} missing`,
+      `Cloud backup run ${id} finished: ${result.uploaded} uploaded, ${result.skipped} already backed up, ${result.kept} unreadable and kept from the backup before, ${result.missing} missing`,
     );
     if (firstBackup) {
       await this.announceActivation({ completed: true });
     }
     await this.publishCoverage(operation, result, true, reported);
     // FL-164: a scheduled run is followed by the clean-up of runs past retention, once it has finished.
-    // FL-1769: not after a run that left originals out (a drive gone, say): an older backup may be the last
-    // one that holds them, so retention waits for a run that finds every file.
-    if (result.missing > 0 && (operation.snapshot as { scheduled?: boolean }).scheduled) {
-      this.logger.warn(
-        `Cloud backup run ${id} left ${result.missing} missing files out; the clean-up after it is skipped`,
-      );
+    // FL-1769: not after a run that left originals out (a drive gone, or one that cannot be read, say): an older
+    // backup may be the last one that holds them, so retention waits for a run that saves or keeps every original.
+    // A preview or another file that can be made again holds nothing up.
+    if (result.unprotected > 0 && (operation.snapshot as { scheduled?: boolean }).scheduled) {
+      const held = `The last cloud backup left ${result.unprotected} missing or unreadable originals out; the clean-up after it is skipped`;
+      this.logger.warn(`Cloud backup run ${id}: ${held}`);
+      this.notify({
+        level: NotificationLevel.Warning,
+        title: 'Cloud backup clean-up failed',
+        description: held,
+        systemTemplate: { version: 1, key: 'cloud-backup-cleanup-failed', args: { error: held } },
+        dedupeKey: 'cloud-backup:prune-failed',
+        dedupeDays: 1,
+      });
     } else if ((operation.snapshot as { scheduled?: boolean }).scheduled) {
       await this.createOperation(operation.ownerId, run.metadata, 'prune', { scheduled: true, dryRun: false });
     }
@@ -3211,17 +3221,7 @@ export class CloudBackupService {
   private async settleBackupStop(operation: MediaOperation, claimToken: string, error: unknown): Promise<boolean> {
     if (await settleOperationStop(this.operations, operation, claimToken)) return true;
     if (!(error instanceof OperationClaimLostError)) return false;
-    const current = await this.operations.getOfKind(operation.id, operation.kind);
-    if (current?.claimToken === claimToken) {
-      if (current.cancelRequestedAt)
-        await this.operations.acknowledgeCancel(operation.id, claimToken, { released: false });
-      else if (current.pauseRequestedAt) await this.operations.settlePause(operation.id, claimToken);
-      else
-        await this.operations.requeue(operation.id, claimToken, {
-          delayMs: OPERATION_HANDBACK_MS,
-          returnAttempt: true,
-        });
-    }
+    await handBackOperation(this.operations, operation, claimToken);
     return true;
   }
 
