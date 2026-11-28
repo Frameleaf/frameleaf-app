@@ -52,6 +52,11 @@ export interface DiskUsage {
   total: number;
 }
 
+/** File flush failures that only mean the mount cannot flush (some FUSE file systems and network shares). */
+const FILE_SYNC_UNSUPPORTED = new Set(['EINVAL', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP']);
+/** Directory open or flush failures that only mean the platform or mount cannot flush a directory. */
+const DIRECTORY_SYNC_UNSUPPORTED = new Set([...FILE_SYNC_UNSUPPORTED, 'EISDIR', 'EPERM', 'EACCES', 'EBADF']);
+
 export type StorageWalkCursor = Array<{ path: string; after?: string }>;
 
 @Injectable()
@@ -74,6 +79,41 @@ export class StorageRepository {
 
   copyFile(source: string, target: string, mode?: number) {
     return fs.copyFile(source, target, mode);
+  }
+
+  /** Flushes a file's contents to disk. A mount that cannot flush is accepted; any other failure (EIO) is thrown. */
+  async syncFile(filepath: string): Promise<void> {
+    // writable where the file allows it: some network shares flush to their server only through such a handle
+    const handle = await fs.open(filepath, 'r+').catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EACCES' && error.code !== 'EPERM') {
+        throw error;
+      }
+      return fs.open(filepath, 'r');
+    });
+    try {
+      await handle.sync();
+    } catch (error) {
+      if (!FILE_SYNC_UNSUPPORTED.has((error as NodeJS.ErrnoException).code ?? '')) {
+        throw error;
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /** Flushes a directory's entries to disk, with the same rule for what a mount cannot do. */
+  async syncDirectory(directory: string): Promise<void> {
+    let handle: fs.FileHandle | undefined;
+    try {
+      handle = await fs.open(directory, constants.O_RDONLY);
+      await handle.sync();
+    } catch (error) {
+      if (!DIRECTORY_SYNC_UNSUPPORTED.has((error as NodeJS.ErrnoException).code ?? '')) {
+        throw error;
+      }
+    } finally {
+      await handle?.close();
+    }
   }
 
   /** A hard link that fails with EEXIST rather than replacing an existing target. */

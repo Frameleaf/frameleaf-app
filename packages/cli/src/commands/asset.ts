@@ -3,6 +3,7 @@ import {
   AssetBulkUploadCheckResult,
   AssetMediaResponseDto,
   AssetMediaStatus,
+  AssetRejectReason,
   AssetUploadAction,
   AssetVisibility,
   Permission,
@@ -41,8 +42,11 @@ const UPLOAD_WATCH_STABLE_MS = 5000;
 
 // TODO figure out why `id` is missing
 type AssetBulkUploadCheckResults = Array<AssetBulkUploadCheckResult & { id: string }>;
-/** `duplicate` marks an upload the server answered as a duplicate: it kept the asset it had, without this file's XMP. */
-type Asset = { id: string; filepath: string; duplicate?: true };
+/**
+ * `duplicate` marks an upload the server answered as a duplicate: it kept the asset it had, without this file's XMP.
+ * `isTrashed` marks a duplicate whose only copy on the server is in Trash.
+ */
+type Asset = { id: string; filepath: string; duplicate?: true; isTrashed?: true };
 
 export interface UploadOptionsDto {
   recursive?: boolean;
@@ -207,6 +211,24 @@ const scan = async (pathsToCrawl: string[], options: UploadOptionsDto) => {
   return files;
 };
 
+/**
+ * The item the server already has for each file, by the file's path. Every file is submitted once per digest, so a
+ * match on either digest counts, and one outside Trash comes before one in it.
+ */
+const findMatches = (results: AssetBulkUploadCheckResults) => {
+  const matches = new Map<string, Asset>();
+  for (const { id: filepath, assetId, action, reason, isTrashed } of results) {
+    if (action === AssetUploadAction.Accept || reason !== AssetRejectReason.Duplicate || !assetId) {
+      continue;
+    }
+    const known = matches.get(filepath);
+    if (!known || (known.isTrashed && !isTrashed)) {
+      matches.set(filepath, { id: assetId, filepath, ...(isTrashed && { isTrashed }) });
+    }
+  }
+  return matches;
+};
+
 /** `hashes` receives each hashed file's SHA-256, so a resumable upload doesn't read the file twice. */
 export const checkForDuplicates = async (
   files: string[],
@@ -274,27 +296,17 @@ export const checkForDuplicates = async (
 
         const results = response.results as AssetBulkUploadCheckResults;
 
-        // Every file is submitted once per digest (see below), so results are
-        // aggregated by `id` (the file path): a reject on any digest means the
-        // server already has the file.
-        const checkedFiles = new Set<string>();
-        const duplicateAssetIds = new Map<string, string>();
-        for (const { id: filepath, assetId, action } of results) {
-          checkedFiles.add(filepath);
-          if (action !== AssetUploadAction.Accept) {
-            // rejects are always duplicates
-            duplicateAssetIds.set(filepath, assetId as string);
-          }
-        }
+        const checkedFiles = new Set(results.map(({ id }) => id));
+        const matches = findMatches(results);
 
         // Update progress based on total size of processed files
         let processedSize = 0;
         for (const filepath of checkedFiles) {
-          const duplicateAssetId = duplicateAssetIds.get(filepath);
-          if (duplicateAssetId === undefined) {
-            newFiles.push(filepath);
+          const duplicate = matches.get(filepath);
+          if (duplicate) {
+            duplicates.push(duplicate);
           } else {
-            duplicates.push({ id: duplicateAssetId, filepath });
+            newFiles.push(filepath);
           }
 
           const stats = statsMap.get(filepath);
@@ -502,6 +514,7 @@ export const uploadFiles = async (
     for (const task of failedTasks) {
       console.log(`- ${task.data} - ${task.error}`);
     }
+    process.exitCode = 1;
   }
 
   return newAssets;
@@ -736,12 +749,68 @@ const sidecarsInUse = (dir: string, selected: Set<string>): Set<string> | false 
   return inUse;
 };
 
+/**
+ * Uploads the server answered as duplicates, with what it says of the copy it has: the answer names neither Trash
+ * nor, for an item this session may not see, the copy. A file the server does not name a copy of is `unconfirmed`.
+ */
+const checkAnsweredDuplicates = async (assets: Asset[]) => {
+  const trashed: string[] = [];
+  const unconfirmed: string[] = [];
+  for (const batch of chunk(
+    assets.filter(({ duplicate }) => duplicate).map(({ filepath }) => filepath),
+    1000,
+  )) {
+    let matches = new Map<string, Asset>();
+    try {
+      const items: AssetBulkUploadCheckItem[] = [];
+      for (const filepath of batch) {
+        const { sha1, sha256 } = await hashFile(filepath);
+        items.push({ id: filepath, checksum: sha256 }, { id: filepath, checksum: sha1 });
+      }
+      const { results } = await checkBulkUpload({ assetBulkUploadCheckDto: { assets: items } });
+      matches = findMatches(results as AssetBulkUploadCheckResults);
+    } catch (error) {
+      console.log(`Failed to check ${batch.length} uploaded duplicate${s(batch.length)}: ${error}`);
+    }
+    for (const filepath of batch) {
+      const match = matches.get(filepath);
+      if (!match) {
+        unconfirmed.push(filepath);
+      } else if (match.isTrashed) {
+        trashed.push(filepath);
+      }
+    }
+  }
+  return { trashed, unconfirmed };
+};
+
 export const deleteFiles = async (uploaded: Asset[], duplicates: Asset[], options: UploadOptionsDto): Promise<void> => {
+  const answered = await checkAnsweredDuplicates(options.delete ? uploaded : []);
+  const trashed = new Set([
+    ...answered.trashed,
+    ...(options.deleteDuplicates ? duplicates.filter(({ isTrashed }) => isTrashed) : []).map(
+      ({ filepath }) => filepath,
+    ),
+  ]);
+  const unconfirmed = new Set(answered.unconfirmed);
+  for (const [kept, reason] of [
+    [trashed, 'the copy on the server is in Trash'],
+    [unconfirmed, 'the server did not confirm that it has a copy outside Trash'],
+  ] as const) {
+    if (kept.size > 0) {
+      console.log(`Keeping ${kept.size} local file${s(kept.size)}, because ${reason}:`);
+      for (const filepath of kept) {
+        console.log(`- ${filepath}`);
+      }
+    }
+  }
   const files = new Set(
     [...(options.delete ? uploaded : []), ...(options.deleteDuplicates ? duplicates : [])].map(
       ({ filepath }) => filepath,
     ),
-  );
+  )
+    .difference(trashed)
+    .difference(unconfirmed);
   const fileCount = files.size;
 
   if (options.dryRun) {

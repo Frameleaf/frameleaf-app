@@ -652,6 +652,53 @@ describe(StorageRepository.name, () => {
     });
   });
 
+  describe('syncFile and syncDirectory', () => {
+    const failing = (code: string) => {
+      const handle = {
+        sync: vi.fn().mockRejectedValue(Object.assign(new Error(code), { code })),
+        close: vi.fn().mockResolvedValue(void 0),
+      };
+      vi.spyOn(fs, 'open').mockResolvedValue(handle as never);
+      return handle;
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('flushes a file, one that may only be read, and a directory', async () => {
+      await writeFiles({ '/library/photo.jpg': 'photo', '/library/read-only.jpg': 'photo' });
+      await fs.chmod(fixturePath('/library/read-only.jpg'), 0o444);
+
+      await expect(sut.syncFile(fixturePath('/library/photo.jpg'))).resolves.toBeUndefined();
+      await expect(sut.syncFile(fixturePath('/library/read-only.jpg'))).resolves.toBeUndefined();
+      await expect(sut.syncDirectory(fixturePath('/library'))).resolves.toBeUndefined();
+    });
+
+    it.each(['EINVAL', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'])('accepts a mount that cannot flush (%s)', async (code) => {
+      const handle = failing(code);
+
+      await expect(sut.syncFile('/nas/photo.jpg')).resolves.toBeUndefined();
+      await expect(sut.syncDirectory('/nas')).resolves.toBeUndefined();
+      expect(handle.close).toHaveBeenCalledTimes(2);
+    });
+
+    it('accepts a mount that cannot flush a directory', async () => {
+      failing('EBADF');
+
+      await expect(sut.syncDirectory('/nas')).resolves.toBeUndefined();
+      await expect(sut.syncFile('/nas/photo.jpg')).rejects.toThrow('EBADF');
+    });
+
+    it.each(['EIO', 'ENOSPC'])('reports a flush that failed (%s)', async (code) => {
+      const handle = failing(code);
+
+      await expect(sut.syncFile('/nas/photo.jpg')).rejects.toThrow(code);
+      await expect(sut.syncDirectory('/nas')).rejects.toThrow(code);
+      expect(handle.close).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('createWriteStreamInFolder', () => {
     const writeThrough = (stream: NodeJS.WritableStream, content: string) =>
       new Promise<void>((resolve, reject) => stream.on('error', reject).on('finish', resolve).end(content));

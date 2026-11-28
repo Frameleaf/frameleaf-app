@@ -83,6 +83,7 @@ describe(MemoryService.name, () => {
     });
 
     it('removes export archives whose run is gone with its memory or owner', async () => {
+      const exported = (name: string) => `/data/exports/owner/${name.slice(0, 2)}/${name.slice(2, 4)}/${name}`;
       const kept = newUuid();
       const orphan = newUuid();
       const partial = newUuid();
@@ -91,9 +92,9 @@ describe(MemoryService.name, () => {
       mocks.memory.getExistingExportIds.mockResolvedValue(new Set([kept]));
       mocks.storage.walkFiles.mockImplementation(async function* () {
         yield* await Promise.resolve([
-          `/data/exports/owner/${kept}.zip`,
-          `/data/exports/owner/${orphan}.zip`,
-          `/data/exports/owner/${partial}.zip.partial`,
+          exported(`${kept}.zip`),
+          exported(`${orphan}.zip`),
+          exported(`${partial}.zip.partial`),
           '/data/exports/owner/notes.txt',
         ]);
       });
@@ -101,10 +102,32 @@ describe(MemoryService.name, () => {
       await sut.onMemoriesCleanup();
 
       expect(mocks.memory.getExistingExportIds).toHaveBeenCalledWith(expect.arrayContaining([kept, orphan, partial]));
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(`/data/exports/owner/${orphan}.zip`);
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(`/data/exports/owner/${partial}.zip.partial`);
-      expect(mocks.storage.unlink).not.toHaveBeenCalledWith(`/data/exports/owner/${kept}.zip`);
-      expect(mocks.storage.unlink).not.toHaveBeenCalledWith('/data/exports/owner/notes.txt');
+      expect(mocks.storage.unlink.mock.calls).toEqual([
+        [exported(`${orphan}.zip`)],
+        [exported(`${partial}.zip.partial`)],
+      ]);
+    });
+
+    it('keeps the archives other features have in the exports folder', async () => {
+      const id = newUuid();
+      mocks.memory.cleanup.mockResolvedValue([]);
+      mocks.memory.getReclaimableExports.mockResolvedValue([]);
+      mocks.memory.getExistingExportIds.mockResolvedValue(new Set());
+      mocks.storage.walkFiles.mockImplementation(async function* () {
+        yield* await Promise.resolve([
+          `/data/exports/owner/studio-bundles/${id}.zip`,
+          `/data/exports/owner/studio-bundles/${id}.zip.partial`,
+          `/data/exports/owner/studio-bundle-uploads/${id}.zip`,
+          `/data/exports/owner/preservation-uploads/${id}.zip`,
+          `/data/exports/owner/${id}.zip`,
+          `/data/exports/${id}.zip`,
+          `/data/exports/owner/studio/${id.slice(0, 2)}/${id.slice(2, 4)}/${id}.zip`,
+        ]);
+      });
+
+      await sut.onMemoriesCleanup();
+
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
     });
   });
 
