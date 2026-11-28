@@ -48,7 +48,7 @@ import {
 } from 'src/dtos/user.dto.js';
 import { ApiTag, Permission, RouteKey } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
-import { FileUploadInterceptor } from 'src/middleware/file-upload.interceptor.js';
+import { FileUploadInterceptor, takeUploadedFiles } from 'src/middleware/file-upload.interceptor.js';
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { FrameleafLicenseService } from 'src/services/frameleaf-license.service.js';
@@ -350,6 +350,7 @@ export class UserController {
     @UploadedFile() fileInfo: Express.Multer.File,
     @Body() dto: CreateProfileImageDto,
   ): Promise<CreateProfileImageResponseDto> {
+    takeUploadedFiles(fileInfo);
     return this.service.createProfileImage(auth, fileInfo, dto);
   }
 

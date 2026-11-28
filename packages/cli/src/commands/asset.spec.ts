@@ -1,4 +1,5 @@
 import { SingleBar } from 'cli-progress';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,6 +32,11 @@ import {
 } from 'src/commands/asset';
 
 vi.mock('@frameleaf/sdk');
+
+// a failed upload sets the exit code, which would otherwise be the test run's own
+afterEach(() => {
+  process.exitCode = undefined;
+});
 
 describe('getAlbumName', () => {
   it('should return a non-undefined value', () => {
@@ -131,6 +137,16 @@ describe('uploadFiles', () => {
     });
 
     await expect(uploadFiles([testFilePath], { concurrency: 1 })).resolves.toEqual([]);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('leaves the exit code alone when an upload fails in watch mode', async () => {
+    fetchMocker.doMockIf(new RegExp(`${baseUrl}/assets$`), function () {
+      throw new Error('Network error');
+    });
+
+    await expect(uploadFiles([testFilePath], { concurrency: 1, watch: true })).resolves.toEqual([]);
+    expect(process.exitCode).toBeUndefined();
   });
 
   it('uploads assets with the specified visibility', async () => {
@@ -359,6 +375,78 @@ describe('checkForDuplicates', () => {
         },
       ],
       newFiles: [],
+    });
+  });
+
+  it('marks a duplicate whose only copy on the server is in Trash', async () => {
+    const trashed = {
+      action: AssetUploadAction.Reject,
+      id: testFilePath,
+      assetId: 'trashed',
+      isTrashed: true,
+      reason: AssetRejectReason.Duplicate,
+    };
+    vi.mocked(checkBulkUpload).mockResolvedValue({ results: [trashed, trashed] });
+    await expect(checkForDuplicates([testFilePath], { concurrency: 1 })).resolves.toEqual({
+      duplicates: [{ filepath: testFilePath, id: 'trashed', isTrashed: true }],
+      newFiles: [],
+    });
+
+    const live = { ...trashed, assetId: 'live', isTrashed: false };
+    for (const results of [
+      [trashed, live],
+      [live, trashed],
+    ]) {
+      vi.mocked(checkBulkUpload).mockResolvedValue({ results });
+      await expect(checkForDuplicates([testFilePath], { concurrency: 1 })).resolves.toEqual({
+        duplicates: [{ filepath: testFilePath, id: 'live' }],
+        newFiles: [],
+      });
+    }
+  });
+
+  it.each([
+    [{ reason: AssetRejectReason.Duplicate }, 'Skipped 1 file the server has but does not show here'],
+    [{ deletedByOwner: true }, 'Skipped 1 file deleted in Frameleaf'],
+  ])('neither uploads nor takes as a duplicate a file refused with %o', async (rejection, message) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const refused = { action: AssetUploadAction.Reject, id: testFilePath, ...rejection };
+    const accepted = { action: AssetUploadAction.Accept, id: testFilePath };
+    try {
+      for (const results of [
+        [refused, refused],
+        [refused, accepted],
+        [accepted, refused],
+      ]) {
+        log.mockClear();
+        vi.mocked(checkBulkUpload).mockResolvedValue({ results });
+        await expect(checkForDuplicates([testFilePath], { concurrency: 1 })).resolves.toEqual({
+          duplicates: [],
+          newFiles: [],
+        });
+        expect(log).toHaveBeenCalledWith('Found 0 new files and 0 duplicates');
+        expect(log).toHaveBeenCalledWith(message);
+      }
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('takes no unsupported format for a copy on the server', async () => {
+    vi.mocked(checkBulkUpload).mockResolvedValue({
+      results: [
+        {
+          action: AssetUploadAction.Reject,
+          id: testFilePath,
+          assetId: 'other',
+          reason: AssetRejectReason.UnsupportedFormat,
+        },
+      ],
+    });
+
+    await expect(checkForDuplicates([testFilePath], { concurrency: 1 })).resolves.toEqual({
+      duplicates: [],
+      newFiles: [testFilePath],
     });
   });
 
@@ -673,6 +761,18 @@ describe('deleteFiles', () => {
     testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-delete-'));
     testFilePath = path.join(testDir, 'test.jpg');
     fs.writeFileSync(testFilePath, 'test');
+    vi.mocked(checkBulkUpload)
+      .mockReset()
+      .mockImplementation(({ assetBulkUploadCheckDto: { assets } }) =>
+        Promise.resolve({
+          results: assets.map(({ id }) => ({
+            action: AssetUploadAction.Reject,
+            id,
+            assetId: 'existing',
+            reason: AssetRejectReason.Duplicate,
+          })),
+        }),
+      );
   });
 
   afterEach(() => {
@@ -763,6 +863,104 @@ describe('deleteFiles', () => {
     await deleteFiles([], [{ id: 'existing', filepath: testFilePath }], { deleteDuplicates: true, concurrency: 1 });
     expect(fs.existsSync(testFilePath)).toBe(false);
     expect(fs.existsSync(sidecar)).toBe(true);
+  });
+
+  it('keeps a duplicate whose only copy on the server is in Trash, and says so', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await deleteFiles([], [{ id: 'trashed', filepath: testFilePath, isTrashed: true }], {
+        deleteDuplicates: true,
+        concurrency: 1,
+      });
+      expect(fs.existsSync(testFilePath)).toBe(true);
+      expect(log.mock.calls).toEqual([
+        ['Keeping 1 local file, because the copy on the server is in Trash:'],
+        [`- ${testFilePath}`],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each([
+    ['is in Trash', { assetId: 'existing', isTrashed: true, reason: AssetRejectReason.Duplicate }],
+    ['is not named', { reason: AssetRejectReason.Duplicate }],
+    ['is another rejection', { assetId: 'existing', reason: AssetRejectReason.UnsupportedFormat }],
+  ])('keeps an upload answered as a duplicate when the copy %s', async (_, rejection) => {
+    vi.mocked(checkBulkUpload).mockResolvedValue({
+      results: [{ action: AssetUploadAction.Reject, id: testFilePath, ...rejection }],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await deleteFiles([{ id: 'existing', filepath: testFilePath, duplicate: true }], [], {
+        delete: true,
+        concurrency: 1,
+      });
+      expect(fs.existsSync(testFilePath)).toBe(true);
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/^Keeping 1 local file, because /));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('keeps an upload answered as a duplicate when the copy cannot be checked', async () => {
+    vi.mocked(checkBulkUpload).mockRejectedValue(new Error('Network error'));
+    await deleteFiles([{ id: 'existing', filepath: testFilePath, duplicate: true }], [], {
+      delete: true,
+      concurrency: 1,
+    });
+    expect(fs.existsSync(testFilePath)).toBe(true);
+  });
+
+  it.each([
+    ['went to Trash', { assetId: 'existing', isTrashed: true, reason: AssetRejectReason.Duplicate }],
+    ['was removed', { action: AssetUploadAction.Accept }],
+  ])('keeps a duplicate whose copy %s since the first check', async (_, answer) => {
+    vi.mocked(checkBulkUpload).mockResolvedValue({
+      results: [{ action: AssetUploadAction.Reject, id: testFilePath, ...answer }],
+    });
+    await deleteFiles([], [{ id: 'existing', filepath: testFilePath }], { deleteDuplicates: true, concurrency: 1 });
+    expect(fs.existsSync(testFilePath)).toBe(true);
+  });
+
+  it('asks about a duplicate by its contents at the time it is deleted', async () => {
+    fs.writeFileSync(testFilePath, 'edited');
+    await deleteFiles([], [{ id: 'existing', filepath: testFilePath }], { deleteDuplicates: true, concurrency: 1 });
+    expect(checkBulkUpload).toHaveBeenCalledWith({
+      assetBulkUploadCheckDto: {
+        assets: expect.arrayContaining([
+          { id: testFilePath, checksum: createHash('sha256').update('edited').digest('hex') },
+        ]),
+      },
+    });
+  });
+
+  it('keeps a duplicate edited while the server answers', async () => {
+    const answer = vi.mocked(checkBulkUpload).getMockImplementation()!;
+    vi.mocked(checkBulkUpload).mockImplementation((...args) => {
+      fs.writeFileSync(testFilePath, 'edited meanwhile');
+      return answer(...args);
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await deleteFiles([], [{ id: 'existing', filepath: testFilePath }], { deleteDuplicates: true, concurrency: 1 });
+      expect(fs.readFileSync(testFilePath, 'utf8')).toBe('edited meanwhile');
+      expect(log).toHaveBeenCalledWith(
+        'Keeping 1 local file, because the file changed or is gone since it was checked:',
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('checks nothing again in a dry run', async () => {
+    await deleteFiles([], [{ id: 'existing', filepath: testFilePath }], {
+      deleteDuplicates: true,
+      dryRun: true,
+      concurrency: 1,
+    });
+    expect(checkBulkUpload).not.toHaveBeenCalled();
+    expect(fs.existsSync(testFilePath)).toBe(true);
   });
 
   it('keeps the XMP of an upload the server answered as a duplicate', async () => {

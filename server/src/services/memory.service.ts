@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { isUndefined, omitBy } from 'lodash-es';
 import { DateTime } from 'luxon';
-import { basename, join } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -1360,12 +1360,17 @@ export class MemoryService extends BaseService {
    * A run row leaves with its memory (including the 30-day cleanup of unsaved memories) by
    * cascade, which cannot remove the archive on disk. Any archive or partial whose run no
    * longer exists is therefore removed here, so a deleted memory never leaves a private copy.
+   * Only the place a memory export is written to counts: other features keep `<uuid>.zip` files of
+   * their own elsewhere under the exports folder.
    */
   private async removeOrphanedExportFiles() {
     const files = new Map<string, string[]>();
-    for await (const file of this.storageRepository.walkFiles(StorageCore.getBaseFolder(StorageFolder.Exports))) {
-      const match = /^([\da-f-]{36})\.zip(\.partial)?$/i.exec(basename(file));
-      if (!match) {
+    const exports = StorageCore.getBaseFolder(StorageFolder.Exports);
+    for await (const file of this.storageRepository.walkFiles(exports)) {
+      const name = basename(file);
+      const match = /^([\da-f-]{36})\.zip(\.partial)?$/i.exec(name);
+      const [ownerId] = relative(exports, file).split(sep);
+      if (!match || file !== StorageCore.getNestedPath(StorageFolder.Exports, ownerId, name)) {
         continue;
       }
       const id = match[1].toLowerCase();
