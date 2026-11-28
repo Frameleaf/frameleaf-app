@@ -820,6 +820,8 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
       mock.pinnedDestination.mockResolvedValue(null);
       // FL-1459: an upload's run is the queue's business; specs see its work as a plain queue call
       mock.queueUpload.mockImplementation((item) => mock.queue(item));
+      // FL-1790: every face change asks for merge suggestions outside its run; specs that care override this
+      mock.queueOutsideRun.mockResolvedValue();
       return mock;
     }
 
