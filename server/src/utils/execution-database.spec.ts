@@ -99,6 +99,30 @@ describe('bounded execution database reservations', () => {
     await expect(client.reserve()).rejects.toThrow('requires worker restart');
   });
 
+  it.each(['CONNECTION_CLOSED', '57P01', '25P03', 'ECONNRESET'])(
+    'keeps the pool when the rollback fails because its session is gone (%s)',
+    async (code) => {
+      const end = vi.fn().mockResolvedValue(undefined);
+      const restart = vi.fn();
+      const release = vi.fn();
+      const client = boundExecutionReservations(
+        {
+          reserve: () =>
+            Promise.resolve({ release, unsafe: () => Promise.reject(Object.assign(new Error('gone'), { code })) }),
+          end,
+        } as unknown as ReturnType<typeof createPostgres>,
+        restart,
+      );
+      const connection = await client.reserve();
+      await expect(Promise.resolve(connection.unsafe('rollback'))).rejects.toThrow('gone');
+      connection.release();
+      expect(end).not.toHaveBeenCalled();
+      expect(restart).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledOnce();
+      await expect(client.reserve()).resolves.toBeDefined();
+    },
+  );
+
   describe('a pool that stops granting reservations (FL-1591)', () => {
     const setup = (reserve: () => Promise<unknown>) => {
       vi.useFakeTimers();

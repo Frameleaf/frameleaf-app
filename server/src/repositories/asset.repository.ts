@@ -3250,7 +3250,8 @@ export class AssetRepository {
         // kept under a fingerprint of another state (a lock added and removed between two statements).
         const { rows } = await sql<RankedPage>`
         with ranked as (${selection}),
-        fingerprints as (
+        -- materialized: read once per page below, so inlined it would scan every ranked photo once per page
+        fingerprints as materialized (
           select "timeBucket",
             count(*) || ':' || sum(hashtextextended(id::text, 0)) || ':' || max("updateId"::text) as fingerprint
           from ranked group by "timeBucket"
@@ -3785,15 +3786,20 @@ export class AssetRepository {
           .$if(options.isFavorite !== undefined, (qb) => qb.where(isFavoriteFilter(auth, options.isFavorite!)))
           .$if(!!options.withStacked, (qb) =>
             qb
+              // `stackId is null` first: PostgreSQL's estimate for the anti-join alone ignores its nulls and
+              // expects one photo left, which plans a nested loop over the whole library.
               .where((eb) =>
-                eb.not(
-                  eb.exists(
-                    eb
-                      .selectFrom('stack')
-                      .whereRef('stack.id', '=', 'asset.stackId')
-                      .whereRef('stack.primaryAssetId', '!=', 'asset.id'),
+                eb.or([
+                  eb('asset.stackId', 'is', null),
+                  eb.not(
+                    eb.exists(
+                      eb
+                        .selectFrom('stack')
+                        .whereRef('stack.id', '=', 'asset.stackId')
+                        .whereRef('stack.primaryAssetId', '!=', 'asset.id'),
+                    ),
                   ),
-                ),
+                ]),
               )
               .leftJoinLateral(
                 (eb) =>

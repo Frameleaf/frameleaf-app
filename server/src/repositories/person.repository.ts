@@ -612,13 +612,21 @@ export class PersonRepository {
    */
   private async countSummaries(userId: string, viewerKey: string, options: HiddenContentQueryOptions, startedAt: Date) {
     await this.db.transaction().execute(async (tx) => {
+      // FL-1845: a large library takes longer to count than the pool's 5 s lock_timeout, so waiting reads failed.
+      await sql`SET LOCAL lock_timeout = '60s'`.execute(tx);
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`person-summary:${userId}:${viewerKey}`}, 0))`.execute(
         tx,
       );
+      await sql`SET LOCAL lock_timeout TO DEFAULT`.execute(tx);
       const current = await this.getSummaryState(userId, viewerKey, tx);
       if (current && new Date(current.computedAt).getTime() >= startedAt.getTime()) {
         // counted by another read while this one waited
         return;
+      }
+      if (current && startedAt.getTime() - new Date(current.computedAt).getTime() < SUMMARY_MAX_AGE_MS) {
+        // FL-1845: a count that began before this read is still right when nothing has changed since
+        const token = await this.peopleChangeToken(userId, new Date(current.checkedFrom), tx);
+        if (token !== null && token === current.changeToken) return;
       }
       const computedAt = new Date();
       const checkedFrom = new Date(computedAt.getTime() - SUMMARY_CHANGE_MARGIN_MS);

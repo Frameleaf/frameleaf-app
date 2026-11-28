@@ -1,5 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import { randomBytes, randomUUID } from 'node:crypto';
+import type { QueueExecution } from 'src/queue/types.js';
 import type { MediaImportAuthority } from 'src/repositories/media-import.repository.js';
 import {
   MediaCreatorItemsQueryDto,
@@ -7,6 +8,7 @@ import {
   MediaSubscriptionCreateDto,
 } from 'src/dtos/media-import.dto.js';
 import { LibraryScope, Permission } from 'src/enum.js';
+import { queueExecution } from 'src/queue/context.js';
 import { AssetUploadResourceRepository } from 'src/repositories/asset-upload-resource.repository.js';
 import { CaptureRepository } from 'src/repositories/capture.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -124,6 +126,25 @@ describe('durable Boards media imports', () => {
       await first;
     }
   });
+  it('gives its locks back when the job was stopped (FL-1845)', async () => {
+    const { repo } = await setup();
+    const row = { connectionId: randomUUID() };
+    const stop = new AbortController();
+    await expect(
+      queueExecution.run({ signal: stop.signal } as QueueExecution, () =>
+        repo.withCapacity(row, 'youtube', () => {
+          stop.abort(new Error('Stopped attempt'));
+          return Promise.reject(new Error('Stopped attempt'));
+        }),
+      ),
+    ).rejects.toThrow('Stopped attempt');
+    const { rows } = await sql<{ held: number }>`select count(*)::int as held from pg_locks
+      where locktype = 'advisory' and classid in (4294965868, 4294965869, 4294965867)
+        and database = (select oid from pg_database where datname = current_database())`.execute(db);
+    expect(rows[0].held).toBe(0);
+    expect(await repo.withCapacity(row, 'youtube', () => Promise.resolve(true))).toBe(true);
+  });
+
   it('serializes duplicate submissions and rejects a changed idempotent request', async () => {
     const { repo, auth, dto } = await setup();
     const [first, second] = await Promise.all([repo.create(auth, dto), repo.create(auth, dto)]);

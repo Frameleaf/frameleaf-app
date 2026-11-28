@@ -1,4 +1,5 @@
 import { Kysely, sql } from 'kysely';
+import { setTimeout } from 'node:timers/promises';
 import { AssetVisibility } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
@@ -70,6 +71,37 @@ describe('people list from stored summaries (FL-1789)', () => {
     await expect(summaries(user.id)).resolves.toEqual([first]);
     await expect(states(user.id)).resolves.toEqual([state]);
   });
+
+  it('waits for a count that takes longer than the lock limit (FL-1845)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    await personIn(ctx, user.id, 'Ada', 2);
+    await counts(sut, user.id);
+    const [{ viewerKey }] = await states(user.id);
+    await ctx.newAsset({ ownerId: user.id });
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holder = database.transaction().execute(async (tx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`person-summary:${user.id}:${viewerKey}`}, 0))`.execute(
+        tx,
+      );
+      held.resolve();
+      await release.promise;
+    });
+    await held.promise;
+    // a changed token sends both reads to the lock
+    await database
+      .updateTable('person_summary_state')
+      .set({ changeToken: 'old' })
+      .where('ownerId', '=', user.id)
+      .execute();
+    const reads = Promise.all([counts(sut, user.id), counts(sut, user.id)]);
+    await setTimeout(5500);
+    release.resolve();
+    await holder;
+    await expect(reads).resolves.toEqual([{ Ada: 2 }, { Ada: 2 }]);
+    await expect(states(user.id)).resolves.toHaveLength(1);
+  }, 20_000);
 
   it('keeps counts right after a face is assigned, moved and deleted', async () => {
     const { ctx, sut } = setup();

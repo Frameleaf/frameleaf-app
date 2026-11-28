@@ -110,6 +110,8 @@ export function postgresTuning(bytes: number): { shm_size: string; command: stri
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
     wal_buffers: mb(clamp(sharedBuffers / 8, 1, 64)),
+    // The server's own pools can ask for more than the default 100.
+    max_connections: '200',
   };
   return { shm_size: `${Math.floor(shm)}mb`, command: ['postgres', ...Object.entries(settings).flatMap(([k, v]) => ['-c', `${k}=${v}`])] };
 }
