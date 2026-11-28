@@ -26,6 +26,7 @@ export class ScheduleLock<T = undefined> {
   private made = false;
   private working = false;
   private taking?: Promise<void>;
+  private losing?: Promise<void>;
 
   constructor(
     private options: {
@@ -38,7 +39,8 @@ export class ScheduleLock<T = undefined> {
       changed?: (config: T) => void | Promise<void>;
       /**
        * The lock was taken (after `setUp`, the first time) or lost, for work that runs between ticks. A `taken`
-       * that fails is run again at the next look; `lost` runs even while a `taken` has not finished.
+       * that fails is run again at the next look; `lost` runs even while a `taken` has not finished, and the next
+       * `taken` waits for it.
        */
       taken?: (config: T) => void | Promise<void>;
       lost?: () => void | Promise<void>;
@@ -97,8 +99,7 @@ export class ScheduleLock<T = undefined> {
       if (this.working || this.taking) {
         this.working = false;
         this.taking = undefined;
-        // not waited for: the next look must not depend on it
-        handlePromiseError(this.lose(), this.options.logger);
+        this.lose();
       }
       return false;
     }
@@ -106,7 +107,7 @@ export class ScheduleLock<T = undefined> {
       await this.setUp();
       this.ready = true;
     }
-    if (!this.working && !this.taking) {
+    if (!this.working && !this.taking && !this.losing) {
       this.take();
     }
     return true;
@@ -121,8 +122,20 @@ export class ScheduleLock<T = undefined> {
     } while (config !== this.config);
   }
 
-  private async lose() {
-    await this.options.lost?.();
+  /** Whether the work of a lost lock is still ending; until then a lock held again has no work of its own. */
+  get leaving() {
+    return this.losing !== undefined;
+  }
+
+  /** Runs `lost` beside the looks, so one that never finishes cannot hide whether the lock is held. */
+  private lose() {
+    const run = async () => {
+      await this.options.lost?.();
+    };
+    this.losing = run().finally(() => {
+      this.losing = undefined;
+    });
+    handlePromiseError(this.losing, this.options.logger);
   }
 
   /** Runs `taken` beside the looks, so one that never finishes cannot hide that the lock was lost. */

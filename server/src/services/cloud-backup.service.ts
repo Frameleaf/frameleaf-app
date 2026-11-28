@@ -2925,20 +2925,13 @@ export class CloudBackupService {
     }
     await this.publishCoverage(operation, result, true, reported);
     // FL-164: a scheduled run is followed by the clean-up of runs past retention, once it has finished.
-    // FL-1769: not after a run that left originals out (a drive gone, or one that cannot be read, say): an older
-    // backup may be the last one that holds them, so retention waits for a run that saves or keeps every original.
-    // A preview or another file that can be made again holds nothing up.
+    // FL-1769: not after a run that left files out (a drive gone, or one that cannot be read, say): an older backup
+    // may be the last one that holds them, so retention waits for a run that saves or keeps each of them. A preview
+    // or another file this server makes again holds nothing up.
     if (result.unprotected > 0 && (operation.snapshot as { scheduled?: boolean }).scheduled) {
-      const held = `The last cloud backup left ${result.unprotected} missing or unreadable originals out; the clean-up after it is skipped`;
-      this.logger.warn(`Cloud backup run ${id}: ${held}`);
-      this.notify({
-        level: NotificationLevel.Warning,
-        title: 'Cloud backup clean-up failed',
-        description: held,
-        systemTemplate: { version: 1, key: 'cloud-backup-cleanup-failed', args: { error: held } },
-        dedupeKey: 'cloud-backup:prune-failed',
-        dedupeDays: 1,
-      });
+      this.logger.warn(
+        `Cloud backup run ${id} left ${result.unprotected} missing or unreadable files out; the clean-up after it is skipped`,
+      );
     } else if ((operation.snapshot as { scheduled?: boolean }).scheduled) {
       await this.createOperation(operation.ownerId, run.metadata, 'prune', { scheduled: true, dryRun: false });
     }
@@ -3042,6 +3035,7 @@ export class CloudBackupService {
         uploaded: result.uploaded,
         skipped: result.skipped,
         missing: result.missing,
+        ...(result.kept > 0 && { kept: result.kept }),
         bytesUploaded: result.bytesUploaded,
         ...(result.manifestKey && { manifestKey: result.manifestKey }),
         ...(error && { error }),
@@ -3078,7 +3072,7 @@ export class CloudBackupService {
             detail: {
               uploaded: result.uploaded,
               alreadyBackedUp: result.skipped,
-              missing: result.missing,
+              missing: result.missing + result.kept,
               bytesUploaded: result.bytesUploaded,
               startedAt: asIso(operation.createdAt) ?? null,
             },
@@ -5883,7 +5877,8 @@ export class CloudBackupService {
       finishedAt: run.finishedAt ?? null,
       uploaded: run.uploaded,
       skipped: run.skipped,
-      missing: run.missing,
+      // a file kept from the backup before is not in this one as it is now
+      missing: run.missing + (run.kept ?? 0),
       bytesUploaded: run.bytesUploaded,
       error: run.error ?? null,
     };

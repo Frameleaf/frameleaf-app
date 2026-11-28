@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import type { CloudBackupAsset, CloudBackupIndexRepository } from 'src/repositories/cloud-backup-index.repository.js';
 import type { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { AssetFileType } from 'src/enum.js';
 import {
   CATALOG_PATH,
   CLOUD_BACKUP_CATALOG_VERSION,
@@ -80,12 +81,22 @@ export type CloudBackupRunOutcome = {
   /** Files that were gone or could not be read and are not in this backup, and files that changed while they were read. */
   missing: number;
   changed: number;
-  /** Of the missing: originals and Locked key files, which nothing can make again. Only an older backup may hold them. */
+  /** Of the missing: all but the previews and copies this server makes (`REGENERATED`). Only an older backup may hold them. */
   unprotected: number;
   lockedKeyOwners: string[];
   lockedKeyIds: string[];
   sealedKeyIds: string[];
 };
+
+/** What this server makes from an original, and can make again: everything else is somebody's own work. */
+const REGENERATED: ReadonlySet<string> = new Set([
+  AssetFileType.FullSize,
+  AssetFileType.Preview,
+  AssetFileType.HdrPreview,
+  AssetFileType.HdrFullSize,
+  AssetFileType.Thumbnail,
+  AssetFileType.EncodedVideo,
+]);
 
 /** Enough of an encrypted Locked file to read its header. */
 const LOCKED_HEADER_MAX = 1024 * 1024;
@@ -482,7 +493,7 @@ export class CloudBackupRunner {
       const before = await keptCopy(file);
       if (!before) {
         outcome.missing++;
-        if (file.role === 'original' || file.role === LOCKED_KEY_BACKUP_ROLE) {
+        if (!REGENERATED.has(file.role)) {
           outcome.unprotected++;
         }
         return null;

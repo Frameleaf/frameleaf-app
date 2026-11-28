@@ -138,17 +138,27 @@ describe(ScheduleLock.name, () => {
 
     database.holdsLock.mockResolvedValue(false);
     database.tryLock.mockResolvedValue(false);
-    // neither does the work after a loss hold up the next look
-    lost.mockReturnValueOnce(new Promise<void>(() => {}));
+    const ending = Promise.withResolvers<void>();
+    lost.mockReturnValueOnce(ending.promise);
     await look();
     expect(sut.held).toBe(false);
     expect(lost).toHaveBeenCalledTimes(1);
     await tick();
     expect(work).not.toHaveBeenCalled();
 
+    // held again while the work of the loss has not ended: the looks and ticks go on, the new work waits
     database.tryLock.mockResolvedValue(true);
     await look();
+    expect(sut.held).toBe(true);
+    expect(sut.leaving).toBe(true);
+    await tick();
+    expect(work).toHaveBeenCalledTimes(1);
+    expect(taken).toHaveBeenCalledTimes(1);
+    ending.resolve();
+    await look();
+    expect(sut.leaving).toBe(false);
     expect(taken).toHaveBeenCalledTimes(2);
+
     // the earlier work ending late changes nothing
     first.resolve();
     await look();

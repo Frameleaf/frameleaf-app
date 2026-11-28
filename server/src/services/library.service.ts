@@ -142,7 +142,8 @@ export class LibraryService extends BaseService {
       start: false,
     });
 
-    if (this.schedule.held && library.watch.enabled !== this.watchLibraries) {
+    // while the watchers of a lost lock are closing, `taken` starts the new ones once they have
+    if (this.schedule.held && !this.schedule.leaving && library.watch.enabled !== this.watchLibraries) {
       // Watch configuration changed, update accordingly
       this.watchLibraries = library.watch.enabled;
       await (this.watchLibraries ? this.watchAll() : this.unwatchAll());

@@ -409,7 +409,7 @@ export type CloudBackupRunResult = {
   /** Files that were gone or could not be read, and are not in the backup. */
   missing: number;
   changed: number;
-  /** Of the missing: originals and Locked key files. The clean-up after a scheduled run waits for none. */
+  /** Of the missing: files this server cannot make again. The clean-up after a scheduled run waits for none. */
   unprotected: number;
   bytesUploaded: number;
   assets: number;

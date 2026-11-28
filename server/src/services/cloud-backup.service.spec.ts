@@ -2303,12 +2303,43 @@ describe(CloudBackupService.name, () => {
       expect(metadata[SystemMetadataKey.FrameleafCloudBackup]).toMatchObject({
         lastRun: { status: 'completed', missing: 1 },
       });
-      expect(mocks.event.emit).toHaveBeenCalledWith(
-        'AdminNotify',
-        expect.objectContaining({
-          dedupeKey: 'cloud-backup:prune-failed',
-          description: expect.stringContaining('left 1 missing or unreadable originals out'),
-        }),
+      // it waits, it did not fail: a notice of a real failure stays free to be sent
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AdminNotify', expect.anything());
+      expect(mocks.logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('left 1 missing or unreadable files out; the clean-up after it is skipped'),
+      );
+    });
+
+    it('counts a file kept from the backup before as not saved, and does not wait for it', async () => {
+      keys.read.mockResolvedValue(keyFileOf());
+      const originalPath = `${MEDIA.root}/unreadable/asset-8.jpg`;
+      await mkdir(dirname(originalPath), { recursive: true });
+      await writeFile(originalPath, 'as it was');
+      const listed = () =>
+        index.listAssets
+          .mockReset()
+          .mockResolvedValueOnce([{ ...asset('asset-8', null), originalPath }])
+          .mockResolvedValue([]);
+      listed();
+      const snapshot = { version: 1, bucketRef: ref, keyFingerprint: fingerprint, scheduled: true };
+      await sut.run(operationOf({ snapshot }), 'claim-1');
+
+      // there, but not a file that can be read
+      await rm(originalPath);
+      await mkdir(originalPath);
+      listed();
+      index.createManifest.mockImplementation(({ key }: { key: string }) => Promise.resolve({ id: randomUUID(), key }));
+      operations.createExclusive.mockClear();
+      await sut.run(operationOf({ id: '0195a1b2-0000-7000-8000-00000000e009', snapshot }), 'claim-2');
+
+      expect(metadata[SystemMetadataKey.FrameleafCloudBackup]).toMatchObject({
+        lastRun: { status: 'completed', missing: 0, kept: 1 },
+      });
+      await expect(sut.getStatus()).resolves.toMatchObject({ lastRun: { missing: 1 } });
+      expect(operations.createExclusive).toHaveBeenCalledWith(
+        expect.objectContaining({ snapshot: expect.objectContaining({ task: 'prune' }) }),
+        expect.anything(),
+        expect.anything(),
       );
     });
 

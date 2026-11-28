@@ -1042,6 +1042,41 @@ describe(LibraryService.name, () => {
     });
   });
 
+  it('watches again only once the watchers of a lost lock have closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const library = factory.library({ importPaths: ['/foo'] });
+      mocks.library.getAll.mockResolvedValue([library]);
+      mocks.library.get.mockResolvedValue(library);
+      mocks.cron.create.mockReturnValue();
+      mocks.cron.update.mockReturnValue();
+      const closing = Promise.withResolvers<void>();
+      const closeNew = vi.fn().mockResolvedValue(undefined);
+      mocks.storage.watch
+        .mockImplementationOnce(makeMockWatcher({ close: () => closing.promise }))
+        .mockImplementation(makeMockWatcher({ close: closeNew }));
+      const newConfig = systemConfigStub.libraryWatchEnabled as SystemConfig;
+      await sut.onConfigInit({ newConfig });
+      mocks.database.holdsLock.mockResolvedValue(false);
+      mocks.database.tryLock.mockResolvedValue(false);
+      await vi.advanceTimersByTimeAsync(SCHEDULE_LOCK_INTERVAL_MS);
+
+      mocks.database.holdsLock.mockResolvedValue(true);
+      mocks.database.tryLock.mockResolvedValue(true);
+      await vi.advanceTimersByTimeAsync(SCHEDULE_LOCK_INTERVAL_MS);
+      await sut.onConfigUpdate({ newConfig, oldConfig: newConfig });
+      expect(mocks.storage.watch).toHaveBeenCalledTimes(1);
+
+      closing.resolve();
+      await vi.advanceTimersByTimeAsync(SCHEDULE_LOCK_INTERVAL_MS);
+      expect(mocks.storage.watch).toHaveBeenCalledTimes(2);
+      expect(closeNew).not.toHaveBeenCalled();
+    } finally {
+      await sut.onShutdown();
+      vi.useRealTimers();
+    }
+  });
+
   describe('onShutdown', () => {
     it('should do nothing if instance does not have the watch lock', async () => {
       await sut.onShutdown();

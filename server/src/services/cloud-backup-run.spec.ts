@@ -391,12 +391,26 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
       broken.stat.add(path);
       broken.stat.add(picture);
       const outcome = await run({}, using);
-      // neither is an original: nothing here needs the clean-up to wait
-      expect(outcome).toMatchObject({ kept: 0, missing: 2, unprotected: 0 });
+      // a preview can be made again; a picture somebody chose cannot
+      expect(outcome).toMatchObject({ kept: 0, missing: 2, unprotected: 1 });
       const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
       expect(catalog.assets[A1].files.map(({ role }) => role)).toEqual(['original']);
       expect(catalog.profiles).toEqual({});
     });
+
+    it.each([
+      ['a sidecar', AssetFileType.Sidecar, 1],
+      ['a thumbnail', AssetFileType.Thumbnail, 0],
+      ['a transcoded video', AssetFileType.EncodedVideo, 0],
+    ])(
+      'counts %s that is gone for the clean-up only when this server cannot make it again',
+      async (_name, type, held) => {
+        const path = join(media, 'library', 'a', 'one.jpg.xmp');
+        assets = [asset(A1, OWNER, join(media, 'library', 'a', 'one.jpg'), [{ type, path }])];
+        await rm(path);
+        await expect(run()).resolves.toMatchObject({ missing: 1, unprotected: held });
+      },
+    );
 
     describe('encrypted (Locked)', () => {
       const keyPath = () => join(media, 'locked-keys', `${OWNER}.json`);
