@@ -1,4 +1,4 @@
-import { ForbiddenException, INestApplication, InternalServerErrorException } from '@nestjs/common';
+import { INestApplication, InternalServerErrorException } from '@nestjs/common';
 import { APP_PIPE } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { ZodValidationPipe } from 'nestjs-zod';
@@ -37,7 +37,7 @@ describe(FileUploadInterceptor.name, () => {
     refuseDeletedUpload: vi.fn(),
     uploadAsset: vi.fn(),
     refuseDeletedByOwner: vi.fn(),
-    lockUploadedDuplicateByHeader: vi.fn(),
+    answerReceivedDuplicate: vi.fn(),
     getUploadDuplicateSize: vi.fn(),
   };
   const users = { createProfileImage: vi.fn() };
@@ -149,41 +149,55 @@ describe(FileUploadInterceptor.name, () => {
     beforeEach(() => {
       media.getUploadAssetIdByChecksum.mockResolvedValue(duplicate);
       media.getUploadDuplicateSize.mockResolvedValue(photo.length);
-      media.lockUploadedDuplicateByHeader.mockResolvedValue(void 0);
-      media.uploadAsset.mockResolvedValue(duplicate);
+      media.answerReceivedDuplicate.mockResolvedValue(duplicate);
     });
 
-    it('locks the copy and answers, with visibility before the file', async () => {
-      const { status, body: answer } = await send()
-        .field({ ...body, visibility: 'locked' })
-        .attach('assetData', photo, 'photo.jpg');
+    it.each([
+      [
+        'before',
+        (form: request.Test) => form.field({ ...body, visibility: 'locked' }).attach('assetData', photo, 'a.jpg'),
+      ],
+      [
+        'after',
+        (form: request.Test) => form.field(body).attach('assetData', photo, 'a.jpg').field('visibility', 'locked'),
+      ],
+    ])('is received, and answered with its whole form, with visibility %s the file', async (_, fill) => {
+      const { status, body: answer } = await fill(send());
 
       expect([status, answer]).toEqual([200, duplicate]);
-      expect(media.lockUploadedDuplicateByHeader.mock.calls[0].slice(1)).toEqual([
-        { visibility: 'locked' },
-        'a'.repeat(64),
-      ]);
+      const [, dto, file, header] = media.answerReceivedDuplicate.mock.calls[0];
+      expect(dto).toMatchObject({ visibility: 'locked' });
+      expect(file.size).toBe(photo.length);
+      expect(header).toBe('a'.repeat(64));
       expect(media.uploadAsset).not.toHaveBeenCalled();
+    });
+
+    it('is an ordinary upload when its bytes are not what the header said', async () => {
+      media.answerReceivedDuplicate.mockResolvedValue(void 0);
+      const { status } = await send().field(body).attach('assetData', photo, 'a.jpg').field('filename', 'b.jpg');
+
+      expect(status).toBe(201);
+      expect(media.uploadAsset).toHaveBeenCalledOnce();
+    });
+
+    it('is not answered with a form that is not valid', async () => {
+      const { status } = await send()
+        .field({ ...body, fileCreatedAt: 'yesterday', visibility: 'locked' })
+        .attach('assetData', photo, 'a.jpg');
+
+      expect(status).toBe(400);
+      expect(media.answerReceivedDuplicate).not.toHaveBeenCalled();
       await expect(stored()).resolves.toEqual([]);
     });
 
-    it('hands the whole form to the service, with visibility after the file', async () => {
-      const { status, body: answer } = await send()
-        .field(body)
-        .attach('assetData', photo, 'photo.jpg')
-        .field('visibility', 'locked');
-
-      expect([status, answer]).toEqual([200, duplicate]);
-      expect(media.uploadAsset.mock.calls[0][1]).toMatchObject({ visibility: 'locked' });
-    });
-
-    it('fails the upload when the copy could not be locked', async () => {
-      media.lockUploadedDuplicateByHeader.mockRejectedValue(new ForbiddenException());
+    it('is refused before its file is received when there is no room for it', async () => {
+      vi.spyOn(storage, 'checkDiskUsage').mockResolvedValue({ available: 100, free: 100, total: 1000 });
       const { status } = await send()
         .field({ ...body, visibility: 'locked' })
-        .attach('assetData', photo, 'photo.jpg');
+        .attach('assetData', photo, 'a.jpg');
 
-      expect(status).toBe(403);
+      expect(status).toBe(507);
+      await expect(stored()).resolves.toEqual([]);
     });
 
     it.each([
@@ -217,7 +231,7 @@ describe(FileUploadInterceptor.name, () => {
       client.destroy();
 
       expect(status).toBe(200);
-      expect(media.lockUploadedDuplicateByHeader).not.toHaveBeenCalled();
+      expect(media.answerReceivedDuplicate).not.toHaveBeenCalled();
       expect(media.uploadAsset).not.toHaveBeenCalled();
       await vi.waitFor(async () => expect(await stored()).toEqual([]));
     });

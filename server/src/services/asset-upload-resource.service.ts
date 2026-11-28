@@ -933,11 +933,9 @@ export class AssetUploadResourceService {
         source?.kind === 'icloud' && source.role === 'edit-render'
           ? undefined
           : await this.media.restoreLostOriginal(auth, this.metadata(row), this.file(row));
-      // FL-1852: before the result is published, so an upload into Locked never answers with a copy left in view
-      if (row.metadata.visibility === AssetVisibility.Locked) {
-        if (restored) await this.media.lockExistingCopy(auth, row.metadata, restored.id);
-        else await this.lockMatchedCopies(auth, row);
-      }
+      // FL-1852: a photo put back is complete once published, so it is locked first; `ingest` locks what a copy matched
+      if (restored && row.metadata.visibility === AssetVisibility.Locked)
+        await this.media.lockExistingCopy(auth, row.metadata, restored.id, this.lockedOnce(row));
       row = await this.uploads.locked(id, auth.user.id, async (tx, current) => {
         await check(tx);
         if (current.state === 'published') {
@@ -982,7 +980,23 @@ export class AssetUploadResourceService {
   /** FL-1852: an upload into Locked locks the copies the library already holds. */
   private async lockMatchedCopies(auth: AuthDto, row: AssetUploadResource) {
     if (row.metadata.visibility === AssetVisibility.Locked)
-      await this.media.lockUploadedDuplicates(auth, row.metadata, [row.verifiedChecksum!, row.legacyChecksum!]);
+      await this.media.lockUploadedDuplicates(
+        auth,
+        row.metadata,
+        [row.verifiedChecksum!, row.legacyChecksum!],
+        this.lockedOnce(row),
+      );
+  }
+
+  private lockedOnce(row: AssetUploadResource) {
+    return {
+      // what this upload created is Locked from the start, and its owner's to unlock
+      done: [
+        ...(row.metadata.lockedCopies ?? []),
+        ...(row.resultStatus === AssetMediaStatus.CREATED ? [row.resultAssetId!] : []),
+      ],
+      record: (tx: Transaction<DB>, ids: string[]) => this.uploads.recordLockedCopies(tx, row.id, ids),
+    };
   }
 
   /**
@@ -1103,8 +1117,13 @@ export class AssetUploadResourceService {
 
   private async ingest(auth: AuthDto, row: AssetUploadResource) {
     if (row.resultStatus === AssetMediaStatus.DUPLICATE) {
-      // a copy that appeared while this was published; the row stays uningested, and is tried again, until it is locked
-      await this.lockMatchedCopies(auth, row);
+      // the row stays uningested, and is tried again, until its copies are locked
+      try {
+        await this.lockMatchedCopies(auth, row);
+      } catch (error) {
+        if (error instanceof ForbiddenException) await this.uploads.endPublished(row.id, auth.user.id);
+        throw error;
+      }
       await this.uploads.completeDuplicate(row.id, auth.user.id);
       return;
     }
@@ -1117,6 +1136,11 @@ export class AssetUploadResourceService {
       await this.uploads.checkIngestion(row.id, auth.user.id, token);
     };
     await check();
+    // a copy stored under its SHA-1 did not keep this from being created
+    await this.lockMatchedCopies(auth, claimed).catch((error: unknown) => {
+      if (!(error instanceof ForbiddenException)) throw error;
+      this.logger.warn(`Upload ${row.id} may not lock a copy that appeared while it was published`);
+    });
     const asset = await this.assets.getById(claimed.resultAssetId!);
     if (!asset) {
       throw new NotFoundException('Upload result unavailable');
@@ -1204,8 +1228,6 @@ export class AssetUploadResourceService {
           };
         }
         await check();
-        // FL-1852: a copy stored under its SHA-1 does not keep the pair from being created, so it is locked here
-        if (prepared) for (const row of [still, video]) await this.lockMatchedCopies(auth, row);
         const pair = await this.uploads.lockedMany(ids, auth.user.id, async (tx, current) => {
           await check(tx);
           return this.uploads.publishLivePhoto(

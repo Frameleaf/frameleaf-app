@@ -55,8 +55,8 @@ export interface DuplicateUploadRequest extends AuthRequest {
   duplicateUpload?: {
     checksum: string;
     answer: AssetMediaResponseDto;
-    /** Answers the request now, its file unread. */
-    send?: () => void;
+    /** Answers the request now, its file unread: with the duplicate, or with why it cannot be received. */
+    settle?: (error?: unknown) => void;
     /** The form as received so far, up to the file. */
     head?: Buffer[];
   };
@@ -147,9 +147,13 @@ export class FileUploadInterceptor implements NestInterceptor {
       await new Promise<void>((resolve, reject) => {
         const next: NextFunction = (error) => (error ? reject(transformException(asUploadError(error))) : resolve());
         if (duplicate) {
-          duplicate.send = () => {
+          duplicate.settle = (error) => {
             answered = true;
-            resolve();
+            if (error) {
+              reject(error as Error);
+            } else {
+              resolve();
+            }
           };
           this.keepFormHead(context_.getRequest());
         }
@@ -229,11 +233,11 @@ export class FileUploadInterceptor implements NestInterceptor {
   }
 
   /**
-   * FL-1852: a known duplicate is answered here, its file unread, once it is certain where the upload goes: `visibility`
-   * came before the file, or nothing comes after it. With fields still to come the file is received like any upload,
-   * and the service answers (and locks) with the whole form.
+   * FL-1852: a known duplicate is answered with its file unread only when its form cannot ask for Locked: another
+   * `visibility` came before the file, or the file ends the form. Otherwise it is received like any upload, and the
+   * service answers with the whole form.
    */
-  private async answerDuplicate(request: DuplicateUploadRequest): Promise<boolean> {
+  private async isDuplicateAnswered(request: DuplicateUploadRequest): Promise<boolean> {
     const duplicate = request.duplicateUpload;
     if (!duplicate || !request.user) {
       return false;
@@ -241,30 +245,32 @@ export class FileUploadInterceptor implements NestInterceptor {
     const head = duplicate.head;
     duplicate.head = undefined;
     const { visibility } = request.body ?? {};
-    if (visibility === undefined) {
-      const size = head && (await this.assetService.getUploadDuplicateSize(request.user, duplicate.checksum));
-      return !!size && endsAfterFile(request, Buffer.concat(head), size);
+    if (visibility !== undefined) {
+      return visibility !== AssetVisibility.Locked;
     }
-    if (visibility === AssetVisibility.Locked) {
-      await this.assetService.lockUploadedDuplicateByHeader(request.user, { visibility }, duplicate.checksum);
-    }
-    return true;
+    const size = head && (await this.assetService.getUploadDuplicateSize(request.user, duplicate.checksum));
+    return !!size && endsAfterFile(request, Buffer.concat(head), size);
   }
 
   private fileFilter(request: AuthRequest, file: Express.Multer.File, callback: multer.FileFilterCallback) {
-    if (file.fieldname !== UploadFieldName.ASSET_DATA || !(request as DuplicateUploadRequest).duplicateUpload) {
+    const duplicate = (request as DuplicateUploadRequest).duplicateUpload;
+    if (file.fieldname !== UploadFieldName.ASSET_DATA || !duplicate) {
       return this.acceptFile(request, file, callback);
     }
-    this.answerDuplicate(request)
-      .then((answered) => {
-        if (!answered) {
-          return this.acceptFile(request, file, callback);
+    this.isDuplicateAnswered(request)
+      .then(async (isAnswered) => {
+        if (isAnswered) {
+          duplicate.settle!();
+          // multer reads the rest of the request off and stores nothing
+          return callback(new Error('Duplicate upload'));
         }
-        (request as DuplicateUploadRequest).duplicateUpload!.send!();
-        // multer reads the rest of the request off and stores nothing
-        callback(new Error('Duplicate upload'));
+        await this.requireFreeSpace(request);
+        this.acceptFile(request, file, callback);
       })
-      .catch((error) => callback(error));
+      .catch((error) => {
+        duplicate.settle!(error);
+        callback(error);
+      });
   }
 
   private acceptFile(request: AuthRequest, file: Express.Multer.File, callback: multer.FileFilterCallback) {

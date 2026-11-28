@@ -229,4 +229,20 @@ it('locks every copy already here, under SHA-256 or its older SHA-1, when the up
   expect(last.resource.resultAssetId).toBe(copies[0]);
   expect(last.resource.ingested).toBe(true);
   expect(await locked()).toEqual(copies.toSorted());
+
+  // tried again, it never locks what its owner has unlocked since
+  const again = async (set: { state?: 'published'; ingested: boolean }) => {
+    await db.updateTable('asset_upload_resource').set(set).where('id', '=', f.id).execute();
+    await f.service['recover']();
+    return db.selectFrom('asset_upload_resource').selectAll().where('id', '=', f.id).executeTakeFirstOrThrow();
+  };
+  await db.deleteFrom('asset_lock').where('assetId', 'in', copies).execute();
+  expect((await again({ ingested: false })).ingested).toBe(true);
+  expect(await locked()).toEqual([]);
+
+  // a copy in the Trash is still the duplicate it was, and one that is gone ends the upload
+  await db.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', copies[0]).execute();
+  expect((await again({ ingested: false })).ingested).toBe(true);
+  await db.deleteFrom('asset').where('id', '=', copies[0]).execute();
+  expect(await again({ ingested: false })).toMatchObject({ state: 'cancelled', ingested: false });
 });

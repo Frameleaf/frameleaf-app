@@ -57,6 +57,8 @@ export type AssetUploadMetadata = AssetMediaCreateDto & {
   captureActor?: string;
   /** FL-1852: false when the key that began an upload into Locked may not lock what the library already holds. */
   mayLockExisting?: boolean;
+  /** FL-1852: the copies already here this upload into Locked has locked; it locks each once. */
+  lockedCopies?: string[];
   captureId?: string;
   sourceIdentity?: UploadSourceIdentity;
 };

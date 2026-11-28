@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { PROPERTY_DEPS_METADATA } from '@nestjs/common/constants.js';
-import { Insertable } from 'kysely';
+import { Insertable, Transaction } from 'kysely';
 import { cloneDeep } from 'lodash-es';
 import sanitize from 'sanitize-filename';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { DB } from 'src/schema/index.js';
 import type { ClassConstructor } from 'src/types.js';
 import type { SetupGateDeps } from 'src/utils/frameleaf-setup-gate.js';
 import type { MailConnectionDeps } from 'src/utils/mail-connection.js';
@@ -927,12 +928,13 @@ export class BaseService {
    * Lock (FL-34): `userId`'s own lock on `ids`, recorded as `marked`, with their stacks and live photos.
    * `recordEdit` gets the ids whose visibility changed, for the caller's `recordAssetEdit` (FL-326); it runs
    * right after the lock commits; it and the post-lock follow-up each run even if the other fails.
-   * The caller has checked that `userId` may update `ids`.
+   * The caller has checked that `userId` may update `ids`; `withLock` writes in the lock's own transaction.
    */
   protected async lockAssetsAs(
     userId: string,
     ids: string[],
     recordEdit: (visibilityIds: string[]) => Promise<void>,
+    withLock?: (tx: Transaction<DB>) => Promise<unknown>,
   ): Promise<void> {
     const originIds = await this.assetRepository.findLockGroupIds(ids);
     const admitted = new Set(originIds);
@@ -940,7 +942,7 @@ export class BaseService {
       'asset',
       originIds,
       [],
-      async () => {
+      async (tx) => {
         const locked = await this.assetRepository.lock(ids, AssetLockReason.Marked, userId);
         const visibilityIds = await this.assetRepository.findLockGroupIds(ids);
         if (visibilityIds.some((id) => !admitted.has(id)))
@@ -951,6 +953,7 @@ export class BaseService {
           [AssetOriginField.Visibility],
           userId,
         );
+        if (tx) await withLock?.(tx);
         return { locked, visibilityIds };
       },
     );

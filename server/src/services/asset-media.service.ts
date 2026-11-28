@@ -116,6 +116,12 @@ export const DELETED_BY_OWNER = 'deleted_by_owner';
  */
 type UploadDestination = Pick<AssetMediaCreateDto, 'visibility'> & { mayLockExisting?: boolean };
 
+/**
+ * The copies an upload locked already, and where it records those it locks, in the transaction that locks them: tried
+ * again, it never locks what the owner unlocked since.
+ */
+type LockedOnce = { done: string[]; record: (tx: Transaction<DB>, ids: string[]) => Promise<unknown> };
+
 type PreparedUploadOriginal = {
   stored: Awaited<ReturnType<PhysicalFileRepository['linkUploadedOriginal']>>;
 };
@@ -947,25 +953,81 @@ export class AssetMediaService extends BaseService {
    * never whether the copy is locked: a lock only hides. A shared link's upload never locks anything, and a copy in
    * the Trash stays as it is. `checksums` also holds the SHA-1 a copy from before SHA-256 is stored under.
    */
-  async lockUploadedDuplicates(auth: AuthDto, dto: UploadDestination, checksums: Buffer[]): Promise<void> {
-    for (const id of await this.findUploadedCopies(auth, dto, checksums)) {
-      await this.lockExistingCopy(auth, dto, id);
-    }
+  async lockUploadedDuplicates(
+    auth: AuthDto,
+    dto: UploadDestination,
+    checksums: Buffer[],
+    once?: LockedOnce,
+  ): Promise<void> {
+    await this.lockCopies(auth, dto, await this.findUploadedCopies(auth, dto, checksums), once);
   }
 
   /** `lockUploadedDuplicates` for a copy the upload is known to have put back. */
-  async lockExistingCopy(auth: AuthDto, dto: UploadDestination, assetId: string): Promise<void> {
-    if (await this.mustLockCopy(auth, dto, assetId)) {
-      // FL-326: locking a partner copy makes its visibility the owner's; copies of it follow, as in `AssetService.lock`
-      await this.lockAssetsAs(auth.user.id, [assetId], (visibilityIds) =>
+  async lockExistingCopy(auth: AuthDto, dto: UploadDestination, assetId: string, once?: LockedOnce): Promise<void> {
+    await this.lockCopies(auth, dto, [assetId], once);
+  }
+
+  private async lockCopies(auth: AuthDto, dto: UploadDestination, copies: string[], once?: LockedOnce) {
+    const ids: string[] = [];
+    for (const id of copies) {
+      if (!once?.done.includes(id) && (await this.mustLockCopy(auth, dto, id))) {
+        ids.push(id);
+      }
+    }
+    if (ids.length === 0) {
+      return;
+    }
+    // FL-326: locking a partner copy makes its visibility the owner's; copies of it follow, as in `AssetService.lock`
+    await this.lockAssetsAs(
+      auth.user.id,
+      ids,
+      (visibilityIds) =>
         recordAssetEdit(
           { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
           auth.user.id,
           visibilityIds,
           [AssetOriginField.Visibility],
         ),
-      );
+      once && ((tx) => once.record(tx, ids)),
+    );
+  }
+
+  /**
+   * FL-1852: the answer to an upload its checksum header named as a duplicate, once it was received and its form is
+   * valid. Nothing when the bytes are not what the header said, or the duplicate is gone: it is an ordinary upload then.
+   */
+  async answerReceivedDuplicate(
+    auth: AuthDto,
+    dto: AssetMediaCreateDto,
+    file: UploadFile,
+    header: string,
+    sidecarFile?: UploadFile,
+  ): Promise<AssetMediaResponseDto | undefined> {
+    const named = fromChecksum(header);
+    const checksums = [file.checksum, ...(file.legacyChecksum ? [file.legacyChecksum] : [])];
+    if (checksums.every((checksum) => !checksum.equals(named))) {
+      return;
     }
+    try {
+      // before the lock, after which a session that has not unlocked could no longer be told the id it may see now
+      const answer = await this.getUploadAssetIdByChecksum(auth, header);
+      if (!answer) {
+        return;
+      }
+      await this.lockUploadedDuplicates(auth, dto, checksums);
+      await this.discardUpload(file, sidecarFile);
+      return answer;
+    } catch (error) {
+      await this.discardUpload(file, sidecarFile);
+      throw error;
+    }
+  }
+
+  private async discardUpload(file: UploadFile, sidecarFile?: UploadFile) {
+    await this.jobRepository.queue({
+      name: JobName.FileDelete,
+      data: { files: [file.originalPath, sidecarFile?.originalPath] },
+    });
   }
 
   /**
@@ -991,11 +1053,6 @@ export class AssetMediaService extends BaseService {
     const submitted = fromChecksum(header);
     const translations = await this.forkSchemaRepository.getChecksumTranslations(auth.user.id, [submitted]);
     return [submitted, ...translations.map(({ checksum }) => checksum)];
-  }
-
-  /** FL-1852: `lockUploadedDuplicates` for an upload answered by its checksum header, before its bytes are read. */
-  async lockUploadedDuplicateByHeader(auth: AuthDto, dto: UploadDestination, header: string): Promise<void> {
-    await this.lockUploadedDuplicates(auth, dto, await this.uploadChecksums(auth, header));
   }
 
   /** The size in bytes of the owner's copy a checksum header names, if it is known. */
