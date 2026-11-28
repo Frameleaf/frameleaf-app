@@ -140,12 +140,9 @@ describe('PersonService face history (FL-57)', () => {
           boundingBoxY2: 60,
         },
       ]);
-      mocks.asset.getForFaces.mockResolvedValue({
-        exifImageWidth: 100,
-        exifImageHeight: 200,
-        orientation: null,
-        edits: [],
-      } as never);
+      mocks.person.getAssetsForFaceBoxes.mockResolvedValue([
+        { id: assetId, exifImageWidth: 100, exifImageHeight: 200, orientation: null, edits: [] },
+      ] as never);
 
       const { suggestions } = await sut.getMergeSuggestions(auth);
       expect(suggestions[0].personEvidence).toEqual({
@@ -160,7 +157,8 @@ describe('PersonService face history (FL-57)', () => {
         [ada.personGroupId, eve.personGroupId],
         {},
       );
-      expect(mocks.person.reanchorMergeVerdicts).toHaveBeenCalledWith(auth.user.id);
+      // FL-1790: listing only reads; the job re-anchors verdicts
+      expect(mocks.person.reanchorMergeVerdicts).not.toHaveBeenCalled();
     });
   });
 
