@@ -1,6 +1,7 @@
 import { createPostgres } from '@frameleaf/sql-tools';
 import { sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
+import { type AddressInfo, connect, createServer } from 'node:net';
 import type { QueueExecution } from 'src/queue/types.js';
 import { DatabaseLock } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
@@ -171,3 +172,59 @@ it('releases video frame locks after cancellation without permitting further ord
     await db.destroy();
   }
 }, 10_000);
+
+it('grants the next reservation after one whose own connect was refused (FL-1845)', async () => {
+  const target = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  // The first connection is told there are too many clients; every later one reaches PostgreSQL.
+  const fields = Buffer.from('SFATAL\0C53300\0Msorry, too many clients already\0\0');
+  const refusal = Buffer.alloc(5);
+  refusal.write('E');
+  refusal.writeInt32BE(fields.length + 4, 1);
+  let connections = 0;
+  const proxy = createServer((socket) => {
+    socket.on('error', () => {});
+    if (++connections === 1) {
+      socket.once('data', () => socket.end(Buffer.concat([refusal, fields])));
+      return;
+    }
+    const upstream = connect(Number(target.port), target.hostname);
+    upstream.on('error', () => socket.destroy());
+    socket.pipe(upstream).pipe(socket);
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  const url = new URL(target);
+  url.hostname = '127.0.0.1';
+  url.port = String((proxy.address() as AddressInfo).port);
+  const client = createPostgres({ maxConnections: 1, connection: { connectionType: 'url', url: url.href } });
+  try {
+    await expect(client.reserve()).rejects.toMatchObject({ code: '53300' });
+    const reserved = await client.reserve();
+    await reserved.unsafe('SELECT 1');
+    reserved.release();
+  } finally {
+    await client.end({ timeout: 0 });
+    proxy.close();
+  }
+}, 15_000);
+
+it('keeps the pool when a transaction loses its session (FL-1845)', async () => {
+  const connection = { connectionType: 'url' as const, url: process.env.IMMICH_TEST_POSTGRES_URL! };
+  const restart = vi.fn();
+  const client = boundExecutionReservations(createPostgres({ maxConnections: 1, connection }), restart);
+  const observer = createPostgres({ maxConnections: 1, connection });
+  try {
+    const reserved = await client.reserve();
+    const [{ pid }] = await reserved.unsafe<{ pid: number }[]>('SELECT pg_backend_pid() AS pid');
+    await reserved.unsafe('BEGIN');
+    await observer.unsafe('SELECT pg_terminate_backend($1)', [pid]);
+    await expect(Promise.resolve(reserved.unsafe('rollback'))).rejects.toThrow();
+    reserved.release();
+    const next = await client.reserve();
+    await expect(Promise.resolve(next.unsafe('SELECT 1 AS one'))).resolves.toMatchObject([{ one: 1 }]);
+    next.release();
+    expect(restart).not.toHaveBeenCalled();
+  } finally {
+    await client.end({ timeout: 0 });
+    await observer.end({ timeout: 0 });
+  }
+}, 15_000);

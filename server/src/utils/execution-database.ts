@@ -34,6 +34,15 @@ const isCancelRequest = (error: unknown) =>
   (error as { code?: unknown }).code === '57014' &&
   (error as { message?: unknown }).message === 'canceling statement due to user request';
 
+/**
+ * The session itself ended (server restart, terminated backend, idle-in-transaction limit, lost socket). PostgreSQL
+ * has already rolled back and released its session locks, so there is nothing left that could poison the pool.
+ */
+const isConnectionGone = (error: unknown) =>
+  /^(?:CONNECTION_(?:CLOSED|DESTROYED|ENDED)|57P0[125]|25P03|ECONNRESET|EPIPE)$/.test(
+    String((error as { code?: unknown } | undefined)?.code),
+  );
+
 /** Only rollback and mandatory session-lock cleanup may outlive an aborted job. */
 export const withDatabaseCleanup = <T>(callback: () => Promise<T>): Promise<T> =>
   cleanupExecution.run(AbortSignal.timeout(DATABASE_CLEANUP_TIMEOUT_MS), callback);
@@ -169,7 +178,7 @@ export const boundExecutionReservations = (
                           }
                         }
                       } catch (error) {
-                        if (cleanup) await discardPool();
+                        if (cleanup && (cleanup.aborted || !isConnectionGone(error))) await discardPool();
                         throw error;
                       } finally {
                         unwatch();
@@ -185,7 +194,7 @@ export const boundExecutionReservations = (
                         watch();
                         for await (const rows of query.cursor(size)) yield rows;
                       } catch (error) {
-                        if (cleanup) await discardPool();
+                        if (cleanup && (cleanup.aborted || !isConnectionGone(error))) await discardPool();
                         throw error;
                       } finally {
                         unwatch();

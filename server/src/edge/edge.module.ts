@@ -33,6 +33,9 @@ export const detectMediaLocation = (configRepository: ConfigRepository): string 
   return discoverMediaLocation(configRepository.getEnv().storage.mediaLocation, existsSync);
 };
 
+/** A few small reads and the held edge lock: the API and job pools need the database's connections more. */
+const EDGE_DATABASE_POOL_SIZE = 5;
+
 /**
  * The edge worker's module (FL-165, CLD-102), modelled on the maintenance worker's: only what remote
  * access needs, never the API's controllers, services, queues or websocket server. It reads the link,
@@ -40,7 +43,10 @@ export const detectMediaLocation = (configRepository: ConfigRepository): string 
  * Cloud with this server's key, and proxies to the API over loopback.
  */
 @Module({
-  imports: [ClsModule.forRoot(cls.config), KyselyModule.forRoot(getKyselyConfig(database.config))],
+  imports: [
+    ClsModule.forRoot(cls.config),
+    KyselyModule.forRoot(getKyselyConfig(database.config, false, EDGE_DATABASE_POOL_SIZE)),
+  ],
   providers: [
     ConfigRepository,
     LoggingRepository,

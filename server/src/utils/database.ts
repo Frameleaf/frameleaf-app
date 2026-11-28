@@ -100,14 +100,18 @@ export const boundPoolClose = <
   postgres.end = (options) => end({ timeout: DATABASE_CLOSE_TIMEOUT_SECONDS, ...options });
   return postgres;
 };
-export const getKyselyConfig = (connection: DatabaseConnectionParams, monitorPool = false): KyselyConfig => {
+export const getKyselyConfig = (
+  connection: DatabaseConnectionParams,
+  monitorPool = false,
+  maxConnections = DATABASE_POOL_SIZE,
+): KyselyConfig => {
   return {
     dialect: new PostgresJSDialect({
       postgres: boundPoolClose(
         boundExecutionReservations(
           createPostgres({
             connection,
-            maxConnections: DATABASE_POOL_SIZE,
+            maxConnections,
             onNotice: (notice: Notice) => {
               if (notice['severity'] !== 'NOTICE') {
                 console.warn('Postgres notice:', notice);

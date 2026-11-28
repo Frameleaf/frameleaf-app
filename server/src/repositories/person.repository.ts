@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import AsyncLock from 'async-lock';
 import { type ExpressionBuilder, type Insertable, type Kysely, type Updateable, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
@@ -292,6 +293,7 @@ const withFaceSearch = (eb: ExpressionBuilder<DB, 'asset_face'>) => {
 };
 @Injectable()
 export class PersonRepository {
+  private readonly summaryLock = new AsyncLock();
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
@@ -595,7 +597,10 @@ export class PersonRepository {
         return viewerKey;
       }
     }
-    await this.countSummaries(userId, viewerKey, options, startedAt);
+    // FL-1845: reads of this process wait here, not on a database connection each: the first one to wait counts for all.
+    await this.summaryLock.acquire(`${userId}:${viewerKey}`, () =>
+      this.countSummaries(userId, viewerKey, options, startedAt),
+    );
     return viewerKey;
   }
   private getSummaryState(userId: string, viewerKey: string, db: Kysely<DB> = this.db) {
@@ -612,13 +617,22 @@ export class PersonRepository {
    */
   private async countSummaries(userId: string, viewerKey: string, options: HiddenContentQueryOptions, startedAt: Date) {
     await this.db.transaction().execute(async (tx) => {
+      // FL-1845: a large library takes longer to count than the pool's 5 s lock_timeout, so waiting reads failed.
+      // At most one read of each process waits here.
+      await sql`SET LOCAL lock_timeout = '20s'`.execute(tx);
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`person-summary:${userId}:${viewerKey}`}, 0))`.execute(
         tx,
       );
+      await sql`SET LOCAL lock_timeout TO DEFAULT`.execute(tx);
       const current = await this.getSummaryState(userId, viewerKey, tx);
       if (current && new Date(current.computedAt).getTime() >= startedAt.getTime()) {
         // counted by another read while this one waited
         return;
+      }
+      if (current && startedAt.getTime() - new Date(current.computedAt).getTime() < SUMMARY_MAX_AGE_MS) {
+        // FL-1845: a count that began before this read is still right when nothing has changed since
+        const token = await this.peopleChangeToken(userId, new Date(current.checkedFrom), tx);
+        if (token !== null && token === current.changeToken) return;
       }
       const computedAt = new Date();
       const checkedFrom = new Date(computedAt.getTime() - SUMMARY_CHANGE_MARGIN_MS);
