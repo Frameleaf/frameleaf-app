@@ -541,6 +541,8 @@ describe(ImportConnectorWorkerService.name, () => {
     expect(albumNamed('Italy')).toHaveLength(2);
     expect(albumNamed('Camera')).toEqual([library[0].id]);
     expect(albumNames.size).toBe(2);
+    // FL-1840: the mapping belongs to the connection that made the album
+    expect(takeout.setAlbumFor).toHaveBeenCalledWith(ownerId, connectionId, expect.any(String), expect.any(String));
     // Activity names the connection, not Google Photos.
     expect(assetMedia.uploadAsset.mock.calls[0][5]).toEqual({ origin: 'import', label: 'My Nextcloud' });
     // Staging is emptied as each file goes into the library.
