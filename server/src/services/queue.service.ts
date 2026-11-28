@@ -61,7 +61,6 @@ const RUN_ONE_JOBS: Partial<Record<QueueName, JobName>> = {
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import {
-  handlePromiseError,
   isDuplicateDetectionEnabled,
   isFacialRecognitionEnabled,
   isImageDescriptionEnabled,
@@ -70,6 +69,7 @@ import {
   isSmartSearchEnabled,
 } from 'src/utils/misc.js';
 import { overnightCron } from 'src/utils/overnight.js';
+import { ScheduleLock } from 'src/utils/schedule-lock.js';
 import { unfinishedProcessing } from 'src/utils/unfinished-processing.js';
 
 /**
@@ -144,7 +144,7 @@ const asNightlyTasksCron = (config: SystemConfig) => overnightCron(config.nightl
 @Injectable()
 export class QueueService extends BaseService {
   private services: (new (...args: any[]) => unknown)[] = [];
-  private nightlyJobsLock = false;
+  private nightlyJobs?: ScheduleLock<SystemConfig>;
 
   @OnEvent({ name: 'ConfigInit' })
   async onConfigInit({ newConfig: config }: ArgOf<'ConfigInit'>) {
@@ -154,18 +154,24 @@ export class QueueService extends BaseService {
       return;
     }
 
-    this.nightlyJobsLock = await this.databaseRepository.tryLock(DatabaseLock.NightlyJobs);
-    if (this.nightlyJobsLock) {
-      const cronExpression = asNightlyTasksCron(config);
-      this.logger.debug(`Scheduling nightly jobs for ${cronExpression}`);
-      this.cronRepository.create({
-        name: CronJob.NightlyJobs,
-        expression: cronExpression,
-        start: true,
-        // FL-363: the tick starts an overnight run, which runs each step after the one before it
-        onTick: () => handlePromiseError(this.jobRepository.queue({ name: JobName.OvernightSequence }), this.logger),
-      });
-    }
+    const schedule = new ScheduleLock<SystemConfig>({
+      database: this.databaseRepository,
+      logger: this.logger,
+      lock: DatabaseLock.NightlyJobs,
+      setUp: (current) => {
+        const cronExpression = asNightlyTasksCron(current);
+        this.logger.debug(`Scheduling nightly jobs for ${cronExpression}`);
+        this.cronRepository.create({
+          name: CronJob.NightlyJobs,
+          expression: cronExpression,
+          start: true,
+          // FL-363: the tick starts an overnight run, which runs each step after the one before it
+          onTick: () => schedule.tick(() => this.jobRepository.queue({ name: JobName.OvernightSequence })),
+        });
+      },
+    });
+    this.nightlyJobs = schedule;
+    await schedule.start(config);
   }
 
   @OnEvent({ name: 'ConfigUpdate', server: true })
@@ -177,7 +183,7 @@ export class QueueService extends BaseService {
       return;
     }
 
-    if (this.nightlyJobsLock) {
+    if (this.nightlyJobs?.update(config)) {
       const cronExpression = asNightlyTasksCron(config);
       this.logger.debug(`Scheduling nightly jobs for ${cronExpression}`);
       this.cronRepository.update({ name: CronJob.NightlyJobs, expression: cronExpression, start: true });
@@ -200,6 +206,7 @@ export class QueueService extends BaseService {
    */
   @OnEvent({ name: 'AppShutdown' })
   async onShutdown() {
+    await this.nightlyJobs?.stop();
     this.jobRepository.teardown();
     await this.jobRepository.stopWorkers(this.configRepository.getEnv().shutdown.graceMs);
   }

@@ -2,6 +2,7 @@ import type { PhotographyWorkflow } from 'src/services/photography-workflow.serv
 import { JobName } from 'src/enum.js';
 import { PhotographyReminderService, accessCloses, dueReminders } from 'src/services/photography-reminder.service.js';
 import * as configUtils from 'src/utils/config.js';
+import { SCHEDULE_LOCK_INTERVAL_MS } from 'src/utils/schedule-lock.js';
 
 const now = new Date('2026-11-04T10:00:00Z');
 const recipient = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -128,5 +129,48 @@ describe(PhotographyReminderService.name, () => {
     const { sut, jobs } = setup(false);
     await expect(sut.sendReminders(now)).resolves.toBe(0);
     expect(jobs.queue).not.toHaveBeenCalled();
+  });
+});
+
+describe('the reminder schedule', () => {
+  it('is taken over when its lock is free, and works only while it is held', async () => {
+    vi.useFakeTimers();
+    const cron = { create: vi.fn() };
+    const database = { tryLock: vi.fn().mockResolvedValue(false), holdsLock: vi.fn().mockResolvedValue(true) };
+    const sut = new PhotographyReminderService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      cron as never,
+      database as never,
+      {} as never,
+      {} as never,
+      { setContext: vi.fn(), error: vi.fn() } as never,
+    );
+    const send = vi.spyOn(sut, 'sendReminders').mockResolvedValue(0);
+    try {
+      await sut.onConfigInit();
+      expect(cron.create).not.toHaveBeenCalled();
+
+      database.tryLock.mockResolvedValue(true);
+      await vi.advanceTimersByTimeAsync(SCHEDULE_LOCK_INTERVAL_MS);
+      expect(cron.create).toHaveBeenCalledTimes(1);
+      const { onTick } = cron.create.mock.calls[0][0];
+      onTick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(send).toHaveBeenCalledTimes(1);
+
+      database.holdsLock.mockResolvedValue(false);
+      database.tryLock.mockResolvedValue(false);
+      onTick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(send).toHaveBeenCalledTimes(1);
+
+      await sut.onShutdown();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

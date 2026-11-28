@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DatabaseLock, JobName, JobStatus, QueueJobStatus, SystemMetadataKey } from 'src/enum.js';
 import { BACKUP_SEQUENCE_CRON, BackupSequenceService } from 'src/services/backup-sequence.service.js';
 import { type BackupSequenceState, deriveBackupSchedule, effectiveBackupSchedule } from 'src/utils/backup-sequence.js';
+import { SCHEDULE_LOCK_INTERVAL_MS } from 'src/utils/schedule-lock.js';
 
 type Place = { on: boolean; busy: boolean };
 
@@ -41,6 +42,7 @@ const setup = (options: { chosen?: string; databaseEnabled?: boolean; databaseCr
     },
     database: {
       tryLock: vi.fn().mockResolvedValue(true),
+      holdsLock: vi.fn().mockResolvedValue(true),
       withLock: vi.fn((_lock: DatabaseLock, work: () => Promise<unknown>) => {
         const pending = lockTail.then(work);
         lockTail = pending.then(() => {}).catch(() => {});
@@ -130,6 +132,58 @@ describe('the one backup schedule (FL-362)', () => {
       );
       config.backup.schedule.cronExpression = '30 1 * * *';
       await sut.onConfigUpdate({ newConfig: config as never, oldConfig: config as never });
+      expect(mocks.cron.update).toHaveBeenCalledWith({ name: BACKUP_SEQUENCE_CRON, expression: '30 1 * * *' });
+      await sut.onShutdown();
+    });
+
+    it('takes the schedule over when its lock is free, and works only while it holds it', async () => {
+      const { sut, mocks, config } = setup();
+      vi.useFakeTimers();
+      try {
+        mocks.database.tryLock.mockResolvedValue(false);
+        await sut.onConfigInit({ newConfig: config as never });
+        expect(mocks.cron.create).not.toHaveBeenCalled();
+
+        mocks.database.tryLock.mockResolvedValue(true);
+        await vi.advanceTimersByTimeAsync(SCHEDULE_LOCK_INTERVAL_MS);
+        expect(mocks.cron.create).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: BACKUP_SEQUENCE_CRON }),
+        );
+
+        const { onTick } = mocks.cron.create.mock.calls[0][0];
+        mocks.database.holdsLock.mockResolvedValue(true);
+        mocks.job.queue.mockClear();
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: JobName.BackupSequence }),
+        );
+
+        mocks.database.holdsLock.mockResolvedValue(false);
+        mocks.database.tryLock.mockResolvedValue(false);
+        onTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.job.queue).toHaveBeenCalledTimes(1);
+
+        await sut.onShutdown();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('follows a schedule saved while the server is still setting it up', async () => {
+      const { sut, mocks, config } = setup();
+      const state = Promise.withResolvers<{ settings: { schedule: string } }>();
+      mocks.buddyRepository.state.mockReturnValueOnce(state.promise);
+      const started = sut.onConfigInit({ newConfig: structuredClone(config) as never });
+      await vi.waitFor(() => expect(mocks.buddyRepository.state).toHaveBeenCalled());
+      config.backup.schedule.cronExpression = '30 1 * * *';
+      await sut.onConfigUpdate({ newConfig: config as never, oldConfig: config as never });
+      expect(mocks.cron.update).not.toHaveBeenCalled();
+      state.resolve({ settings: { schedule: '0 4 * * *' } });
+      await started;
+      expect(mocks.cron.create).toHaveBeenCalledTimes(1);
       expect(mocks.cron.update).toHaveBeenCalledWith({ name: BACKUP_SEQUENCE_CRON, expression: '30 1 * * *' });
       await sut.onShutdown();
     });

@@ -631,4 +631,6 @@ EXPOSE 2283
 ENTRYPOINT ["tini", "--", "/bin/bash", "-c"]
 CMD ["start.sh"]
 
-HEALTHCHECK CMD frameleaf-healthcheck
+# The first start after an update migrates the database before it answers, which on a large library takes minutes.
+# The start period matches how long Manager waits for a new release (`up --wait-timeout 900`).
+HEALTHCHECK --start-period=15m CMD frameleaf-healthcheck

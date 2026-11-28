@@ -55,6 +55,7 @@ const backupSnapshotListSchema = z.object({
   snapshots: z.array(z.unknown()).max(100),
   nextAfterSequence: z.int().positive().nullable(),
 });
+const backupSnapshotHeadSchema = z.object({ head: z.object({ sequence: z.int().positive() }).nullable() });
 
 /**
  * Frameleaf Cloud's managed backup routes (FL-164, CLD-302; FC-33 BAK-001 and FC-38 BAK-002): the bucket
@@ -246,6 +247,14 @@ export class FrameleafCloudBackupRepository {
       after = page.nextAfterSequence;
     }
     return records;
+  }
+
+  /** The number of the newest record Cloud holds for the vault, which the next one must follow; 0 when it holds none. */
+  async lastReportedSnapshot(target: ManagedBackupApi, vaultId: string): Promise<number> {
+    const url = new URL(`${target.api.replace(/\/+$/, '')}/v2/backup/snapshots`);
+    url.search = new URLSearchParams({ vaultId, afterSequence: '0', limit: '1' }).toString();
+    const { head } = await this.cloud.requestJson(backupSnapshotHeadSchema, { url: url.href, dpop: target.token });
+    return head?.sequence ?? 0;
   }
 
   /* FL-362, FC-149: numeric run coverage. Every body is checked against the contract before it is sent. */

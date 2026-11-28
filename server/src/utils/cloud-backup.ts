@@ -404,8 +404,13 @@ export type CloudBackupRunResult = {
   database: { key: string; sha256: string; size: number } | null;
   uploaded: number;
   skipped: number;
+  /** Files that could not be read, and are in the backup as the one before holds them. */
+  kept: number;
+  /** Files that were gone or could not be read, and are not in the backup. */
   missing: number;
   changed: number;
+  /** Of the missing: files this server cannot make again. The clean-up after a scheduled run waits for none. */
+  unprotected: number;
   bytesUploaded: number;
   assets: number;
   total: number | null;
@@ -430,8 +435,10 @@ export const emptyRunResult = (): CloudBackupRunResult => ({
   database: null,
   uploaded: 0,
   skipped: 0,
+  kept: 0,
   missing: 0,
   changed: 0,
+  unprotected: 0,
   bytesUploaded: 0,
   assets: 0,
   total: null,
@@ -487,8 +494,11 @@ export const parseRunResult = (value: unknown): CloudBackupRunResult => {
         : null,
     uploaded: count(result.uploaded),
     skipped: count(result.skipped),
+    kept: count(result.kept),
     missing: count(result.missing),
     changed: count(result.changed),
+    // a run stored by an earlier version counted no originals apart
+    unprotected: count(result.unprotected ?? result.missing),
     bytesUploaded: count(result.bytesUploaded),
     assets: count(result.assets),
     total: result.total === null || result.total === undefined ? null : count(result.total),

@@ -163,12 +163,13 @@ test('an update stops nothing while the thumbnails drive is missing', async () =
     const calls: unknown[][] = [];
     const operations = Object.assign(Object.create(Operations.prototype), {
       directory: () => root,
+      store: { save() {}, delete() {} },
       docker: { compose: (...args: unknown[]) => (calls.push(args), Promise.resolve()) },
       step: (_operation: unknown, name: string, action: () => Promise<unknown>) =>
         name === 'stop-application' ? action() : Promise.resolve(),
     });
     const current = { project, ml: false, mounts: [library(photos), thumbs(join(root, 'fast'))] };
-    await assert.rejects(operations.applyUpdate({ receipts: {} }, { current }), /thumbnail_folder_missing/);
+    await assert.rejects(operations.applyUpdate({ receipts: {}, completed: [] }, { current }), /thumbnail_folder_missing/);
     assert.deepEqual(calls, []);
     const store = { get: () => ({ ...current, release: 'frameleaf-v1.0.0' }) };
     await assert.rejects(
@@ -178,7 +179,7 @@ test('an update stops nothing while the thumbnails drive is missing', async () =
       /thumbnail_folder_missing/,
     );
     await mkdir(join(root, 'fast'));
-    await operations.applyUpdate({ receipts: {} }, { current });
+    await operations.applyUpdate({ receipts: {}, completed: [] }, { current });
     assert.deepEqual(calls, [[root, project, 'stop', ['frameleaf-server']]]);
   });
 });

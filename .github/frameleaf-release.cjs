@@ -1193,6 +1193,28 @@ async function currentMainline(sha) {
   const branch = await github(`git/ref/heads/${MAIN}`);
   return branch.object?.sha === sha;
 }
+/** Every commit after `previous` up to `sha`: the release notes list the Jira issues of them all. */
+async function commitsSince(previous, sha, request = github) {
+  const commits = [];
+  for (let page = 1; ; page++) {
+    const range = await request(
+      `compare/${previous}...${sha}?per_page=100&page=${page}`,
+    );
+    assert(
+      Array.isArray(range.commits) && Number.isSafeInteger(range.total_commits),
+      "Invalid GitHub comparison response",
+    );
+    commits.push(...range.commits);
+    if (commits.length >= range.total_commits || range.commits.length === 0) {
+      assert.equal(
+        commits.length,
+        range.total_commits,
+        "The commits since the previous release are incomplete",
+      );
+      return commits;
+    }
+  }
+}
 async function listAll(endpoint) {
   const rows = [];
   for (let page = 1; page <= 1000; page++) {
@@ -1967,14 +1989,9 @@ async function release(env = process.env) {
           ...(previous ? { previous_tag_name: previous } : {}),
         }),
       });
-      // ponytail: one compare page (250 commits); paginate if a release ever ships more.
-      const range = previous
-        ? await github(`compare/${previous}...${env.SOURCE_SHA}?per_page=250`)
-        : { commits: [], total_commits: 0 };
-      assert(
-        range.commits.length === range.total_commits,
-        "Too many commits since the previous release to list its Jira issues",
-      );
+      const commits = previous
+        ? await commitsSince(previous, env.SOURCE_SHA)
+        : [];
       const body = {
         tag_name: tag,
         target_commitish: env.SOURCE_SHA,
@@ -1983,7 +2000,7 @@ async function release(env = process.env) {
         body: releaseFlagsBody(
           releaseNotesBody({
             summary,
-            messages: range.commits.map((c) => c.commit.message),
+            messages: commits.map((c) => c.commit.message),
             evidence: `Source: ${env.SOURCE_SHA}\n\nBuild evidence: ${manifest.buildRun}\n\nUse the attached version-matched installation files and release-manifest.json. Verify an image with: cosign verify --key ${COSIGN_PUBLIC_KEY} <image>@<digest>\n\n${notes.body ?? ""}`,
           }),
           { rolloutPercent },
@@ -2060,6 +2077,7 @@ async function release(env = process.env) {
   );
 }
 module.exports = {
+  commitsSince,
   reuseAnnotations,
   REPOSITORY,
   SOURCE,

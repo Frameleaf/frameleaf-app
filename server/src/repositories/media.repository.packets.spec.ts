@@ -31,7 +31,7 @@ it.each(['', '\n'])('enforces the packet limit with trailing newline %j', async 
 it('preserves inherited operation cancellation before starting a packet probe', async () => {
   vi.mocked(spawn).mockClear();
   await expect(
-    withOperationExecution({ renew: () => Promise.resolve(true), deadlineMs: 1 }, async () => {
+    withOperationExecution({ renew: () => Promise.resolve(true), leaseMs: 60_000, deadlineMs: 1 }, async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       return new MediaRepository({ setContext: vi.fn() } as never).probePackets('must-not-start', 0);
     }),

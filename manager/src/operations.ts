@@ -270,6 +270,14 @@ const sameInventory = (a: DatabaseInventory, b: DatabaseInventory) =>
   digest([...a.extensions].sort()) === digest([...b.extensions].sort()) &&
   digest(Object.entries(a.tables).sort(([x], [y]) => (x < y ? -1 : 1))) ===
     digest(Object.entries(b.tables).sort(([x], [y]) => (x < y ? -1 : 1)));
+/** Why an update was cancelled after the application stopped; presentation.ts words each. */
+const UPDATE_NOT_STARTED = 'update_not_started_rolled_back';
+const UPDATE_WITHDRAWN = 'update_withdrawn_rolled_back';
+const PREVIOUS_NOT_STARTED = 'update_previous_release_not_started';
+const failureReason = (error: unknown): string =>
+  error instanceof Refusal
+    ? [error.code, error.detail].filter(Boolean).join(': ')
+    : ((error as Error)?.message ?? String(error));
 /**
  * Whether an update may have started its target release: apply-release completed, or it journaled
  * `release-start-state = 'starting'` right before `compose up`. An update that failed inside apply-release
@@ -1335,11 +1343,14 @@ export class Operations {
     else if (containers.length)
       checks.results.push({ id: 'writers', status: 'warning', facts: { containers: containers.join(', ') } });
   }
-  /** Overview's warning: other containers that can write to this library's photos or database folder. */
+  /**
+   * Overview's warning: other containers that can write to this library's photos or database folder. Polled while
+   * Overview is open, so Unraid's autostart list, which takes a helper container to read, is left to the reviews.
+   */
   async otherWriters(): Promise<string[]> {
     const installation = this.installation();
     if (!installation) return [];
-    return this.fencing.mediaWriters(this.folderMounts(installation), installation).catch((error) => {
+    return this.fencing.mediaWriters(this.folderMounts(installation), installation, [], { autostart: false }).catch((error) => {
       console.warn(`manager: could not check which other containers can write to Frameleaf's folders: ${error?.message ?? error}`);
       return [];
     });
@@ -1577,7 +1588,14 @@ export class Operations {
       if (operation.kind === 'update') {
         const review = this.store.get<UpdateReview>(`update:${operation.input.reviewId}`);
         if (!review) throw new Refusal('review_missing');
-        return this.applyUpdate(operation, await this.retargetWithdrawnUpdate(operation, review));
+        let target: UpdateReview;
+        try {
+          target = await this.retargetWithdrawnUpdate(operation, review);
+        } catch (error) {
+          // GitHub or the registry may stay down: a stopped application does not wait for it.
+          return this.goBackOrThrow(operation, review, error);
+        }
+        return this.applyUpdate(operation, target);
       }
       if (operation.kind === 'rollback') {
         const review = this.store.get<RollbackReview>(`rollback:${operation.input.reviewId}`);
@@ -2412,9 +2430,10 @@ export class Operations {
   /**
    * Automatic updates (on unless the administrator turned them off): the same review and database checkpoint as
    * a manual update, one release step per check. Waits while any operation holds the lock (a failed or interrupted
-   * one too), and stops after an update that failed, was rolled back or was cancelled until a later update the
-   * administrator starts succeeds. A release that was rolled back is never chosen automatically again. A check
-   * that could not start an update is kept as `auto-update-failure` for the dashboard.
+   * one too), and stops after an update that failed, was rolled back or was cancelled (unless its release was
+   * withdrawn) until a later update the administrator starts succeeds. A release that was rolled back is never
+   * chosen automatically again. A check that could not start an update is kept as `auto-update-failure` for the
+   * dashboard, as is an update that was cancelled after it stopped the application.
    */
   async autoUpdate(): Promise<Operation | null> {
     if (this.store.get<boolean>('auto-update') === false) return null;
@@ -2422,7 +2441,8 @@ export class Operations {
     if (!current || this.store.locked()) return null;
     // A rolled-back or cancelled update completes with its code as the error.
     const lastUpdate = this.store.history().find((o) => o.kind === 'update');
-    if (lastUpdate && (lastUpdate.state !== 'complete' || lastUpdate.error)) return null;
+    // A withdrawn release is not offered any more, so the next one can follow it.
+    if (lastUpdate && (lastUpdate.state !== 'complete' || (lastUpdate.error && lastUpdate.error !== UPDATE_WITHDRAWN))) return null;
     try {
       const rolledBack = new Set(this.store.get<string[]>('rolled-back-releases') ?? []);
       const [next] = (await this.releases.available())
@@ -2504,26 +2524,11 @@ export class Operations {
   /** Persist startup intent so retry cannot reuse a checkpoint after a different target may have written. */
   private async applyUpdate(operation: Operation, review: UpdateReview): Promise<void> {
     if (operation.receipts['rollback-intent']) return this.rollbackUpdate(operation, review);
-    await this.step(operation, 'download-images', async () => {
-      await this.releases.eligible(review.release.nas.tag);
-      await this.releases.verify(review.release.directory, review.release.nas.tag);
-      for (const image of await releaseImages(review.release.nas.images, review.current))
-        await this.docker.pull(image, review.platform);
-      return true;
-    });
-    await this.step(operation, 'stop-application', async () => {
-      // Nothing is stopped while a media folder is missing: the new release could not start on it.
-      await assertMountSources(review.current.mounts);
-      const compose = JSON.parse(await readFile(join(this.directory(), 'compose.json'), 'utf8'));
-      const mlService = compose.services['frameleaf-machine-learning']
-        ? 'frameleaf-machine-learning'
-        : 'immich-machine-learning';
-      await this.docker.compose(this.directory(), review.current.project, 'stop', [
-        'frameleaf-server',
-        ...(review.current.ml ? [mlService] : []),
-      ]);
-      return true;
-    });
+    try {
+      await this.prepareUpdate(operation, review);
+    } catch (error) {
+      return this.goBackOrThrow(operation, review, error);
+    }
     try {
       await this.step(operation, 'database-checkpoint', async () => {
         await this.backups.initialize();
@@ -2534,18 +2539,7 @@ export class Operations {
       // repository, a dump over its limit). Left failed, the operation would keep the server down and
       // hold the lock every later automatic update needs, so the update is cancelled and the previous
       // release started again, exactly as when the database move does not start (below).
-      const reason = error instanceof Refusal ? error.code : ((error as Error)?.message ?? String(error));
-      console.error(redact(`manager: the safety backup before the update failed (${reason}); starting ${review.current.release} again`));
-      operation.receipts['cancellation-intent'] = {
-        kind: 'update',
-        installation: this.installation(),
-        archive: join(this.store.directory, `cancelled-stack-${operation.id}`),
-      } satisfies Cancellation;
-      this.store.save(operation);
-      await this.cancelOperation(operation);
-      operation.receipts['cancelled'] = 'database_checkpoint_failed_rolled_back';
-      this.store.save(operation);
-      return;
+      return this.cancelStoppedUpdate(operation, review, 'the safety backup before the update failed', error, 'database_checkpoint_failed_rolled_back');
     }
     // FL-1265: a database image that cannot reuse the data directory moves first. compose.json still names the
     // installed image here: only the move itself (which journals its intent first) re-renders it.
@@ -2558,20 +2552,11 @@ export class Operations {
         // Before its intent nothing changed but the application is stopped: the update is cancelled and the
         // previous release started again, so no retry reuses this checkpoint after the server wrote again.
         // After it, only the new folder was written: the previous release goes back on its unchanged folder.
-        const reason = error instanceof Refusal ? error.code : ((error as Error)?.message ?? String(error));
-        if (!operation.receipts['database-move-intent']) {
-          console.error(redact(`manager: the database move to ${review.release.nas.images.postgres} did not start (${reason}); starting ${review.current.release} again`));
-          operation.receipts['cancellation-intent'] = {
-            kind: 'update',
-            installation: this.installation(),
-            archive: join(this.store.directory, `cancelled-stack-${operation.id}`),
-          } satisfies Cancellation;
-          this.store.save(operation);
-          await this.cancelOperation(operation);
-          operation.receipts['cancelled'] = 'database_move_failed_rolled_back';
-          this.store.save(operation);
-          return;
-        }
+        if (!operation.receipts['database-move-intent'])
+          return this.cancelStoppedUpdate(
+            operation, review, `the database move to ${review.release.nas.images.postgres} did not start`, error, 'database_move_failed_rolled_back',
+          );
+        const reason = failureReason(error);
         console.error(redact(`manager: the database did not move to ${review.release.nas.images.postgres} (${reason}); rolling back to ${review.current.release}`));
         operation.receipts['rollback-intent'] = error instanceof Refusal ? error.code : 'database_move_failed';
         this.store.save(operation);
@@ -2590,6 +2575,7 @@ export class Operations {
           snapshot,
           at: Date.now(),
         } satisfies RollbackPoint);
+      this.store.delete('auto-update-failure');
       const moved = operation.receipts['database-move'] as DatabaseMove | undefined;
       if (moved) {
         // The previous folder (and any interrupted attempt's) is no longer used; it is kept as it was.
@@ -2598,8 +2584,11 @@ export class Operations {
         this.store.set('retained-database-directories', [...new Set([...retained, ...unused])]);
       }
     } catch (error) {
-      // Issue 863: a target that started but never turned healthy boot-loops. Before 'starting' nothing ran,
-      // and the operation stays cancellable back to the previous release instead.
+      // FL-1849: before 'starting' the new release never ran (the release check, the source or the stack could not
+      // be confirmed) and the application is stopped, so the previous release goes back as when the backup fails.
+      if (!['starting', 'started'].includes(operation.receipts['release-start-state'] as string))
+        return this.goBackOrThrow(operation, review, error);
+      // Issue 863: a target that started but never turned healthy boot-loops.
       if (operation.receipts['release-start-state'] !== 'starting') throw error;
       // Another service (machine learning) can fail `up --wait` after the server served and took writes.
       // FL-1210: the server's own marker adds a request served after Docker's bounded health log lost the
@@ -2620,6 +2609,81 @@ export class Operations {
       await this.rollbackUpdate(operation, review);
     }
   }
+  /** Downloads the release and stops the application, recording first that it may be stopped from here on. */
+  private async prepareUpdate(operation: Operation, review: UpdateReview): Promise<void> {
+    await this.step(operation, 'download-images', async () => {
+      await this.releases.eligible(review.release.nas.tag);
+      await this.releases.verify(review.release.directory, review.release.nas.tag);
+      for (const image of await releaseImages(review.release.nas.images, review.current))
+        await this.docker.pull(image, review.platform);
+      return true;
+    });
+    await this.step(operation, 'stop-application', async () => {
+      // Nothing is stopped while a media folder is missing: the new release could not start on it.
+      await assertMountSources(review.current.mounts);
+      operation.receipts['update-stop-intent'] = true;
+      this.store.save(operation);
+      const compose = JSON.parse(await readFile(join(this.directory(), 'compose.json'), 'utf8'));
+      const mlService = compose.services['frameleaf-machine-learning']
+        ? 'frameleaf-machine-learning'
+        : 'immich-machine-learning';
+      await this.docker.compose(this.directory(), review.current.project, 'stop', [
+        'frameleaf-server',
+        ...(review.current.ml ? [mlService] : []),
+      ]);
+      return true;
+    });
+  }
+  /**
+   * The previous release goes back when an update fails once the application is stopped and before the new release
+   * started. Otherwise the error stands: nothing was stopped, or the new release may have run. An older Manager's
+   * journal may name the target without saying whether it started: that one stays failed too.
+   */
+  private goBackOrThrow(operation: Operation, review: UpdateReview, error: unknown): Promise<void> {
+    const state = operation.receipts['release-start-state'];
+    if (
+      (!operation.receipts['update-stop-intent'] && !operation.completed.includes('stop-application')) ||
+      operation.completed.includes('apply-release') ||
+      operation.receipts['rollback-intent'] ||
+      !(state === 'prepared' || (state === undefined && this.installation()?.release === review.current.release))
+    )
+      throw error;
+    const withdrawn = error instanceof Refusal && ['release_not_eligible', 'update_review_expired'].includes(error.code);
+    return this.cancelStoppedUpdate(
+      operation, review, `${review.release.nas.tag} could not be put in place`, error, withdrawn ? UPDATE_WITHDRAWN : UPDATE_NOT_STARTED,
+    );
+  }
+  /**
+   * The application is stopped and the new release never ran: cancel the update, which starts the previous release
+   * again and releases the lock later updates need. What went wrong stays with the operation and in the log.
+   */
+  private async cancelStoppedUpdate(
+    operation: Operation,
+    review: UpdateReview,
+    what: string,
+    error: unknown,
+    code: string,
+  ): Promise<void> {
+    const reason = redact(failureReason(error));
+    console.error(redact(`manager: ${what} (${reason}); starting ${review.current.release} again`));
+    operation.receipts['cancellation-intent'] = {
+      kind: 'update',
+      installation: this.installation(),
+      archive: join(this.store.directory, `cancelled-stack-${operation.id}`),
+    } satisfies Cancellation;
+    operation.receipts['cancellation-reason'] = reason;
+    operation.receipts['cancellation-code'] = code;
+    this.store.save(operation);
+    await this.cancelOperation(operation);
+    this.store.save(operation);
+  }
+  /** The release was offered and verified before the application stopped: only a withdrawal stops it now. */
+  private async stillOffered(tag: string): Promise<void> {
+    await this.releases.eligible(tag).catch((error) => {
+      if (error instanceof Refusal && error.code === 'release_not_eligible') throw error;
+      console.error(redact(`manager: could not check again that ${tag} is still offered (${failureReason(error)}); installing it as reviewed`));
+    });
+  }
   private async applyRelease(operation: Operation, review: UpdateReview): Promise<void> {
     await this.step(operation, 'apply-release', async () => {
       // FL-1265: after a database move the release runs on the moved folder.
@@ -2632,7 +2696,7 @@ export class Operations {
         ...(moved && { databasePath: moved.to.databasePath }),
       };
       await this.databaseStorage.verify(installation);
-      await this.releases.eligible(review.release.nas.tag);
+      await this.stillOffered(review.release.nas.tag);
       this.store.set('previous-installation', review.current);
       const source = installation.sourceId ? this.store.get<Source>(`source:${installation.sourceId}`) : null;
       if (source) await this.verifySourceUntilTakeover(source, installation);
@@ -3611,12 +3675,62 @@ export class Operations {
     } catch (error) {
       operation.state = 'failed';
       operation.error = error instanceof Refusal ? error.code : 'recovery_failed';
+      operation.detail = error instanceof Refusal ? (error.detail ?? null) : null;
       this.store.save(operation);
       throw error;
     } finally {
       this.executing.delete(id);
       void this.prune();
     }
+  }
+  /** Puts the checkpoint's compose.json back when it is this installation's, without asking GitHub for its release. */
+  private async restoreCheckpointStack(operation: Operation, previous: Installation, databaseImage?: string): Promise<boolean> {
+    if (!operation.completed.includes('database-checkpoint')) return false;
+    const path = join(this.store.directory, 'checkpoints', operation.id, 'compose.json');
+    const compose = await readFile(path, 'utf8').then(JSON.parse, (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    const data = compose?.services?.database?.volumes?.find((v: any) => v.target === '/var/lib/postgresql');
+    // renderCompose stores every string with `$` doubled for Compose interpolation.
+    if (data?.source !== previous.databasePath.replaceAll('$', () => '$$')) return false;
+    if (databaseImage && compose.services.database.image !== databaseImage) return false;
+    await atomicJson(join(this.directory(), 'compose.json'), compose);
+    return true;
+  }
+  /** Puts the release from before a stopped update back and starts it. */
+  private async startPreviousRelease(operation: Operation, installation: Installation): Promise<void> {
+    // 'prepared' means apply-release rendered the target's stack (and may have recorded it as the
+    // installation) but never journaled its start: the previous release's record and compose.json are
+    // put back before anything is started. Before that point nothing on disk changed.
+    // FL-1265: a database move re-renders the stack on a new folder; its previous folder was never written again.
+    const move = operation.receipts['database-move-intent'] as DatabaseMoveIntent | undefined;
+    let previous = installation;
+    if (operation.receipts['release-start-state'] === 'prepared' || move) {
+      const review = this.store.get<UpdateReview>(`update:${operation.input.reviewId}`);
+      if (!review) throw new Refusal('review_missing');
+      previous = review.current;
+    }
+    await this.step(operation, 'cancel-restart-previous', async () => {
+      if (move) {
+        const retained = this.store.get<string[]>('retained-database-directories') ?? [];
+        this.store.set('retained-database-directories', [...new Set([...retained, ...move.attempts])]);
+      }
+      if (previous !== installation) {
+        this.store.set('installation', previous);
+        if (!(await this.restoreCheckpointStack(operation, previous, move?.from.image)))
+          await this.renderServices(previous, this.application().services);
+      }
+      // Manager going back at once, without a database move: the folder and the source are as they were while this
+      // release ran until the stop. A person may cancel much later, so that checks them again.
+      const check = move || !operation.receipts['cancellation-reason'];
+      if (check) await this.databaseStorage.verify(previous);
+      await this.fencing.warnMediaWriters(previous.mounts, previous);
+      if (check && previous.sourceId)
+        await this.verifySourceUntilTakeover(this.store.get<Source>(`source:${previous.sourceId}`)!, previous);
+      await this.docker.compose(this.directory(), previous.project, 'up');
+      return true;
+    });
   }
   private async cancelOperation(operation: Operation): Promise<void> {
     const intent = operation.receipts['cancellation-intent'] as Cancellation;
@@ -3690,34 +3804,20 @@ export class Operations {
     }
     if (intent.kind === 'update') {
       if (!installation) throw new Refusal('no_installation');
-      // 'prepared' means apply-release rendered the target's stack (and may have recorded it as the
-      // installation) but never journaled its start: the previous release's record and compose.json are
-      // put back before anything is started. Before that point nothing on disk changed.
-      // FL-1265: a database move re-renders the stack on a new folder; its previous folder was never written again.
-      const move = operation.receipts['database-move-intent'] as DatabaseMoveIntent | undefined;
-      let previous = installation;
-      if (operation.receipts['release-start-state'] === 'prepared' || move) {
-        const review = this.store.get<UpdateReview>(`update:${operation.input.reviewId}`);
-        if (!review) throw new Refusal('review_missing');
-        previous = review.current;
+      const reason = operation.receipts['cancellation-reason'] as string | undefined;
+      const code = operation.receipts['cancellation-code'] as string | undefined;
+      try {
+        await this.startPreviousRelease(operation, installation);
+      } catch (failure) {
+        if (reason === undefined) throw failure;
+        this.store.set('auto-update-failure', { code: PREVIOUS_NOT_STARTED, at: new Date().toISOString() });
+        // Frameleaf is stopped: what stopped the update, then what stopped the previous release.
+        throw new Refusal(PREVIOUS_NOT_STARTED, 409, [reason, redact(failureReason(failure))].join('\n'));
       }
-      await this.step(operation, 'cancel-restart-previous', async () => {
-        if (move) {
-          const retained = this.store.get<string[]>('retained-database-directories') ?? [];
-          this.store.set('retained-database-directories', [...new Set([...retained, ...move.attempts])]);
-        }
-        if (previous !== installation) {
-          this.store.set('installation', previous);
-          await this.renderServices(previous, this.application().services);
-        }
-        await this.databaseStorage.verify(previous);
-        await this.fencing.warnMediaWriters(previous.mounts, previous);
-        if (previous.sourceId)
-          await this.verifySourceUntilTakeover(this.store.get<Source>(`source:${previous.sourceId}`)!, previous);
-        await this.docker.compose(this.directory(), previous.project, 'up');
-        return true;
-      });
-      operation.receipts['cancelled'] = 'update_cancelled_previous_release_running';
+      operation.receipts['cancelled'] = code ?? 'update_cancelled_previous_release_running';
+      if (code === UPDATE_NOT_STARTED) operation.detail = reason;
+      // Automatic updates wait after this (see autoUpdate): Updates says why.
+      if (code) this.store.set('auto-update-failure', { code, at: new Date().toISOString() });
       return;
     }
     if (intent.kind === 'move-database') {
