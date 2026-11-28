@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DB } from 'src/schema/index.js';
 import { StorageCore } from 'src/cores/storage.core.js';
+import { AssetVisibility } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
@@ -20,6 +21,8 @@ import { EventRepository } from 'src/repositories/event.repository.js';
 import { ICloudIdentityRepository } from 'src/repositories/icloud-identity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
+import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PhotoSourceRepository } from 'src/repositories/photo-source.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { RateLimitRepository } from 'src/repositories/rate-limit.repository.js';
@@ -28,6 +31,7 @@ import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
 import { canonicalDatabaseUrl } from 'test/fixtures/canonical-database.js';
@@ -62,12 +66,19 @@ afterAll(async () => {
   vi.restoreAllMocks();
 });
 
-async function setup(bytes: Buffer) {
+type Before = (
+  ctx: { newAsset: ReturnType<typeof newMediumService>['ctx']['newAsset'] },
+  ownerId: string,
+) => Promise<void>;
+
+async function setup(bytes: Buffer, { visibility, before }: { visibility?: AssetVisibility; before?: Before } = {}) {
   const { sut: media, ctx } = newMediumService(AssetMediaService, {
     database: db,
     real: [
       ConfigRepository,
       SystemMetadataRepository,
+      PartnerOriginRepository,
+      PersonRepository,
       PhysicalFileRepository,
       AssetChecksumRepository,
       AccessRepository,
@@ -79,11 +90,13 @@ async function setup(bytes: Buffer) {
       SessionRepository,
       StorageRepository,
     ],
-    mock: [EventRepository, LoggingRepository, JobRepository],
+    mock: [EventRepository, LoggingRepository, JobRepository, WebsocketRepository],
   });
   ctx.getMock(JobRepository).queue.mockResolvedValue(undefined);
   ctx.getMock(EventRepository).emit.mockResolvedValue(undefined);
   const { user } = await ctx.newUser();
+  ctx.getMock(JobRepository).queueAll.mockResolvedValue(undefined);
+  await before?.(ctx, user.id);
   const { session } = await ctx.newSession({ userId: user.id });
   const auth = { user, session: { ...session, hasElevatedPermission: false } } as AuthDto;
   const service = new AssetUploadResourceService(
@@ -114,6 +127,7 @@ async function setup(bytes: Buffer) {
           filename: 'long.mp4',
           fileCreatedAt: new Date().toISOString(),
           fileModifiedAt: new Date().toISOString(),
+          visibility,
         }),
       ).toString('base64url'),
     },
@@ -190,4 +204,29 @@ it('lets a sequential append supersede parallel parts and finish the upload', as
   const row = await db.selectFrom('asset_upload_resource').selectAll().where('id', '=', f.id).executeTakeFirstOrThrow();
   expect(row.state).toBe('published');
   expect(await readFile(row.finalPath!)).toEqual(bytes);
+});
+
+it('locks every copy already here, under SHA-256 or its older SHA-1, when the upload goes into Locked (FL-1852)', async () => {
+  const bytes = randomBytes(40);
+  const digest = (name: string) => createHash(name).update(bytes).digest();
+  const copies: string[] = [];
+  const f = await setup(bytes, {
+    visibility: AssetVisibility.Locked,
+    before: async (ctx, ownerId) => {
+      for (const checksum of [digest('sha256'), digest('sha1')]) {
+        // a file that exists, so neither copy counts as lost
+        const { asset } = await ctx.newAsset({ ownerId, checksum, originalPath: import.meta.filename });
+        copies.push(asset.id);
+      }
+    },
+  });
+  const locked = async () => {
+    const rows = await db.selectFrom('asset_lock').select('assetId').where('assetId', 'in', copies).execute();
+    return rows.map(({ assetId }) => assetId).toSorted();
+  };
+  expect(await locked()).toEqual([]);
+  const last = await f.put(0, 40);
+  expect(last.resource.resultAssetId).toBe(copies[0]);
+  expect(last.resource.ingested).toBe(true);
+  expect(await locked()).toEqual(copies.toSorted());
 });

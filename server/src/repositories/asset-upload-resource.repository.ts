@@ -346,6 +346,16 @@ export class AssetUploadResourceRepository {
     const duplicatePending = duplicateId
       ? await this.pendingCreatedOrigin(tx, resource.ownerId, duplicateId, resource.verifiedChecksum)
       : undefined;
+    // FL-1852: a duplicate sent into Locked is complete once its copy is locked (never one in the Trash)
+    const lockPending =
+      !!duplicateId &&
+      !!prepared.lock &&
+      !!(await tx
+        .selectFrom('asset')
+        .select('id')
+        .where('id', '=', duplicateId)
+        .where('deletedAt', 'is', null)
+        .executeTakeFirst());
     let assetId = duplicateId;
     if (!assetId) {
       if (!options.quotaCharged) {
@@ -393,7 +403,7 @@ export class AssetUploadResourceRepository {
         resultAssetId: assetId,
         resultStatus: duplicateId ? AssetMediaStatus.DUPLICATE : AssetMediaStatus.CREATED,
         state: 'published',
-        ingested: !!duplicateId && !duplicatePending,
+        ingested: !!duplicateId && !duplicatePending && !lockPending,
       })
       .where('id', '=', resource.id)
       .returningAll()

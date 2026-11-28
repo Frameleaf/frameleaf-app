@@ -247,7 +247,6 @@ export class ServerClient {
     duration?: number | null;
   }): Promise<AssetMediaResponseDto> {
     const form = new FormData();
-    form.append('assetData', new StreamFile(params.filepath, params.size, params.filename));
     form.append('filename', params.filename);
     form.append('fileCreatedAt', params.fileCreatedAt);
     form.append('fileModifiedAt', params.fileModifiedAt);
@@ -256,6 +255,8 @@ export class ServerClient {
     if (params.duration != undefined) {
       form.append('duration', String(params.duration));
     }
+    // last, so a file the server already has is answered before its bytes are sent
+    form.append('assetData', new StreamFile(params.filepath, params.size, params.filename));
     const response = await this.request('POST', '/assets', {
       body: form,
       headers: { 'x-immich-checksum': params.checksum },

@@ -110,8 +110,11 @@ export type AssetUploadPublication = (
 /** FL-813: the 409 an upload gets when its owner deleted the item and asked for it not to be uploaded again. */
 export const DELETED_BY_OWNER = 'deleted_by_owner';
 
-/** Where an upload goes; `locked` is the Locked view. */
-type UploadDestination = Pick<AssetMediaCreateDto, 'visibility'>;
+/**
+ * Where an upload goes; `locked` is the Locked view. `mayLockExisting` is false for a resumable upload a key without
+ * asset.update began: whoever finishes it holds no more than that key did.
+ */
+type UploadDestination = Pick<AssetMediaCreateDto, 'visibility'> & { mayLockExisting?: boolean };
 
 type PreparedUploadOriginal = {
   stored: Awaited<ReturnType<PhysicalFileRepository['linkUploadedOriginal']>>;
@@ -852,6 +855,8 @@ export class AssetMediaService extends BaseService {
         await this.finishUploadAsset(auth, dto, file, asset, undefined, { preparedOriginal: original, origin });
         return { id: asset.id, status: AssetMediaStatus.CREATED };
       }
+      const checksums = [file.checksum, ...(file.legacyChecksum ? [file.legacyChecksum] : [])];
+      await this.requireMayLockDuplicates(auth, dto, checksums);
       const restored = await this.restoreLostOriginal(auth, dto, file);
       if (restored) {
         // The photo kept its own file (it only left the Trash): the upload is not needed.
@@ -866,6 +871,8 @@ export class AssetMediaService extends BaseService {
           ? { id: restored.id, status: AssetMediaStatus.CREATED }
           : { id: '00000000-0000-0000-0000-000000000000', status: AssetMediaStatus.DUPLICATE };
       }
+      // A copy stored under its SHA-1 is no duplicate to the constraint below, so it is locked here.
+      if (file.legacyChecksum) await this.lockUploadedDuplicates(auth, dto, [file.legacyChecksum]);
       if (prepared.asset.livePhotoVideoId) {
         const published = await this.assetRepository.createLivePhotoUpload(prepared.asset, prepared.lock);
         asset = published.asset;
@@ -904,7 +911,7 @@ export class AssetMediaService extends BaseService {
           ? await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, file.checksum, duplicateOptions)
           : await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, file.checksum);
         // before the answer, so a file sent into Locked is never reported in the library and left in view
-        await this.lockUploadedDuplicate(auth, dto, file.checksum);
+        await this.lockUploadedDuplicates(auth, dto, [file.checksum]);
         if (!duplicateId) {
           // the existing asset is hidden from this session: NSFW privacy mode, or Locked media the session
           // has not unlocked (a shared-link session never has)
@@ -935,19 +942,18 @@ export class AssetMediaService extends BaseService {
   }
 
   /**
-   * FL-1852: an upload into Locked whose bytes the owner's library already holds locks that copy, exactly as Move to
-   * Locked does (the owner's own lock, with its stack and live photo). Session rules decide what the answer may name,
+   * FL-1852: an upload into Locked whose bytes the owner's library already holds locks every such copy, exactly as Move
+   * to Locked does (the owner's own lock, with its stack and live photo). Session rules decide what the answer may name,
    * never whether the copy is locked: a lock only hides. A shared link's upload never locks anything, and a copy in
-   * the Trash stays as it is.
+   * the Trash stays as it is. `checksums` also holds the SHA-1 a copy from before SHA-256 is stored under.
    */
-  async lockUploadedDuplicate(auth: AuthDto, dto: UploadDestination, checksum: Buffer): Promise<void> {
-    const id = await this.findUploadedDuplicate(auth, dto, checksum);
-    if (id) {
+  async lockUploadedDuplicates(auth: AuthDto, dto: UploadDestination, checksums: Buffer[]): Promise<void> {
+    for (const id of await this.findUploadedCopies(auth, dto, checksums)) {
       await this.lockExistingCopy(auth, dto, id);
     }
   }
 
-  /** `lockUploadedDuplicate` for a copy the upload is known to have matched or put back. */
+  /** `lockUploadedDuplicates` for a copy the upload is known to have put back. */
   async lockExistingCopy(auth: AuthDto, dto: UploadDestination, assetId: string): Promise<void> {
     if (await this.mustLockCopy(auth, dto, assetId)) {
       // FL-326: locking a partner copy makes its visibility the owner's; copies of it follow, as in `AssetService.lock`
@@ -962,18 +968,63 @@ export class AssetMediaService extends BaseService {
     }
   }
 
-  /** FL-1852: refuses, before any bytes are sent, an upload into Locked whose key may not lock the copy it matches. */
-  async requireMayLockDuplicate(auth: AuthDto, dto: UploadDestination, checksum: Buffer): Promise<void> {
-    const id = await this.findUploadedDuplicate(auth, dto, checksum);
-    if (id) {
+  /**
+   * FL-1852: refuses an upload into Locked whose key may not lock the photo it matches, before anything is put back
+   * or changed: a copy in the library, or one these bytes would bring back from the Trash or restore.
+   */
+  async requireMayLockDuplicates(auth: AuthDto, dto: UploadDestination, checksums: Buffer[]): Promise<void> {
+    if (auth.sharedLink || dto.visibility !== AssetVisibility.Locked || this.mayLockExisting(auth, dto)) {
+      return;
+    }
+    const trashed = await this.trashedMatches(auth, checksums);
+    const repaired = await this.repairedPhotoFor(auth.user.id, checksums);
+    if (trashed.length > 0) {
+      throw this.mayNotLock();
+    }
+    for (const id of [...(await this.findUploadedCopies(auth, dto, checksums)), ...(repaired ? [repaired.id] : [])]) {
       await this.mustLockCopy(auth, dto, id);
     }
   }
 
-  private async findUploadedDuplicate(auth: AuthDto, dto: UploadDestination, checksum: Buffer) {
-    return auth.sharedLink || dto.visibility !== AssetVisibility.Locked
-      ? undefined
-      : this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, checksum, { lockedOwnerId: auth.user.id });
+  /** What `x-immich-checksum` names: the digest sent, and the SHA-256 recorded for it when it is a SHA-1. */
+  private async uploadChecksums(auth: AuthDto, header: string): Promise<Buffer[]> {
+    const submitted = fromChecksum(header);
+    const translations = await this.forkSchemaRepository.getChecksumTranslations(auth.user.id, [submitted]);
+    return [submitted, ...translations.map(({ checksum }) => checksum)];
+  }
+
+  /** FL-1852: `lockUploadedDuplicates` for an upload answered by its checksum header, before its bytes are read. */
+  async lockUploadedDuplicateByHeader(auth: AuthDto, dto: UploadDestination, header: string): Promise<void> {
+    await this.lockUploadedDuplicates(auth, dto, await this.uploadChecksums(auth, header));
+  }
+
+  /** The size in bytes of the owner's copy a checksum header names, if it is known. */
+  async getUploadDuplicateSize(auth: AuthDto, header: string): Promise<number | undefined> {
+    const [copy] = await this.assetRepository.getByChecksums(auth.user.id, await this.uploadChecksums(auth, header), {
+      lockedOwnerId: auth.user.id,
+    });
+    const asset = copy && (await this.assetRepository.getById(copy.id, { exifInfo: true }));
+    return Number(asset?.exifInfo?.fileSizeInByte) || undefined;
+  }
+
+  private async findUploadedCopies(auth: AuthDto, dto: UploadDestination, checksums: Buffer[]): Promise<string[]> {
+    if (auth.sharedLink || dto.visibility !== AssetVisibility.Locked) {
+      return [];
+    }
+    const copies = await this.assetRepository.getByChecksums(auth.user.id, checksums, { lockedOwnerId: auth.user.id });
+    return copies.filter(({ deletedAt }) => !deletedAt).map(({ id }) => id);
+  }
+
+  private mayNotLock() {
+    return new ForbiddenException(`Missing required permission: ${Permission.AssetUpdate}`);
+  }
+
+  /** The upload's own route asks for asset.upload only; locking a photo already in the library needs asset.update. */
+  mayLockExisting(auth: AuthDto, dto: UploadDestination): boolean {
+    return (
+      dto.mayLockExisting !== false &&
+      (!auth.apiKey || isGranted({ requested: [Permission.AssetUpdate], current: auth.apiKey.permissions }))
+    );
   }
 
   /** Whether this upload locks the copy; refused for a key that may upload but not change what is in the library. */
@@ -985,11 +1036,11 @@ export class AssetMediaService extends BaseService {
     if (!asset || asset.ownerId !== auth.user.id || asset.deletedAt) {
       return false;
     }
-    if (auth.apiKey && !isGranted({ requested: [Permission.AssetUpdate], current: auth.apiKey.permissions })) {
+    if (!this.mayLockExisting(auth, dto)) {
       if (isLockedRow(asset)) {
         return false;
       }
-      throw new ForbiddenException(`Missing required permission: ${Permission.AssetUpdate}`);
+      throw this.mayNotLock();
     }
     return true;
   }

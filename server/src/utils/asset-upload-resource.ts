@@ -55,6 +55,8 @@ export type AssetUploadMetadata = AssetMediaCreateDto & {
   mediaImportItemId?: string;
   /** Server-bound actor, never accepted from the Asset-Metadata header. */
   captureActor?: string;
+  /** FL-1852: false when the key that began an upload into Locked may not lock what the library already holds. */
+  mayLockExisting?: boolean;
   captureId?: string;
   sourceIdentity?: UploadSourceIdentity;
 };
