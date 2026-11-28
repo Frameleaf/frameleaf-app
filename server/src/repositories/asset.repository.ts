@@ -2915,16 +2915,35 @@ export class AssetRepository {
   }
   findLivePhotoMatch(options: LivePhotoSearchOptions) {
     const { ownerId, otherAssetId, livePhotoCID, type } = options;
-    return this.db
-      .selectFrom('asset')
-      .select(['asset.id', 'asset.ownerId', 'asset.livePhotoVideoId'])
-      .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
-      .where('id', '!=', asUuid(otherAssetId))
-      .where('ownerId', '=', asUuid(ownerId))
-      .where('type', '=', type)
-      .where('asset_exif.livePhotoCID', '=', livePhotoCID)
-      .limit(1)
-      .executeTakeFirst();
+    return (
+      this.db
+        .selectFrom('asset')
+        .select(['asset.id', 'asset.ownerId', 'asset.livePhotoVideoId'])
+        .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .where('id', '!=', asUuid(otherAssetId))
+        .where('ownerId', '=', asUuid(ownerId))
+        .where('type', '=', type)
+        .where('asset_exif.livePhotoCID', '=', livePhotoCID)
+        // What a shared link's visitor uploaded says of itself is not trusted: neither side of a pair may be theirs.
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('asset_ledger')
+                .select(sql.lit(1).as('exists'))
+                .where((ledger) =>
+                  ledger.or([
+                    ledger('asset_ledger.assetId', '=', ledger.ref('asset.id')),
+                    ledger('asset_ledger.assetId', '=', asUuid(otherAssetId)),
+                  ]),
+                )
+                .where('asset_ledger.addedVia', '=', 'shared-link'),
+            ),
+          ),
+        )
+        .limit(1)
+        .executeTakeFirst()
+    );
   }
   /**
    * FL-541: how many of the owner's own photos and videos (timeline or archive, not in Trash) a draft

@@ -552,7 +552,7 @@ describe(AssetMediaService.name, () => {
       }
     });
 
-    it('never writes a visitor’s metadata, and marks the upload as theirs', async () => {
+    it('never writes a visitor’s metadata', async () => {
       const visitor = AuthFactory.from().sharedLink({ allowUpload: true }).build();
       mocks.sharedLink.addAssets.mockResolvedValue([] as never);
       await sut.finishUploadAsset(
@@ -564,10 +564,6 @@ describe(AssetMediaService.name, () => {
         { preparedFile: true },
       );
       expect(mocks.asset.upsertMetadata).not.toHaveBeenCalled();
-      expect(mocks.job.queueUpload).toHaveBeenCalledWith(
-        { name: JobName.AssetExtractMetadata, data: expect.objectContaining({ sharedLinkUpload: true }) },
-        expect.anything(),
-      );
     });
 
     it('prepares the still without hiding or announcing the motion before publication', async () => {

@@ -779,10 +779,7 @@ export class AssetMediaService extends BaseService {
     await options.checkIngestion?.();
     // FL-1459: the upload joins its device's run; a live photo's hidden motion part comes in without counting
     await this.jobRepository.queueUpload(
-      {
-        name: JobName.AssetExtractMetadata,
-        data: { id: asset.id, source: 'upload', ...(auth.sharedLink && { sharedLinkUpload: true }) },
-      },
+      { name: JobName.AssetExtractMetadata, data: { id: asset.id, source: 'upload' } },
       {
         ownerId: asset.ownerId,
         ...(options.origin ?? (await this.uploadOrigin(auth))),
@@ -870,7 +867,9 @@ export class AssetMediaService extends BaseService {
         if (published.hiddenId)
           await this.eventRepository.emit('AssetHide', { assetId: published.hiddenId, userId: auth.user.id });
       } else {
-        asset = await this.assetRepository.create(prepared.asset, prepared.lock);
+        asset = auth.sharedLink
+          ? await this.assetRepository.create(prepared.asset, prepared.lock, undefined, 'shared-link')
+          : await this.assetRepository.create(prepared.asset, prepared.lock);
       }
       await this.finishUploadAsset(auth, dto, file, asset, sidecarFile, { origin });
 

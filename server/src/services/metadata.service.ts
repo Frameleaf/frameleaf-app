@@ -802,7 +802,7 @@ export class MetadataService extends BaseService {
 
       await Promise.all(tasks.map((task) => task()));
 
-      if (exifData.livePhotoCID && !imported && !data.sharedLinkUpload) {
+      if (exifData.livePhotoCID && !imported) {
         await this.linkLivePhotos(asset, exifData);
       }
 

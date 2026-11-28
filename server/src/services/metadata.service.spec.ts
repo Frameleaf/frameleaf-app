@@ -3272,18 +3272,6 @@ describe(MetadataService.name, () => {
       });
     });
 
-    it('never pairs a shared-link upload with the owner’s photos', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
-      mocks.asset.findLivePhotoMatch.mockResolvedValue(AssetFactory.create({ type: AssetType.Video }));
-      mockReadTags({ ContentIdentifier: 'CID' });
-
-      await sut.handleMetadataExtraction({ id: asset.id, source: 'upload', sharedLinkUpload: true });
-
-      expect(mocks.asset.findLivePhotoMatch).not.toHaveBeenCalled();
-      expect(mocks.album.removeAssetsFromAll).not.toHaveBeenCalled();
-    });
-
     it('keeps the motion part a photo already has', async () => {
       const asset = AssetFactory.create({ livePhotoVideoId: newUuid() });
       mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));

@@ -7,7 +7,7 @@ import request from 'supertest';
 import { AssetMediaController } from 'src/controllers/asset-media.controller.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { AssetMediaSize } from 'src/dtos/asset-media.dto.js';
-import { AssetFileType, AssetLockReason, CacheControl, Permission, SharedLinkType } from 'src/enum.js';
+import { AssetFileType, AssetLockReason, AssetType, CacheControl, Permission, SharedLinkType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
@@ -163,6 +163,24 @@ describe(AssetService.name, () => {
       const assets = update!.assets;
       expect(assets).toHaveLength(1);
       expect(assets[0]).toMatchObject({ id: response.id });
+
+      // FL-1846: a visitor's file is recorded as theirs, and never pairs with the owner's by what it says of itself
+      const ownVideo = (await ctx.newAsset({ ownerId: user.id, type: AssetType.Video })).asset;
+      const ownPhoto = (await ctx.newAsset({ ownerId: user.id })).asset;
+      for (const assetId of [response.id, ownVideo.id, ownPhoto.id]) {
+        await ctx.database
+          .insertInto('asset_exif')
+          .values({ assetId, livePhotoCID: 'CID' })
+          .onConflict((oc) => oc.column('assetId').doUpdateSet({ livePhotoCID: 'CID' }))
+          .execute();
+      }
+      const match = (otherAssetId: string, type: AssetType) =>
+        ctx.get(AssetRepository).findLivePhotoMatch({ ownerId: user.id, livePhotoCID: 'CID', otherAssetId, type });
+      await expect(match(response.id, AssetType.Video)).resolves.toBeUndefined();
+      await expect(match(ownPhoto.id, AssetType.Video)).resolves.toMatchObject({ id: ownVideo.id });
+      await expect(match(ownVideo.id, AssetType.Image)).resolves.toMatchObject({ id: ownPhoto.id });
+      await ctx.database.deleteFrom('asset').where('id', '=', ownPhoto.id).execute();
+      await expect(match(ownVideo.id, AssetType.Image)).resolves.toBeUndefined();
     });
 
     it('should handle adding a duplicate asset to a shared link', async () => {
