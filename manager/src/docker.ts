@@ -349,11 +349,18 @@ export class Docker {
   }
   /** Every container, mounts as Manager sees them; `onHost` keeps Docker's own host paths (FL-1322). */
   async inventory(onHost = false): Promise<Container[]> {
-    const ids = (await this.execute('docker', ['ps', '-aq', '--no-trunc'])).trim().split('\n').filter(Boolean);
-    if (!ids.length) return [];
-    ids.forEach((id) => containerId.parse(id));
-    const containers = JSON.parse(await this.execute('docker', ['inspect', ...ids])) as Container[];
-    return onHost ? containers : containers.map(containerView);
+    for (let attempt = 1; ; attempt++) {
+      const ids = (await this.execute('docker', ['ps', '-aq', '--no-trunc'])).trim().split('\n').filter(Boolean);
+      if (!ids.length) return [];
+      ids.forEach((id) => containerId.parse(id));
+      try {
+        const containers = JSON.parse(await this.execute('docker', ['inspect', ...ids])) as Container[];
+        return onHost ? containers : containers.map(containerView);
+      } catch (error) {
+        // `docker inspect` fails when a listed container is gone by now: list them again.
+        if (attempt === 3 || !(error instanceof Refusal) || error.code !== 'docker_operation_failed') throw error;
+      }
+    }
   }
   /** The variables an image sets itself (its ENV lines), so they aren't mistaken for an administrator's. */
   async imageEnvironment(image: string): Promise<string[]> {

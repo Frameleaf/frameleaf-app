@@ -294,7 +294,8 @@ test(`update startup boundary is durable when interrupted at ${interrupt}`, asyn
     } as never, { eligible: async () => {} } as never, {} as never, [], { verify: async () => {} } as never);
     (operations as any).fencing = { warnMediaWriters: async () => {} };
     await assert.rejects((operations as any).applyUpdate(operation, { current, release }),
-      new RegExp(`interrupted-${interrupt}`));
+      // The previous release cannot go back here either (its review is gone): the first failure is still named.
+      (error: any) => (interrupt === 'selected' ? error.detail : error.message).includes(`interrupted-${interrupt}`));
     // Docker could not show that the server never served, so the failed start is not rolled back.
     assert.equal(persistedState(), interrupt === 'selected' ? 'prepared' : 'started');
     assert.equal(store.get<any>('installation').release, release.nas.tag);
@@ -1020,6 +1021,62 @@ test('an update whose safety backup fails is cancelled and the previous release 
     assert.ok(f.operation.completed.includes('cancel-restart-previous'));
   } finally {
     await f.cleanup();
+  }
+});
+
+// FL-1849: the application is stopped by then, so a failure before the new release starts must not leave it stopped.
+for (const point of ['check', 'stack'] as const)
+test(`an update that fails before the new release starts (${point}) puts the previous release back`, async (t) => {
+  process.env.MANAGER_ML_ACCELERATION = 'cpu';
+  const f = await databaseMoveFixture();
+  try {
+    const review = { ...f.review, release: { ...f.release, nas: { ...f.release.nas, images: { ...f.release.nas.images, postgres: f.beta } } } };
+    f.store.set('update:r', review);
+    const operations = f.create() as any;
+    // GitHub is unreachable for the whole of this: nothing that puts the previous release back may need it.
+    operations.releases.acquire = async () => { throw new Refusal('release_service_unavailable', 503); };
+    if (point === 'check') operations.verifySourceUntilTakeover = async () => {};
+    if (point === 'check')
+      operations.databaseStorage = { verify: async (installation: any) => {
+        if (installation.release === f.release.nas.tag) throw new Refusal('database_path_changed', 409, 'checked folder');
+      } };
+    else {
+      const set = f.store.set.bind(f.store);
+      t.mock.method(f.store, 'set', (key: string, value: any) => {
+        if (key === 'installation' && value.release === f.release.nas.tag) throw new Error('disk full');
+        set(key, value);
+      });
+    }
+    await operations.applyUpdate(f.operation, review);
+    assert.equal(f.operation.receipts['release-start-state'], point === 'stack' ? 'prepared' : undefined);
+    assert.equal(f.operation.receipts['cancelled'], 'update_cancelled_previous_release_running');
+    assert.equal(f.operation.detail, point === 'check' ? 'database_path_changed: checked folder' : 'disk full');
+    assert.deepEqual(f.composed, [['up']], 'the stopped application starts again');
+    assert.deepEqual(await f.stackNow(), f.previousCompose);
+    assert.deepEqual(f.store.get<any>('installation'), f.current);
+    assert.equal(f.store.get('rolled-back-releases'), null, 'the release itself is not blamed');
+    assert.equal(f.operation.receipts['rollback-intent'], undefined);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('GitHub being unreachable once the application is stopped does not stop a reviewed update; a withdrawal does', async () => {
+  for (const code of ['release_service_unavailable', 'release_not_eligible']) {
+    const f = await databaseMoveFixture();
+    try {
+      const review = { ...f.review, release: { ...f.release, nas: { ...f.release.nas, images: { ...f.release.nas.images, postgres: f.beta } } } };
+      f.store.set('update:r', review);
+      const operations = f.create() as any;
+      operations.releases.eligible = async () => { throw new Refusal(code, 503); };
+      await operations.applyUpdate(f.operation, review);
+      const installed = code === 'release_service_unavailable';
+      assert.equal(f.store.get<any>('installation').release, installed ? f.release.nas.tag : f.current.release);
+      assert.equal(f.operation.receipts['cancelled'], installed ? undefined : 'update_cancelled_previous_release_running');
+      assert.deepEqual(f.composed, [['up']]);
+    } finally {
+      await f.cleanup();
+    }
   }
 });
 

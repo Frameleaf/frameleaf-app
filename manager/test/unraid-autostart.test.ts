@@ -7,7 +7,8 @@ import { Refusal } from '../src/contracts.js';
 import { Fencing } from '../src/fencing.js';
 import { Store } from '../src/store.js';
 import { HostAutostart, autostartScript } from '../src/unraid-autostart.js';
-import { command, type Container } from '../src/docker.js';
+import { Docker, command, type Container } from '../src/docker.js';
+import { Operations } from '../src/operations.js';
 
 const image = `sha256:${'a'.repeat(64)}`;
 const helperId = 'b'.repeat(64);
@@ -239,3 +240,48 @@ for (const failure of ['timeout', 'invalid output']) {
     assert.deepEqual(removed, [helperId]);
   });
 }
+
+// FL-1849: Overview polls every few seconds; reading Unraid's list takes a helper container, so reviews alone read it.
+test('Overview names other writers without reading the autostart list, and a failed look never stops an operation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'manager-overview-writers-'));
+  const store = new Store(root);
+  let reads = 0;
+  const file = { read: async () => { reads++; return 'stopped-writer\n'; }, write: async () => {} };
+  const container = (name: string, running: boolean) => ({
+    Id: (running ? 'a' : 'b').repeat(64), Name: `/${name}`, State: { Running: running },
+    Config: { Env: [], Labels: {} }, HostConfig: { RestartPolicy: { Name: 'no', MaximumRetryCount: 0 } },
+    Mounts: [{ Type: 'bind', Source: '/mnt/user/photos', Destination: '/data', RW: true }], NetworkSettings: { Networks: {} },
+  });
+  const docker = { inventory: async () => [container('running-writer', true), container('stopped-writer', false)] };
+  try {
+    const mounts = [{ type: 'bind' as const, source: '/mnt/user/photos', target: '/data', readOnly: false }];
+    store.set('installation', { id: 'c'.repeat(12), mounts, databaseRoot: '/mnt/cache/appdata' });
+    const operations = new Operations(store, docker as never, {} as never, {} as never, [], {} as never, file as never) as any;
+    operations.fencing = new Fencing(docker as never, store, file);
+    for (let poll = 0; poll < 3; poll++) assert.deepEqual(await operations.otherWriters(), ['running-writer']);
+    assert.equal(reads, 0);
+    assert.deepEqual(await operations.fencing.mediaWriters(mounts), ['running-writer', 'stopped-writer'], 'a review still reads it');
+    assert.equal(reads, 1);
+    operations.fencing = new Fencing({ inventory: async () => { throw new Error('docker'); } } as never, store, file);
+    await operations.fencing.warnMediaWriters(mounts);
+  } finally { store.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test('a container removed between the list and its details never fails the inventory', async () => {
+  const kept = 'a'.repeat(64), gone = 'b'.repeat(64);
+  let lists = 0;
+  const execute = async (_binary: string, args: string[]) => {
+    if (args[0] === 'ps') return lists++ ? kept : `${kept}\n${gone}`;
+    if (args.includes(gone)) throw new Refusal('docker_operation_failed', 503);
+    return JSON.stringify([{ Id: kept, Mounts: [] }]);
+  };
+  assert.deepEqual((await new Docker(execute as never).inventory()).map((c) => c.Id), [kept]);
+  assert.equal(lists, 2);
+  lists = 0;
+  const down = new Docker((async (_binary: string, args: string[]) => {
+    if (args[0] === 'ps') { lists++; return kept; }
+    throw new Refusal('docker_operation_failed', 503);
+  }) as never);
+  await assert.rejects(down.inventory(), { message: 'docker_operation_failed' });
+  assert.equal(lists, 3, 'a Docker that keeps failing is reported');
+});

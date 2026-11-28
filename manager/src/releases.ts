@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Refusal, releaseTag, sha256, type NasManifest } from './contracts.js';
 
 const require = createRequire(import.meta.url);
@@ -23,11 +24,23 @@ export function offered(body: string, seed: string, tag: string): boolean {
   return percent <= 100 && parseInt(sha256(`${seed}:${version}`).slice(0, 8), 16) % 100 < percent;
 }
 /** Classify removed tags as ineligible so saved updates can recover through the withdrawn-release path. */
-async function github(path: string): Promise<any> {
-  const response = await fetch(`${REPOSITORY}/${path}`, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Frameleaf-Manager' },
-    signal: AbortSignal.timeout(30_000),
-  });
+async function github(path: string, [wait, ...later]: number[] = []): Promise<any> {
+  const again = async () => {
+    await delay(wait);
+    return github(path, later);
+  };
+  let response: Response;
+  try {
+    response = await fetch(`${REPOSITORY}/${path}`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Frameleaf-Manager' },
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (error) {
+    if (wait === undefined) throw error;
+    return again();
+  }
+  // GitHub's own hiccup; a rate limit does not clear in seconds.
+  if (response.status >= 500 && wait !== undefined) return again();
   if (response.status === 404 && path.startsWith('releases/tags/'))
     throw new Refusal('release_not_eligible', 409, 'This release is no longer available on GitHub (HTTP 404).');
   if (!response.ok)
@@ -40,6 +53,8 @@ export class Releases {
   constructor(
     private root: string,
     private seed: string,
+    /** Waits before asking GitHub about one release again after a brief failure. */
+    private retries = [1000, 4000],
   ) {}
   /** Every eligible release. GitHub pages by creation, not version, so a late patch can sit on any page. */
   async available(): Promise<{ tag: string; publishedAt: string; notes: string }[]> {
@@ -66,7 +81,7 @@ export class Releases {
   }
   async eligible(tag: string): Promise<any> {
     releaseTag.parse(tag);
-    const release = await github(`releases/tags/${tag}`);
+    const release = await github(`releases/tags/${tag}`, this.retries);
     if (release.draft || release.prerelease || !offered(release.body ?? '', this.seed, tag))
       throw new Refusal('release_not_eligible');
     return release;

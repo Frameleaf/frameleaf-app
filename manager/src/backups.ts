@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile, readdir, stat, rename, rm } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join, posix, win32 } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Docker, command } from './docker.js';
@@ -46,11 +47,40 @@ export async function sourceBackups(docker: Docker, source: Source): Promise<Bac
     database: source.postgres.identity,
   }));
 }
+/** How a restic lock is told apart from one a live restic still holds. */
+export type LockOwner = {
+  /** This machine's name, when a process id recorded with it is one this process can look up. */
+  host: string | null;
+  /** When this container started; nothing from before that still runs. Absent where restic can outlive Manager. */
+  started?: number;
+  /** Containers this Manager ran as before. Its state folder has one live owner (entrypoint.sh), so they are gone. */
+  earlier?: string[];
+};
+/** Docker: the container id Docker uses as the host name names one Manager container; any other name could be shared. */
+export function containerLockOwner(earlier: string[], host = hostname()): LockOwner {
+  const id = (name: string) => /^[a-f0-9]{12}$/.test(name);
+  return {
+    host: id(host) ? host : null,
+    started: performance.timeOrigin,
+    earlier: earlier.filter((name) => id(name) && name !== host),
+  };
+}
+const running = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+};
+/** restic refreshes a lock every few minutes and itself treats one this old as abandoned. */
+const LOCK_EXPIRY = 30 * 60_000;
 export class Backups {
   constructor(
     private repository: string,
     private readonly keyFile: string | (() => Promise<string>),
     private execute: typeof command = command,
+    private readonly lockOwner: LockOwner = { host: hostname() },
   ) {
     if (typeof keyFile === 'function') {
       const supplied = execute;
@@ -64,9 +94,39 @@ export class Backups {
   /** ponytail: one restic write at a time per repository, so a prune's exclusive lock never fails a backup or restore. */
   private queue: Promise<unknown> = Promise.resolve();
   private serial<T>(work: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(work, work);
+    const start = () => this.clearAbandonedLocks().then(work);
+    const run = this.queue.then(start, start);
     this.queue = run.catch(() => undefined);
     return run;
+  }
+  /**
+   * A restic that was killed (Manager updated, the host rebooted) leaves its lock file, which restic never ignores
+   * by itself: every later backup or prune would fail. Runs inside the queue, so no restic of this Manager is live.
+   * Only locks nothing can still hold are removed. Never throws: restic reports a lock that stays.
+   */
+  private async clearAbandonedLocks(): Promise<void> {
+    const folder = join(this.repository, 'locks');
+    for (const id of await readdir(folder).catch(() => [] as string[])) {
+      if (!/^[a-f0-9]{64}$/.test(id)) continue;
+      try {
+        const lock = JSON.parse(await this.execute('restic', this.args(['cat', 'lock', id, '--no-lock'])));
+        if (!this.abandoned(lock)) continue;
+        await rm(join(folder, id), { force: true });
+        console.warn(`manager: removed the backup repository lock an interrupted restic left (${lock.hostname}, ${lock.time})`);
+      } catch (error) {
+        console.error(`manager: could not check a backup repository lock: ${error instanceof Refusal ? error.code : ((error as NodeJS.ErrnoException).code ?? error)}`);
+      }
+    }
+  }
+  private abandoned(lock: { time?: unknown; hostname?: unknown; pid?: unknown }): boolean {
+    const time = Date.parse(String(lock.time));
+    if (Number.isNaN(time) || typeof lock.hostname !== 'string') return false;
+    if (Date.now() - time > LOCK_EXPIRY) return true;
+    const { host, started, earlier } = this.lockOwner;
+    if (earlier?.includes(lock.hostname)) return true;
+    if (lock.hostname !== host) return false;
+    if (started !== undefined && time < started) return true;
+    return Number.isSafeInteger(lock.pid) && (lock.pid as number) > 0 && !running(lock.pid as number);
   }
   private args(args: string[]): string[] {
     const password = typeof this.keyFile === 'string' ? ['--password-file', this.keyFile] : [];
@@ -78,7 +138,7 @@ export class Backups {
     const temporary = `${this.keyFile}.${randomUUID()}`;
     await writeFile(temporary, key, { mode: 0o600, flag: 'wx' });
     try {
-      await this.execute('restic', ['--repo', this.repository, '--password-file', temporary, 'cat', 'config']);
+      await this.execute('restic', ['--repo', this.repository, '--password-file', temporary, 'cat', 'config', '--no-lock']);
       await rename(temporary, this.keyFile);
     } finally {
       await rm(temporary, { force: true });
@@ -88,7 +148,10 @@ export class Backups {
   relocate(repository: string): void {
     this.repository = repository;
   }
-  async initialize(): Promise<void> {
+  initialize(): Promise<void> {
+    return this.serial(() => this.open());
+  }
+  private async open(): Promise<void> {
     if (typeof this.keyFile === 'function') await this.recoveryKey();
     await mkdir(this.repository, { recursive: true, mode: 0o700 });
     const files = await readdir(this.repository);

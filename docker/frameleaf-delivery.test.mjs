@@ -311,7 +311,7 @@ test("pinned build dependencies, runtime identity and orphan adoption remain com
   assert.match(read("server/Dockerfile"), /^FROM base-server-dev AS builder$/m);
   assert.match(
     read("server/Dockerfile"),
-    /^HEALTHCHECK CMD frameleaf-healthcheck$/m,
+    /^HEALTHCHECK --start-period=15m CMD frameleaf-healthcheck$/m,
   );
   assert.match(
     read("machine-learning/Dockerfile"),
