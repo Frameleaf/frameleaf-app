@@ -642,6 +642,12 @@ export class AssetMediaService extends BaseService {
 
     requireUploadsNotPaused(auth);
     this.requireQuota(auth, file.size);
+    // A shared link uploads as its owner, so a visitor may not name another of the owner's videos, or choose
+    // what only the owner decides.
+    if (auth.sharedLink && dto.livePhotoVideoId) {
+      throw new BadRequestException('livePhotoVideoId is not available through a shared link');
+    }
+    const visibility = auth.sharedLink ? undefined : dto.visibility;
     if (
       mimeTypes.isBoardOriginal(file.originalPath) &&
       (dto.libraryScope !== LibraryScope.Design || auth.sharedLink || dto.livePhotoVideoId)
@@ -670,20 +676,17 @@ export class AssetMediaService extends BaseService {
         localDateTime: dto.fileCreatedAt,
 
         type: mimeTypes.assetType(file.originalPath),
-        isFavorite: dto.isFavorite,
+        isFavorite: auth.sharedLink ? false : dto.isFavorite,
         libraryScope: dto.libraryScope ?? LibraryScope.Personal,
         duration: dto.duration || null,
         // `locked` is a lock record, never a stored visibility (FL-34): an upload into the Locked view
         // is stored on the timeline and locked in the same transaction, so nothing lists it unlocked
-        visibility:
-          dto.visibility && dto.visibility !== AssetVisibility.Locked ? dto.visibility : AssetVisibility.Timeline,
+        visibility: visibility && visibility !== AssetVisibility.Locked ? visibility : AssetVisibility.Timeline,
         livePhotoVideoId: dto.livePhotoVideoId,
         originalFileName: dto.filename || file.originalName,
       },
       lock:
-        dto.visibility === AssetVisibility.Locked
-          ? { reason: AssetLockReason.Marked, lockedBy: auth.user.id }
-          : undefined,
+        visibility === AssetVisibility.Locked ? { reason: AssetLockReason.Marked, lockedBy: auth.user.id } : undefined,
     };
   }
 

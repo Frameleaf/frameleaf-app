@@ -5,6 +5,7 @@ import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import LockedEncryptionPage from '$lib/components/frameleaf/settings/security/locked-encryption/LockedEncryptionPage.svelte';
 import LockedKeyCheck from '$lib/components/frameleaf/settings/security/locked-encryption/LockedKeyCheck.svelte';
+import NewRecoveryKeyModal from '$lib/components/frameleaf/settings/security/locked-encryption/NewRecoveryKeyModal.svelte';
 import PartnerLockedItemState from '$lib/components/frameleaf/settings/security/locked-encryption/PartnerLockedItemState.svelte';
 import PassphraseModal from '$lib/components/frameleaf/settings/security/locked-encryption/PassphraseModal.svelte';
 import TurnOffModal from '$lib/components/frameleaf/settings/security/locked-encryption/TurnOffModal.svelte';
@@ -221,6 +222,30 @@ describe('Locked encryption (FL-721)', () => {
         }),
       );
       expect(screen.queryByRole('heading', { name: 'Type your passphrase to keep Locked open longer' })).toBeNull();
+    });
+  });
+
+  describe('a new recovery key', () => {
+    it('cannot be closed while the key is being made, or before it is saved (FL-1846)', async () => {
+      const made = Promise.withResolvers<{ recoveryKey: string }>();
+      sdkMock.createLockedEncryptionRecoveryKey.mockReturnValue(made.promise as never);
+      const onClose = vi.fn();
+      const { container } = render(NewRecoveryKeyModal, { mode: LockedEncryptionMode.Advanced, onClose });
+      const dialog = container.ownerDocument.querySelector('dialog')!;
+      const escape = async () => {
+        await expect(fireEvent.keyDown(dialog, { key: 'Escape' })).resolves.toBe(false);
+        await fireEvent(dialog, new Event('cancel', { cancelable: true }));
+        await fireEvent.click(button(en.close));
+      };
+      await typeInto(dialog.querySelector('input')!, 'correct horse battery');
+      await fireEvent.click(button(en.frameleaf_le_new_key_make));
+      expect(sdkMock.createLockedEncryptionRecoveryKey).toHaveBeenCalledOnce();
+      await escape();
+      made.resolve({ recoveryKey: RECOVERY_KEY });
+      await waitFor(() => expect(dialog.textContent).toContain(RECOVERY_KEY));
+      await escape();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(dialog.textContent).toContain(RECOVERY_KEY);
     });
   });
 

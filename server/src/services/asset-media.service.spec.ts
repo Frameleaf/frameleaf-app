@@ -536,6 +536,21 @@ describe(AssetMediaService.name, () => {
       });
     });
 
+    it('lets an upload link choose nothing of its owner: no live photo video, favourite or visibility', async () => {
+      const visitor = AuthFactory.from().sharedLink({ allowUpload: true }).build();
+      await expect(
+        sut.prepareUploadAsset(visitor, { ...createDto, livePhotoVideoId: 'motion' }, fileStub.livePhotoStill),
+      ).rejects.toThrow('not available through a shared link');
+      for (const visibility of [AssetVisibility.Locked, AssetVisibility.Hidden, AssetVisibility.Archive]) {
+        await expect(
+          sut.prepareUploadAsset(visitor, { ...createDto, isFavorite: true, visibility }, fileStub.livePhotoStill),
+        ).resolves.toMatchObject({
+          asset: { isFavorite: false, visibility: AssetVisibility.Timeline },
+          lock: undefined,
+        });
+      }
+    });
+
     it('prepares the still without hiding or announcing the motion before publication', async () => {
       await sut.prepareUploadAsset(auth, { ...createDto, livePhotoVideoId: 'motion' }, fileStub.livePhotoStill);
       expect(mocks.asset.update).not.toHaveBeenCalled();

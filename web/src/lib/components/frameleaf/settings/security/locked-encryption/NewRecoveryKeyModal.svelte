@@ -52,8 +52,10 @@
       working = false;
     }
   };
+  // Once asked for, the old key may already be gone: stay open until the answer is known and the new key saved.
+  const mustStay = $derived(working || (recoveryKey !== '' && !saved));
   const requestClose = () => {
-    if (!recoveryKey || saved) {
+    if (!mustStay) {
       open = false;
     }
   };
@@ -64,6 +66,12 @@
   closeLabel={$t('close')}
   bind:open
   onRequestClose={requestClose}
+  onkeydown={(event) => {
+    // Browsers let a repeated Escape close a dialog that refused the first one.
+    if (mustStay && event.key === 'Escape') {
+      event.preventDefault();
+    }
+  }}
 >
   <div class="le-form">
     {#if recoveryKey}

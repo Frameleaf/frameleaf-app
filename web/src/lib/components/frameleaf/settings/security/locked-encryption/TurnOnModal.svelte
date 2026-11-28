@@ -139,15 +139,28 @@
     }
   };
 
-  // The recovery key is shown once: the dialog stays until it is saved.
+  // The recovery key is shown once: the dialog stays while it is being made and until it is saved.
+  const mustStay = $derived(working || (step === 'recovery' && !saved));
   const requestClose = () => {
-    if (step !== 'recovery' || saved) {
+    if (!mustStay) {
       open = false;
     }
   };
 </script>
 
-<Dialog title={titles[step]} closeLabel={$t('close')} size="medium" bind:open onRequestClose={requestClose}>
+<Dialog
+  title={titles[step]}
+  closeLabel={$t('close')}
+  size="medium"
+  bind:open
+  onRequestClose={requestClose}
+  onkeydown={(event) => {
+    // Browsers let a repeated Escape close a dialog that refused the first one.
+    if (mustStay && event.key === 'Escape') {
+      event.preventDefault();
+    }
+  }}
+>
   <div class="le-form">
     {#if step === 'how'}
       <p>{$t('frameleaf_le_on_how_body')}</p>

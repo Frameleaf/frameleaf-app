@@ -56,6 +56,26 @@ describe(TimelineService.name, () => {
       );
     });
 
+    it('lists trash only to its owner, in an album too', async () => {
+      mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set(['album-id']));
+      mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set(['album-id']));
+      mocks.asset.getTimeBuckets.mockResolvedValue([]);
+
+      await expect(
+        sut.getTimeBuckets(authStub.adminSharedLink, { albumId: 'album-id', isTrashed: true }),
+      ).rejects.toThrow('not available through a shared link');
+      await expect(sut.getTimeBuckets(authStub.admin, { userId: 'other', isTrashed: true })).rejects.toThrow(
+        "another user's trash",
+      );
+      expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
+
+      await sut.getTimeBuckets(authStub.admin, { albumId: 'album-id', isTrashed: true });
+      expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith(
+        expect.objectContaining({ albumId: 'album-id', isTrashed: true, userIds: [authStub.admin.user.id] }),
+        authStub.admin,
+      );
+    });
+
     it('should refuse a favourites filter through a shared link', async () => {
       await expect(sut.getTimeBuckets(authStub.adminSharedLink, { isFavorite: true })).rejects.toBeInstanceOf(
         BadRequestException,
