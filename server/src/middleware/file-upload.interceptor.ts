@@ -56,6 +56,11 @@ interface Callback<T> {
   (error: null, result: T): void;
 }
 
+const insufficientStorage = () => new HttpException('Insufficient upload storage', 507);
+
+const asUploadError = (error: NodeJS.ErrnoException) =>
+  error.code === 'ENOSPC' || error.code === 'EDQUOT' ? insufficientStorage() : error;
+
 @Injectable()
 export class FileUploadInterceptor implements NestInterceptor {
   private handlers: {
@@ -98,7 +103,7 @@ export class FileUploadInterceptor implements NestInterceptor {
         await this.requireFreeSpace(context_.getRequest());
       }
       await new Promise<void>((resolve, reject) => {
-        const next: NextFunction = (error) => (error ? reject(transformException(error)) : resolve());
+        const next: NextFunction = (error) => (error ? reject(transformException(asUploadError(error))) : resolve());
         const maybePromise = handler(context_.getRequest(), context_.getResponse(), next);
         Promise.resolve(maybePromise).catch((error) => reject(error));
       });
@@ -130,7 +135,7 @@ export class FileUploadInterceptor implements NestInterceptor {
     }
     // a mount that does not report its size reports zeros
     if (usage.total > 0 && length > usage.available) {
-      throw new HttpException('Insufficient upload storage', 507);
+      throw insufficientStorage();
     }
   }
 

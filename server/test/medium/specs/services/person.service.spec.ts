@@ -821,7 +821,7 @@ describe(PersonService.name, () => {
       });
       StorageCore.setMediaLocation('/data');
       media.ctx.getMock(JobRepository).guardAssetSource.mockResolvedValue();
-      media.ctx.getMock(StorageRepository).mkdirSync.mockReturnValue();
+      media.ctx.getMock(StorageRepository).mkdirSync.mockReturnValue(void 0);
       media.ctx.getMock(MediaRepository).generateThumbnail.mockResolvedValue();
       media.ctx.getMock(MediaRepository).decodeImage.mockResolvedValue({
         data: Buffer.from(''),

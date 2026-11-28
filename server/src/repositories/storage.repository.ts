@@ -413,9 +413,10 @@ export class StorageRepository {
     }
   }
 
-  mkdirSync(filepath: string): void {
+  /** Makes a folder and its missing parents; the first one it had to make, or nothing when it was there. */
+  mkdirSync(filepath: string): string | undefined {
     if (!existsSync(filepath)) {
-      mkdirSync(filepath, { recursive: true });
+      return mkdirSync(filepath, { recursive: true });
     }
   }
 

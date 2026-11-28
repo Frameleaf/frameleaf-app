@@ -652,6 +652,13 @@ describe(StorageRepository.name, () => {
     });
   });
 
+  it('names the first folder it had to make', async () => {
+    await fs.mkdir(fixturePath('/library'), { recursive: true });
+
+    expect(sut.mkdirSync(fixturePath('/library/2026/11'))).toBe(fixturePath('/library/2026'));
+    expect(sut.mkdirSync(fixturePath('/library/2026/11'))).toBeUndefined();
+  });
+
   describe('syncFile and syncDirectory', () => {
     const failing = (code: string) => {
       const handle = {

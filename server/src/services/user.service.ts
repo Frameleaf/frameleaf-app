@@ -367,30 +367,39 @@ export class UserService extends BaseService {
     file: Express.Multer.File,
     dto: Partial<CreateProfileImageDto> = {},
   ): Promise<CreateProfileImageResponseDto> {
-    const { profileImagePath: oldPath } = await this.findOrFail(auth.user.id, { withDeleted: false });
-    const profileImageAssetId = await this.resolveProfileImageSource(auth, file, dto.assetId);
-    // A new crop of the current picture keeps the photo it came from, so a later Lock still replaces it.
-    const keepSource = !dto.assetId && (dto.keepSource === true || dto.keepSource === 'true');
-
-    let profileImagePath: string;
+    const unused = [file.path];
+    let oldPath: string;
+    let user: Awaited<ReturnType<typeof this.userRepository.update>>;
     try {
-      const config = await this.getConfig({ withCache: true });
-      profileImagePath = await generateProfileImage(
-        { media: this.mediaRepository, crypto: this.cryptoRepository, storageCore: this.storageCore },
-        config,
-        auth.user.id,
-        file.path,
-      );
-    } catch (error) {
-      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [file.path] } });
-      throw new BadRequestException('Unable to process profile image', { cause: error });
-    }
+      ({ profileImagePath: oldPath } = await this.findOrFail(auth.user.id, { withDeleted: false }));
+      const profileImageAssetId = await this.resolveProfileImageSource(auth, dto.assetId);
+      // A new crop of the current picture keeps the photo it came from, so a later Lock still replaces it.
+      const keepSource = !dto.assetId && (dto.keepSource === true || dto.keepSource === 'true');
 
-    const user = await this.userRepository.update(auth.user.id, {
-      profileImagePath,
-      ...(!keepSource && { profileImageAssetId }),
-      profileChangedAt: new Date(),
-    });
+      let profileImagePath: string;
+      try {
+        const config = await this.getConfig({ withCache: true });
+        profileImagePath = await generateProfileImage(
+          { media: this.mediaRepository, crypto: this.cryptoRepository, storageCore: this.storageCore },
+          config,
+          auth.user.id,
+          file.path,
+        );
+      } catch (error) {
+        throw new BadRequestException('Unable to process profile image', { cause: error });
+      }
+      unused.push(profileImagePath);
+
+      user = await this.userRepository.update(auth.user.id, {
+        profileImagePath,
+        ...(!keepSource && { profileImageAssetId }),
+        profileChangedAt: new Date(),
+      });
+    } catch (error) {
+      // FileDelete keeps a picture the account names, should the update have gone through despite the error
+      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: unused } });
+      throw error;
+    }
 
     const toDelete = [file.path, ...(oldPath ? [oldPath] : [])];
     await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: toDelete } });
@@ -419,39 +428,30 @@ export class UserService extends BaseService {
    * The photo a new profile picture was copied from, when the client names one (FL-53): one of the
    * caller's own photos that is not Locked. Profile pictures are shown to every account on the server,
    * so a partner's or shared photo is refused. It is recorded so the picture can be replaced if that photo
-   * becomes Locked later. The uploaded file is removed when the photo is refused.
+   * becomes Locked later.
    */
-  private async resolveProfileImageSource(
-    auth: AuthDto,
-    file: Express.Multer.File,
-    assetId: string | undefined,
-  ): Promise<string | null> {
+  private async resolveProfileImageSource(auth: AuthDto, assetId: string | undefined): Promise<string | null> {
     if (!assetId) {
       return null;
     }
 
-    try {
-      if (!z.uuid().safeParse(assetId).success) {
-        throw new BadRequestException('Invalid profile picture source');
-      }
-
-      await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [assetId] });
-      const asset = await this.assetRepository.getById(assetId);
-      if (!asset) {
-        throw new BadRequestException('Invalid profile picture source');
-      }
-      if (asset.ownerId !== auth.user.id) {
-        throw new BadRequestException('Only your own photo can be a profile picture');
-      }
-      if (isLockedAsset(asset)) {
-        throw new BadRequestException('A Locked photo cannot be a profile picture');
-      }
-
-      return asset.id;
-    } catch (error) {
-      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [file.path] } });
-      throw error;
+    if (!z.uuid().safeParse(assetId).success) {
+      throw new BadRequestException('Invalid profile picture source');
     }
+
+    await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [assetId] });
+    const asset = await this.assetRepository.getById(assetId);
+    if (!asset) {
+      throw new BadRequestException('Invalid profile picture source');
+    }
+    if (asset.ownerId !== auth.user.id) {
+      throw new BadRequestException('Only your own photo can be a profile picture');
+    }
+    if (isLockedAsset(asset)) {
+      throw new BadRequestException('A Locked photo cannot be a profile picture');
+    }
+
+    return asset.id;
   }
 
   async getProfileImage(id: string): Promise<FileDownloadResponse> {

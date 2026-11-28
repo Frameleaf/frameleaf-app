@@ -232,7 +232,7 @@ const findMatches = (results: AssetBulkUploadCheckResults) => {
 /** `hashes` receives each hashed file's SHA-256, so a resumable upload doesn't read the file twice. */
 export const checkForDuplicates = async (
   files: string[],
-  { concurrency, skipHash, progress }: UploadOptionsDto,
+  { concurrency, skipHash, progress, watch }: UploadOptionsDto,
   hashes = new Map<string, string>(),
 ) => {
   if (skipHash) {
@@ -289,6 +289,8 @@ export const checkForDuplicates = async (
 
     const newFiles: string[] = [];
     const duplicates: Asset[] = [];
+    let deletedCount = 0;
+    let unnamedCount = 0;
 
     const checkBulkUploadQueue = new Queue<AssetBulkUploadCheckItem[], void>(
       async (assets: AssetBulkUploadCheckItem[]) => {
@@ -298,6 +300,15 @@ export const checkForDuplicates = async (
 
         const checkedFiles = new Set(results.map(({ id }) => id));
         const matches = findMatches(results);
+        // refused without a copy to name: deleted by the account, or an item this session does not see
+        const refused = new Map(
+          results
+            .filter(
+              ({ action, reason }) =>
+                action !== AssetUploadAction.Accept && reason !== AssetRejectReason.UnsupportedFormat,
+            )
+            .map(({ id, deletedByOwner }) => [id, deletedByOwner]),
+        );
 
         // Update progress based on total size of processed files
         let processedSize = 0;
@@ -305,8 +316,12 @@ export const checkForDuplicates = async (
           const duplicate = matches.get(filepath);
           if (duplicate) {
             duplicates.push(duplicate);
-          } else {
+          } else if (!refused.has(filepath)) {
             newFiles.push(filepath);
+          } else if (refused.get(filepath)) {
+            deletedCount++;
+          } else {
+            unnamedCount++;
           }
 
           const stats = statsMap.get(filepath);
@@ -365,6 +380,12 @@ export const checkForDuplicates = async (
     multiBar = undefined;
 
     console.log(`Found ${newFiles.length} new files and ${duplicates.length} duplicate${s(duplicates.length)}`);
+    if (deletedCount > 0) {
+      console.log(`Skipped ${deletedCount} file${s(deletedCount)} deleted in Frameleaf`);
+    }
+    if (unnamedCount > 0) {
+      console.log(`Skipped ${unnamedCount} file${s(unnamedCount)} the server has but does not show here`);
+    }
 
     // Report failures
     const failedTasks = queue.tasks.filter((task) => task.status === 'failed');
@@ -385,7 +406,8 @@ export const checkForDuplicates = async (
         }
       }
     }
-    if (failedTasks.length > 0 || failedChecks.length > 0) {
+    // a watch goes on to later files, so one failure is not how the whole run went
+    if (!watch && (failedTasks.length > 0 || failedChecks.length > 0)) {
       process.exitCode = 1;
     }
 
@@ -514,7 +536,9 @@ export const uploadFiles = async (
     for (const task of failedTasks) {
       console.log(`- ${task.data} - ${task.error}`);
     }
-    process.exitCode = 1;
+    if (!options.watch) {
+      process.exitCode = 1;
+    }
   }
 
   return newAssets;
@@ -750,67 +774,98 @@ const sidecarsInUse = (dir: string, selected: Set<string>): Set<string> | false 
 };
 
 /**
- * Uploads the server answered as duplicates, with what it says of the copy it has: the answer names neither Trash
- * nor, for an item this session may not see, the copy. A file the server does not name a copy of is `unconfirmed`.
+ * Asks the server again about files that are duplicates, hashed as they are now: the copy may since have gone to Trash
+ * or been removed, and an upload's answer names neither Trash nor, for an item this session may not see, the copy.
+ * `confirmed` holds each file that may be deleted, as it was when hashed.
  */
-const checkAnsweredDuplicates = async (assets: Asset[]) => {
+const confirmDuplicates = async (filepaths: string[], concurrency: number) => {
+  const confirmed = new Map<string, Stats>();
   const trashed: string[] = [];
   const unconfirmed: string[] = [];
-  for (const batch of chunk(
-    assets.filter(({ duplicate }) => duplicate).map(({ filepath }) => filepath),
-    1000,
-  )) {
+  const hashed = new Map<string, { stats: Stats; items: AssetBulkUploadCheckItem[] }>();
+  for (const batch of chunk(filepaths, concurrency)) {
+    await Promise.all(
+      batch.map(async (filepath) => {
+        try {
+          const stats = await stat(filepath);
+          const { sha1, sha256 } = await hashFile(filepath);
+          hashed.set(filepath, {
+            stats,
+            items: [
+              { id: filepath, checksum: sha256 },
+              { id: filepath, checksum: sha1 },
+            ],
+          });
+        } catch (error) {
+          unconfirmed.push(filepath);
+          console.log(`Failed to read ${filepath}: ${error}`);
+        }
+      }),
+    );
+  }
+  // every file is hashed before the first question, so the answers are fresh when files are deleted
+  for (const batch of chunk([...hashed], 2500)) {
     let matches = new Map<string, Asset>();
     try {
-      const items: AssetBulkUploadCheckItem[] = [];
-      for (const filepath of batch) {
-        const { sha1, sha256 } = await hashFile(filepath);
-        items.push({ id: filepath, checksum: sha256 }, { id: filepath, checksum: sha1 });
-      }
-      const { results } = await checkBulkUpload({ assetBulkUploadCheckDto: { assets: items } });
+      const { results } = await checkBulkUpload({
+        assetBulkUploadCheckDto: { assets: batch.flatMap(([, { items }]) => items) },
+      });
       matches = findMatches(results as AssetBulkUploadCheckResults);
     } catch (error) {
-      console.log(`Failed to check ${batch.length} uploaded duplicate${s(batch.length)}: ${error}`);
+      console.log(`Failed to check ${batch.length} duplicate${s(batch.length)}: ${error}`);
     }
-    for (const filepath of batch) {
+    for (const [filepath, { stats }] of batch) {
       const match = matches.get(filepath);
       if (!match) {
         unconfirmed.push(filepath);
       } else if (match.isTrashed) {
         trashed.push(filepath);
+      } else {
+        confirmed.set(filepath, stats);
       }
     }
   }
-  return { trashed, unconfirmed };
+  return { confirmed, trashed, unconfirmed };
+};
+
+const isUnchanged = async (filepath: string, known: Stats) => {
+  try {
+    const { size, mtimeMs } = await stat(filepath);
+    return size === known.size && mtimeMs === known.mtimeMs;
+  } catch {
+    return false;
+  }
+};
+
+const reportKept = (files: string[], reason: string) => {
+  if (files.length > 0) {
+    console.log(`Keeping ${files.length} local file${s(files.length)}, because ${reason}:`);
+    for (const filepath of files) {
+      console.log(`- ${filepath}`);
+    }
+  }
 };
 
 export const deleteFiles = async (uploaded: Asset[], duplicates: Asset[], options: UploadOptionsDto): Promise<void> => {
-  const answered = await checkAnsweredDuplicates(options.delete ? uploaded : []);
-  const trashed = new Set([
-    ...answered.trashed,
-    ...(options.deleteDuplicates ? duplicates.filter(({ isTrashed }) => isTrashed) : []).map(
-      ({ filepath }) => filepath,
-    ),
-  ]);
-  const unconfirmed = new Set(answered.unconfirmed);
-  for (const [kept, reason] of [
-    [trashed, 'the copy on the server is in Trash'],
-    [unconfirmed, 'the server did not confirm that it has a copy outside Trash'],
-  ] as const) {
-    if (kept.size > 0) {
-      console.log(`Keeping ${kept.size} local file${s(kept.size)}, because ${reason}:`);
-      for (const filepath of kept) {
-        console.log(`- ${filepath}`);
-      }
-    }
-  }
+  const candidates = [
+    ...(options.delete ? uploaded.filter(({ duplicate }) => duplicate) : []),
+    ...(options.deleteDuplicates ? duplicates : []),
+  ];
+  const trashed = candidates.filter(({ isTrashed }) => isTrashed).map(({ filepath }) => filepath);
+  const others = new Set(candidates.map(({ filepath }) => filepath)).difference(new Set(trashed));
+  // a dry run deletes nothing, so it goes by the first check
+  const { confirmed, unconfirmed, ...checked } = await confirmDuplicates(
+    options.dryRun ? [] : [...others],
+    options.concurrency,
+  );
+  trashed.push(...checked.trashed);
+  reportKept(trashed, 'the copy on the server is in Trash');
+  reportKept(unconfirmed, 'the server did not confirm that it has a copy outside Trash');
   const files = new Set(
     [...(options.delete ? uploaded : []), ...(options.deleteDuplicates ? duplicates : [])].map(
       ({ filepath }) => filepath,
     ),
-  )
-    .difference(trashed)
-    .difference(unconfirmed);
+  ).difference(new Set([...trashed, ...unconfirmed]));
   const fileCount = files.size;
 
   if (options.dryRun) {
@@ -829,6 +884,7 @@ export const deleteFiles = async (uploaded: Asset[], duplicates: Asset[], option
   );
   deletionProgress.start(fileCount, 0);
 
+  const changed: string[] = [];
   const keptSidecars = new Set<string>();
   try {
     const sidecars = new Set<string>();
@@ -864,7 +920,16 @@ export const deleteFiles = async (uploaded: Asset[], duplicates: Asset[], option
       sidecars.delete(sidecar);
     }
     for (const batch of chunk(files.values().toArray(), options.concurrency)) {
-      await Promise.all(batch.map((filepath) => unlink(filepath)));
+      await Promise.all(
+        batch.map(async (filepath) => {
+          const checked = confirmed.get(filepath);
+          if (checked && !(await isUnchanged(filepath, checked))) {
+            changed.push(filepath);
+          } else {
+            await unlink(filepath);
+          }
+        }),
+      );
       deletionProgress.increment(batch.length);
     }
     // Shared sidecars are removed once, after all selected originals were removed.
@@ -874,6 +939,7 @@ export const deleteFiles = async (uploaded: Asset[], duplicates: Asset[], option
   } finally {
     deletionProgress.stop();
   }
+  reportKept(changed, 'the file changed or is gone since it was checked');
   if (keptSidecars.size > 0) {
     console.log(
       `Kept ${keptSidecars.size} XMP sidecar${s(keptSidecars.size)} of duplicates, which the server doesn't have`,

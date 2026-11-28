@@ -540,6 +540,51 @@ describe('a move never replaces an original or a sidecar (FL-1333)', () => {
       ]);
     });
 
+    it('flushes the folders it made, up to the first one that was there', async () => {
+      const { mocks, move } = prepareCopy();
+      mocks.storage.mkdirSync.mockReturnValueOnce('/library/user');
+
+      await expect(move()).resolves.toBe(true);
+
+      expect(mocks.storage.syncDirectory.mock.calls).toEqual([['/library/user/2024'], ['/library/user'], ['/library']]);
+      const flushed = Math.max(...mocks.storage.syncDirectory.mock.invocationCallOrder);
+      expect(mocks.storage.unlink.mock.calls.at(-1)).toEqual([oldPath]);
+      expect(flushed).toBeLessThan(mocks.storage.unlink.mock.invocationCallOrder.at(-1)!);
+
+      // flushed once: the next move into the folder flushes only its own entry
+      mocks.storage.syncDirectory.mockClear();
+      mocks.storage.link.mockRejectedValueOnce(error('EXDEV'));
+      await expect(move()).resolves.toBe(true);
+      expect(mocks.storage.syncDirectory.mock.calls).toEqual([['/library/user/2024']]);
+    });
+
+    it('flushes the folders another move made and could not flush', async () => {
+      const { mocks, move } = prepareCopy();
+      mocks.storage.mkdirSync.mockReturnValueOnce('/library/user');
+      mocks.storage.syncDirectory.mockResolvedValueOnce(void 0).mockRejectedValueOnce(error('EIO'));
+
+      await expect(move()).resolves.toBe(false);
+      expect(mocks.storage.unlink).not.toHaveBeenCalledWith(oldPath);
+
+      mocks.storage.syncDirectory.mockClear();
+      mocks.storage.link.mockRejectedValueOnce(error('EXDEV'));
+      await expect(move()).resolves.toBe(true);
+      expect(mocks.storage.syncDirectory.mock.calls).toEqual([['/library/user/2024'], ['/library/user'], ['/library']]);
+    });
+
+    it('flushes every folder up to the media location when it finishes a recorded move', async () => {
+      const { mocks, move } = prepareCopy();
+      StorageCore.setMediaLocation('/library');
+      const recorded = { id: 'moving', entityId: request.entityId, pathType, oldPath, newPath };
+      mocks.move.getByEntity.mockResolvedValue(recorded as never);
+      mocks.move.update.mockResolvedValue({ ...recorded, id: 'move' } as never);
+      mocks.storage.checkFileExists.mockImplementation((file) => Promise.resolve(file === oldPath));
+
+      await expect(move()).resolves.toBe(true);
+
+      expect(mocks.storage.syncDirectory.mock.calls).toEqual([['/library/user/2024'], ['/library/user'], ['/library']]);
+    });
+
     it('keeps the source when the copy cannot be flushed', async () => {
       const { mocks, move } = prepareCopy();
       mocks.storage.syncFile.mockRejectedValue(error('EIO'));

@@ -97,7 +97,11 @@ describe(FileUploadInterceptor.name, () => {
     await expect(stored()).resolves.toHaveLength(2);
   });
 
-  it.each(['ENOSPC', 'EDQUOT', 'EIO'])('leaves nothing behind when writing fails with %s', async (code) => {
+  it.each([
+    ['ENOSPC', 507],
+    ['EDQUOT', 507],
+    ['EIO', 500],
+  ])('leaves nothing behind when writing fails with %s, and answers %s', async (code, expected) => {
     const create = storage.createWriteStreamInFolder.bind(storage);
     vi.spyOn(storage, 'createWriteStreamInFolder').mockImplementation((path) => {
       if (!path.endsWith('.assetData')) {
@@ -126,7 +130,7 @@ describe(FileUploadInterceptor.name, () => {
       .attach('sidecarData', Buffer.from('xmp'), 'photo.xmp')
       .attach('assetData', Buffer.alloc(512 * 1024), 'photo.jpg');
 
-    expect(status).toBe(500);
+    expect(status).toBe(expected);
     expect(media.uploadAsset).not.toHaveBeenCalled();
     await expect(stored()).resolves.toEqual([]);
   });
