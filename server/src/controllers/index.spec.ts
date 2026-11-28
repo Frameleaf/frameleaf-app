@@ -70,6 +70,7 @@ const ADMIN_ROUTES = new Set([
   'GET libraries',
   'GET libraries/:id',
   'GET libraries/:id/statistics',
+  'GET libraries/folder-album-suggestions',
   'GET media-operations/statistics',
   'GET queues',
   'GET queues/:name',

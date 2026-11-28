@@ -111,9 +111,9 @@
   };
 
   // FL-1834: the slideshow's ends of the results, in screen order.
-  const getEdgeAsset = async (edge: 'first' | 'last') => {
+  const getEdgeAsset = (edge: 'first' | 'last') => {
     const found = edge === 'first' ? assets[0] : assets.at(-1);
-    return found ? { id: found.id } : undefined;
+    return Promise.resolve(found ? { id: found.id } : undefined);
   };
 
   const removalTarget = (action: Action) => {

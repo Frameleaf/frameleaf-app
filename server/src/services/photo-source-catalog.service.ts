@@ -384,7 +384,7 @@ export class PhotoSourceCatalogService {
    * nowhere if the person removed that album.
    */
   private async addToAlbums(auth: AuthDto, sourceId: string, plans: ItemPlan[]) {
-    if (!plans.some((plan) => plan.collections.length > 0 || plan.adopt.length > 0)) {
+    if (plans.every((plan) => plan.collections.length === 0 && plan.adopt.length === 0)) {
       return;
     }
     const catalog = await this.repository.getCatalogKey(auth.user.id, sourceId);

@@ -151,7 +151,7 @@ describe('timeline buckets after upload and metadata extraction (FL-432)', () =>
     });
     const timeline = newMediumService(TimelineService, {
       database: db,
-      real: [AssetRepository, AccessRepository, PartnerRepository],
+      real: [AlbumRepository, AssetRepository, AccessRepository, PartnerRepository],
       mock: [LoggingRepository],
     });
     const http = await controllerSetup(TimelineController, [
