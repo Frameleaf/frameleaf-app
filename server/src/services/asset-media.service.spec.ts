@@ -536,6 +536,36 @@ describe(AssetMediaService.name, () => {
       });
     });
 
+    it('lets an upload link choose nothing of its owner: no live photo video, favourite or visibility', async () => {
+      const visitor = AuthFactory.from().sharedLink({ allowUpload: true }).build();
+      for (const visibility of [AssetVisibility.Locked, AssetVisibility.Hidden, AssetVisibility.Archive]) {
+        await expect(
+          sut.prepareUploadAsset(
+            visitor,
+            { ...createDto, livePhotoVideoId: 'motion', isFavorite: true, visibility },
+            fileStub.livePhotoStill,
+          ),
+        ).resolves.toMatchObject({
+          asset: { livePhotoVideoId: undefined, isFavorite: false, visibility: AssetVisibility.Timeline },
+          lock: undefined,
+        });
+      }
+    });
+
+    it('never writes a visitor’s metadata', async () => {
+      const visitor = AuthFactory.from().sharedLink({ allowUpload: true }).build();
+      mocks.sharedLink.addAssets.mockResolvedValue([] as never);
+      await sut.finishUploadAsset(
+        visitor,
+        { ...createDto, metadata: [{ key: 'ml-enrichment', value: { nsfwDetection: {} } }] },
+        fileStub.livePhotoStill,
+        assetEntity,
+        undefined,
+        { preparedFile: true },
+      );
+      expect(mocks.asset.upsertMetadata).not.toHaveBeenCalled();
+    });
+
     it('prepares the still without hiding or announcing the motion before publication', async () => {
       await sut.prepareUploadAsset(auth, { ...createDto, livePhotoVideoId: 'motion' }, fileStub.livePhotoStill);
       expect(mocks.asset.update).not.toHaveBeenCalled();

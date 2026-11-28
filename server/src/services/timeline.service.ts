@@ -259,6 +259,18 @@ export class TimelineService extends BaseService {
       dto.userId = auth.user.id;
     }
 
+    // Trash is its owner's alone: a trashed item keeps its place in its albums, so a visitor or another
+    // album member would otherwise still be listed it
+    if (dto.isTrashed) {
+      if (auth.sharedLink) {
+        throw new BadRequestException('isTrashed is not available through a shared link');
+      }
+      if (dto.userId && dto.userId !== auth.user.id) {
+        throw new BadRequestException("You may not access another user's trash");
+      }
+      dto.userId = auth.user.id;
+    }
+
     // a shared link reads as its owner, whose favourites the visitor never sees: filtering on them
     // would reveal which items are favourites even though each item reports isFavorite false
     if (auth.sharedLink && dto.isFavorite !== undefined) {

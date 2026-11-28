@@ -512,6 +512,7 @@ const timelineVisibility = (options: AssetBuilderOptions) => {
  * Whether a timeline narrowed by people widens its owner scope to the photos in albums shared with
  * the viewer: one `personId`, or the Filters panel's people ("all of", "any of", "none of", FL-425).
  * A Locked request never does: Locked media is owner-private, so other members' items never join it.
+ * Nor does Trash, which is its owner's alone.
  */
 /** FL-1410: the timeline request's `datesToCheck`, as the shared rule's SQL. */
 const datesToCheckPredicate = (datesToCheck: TimelineDatesToCheck) =>
@@ -525,7 +526,9 @@ const isFavoriteFilter = (auth: AuthDto | undefined, isFavorite: boolean) =>
     ? sql<boolean>`(${favoriteFor(auth.user.id)}) = ${isFavorite}`
     : sql<boolean>`(${auth?.sharedLink ? sql`false` : sql`asset."isFavorite"`}) = ${isFavorite}`;
 const widensToSharedAlbums = (options: TimeBucketOptions) =>
-  (!!options.personId || filterNamesPeople(options.filter)) && options.visibility !== AssetVisibility.Locked;
+  (!!options.personId || filterNamesPeople(options.filter)) &&
+  options.visibility !== AssetVisibility.Locked &&
+  !options.isTrashed;
 /**
  * Partner sharing: a partner copy (`asset_origin`) the viewer hid from the timeline. A copy that sits in
  * an album the partner made (an `album_origin` copy) is never hidden.
@@ -2912,16 +2915,35 @@ export class AssetRepository {
   }
   findLivePhotoMatch(options: LivePhotoSearchOptions) {
     const { ownerId, otherAssetId, livePhotoCID, type } = options;
-    return this.db
-      .selectFrom('asset')
-      .select(['asset.id', 'asset.ownerId'])
-      .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
-      .where('id', '!=', asUuid(otherAssetId))
-      .where('ownerId', '=', asUuid(ownerId))
-      .where('type', '=', type)
-      .where('asset_exif.livePhotoCID', '=', livePhotoCID)
-      .limit(1)
-      .executeTakeFirst();
+    return (
+      this.db
+        .selectFrom('asset')
+        .select(['asset.id', 'asset.ownerId', 'asset.livePhotoVideoId'])
+        .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .where('id', '!=', asUuid(otherAssetId))
+        .where('ownerId', '=', asUuid(ownerId))
+        .where('type', '=', type)
+        .where('asset_exif.livePhotoCID', '=', livePhotoCID)
+        // What a shared link's visitor uploaded says of itself is not trusted: neither side of a pair may be theirs.
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('asset_ledger')
+                .select(sql.lit(1).as('exists'))
+                .where((ledger) =>
+                  ledger.or([
+                    ledger('asset_ledger.assetId', '=', ledger.ref('asset.id')),
+                    ledger('asset_ledger.assetId', '=', asUuid(otherAssetId)),
+                  ]),
+                )
+                .where('asset_ledger.addedVia', '=', 'shared-link'),
+            ),
+          ),
+        )
+        .limit(1)
+        .executeTakeFirst()
+    );
   }
   /**
    * FL-541: how many of the owner's own photos and videos (timeline or archive, not in Trash) a draft
@@ -3123,7 +3145,7 @@ export class AssetRepository {
               return eb.or([isOwner, inSharedAlbum(eb, auth.user.id)]);
             }
             // FL-786: Favourites also lists the viewer's own hearts on items shared with them, while still shared
-            return auth && !auth.sharedLink && options.isFavorite === true
+            return auth && !auth.sharedLink && options.isFavorite === true && !options.isTrashed
               ? eb.or([isOwner, eb.and([favoriteFor(auth.user.id), inSharedAlbum(eb, auth.user.id)])])
               : isOwner;
           }),
@@ -3778,7 +3800,7 @@ export class AssetRepository {
                 return eb.or([isOwner, inSharedAlbum(eb, auth.user.id)]);
               }
               // FL-786: as getTimeBuckets, Favourites also lists the viewer's hearts on items shared with them
-              return !auth.sharedLink && options.isFavorite === true
+              return !auth.sharedLink && options.isFavorite === true && !options.isTrashed
                 ? eb.or([isOwner, eb.and([favoriteFor(auth.user.id), inSharedAlbum(eb, auth.user.id)])])
                 : isOwner;
             }),

@@ -642,6 +642,9 @@ export class AssetMediaService extends BaseService {
 
     requireUploadsNotPaused(auth);
     this.requireQuota(auth, file.size);
+    // A shared link uploads as its owner, so what only the owner decides is left out: a visitor may not name
+    // another of the owner's videos, or choose its visibility.
+    const visibility = auth.sharedLink ? undefined : dto.visibility;
     if (
       mimeTypes.isBoardOriginal(file.originalPath) &&
       (dto.libraryScope !== LibraryScope.Design || auth.sharedLink || dto.livePhotoVideoId)
@@ -670,20 +673,17 @@ export class AssetMediaService extends BaseService {
         localDateTime: dto.fileCreatedAt,
 
         type: mimeTypes.assetType(file.originalPath),
-        isFavorite: dto.isFavorite,
+        isFavorite: auth.sharedLink ? false : dto.isFavorite,
         libraryScope: dto.libraryScope ?? LibraryScope.Personal,
         duration: dto.duration || null,
         // `locked` is a lock record, never a stored visibility (FL-34): an upload into the Locked view
         // is stored on the timeline and locked in the same transaction, so nothing lists it unlocked
-        visibility:
-          dto.visibility && dto.visibility !== AssetVisibility.Locked ? dto.visibility : AssetVisibility.Timeline,
-        livePhotoVideoId: dto.livePhotoVideoId,
+        visibility: visibility && visibility !== AssetVisibility.Locked ? visibility : AssetVisibility.Timeline,
+        livePhotoVideoId: auth.sharedLink ? undefined : dto.livePhotoVideoId,
         originalFileName: dto.filename || file.originalName,
       },
       lock:
-        dto.visibility === AssetVisibility.Locked
-          ? { reason: AssetLockReason.Marked, lockedBy: auth.user.id }
-          : undefined,
+        visibility === AssetVisibility.Locked ? { reason: AssetLockReason.Marked, lockedBy: auth.user.id } : undefined,
     };
   }
 
@@ -723,7 +723,8 @@ export class AssetMediaService extends BaseService {
       throw new BadRequestException('Durable ingestion claim is required');
     }
     await options.checkIngestion?.();
-    if (!options.quotaCharged && dto.metadata?.length) {
+    // a shared link's visitor may not write the owner's metadata (their reviews and results included)
+    if (!options.quotaCharged && !auth.sharedLink && dto.metadata?.length) {
       await this.assetRepository.upsertMetadata(asset.id, dto.metadata);
     }
 
@@ -866,7 +867,9 @@ export class AssetMediaService extends BaseService {
         if (published.hiddenId)
           await this.eventRepository.emit('AssetHide', { assetId: published.hiddenId, userId: auth.user.id });
       } else {
-        asset = await this.assetRepository.create(prepared.asset, prepared.lock);
+        asset = auth.sharedLink
+          ? await this.assetRepository.create(prepared.asset, prepared.lock, undefined, 'shared-link')
+          : await this.assetRepository.create(prepared.asset, prepared.lock);
       }
       await this.finishUploadAsset(auth, dto, file, asset, sidecarFile, { origin });
 
