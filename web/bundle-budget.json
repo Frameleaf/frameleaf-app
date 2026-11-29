@@ -47,7 +47,7 @@
     "/(user)/tags/[[photos=photos]]/[[assetId=id]]": 686211,
     "/(user)/takeout": 655063,
     "/(user)/trash/[[photos=photos]]/[[assetId=id]]": 655066,
-    "/(user)/user-settings": 741774,
+    "/(user)/user-settings": 763925,
     "/(user)/utilities": 655170,
     "/(user)/utilities/corrupt-media": 655183,
     "/(user)/utilities/downloads": 655179,
@@ -99,7 +99,7 @@
     "/studio/[id]": 476784,
     "messages/boards": 4012,
     "messages/clients": 22054,
-    "messages/core": 171435,
+    "messages/core": 177665,
     "messages/rest": 45509,
     "messages/settings": 270313,
     "messages/studio": 12391
@@ -220,6 +220,18 @@
       "reason": "FL-1797: the translated messages become measured bundles (core, settings, studio, clients, boards, rest), each held to its largest language",
       "removed": 0,
       "routes": {}
+    },
+    {
+      "date": "2026-11-29",
+      "reason": "FL-1848: 1.3.0. Settings keeps its unsaved draft between areas, so the draft loads with the page (FL-1863); core messages grew with the Studio and Albums redesigns (FL-1822, FL-1836), and Studio has no message area of its own yet",
+      "raised": 2,
+      "bytes": 28381,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "/(user)/user-settings": 22151,
+        "messages/core": 6230
+      }
     }
   ]
 }
