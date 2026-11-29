@@ -84,7 +84,7 @@ describe('SlideshowSettingsPanel (FL-36)', () => {
     slideshowStore.showProgressBar.set(true);
     render(SlideshowSettingsPanel, { onClose: vi.fn() });
 
-    const repeat = screen.getByRole('checkbox', { name: 'Repeat collection' });
+    const repeat = screen.getByRole('checkbox', { name: 'Start again at the end' });
     const progress = screen.getByRole('checkbox', { name: 'Show progress bar' });
     expect(repeat).not.toBeChecked();
     expect(progress).toBeChecked();

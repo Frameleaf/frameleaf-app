@@ -92,6 +92,17 @@ export const frameRateLabel = (fps: number | null | undefined): string | null =>
   typeof fps === 'number' && Number.isFinite(fps) && fps > 0 ? `${Number(fps.toFixed(2))} fps` : null;
 
 /**
+ * The lens, unless it only says the camera again (FL-1870): a phone names its built-in lens
+ * "iPhone 16 Pro back triple camera 6.765mm f/1.78", which repeats the camera before it and the
+ * aperture and focal length after it. An interchangeable lens ("XF 23mm F1.4") is always shown.
+ */
+export const lensLabel = (exif: ExifResponseDto | undefined): string | null => {
+  const lens = exif?.lensModel?.trim() ?? '';
+  const model = exif?.model?.trim() ?? '';
+  return lens && !(model && lens.toLowerCase().includes(model.toLowerCase())) ? lens : null;
+};
+
+/**
  * The headline parts, in the template's order (`viewerHeadline`, media-viewer.mjs:265-277): camera,
  * lens, exposure (stills only), dimensions, frame rate and duration (video only), file size (V-26).
  */
@@ -101,7 +112,7 @@ export function viewerHeadline(asset: AssetResponseDto): string[] {
 
   return [
     cameraLabel(exif),
-    exif?.lensModel || null,
+    lensLabel(exif),
     ...(isVideo ? [] : exposureParts(exif)),
     dimensionsLabel(asset),
     isVideo ? frameRateLabel(exif?.fps) : null,

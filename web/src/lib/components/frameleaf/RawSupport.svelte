@@ -482,7 +482,8 @@
 <style>
   .raw-care {
     min-width: 0;
-    padding: var(--fl-space-5) var(--fl-space-6) var(--fl-space-4);
+    /* The page gutter every Library page keeps (LibraryView, `--fl-page-inline`): the title starts on the same edge. */
+    padding: var(--fl-space-5) var(--fl-page-inline, var(--fl-space-4)) var(--fl-space-4);
     color: var(--fl-text);
   }
   .raw-care-header {
