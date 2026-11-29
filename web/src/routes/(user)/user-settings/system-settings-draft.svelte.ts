@@ -6,7 +6,6 @@ import {
 } from '@frameleaf/sdk';
 import { modalManager } from '@frameleaf/ui';
 import { onMount, untrack } from 'svelte';
-import { confirmICloudOff } from '$lib/frameleaf/confirm-icloud-off';
 import { forConfigSave } from '$lib/frameleaf/credentials';
 import { cloneConfig, SYSTEM_CONFIG_JOURNAL_PREFIX } from '$lib/frameleaf/system-config-draft';
 import {
@@ -18,9 +17,7 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
 import { systemConfigManager } from '$lib/managers/system-config-manager.svelte';
-import AuthDisableLoginConfirmModal from '$lib/modals/AuthDisableLoginConfirmModal.svelte';
 import { websocketEvents } from '$lib/stores/websocket';
-import { clampEnhancedVideoFrames } from '../../admin/system-settings/machine-learning/machine-learning-helpers';
 
 /**
  * The administrator's settings draft (FL-66), made from the saved settings and their revision. The
@@ -68,7 +65,8 @@ export const createSystemSettingsDraft = (current: AdminConfigRevisionResponseDt
   settingsDraft.recover();
 
   // Checks before a save, registered here so they run whichever settings area is open (a draft
-  // can change any page, including through an imported file).
+  // can change any page, including through an imported file). What they need loads when a save
+  // asks for it: this module is part of the settings page's first load (FL-1799).
   settingsDraft.registerGuard({
     keys: ['passwordLogin', 'oauth'],
     beforeSave: async () => {
@@ -76,16 +74,25 @@ export const createSystemSettingsDraft = (current: AdminConfigRevisionResponseDt
       if (oauth.enabled || passwordLogin.enabled) {
         return true;
       }
+      const { default: AuthDisableLoginConfirmModal } = await import('$lib/modals/AuthDisableLoginConfirmModal.svelte');
       return Boolean(await modalManager.show(AuthDisableLoginConfirmModal, {}));
     },
   });
   settingsDraft.registerGuard({
     keys: ['icloud'],
-    beforeSave: () => settingsDraft.draft.icloud?.enabled !== false || confirmICloudOff(),
+    beforeSave: async () => {
+      if (settingsDraft.draft.icloud?.enabled !== false) {
+        return true;
+      }
+      const { confirmICloudOff } = await import('$lib/frameleaf/confirm-icloud-off');
+      return confirmICloudOff();
+    },
   });
   settingsDraft.registerGuard({
     keys: ['machineLearning'],
-    beforeSave: () => {
+    beforeSave: async () => {
+      const { clampEnhancedVideoFrames } =
+        await import('../../admin/system-settings/machine-learning/machine-learning-helpers');
       clampEnhancedVideoFrames(settingsDraft.draft.machineLearning);
       return true;
     },

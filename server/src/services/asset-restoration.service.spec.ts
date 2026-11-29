@@ -1484,7 +1484,8 @@ describe(AssetRestorationService.name, () => {
         expect(result.eligible).toBe(0);
         expect(result.skipped).toHaveLength(50);
         expect(result.skipped[0].reason).toBe('already-in-colour');
-      });
+        // Fifty pictures are measured pixel by pixel: about 10 s alone, longer beside the rest of the suite.
+      }, 60_000);
 
       describe('hand-tinted prints', () => {
         const colourise = { ...estimate, operation: AssetRestorationOperation.Colourise as const };

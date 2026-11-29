@@ -20,6 +20,10 @@ export const getAnimateMock = () =>
       play() {
         animation.playState = 'running';
       },
+      finish() {
+        animation.playState = 'finished';
+        onfinish?.();
+      },
     };
     return animation;
   });

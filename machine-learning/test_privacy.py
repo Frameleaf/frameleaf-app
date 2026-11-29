@@ -168,7 +168,7 @@ def test_hub_downloads_remain_available(tmp_path: Path) -> None:
     ],
 )
 def test_hugging_face_token_only_goes_to_hugging_face(
-    source: str, expected_token: bool | None, monkeypatch: pytest.MonkeyPatch
+    source: str, expected_token: bool | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from frameleaf_ml.config import settings
     from frameleaf_ml.models.clip.textual import OpenClipTextualEncoder
@@ -178,7 +178,7 @@ def test_hugging_face_token_only_goes_to_hugging_face(
     monkeypatch.setattr(settings, "model_source_url", source)
     monkeypatch.setattr(settings, "model_source_token", None)
     with patch("frameleaf_ml.models.base.snapshot_download") as download:
-        OpenClipTextualEncoder("ViT-B-32__openai", cache_dir="/path/to/cache").download()
+        OpenClipTextualEncoder("ViT-B-32__openai", cache_dir=tmp_path / "cache").download()
 
     assert download.call_args.kwargs["token"] is expected_token
 
@@ -190,7 +190,9 @@ def test_disabled_token_sends_no_authorization(monkeypatch: pytest.MonkeyPatch) 
     assert "authorization" not in {key.lower() for key in build_hf_headers(token=False)}
 
 
-def test_model_source_token_goes_only_to_its_source_and_is_never_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_model_source_token_goes_only_to_its_source_and_is_never_shown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from pydantic import SecretStr
 
     from frameleaf_ml.config import settings
@@ -200,14 +202,14 @@ def test_model_source_token_goes_only_to_its_source_and_is_never_shown(monkeypat
     monkeypatch.setattr(settings, "model_source_url", "https://hub-mirror.example.com")
     monkeypatch.setattr(settings, "model_source_token", SecretStr("mirror-token"))
     with patch("frameleaf_ml.models.base.snapshot_download") as download:
-        OpenClipTextualEncoder("ViT-B-32__openai", cache_dir="/path/to/cache").download()
+        OpenClipTextualEncoder("ViT-B-32__openai", cache_dir=tmp_path / "cache").download()
 
     assert download.call_args.kwargs["token"] == "mirror-token"
     assert "mirror-token" not in repr(settings)
     assert "mirror-token" not in str(settings)
 
 
-def test_custom_model_downloads_send_no_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_custom_model_downloads_send_no_credentials(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from pydantic import SecretStr
 
     from frameleaf_ml.config import settings
@@ -228,7 +230,7 @@ def test_custom_model_downloads_send_no_credentials(monkeypatch: pytest.MonkeyPa
     ):
         api.return_value.model_info.return_value = Mock(siblings=files, sha="abc123")
         with pytest.raises(ModelUnavailableError):  # the mocked snapshot wrote no files, so the layout is refused
-            OpenClipVisualEncoder("someone/my-search-model", cache_dir="/path/to/cache").download()
+            OpenClipVisualEncoder("someone/my-search-model", cache_dir=tmp_path / "cache").download()
 
     for call in (api.call_args, download.call_args):
         assert call.kwargs["token"] is False
