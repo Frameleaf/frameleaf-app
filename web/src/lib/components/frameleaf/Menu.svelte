@@ -95,20 +95,27 @@
         return;
       }
       const width = menu.offsetWidth;
+      // The page's own width: it follows rotation and zoom, and a popup that overflows does not widen it.
+      const page = document.documentElement.clientWidth;
+      if (width === 0 || page === 0) {
+        return;
+      }
       const fromLeft = (align === 'end') === (getComputedStyle(menu).direction === 'rtl');
       const left = fromLeft ? anchor.left : anchor.right - width;
-      // A phone widens `innerWidth` to fit the popup that overflows it; its screen is the real limit.
-      const page = Math.min(innerWidth, screen.width);
       const shift = Math.max(8, Math.min(left, page - width - 8)) - left;
       menu.style.translate = shift === 0 ? '' : `${shift}px 0`;
     };
     update();
-    if (typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const observer = new ResizeObserver(update);
-    observer.observe(menu);
-    return { destroy: () => observer.disconnect() };
+    // Placed again when the window is resized or turned, and when its own size changes.
+    addEventListener('resize', update);
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(menu);
+    return {
+      destroy: () => {
+        removeEventListener('resize', update);
+        observer?.disconnect();
+      },
+    };
   };
 
   // A right-click opens the menu where it happened; another right-click moves it there.
