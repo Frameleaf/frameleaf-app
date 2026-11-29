@@ -70,12 +70,12 @@ To add a file: the fixture repositories are public, so use only a file with a cl
 
 Building Frameleaf's Postgres image (`docker/postgres`) pulls the PostgreSQL base image from Docker Hub and downloads the pgvector source from `codeload.github.com` (checked against a pinned SHA-256). Docker Hub rate-limits anonymous pulls, so a busy machine or network can hit `toomanyrequests` errors. CI avoids this with Google's Docker Hub mirror, and you can do the same locally:
 
-| What                                          | Setting                                                                                                                                                          |
-| :-------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What                                          | Setting                                                                                                                                                      |
+| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Postgres base image (medium tests, e2e stack) | `export FRAMELEAF_CI_POSTGRES_IMAGE=docker.io/library/postgres@sha256:4c736732289da844c2ab892451adc1a6e376e7d0ac54ca9571a2e1cfd14176a1`                      |
 | Postgres base image (manual build)            | `docker build --build-arg POSTGRES_IMAGE=docker.io/library/postgres@sha256:4c736732289da844c2ab892451adc1a6e376e7d0ac54ca9571a2e1cfd14176a1 docker/postgres` |
-| testcontainers reaper (Ryuk)                  | `export RYUK_CONTAINER_IMAGE=mirror.gcr.io/testcontainers/ryuk@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0`                          |
-| Any other Docker Hub image                    | Add `"registry-mirrors": ["https://mirror.gcr.io"]` to the Docker daemon settings (Docker Desktop: Settings → Docker Engine)                                     |
+| testcontainers reaper (Ryuk)                  | `export RYUK_CONTAINER_IMAGE=mirror.gcr.io/testcontainers/ryuk@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0`                      |
+| Any other Docker Hub image                    | Add `"registry-mirrors": ["https://mirror.gcr.io"]` to the Docker daemon settings (Docker Desktop: Settings → Docker Engine)                                 |
 
 The digests match the ones pinned in `docker/postgres/Dockerfile` and `.github/workflows/test.yml`; use the values from those files if they have changed since this page was written.
 
