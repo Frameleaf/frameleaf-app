@@ -22,6 +22,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from huggingface_hub.errors import HfHubHTTPError, LocalEntryNotFoundError, RepositoryNotFoundError
+from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf
 from PIL import Image
 from pydantic import SecretStr
 from pytest import MonkeyPatch
@@ -30,7 +31,7 @@ from pytest_mock import MockerFixture
 from frameleaf_ml.config import MaxBatchSize, Settings, log, model_source, settings
 from frameleaf_ml.inference_executor import InferenceExecutor
 from frameleaf_ml.main import load, preload_models, run
-from frameleaf_ml.models.base import InferenceModel, ModelUnavailableError
+from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelUnavailableError
 from frameleaf_ml.models.cache import ModelCache
 from frameleaf_ml.models.clip.textual import MClipTextualEncoder, OpenClipTextualEncoder
 from frameleaf_ml.models.clip.visual import OpenClipVisualEncoder
@@ -204,8 +205,8 @@ class TestBase:
         path.return_value.mkdir.assert_called_once()
         warning.assert_called_once()
 
-    def test_download(self, snapshot_download: mock.Mock) -> None:
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai", cache_dir="/path/to/cache")
+    def test_download(self, snapshot_download: mock.Mock, tmp_path: Path) -> None:
+        encoder = OpenClipTextualEncoder("ViT-B-32__openai", cache_dir=tmp_path / "model")
         encoder.download()
 
         snapshot_download.assert_called_once_with(
@@ -244,25 +245,25 @@ class TestBase:
         )
 
     def test_download_sends_the_hugging_face_token_to_hugging_face(
-        self, snapshot_download: mock.Mock, mocker: MockerFixture
+        self, snapshot_download: mock.Mock, mocker: MockerFixture, tmp_path: Path
     ) -> None:
         mocker.patch.object(settings, "hugging_face_token", SecretStr("fake-hf-token"))
-        OpenClipTextualEncoder("ViT-B-32__openai", cache_dir="/path/to/cache").download()
+        OpenClipTextualEncoder("ViT-B-32__openai", cache_dir=tmp_path / "model").download()
 
         assert snapshot_download.call_args.kwargs["endpoint"] == "https://huggingface.co"
         assert snapshot_download.call_args.kwargs["token"] == "fake-hf-token"
 
     def test_hugging_face_token_never_goes_to_another_source(
-        self, snapshot_download: mock.Mock, mocker: MockerFixture
+        self, snapshot_download: mock.Mock, mocker: MockerFixture, tmp_path: Path
     ) -> None:
         mocker.patch.object(settings, "hugging_face_token", SecretStr("fake-hf-token"))
         mocker.patch.object(settings, "model_source_url", "https://models.example.com")
-        OpenClipTextualEncoder("ViT-B-32__openai", cache_dir="/path/to/cache").download()
+        OpenClipTextualEncoder("ViT-B-32__openai", cache_dir=tmp_path / "model").download()
 
         assert snapshot_download.call_args.kwargs["token"] is False
 
     def test_download_says_when_the_token_was_refused(
-        self, snapshot_download: mock.Mock, mocker: MockerFixture
+        self, snapshot_download: mock.Mock, mocker: MockerFixture, tmp_path: Path
     ) -> None:
         mocker.patch.object(settings, "hugging_face_token", SecretStr("fake-hf-token"))
         mocker.patch.object(log, "error")
@@ -272,15 +273,17 @@ class TestBase:
         )
 
         with pytest.raises(ModelUnavailableError) as raised:
-            FaceRecognizer("buffalo_l", cache_dir="/path/to/cache").download()
+            FaceRecognizer("buffalo_l", cache_dir=tmp_path / "model").download()
 
         assert "refused the access token" in str(raised.value)
         assert "MACHINE_LEARNING_HUGGING_FACE_TOKEN" in str(raised.value)
         assert "fake-hf-token" not in str(raised.value)
 
-    def test_download_uses_configured_model_source(self, snapshot_download: mock.Mock, mocker: MockerFixture) -> None:
+    def test_download_uses_configured_model_source(
+        self, snapshot_download: mock.Mock, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
         mocker.patch.object(settings, "model_source_url", "https://models.example.com/")
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai", cache_dir="/path/to/cache")
+        encoder = OpenClipTextualEncoder("ViT-B-32__openai", cache_dir=tmp_path / "model")
         encoder.download()
 
         snapshot_download.assert_called_once_with(
@@ -293,10 +296,10 @@ class TestBase:
         )
 
     def test_download_keeps_hf_endpoint_when_model_source_is_unset(
-        self, snapshot_download: mock.Mock, monkeypatch: MonkeyPatch
+        self, snapshot_download: mock.Mock, monkeypatch: MonkeyPatch, tmp_path: Path
     ) -> None:
         monkeypatch.setenv("HF_ENDPOINT", "https://hub-mirror.example.com/")
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai", cache_dir="/path/to/cache")
+        encoder = OpenClipTextualEncoder("ViT-B-32__openai", cache_dir=tmp_path / "model")
         encoder.download()
 
         assert snapshot_download.call_args.kwargs["endpoint"] == "https://hub-mirror.example.com"
@@ -304,11 +307,11 @@ class TestBase:
         assert model_source() == ("https://hub-mirror.example.com", "HF_ENDPOINT")
 
     def test_model_source_url_takes_precedence_over_hf_endpoint(
-        self, snapshot_download: mock.Mock, monkeypatch: MonkeyPatch, mocker: MockerFixture
+        self, snapshot_download: mock.Mock, monkeypatch: MonkeyPatch, mocker: MockerFixture, tmp_path: Path
     ) -> None:
         monkeypatch.setenv("HF_ENDPOINT", "https://hub-mirror.example.com")
         mocker.patch.object(settings, "model_source_url", "https://models.example.com")
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai", cache_dir="/path/to/cache")
+        encoder = OpenClipTextualEncoder("ViT-B-32__openai", cache_dir=tmp_path / "model")
         encoder.download()
 
         assert snapshot_download.call_args.kwargs["endpoint"] == "https://models.example.com"
@@ -319,14 +322,14 @@ class TestBase:
 
     @pytest.mark.parametrize("status", [401, 404])
     def test_download_names_missing_model_and_model_source(
-        self, snapshot_download: mock.Mock, mocker: MockerFixture, status: int
+        self, snapshot_download: mock.Mock, mocker: MockerFixture, status: int, tmp_path: Path
     ) -> None:
         error = mocker.patch.object(log, "error")
         request = httpx.Request("GET", "https://huggingface.co/api/models/frameleaf/buffalo_l/revision/main")
         snapshot_download.side_effect = RepositoryNotFoundError(
             "Repository not found", response=httpx.Response(status, request=request)
         )
-        recognizer = FaceRecognizer("buffalo_l", cache_dir="/path/to/cache")
+        recognizer = FaceRecognizer("buffalo_l", cache_dir=tmp_path / "model")
 
         with pytest.raises(ModelUnavailableError) as raised:
             recognizer.download()
@@ -351,16 +354,16 @@ class TestBase:
         with pytest.raises(ModelUnavailableError, match="antelopev2"):
             detector.download()
 
-    def test_download_keeps_other_source_errors(self, snapshot_download: mock.Mock) -> None:
+    def test_download_keeps_other_source_errors(self, snapshot_download: mock.Mock, tmp_path: Path) -> None:
         request = httpx.Request("GET", "https://huggingface.co/api/models/frameleaf/buffalo_l/revision/main")
         outage = HfHubHTTPError("Service unavailable", response=httpx.Response(503, request=request))
         snapshot_download.side_effect = outage
-        recognizer = FaceRecognizer("buffalo_l", cache_dir="/path/to/cache")
+        recognizer = FaceRecognizer("buffalo_l", cache_dir=tmp_path / "model")
 
-        with pytest.raises(HfHubHTTPError) as raised:
+        with pytest.raises(ModelDownloadError, match="could not be downloaded for now") as raised:
             recognizer.download()
 
-        assert raised.value is outage
+        assert raised.value.__cause__ is outage
 
     def test_throws_exception_if_model_path_does_not_exist(
         self, snapshot_download: mock.Mock, ort_session: mock.Mock, path: mock.Mock
@@ -2821,7 +2824,7 @@ class TestLoad:
         model.cached = False
         model.loaded, model.load_attempts = False, 0
         model.model_name, model.model_type = "fixture", ModelType.VISUAL
-        model.load.side_effect = [OSError("broken cache"), None]
+        model.load.side_effect = [InvalidProtobuf("broken cache"), None]
         inside = False
 
         def enter() -> None:
@@ -2880,13 +2883,13 @@ class TestLoad:
         assert res is mock_model
         mock_model.load.assert_not_called()
 
-    async def test_load_clears_cache_and_retries_if_os_error(self) -> None:
+    async def test_load_clears_a_corrupt_cache_and_retries(self) -> None:
         mock_model = mock.Mock(spec=InferenceModel)
         mock_model.cached = False
         mock_model.model_name = "test_model_name"
         mock_model.model_type = ModelType.VISUAL
         mock_model.model_task = ModelTask.SEARCH
-        mock_model.load.side_effect = [OSError, None]
+        mock_model.load.side_effect = [InvalidProtobuf("corrupt"), None]
         mock_model.loaded = False
         mock_model.load_attempts = 0
 

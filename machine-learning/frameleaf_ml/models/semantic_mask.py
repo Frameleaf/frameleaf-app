@@ -61,6 +61,7 @@ class SemanticMaskModel(InferenceModel):
 
     depends: ClassVar[list[ModelIdentity]] = []
     identity = (ModelType.VISUAL, ModelTask.SEMANTIC_MASK)
+    downloadable = False
 
     def __init__(self, model_name: str, **kwargs: Any) -> None:
         if model_name != MODEL_NAME:

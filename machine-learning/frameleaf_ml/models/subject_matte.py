@@ -10,9 +10,9 @@ order) and how to find the subject on the first frame:
 
 That box seeds SAM2.1's video predictor (the transformers `Sam2Video` model, loaded from the same pinned
 `sam2.1-hiera-small` snapshot as photo masks), which follows the subject frame by frame in streaming
-mode, so memory stays bounded by one frame. "Add to subject" and "Take away" arrive as `points`: a
-frame index, a position (fractions of the frame) and whether it adds (1) or takes away (0); each is
-added to the prediction on its own frame and followed from there on.
+mode, so memory stays bounded by the few frames it looks back at. "Add to subject" and "Take away"
+arrive as `points`: a frame index, a position (fractions of the frame) and whether it adds (1) or takes
+away (0); each is added to the prediction on its own frame and followed from there on.
 
 The answer is a stream (`stream()`): a `frame` item per frame with that frame's matte as a grayscale
 PNG at `matteWidth` x `matteHeight` (255 is the subject, soft at the edges), with progress counts.
@@ -203,6 +203,7 @@ class SubjectMatteModel(InferenceModel):
 
     depends: ClassVar[list[ModelIdentity]] = []
     identity = (ModelType.VISUAL, ModelTask.SUBJECT_MATTE)
+    downloadable = False
 
     def __init__(self, model_name: str, **kwargs: Any) -> None:
         if model_name != MODEL_NAME:
@@ -325,6 +326,8 @@ class SubjectMatteModel(InferenceModel):
         import torch
 
         processor, model = self.video_processor, self.video_model
+        # The furthest back the model reads a followed frame's outputs (memories and object pointers).
+        memory = max(model.config.num_maskmem, model.config.max_object_pointers_in_encoder)
         with torch.inference_mode():
             session = processor.init_video_session(inference_device=self.device_name, dtype=_float32())
         for index, frame in enumerate(frames):
@@ -350,7 +353,14 @@ class SubjectMatteModel(InferenceModel):
                         original_size=original_size,
                         clear_old_inputs=False,
                     )
-                output = model(inference_session=session, frame=inputs["pixel_values"][0])
+                # The index is given: the session would count its frames for it, and finished ones are dropped below.
+                output = model(inference_session=session, frame=inputs["pixel_values"][0], frame_idx=index)
+                # The session keeps every frame and its outputs (12 MB or more each); only these are read again.
+                session.processed_frames.pop(index, None)
+                for stored in session.output_dict_per_obj.values():
+                    stored["non_cond_frame_outputs"].pop(index + 1 - memory, None)
+                    for outputs in stored.values():
+                        outputs.get(index, {}).pop("high_res_masks", None)
                 post_process = cast(Callable[..., list[Any]], processor.post_process_masks)
                 logits = post_process([output.pred_masks], original_sizes=inputs["original_sizes"], binarize=False)[0]
                 values = np.asarray(logits.float().cpu().numpy(), dtype=np.float32).reshape(-1, *logits.shape[-2:])
