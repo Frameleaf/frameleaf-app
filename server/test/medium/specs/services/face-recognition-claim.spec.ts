@@ -77,7 +77,13 @@ describe('face recognition inside a queue claim', () => {
     await store.initialize([queue, followups], worker);
     await store.setConcurrency(queue, 10);
     const jobs = new JobRepository({} as never, {} as never, {} as never, LoggingRepository.create(), db);
-    for (const name of [JobName.FacialRecognition, JobName.PersonGenerateThumbnail, JobName.PartnerPropagate]) {
+    // FL-1790: a recognised face also asks for its owner's merge suggestions to be worked out again (PersonCleanup)
+    for (const name of [
+      JobName.FacialRecognition,
+      JobName.PersonGenerateThumbnail,
+      JobName.PartnerPropagate,
+      JobName.PersonCleanup,
+    ]) {
       jobs['handlers'][name] = { queueName: name === JobName.FacialRecognition ? queue : followups } as never;
     }
     const mock = ctx.getMock(JobRepository);
