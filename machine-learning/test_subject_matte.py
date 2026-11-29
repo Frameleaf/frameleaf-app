@@ -9,6 +9,8 @@ is stubbed. Real-weight qualification is listed in README-semantic-mask.md.
 import base64
 import io
 import json
+import threading
+import time
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -248,6 +250,57 @@ class TestStream:
             image = decode(item["png"])
             assert image.mode == "L" and image.size == (16, 12)
 
+    def test_memory_stays_bounded_however_long_the_clip_is(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        torch = pytest.importorskip("torch")
+        transformers = pytest.importorskip("transformers")
+        from transformers.models.sam2.image_processing_sam2 import Sam2ImageProcessor
+        from transformers.models.sam2_video.video_processing_sam2_video import Sam2VideoVideoProcessor
+
+        def follow(prune: bool) -> tuple[list[np.ndarray], Any]:
+            torch.manual_seed(0)
+            model = stub_model(tmp_path, mocker, [[8, 12, 28, 32]])
+            model.device_name = "cpu"
+            config = transformers.Sam2VideoConfig(num_maskmem=2, max_object_pointers_in_encoder=3)
+            model.video_model = transformers.Sam2VideoModel(config).eval()
+            model.video_processor = transformers.Sam2VideoProcessor(
+                image_processor=Sam2ImageProcessor(), video_processor=Sam2VideoVideoProcessor()
+            )
+            sessions: list[Any] = []
+            init = model.video_processor.init_video_session
+
+            def keep(**kwargs: Any) -> Any:
+                session = init(**kwargs)
+                if not prune:
+
+                    class Kept(dict[int, Any]):
+                        def pop(self, *_: Any) -> None:
+                            return None
+
+                    session.processed_frames = Kept()
+                    session.obj_id_to_idx(1)
+                    for outputs in session.output_dict_per_obj.values():
+                        outputs["non_cond_frame_outputs"] = Kept()
+                sessions.append(session)
+                return session
+
+            mocker.patch.object(model.video_processor, "init_video_session", side_effect=keep)
+            points = {2: ([[20.0, 20.0]], [1])}
+            mattes = [matte for _, matte in model.follow(synthetic_clip(6), [8, 12, 28, 32], points)]
+            return mattes, sessions[0]
+
+        mattes, session = follow(prune=True)
+        assert session.processed_frames == {}
+        (stored,) = session.output_dict_per_obj.values()
+        assert sorted(stored["cond_frame_outputs"]) == [0, 2]
+        assert sorted(stored["non_cond_frame_outputs"]) == [4, 5]
+        assert all("high_res_masks" not in out for outputs in stored.values() for out in outputs.values())
+        # What is dropped is never read again: the same mattes as with everything kept.
+        kept, session = follow(prune=False)
+        assert len(session.processed_frames) == 6
+        assert len(kept) == len(mattes) == 6
+        for one, other in zip(mattes, kept):
+            np.testing.assert_array_equal(one, other)
+
 
 def entries(**options: Any) -> str:
     return json.dumps({"subject-matte": {"visual": {"modelName": MODEL_NAME, "options": options}}})
@@ -296,6 +349,54 @@ class TestEndpoint:
         body = lines(response.text)
         assert body[-1] == {"type": "done"}
         assert [item["index"] for item in body if item["type"] == "frame"] == [0, 1, 2]
+
+    def test_a_started_cut_out_outlives_a_busy_worker(
+        self, served: SubjectMatteModel, deployed_app: TestClient, mocker: MockerFixture
+    ) -> None:
+        from frameleaf_ml import main
+        from frameleaf_ml.inference_executor import InferenceExecutor
+
+        pool = InferenceExecutor(1)
+        mocker.patch.object(main, "thread_pool", pool)
+        follow = served.follow.side_effect  # type: ignore[attr-defined]
+
+        def crowded(*args: Any) -> Generator[tuple[int, np.ndarray], None, None]:
+            for item in follow(*args):
+                # Another request takes the slot this step is about to give back.
+                holder.append(pool.started.submit(time.sleep, 0.05))
+                yield item
+
+        holder: list[Any] = []
+        mocker.patch.object(served, "follow", side_effect=crowded)
+        try:
+            response = deployed_app.post(
+                "http://localhost:3003/subject-matte",
+                data={"entries": entries(matteWidth=16, matteHeight=12)},
+                files=frame_parts(synthetic_clip(3)),
+            )
+        finally:
+            pool.shutdown(wait=True)
+        assert len(holder) == 3
+        assert lines(response.text)[-1] == {"type": "done"}
+
+    def test_a_worker_with_no_room_for_a_clip_is_busy(
+        self, served: SubjectMatteModel, deployed_app: TestClient, mocker: MockerFixture
+    ) -> None:
+        from frameleaf_ml import main
+        from frameleaf_ml.inference_executor import InferenceExecutor
+
+        pool = InferenceExecutor(1)
+        mocker.patch.object(main, "thread_pool", pool)
+        release = threading.Event()
+        pool.submit(release.wait, 10)
+        try:
+            response = deployed_app.post(
+                "http://localhost:3003/subject-matte", data={"entries": entries()}, files=frame_parts(synthetic_clip(1))
+            )
+        finally:
+            release.set()
+            pool.shutdown(wait=True)
+        assert response.status_code == 503 and response.json()["detail"] == "ml_worker_busy"
 
     def test_refuses_frames_of_different_sizes(self, served: SubjectMatteModel, deployed_app: TestClient) -> None:
         clip = [*synthetic_clip(1), Image.new("RGB", (32, 32))]

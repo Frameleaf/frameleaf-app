@@ -15,7 +15,7 @@ from typing import Any
 from huggingface_hub import HfApi, snapshot_download
 
 from frameleaf_ml.config import log, settings
-from frameleaf_ml.models.base import InferenceModel, ModelUnavailableError, _is_missing_model
+from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelUnavailableError, _is_missing_model
 from frameleaf_ml.models.constants import is_custom_clip_model
 from frameleaf_ml.schemas import ModelFormat, ModelSession
 
@@ -59,7 +59,8 @@ def _cannot_use(repository: str, reason: str) -> ModelUnavailableError:
 
 
 def _hub_failure(repository: str, error: Exception) -> ModelUnavailableError:
-    if _is_missing_model(error):
+    missing = _is_missing_model(error)
+    if missing:
         message = f"We couldn't find '{repository}' on Hugging Face. Check the spelling and that the model is public."
     else:
         message = (
@@ -67,7 +68,7 @@ def _hub_failure(repository: str, error: Exception) -> ModelUnavailableError:
             "Check this server's internet connection and try again."
         )
     log.error(message, exc_info=error)
-    return ModelUnavailableError(message)
+    return ModelUnavailableError(message) if missing else ModelDownloadError(message)
 
 
 def _require_files(repository: str, present: set[str]) -> None:
