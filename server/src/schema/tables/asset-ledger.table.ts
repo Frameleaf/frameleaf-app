@@ -31,7 +31,7 @@ export class AssetLedgerTable {
   @Column({ type: 'timestamp with time zone' })
   addedAt!: Timestamp;
 
-  /** How it arrived: upload, shared-link, library-scan, partner-copy, studio, recovered, or unknown for rows found later. */
+  /** How it arrived: upload, library-scan, partner-copy, studio, recovered, or unknown for rows found later. */
   @Column({ type: 'text' })
   addedVia!: string;
 
