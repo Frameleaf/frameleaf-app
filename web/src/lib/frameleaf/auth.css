@@ -64,7 +64,7 @@
 }
 .auth-screen .auth-note {
   color: var(--fl-muted);
-  font-size: var(--fl-font-micro);
+  font-size: var(--fl-font-small);
 }
 /*
  * The lockup stands on the page by itself, with no plate (owner decision D7, 2026-10-16), at the
@@ -130,7 +130,7 @@
 .auth-screen .auth-field-hint {
   font-weight: 400;
   color: var(--fl-muted);
-  font-size: var(--fl-font-micro);
+  font-size: var(--fl-font-small);
 }
 .auth-screen .auth-password {
   position: relative;

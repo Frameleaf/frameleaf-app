@@ -1976,6 +1976,11 @@
       overflow-y: hidden;
       padding-inline: var(--fl-space-4);
       scrollbar-width: none;
+      /* The row fades out at its trailing edge, so a filter cut by the screen reads as "more this way". */
+      mask-image: linear-gradient(to right, #000 calc(100% - var(--fl-space-5)), transparent);
+    }
+    :global([dir='rtl']) .fl-boards-toolbar {
+      mask-image: linear-gradient(to left, #000 calc(100% - var(--fl-space-5)), transparent);
     }
     .fl-boards-toolbar > *,
     .fl-boards-toolbar-end > * {

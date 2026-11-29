@@ -56,6 +56,8 @@
 
   let { data }: { data: PageData } = $props();
   let errorMessage = $state('');
+  /** Which field the message is about, so only that one is marked: an empty password must not turn the email red. */
+  let errorField = $state<'email' | 'password' | 'both' | null>(null);
   let email = $state('');
   let password = $state('');
   let oauthError = $state('');
@@ -289,18 +291,22 @@
     const address = email.trim();
     if (!address) {
       errorMessage = $t('frameleaf_auth_error_email_required');
+      errorField = 'email';
       return;
     }
     if (!password) {
       errorMessage = $t('frameleaf_auth_error_password_required');
+      errorField = 'password';
       return;
     }
     if (!setRememberMePreference(rememberMe)) {
       errorMessage = $t('frameleaf_auth_error_storage_session_choice');
+      errorField = null;
       return;
     }
     try {
       errorMessage = '';
+      errorField = null;
       passwordChanged = false;
       loading = true;
       const user = await login({ loginCredentialDto: { email: address, password, rememberMe, twoFactor: true } });
@@ -318,6 +324,7 @@
         return;
       }
       errorMessage = getServerErrorMessage(error) || $t('errors.incorrect_email_or_password');
+      errorField = 'both';
       password = '';
       rejected = true;
     } finally {
@@ -352,6 +359,7 @@
     twoStep = null;
     password = '';
     errorMessage = '';
+    errorField = null;
   };
 
   const handleOAuthLogin = async () => {
@@ -562,7 +570,7 @@
               autocomplete={passkeysHere ? 'username webauthn' : 'username'}
               autofocus
               bind:value={email}
-              aria-invalid={!!errorMessage || undefined}
+              aria-invalid={(!!errorMessage && (errorField === 'email' || errorField === 'both')) || undefined}
               placeholder={$t('frameleaf_auth_email_placeholder')}
             />
           </div>
@@ -571,7 +579,7 @@
             label={$t('frameleaf_auth_password')}
             autocomplete="current-password"
             bind:value={password}
-            invalid={!!errorMessage}
+            invalid={!!errorMessage && (errorField === 'password' || errorField === 'both')}
           />
           <div class="auth-row">
             <label class="auth-check"
