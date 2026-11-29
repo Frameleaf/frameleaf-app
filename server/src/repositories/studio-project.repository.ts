@@ -7,7 +7,7 @@ import { extname, isAbsolute, join } from 'node:path';
 import type { Kysely, RawBuilder, Selectable, Transaction } from 'kysely';
 import type { StudioDeclaredGenerated, StudioDeclaredImport } from 'src/services/studio-resource.service.js';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { AlbumKind, StorageFolder } from 'src/enum.js';
+import { AlbumKind, MediaOperationKind, MediaOperationStatus, StorageFolder, StudioPreviewStatus } from 'src/enum.js';
 import { PhysicalFileRepository, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import {
   STUDIO_REVISION_MAX_BYTES,
@@ -28,6 +28,7 @@ import {
 } from 'src/utils/studio-import-provenance.js';
 import { STUDIO_IMPORT_MAX_PER_PROJECT } from 'src/utils/studio-imports.js';
 import { STUDIO_MAX_REFERENCES, isStudioIdentifier, isStudioUuid } from 'src/utils/studio-resources.js';
+import { type StudioRevisionThinningRow, planStudioRevisionThinning } from 'src/utils/studio-revision-thinning.js';
 
 export type StudioGeneratedResource = StudioDeclaredGenerated & {
   projectId: string;
@@ -257,7 +258,8 @@ const leaseExpiry = (leaseMs: number) => sql<Date>`now() + ${sql.lit(leaseMs)} *
  * Every write that decides a race is a conditional statement whose guard is in the `WHERE`
  * clause, so two editors saving at once resolve in Postgres rather than in application code:
  * the head pointer moves exactly once, the loser updates zero rows and is told so, and nothing is
- * ever applied over somebody's work. Revision rows are never updated; history only appends.
+ * ever applied over somebody's work. Revision rows are never updated; history only appends, and
+ * only a full history loses old plain autosaves.
  */
 @Injectable()
 export class StudioProjectRepository {
@@ -1145,16 +1147,6 @@ export class StudioProjectRepository {
         const owner = await lockStudioImportProject(trx, append.projectId);
         if (!owner) return { status: 'rejected' as const };
         await assertStudioStorageAdmission(trx, owner.ownerId, append.graphBytes);
-        const {
-          rows: [history],
-        } = await sql<{ count: number; bytes: number }>`SELECT count(*)::int AS count,
-          coalesce(sum("graphBytes"),0)::float8 AS bytes FROM studio_project_revision WHERE "projectId"=${append.projectId}::uuid`.execute(
-          trx,
-        );
-        if (history.count >= STUDIO_REVISION_MAX_COUNT || history.bytes + append.graphBytes > STUDIO_REVISION_MAX_BYTES)
-          throw new PayloadTooLargeException(
-            'Studio revision history limit reached; duplicate the project to continue editing',
-          );
         const head = await trx
           .updateTable('studio_project')
           .set({
@@ -1171,6 +1163,8 @@ export class StudioProjectRepository {
         if (!head) {
           return { status: 'rejected' as const };
         }
+        // Only an accepted save makes room, and a save that then fails takes the thinning back.
+        await this.thinRevisions(trx, owner.ownerId, append);
         try {
           const revision = await trx
             .insertInto('studio_project_revision')
@@ -1202,6 +1196,73 @@ export class StudioProjectRepository {
       }
       throw error;
     }
+  }
+  /**
+   * Make room in the project's history for `append` by dropping plain autosaves
+   * ({@link planStudioRevisionThinning}), or refuse the save when that cannot make enough.
+   *
+   * The caller holds the project row, so no revision is added, restored or commented on meanwhile.
+   * A revision stays when anything names it: a restore (both ends), a comment, generated media, an
+   * export version, a preview frame still being made, or a media operation of this project (by
+   * number, digest or row id). Finished previews do not count: they are only ever served for the
+   * head. There are no named revisions to consider.
+   */
+  private async thinRevisions(
+    trx: Transaction<DB>,
+    ownerId: string,
+    append: Pick<StudioRevisionAppend, 'projectId' | 'graphBytes' | 'restoredFromRevision'>,
+  ): Promise<void> {
+    const {
+      rows: [history],
+    } = await sql<{ count: number; bytes: number }>`SELECT count(*)::int AS count,
+      coalesce(sum("graphBytes"),0)::float8 AS bytes FROM studio_project_revision WHERE "projectId"=${append.projectId}::uuid`.execute(
+      trx,
+    );
+    if (history.count < STUDIO_REVISION_MAX_COUNT && history.bytes + append.graphBytes <= STUDIO_REVISION_MAX_BYTES)
+      return;
+
+    const finished = [MediaOperationStatus.Completed, MediaOperationStatus.Cancelled, MediaOperationStatus.Failed];
+    const previews = [MediaOperationKind.StudioPreview, MediaOperationKind.StudioPreviewStream];
+    const { rows } = await sql<StudioRevisionThinningRow>`
+      WITH operation AS MATERIALIZED (
+        SELECT "revisionId", jsonb_build_array(snapshot, settings, result) AS document
+        FROM media_operation
+        WHERE ("projectId"=${append.projectId}
+            OR ("ownerId"=${ownerId}::uuid
+              AND (snapshot->>'projectId'=${append.projectId} OR result->>'projectId'=${append.projectId})))
+          AND NOT (kind IN (${sql.join(previews)}) AND status IN (${sql.join(finished)}))
+      ),
+      referenced AS MATERIALIZED (
+        SELECT revision::text AS key FROM studio_project_comment WHERE "projectId"=${append.projectId}::uuid
+        UNION SELECT "sourceRevision"::text FROM studio_generated_resource WHERE "projectId"=${append.projectId}::uuid
+        UNION SELECT revision::text FROM studio_export_version WHERE "projectId"=${append.projectId}::uuid
+        UNION SELECT "restoredFromRevision"::text FROM studio_project_revision WHERE "projectId"=${append.projectId}::uuid
+        UNION SELECT ${append.restoredFromRevision}::int::text
+        UNION SELECT "projectRevision"::text FROM studio_preview_frame WHERE "projectId"=${append.projectId}
+          AND status IN (${sql.join([StudioPreviewStatus.Pending, StudioPreviewStatus.Rendering])})
+        UNION SELECT "revisionId" FROM operation
+        -- Every "revision", "projectRevision", "sourceRevision"... a job recorded, at any depth.
+        UNION SELECT value #>> '{}' FROM operation, jsonb_path_query(document,
+          '$.** ? (@.type() == "object").keyvalue() ? (@.key like_regex "revisions?$" flag "i").value[*]') AS value
+      )
+      SELECT item.revision, item."createdAt", item."graphBytes",
+        (item."restoredFromRevision" IS NOT NULL OR EXISTS (SELECT 1 FROM referenced
+          WHERE key IN (item.revision::text, item.digest, item.id::text))) AS referenced
+      FROM studio_project_revision item WHERE item."projectId"=${append.projectId}::uuid
+      ORDER BY item.revision`.execute(trx);
+    const dropped = planStudioRevisionThinning(rows, append.graphBytes, {
+      maxCount: STUDIO_REVISION_MAX_COUNT,
+      maxBytes: STUDIO_REVISION_MAX_BYTES,
+    });
+    if (!dropped)
+      throw new PayloadTooLargeException(
+        'Studio revision history limit reached; duplicate the project to continue editing',
+      );
+    await trx
+      .deleteFrom('studio_project_revision')
+      .where('projectId', '=', append.projectId)
+      .where('revision', 'in', dropped)
+      .execute();
   }
   async getRevision(projectId: string, revision: number): Promise<StudioProjectRevision | undefined> {
     return this.db
@@ -1377,21 +1438,30 @@ export class StudioProjectRepository {
   /** Returns `undefined` when `(projectId, requestKey)` already exists; the caller re-reads it. */
   async createComment(comment: StudioCommentCreate): Promise<StudioProjectComment | undefined> {
     try {
-      return (await this.write((db) =>
-        db
+      return (await this.write(async (db) => {
+        // Waits for a save that may be thinning the history, and holds off the next one.
+        await db
+          .selectFrom('studio_project')
+          .select('id')
+          .where('id', '=', comment.projectId)
+          .forKeyShare()
+          .executeTakeFirst();
+        return db
           .insertInto('studio_project_comment')
           .values({
             projectId: comment.projectId,
             authorId: comment.authorId,
-            revision: comment.revision,
+            // The revision the reviewer had open may have been thinned: pin to the one before it.
+            revision: sql<number>`coalesce((SELECT max(revision) FROM studio_project_revision
+              WHERE "projectId"=${comment.projectId}::uuid AND revision <= ${comment.revision}::int), ${comment.revision}::int)`,
             timeNum: String(comment.timeNum),
             timeDen: String(comment.timeDen),
             text: comment.text,
             requestKey: comment.requestKey,
           })
           .returningAll()
-          .executeTakeFirstOrThrow(),
-      )) as unknown as StudioProjectComment;
+          .executeTakeFirstOrThrow();
+      })) as unknown as StudioProjectComment;
     } catch (error) {
       if (isUniqueViolation(error)) {
         return undefined;

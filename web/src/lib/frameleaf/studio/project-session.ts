@@ -192,6 +192,9 @@ export const readStudioConflict = (error: unknown): StudioConflict | null => {
 /** The server refused the request itself (`400`): sending it again unchanged cannot succeed. */
 const isBadRequest = (error: unknown): boolean => httpFailure(error)?.status === 400;
 
+/** There is no room for this document (`413`): sending it again unchanged cannot succeed. */
+const isTooLarge = (error: unknown): boolean => httpFailure(error)?.status === 413;
+
 const isNotFound = (error: unknown): boolean => {
   const status = httpFailure(error)?.status;
   return status === 404 || status === 403;
@@ -948,6 +951,19 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
           emit({ status: 'error', error: message });
           return;
         }
+        if (isTooLarge(error)) {
+          // Final for this document: it stays in memory for Save as copy. The next edit, or the person
+          // saving again once there is room, makes a fresh attempt. A creation that was refused made
+          // no project, so the next one starts over with the newest document.
+          if (creating) {
+            creating = null;
+            current.requestKey = null;
+          }
+          cancel(retry);
+          retry = null;
+          emit({ status: 'error', error: error instanceof Error ? error.message : String(error) });
+          return;
+        }
         if (!isOnline()) {
           emit({ status: 'offline' });
           return;
@@ -1320,10 +1336,14 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
 
     async saveAsCopy(name) {
       const graph = draft?.graph ?? state.project.graph;
-      if (graph === null || graph === undefined) {
+      if (committing || graph === null || graph === undefined) {
         return null;
       }
+      // Until the copy is decided nothing is staged or sent: the editor keeps a newer edit and sends
+      // it to whichever project is open afterwards.
+      committing = true;
       const previous = generation;
+      const previousStatus = state.status;
       generation += 1;
       const gen = generation;
       stopTimers();
@@ -1347,12 +1367,19 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
       } catch (error) {
         if (gen === generation) {
           generation = previous;
+          // The draft waits for the same decision as before, and the lease is kept alive for it.
+          const undecided = ['conflict', 'lease-lost', 'review'].includes(previousStatus);
           emit({
-            status: state.conflict ? 'conflict' : 'error',
+            status: undecided ? previousStatus : isOnline() ? 'error' : 'offline',
             error: error instanceof Error ? error.message : String(error),
           });
+          if (state.project.hasLease) {
+            scheduleRenewal(previous);
+          }
         }
         return null;
+      } finally {
+        committing = false;
       }
     },
 

@@ -7,6 +7,7 @@ import { AuthSession } from 'src/database.js';
 import { AssetRestorationStatus } from 'src/dtos/asset-restoration.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetFileType, AssetLockReason, AssetType, AssetVisibility, ColorTransfer, JobName } from 'src/enum.js';
+import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import {
   STUDIO_GRANT_TTL_SECONDS,
   StudioAuthorizedManifest,
@@ -2210,6 +2211,68 @@ describe(StudioResourceService.name, () => {
         expect.any(String),
         { expiresIn: STUDIO_GRANT_TTL_SECONDS },
       );
+    });
+
+    describe('for an operation that keeps its source admission', () => {
+      const sources = async (count: number) => {
+        const crypto = new CryptoRepository();
+        mocks.crypto.signJwt.mockImplementation((...args) => crypto.signJwt(...args));
+        mocks.crypto.verifyJwt.mockImplementation((...args) => crypto.verifyJwt(...args));
+        const assets = Array.from({ length: count }, () => ownedVideo());
+        mocks.asset.getByIds.mockImplementation((ids) =>
+          Promise.resolve(assets.filter((asset) => ids.includes(asset.id)) as never),
+        );
+        mocks.access.asset.checkOwnerAccess.mockImplementation((_, ids) => Promise.resolve(new Set(ids)));
+        const { manifest } = await sut.resolveProjectResources(
+          auth,
+          context(sequenceWith(...assets.map((asset) => ({ assetId: asset.id })))),
+        );
+        const epochs = structuredClone(manifest.sourceEpochs!);
+        const [grant] = sut.issueReadGrants(manifest, { workerId: 'worker-1', sourceEpochs: epochs });
+        const verify = (sourceEpochs?: typeof epochs) =>
+          sut.verifyReadGrant(grant.token, { workerId: 'worker-1', auth, sourceEpochs });
+        return { manifest, epochs, grant, verify };
+      };
+
+      it('issues grants of one size however many sources the project has', async () => {
+        const one = await sources(1);
+        const many = await sources(200);
+        expect(many.epochs).toHaveLength(200);
+        expect(many.grant.token).toHaveLength(one.grant.token.length);
+        await expect(many.verify(many.epochs)).resolves.toMatchObject({ valid: true, grant: { v: 3 } });
+        // The same admission read back from storage, in any order.
+        await expect(many.verify(many.epochs.toReversed())).resolves.toMatchObject({ valid: true });
+      });
+
+      it('verifies only with exactly the admission it was issued for', async () => {
+        const { epochs, verify } = await sources(3);
+        const refused = { valid: false, reason: 'invalid-token' };
+        await expect(verify()).resolves.toMatchObject(refused);
+        await expect(verify([])).resolves.toMatchObject(refused);
+        await expect(verify(epochs.slice(1))).resolves.toMatchObject(refused);
+        await expect(verify([...epochs, { ...epochs[0], assetId: newUuid() }])).resolves.toMatchObject(refused);
+        await expect(verify(epochs.with(2, { ...epochs[2], epoch: '1' }))).resolves.toMatchObject(refused);
+        await expect(verify(epochs.with(2, { ...epochs[2], ownerId: newUuid() }))).resolves.toMatchObject(refused);
+      });
+
+      it('stops when any source of the project moves to another epoch', async () => {
+        const { epochs, verify } = await sources(3);
+        mocks.integrityReport.sourceEpochs.mockImplementation((ids) =>
+          Promise.resolve(
+            epochs
+              .filter((row) => ids.includes(row.assetId))
+              .map((row) => (row.assetId === epochs[2].assetId ? { ...row, epoch: '1' } : row)),
+          ),
+        );
+        await expect(verify(epochs)).resolves.toMatchObject({ valid: false, reason: 'invalid-token' });
+      });
+
+      it('issues nothing under an admission that does not cover the manifest', async () => {
+        const { manifest, epochs } = await sources(3);
+        expect(() => sut.issueReadGrants(manifest, { workerId: 'worker-1', sourceEpochs: epochs.slice(1) })).toThrow(
+          BadRequestException,
+        );
+      });
     });
 
     it('issues a preview grant bound to the manifest digest', () => {

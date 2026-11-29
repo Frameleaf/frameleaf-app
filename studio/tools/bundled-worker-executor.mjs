@@ -10,7 +10,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { prepareClaimFonts } from './bundled-worker-fonts.mjs';
-import { holdLease } from './bundled-worker-client.mjs';
+import { VERIFY_TIMEOUT_MS, holdLease } from './bundled-worker-client.mjs';
 import { audioPlan, encodeArgs, runFfmpeg } from './bundled-worker-formats.mjs';
 import { writeHdrMaster } from './bundled-worker-hdr.mjs';
 import { BundledRefusal, bundledRecipe, outputMismatch } from './bundled-worker-recipe.mjs';
@@ -53,7 +53,9 @@ export async function executeBundledClaim(claim, context) {
     intervalMs: Math.min(context.heartbeatIntervalMs ?? 30_000, Math.floor(claim.leaseMs / 3)),
     outputBytes: () => outputBytes,
   });
-  const post = (pathname, body) => client.post(`${root}${pathname}`, { ...binding, ...body }, { signal: lease.signal });
+  const post = (pathname, body, options) =>
+    client.post(`${root}${pathname}`, { ...binding, ...body }, { ...options, signal: lease.signal });
+  const verifying = { timeoutMs: VERIFY_TIMEOUT_MS };
   let folder;
   let outcome = 'failed';
   let failure;
@@ -71,18 +73,22 @@ export async function executeBundledClaim(claim, context) {
         checkpoint.sequence === 0 && checkpoint.chunkKey === recipe.chunkKey && checkpoint.state === 'complete',
     );
 
-    const planned = await post('/checkpoints', {
-      sequence: 0,
-      chunkKey: recipe.chunkKey,
-      inputDigest: claim.artifactInputDigest,
-      historyDigest: recipe.historyDigest,
-      configDigest: recipe.configDigest,
-      seed: null,
-      timebase: recipe.timebase,
-      startTicks: '0',
-      endTicks: recipe.endTicks,
-      requiresSequentialContext: false,
-    });
+    const planned = await post(
+      '/checkpoints',
+      {
+        sequence: 0,
+        chunkKey: recipe.chunkKey,
+        inputDigest: claim.artifactInputDigest,
+        historyDigest: recipe.historyDigest,
+        configDigest: recipe.configDigest,
+        seed: null,
+        timebase: recipe.timebase,
+        startTicks: '0',
+        endTicks: recipe.endTicks,
+        requiresSequentialContext: false,
+      },
+      verifying,
+    );
     if (!planned?.accepted) throw new BundledRefusal('plan_refused', 'The server refused the export plan.');
 
     if (resumable) {
@@ -138,11 +144,11 @@ export async function executeBundledClaim(claim, context) {
 
     await lease.beat();
     const complete = { artifactSequence: 0, resultAssetId: null };
-    const validated = await post('/validate', complete);
+    const validated = await post('/validate', complete, verifying);
     if (!validated?.accepted)
       throw new BundledRefusal('validation_refused', 'The server could not validate the rendered file.');
     await lease.beat();
-    const completed = await post('/complete', complete);
+    const completed = await post('/complete', complete, verifying);
     if (!completed?.accepted)
       throw new BundledRefusal('completion_refused', 'The server did not accept the finished export.');
     outcome = 'completed';

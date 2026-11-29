@@ -17,7 +17,7 @@ import { readResolve } from 'src/utils/studio-interchange/readers/resolve.js';
 import { InterchangeSidecar, applySidecars } from 'src/utils/studio-interchange/readers/sidecars.js';
 import { INTERCHANGE_ZIP_LIMITS, MAX_DOCUMENT_BYTES } from 'src/utils/studio-interchange/readers/zip-limits.js';
 
-/** The file kinds the import accepts, by extension. */
+/** The file kinds the import accepts, by extension; {@link readInterchangeFile} reads exactly these. */
 export const INTERCHANGE_EXTENSIONS = [
   'fcpxml',
   'fcpxmld',
@@ -28,6 +28,8 @@ export const INTERCHANGE_EXTENSIONS = [
   'edl',
   'prproj',
   'aaf',
+  'drp',
+  'drt',
 ] as const;
 export const INTERCHANGE_SIDECAR_EXTENSIONS = ['cdl', 'cc', 'ccc', 'cube'] as const;
 
@@ -99,7 +101,7 @@ export const readInterchangeFile = async (
   source: ZipByteSource | Buffer,
   options: { sidecars?: readonly InterchangeSidecar[]; rate?: { num: number; den: number } } = {},
 ): Promise<InterchangeReadResult> => {
-  const extension = extensionOf(name);
+  const extension = extensionOf(name) as (typeof INTERCHANGE_EXTENSIONS)[number];
   const zip = Buffer.isBuffer(source) ? bufferSource(source) : source;
   const whole = async () => {
     if (zip.size > MAX_DOCUMENT_BYTES) {
@@ -148,6 +150,8 @@ export const readInterchangeFile = async (
       break;
     }
     default: {
+      // Every accepted extension has a reader above, and only those do.
+      extension satisfies never;
       throw new InterchangeReadError('unsupported', 'Frameleaf cannot read this kind of project file yet');
     }
   }

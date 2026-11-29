@@ -2147,6 +2147,29 @@ describe(RenderWorkerService.name, () => {
         expect(mocks.asset.getById).not.toHaveBeenCalled();
       });
 
+      it('re-verifies the grant with the source admission the operation keeps', async () => {
+        const sourceEpochs = [{ assetId: 'clip-1', ownerId: OWNER_A, epoch: '0' }];
+        vi.mocked(workers.getClaimedByWorker).mockResolvedValue({
+          ...studioClaimed,
+          snapshot: { ...studioClaimed.snapshot, sourceEpochs },
+        } as never);
+        studioResources.verifyReadGrant.mockResolvedValue(
+          verified(
+            { kind: StudioResourceKind.LibraryAsset, id: 'clip-1', key: 'library-asset:clip-1' },
+            '/library/owner-a/clip-1.mov',
+          ),
+        );
+        await sut.readInput(
+          SESSION_A,
+          studioClaimed.id,
+          studioGrant({ inputId: 'library-asset:clip-1', resourceId: 'clip-1', token: 'fl90-clip-1' }),
+        );
+        expect(studioResources.verifyReadGrant).toHaveBeenCalledWith(
+          'fl90-clip-1',
+          expect.objectContaining({ sourceEpochs }),
+        );
+      });
+
       it('refuses a valid Studio grant issued for another project revision', async () => {
         studioResources.verifyReadGrant.mockResolvedValue(
           verified(

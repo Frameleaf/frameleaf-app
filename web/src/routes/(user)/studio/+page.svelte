@@ -99,6 +99,7 @@
     STUDIO_DRAFT_PROJECT_ID,
     type StudioProjectSessionState,
   } from '$lib/frameleaf/studio/project-session';
+  import { saveStudioWork, studioUnsavedKey } from '$lib/frameleaf/studio/save-work';
   import { loadStudioWorkspace, saveStudioWorkspaceLayout } from '$lib/frameleaf/studio/workspace';
   import { readEditorContinuity, reportStudioPlayhead } from '$lib/frameleaf/editor-continuity';
   import { downloadBlob, getPeopleThumbnailUrl, getProfileImageUrl } from '$lib/utils';
@@ -800,16 +801,17 @@
         // The server renders stored revisions only. Edits still waiting for the autosave
         // debounce are stored first, so the frame shows what the person is looking at rather
         // than the revision before their last change. A failed save leaves its own status.
-        if (sessionState?.hasDraft && writable) {
-          await session.flush().catch(() => {});
-        }
+        // A document the server refused is not sent again by moving the playhead.
+        const refused = sessionState?.status === 'error' && sessionState.hasDraft;
+        const stored = !refused && (await saveStudioWork({ session }));
 
         if (!previewRequestGate.isCurrent(request)) {
           return project.revision;
         }
 
         const revision = storedRevision;
-        if (revision === null) {
+        if (!stored || revision === null) {
+          void resetPreview();
           preview = unsavedStudioPreviewView();
           return project.revision;
         }
@@ -833,8 +835,9 @@
       },
       'project.exportBundle': async (envelope) => {
         // A bundle is made from the stored revision, so edits waiting for autosave go first.
-        if (sessionState?.hasDraft && writable) {
-          await session.flush().catch(() => {});
+        if (!(await saveWork())) {
+          toastManager.danger($t('frameleaf_studio_bundle_export_failed'));
+          throw new Error('The newest edits are not stored');
         }
         return bundleHandlers['project.exportBundle'](envelope);
       },
@@ -1489,11 +1492,11 @@
       toastManager.primary($t('frameleaf_studio_export_caption_languages_saved', { values: { languages } }));
     }
   };
-  /** How long Export waits for the editor to hand over an edit it has marked but not staged yet. */
+  /** How long a save waits for the editor to hand over an edit it has marked but not staged yet. */
   const EDITOR_STAGE_WAIT_MS = 3000;
   let stagedWaiters: Array<() => void> = [];
   $effect(() => {
-    if (!dirty || sessionState?.hasDraft) {
+    if (!dirty) {
       const waiting = stagedWaiters;
       stagedWaiters = [];
       for (const resolve of waiting) {
@@ -1501,10 +1504,10 @@
       }
     }
   });
-  /** Resolves true once the editor's latest edit is staged with the session (or there is none). */
+  /** Resolves true once the editor's latest edit is staged with the session (or there is none): it stays dirty until then. */
   const editorStaged = () =>
     new Promise<boolean>((resolve) => {
-      if (!dirty || sessionState?.hasDraft) {
+      if (!dirty) {
         resolve(true);
         return;
       }
@@ -1518,6 +1521,8 @@
       }, EDITOR_STAGE_WAIT_MS);
       stagedWaiters.push(done);
     });
+  /** True once everything up to the editor's newest edit is stored. */
+  const saveWork = () => saveStudioWork({ session, dirty: () => dirty, editorStaged });
 
   /**
    * FL-674: the dialog picks its options from what the server knows about the project's sources
@@ -1526,23 +1531,9 @@
    * that fails, or a session that can no longer write, leaves the dialog closed and says why.
    */
   const openVideoExport = async () => {
-    if ((dirty || sessionState?.hasDraft) && writable) {
-      if (!(await editorStaged())) {
-        toastManager.danger($t('frameleaf_studio_export_failed'));
-        return;
-      }
-      try {
-        await session.flush();
-      } catch (error) {
-        handleError(error, $t('frameleaf_studio_export_failed'));
-        return;
-      }
-      // The session reports a failed save in its state rather than throwing: the edit is still unsaved,
-      // or the project was lost (a 404 clears the draft and leaves the session forbidden).
-      if (session.state.hasDraft || !writable || forbidden || accessLost) {
-        toastManager.danger($t('frameleaf_studio_export_failed'));
-        return;
-      }
+    if (!(await saveWork())) {
+      toastManager.danger($t('frameleaf_studio_export_failed'));
+      return;
     }
     if (!pendingDeliveries) {
       deliveryResults = [];
@@ -1569,20 +1560,16 @@
   };
   /** Keep a reviewed batch's key until admission is acknowledged so retries reuse accepted jobs. */
   const onExportVideo = async (choice: StudioExportChoice) => {
-    if (sessionState?.hasDraft && writable) {
-      try {
-        await session.flush();
-      } catch (error) {
-        handleError(error, $t('frameleaf_studio_export_failed'));
-        return;
-      }
-    }
-    const revision = storedRevision;
-    if (revision === null) {
-      return;
-    }
     exporting = true;
     try {
+      if ((dirty || sessionState?.hasDraft) && !(await saveWork())) {
+        toastManager.danger($t('frameleaf_studio_export_failed'));
+        return;
+      }
+      const revision = storedRevision;
+      if (revision === null) {
+        return;
+      }
       if (pendingDeliveries && !choice.deliveries) {
         throw new Error('studio_export_batch_changed');
       }
@@ -1747,6 +1734,7 @@
     try {
       const id = await session.saveAsCopy($t('frameleaf_studio_copy_name', { values: { name: project.name } }));
       if (!id) {
+        toastManager.danger($t('frameleaf_locked_rules_save_failed'));
         return;
       }
       // Same route, new project: the URL follows without re-running the load or remounting.
@@ -1860,6 +1848,7 @@
     releaseCommandEngine();
     void previewClient.dispose();
     void streamClient.dispose();
+    leaveTarget = null;
     void session.dispose();
   });
 
@@ -1870,11 +1859,11 @@
    */
   let leaveOpen = $state(false);
   let leaveBusy = $state(false);
+  /** Save and leave could not store everything; nothing was discarded. */
+  let leaveFailed = $state(false);
   let leaveTarget: URL | null = null;
   /** Set once the person has decided, so the navigation they asked for is not held a second time. */
   let leaveDecided = false;
-  const canSaveAndLeave = $derived(writable && sessionState?.hasDraft === true);
-
   beforeNavigate((navigation) => {
     if (leaveDecided || accessLost || forbidden) {
       return;
@@ -1888,6 +1877,7 @@
       return;
     }
     leaveTarget = navigation.to.url;
+    leaveFailed = false;
     leaveOpen = true;
   });
 
@@ -1905,12 +1895,26 @@
     }
   };
   const saveAndLeave = async () => {
+    if (leaveBusy) {
+      return;
+    }
+    const target = leaveTarget;
     leaveBusy = true;
+    leaveFailed = false;
     try {
-      await session.flush();
-      await leaveNow();
-    } catch (error) {
-      handleError(error, $t('frameleaf_studio_save_failed'));
+      const stored = await saveWork();
+      // Closed meanwhile, or asked about another place: the person has not chosen to leave for this one.
+      if (!leaveOpen || leaveTarget !== target) {
+        return;
+      }
+      if (stored) {
+        await leaveNow();
+      } else if (forbidden || accessLost) {
+        // The page says the project is gone; there is nothing left to ask about.
+        leaveOpen = false;
+      } else {
+        leaveFailed = true;
+      }
     } finally {
       leaveBusy = false;
     }
@@ -2123,12 +2127,15 @@
 
 <Dialog bind:open={leaveOpen} title={$t('frameleaf_studio_leave_title')} closeLabel={$t('close')}>
   <p class="fl-studio-leave">{$t('frameleaf_studio_unsaved_confirm')}</p>
+  {#if leaveFailed && (dirty || sessionState?.hasDraft)}
+    <p class="fl-studio-leave fl-studio-leave-error" role="alert">{$t(studioUnsavedKey(saveStatus))}</p>
+  {/if}
   {#snippet actions()}
     <Button initialFocus onclick={() => (leaveOpen = false)}>{$t('frameleaf_studio_leave_stay')}</Button>
     <Button variant="danger" disabled={leaveBusy} onclick={() => void leaveNow()}>
       {$t('frameleaf_studio_leave_discard')}
     </Button>
-    {#if canSaveAndLeave}
+    {#if writable}
       <Button variant="primary" disabled={leaveBusy} onclick={() => void saveAndLeave()}>
         {$t('frameleaf_studio_leave_save')}
       </Button>
@@ -2150,5 +2157,8 @@
     margin: var(--fl-space-3) 0 0;
     max-width: 28rem;
     color: var(--fl-muted);
+  }
+  .fl-studio-leave-error {
+    color: var(--fl-danger);
   }
 </style>

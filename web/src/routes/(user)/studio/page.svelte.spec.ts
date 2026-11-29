@@ -6,8 +6,9 @@ import {
   StudioExportSubtitleMode,
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
-import { render } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
+import { beforeNavigate, goto } from '$app/navigation';
 import { studioCaptionExportSidecars } from '$lib/frameleaf/studio/caption-languages';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { downloadBlob } from '$lib/utils';
@@ -42,7 +43,6 @@ vi.mock('$lib/components/frameleaf/StudioHost.svelte', () => ({
   },
 }));
 vi.mock('$lib/components/frameleaf/StudioBundleExportDialog.svelte', () => ({ default: () => {} }));
-vi.mock('$lib/components/frameleaf/Dialog.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/components/frameleaf/StudioExportDialog.svelte', () => ({
   default: (_anchor: unknown, props: NonNullable<typeof harness.exportDialog>) => {
     harness.exportDialog = props;
@@ -208,7 +208,12 @@ describe('opening the export dialog (FL-674)', () => {
     const { state, onChange } = harness.session!;
     state.hasDraft = true;
     onChange({ ...state });
+    await settle();
+    // Newer work may still be with the editor: it says when everything is staged.
+    expect(harness.exportDialog?.open).toBeFalsy();
+    harness.host!.services.setDirty(false);
     await vi.waitFor(() => expect(harness.exportDialog?.open).toBe(true));
+    expect(state.hasDraft).toBe(false);
   });
 
   it('keeps the dialog closed when the edit is never staged', async () => {
@@ -233,6 +238,139 @@ describe('opening the export dialog (FL-674)', () => {
     await settle();
     expect(harness.exportDialog?.open).toBeFalsy();
   });
+});
+
+describe('leaving with unsaved work', () => {
+  const asked = async ({ hasDraft = true, dirty = false } = {}) => {
+    harness.hasDraft = hasDraft;
+    authManager.setUser(userAdminFactory.build());
+    const view = render(StudioPage, { data });
+    await vi.waitFor(() => expect(harness.host).toBeDefined());
+    await tick();
+    if (dirty) {
+      harness.host!.services.setDirty(true);
+      await tick();
+    }
+    const cancel = vi.fn();
+    const guard = vi.mocked(beforeNavigate).mock.calls.at(-1)![0];
+    guard({ cancel, willUnload: false, to: { url: new URL('/photos', location.href) } } as never);
+    expect(cancel).toHaveBeenCalled();
+    await tick();
+    return view;
+  };
+  const save = () => screen.getByText('frameleaf_studio_leave_save').closest('button')!;
+  const settle = async () => {
+    for (let index = 0; index < 8; index++) {
+      await tick();
+    }
+  };
+
+  afterEach(() => {
+    harness.hasDraft = false;
+    harness.flush = undefined;
+    harness.host = undefined;
+  });
+
+  it('leaves once the draft is stored', async () => {
+    await asked();
+    await fireEvent.click(save());
+    await vi.waitFor(() => expect(goto).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ['error', 'frameleaf_locked_rules_save_failed'],
+    ['offline', 'frameleaf_studio_offline_saving'],
+    ['dirty', 'frameleaf_studio_save_failed'],
+    ['conflict', 'frameleaf_studio_conflict_body'],
+  ])('stays and says why when the save ends as %s', async (status, message) => {
+    await asked();
+    harness.flush = async (state) => {
+      Object.assign(state, { status, hasDraft: true, error: 'refused' });
+    };
+    await fireEvent.click(save());
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(goto).not.toHaveBeenCalled();
+    expect(screen.getByText('frameleaf_studio_leave_title')).toBeInTheDocument();
+    expect(harness.session!.state.hasDraft).toBe(true);
+  });
+
+  it('offers Save for work the editor has not staged, and waits for it', async () => {
+    await asked({ hasDraft: false, dirty: true });
+    await fireEvent.click(save());
+    await settle();
+    expect(goto).not.toHaveBeenCalled();
+
+    const { state, onChange } = harness.session!;
+    state.hasDraft = true;
+    onChange({ ...state });
+    harness.host!.services.setDirty(false);
+    await vi.waitFor(() => expect(goto).toHaveBeenCalledTimes(1));
+    expect(state.hasDraft).toBe(false);
+  });
+
+  it('saves once however often Save is pressed', async () => {
+    await asked();
+    const pending = deferredPromise<undefined>();
+    let saves = 0;
+    harness.flush = async () => {
+      saves++;
+      await pending.promise;
+    };
+    const button = save();
+    await Promise.all([fireEvent.click(button), fireEvent.click(button)]);
+    pending.resolve(undefined);
+    await vi.waitFor(() => expect(goto).toHaveBeenCalledTimes(1));
+    expect(saves).toBe(1);
+  });
+
+  it('stays when the person chose Stay, or the page closed, during the save', async () => {
+    for (const close of [
+      async () => void (await fireEvent.click(screen.getByText('frameleaf_studio_leave_stay'))),
+      async (view: { unmount: () => void }) => view.unmount(),
+    ]) {
+      const view = await asked();
+      const pending = deferredPromise<undefined>();
+      harness.flush = async () => void (await pending.promise);
+      await fireEvent.click(save());
+      await close(view);
+      pending.resolve(undefined);
+      await settle();
+      expect(goto).not.toHaveBeenCalled();
+      view.unmount();
+      harness.flush = undefined;
+    }
+  });
+
+  it('answers within a bounded wait when the save never ends', async () => {
+    vi.useFakeTimers();
+    await asked();
+    harness.flush = async (state) => {
+      state.hasDraft = true;
+      await new Promise(() => {});
+    };
+    await fireEvent.click(save());
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(save()).toBeEnabled();
+    expect(goto).not.toHaveBeenCalled();
+  });
+});
+
+it('exports nothing when the newest edit could not be stored', async () => {
+  harness.hasDraft = true;
+  harness.flush = async (state) => {
+    Object.assign(state, { status: 'dirty', hasDraft: true, error: 'network' });
+  };
+  authManager.setUser(userAdminFactory.build());
+  render(StudioPage, { data });
+  await vi.waitFor(() => expect(harness.exportDialog).toBeDefined());
+  await tick();
+  const danger = vi.spyOn(toastManager, 'danger');
+  void harness.exportDialog!.onExport({});
+  await vi.waitFor(() => expect(danger).toHaveBeenCalledWith('frameleaf_studio_export_failed'));
+  expect(createStudioExport).not.toHaveBeenCalled();
+  harness.hasDraft = false;
+  harness.flush = undefined;
 });
 
 describe('delivery batch recovery', () => {

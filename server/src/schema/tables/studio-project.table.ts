@@ -177,7 +177,9 @@ export class StudioBundleUploadTable {
 /**
  * One accepted save.
  *
- * Rows are immutable: nothing updates them and nothing deletes them short of deleting the project.
+ * Rows are immutable: nothing updates them, and short of deleting the project only plain autosaves
+ * nothing refers to are deleted, to make room for a save once the history is full. Revision numbers
+ * may therefore have gaps.
  * Restoring an old revision inserts a new one whose `restoredFromRevision` names the source, so
  * history is always a straight line and a restore can itself be undone by restoring again.
  *

@@ -6,6 +6,7 @@ import { MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
 import { MediaOperation } from 'src/repositories/media-operation.repository.js';
 import { StudioEditorImportService, studioEditorImportStep } from 'src/services/studio-editor-import.service.js';
 import { InterchangeCandidate } from 'src/utils/studio-interchange/media.js';
+import { INTERCHANGE_EXTENSIONS, INTERCHANGE_SIDECAR_EXTENSIONS } from 'src/utils/studio-interchange/readers/index.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/studio-interchange/', import.meta.url));
@@ -143,6 +144,33 @@ describe(StudioEditorImportService.name, () => {
     const file = { path: upload.path, size: 10, originalname: 'notes.pdf' } as Express.Multer.File;
     await expect(sut.registerUpload(owner, file, uploadId)).rejects.toThrow(BadRequestException);
     expect(bundles.abortUpload).toHaveBeenCalledWith(owner, uploadId, true);
+  });
+
+  it.each(['Lake day.drp', 'Lake day.DRT', 'Lake day.aaf'])('keeps %s as a project to import', async (originalname) => {
+    const { sut, bundles, projects } = setup(checkSnapshot);
+    const path = join(fixtures, 'lake-day.fcpxml');
+    projects.getUpload.mockResolvedValue({ ...upload, path, originalFileName: originalname });
+    const file = { path, size: fcpxml.length, originalname } as Express.Multer.File;
+    await expect(sut.registerUpload(owner, file, uploadId)).resolves.toMatchObject({ fileName: originalname });
+    await expect(sut.create(owner, { uploadId })).resolves.toMatchObject({ status: 'queued' });
+    expect(bundles.abortUpload).not.toHaveBeenCalled();
+  });
+
+  it('accepts every file the web picker offers', () => {
+    const web = readFileSync(
+      fileURLToPath(new URL('../../../web/src/lib/frameleaf/studio/editor-import.ts', import.meta.url)),
+      'utf8',
+    );
+    const list = (name: string) =>
+      new RegExp(String.raw`${name} = \[([^\]]+)\]`)
+        .exec(web)![1]
+        .matchAll(/'(\w+)'/g)
+        .map((match) => match[1])
+        .toArray();
+    const projects = list('EDITOR_IMPORT_PROJECT_EXTENSIONS');
+    expect(projects).toEqual(expect.arrayContaining(['drp', 'drt', 'prproj']));
+    expect(INTERCHANGE_EXTENSIONS).toEqual(expect.arrayContaining(projects));
+    expect(list('EDITOR_IMPORT_SIDECAR_EXTENSIONS')).toEqual([...INTERCHANGE_SIDECAR_EXTENSIONS]);
   });
 
   it('queues a check of an uploaded project and refuses one that is not an import upload', async () => {
