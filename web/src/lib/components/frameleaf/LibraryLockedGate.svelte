@@ -6,7 +6,8 @@
    * title heads it as on every library page, the layout row under it carries the one Timeline tab
    * with its hint (prototype `layoutSwitch` for Locked), the card says what is kept here, and its button asks for
    * the PIN in the same dialog the top bar's Locked control uses (`LockedUnlockDialog`). An account
-   * without a PIN is offered PIN settings there.
+   * without a PIN is offered PIN settings there, and (FL-1870) the button says "Set up a PIN" as the
+   * top bar's control does, instead of offering to unlock with a PIN that does not exist.
    */
   import { invalidateAll } from '$app/navigation';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
@@ -19,7 +20,9 @@
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { handlePromiseError } from '$lib/utils';
   import { Theme as AppTheme, themeManager } from '@frameleaf/ui';
+  import { getAuthStatus } from '@frameleaf/sdk';
   import { mdiLockOpenVariantOutline, mdiShieldLockOutline } from '@mdi/js';
+  import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -34,6 +37,16 @@
   let { title, heading, message, actionLabel, icon = mdiShieldLockOutline }: Props = $props();
 
   let unlocking = $state(false);
+  /** Known once the account's status is read; until then, and if that fails, the button offers to unlock. */
+  let noPin = $state(false);
+  onMount(async () => {
+    try {
+      const status = await getAuthStatus();
+      noPin = !!status && !status.pinCode;
+    } catch {
+      // the dialog reads the status again and says what is wrong
+    }
+  });
   /**
    * FL-1457 (FL-1391 B1, LibraryView `tabsInToolbar`): with 960px the tab sits at the start of the toolbar row, where its
    * tooltip says what it is for, and the hint row is gone; a narrower page keeps the hint beside it.
@@ -76,7 +89,11 @@
       {icon}
       title={heading}
       {message}
-      action={{ label: actionLabel, icon: mdiLockOpenVariantOutline, onClick: () => (unlocking = true) }}
+      action={{
+        label: noPin ? $t('frameleaf_locked_dialog_set_up_pin') : actionLabel,
+        icon: mdiLockOpenVariantOutline,
+        onClick: () => (unlocking = true),
+      }}
     />
   </div>
 </div>

@@ -313,7 +313,7 @@
           onChange={(value) => (assistant.planner = value)}
         />
       </Row>
-      <Advanced summary={$t('frameleaf_intel_ask_advanced')}>
+      <Advanced summary={$t('frameleaf_intel_assistant_advanced')}>
         <Row label={$t('frameleaf_intel_ask_most')} help={$t('frameleaf_intel_assistant_most_help')}>
           <Amount
             label={$t('frameleaf_intel_ask_most')}

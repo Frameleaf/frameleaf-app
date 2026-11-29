@@ -67,6 +67,7 @@
     mdiPackageVariantClosed,
     mdiLockOutline,
     mdiProgressClock,
+    mdiTabletCellphone,
     mdiTune,
   } from '@mdi/js';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -172,6 +173,7 @@
     services,
     onBack,
     onRetry,
+    onOpenSettings,
     onBackToEditor,
     quickEditWaiting = false,
     handoffPlayhead = null,
@@ -235,6 +237,11 @@
     onBack: () => void;
     /** Refresh authenticated worker admission before retrying the existing engine lifecycle. */
     onRetry?: () => Promise<boolean>;
+    /**
+     * Opens the Studio settings, where whoever runs the server sees what Studio needs. The route
+     * passes it only for an administrator; without it the unavailable state offers no such button.
+     */
+    onOpenSettings?: () => void;
     /**
      * Back to the quick editor that opened Studio (FL-113), with the draft the person left there.
      * Absent when Studio was not opened from a quick editor.
@@ -386,6 +393,18 @@
   });
 
   const hasSavedProject = $derived(session !== null && project.id !== STUDIO_DRAFT_PROJECT_ID);
+  /**
+   * The project was asked for and never arrived: the session reports an error before it has learned
+   * who is asking (a new, unsaved project is its owner's from the start). Nothing was being saved, so
+   * this is said as its own state, not as a failed save.
+   */
+  const loadFailed = $derived(session !== null && saveStatus === 'error' && access === null && !accessLost);
+  /**
+   * Studio is for a tablet or a computer (owner decision). On a phone-width window the page says so
+   * in place of the editor; the same width hides the header's tools in the styles below.
+   */
+  const NARROW = '(max-width: 43.75rem)';
+  let narrow = $state(globalThis.matchMedia?.(NARROW).matches ?? false);
   /** One sentence per distinct reason, so three profile 7 clips are explained once. */
   const unsupportedReasons = $derived([
     ...new Set(unsupportedSources.map((source) => decodeRefusalMessageKey(source.refusal))),
@@ -399,18 +418,37 @@
   /** Project permissions come from the session, independently of workers or the editor bundle. */
   const projectAvailable = $derived(
     !accessLost &&
+      !loadFailed &&
       host.phase !== 'forbidden' &&
       saveStatus !== 'loading' &&
       saveStatus !== 'forbidden' &&
       (editorUp || (hasSavedProject && access !== null)),
   );
   const showState = $derived(!editorUp);
+  /** The server lacks what Studio needs and this person can change that. */
+  const setupOffered = $derived(host.phase === 'unavailable' && onOpenSettings !== undefined);
   const offline = $derived(saveStatus === 'offline' || (!online && editorUp));
   /** The save states the person has to act on; each has its own banner. */
   type SaveTrouble = Extract<StudioProjectStatus, 'conflict' | 'lease-lost' | 'error'>;
   const SAVE_TROUBLE: readonly StudioProjectStatus[] = ['conflict', 'lease-lost', 'error'];
   const bannerStatus = $derived(
-    SAVE_TROUBLE.includes(saveStatus) ? (saveStatus as SaveTrouble) : offline ? ('offline' as const) : null,
+    loadFailed
+      ? null
+      : SAVE_TROUBLE.includes(saveStatus)
+        ? (saveStatus as SaveTrouble)
+        : offline
+          ? ('offline' as const)
+          : null,
+  );
+  /** What takes the editor's place, when something does. Losing access outranks every other reason. */
+  const blocked = $derived(
+    accessLost || host.phase === 'forbidden'
+      ? null
+      : narrow
+        ? ('narrow' as const)
+        : loadFailed
+          ? ('load' as const)
+          : null,
   );
 
   /** What the save indicator says; one word of state so a change can crossfade. */
@@ -732,6 +770,9 @@
     };
     addEventListener('online', goOnline);
     addEventListener('offline', goOffline);
+    const narrowQuery = globalThis.matchMedia?.(NARROW);
+    const onNarrow = () => (narrow = narrowQuery?.matches ?? false);
+    narrowQuery?.addEventListener('change', onNarrow);
 
     // Normally the probe's answer starts the mount through `dispatch`; this covers the case where
     // the answer was already known before the stage element existed.
@@ -742,6 +783,7 @@
     return () => {
       removeEventListener('online', goOnline);
       removeEventListener('offline', goOffline);
+      narrowQuery?.removeEventListener('change', onNarrow);
     };
   });
 
@@ -867,7 +909,7 @@
         <input
           class="fl-studio-project-name"
           aria-label={$t('frameleaf_studio_project_name')}
-          maxlength="120"
+          maxlength="200"
           bind:value={nameDraft}
           onfocus={() => (editingName = true)}
           onblur={() => void commitName()}
@@ -1159,7 +1201,8 @@
       class="fl-studio-stage"
       bind:this={stage}
       data-testid="studio-stage"
-      aria-hidden={editorUp ? undefined : 'true'}
+      aria-hidden={editorUp && !blocked ? undefined : 'true'}
+      inert={blocked !== null}
     ></div>
 
     <!--
@@ -1228,7 +1271,30 @@
       </div>
     {/if}
 
-    {#if showState && headingKey}
+    {#if blocked}
+      <!--
+        Two reasons the editor is not offered that have nothing to do with the server: the window is
+        phone-sized, or the project could not be read. Each says what to do next.
+      -->
+      <div class="fl-studio-state" data-testid="studio-blocked" data-reason={blocked}>
+        <span class="fl-studio-state-icon" aria-hidden="true">
+          <Icon icon={blocked === 'narrow' ? mdiTabletCellphone : mdiAlertCircleOutline} size={ICON_SIZE.hero} />
+        </span>
+        <h2>
+          {$t(blocked === 'narrow' ? 'frameleaf_studio_small_screen_title' : 'frameleaf_studio_load_failed_title')}
+        </h2>
+        <p>{$t(blocked === 'narrow' ? 'frameleaf_studio_small_screen_body' : 'frameleaf_studio_load_failed_body')}</p>
+        <div class="fl-studio-state-actions">
+          {#if blocked === 'load' && onReload}
+            <Button variant="primary" onclick={onReload}>{$t('frameleaf_studio_retry')}</Button>
+          {/if}
+          <Button variant={blocked === 'load' && onReload ? 'quiet' : 'primary'} onclick={onBack}>
+            <Icon icon={mdiArrowLeft} size={ICON_SIZE.md} />
+            {$t('frameleaf_studio_back_to_projects')}
+          </Button>
+        </div>
+      </div>
+    {:else if showState && headingKey}
       <div class="fl-studio-state" data-testid="studio-state" data-phase={host.phase} out:overlayOut>
         {#if host.phase === 'loading'}
           <!--
@@ -1273,11 +1339,21 @@
             <p>{$t(host.messageKey)}</p>
           {/if}
 
+          <!--
+            One primary way forward. When the server cannot run Studio, trying again rarely helps: whoever
+            runs it is sent to the Studio settings, and everyone else back to their projects.
+          -->
           <div class="fl-studio-state-actions">
+            {#if setupOffered}
+              <Button variant="primary" onclick={onOpenSettings}>{$t('frameleaf_studio_open_settings')}</Button>
+            {/if}
             {#if studioHostCanRetry(host)}
               <Button onclick={() => void retry()}>{$t('frameleaf_studio_retry')}</Button>
             {/if}
-            <Button variant={studioHostCanRetry(host) ? 'quiet' : 'primary'} onclick={onBack}>
+            <Button
+              variant={setupOffered || (studioHostCanRetry(host) && host.phase !== 'unavailable') ? 'quiet' : 'primary'}
+              onclick={onBack}
+            >
               <Icon icon={mdiArrowLeft} size={ICON_SIZE.md} />
               {$t('frameleaf_studio_back_to_projects')}
             </Button>
@@ -1324,13 +1400,16 @@
   }
   .fl-studio-header {
     position: relative;
-    /* Above the body, so the More menu opens over the editor and its drawers. */
-    z-index: 1;
+    /*
+     * Above the body, so the More menu opens over the editor, its drawers (2) and the state that
+     * takes the editor's place (1). At 1 the menu opened underneath them and could not be used.
+     */
+    z-index: 3;
     display: flex;
     /* Wraps rather than pushing Export off the edge when a narrow window cannot hold one row. */
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--fl-space-1) var(--fl-space-2);
+    gap: var(--fl-space-2) var(--fl-space-3);
     min-width: 0;
     padding: var(--fl-space-2) var(--fl-space-3);
     border-bottom: 1px solid var(--fl-border);
@@ -1385,7 +1464,8 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--fl-space-1);
+    /* 8px between tools: 4px ran the buttons' labels together. */
+    gap: var(--fl-space-2);
     flex: 0 1 auto;
     min-width: 0;
     margin-inline-start: auto;
@@ -1419,14 +1499,16 @@
   /* The approved Studio's `.fls-mode`: a two-segment control. */
   .fl-studio-mode {
     display: inline-flex;
+    box-sizing: border-box;
     flex-shrink: 0;
+    /* The control height (36px with a mouse, 44px on touch), as the buttons beside it. */
+    min-height: var(--fl-control-height);
     padding: 2px;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-canvas);
   }
   .fl-studio-mode button {
-    min-height: 26px;
     padding: 0 0.75rem;
     border: 0;
     border-radius: var(--fl-radius-pill);
@@ -1446,14 +1528,14 @@
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);
   }
-  /* A person's round avatar (people photos are the squircles), as `PersonAvatar` draws it. */
+  /* An account photo is a rounded square (corners 18% of the side, FL-1395), as in the top bar. */
   .fl-studio-avatar {
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
+    width: 28px;
+    height: 28px;
+    border-radius: 18%;
     object-fit: cover;
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -1734,18 +1816,16 @@
       padding: 0 0.5rem;
     }
   }
-  /* 700px: the header wraps and the title takes a row of its own, as the prototype did. */
+  /*
+   * 700px, a phone: Studio is not offered at this size (`NARROW` above), so the header keeps the way
+   * back and the name on one row and drops the tools that act on the editor.
+   */
   @media (max-width: 43.75rem) {
-    .fl-studio-project {
-      order: 3;
-      flex-basis: 100%;
-    }
     .fl-studio-project-name {
       flex: 1 1 auto;
     }
     .fl-studio-tools {
-      flex: 1 1 auto;
-      flex-wrap: wrap;
+      display: none;
     }
   }
   /* Tailwind's `md`, where the top bar becomes its two-row phone grid. */

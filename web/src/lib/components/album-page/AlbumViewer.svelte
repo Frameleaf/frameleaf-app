@@ -214,9 +214,13 @@
 </PublicViewerShell>
 
 <style>
-  /* PublicViewer (sharing.css .pv-grid): the photos start 20px under the page header, not on its rule. */
-  .pv-album :global(.fl-library-header) {
-    padding-top: var(--fl-space-5);
+  /*
+   * PublicViewer (sharing.css .pv-grid): the photos start under the page header, not on its rule. The
+   * space is outside the scrolling grid: as padding on the grid's own header it was scrolled away as
+   * the page opened, because the grid opens on its first photo (FL-1870).
+   */
+  .pv-album {
+    padding-top: var(--fl-space-3);
   }
   .pv-album-description {
     margin: 0 0 1rem;

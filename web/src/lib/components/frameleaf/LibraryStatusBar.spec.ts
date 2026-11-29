@@ -8,14 +8,14 @@ beforeEach(() => {
 });
 
 describe('LibraryStatusBar', () => {
-  it('says how many items the view shows, how many are selected and that the view was kept (LIB-P6)', () => {
+  it('says how many items the view shows, and nothing about a selection or a kept view (FL-1870)', () => {
     render(LibraryStatusBar, { count: 1284, total: 1284, selected: 0, saved: true });
     const bar = screen.getByTestId('library-status-bar');
 
     expect(bar).toHaveTextContent('1,284 items');
     expect(bar).not.toHaveTextContent(' of ');
-    expect(bar).toHaveTextContent('0 selected');
-    expect(screen.getByRole('status')).toHaveTextContent('Saved on this device');
+    expect(bar).not.toHaveTextContent('selected');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('says so plainly when this device could not keep the view', () => {

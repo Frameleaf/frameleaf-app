@@ -527,7 +527,8 @@ describe('MapScreen (FL-193)', () => {
       render(MapScreen, { title: 'Map', onOpenAsset: vi.fn() });
 
       await waitFor(() => expect(screen.getByText('41 items in view')).toBeInTheDocument());
-      expect(screen.getByText(/50000 located/)).toBeInTheDocument();
+      // FL-1870 (EXP-28): written like the count beside it, with its thousands separator.
+      expect(screen.getByText(/50[,.\s]000 located/)).toBeInTheDocument();
       expect(screen.getByText('36 photos · 5 videos')).toBeInTheDocument();
       // the first answer covers the whole library, grouped coarsely; then the view at the map's own
       // zoom level, and as much again around it

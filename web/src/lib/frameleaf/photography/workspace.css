@@ -502,6 +502,9 @@
   display: flex;
   flex-direction: column;
   flex: 0 0 192px;
+  /* On a short window the rail scrolls, so its closing note is never cut off mid-line. */
+  min-height: 0;
+  overflow: hidden auto;
   padding: 14px 10px;
   border-inline-end: 1px solid var(--fl-border);
   background: var(--fl-panel);
@@ -1230,6 +1233,7 @@
   .phw-rail {
     flex-basis: auto;
     flex-shrink: 0;
+    overflow: visible;
     padding: 8px 12px;
     border-inline-end: 0;
     border-bottom: 1px solid var(--fl-border);

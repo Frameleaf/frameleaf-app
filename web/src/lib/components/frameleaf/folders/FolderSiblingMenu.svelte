@@ -13,7 +13,7 @@
   import { nameMatchesFind } from '$lib/frameleaf/discovery-find';
   import { folderSiblings, sortFolders, type FolderLabel, type FolderNode } from '$lib/frameleaf/folder-tree';
   import { Icon } from '@frameleaf/ui';
-  import { mdiCheck, mdiMagnify, mdiUnfoldMoreHorizontal } from '@mdi/js';
+  import { mdiMagnify, mdiUnfoldMoreHorizontal } from '@mdi/js';
   import { tick } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -129,7 +129,6 @@
     {#each listed as sibling (sibling.path)}
       <MenuItem checked={sibling === folder} onSelect={() => go(sibling)}>
         <span class="name">{label(sibling)}</span>
-        {#if sibling === folder}<Icon icon={mdiCheck} size="16" aria-hidden />{/if}
       </MenuItem>
     {:else}
       <p class="note">{$t('frameleaf_folders_find_none_title', { values: { query: needle } })}</p>

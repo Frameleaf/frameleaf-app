@@ -259,7 +259,7 @@
 <div class="analytics" aria-busy={loading}>
   <header class="page-heading">
     <div>
-      <SettingsOverline>{$t('frameleaf_analytics_eyebrow')}</SettingsOverline>
+      <SettingsOverline>{$t('frameleaf_settings_group_library')}</SettingsOverline>
       <h1>{$t('frameleaf_analytics_heading')}</h1>
       <p>{$t('frameleaf_analytics_subheading')}</p>
     </div>

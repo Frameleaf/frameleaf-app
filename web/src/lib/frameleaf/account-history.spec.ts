@@ -26,9 +26,9 @@ describe(describeAdminEvent.name, () => {
     expect(describe_(AdminAuditAction.PinSet)).toBe('Locked PIN updated');
     expect(describe_(AdminAuditAction.PreferencesUpdated, 'download,tags')).toBe('Account preferences updated');
     expect(describe_(AdminAuditAction.AccountRestored)).toBe('Account restored · sign-in required');
-    expect(describe_(AdminAuditAction.LibraryCreated)).toBe('External library created');
+    expect(describe_(AdminAuditAction.LibraryCreated)).toBe('Folder added');
     expect(describe_(AdminAuditAction.LibraryUpdated)).toBe('Library settings updated');
-    expect(describe_(AdminAuditAction.LibraryScanQueued)).toBe('Library scan queued');
+    expect(describe_(AdminAuditAction.LibraryScanQueued)).toBe('Folder check started');
     expect(describe_(AdminAuditAction.LibraryDeleted)).toBe('Library removed · source files retained');
     expect(describe_(AdminAuditAction.AccountRemovalScheduled)).toBe('Account scheduled for permanent removal');
   });

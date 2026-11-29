@@ -335,7 +335,7 @@
         {/if}
 
         {#if !serverCover}
-          <div class="frameleaf-cloud">
+          <div class="frameleaf-cloud key-entry">
             <LicenseKeyField
               bind:value={keyValue}
               accept="any"
@@ -456,10 +456,18 @@
   }
   /* The last line of a section keeps the section's bottom air. */
   .hint.closing {
-    max-width: 720px;
     margin: 0;
-    padding: var(--fl-space-4) 0 var(--fl-space-5);
+    /* FL-1870: the rule above the line runs the card's width; only the text keeps its measure. */
+    padding: var(--fl-space-4) max(0px, calc(100% - 720px)) var(--fl-space-5) 0;
     border-top: 1px solid var(--fl-border);
+  }
+  /* FL-1870: the key row and its rule run the card's width, and the field shows a whole example key. */
+  .key-entry {
+    max-width: none;
+  }
+  .key-entry :global(.fc-input) {
+    width: 19rem;
+    max-width: 100%;
   }
   .actions {
     display: flex;

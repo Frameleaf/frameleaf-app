@@ -544,9 +544,11 @@
     daysLeft === 0
       ? $t('frameleaf_trash_goes_tonight')
       : $t('frameleaf_trash_days_left', { values: { count: daysLeft } });
+  // FL-1870: day and month only. With the weekday the line wrapped on every card, and the hero
+  // already names the next day in full.
   const removedText = (removedOn: Date) =>
     $t('frameleaf_trash_removed_on', {
-      values: { date: formatDate(removedOn, { weekday: 'short', month: 'short', day: 'numeric' }, $locale) },
+      values: { date: formatDate(removedOn, { month: 'short', day: 'numeric' }, $locale) },
     });
 
   const sizeText = (row: TrashItemResponseDto) =>

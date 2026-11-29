@@ -14,6 +14,7 @@ import {
   type AlbumResponseDto,
   type AlbumTreeResponseDto,
 } from '@frameleaf/sdk';
+import { withSearchDefaults } from '$lib/components/discovery/query';
 import {
   BEST_PHOTOS_PREVIEW_LIMIT,
   BEST_PHOTOS_QUALITY_MIN_SCORE,
@@ -115,8 +116,12 @@ const loadFacetSection = async (formatter: ReturnType<typeof getFormatter>): Pro
     // T-12: People, Places and Things counts and covers, in the scope of the flat search each card
     // opens (Timeline visibility, as the search session sends it), in one request.
     searchFacets({ searchFacetsDto: exploreFacetsBody }).catch(() => null),
-    // A flat search would add Timeline visibility; the structured `filter.hasPeople` body is sent as is.
-    searchAssetStatistics({ statisticsSearchDto: { filter: { hasPeople: { eq: false } } } }).catch(() => null),
+    // FL-1870 (EXP-27): counted as the search page it opens counts it. That page adds the Timeline and
+    // not-in-Trash defaults to a structured filter; without them archived, Locked and trashed items
+    // were counted too, so the card could say more than the whole Library holds.
+    searchAssetStatistics({
+      statisticsSearchDto: { filter: withSearchDefaults({ hasPeople: { eq: false } }) },
+    }).catch(() => null),
   ]);
 
   // FL-707 item 15: things only, so no person's name, catalogue folder, camera keyword or code. The

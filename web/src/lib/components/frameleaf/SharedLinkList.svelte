@@ -4,6 +4,7 @@
   import Dialog from './Dialog.svelte';
   import EmptyState from './EmptyState.svelte';
   import IconButton from './IconButton.svelte';
+  import InlineError from './InlineError.svelte';
   import SharedLinkCopyButton from './SharedLinkCopyButton.svelte';
   import SharedLinkForm from './SharedLinkForm.svelte';
   import Skeleton from './Skeleton.svelte';
@@ -71,6 +72,8 @@
   /** How many links there are of each type on every page, from the server: the tabs count links not read yet. */
   let totals = $state({ album: 0, individual: 0 });
   let loading = $state(true);
+  /** The links could not be read: said in place of the list, never as "No shared links yet" (FL-1870). */
+  let loadFailed = $state(false);
   let tab: 'all' | 'album' | 'individual' = $state('all');
   let query = $state('');
 
@@ -108,7 +111,10 @@
       links = page.links;
       nextCursor = page.nextCursor;
       totals = { album: page.albumCount, individual: page.individualCount };
+      loadFailed = false;
     } catch (error) {
+      // With no links on screen the page itself also says so and offers Try again.
+      loadFailed = true;
       handleError(error, $t('frameleaf_sharing.links_load_failed'));
     } finally {
       loading = false;
@@ -459,6 +465,7 @@
           {@const expired = isExpired(link)}
           {@const isAlbum = link.type === SharedLinkType.Album}
           {@const cover = sharedLinkCover(link)}
+          {@const badges = sharedLinkBadges(link).filter(({ id }) => id !== 'expired')}
           <li
             class="sl-card fl-reveal"
             style:--i={index}
@@ -493,15 +500,19 @@
                 <h2>{title}</h2>
                 <span class="sl-type">{isAlbum ? $t('album') : $t('frameleaf_sharing.type_individual')}</span>
               </div>
-              <p class="sl-desc">{link.description || $t('frameleaf_sharing.no_description')}</p>
-              <ul class="sl-badges" aria-label={$t('frameleaf_sharing.link_details')}>
-                {#each sharedLinkBadges(link) as badge (badge.id)}
-                  <li class="sl-badge" data-tone={badge.tone}>
-                    <Icon icon={badgeIcons[badge.id]} size="14" aria-hidden={true} />
-                    {badgeLabel(badge.id, badge.at)}
-                  </li>
-                {/each}
-              </ul>
+              <!-- A description only when there is one: "No description" on every card was filler (FL-1870). -->
+              {#if link.description}<p class="sl-desc">{link.description}</p>{/if}
+              <!-- "Expired" is said once, on the cover, so it is left out of the details here. -->
+              {#if badges.length > 0}
+                <ul class="sl-badges" aria-label={$t('frameleaf_sharing.link_details')}>
+                  {#each badges as badge (badge.id)}
+                    <li class="sl-badge" data-tone={badge.tone}>
+                      <Icon icon={badgeIcons[badge.id]} size="14" aria-hidden={true} />
+                      {badgeLabel(badge.id, badge.at)}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
               <p class="sl-meta">{metaOf(link)}</p>
             </div>
             <div class="sl-actions">
@@ -535,21 +546,26 @@
               >
                 <Icon icon={mdiOpenInNew} size="18" />
               </IconButton>
-              <span class="grow"></span>
-              <Button onclick={() => openEdit(link)}>
-                <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />
-                {$t('edit')}
-              </Button>
-              <span class="sl-danger">
-                <Button onclick={() => openDelete(link)}>
-                  <Icon icon={mdiDeleteOutline} size="18" aria-hidden={true} />
-                  {$t('delete')}
+              <!-- One group, so on a narrow card Edit and Delete move to the next row together and
+                   Delete is never left alone on a row of its own (FL-1870). -->
+              <span class="sl-manage">
+                <Button onclick={() => openEdit(link)}>
+                  <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />
+                  {$t('edit')}
                 </Button>
+                <span class="sl-danger">
+                  <Button onclick={() => openDelete(link)}>
+                    <Icon icon={mdiDeleteOutline} size="18" aria-hidden={true} />
+                    {$t('delete')}
+                  </Button>
+                </span>
               </span>
             </div>
           </li>
         {/each}
       </ul>
+    {:else if loadFailed && links.length === 0}
+      <InlineError message={$t('frameleaf_sharing.links_load_failed')} onRetry={() => void refresh()} />
     {:else}
       <EmptyState
         icon={mdiLinkVariant}
@@ -570,7 +586,8 @@
   </div>
 </section>
 
-<Dialog title={$t('frameleaf_sharing.pick_album_title')} closeLabel={$t('close')} bind:open={pickOpen}>
+<!-- Named after the button that opens it, with the footer every Frameleaf dialog has (FL-1870). -->
+<Dialog title={$t('frameleaf_sharing.new_link')} closeLabel={$t('close')} bind:open={pickOpen}>
   {#if albums.length}
     <label>
       <span>{$t('album')}</span>
@@ -580,14 +597,14 @@
         {/each}
       </select>
     </label>
-    <p class="muted">{$t('frameleaf_sharing.pick_album_hint')}</p>
-    <div class="sl-dialog-actions">
-      <Button onclick={() => (pickOpen = false)}>{$t('cancel')}</Button>
-      <Button variant="primary" disabled={!pickAlbumId} onclick={startCreateFromAlbum}>{$t('continue')}</Button>
-    </div>
-  {:else}
-    <p class="muted">{$t('frameleaf_sharing.pick_album_hint')}</p>
   {/if}
+  <p class="muted">{$t('frameleaf_sharing.pick_album_hint')}</p>
+  {#snippet actions()}
+    <Button onclick={() => (pickOpen = false)}>{$t('cancel')}</Button>
+    {#if albums.length}
+      <Button variant="primary" disabled={!pickAlbumId} onclick={startCreateFromAlbum}>{$t('continue')}</Button>
+    {/if}
+  {/snippet}
 </Dialog>
 
 {#if dialog?.kind === 'create'}
@@ -824,8 +841,6 @@
     flex-shrink: 0;
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
   }
   .sl-desc {
     margin: 0;
@@ -881,25 +896,22 @@
     padding: 10px 12px;
     border-top: 1px solid var(--fl-border);
   }
-  .sl-actions .grow {
-    flex: 1;
+  .sl-manage {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--fl-space-2);
+    /* At the trailing edge, on the first row or on a row of its own. */
+    margin-inline-start: auto;
   }
   .sl-danger {
     display: inline-flex;
-    /* Stays at the trailing edge when it wraps to a row of its own. */
-    margin-inline-start: auto;
   }
   .sl-danger :global(button) {
     color: var(--fl-danger);
   }
   .sl-card-loading:hover {
     box-shadow: none;
-  }
-  .sl-dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: 1rem;
   }
   .muted {
     color: var(--fl-muted);

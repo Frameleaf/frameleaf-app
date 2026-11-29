@@ -409,7 +409,7 @@
 {:else if showingLog}
   <div class="person" bind:this={pageElement}>
     <PageHeading
-      overline={$t('frameleaf_users_eyebrow')}
+      overline={$t('frameleaf_settings_area_users')}
       title={$t('frameleaf_account_activity_log_title')}
       description={$t('frameleaf_account_activity_log_description')}
       back={{ href: Route.users(), label: $t('frameleaf_settings_area_users') }}
@@ -431,7 +431,7 @@
   </div>
 {:else}
   <PageHeading
-    overline={$t('frameleaf_users_eyebrow')}
+    overline={$t('frameleaf_settings_group_server')}
     title={$t('frameleaf_settings_area_users')}
     description={$t('frameleaf_users_subtitle')}
   />
@@ -520,7 +520,8 @@
     width: 44px;
     height: 44px;
     overflow: hidden;
-    border-radius: 50%;
+    /* FL-1870: account photos are rounded squares everywhere (FL-1395), never circles. */
+    border-radius: 18%;
   }
   .hint {
     margin: 0;

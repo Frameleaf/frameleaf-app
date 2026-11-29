@@ -94,7 +94,7 @@ describe('PetRecognitionPanel', () => {
 
     const row = screen.getByTestId('pet-recognition-unavailable');
     expect(row).toHaveTextContent(en.frameleaf_pets_recognition_reason_destination_unhealthy);
-    expect(screen.getByRole('link', { name: en.frameleaf_pets_recognition_open_settings })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en.frameleaf_computers_page_routing })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: en.frameleaf_pets_recognition_start })).not.toBeInTheDocument();
   });
 

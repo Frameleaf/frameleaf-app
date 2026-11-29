@@ -559,6 +559,12 @@
   .el-section-heading a:hover {
     color: var(--fl-text);
   }
+  /* FL-1870 (EXP-33): a finger gets the shared touch target; the link looks the same. */
+  @media (pointer: coarse) {
+    .el-section-heading a {
+      min-height: var(--fl-control-height-touch);
+    }
+  }
   .explore-library strong {
     font-weight: 560;
   }

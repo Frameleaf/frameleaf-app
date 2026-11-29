@@ -61,8 +61,9 @@
   } from '$lib/frameleaf/search-chips';
   import { describeFilterChips } from '$lib/frameleaf/search-filters';
   import { searchSplit } from '$lib/frameleaf/search-results';
-  import { withArchivePreference } from '$lib/frameleaf/search-palette';
+  import { readAllText, withArchivePreference } from '$lib/frameleaf/search-palette';
   import { requestFilterPanel, SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
@@ -457,6 +458,18 @@
     };
   });
 
+  /**
+   * FL-1870 (FL-1403): the words of an "All text" search (file name, description, text in the picture,
+   * folder), which travel in the filter. They are the page's title like any other typed words, never an
+   * "Any of 4 filter groups" chip.
+   */
+  const allTextWords = $derived(
+    discoveryQuery && !discoveryQuery.text.trim() && discoveryQuery.mode === 'text'
+      ? (readAllText(discoveryQuery.filter)?.trim() ?? '')
+      : '',
+  );
+  const ALL_TEXT_FIELDS = new Set(['or', 'text']);
+
   const filterChips = $derived(
     chipQuery
       ? describeFilterChips($t, chipQuery, {
@@ -472,7 +485,7 @@
             }
             return filterEntityNames[key] ?? $t(FILTER_ENTITY_FALLBACK_KEYS[kind]);
           },
-        })
+        }).filter((chip) => !(allTextWords && ALL_TEXT_FIELDS.has(chip.field)))
       : [],
   );
 
@@ -544,7 +557,7 @@
     discoveryQuery
       ? discoveryQuery.mode === 'speech'
         ? ''
-        : discoveryQuery.text.trim()
+        : discoveryQuery.text.trim() || allTextWords
       : typeof terms.query === 'string'
         ? terms.query.trim()
         : '',
@@ -558,7 +571,9 @@
    * the Filter badge's count of the words and removes them as Clear search does.
    */
   const textFallbackChip = $derived(
-    searchSession.textFallback && titleText ? `${$t('frameleaf_search_mode_all_text')}: ${titleText}` : '',
+    (searchSession.textFallback || allTextWords) && titleText
+      ? `${$t('frameleaf_search_mode_all_text')}: ${titleText}`
+      : '',
   );
   /** An old-style link's own fields, each a chip, again without the words in the title. */
   const legacyKeys = $derived(
@@ -567,7 +582,10 @@
   /** Clear search: the same search without its words; with nothing else narrowing it, the whole Library. */
   const clearSearchText = () => {
     if (discoveryQuery) {
-      const rest = withoutDiscoveryContext(discoveryQuery, 'text');
+      let rest = withoutDiscoveryContext(discoveryQuery, 'text');
+      if (allTextWords) {
+        rest = withoutDiscoveryFilter(withoutDiscoveryFilter(rest, 'or'), 'text');
+      }
       if (isEmptyDiscoverySearch(rest)) {
         clearSearch();
         return;
@@ -589,6 +607,7 @@
   /** How many things narrow the results, for the Filter badge (the Library counts the search text too). */
   const chipCount = $derived(
     filterChips.length +
+      (allTextWords ? 1 : 0) +
       (discoveryQuery
         ? discoveryContextChips(discoveryQuery).length
         : getObjectKeys(terms).filter((key) => key !== 'filter').length),
@@ -683,12 +702,37 @@
    * FL-1457 (prototype EmptyState.jsx, "Search, no matches"): words ask for fewer words, and for clearing the filters
    * only when the page has some; a search of filters alone keeps the Library's words.
    */
-  const emptyMessageKey = $derived(
+  const emptyHasFilters = $derived(contextChips.length + filterChips.length + legacyKeys.length > 0);
+  /**
+   * FL-1870 (EXP-01): what was searched, in words, when the page knows: every text field (an "All text"
+   * search, or a search by meaning answered by text, FL-1403) or file names alone. A search by meaning
+   * that ran has no such sentence.
+   */
+  const emptySearched = $derived.by(() => {
+    if (!titleText) {
+      return '';
+    }
+    if (searchSession.textFallback || allTextWords) {
+      return $t('frameleaf_search_empty_all_text', { values: { query: titleText } });
+    }
+    return discoveryQuery?.mode === 'text' && !discoveryQuery.textField
+      ? $t('frameleaf_search_empty_file_name', { values: { query: titleText } })
+      : '';
+  });
+  /** One word has no fewer words to try, so the line that says what was searched stands alone. */
+  const emptyHint = $derived(
     titleText
-      ? contextChips.length + filterChips.length + legacyKeys.length > 0
-        ? 'frameleaf_search_empty_fewer_words_or_filters'
-        : 'frameleaf_search_empty_fewer_words'
-      : 'frameleaf_library_empty_filtered_message',
+      ? emptyHasFilters
+        ? $t('frameleaf_search_empty_fewer_words_or_filters')
+        : emptySearched && !/\s/.test(titleText)
+          ? ''
+          : $t('frameleaf_search_empty_fewer_words')
+      : $t('frameleaf_library_empty_filtered_message'),
+  );
+  const emptyMessage = $derived([emptySearched, emptyHint].filter(Boolean).join(' '));
+  /** Search by what is in a photo is off on this server, so words only ever match text (the text notice says so for a fallback). */
+  const meaningOff = $derived(
+    !!titleText && !smartSearchEnabled && !searchSession.textFallback && discoveryQuery?.mode !== 'speech',
   );
   let momentsFound = $state<number | undefined>(0);
   /** FL-1457: the moments strip is still asking, so the page waits before calling the search empty. */
@@ -1019,7 +1063,7 @@
             onViewChange={changeView}
             onMoreActions={() => (moreActionsOpen = true)}
             count={hasMore || isLoading || loadFailed ? null : searchResultAssets.length}
-            leading={hasMore ? loadedCount : undefined}
+            leading={hasMore && searchResultAssets.length > 0 ? loadedCount : undefined}
             start={tabsInToolbar ? toolbarTabs : undefined}
           >
             {#if discoveryQuery && discoveryQuery.mode !== 'speech'}
@@ -1180,10 +1224,21 @@
           <EmptyState
             icon={mdiImageSearchOutline}
             title={$t('frameleaf_library_empty_filtered_title')}
-            message={$t(emptyMessageKey)}
+            message={emptyMessage}
             action={emptySecondary ?? emptyClear}
             secondaryAction={emptySecondary ? emptyClear : undefined}
-          />
+          >
+            {#if meaningOff}
+              <p class="search-meaning-off" data-testid="search-meaning-off">
+                {$t('frameleaf_search_meaning_off')}
+                {#if authManager.authenticated && authManager.user.isAdmin}
+                  <a href={commandCenterUrl('intelligence', 'smart-search')}>
+                    {$t('frameleaf_cp_model_row_search_open')}
+                  </a>
+                {/if}
+              </p>
+            {/if}
+          </EmptyState>
         </div>
       {:else if !hasSearchQuery && !showAskSearch && (showAssistant || searchLocation.kind !== 'rejected')}
         <div class="frameleaf search-state" data-theme={appTheme}>
@@ -1555,6 +1610,17 @@
     display: grid;
     min-height: calc(66vh - 11rem);
     place-content: center;
+  }
+  .search-meaning-off {
+    margin: var(--fl-space-3) 0 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.5;
+  }
+  .search-meaning-off a {
+    color: var(--fl-accent);
+    text-decoration: underline;
+    white-space: nowrap;
   }
   .search-more {
     display: flex;

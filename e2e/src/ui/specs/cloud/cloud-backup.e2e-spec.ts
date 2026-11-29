@@ -45,8 +45,8 @@ test.describe('Frameleaf Cloud backup setup', () => {
     page,
   }) => {
     await page.goto(backupPage);
-    await expect(page.getByText('Cloud backup is not set up')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Set up cloud backup' }).click();
+    await expect(page.getByText('Cloud Backup is not set up')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Set up Cloud Backup' }).click();
     const dialog = page.getByRole('dialog');
     // Frameleaf-managed storage is not offered until Frameleaf Cloud provides it
     await expect(dialog.getByRole('radio', { name: /Frameleaf-managed storage/ })).toBeDisabled();
@@ -106,7 +106,7 @@ test.describe('Frameleaf Cloud backup setup', () => {
 
   test('a generated key shows the recovery kit once and needs it saved before claiming', async ({ page }) => {
     await page.goto(backupPage);
-    await page.getByRole('button', { name: 'Set up cloud backup' }).click();
+    await page.getByRole('button', { name: 'Set up Cloud Backup' }).click();
     const dialog = page.getByRole('dialog');
     await fillBucket(page);
 

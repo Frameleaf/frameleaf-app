@@ -42,6 +42,7 @@
   } from '$lib/frameleaf/photography/workflow-api';
   import { PhotographyError } from '$lib/frameleaf/photography/errors';
   import Dialog from './Dialog.svelte';
+  import PhotographyLinkUnavailable from './PhotographyLinkUnavailable.svelte';
   import PhotographySelfieSearch from './PhotographySelfieSearch.svelte';
   import PhotographyStatus, { photographyErrorKey, photographyLabelKey } from './PhotographyStatus.svelte';
   import '$lib/frameleaf/photography/gallery.css';
@@ -1713,6 +1714,13 @@
       </div></Dialog
     >
   </div>
+{:else if !accessEnded && !needsPassword && !busy && !gateBrand}
+  <!-- No invitation in the address, or one that does not open: the same page an invoice, a payment link
+       and an agreement show, never "Your photographs are ready" (FL-1870). -->
+  <PhotographyLinkUnavailable
+    title={$t('frameleaf_photography_client_unavailable_title')}
+    body={error || $t('frameleaf_photography_client_open_invitation')}
+  />
 {:else}
   <!-- The entrance (PhotographyClient.jsx `pc-access`): straight in, a password only when there is one. -->
   <div

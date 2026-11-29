@@ -74,14 +74,14 @@ afterEach(() => {
 });
 it('requires explicit opt-in, owner-safe albums and local/network worker selection with current revision', async () => {
   render(SpokenWordsSettings);
-  const toggle = await screen.findByRole('switch', { name: 'Index spoken words' });
+  const toggle = await screen.findByRole('switch', { name: 'Search what is said in videos' });
   expect(toggle).toHaveAttribute('aria-checked', 'false');
   expect(screen.queryByRole('option', { name: 'Cloud worker' })).not.toBeInTheDocument();
-  await fireEvent.change(screen.getByRole('combobox', { name: 'Videos to index' }), { target: { value: 'albums' } });
+  await fireEvent.change(screen.getByRole('combobox', { name: 'Videos to include' }), { target: { value: 'albums' } });
   expect(screen.queryByText('Shared album')).not.toBeInTheDocument();
   await fireEvent.click(screen.getByRole('checkbox', { name: 'My album' }));
   await fireEvent.click(toggle);
-  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words' }));
   await waitFor(() =>
     expect(sdkMock.updateSpeechSettings).toHaveBeenCalledWith({
       speechSettingsUpdateDto: {
@@ -96,11 +96,11 @@ it('requires explicit opt-in, owner-safe albums and local/network worker selecti
 });
 it('explains purge disables indexing and carries the current revision only', async () => {
   render(SpokenWordsSettings);
-  await screen.findByRole('switch', { name: 'Index spoken words' });
-  await fireEvent.click(screen.getByRole('button', { name: 'Delete speech index' }));
+  await screen.findByRole('switch', { name: 'Search what is said in videos' });
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete saved transcripts' }));
   const dialog = screen.getByRole('dialog');
-  expect(within(dialog).getByText(/turns indexing off/)).toBeInTheDocument();
-  await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete speech index' }));
+  expect(within(dialog).getByText(/turns spoken words off/)).toBeInTheDocument();
+  await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete saved transcripts' }));
   expect(sdkMock.deleteSpeechIndex).toHaveBeenCalledWith({ speechRevisionDto: { expectedGeneration: 'generation' } });
 });
 it('hides controls on an older server', async () => {
@@ -113,12 +113,14 @@ it('hides controls on an older server', async () => {
 
 it('keeps the draft and focused control when same-generation progress arrives', async () => {
   render(SpokenWordsSettings);
-  const toggle = await screen.findByRole('switch', { name: 'Index spoken words' });
+  const toggle = await screen.findByRole('switch', { name: 'Search what is said in videos' });
   await fireEvent.click(toggle);
-  const scope = screen.getByRole('combobox', { name: 'Videos to index' });
+  const scope = screen.getByRole('combobox', { name: 'Videos to include' });
   await fireEvent.change(scope, { target: { value: 'albums' } });
   await fireEvent.click(screen.getByRole('checkbox', { name: 'My album' }));
-  await fireEvent.change(screen.getByRole('combobox', { name: 'Transcription worker' }), { target: { value: 'lan' } });
+  await fireEvent.change(screen.getByRole('combobox', { name: 'Computer that listens to the videos' }), {
+    target: { value: 'lan' },
+  });
   scope.focus();
   sdkMock.getSpeechStatus.mockResolvedValue({ ...status, indexed: 7 } as never);
   eventManager.emit('SpeechIndexChange');
@@ -126,7 +128,7 @@ it('keeps the draft and focused control when same-generation progress arrives', 
   expect(document.activeElement).toBe(scope);
   expect(toggle).toHaveAttribute('aria-checked', 'true');
   expect(screen.getByRole('checkbox', { name: 'My album' })).toBeChecked();
-  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words' }));
   expect(sdkMock.updateSpeechSettings).toHaveBeenCalledWith({
     speechSettingsUpdateDto: {
       expectedGeneration: 'generation',
@@ -140,17 +142,17 @@ it('keeps the draft and focused control when same-generation progress arrives', 
 
 it('keeps its own save response authoritative when the change event arrives first', async () => {
   render(SpokenWordsSettings);
-  const toggle = await screen.findByRole('switch', { name: 'Index spoken words' });
+  const toggle = await screen.findByRole('switch', { name: 'Search what is said in videos' });
   await fireEvent.click(toggle);
   const saved = { ...status, enabled: true, generation: 'saved' };
   const response = deferredPromise<typeof saved>();
   sdkMock.updateSpeechSettings.mockReturnValue(response.promise as never);
-  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words' }));
   sdkMock.getSpeechStatus.mockResolvedValue(saved as never);
   eventManager.emit('SpeechIndexChange');
   expect(toggle).toBeInTheDocument();
   response.resolve(saved);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save spoken words settings' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save spoken words' })).toBeEnabled());
   expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(sdkMock.getSpeechCapabilities).toHaveBeenCalledTimes(1);
@@ -158,15 +160,15 @@ it('keeps its own save response authoritative when the change event arrives firs
 
 it('ignores delayed progress from before a successful save', async () => {
   render(SpokenWordsSettings);
-  const toggle = await screen.findByRole('switch', { name: 'Index spoken words' });
+  const toggle = await screen.findByRole('switch', { name: 'Search what is said in videos' });
   const progress = deferredPromise<typeof status>();
   sdkMock.getSpeechStatus.mockReturnValueOnce(progress.promise as never);
   eventManager.emit('SpeechIndexChange');
   await waitFor(() => expect(sdkMock.getSpeechStatus).toHaveBeenCalledTimes(2));
   await fireEvent.click(toggle);
   sdkMock.updateSpeechSettings.mockResolvedValue({ ...status, enabled: true, generation: 'saved' } as never);
-  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words settings' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save spoken words settings' })).toBeEnabled());
+  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save spoken words' })).toBeEnabled());
   progress.resolve({ ...status, indexed: 9 });
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
@@ -176,17 +178,17 @@ it('ignores delayed progress from before a successful save', async () => {
 
 it('preserves the draft but requires explicit refresh after another settings generation wins', async () => {
   render(SpokenWordsSettings);
-  const toggle = await screen.findByRole('switch', { name: 'Index spoken words' });
+  const toggle = await screen.findByRole('switch', { name: 'Search what is said in videos' });
   await fireEvent.click(toggle);
   sdkMock.getSpeechStatus.mockResolvedValue({ ...status, generation: 'remote', indexed: 4 } as never);
   eventManager.emit('SpeechIndexChange');
   await screen.findByRole('alert');
   expect(toggle).toHaveAttribute('aria-checked', 'true');
   expect(screen.getByRole('status')).toHaveTextContent('4');
-  expect(screen.getByRole('button', { name: 'Save spoken words settings' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Save spoken words' })).toBeDisabled();
   await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await waitFor(() => expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false'));
-  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Save spoken words' }));
   expect(sdkMock.updateSpeechSettings).toHaveBeenLastCalledWith({
     speechSettingsUpdateDto: expect.objectContaining({ expectedGeneration: 'remote' }),
   });
@@ -199,8 +201,8 @@ it('names its independent save and never submits an enclosing preferences form',
   document.body.append(form);
   try {
     render(SpokenWordsSettings, { target: form });
-    await screen.findByRole('switch', { name: 'Index spoken words' });
-    const save = screen.getByRole('button', { name: 'Save spoken words settings' });
+    await screen.findByRole('switch', { name: 'Search what is said in videos' });
+    const save = screen.getByRole('button', { name: 'Save spoken words' });
     expect(save).toHaveAttribute('type', 'button');
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     await fireEvent.click(save);
@@ -215,11 +217,11 @@ it('names its independent save and never submits an enclosing preferences form',
 
 it('keeps the unsaved draft when the connection comes back', async () => {
   render(SpokenWordsSettings);
-  const toggle = await screen.findByRole('switch', { name: 'Index spoken words' });
+  const toggle = await screen.findByRole('switch', { name: 'Search what is said in videos' });
   await fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-checked', 'true');
   eventManager.emit('WebsocketConnect');
   await waitFor(() => expect(sdkMock.getSpeechStatus).toHaveBeenCalledTimes(2));
   expect(sdkMock.getSpeechCapabilities).toHaveBeenCalledOnce();
-  expect(screen.getByRole('switch', { name: 'Index spoken words' })).toHaveAttribute('aria-checked', 'true');
+  expect(screen.getByRole('switch', { name: 'Search what is said in videos' })).toHaveAttribute('aria-checked', 'true');
 });

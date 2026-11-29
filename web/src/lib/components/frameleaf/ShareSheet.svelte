@@ -658,17 +658,20 @@
     position: absolute;
     right: -3px;
     bottom: -3px;
-    display: none;
+    display: grid;
     place-items: center;
     width: 22px;
     height: 22px;
     border-radius: 50%;
+    /* An empty ring until the person is chosen, so the tile reads as something to tick (FL-1870). */
+    background: var(--fl-panel);
+    color: transparent;
+    border: 1.5px solid var(--fl-muted);
+  }
+  .ss-person.is-selected .ss-person-check {
     background: var(--fl-accent);
     color: var(--fl-accent-text);
     border: 2px solid var(--fl-panel);
-  }
-  .ss-person.is-selected .ss-person-check {
-    display: grid;
   }
   .ss-person-name {
     font-size: 13px;

@@ -239,7 +239,9 @@ describe('SharedLinkList', () => {
     render(SharedLinkList);
     await screen.findByText('Open link');
 
-    const [open, old] = screen.getAllByRole('list', { name: en.frameleaf_sharing.link_details });
+    // The expired link has nothing else to list: "Expired" is said once, on its cover.
+    const [open, ...others] = screen.getAllByRole('list', { name: en.frameleaf_sharing.link_details });
+    expect(others).toHaveLength(0);
     expect([...open.querySelectorAll('li')].map((item) => item.textContent?.trim())).toEqual([
       en.password,
       en.frameleaf_sharing.badge_downloads,
@@ -248,8 +250,9 @@ describe('SharedLinkList', () => {
       'Expires in 3 days',
     ]);
     expect(open.querySelector('[data-tone="info"]')).toHaveTextContent('Expires in 3 days');
-    expect(old.querySelector('[data-tone="danger"]')).toHaveTextContent(en.expired);
-    expect(screen.getByText(en.frameleaf_sharing.no_description)).toBeInTheDocument();
+    expect(screen.getAllByText(en.expired)).toHaveLength(1);
+    // no filler where a link has no description
+    expect(screen.queryByText('No description')).toBeNull();
     // An album link opens the album itself; the public page opens from its own action.
     expect(screen.getByRole('link', { name: 'Open album Open link' })).toHaveAttribute('href', '/albums/open');
     expect(screen.getByRole('button', { name: 'Open public page for Open link' })).toBeInTheDocument();
@@ -445,7 +448,16 @@ describe('SharedLinkList', () => {
     await waitFor(() =>
       expect(handleError).toHaveBeenCalledWith(expect.any(Error), en.frameleaf_sharing.links_load_failed),
     );
-    expect(await screen.findByText(en.frameleaf_sharing.empty_links_title)).toBeInTheDocument();
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent(en.frameleaf_sharing.links_load_failed);
+    // never "No shared links yet": someone with links would think they were gone
+    expect(screen.queryByText(en.frameleaf_sharing.empty_links_title)).toBeNull();
+
+    const link = sharedLinkFactory.build({ description: 'Rockies' });
+    serverLinks.mockResolvedValue([link]);
+    await fireEvent.click(within(failure).getByRole('button', { name: en.frameleaf_error_retry }));
+    expect(await screen.findByText('Rockies')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says so when the albums for a new link cannot be loaded', async () => {

@@ -39,15 +39,23 @@ export const growthPerDay = (series: Pick<AnalyticsBucketDto, 'through' | 'physi
   return days >= 28 && grew > 0 ? grew / days : null;
 };
 
+/** The longest estimate said as a number of years; longer is "many more years". */
+const MANY_YEARS = 50;
+
 /** How long the free space lasts at that pace, as a unit and a count ("about 4 months"). */
 export const roomLeft = (
   freeBytes: number,
   perDay: number | null,
-): { unit: 'years' | 'months' | 'weeks' | 'days'; count: number } | null => {
+): { unit: 'many' | 'years' | 'months' | 'weeks' | 'days'; count: number } | null => {
   if (perDay === null || perDay <= 0) {
     return null;
   }
   const days = freeBytes / perDay;
+  // FL-1870: a slow month on a big drive works out to thousands of years. Nobody plans that far, and
+  // the figure is not believable, so past this point it is said as "many more years".
+  if (days >= MANY_YEARS * 365) {
+    return { unit: 'many', count: MANY_YEARS };
+  }
   if (days >= 730) {
     return { unit: 'years', count: Math.floor(days / 365) };
   }

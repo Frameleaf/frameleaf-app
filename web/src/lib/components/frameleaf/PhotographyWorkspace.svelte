@@ -291,13 +291,32 @@
   let grid = $state<HTMLElement>();
   let scroller = $state<HTMLElement>();
   let railNav = $state<HTMLElement>();
-  // Phones show the rail as one row that scrolls sideways: keep the page you're on in view.
+  // Phones show the rail as one row that scrolls sideways: keep the page you're on in view. The row is
+  // measured again whenever its width changes, because the first measurement can come before the page
+  // has its phone layout, which left "Shoots" cut off at the edge (FL-1870).
   $effect(() => {
     void section;
     void railShoot;
-    if (railNav && matchMedia('(max-width: 600px)').matches) {
-      railNav.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    const nav = railNav;
+    if (!nav) {
+      return;
     }
+    const keepCurrentInView = () => {
+      const current = nav.querySelector('[aria-current="page"]');
+      if (!current || !matchMedia('(max-width: 600px)').matches) {
+        return;
+      }
+      const row = nav.getBoundingClientRect();
+      const item = current.getBoundingClientRect();
+      nav.scrollLeft += item.left - row.left - (row.width - item.width) / 2;
+    };
+    keepCurrentInView();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(keepCurrentInView);
+    observer.observe(nav);
+    return () => observer.disconnect();
   });
   // Opening a shoot or another section starts at its top, not at the scroll offset the list had.
   $effect(() => {
@@ -1063,8 +1082,9 @@
             savedLabel={message}
           />
         </span>
-        <!-- A shoot's own page has no New shoot (approved design, 2026-11-04). -->
-        {#if section === 'shoots' && !active}
+        <!-- A shoot's own page has no New shoot (approved design, 2026-11-04). With no shoots yet the
+             empty state carries New shoot, so the header does not show a second one (FL-1870). -->
+        {#if section === 'shoots' && !active && (loading || !!error || workspace.shoots.length > 0)}
           <Button
             disabled={loading || busy || !!error || workspace.shoots.every((shoot) => shoot.unavailable)}
             onclick={() => (bulkOpen = true)}
@@ -1604,7 +1624,8 @@
                 ><Icon icon={mdiPlus} size="1rem" aria-hidden={true} />{$t('frameleaf_photography_new_shoot')}</Button
               >{/if}
           </div>{/if}
-        <div class="phw-list-footer">{$t('frameleaf_photography_list_footer')}</div>
+        <!-- Under a list of shoots only: beside the empty state it read as a stray line (FL-1870). -->
+        {#if listing.length > 0}<div class="phw-list-footer">{$t('frameleaf_photography_list_footer')}</div>{/if}
       {/if}
     </main>
   </div>

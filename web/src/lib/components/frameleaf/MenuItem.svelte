@@ -37,6 +37,12 @@
   onclick={() => !disabled && onSelect?.()}
 >
   {@render children()}
+  {#if checked}
+    <!-- The chosen item carries a tick as well as the accent colour. -->
+    <svg class="tick" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z" />
+    </svg>
+  {/if}
 </button>
 
 <style>
@@ -59,6 +65,10 @@
   }
   button[aria-checked='true'] {
     color: var(--fl-accent);
+  }
+  .tick {
+    flex: none;
+    margin-inline-start: auto;
   }
   button[aria-disabled='true'] {
     color: var(--fl-muted);

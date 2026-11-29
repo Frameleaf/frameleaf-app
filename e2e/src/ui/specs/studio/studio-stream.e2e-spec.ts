@@ -165,7 +165,7 @@ test.describe('Studio streamed playback', () => {
     await open(page, mock);
     await expect.poll(() => studioEditor(page).serverPreviewOpen()).toBe(true);
     await expect(page.getByTestId('studio-local-preview-without-webgpu')).toHaveText(
-      "This browser has no WebGPU, so the editor's own picture leaves out GPU effects. The server preview shows the full picture.",
+      'Some effects are not shown in this browser. The server preview shows the finished picture.',
     );
 
     // Closing the panel leaves the notice: the editor's own picture is still not the full one.

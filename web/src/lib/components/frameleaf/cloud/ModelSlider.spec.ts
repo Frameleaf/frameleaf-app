@@ -117,7 +117,11 @@ describe('ModelSlider (FL-159 §3.3)', () => {
 
     const group = screen.getByRole('group', { name: 'Search quality' });
     expect([...group.querySelectorAll('.ms-tier')].map((tier) => tier.textContent)).toEqual(['Good', 'Better', 'Best']);
-    expect(group.querySelector(':scope .ms-readout strong')?.textContent).toBe('Better · SigLIP ViT-B/16-384');
+    // FL-1870: the quality word is what is read; the model's own name is the tooltip, not the label.
+    const readout = group.querySelector(':scope .ms-readout strong');
+    expect(readout?.textContent).toBe('Better');
+    expect(readout).toHaveAttribute('title', 'SigLIP ViT-B/16-384');
+    expect(group.querySelector('.ms-stop-name')?.textContent?.trim()).toBe('');
     expect(within(group).getByText('Faster')).toBeInTheDocument();
     expect(within(group).getByText('Better results')).toBeInTheDocument();
   });

@@ -107,7 +107,7 @@
   const matches = $derived(
     candidates
       .filter((user) => user.id !== currentUserId && !involved.has(user.id))
-      .filter((user) => !needle || `${user.name} ${user.email}`.toLowerCase().includes(needle)),
+      .filter((user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle),
   );
 
   const roleLabel = (role: AlbumUserRole) => {
@@ -370,10 +370,8 @@
               onclick={() => (picked = picked === user.id ? undefined : user.id)}
             >
               <PersonPhoto {user} />
-              <span>
-                {user.name}
-                <small>{user.email}</small>
-              </span>
+              <!-- The name only: people who share a space never see each other's address (FL-1743). -->
+              <span>{user.name}</span>
             </button>
           </li>
         {:else}
@@ -431,7 +429,7 @@
               <PersonPhoto {user} />
               <span>
                 {user.name}
-                <small>{already ? $t('frameleaf_recipient_groups_already_in') : user.email}</small>
+                {#if already}<small>{$t('frameleaf_recipient_groups_already_in')}</small>{/if}
               </span>
             </label>
           </li>

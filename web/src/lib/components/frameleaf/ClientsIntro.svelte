@@ -99,6 +99,8 @@
   .clients-intro-mark {
     display: grid;
     place-items: center;
+    /* Never squeezed by the column when the page is taller than the screen (it became a pill on phones). */
+    flex: none;
     width: 64px;
     height: 64px;
     border-radius: var(--fl-radius-card);
@@ -118,9 +120,10 @@
   }
   ul {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    /* Four cards as two rows of two, so none is left alone on a third row. */
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-    width: min(760px, 100%);
+    width: min(640px, 100%);
     margin: 8px 0;
     padding: 0;
     list-style: none;
@@ -154,5 +157,10 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.5;
+  }
+  @media (max-width: 560px) {
+    ul {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

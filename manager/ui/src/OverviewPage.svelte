@@ -143,7 +143,7 @@
     {@const extra = containers ? summary(fromApi(containers.services[id])) : ''}
     <div class="list-row">
       <Icon name={id === 'database' ? 'database' : id === 'frameleaf-machine-learning' ? 'cpu' : 'server'} />
-      <div><strong>{STATE[id] ?? id}</strong><p>{id === 'frameleaf-server' ? installation.release : id === 'database' ? 'PostgreSQL' : 'Faces and smart search'}{extra ? ` · ${extra}` : ''}</p></div>
+      <div><strong>{STATE[id] ?? id}</strong><p>{id === 'frameleaf-server' ? `Version ${installation.release.replace(/^frameleaf-v?/, '')}` : id === 'database' ? 'Albums, people, edits and settings' : 'Faces and smart search'}{extra ? ` · ${extra}` : ''}</p></div>
       <span class="badge" class:good={service.running && service.health === 'healthy'} class:warning={service.health === 'unhealthy' || !service.running}>{!service.running ? 'Stopped' : service.health === 'unhealthy' ? 'Not answering' : service.health === 'healthy' ? 'Ready' : 'Starting'}</span>
       {#if STATE[id]}<button class="button quiet" aria-label="Edit {STATE[id]} settings" onclick={() => go('containers', id)}><Icon name="edit" />Edit</button>{/if}
     </div>

@@ -539,7 +539,7 @@ try {
     assert.match((await report).suggestedFilename(), /^frameleaf-troubleshooting-\d{4}-\d{2}-\d{2}\.txt$/);
     await page.getByText('Report downloaded. Read it, then attach it to a post in Community › Bug reports.', { exact: true }).waitFor();
     assert.equal(requests.filter((r) => r.path === 'diagnostics-report').length, 2);
-    await mainButton('Stop stack').click();
+    await mainButton('Stop Frameleaf').click();
     assert.equal(await page.locator('dialog').isVisible(), true);
     await button('Cancel').click();
     // FL-1476: each service shows what was added to it and opens its tab on Containers.
@@ -769,9 +769,11 @@ try {
     assert.ok(!notes.includes('<!--') && !notes.includes('**'));
     assert.equal(await page.locator('.up-steps li').count(), 4);
     await mainButton('Review this update').click();
+    // FL-1870: the checked update opens straight in its confirmation, which lists what was checked.
+    await page.getByRole('heading', { name: 'Install Frameleaf 3.2.1-1?', exact: true }).waitFor();
     assert.equal(requests.findLast((r) => r.path === 'review-update').body.tag, 'frameleaf-v3.2.1-1');
-    await mainButton('Install 3.2.1-1').click();
-    await page.locator('dialog').getByRole('button', { name: 'Update Frameleaf', exact: true }).click();
+    await page.locator('dialog').getByText('A recovery point is made first', { exact: true }).waitFor();
+    await page.locator('dialog').getByRole('button', { name: 'Install update', exact: true }).click();
     await mainButton('Resume safely').waitFor();
     assert.equal(await page.locator('.nav-item.active > span').first().innerText(), 'Updates');
     assert.equal(await page.getByRole('progressbar').getAttribute('value'), '0');
@@ -1097,7 +1099,7 @@ try {
     assert.match(await page.locator('.check-fine li', { hasText: 'Room for Frameleaf' }).innerText(), /8 GB needed · 31 GB free/);
     await mainButton('Review installation').click();
     await screenshot('install-review');
-    await page.getByText('Intel GPU · Machine learning on', { exact: true }).waitFor();
+    await page.getByText('On · Intel GPU', { exact: true }).waitFor();
     await page.getByText('1 variable · 4g memory', { exact: true }).waitFor();
     assert.equal(requests.findLast((r) => r.path === 'review').body.ml, true);
     assert.deepEqual(requests.findLast((r) => r.path === 'review').body.services, {
@@ -1128,7 +1130,7 @@ try {
     await button('Dismiss notification').click();
     await page.locator('#toast.visible').waitFor({ state: 'hidden' });
     await button('Local administrator menu').click();
-    await page.locator('.account-menu').getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.getByRole('menu', { name: 'Local administrator' }).getByRole('menuitem', { name: 'Sign out', exact: true }).click();
     await mainButton('Sign in').waitFor();
   });
   await check('signing in shows Overview, never setup, when the server state is slow to load', async () => {
@@ -1454,7 +1456,7 @@ try {
       await (await answered).finished();
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))));
       await mainButton('Review installation').click();
-      await page.locator('.list-row', { hasText: 'New PostgreSQL database' }).getByText(checked).waitFor();
+      await page.locator('.list-row', { hasText: /^\s*Database/ }).getByText(checked).waitFor();
       assert.equal(requests.findLast((r) => r.path === 'review').body.databaseRoot, checked);
     } finally {
       Object.assign(dashboard, saved);

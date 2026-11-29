@@ -49,6 +49,11 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     values: ($t, value) => (value === 0 ? $t('frameleaf_bgwork_capacity_automatic') : undefined),
   },
   'nightlyTasks.reprocessUnfinished': { label: 'frameleaf_overnight_reprocess_unfinished' },
+  // Search & intelligence: the one switch and each feature's own (FL-1870: these read "Enabled turned off")
+  'machineLearning.enabled': { label: 'frameleaf_intel_master' },
+  'machineLearning.clip.enabled': { label: 'frameleaf_intel_search_describe' },
+  'machineLearning.facialRecognition.enabled': { label: 'frameleaf_intel_faces_recognise' },
+  'machineLearning.ocr.enabled': { label: 'frameleaf_intel_text_read' },
   // Intelligence › Faces (FL-927)
   'metadata.faces.write': { label: 'frameleaf_intel_faces_write' },
   // Intelligence › Visual search › Library Assistant (FL-885)
@@ -336,7 +341,10 @@ export const settingLabel = ($t: MessageFormatter, kind: SettingKind, path: stri
   if (path.endsWith('.cronExpression')) {
     return $t('frameleaf_words_schedule');
   }
-  return configPathLabel(kind === 'preference' ? `preferences.${path}` : path);
+  // FL-1870: a switch with no words of its own is stored as "<what>.enabled". It is named by what it
+  // switches ("New version check turned off"), never by the field ("Enabled turned off").
+  const named = path.endsWith('.enabled') ? path.slice(0, -'.enabled'.length) : path;
+  return configPathLabel(kind === 'preference' ? `preferences.${named}` : named);
 };
 
 /** One stored value in words. A secret is never shown. */

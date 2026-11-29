@@ -252,6 +252,8 @@
       <AlbumColorChoice value={color} onChange={(next) => (color = next)} name="album-create-color" compact={boards} />
     {/if}
     <div class="field">
+      <!-- FL-1870 (EXP-24, SHR-08): an "Icon" row; what it will look like is plain text, not a second button. -->
+      <span class="field-label" aria-hidden="true">{$t('icon')}</span>
       <div class="icon-row">
         <span class="preview" data-testid="album-create-preview">
           <AlbumMark {icon} color={formKind === AlbumKind.Space ? null : color} kind={formKind} size="18" />
@@ -395,13 +397,9 @@
     align-items: center;
     gap: 0.5rem;
     min-width: 0;
-    padding: 0.375rem 0.625rem;
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius);
-    background: var(--fl-raised);
     color: var(--fl-text);
     font-size: 0.875rem;
-    font-weight: 600;
+    overflow-wrap: anywhere;
   }
   .icons-toggle {
     min-height: 36px;

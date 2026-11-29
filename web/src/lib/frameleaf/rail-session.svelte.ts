@@ -1,18 +1,14 @@
 import {
   getAlbumHierarchy,
   getAlbumRail,
-  getPartners,
-  PartnerDirection,
   type AlbumHierarchyNode,
   type AlbumRailItemDto,
   type AlbumResponseDto,
   type LibraryViewScope,
-  type PartnerResponseDto,
 } from '@frameleaf/sdk';
 import { buildRailAlbumTree, type FrameleafAlbumTree } from '$lib/frameleaf/album-tree';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import { authManager } from '$lib/managers/auth-manager.svelte';
-import { eventManager } from '$lib/managers/event-manager.svelte';
 
 export type RailAlbums = {
   tree: FrameleafAlbumTree;
@@ -35,27 +31,19 @@ const flatten = (nodes: AlbumHierarchyNode[]): AlbumResponseDto[] =>
  */
 class RailSession {
   albums = $state.raw<Record<string, RailAlbums>>({});
-  /** People who share their library with this account; undefined until first read. */
-  partners = $state.raw<PartnerResponseDto[] | undefined>();
 
   #albumVersion = new Map<string, number>();
   #fullAlbums = new Map<string, Promise<AlbumResponseDto[]>>();
   #railJson = new Map<string, string>();
-  #partnerVersion = 0;
   #generation = 0;
 
   constructor() {
     onLibraryAccessChange(() => this.reset());
-    eventManager.on({
-      // a partner who stopped sharing is gone from the rail without waiting for the next page
-      PartnerRevoke: () => void this.refreshPartners(),
-    });
   }
 
   reset() {
     this.#generation++;
     this.albums = {};
-    this.partners = undefined;
     this.#fullAlbums.clear();
     this.#railJson.clear();
   }
@@ -125,22 +113,6 @@ class RailSession {
       }
     });
     return read;
-  }
-
-  /** Read the partners again. A failed read shows none: the rail works without the entry. */
-  async refreshPartners(): Promise<void> {
-    const generation = this.#generation;
-    const version = ++this.#partnerVersion;
-    const current = authManager.captureSession();
-    let partners: PartnerResponseDto[] = [];
-    try {
-      partners = await getPartners({ direction: PartnerDirection.SharedWith });
-    } catch {
-      // the Sharing page reports partner errors
-    }
-    if (generation === this.#generation && version === this.#partnerVersion && current()) {
-      this.partners = partners;
-    }
   }
 }
 

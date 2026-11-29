@@ -44,7 +44,7 @@
 
   const needle = $derived(query.trim().toLowerCase());
   const matches = $derived(
-    people.filter((user) => !needle || `${user.name} ${user.email}`.toLowerCase().includes(needle)),
+    people.filter((user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle),
   );
 
   const startNew = () => {
@@ -156,10 +156,8 @@
                 onclick={() => toggle(user.id)}
               >
                 <PersonPhoto {user} />
-                <span>
-                  {user.name}
-                  <small>{user.email}</small>
-                </span>
+                <!-- The name only: people who share a space never see each other's address (FL-1743). -->
+                <span>{user.name}</span>
               </button>
             </li>
           {:else}
@@ -303,7 +301,6 @@
     border-color: var(--fl-accent);
     background: var(--fl-accent-soft);
   }
-  .cl-people small,
   .cl-member-name small {
     display: block;
     color: var(--fl-muted);

@@ -1141,8 +1141,11 @@
       <div class="fmp-heading">
         <strong>{headline?.title}</strong>
         <small>
-          {#if headline?.subtitle}{headline.subtitle}<span aria-hidden="true">&nbsp;·&nbsp;</span>{/if}
-          {$t('frameleaf_memories_item_count', { values: { count: current.memory.assets.length } })}
+          <!-- One separator's width either side of the dot: no line break, and so no extra space, after it. -->
+          {#if headline?.subtitle}{headline.subtitle}<span aria-hidden="true">&nbsp;·&nbsp;</span>{/if}{$t(
+            'frameleaf_memories_item_count',
+            { values: { count: current.memory.assets.length } },
+          )}
         </small>
       </div>
 

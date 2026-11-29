@@ -78,9 +78,8 @@
       <h1>{$t('frameleaf_auth_choose_password_expired_title')}</h1>
       <p>{$t('frameleaf_auth_choose_password_expired')}</p>
     </div>
-    <div class="auth-card auth-form">
-      <a href={Route.login()} class="button primary auth-submit">{$t('frameleaf_auth_sign_in')}</a>
-    </div>
+    <!-- The way on sits under the message itself: a card holding nothing but a button read as an empty form. -->
+    <div><a href={Route.login()} class="button primary">{$t('frameleaf_auth_sign_in')}</a></div>
   {:else if phase === 'checking' || !account}
     <div class="auth-heading">
       <h1>{$t('frameleaf_auth_choose_password_title')}</h1>

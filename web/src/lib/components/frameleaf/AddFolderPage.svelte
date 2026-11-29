@@ -439,5 +439,7 @@
     flex-wrap: wrap;
     gap: var(--fl-space-2);
     margin-top: var(--fl-space-4);
+    /* FL-1870: the card has no bottom padding of its own, so the buttons bring the usual air. */
+    padding-bottom: var(--fl-space-5);
   }
 </style>

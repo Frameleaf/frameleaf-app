@@ -101,7 +101,7 @@ test.describe('Slideshow', () => {
     // MediaViewer.jsx:510-513: focus starts on Photo duration
     await expect(panel.getByLabel('Photo duration')).toBeFocused();
     // VIEWER-P2: Repeat and the progress bar are checkboxes; there is no Autoplay switch
-    await expect(panel.getByRole('checkbox', { name: 'Repeat collection' })).toBeVisible();
+    await expect(panel.getByRole('checkbox', { name: 'Start again at the end' })).toBeVisible();
     await expect(panel.getByRole('checkbox', { name: 'Show progress bar' })).toBeChecked();
     await expect(panel.getByRole('switch')).toHaveCount(0);
     const transition = panel.getByLabel('Transition');

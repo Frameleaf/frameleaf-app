@@ -108,7 +108,7 @@ describe('setting words (FL-368)', () => {
       'Keep a deleted account for: 7 days → 14 days',
     );
     expect(describeChange($t(), 'server', { path: 'storageWarning.percent', before: 90, after: 80 }).said).toBe(
-      'Warn me when the disk is nearly full: At 90% → At 80%',
+      'Warn me when the disk is nearly full: 90% → 80%',
     );
     expect(
       describeChange($t(), 'server', { path: 'frameleafCloud.signIn.showOnLocalLogin', before: false, after: true }),
@@ -157,7 +157,7 @@ describe('setting words (FL-368)', () => {
     }).toMatchInlineSnapshot(`
       {
         "preference": 7,
-        "server": 167,
+        "server": 163,
       }
     `);
   });

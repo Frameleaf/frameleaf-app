@@ -231,7 +231,7 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
     expect(ocr.getByText('This feature is off')).toBeInTheDocument();
 
     // Recent work is no longer on this page
-    expect(screen.queryByText('Queue action history')).not.toBeInTheDocument();
+    expect(screen.queryByText('What was done to this task')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Recent work is in Activity' })).toHaveAttribute('href', '/activity');
   });
 
@@ -435,7 +435,7 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
     cleanup();
     at('&queue=background-task');
     render(JobsManager);
-    const history = screen.getByText('Queue action history').closest('details')!;
+    const history = screen.getByText('What was done to this task').closest('details')!;
     expect(within(history).getByText('Clean up deleted accounts')).toBeInTheDocument();
     expect(within(history).getByText('Housekeeping · 1 item · all accounts')).toBeInTheDocument();
   });
@@ -796,7 +796,7 @@ describe('Background work › Everyday (approved design, 2026-11-04)', () => {
     expect(status.getByRole('heading', { name: '3 things failed' })).toBeInTheDocument();
     expect(status.getByRole('button', { name: 'Pause everything' })).toBeInTheDocument();
     expect(status.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
-    expect(status.getByRole('link', { name: 'See the failed task' })).toHaveAttribute(
+    expect(status.getByRole('link', { name: 'See what failed' })).toHaveAttribute(
       'href',
       expect.stringContaining('queue=face-detection&tab=failed'),
     );

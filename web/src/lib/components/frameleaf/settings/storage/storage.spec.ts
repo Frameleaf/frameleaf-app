@@ -104,7 +104,7 @@ describe('Storage & originals (FL-365)', () => {
     expect(await screen.findByText(/3 TB is free/)).toBeInTheDocument();
     expect(screen.getByText('Deleted items')).toBeInTheDocument();
     expect(await screen.findByText(/32 photos are waiting/)).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: /At 95%/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^95%/ }));
     expect((draft.store as { draft: Config }).draft.storageWarning.percent).toBe(95);
   });
 

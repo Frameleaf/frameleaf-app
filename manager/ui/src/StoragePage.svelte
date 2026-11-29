@@ -3,12 +3,11 @@
   export type MoveKind = 'media' | 'database' | 'thumbs' | 'rebuild';
   export const MOVES: Record<
     MoveKind,
-    { title: string; pick?: string; folder?: string; notes: string[]; accept?: string; confirm: string }
+    { title: string; pick?: string; notes: string[]; accept?: string; confirm: string }
   > = {
     media: {
       title: 'Move photos and videos',
       pick: 'Choose a bigger drive',
-      folder: 'frameleaf-photos',
       notes: [
         'Frameleaf is unavailable while the move runs. Uploads and background work stop first, and a verified database recovery point is saved.',
         'Manager copies and checks every file, then switches the folder. The original copy is kept.',
@@ -20,14 +19,12 @@
     database: {
       title: 'Move the database',
       pick: 'Choose a folder for the database',
-      folder: 'frameleaf-databases',
       notes: [
         'Frameleaf is unavailable until the move finishes.',
         'Manager saves a recovery point, copies the database and checks it. The current folder is kept, and if anything fails Frameleaf goes back to it.',
       ],
       confirm: 'Move the database',
     },
-    // The folder is the one the administrator picks, as it is: no folder of Manager's own is added inside it.
     thumbs: {
       title: 'Change the thumbnails folder',
       pick: 'Choose a folder for thumbnails',
@@ -150,7 +147,7 @@
       { name: 'Photos and videos', path: usage.media.path, bytes: usage.media.bytes },
       { name: 'Thumbnails', path: usage.thumbnails.path ?? usage.media.path, bytes: usage.thumbnails.bytes },
       { name: 'Database', path: usage.database.path, bytes: usage.database.bytes },
-      ...(backupRoot ? [{ name: 'Backups', path: backupRoot, bytes: null }] : []),
+      ...(backupRoot ? [{ name: 'Recovery points', path: backupRoot, bytes: null }] : []),
     ];
     const owner = (path: string) => [...usage!.drives!].sort((a, b) => b.path.length - a.path.length).find((d) => within(path, d.path));
     return usage.drives.map((drive) => {
@@ -172,9 +169,13 @@
     !usage ? 'media' : usage.thumbnails.missing ? 'missing' : usage.thumbnails.own ? 'fast' : 'media',
   );
 
-  /** The folder the review shows and creates: inside the chosen one when folders are browsed. */
   const browses = (kind: MoveKind) => !!folders && (kind !== 'database' || databaseBrowse);
-  const destination = (kind: MoveKind, path: string) => (browses(kind) && MOVES[kind].folder ? `${path}/${MOVES[kind].folder}` : path);
+  /**
+   * FL-1870: the folder picked is the folder sent, for every move: this page adds nothing to it. Thumbnails land in
+   * it exactly (FL-1784). For photos and the database, Manager's move itself still makes a folder of its own inside
+   * the chosen one (src/library-move.ts, src/postgres-storage.ts `allocate`), so the review says so before it starts.
+   */
+  const OWN_FOLDER_NOTE = 'Manager makes a folder of its own inside this one for the copy, so nothing already in it is touched.';
   /** Thumbnails go wherever the administrator says. Only a folder that would damage something else is refused. */
   const thumbsIssue = (path: string): string | null => {
     if (!folders) return null;
@@ -197,6 +198,17 @@
     if (path.startsWith('/mnt/remotes/')) return NETWORK_SHARE_NOTE;
     if (folders?.media && folderOverlap(path, folders.media)) return 'This folder is inside your photos and videos share.';
     return null;
+  };
+  /**
+   * FL-1870: the picked folder is used as it is, so the folder a move opens in (the one that holds the
+   * current folder) can no longer be the answer: Manager refuses a destination that contains the source.
+   */
+  const holdsCurrent = (path: string, kind: 'media' | 'database'): string | null => {
+    const current = kind === 'media' ? usage?.media.path : usage?.database.path;
+    if (!current || !(current === path || current.startsWith(`${path === '/' ? '' : path}/`))) return null;
+    return kind === 'media'
+      ? 'Your photos and videos are in this folder now. Open another folder, or make a new one here.'
+      : 'Your database is in this folder now. Open another folder, or make a new one here.';
   };
   const pickerStart = (kind: MoveKind) => {
     const suggestion = kind === 'database' ? usage?.suggestions?.database : kind === 'thumbs' ? usage?.suggestions?.thumbs : null;
@@ -351,13 +363,13 @@
   <section class="sp-also" aria-labelledby="sp-also-title">
     <h2 id="sp-also-title">Also on this server</h2>
     {#if backupRoot}
-      <div class="sp-also-row"><Icon name="shield" /><div><strong>Backups</strong><p>{backupRoot}</p>{@render hint(backupRoot)}<p>Recovery points of the database. Your photos aren’t copied here.</p></div><button type="button" class="button quiet" onclick={() => goTo('backups')}>Backups</button></div>
+      <div class="sp-also-row"><Icon name="shield" /><div><strong>Recovery points</strong><p>{backupRoot}</p>{@render hint(backupRoot)}<p>Encrypted copies of the database. Your photos aren’t copied here.</p></div><button type="button" class="button quiet" onclick={() => goTo('backups')}>Recovery points</button></div>
     {/if}
-    <div class="sp-also-row"><Icon name="cpu" /><div><strong>Downloaded models</strong><p>Docker volume “model-cache”</p><p>Faces and smart search download these once and keep them between updates.</p></div></div>
+    <div class="sp-also-row"><Icon name="cpu" /><div><strong>Downloaded models</strong><p>Kept by Docker on this server</p><p>Faces and smart search download these once and keep them between updates.</p></div></div>
     <div class="sp-also-row"><Icon name="folder" /><div>
       <strong>Extra folders</strong>
       {#if extraFolders.length}
-        {#each extraFolders as folder (folder.container + folder.source)}<p>{folder.source} → {folder.target}{folder.readOnly ? ' · read-only' : ''} · {folder.container}</p>{/each}
+        {#each extraFolders as folder (folder.container + folder.source)}<p>{folder.source} · {folder.readOnly ? 'Frameleaf can read it' : 'Frameleaf can read and change it'}</p>{/each}
       {:else}<p>None. Add folders Frameleaf can read, such as an old archive or a camera-card folder, on Containers.</p>{/if}
     </div><button type="button" class="button quiet" onclick={() => goTo('containers')}>Containers</button></div>
   </section>
@@ -368,10 +380,9 @@
     title={MOVES[picking].pick ?? ''}
     start={pickerStart(picking)}
     {api}
-    issue={picking === 'media' ? undefined : picking === 'thumbs' ? thumbsIssue : (path: string) => fastFolderIssue(path, folders!, 'database')}
+    issue={picking === 'media' ? (path: string) => holdsCurrent(path, 'media') : picking === 'thumbs' ? thumbsIssue : (path: string) => fastFolderIssue(path, folders!, 'database') ?? holdsCurrent(path, 'database')}
     note={picking === 'thumbs' ? thumbsNote : undefined}
-    create={picking === 'thumbs'}
-    use={(path: string) => open(picking!, destination(picking!, path), picking === 'thumbs' ? (usage?.thumbnails.path ?? undefined) : undefined)}
+    use={(path: string) => open(picking!, path, picking === 'thumbs' ? (usage?.thumbnails.path ?? undefined) : undefined)}
     close={() => (picking = null)}
   />
 {:else if picking}
@@ -391,7 +402,7 @@
     <header><h2>{move.title}</h2></header>
     {#if moving.path}
       {@const drive = driveHint(moving.path, drives)}
-      <dl class="sp-facts">{#if moving.from}<div><dt>Now</dt><dd>{moving.from}</dd></div>{/if}<div><dt>New folder</dt><dd>{moving.path}</dd></div>{#if drive}<div><dt>Drive</dt><dd>{drive.text}</dd></div>{/if}</dl>
+      <dl class="sp-facts">{#if moving.from}<div><dt>Now</dt><dd>{moving.from}</dd></div>{/if}<div><dt>{moving.kind === 'thumbs' ? 'New folder' : 'Chosen folder'}</dt><dd>{moving.path}</dd></div>{#if drive}<div><dt>Drive</dt><dd>{drive.text}</dd></div>{/if}</dl>
     {/if}
     {#if review}
       {@const measured = size(moving.kind, review)}
@@ -400,6 +411,9 @@
       <strong class="sp-move-size checking">Checking the folder…</strong>
     {/if}
     <div class="sp-move-notes">{#each moving.kind === 'thumbs' && review?.same ? SAME_FOLDER_NOTES : move.notes as note (note)}<p>{note}</p>{/each}</div>
+    {#if moving.path && (moving.kind === 'media' || moving.kind === 'database')}
+      <p class="sp-move-problem" role="note"><Icon name="info-outline" /><span>{OWN_FOLDER_NOTE}</span></p>
+    {/if}
     {#if review?.missingFiles}
       <p class="sp-move-problem" role="status"><Icon name="info-outline" /><span>{review.missingFiles.toLocaleString()} of your thumbnails aren’t in this folder: they are on another drive. Frameleaf makes those again from your photos.</span></p>
     {/if}
@@ -421,7 +435,7 @@
 {/if}
 
 <style>
-  .sp-drives, .sp-also { display: grid; max-width: 820px; margin: 0 0 16px; border-radius: 12px; background: var(--panel); font-size: 14px; line-height: 1.5; }
+  .sp-drives, .sp-also { display: grid; max-width: 820px; margin: 0 0 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); font-size: 14px; line-height: 1.5; }
   .sp-also { margin: 16px 0 0; }
   .sp-drives h2, .sp-also h2 { padding: 18px 20px 6px; font-size: 16px; }
   .sp-drive-row { display: grid; gap: 6px; padding: 14px 20px; border-top: 1px solid var(--border); }
@@ -460,6 +474,7 @@
     grid-template-columns: auto minmax(0, 1fr);
     gap: 16px;
     padding: 20px;
+    border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--panel);
   }
@@ -469,8 +484,8 @@
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    color: #f0625d;
-    background: color-mix(in srgb, #f0625d 14%, transparent);
+    color: var(--red);
+    background: color-mix(in srgb, var(--red) 14%, transparent);
   }
   .sp-mark.neutral {
     color: var(--muted);
@@ -497,7 +512,7 @@
   .sp-body > p {
     margin: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
@@ -513,7 +528,7 @@
     width: 100%;
     margin: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.5;
   }
   .sp-move-problem :global(svg) {
@@ -532,7 +547,7 @@
   .sp-place .button,
   .sp-move .button {
     width: auto;
-    min-height: 34px;
+    min-height: 36px;
     padding: 7px 11px;
     border-radius: 8px;
     background: var(--raised);
@@ -577,13 +592,13 @@
   }
   .sp-facts dt {
     color: var(--muted);
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.5;
   }
   .sp-facts dd {
     margin: 0;
-    color: var(--muted);
-    font-size: 13px;
+    color: var(--text);
+    font-size: 14px;
     font-weight: 600;
     line-height: 1.5;
     overflow-wrap: anywhere;
@@ -604,8 +619,8 @@
   }
   .sp-move-notes p {
     margin: 0;
-    font-size: 12px;
-    line-height: 1.7;
+    font-size: 14px;
+    line-height: 1.6;
   }
   .sp-move-problem {
     margin-top: 16px;
@@ -616,7 +631,7 @@
     align-items: flex-start;
     margin-top: 16px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.5;
   }
   .sp-check input {

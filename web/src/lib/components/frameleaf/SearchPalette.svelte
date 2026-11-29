@@ -23,6 +23,7 @@
   import { isCommandQuery, navigationCommands, searchCommands, type CommandItem } from '$lib/frameleaf/command-palette';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { applyFilterQuery } from '$lib/frameleaf/search-shortcuts';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { isMacPlatform } from '$lib/frameleaf/library-shortcuts';
   import { leave, pop, prefersReducedMotion } from '$lib/frameleaf/motion';
   import { describeFilterChips } from '$lib/frameleaf/search-filters';
@@ -254,15 +255,15 @@
   let text = $state(opened.input);
   // A fresh search starts in smart search, as the prototype's `searchBy` defaults to "semantic". A page
   // search the palette cannot fully carry (FL-48) keeps its own mode, so reopening it changes nothing.
+  // FL-1870 (FL-1403): with smart search off a fresh search matches all text (file name, description,
+  // text in the picture, folder), as a search by meaning does when it falls back; never file name alone.
   let mode = $state<PaletteMode>(
     untrack(
-      () =>
-        !opened.input &&
-        unsupported.length === 0 &&
-        opened.base.filter.libraryScope !== LibraryViewScope.Design &&
-        featureFlagsManager.value.smartSearch,
+      () => !opened.input && unsupported.length === 0 && opened.base.filter.libraryScope !== LibraryViewScope.Design,
     )
-      ? 'smart'
+      ? untrack(() => featureFlagsManager.value.smartSearch)
+        ? 'smart'
+        : 'all'
       : opened.mode,
   );
   /** Whether the base's typeable conditions have been read back as typed chips (needs the vocabulary). */
@@ -471,7 +472,9 @@
         ? $t('frameleaf_search_placeholder_smart')
         : mode === 'ocr'
           ? $t('frameleaf_search_placeholder_ocr')
-          : $t('frameleaf_search_placeholder_mode', { values: { mode: $t(modeEntry.labelKey).toLowerCase() } }),
+          : mode === 'all'
+            ? $t('frameleaf_search_title')
+            : $t('frameleaf_search_placeholder_mode', { values: { mode: $t(modeEntry.labelKey).toLowerCase() } }),
   );
 
   /** Scope labels: the collection's own name where the vocabulary has it. */
@@ -945,7 +948,7 @@
   const restore = (query: DiscoveryQuery) => {
     const state = readPaletteState($state.snapshot(query) as DiscoveryQuery);
     base = state.base;
-    mode = state.mode === 'smart' && !smartEnabled ? 'originalFileName' : state.mode;
+    mode = state.mode === 'smart' && !smartEnabled ? 'all' : state.mode;
     text = state.input;
     tokens = [];
     decompiled = false;
@@ -1165,6 +1168,17 @@
     }
   });
 </script>
+
+{#snippet meaningOff()}
+  <p class="sp-meaning-off">
+    {$t('frameleaf_search_meaning_off')}
+    {#if authManager.authenticated && authManager.user.isAdmin}
+      <a href={commandCenterUrl('intelligence', 'smart-search')} onclick={onClose}>
+        {$t('frameleaf_cp_model_row_search_open')}
+      </a>
+    {/if}
+  </p>
+{/snippet}
 
 <dialog
   bind:this={dialog}
@@ -1511,6 +1525,7 @@
                   </button>
                 {/if}
               </p>
+              {#if !smartEnabled}{@render meaningOff()}{/if}
             {/if}
           </section>
         {/if}
@@ -1543,6 +1558,14 @@
         {/if}
 
         {#if !typing}
+          <!-- FL-1870 (EXP-01, EXP-03): with search by meaning off the pane says what typing matches, and
+               where to turn the rest on, in place of the examples that could find nothing. -->
+          {#if !smartEnabled}
+            <div class="sp-text-only">
+              <p>{$t('frameleaf_search_text_only_hint')}</p>
+              {@render meaningOff()}
+            </div>
+          {/if}
           <!-- Recent searches, or examples to try; no heading over nothing when no example can work here. -->
           {#if idleSearches.length > 0}
             <section>
@@ -2222,6 +2245,25 @@
     flex-wrap: wrap;
     gap: 8px;
     align-items: baseline;
+  }
+  .sp-text-only {
+    display: grid;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-1) 0 var(--fl-space-2);
+  }
+  .sp-text-only p,
+  .sp-meaning-off {
+    margin: 0;
+    color: var(--fl-muted);
+    line-height: 1.5;
+  }
+  .sp-text-only > p:first-child {
+    color: var(--fl-text);
+  }
+  .sp-meaning-off a {
+    color: var(--fl-accent);
+    text-decoration: underline;
+    white-space: nowrap;
   }
   .sp-people {
     display: flex;

@@ -2,6 +2,7 @@
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import PhotographyLinkUnavailable from '$lib/components/frameleaf/PhotographyLinkUnavailable.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import {
     isHttpError,
@@ -89,84 +90,88 @@
 
 <svelte:head><title>{invoice?.label ?? $t('frameleaf_clients_invoice_title')}</title></svelte:head>
 
-<main class="invoice" style:--studio={invoice?.studio.color}>
-  <div class="inner">
-    {#if invoice}
-      <header><span aria-hidden="true">{invoice.studio.name.slice(0, 1)}</span>{invoice.studio.name}</header>
-    {/if}
-    <section class="card" aria-busy={['loading', 'paying', 'checking'].includes(phase)}>
-      {#if ['loading', 'paying', 'checking'].includes(phase)}
-        <p role="status">
-          {phase === 'loading' ? $t('frameleaf_clients_invoice_opening') : $t('frameleaf_clients_invoice_checking')}
-        </p>
-      {:else if phase === 'unavailable'}
-        <h1>{$t('frameleaf_clients_invoice_unavailable')}</h1>
-        <p>{$t('frameleaf_clients_invoice_unavailable_body')}</p>
-      {:else if phase === 'error' || !invoice}
-        <h1>{$t('frameleaf_clients_invoice_open_error')}</h1>
-        <Button onclick={load}>{$t('frameleaf_clients_contract_try_again')}</Button>
-      {:else}
-        <h1>{$t('frameleaf_clients_invoice_heading', { values: { number: invoice.label } })}</h1>
-        <p>{$t('frameleaf_clients_invoice_prepared_for', { values: { name: invoice.clientName } })}</p>
-        <ul class="lines">
-          {#each invoice.lines as line, index (index)}
-            <li>
-              <div>
-                <strong>{line.description}</strong>
-                <small>{line.quantity} × {money(line.unitPrice)}</small>
-              </div>
-              <span>{money(line.quantity * line.unitPrice)}</span>
-            </li>
-          {/each}
-        </ul>
-        <dl>
-          <div>
-            <dt>{$t('frameleaf_clients_invoice_subtotal')}</dt>
-            <dd>{money(invoice.subtotal)}</dd>
-          </div>
-          <div>
-            <dt>
-              {$t('frameleaf_clients_invoice_tax_amount', { values: { rate: String(invoice.taxBasisPoints / 100) } })}
-            </dt>
-            <dd>{money(invoice.tax)}</dd>
-          </div>
-          <div>
-            <dt>{$t('total')}</dt>
-            <dd>{money(invoice.total)}</dd>
-          </div>
-        </dl>
-        {#if !invoice.next}
-          <div class="paid" role="status">
-            <h2>{$t('frameleaf_clients_invoice_paid_heading')}</h2>
-            <p>{$t('frameleaf_clients_invoice_paid_body')}</p>
-          </div>
-        {:else}
-          <p role="status">
-            {invoice.paid > 0
-              ? $t('frameleaf_clients_invoice_part_paid', {
-                  values: { amount: money(invoice.next.amount), date: date(invoice.next.dueOn) },
-                })
-              : $t('frameleaf_clients_invoice_due', {
-                  values: { amount: money(invoice.next.amount), date: date(invoice.next.dueOn) },
-                })}
-          </p>
-          {#if failed}<p role="alert" class="error">{$t('frameleaf_clients_invoice_pay_error')}</p>{/if}
-          {#if invoice.payOnline}
-            <Button variant="primary" onclick={pay}
-              >{$t('frameleaf_clients_invoice_pay', { values: { amount: money(invoice.next.amount) } })}</Button
-            >
-          {/if}
-        {/if}
-        <a href="/api/photography/invoices/view/{token}/pdf" download>{$t('frameleaf_clients_invoice_pdf')}</a>
+{#if phase === 'unavailable'}
+  <PhotographyLinkUnavailable
+    title={$t('frameleaf_clients_invoice_unavailable')}
+    body={$t('frameleaf_clients_invoice_unavailable_body')}
+  />
+{:else}
+  <main class="invoice" style:--studio={invoice?.studio.color}>
+    <div class="inner">
+      {#if invoice}
+        <header><span aria-hidden="true">{invoice.studio.name.slice(0, 1)}</span>{invoice.studio.name}</header>
       {/if}
-    </section>
-    {#if invoice?.studio.email}
-      <a class="contact" href="mailto:{invoice.studio.email}"
-        >{$t('frameleaf_clients_contract_contact', { values: { studio: invoice.studio.name } })}</a
-      >
-    {/if}
-  </div>
-</main>
+      <section class="card" aria-busy={['loading', 'paying', 'checking'].includes(phase)}>
+        {#if ['loading', 'paying', 'checking'].includes(phase)}
+          <p role="status">
+            {phase === 'loading' ? $t('frameleaf_clients_invoice_opening') : $t('frameleaf_clients_invoice_checking')}
+          </p>
+        {:else if phase === 'error' || !invoice}
+          <h1>{$t('frameleaf_clients_invoice_open_error')}</h1>
+          <Button onclick={load}>{$t('frameleaf_clients_contract_try_again')}</Button>
+        {:else}
+          <h1>{$t('frameleaf_clients_invoice_heading', { values: { number: invoice.label } })}</h1>
+          <p>{$t('frameleaf_clients_invoice_prepared_for', { values: { name: invoice.clientName } })}</p>
+          <ul class="lines">
+            {#each invoice.lines as line, index (index)}
+              <li>
+                <div>
+                  <strong>{line.description}</strong>
+                  <small>{line.quantity} × {money(line.unitPrice)}</small>
+                </div>
+                <span>{money(line.quantity * line.unitPrice)}</span>
+              </li>
+            {/each}
+          </ul>
+          <dl>
+            <div>
+              <dt>{$t('frameleaf_clients_invoice_subtotal')}</dt>
+              <dd>{money(invoice.subtotal)}</dd>
+            </div>
+            <div>
+              <dt>
+                {$t('frameleaf_clients_invoice_tax_amount', { values: { rate: String(invoice.taxBasisPoints / 100) } })}
+              </dt>
+              <dd>{money(invoice.tax)}</dd>
+            </div>
+            <div>
+              <dt>{$t('total')}</dt>
+              <dd>{money(invoice.total)}</dd>
+            </div>
+          </dl>
+          {#if !invoice.next}
+            <div class="paid" role="status">
+              <h2>{$t('frameleaf_clients_invoice_paid_heading')}</h2>
+              <p>{$t('frameleaf_clients_invoice_paid_body')}</p>
+            </div>
+          {:else}
+            <p role="status">
+              {invoice.paid > 0
+                ? $t('frameleaf_clients_invoice_part_paid', {
+                    values: { amount: money(invoice.next.amount), date: date(invoice.next.dueOn) },
+                  })
+                : $t('frameleaf_clients_invoice_due', {
+                    values: { amount: money(invoice.next.amount), date: date(invoice.next.dueOn) },
+                  })}
+            </p>
+            {#if failed}<p role="alert" class="error">{$t('frameleaf_clients_invoice_pay_error')}</p>{/if}
+            {#if invoice.payOnline}
+              <Button variant="primary" onclick={pay}
+                >{$t('frameleaf_clients_invoice_pay', { values: { amount: money(invoice.next.amount) } })}</Button
+              >
+            {/if}
+          {/if}
+          <a href="/api/photography/invoices/view/{token}/pdf" download>{$t('frameleaf_clients_invoice_pdf')}</a>
+        {/if}
+      </section>
+      {#if invoice?.studio.email}
+        <a class="contact" href="mailto:{invoice.studio.email}"
+          >{$t('frameleaf_clients_contract_contact', { values: { studio: invoice.studio.name } })}</a
+        >
+      {/if}
+    </div>
+  </main>
+{/if}
 
 <style>
   .invoice {

@@ -19,10 +19,12 @@
     belowHeader?: Snippet;
     /** A centred state (password, unavailable) rather than the share's grid. */
     hero?: boolean;
+    /** False when the page already offers "Go to Frameleaf" as its own button, so it is not shown twice. */
+    footer?: boolean;
     children: Snippet;
   }
 
-  let { header, belowHeader, hero = false, children }: Props = $props();
+  let { header, belowHeader, hero = false, footer = true, children }: Props = $props();
 
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
 </script>
@@ -43,9 +45,11 @@
     {@render children()}
   </main>
 
-  <footer class="pv-footer">
-    <a class="pv-exit" href="/" data-sveltekit-preload-data="hover">{$t('frameleaf_public_go_home')}</a>
-  </footer>
+  {#if footer}
+    <footer class="pv-footer">
+      <a class="pv-exit" href="/" data-sveltekit-preload-data="hover">{$t('frameleaf_public_go_home')}</a>
+    </footer>
+  {/if}
 </div>
 
 <style>

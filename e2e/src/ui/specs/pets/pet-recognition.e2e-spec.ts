@@ -197,7 +197,7 @@ test.describe('pet recognition', () => {
       await expect(status).toContainText('You can still name your pets and mark them in photos.');
       await expect(status).toContainText(`It’s off because ${sentence}`);
       // the base fixture signs in an administrator, who is sent to the destination settings
-      await expect(status.getByRole('link', { name: 'Open processing settings' })).toBeVisible();
+      await expect(status.getByRole('link', { name: 'Where work runs' })).toBeVisible();
       await expect(recognitionSection(page).getByRole('button', { name: 'Look for pets' })).toHaveCount(0);
     });
   }

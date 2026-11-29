@@ -823,8 +823,11 @@ export const suggestSearchTokens = (
     });
   }
   if (!hasOperator && typedKey.length >= 2) {
+    // FL-1870 (EXP-04): "In more than one album" already inserts `albums:2`; the bare operator row
+    // beside it showed the same token twice.
+    const albumsOffered = out.some((item) => item.kind === 'albums');
     for (const operator of operators) {
-      if (operator.key.startsWith(typedKey) && !(minus && operator.key === 'albums')) {
+      if (operator.key.startsWith(typedKey) && !(operator.key === 'albums' && (minus || albumsOffered))) {
         out.push({
           kind: 'operator',
           label: operator.key,
