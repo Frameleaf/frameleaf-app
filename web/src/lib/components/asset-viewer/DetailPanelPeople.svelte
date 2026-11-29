@@ -298,7 +298,8 @@
   .fl-person-chip :global(.fl-face-trigger .menu-root > button:not(:hover)) {
     background: transparent;
   }
-  .fl-person-chip.is-hidden {
+  /* Only the link fades: opacity on the chip would also dim its open menu and hold it under what follows. */
+  .fl-person-chip.is-hidden .fl-person-link {
     opacity: 0.6;
   }
   .fl-person-link {

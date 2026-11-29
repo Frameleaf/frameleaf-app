@@ -88,6 +88,14 @@
   .command-page {
     height: calc(100dvh - var(--fl-topbar-height));
   }
+  /* The theme's wrapper stands between the layout and the page: it passes the body's height on, or the
+     page grows past the window and is cut off instead of scrolling (FL-1848). */
+  :global(.fl-scope > .frameleaf:has(> .command-page.in-shell)) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
   .command-page.in-shell {
     flex: 1;
     height: auto;
