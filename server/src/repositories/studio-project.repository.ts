@@ -1273,7 +1273,7 @@ export class StudioProjectRepository {
    * A finished job is left out only when nothing reads its revision afterwards:
    * - previews and preview streams: only ever served for the head, and never retried;
    * - exports and their publication: retry is refused, and the export version row stands for them;
-   * - a movie: its retry starts from the snapshot's photos, and a new version from the head;
+   * - a movie that did not complete: its retry starts from the snapshot's photos. Each finished cut stays in the history;
    * - a source reversal that did not complete: retry is refused. A completed one is applied to, and
    *   previewed against, the revision it was made from;
    * - transcription, voice clean-up and stabilise: a completed result is read on its own; a failed or
@@ -1295,9 +1295,9 @@ export class StudioProjectRepository {
                 MediaOperationKind.StudioPreviewStream,
                 MediaOperationKind.StudioExport,
                 MediaOperationKind.StudioExportPublish,
-                MediaOperationKind.StudioMovie,
               )}) THEN true
-              WHEN kind=${MediaOperationKind.StudioReverseConform} THEN status <> ${MediaOperationStatus.Completed}
+              WHEN kind IN (${kinds(MediaOperationKind.StudioReverseConform, MediaOperationKind.StudioMovie)})
+                THEN status <> ${MediaOperationStatus.Completed}
               WHEN kind=${MediaOperationKind.StudioTranscription}
                 THEN status=${MediaOperationStatus.Completed} OR "dismissedAt" IS NOT NULL
               WHEN kind=${MediaOperationKind.StudioBundleExport}

@@ -385,7 +385,7 @@ describe(StudioProjectRepository.name, () => {
         { kind: StudioExport, status: Paused, kept: true },
         { kind: StudioExportPublish, status: Failed, kept: false },
         { kind: StudioExportPublish, status: Queued, kept: true },
-        { kind: StudioMovie, status: Completed, kept: false },
+        { kind: StudioMovie, status: Completed, kept: true },
         { kind: StudioMovie, status: Failed, kept: false },
         { kind: StudioReverseConform, status: Completed, kept: true },
         { kind: StudioReverseConform, status: Cancelled, kept: false },
