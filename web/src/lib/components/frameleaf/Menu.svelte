@@ -106,16 +106,14 @@
       menu.style.translate = shift === 0 ? '' : `${shift}px 0`;
     };
     update();
-    // Placed again when the window is resized or turned, and when its own size changes.
-    addEventListener('resize', update);
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
-    observer?.observe(menu);
-    return {
-      destroy: () => {
-        removeEventListener('resize', update);
-        observer?.disconnect();
-      },
-    };
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    // Placed again when its own size changes, and when the page's does (a resized or turned window).
+    const observer = new ResizeObserver(update);
+    observer.observe(menu);
+    observer.observe(document.documentElement);
+    return { destroy: () => observer.disconnect() };
   };
 
   // A right-click opens the menu where it happened; another right-click moves it there.
