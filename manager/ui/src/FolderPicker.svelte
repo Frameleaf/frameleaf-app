@@ -29,7 +29,7 @@
     error = $state(''),
     loading = $state(true);
   let latest = 0;
-  async function open(path: string) {
+  async function open(path: string, asTyped = false) {
     const request = ++latest;
     error = '';
     loading = true;
@@ -37,7 +37,13 @@
       const answer = await api('folders', { path });
       if (request === latest) {
         listing = answer;
-        typed = answer.path;
+        // FL-1870: a typed folder that isn't there opens the nearest one that is. The typed text stays, so
+        // "Use this folder" stays off and nobody picks the parent by mistake.
+        if (asTyped && answer.path !== (path.replace(/\/+$/, '') || '/')) {
+          error = 'That folder doesn’t exist yet. This is the nearest one that does: make the new folder here, or check the path.';
+        } else {
+          typed = answer.path;
+        }
       }
     } catch (e) {
       if (request === latest) error = readable(e instanceof Error ? e.message : 'storage_volume_missing');
@@ -81,14 +87,14 @@
 
 <dialog bind:this={dialog} class="folder-picker" aria-label={title} oncancel={(event) => { event.preventDefault(); close(); }}>
   <h2>{title}</h2>
-  <form class="folder-path" onsubmit={(event) => { event.preventDefault(); if (typed.trim()) void open(typed.trim()); }}>
+  <form class="folder-path" onsubmit={(event) => { event.preventDefault(); event.stopPropagation(); if (typed.trim()) void open(typed.trim(), true); }}>
     <button type="button" class="button quiet" aria-label="Up one folder" disabled={!listing?.parent} onclick={() => open(listing!.parent!)}><Icon name="arrow"/></button>
     <input bind:this={field} bind:value={typed} aria-label="Folder path" placeholder="Type or paste a folder path" autocomplete="off" spellcheck="false" maxlength="4096" />
     {#if elsewhere}<button type="submit" class="button">Open</button>{/if}
     <button type="button" class="button quiet" disabled={!listing || listing.path === '/' || naming} onclick={() => (naming = true)}>New folder</button>
   </form>
   {#if naming}
-    <form class="folder-new" onsubmit={(event) => { event.preventDefault(); void make(); }}>
+    <form class="folder-new" onsubmit={(event) => { event.preventDefault(); event.stopPropagation(); void make(); }}>
       <!-- svelte-ignore a11y_autofocus -->
       <input bind:value={name} aria-label="Name of the new folder" placeholder="Folder name" autocomplete="off" spellcheck="false" maxlength="255" autofocus />
       <button type="submit" class="button" disabled={!name.trim() || /[\/\n,:]/.test(name) || creating}>Create</button>

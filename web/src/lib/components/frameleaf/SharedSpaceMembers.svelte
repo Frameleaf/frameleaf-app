@@ -107,7 +107,7 @@
   const matches = $derived(
     candidates
       .filter((user) => user.id !== currentUserId && !involved.has(user.id))
-      .filter((user) => !needle || `${user.name} ${user.email}`.toLowerCase().includes(needle)),
+      .filter((user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle),
   );
 
   const roleLabel = (role: AlbumUserRole) => {

@@ -199,6 +199,17 @@
     if (folders?.media && folderOverlap(path, folders.media)) return 'This folder is inside your photos and videos share.';
     return null;
   };
+  /**
+   * FL-1870: the picked folder is used as it is, so the folder a move opens in (the one that holds the
+   * current folder) can no longer be the answer: Manager refuses a destination that contains the source.
+   */
+  const holdsCurrent = (path: string, kind: 'media' | 'database'): string | null => {
+    const current = kind === 'media' ? usage?.media.path : usage?.database.path;
+    if (!current || !(current === path || current.startsWith(`${path === '/' ? '' : path}/`))) return null;
+    return kind === 'media'
+      ? 'Your photos and videos are in this folder now. Open another folder, or make a new one here.'
+      : 'Your database is in this folder now. Open another folder, or make a new one here.';
+  };
   const pickerStart = (kind: MoveKind) => {
     const suggestion = kind === 'database' ? usage?.suggestions?.database : kind === 'thumbs' ? usage?.suggestions?.thumbs : null;
     if (suggestion?.status === 'found' || suggestion?.status === 'too_full') return suggestion.drive.base;
@@ -369,7 +380,7 @@
     title={MOVES[picking].pick ?? ''}
     start={pickerStart(picking)}
     {api}
-    issue={picking === 'media' ? undefined : picking === 'thumbs' ? thumbsIssue : (path: string) => fastFolderIssue(path, folders!, 'database')}
+    issue={picking === 'media' ? (path: string) => holdsCurrent(path, 'media') : picking === 'thumbs' ? thumbsIssue : (path: string) => fastFolderIssue(path, folders!, 'database') ?? holdsCurrent(path, 'database')}
     note={picking === 'thumbs' ? thumbsNote : undefined}
     use={(path: string) => open(picking!, path, picking === 'thumbs' ? (usage?.thumbnails.path ?? undefined) : undefined)}
     close={() => (picking = null)}

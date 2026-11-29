@@ -143,6 +143,25 @@ describe('AlbumShareDialog', () => {
     );
   });
 
+  it('never shows an address in the invite list, and finds one only when it is typed in full (FL-1870)', async () => {
+    const sam = userAdminFactory.build({ id: 'sam', name: 'Sam', email: 'sam@example.com' });
+    sdkMock.searchUsers.mockResolvedValue([jamie, sam]);
+    const album = albumFactory.build({ id: 'album-1', albumUsers: [{ user: me, role: AlbumUserRole.Owner }] });
+    render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+
+    const list = await screen.findByRole('listbox', { name: 'People to invite' });
+    expect(list.textContent).not.toContain('@example.com');
+    const search = screen.getByPlaceholderText('Search by name or email');
+
+    // Part of an address narrows nothing down: it matches no one.
+    await fireEvent.input(search, { target: { value: '@example' } });
+    expect(within(list).queryAllByRole('option')).toHaveLength(0);
+    await fireEvent.input(search, { target: { value: 'sam@example.com' } });
+    expect(within(list).getAllByRole('option')).toHaveLength(1);
+    expect(within(list).getByRole('option', { name: /^Sam\b/ })).toBeInTheDocument();
+    expect(list.textContent).not.toContain('@example.com');
+  });
+
   it("lists this album's public links with copy, edit and delete, and still offers another", async () => {
     const album = albumFactory.build({
       id: 'album-1',

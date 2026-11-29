@@ -142,8 +142,7 @@
   <p class="fl-color-note">{$t('frameleaf_boards_colour_video_note')}</p>
   {#if color || drafting}
     <div class="fl-color-actions">
-      {#if color}<Button variant="quiet" onclick={() => onChange(undefined)}>{$t('frameleaf_color_clear')}</Button
-        >{/if}
+      {#if color}<Button variant="quiet" onclick={() => onChange(undefined)}>{$t('frameleaf_color_clear')}</Button>{/if}
       {#if drafting}
         <Button
           onclick={() => {

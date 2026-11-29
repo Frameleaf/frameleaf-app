@@ -44,7 +44,7 @@
 
   const needle = $derived(query.trim().toLowerCase());
   const matches = $derived(
-    people.filter((user) => !needle || `${user.name} ${user.email}`.toLowerCase().includes(needle)),
+    people.filter((user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle),
   );
 
   const startNew = () => {

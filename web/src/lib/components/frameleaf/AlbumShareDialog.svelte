@@ -163,9 +163,14 @@
   );
   const available = $derived(candidates.filter((user) => !memberIds.has(user.id)));
   const needle = $derived(query.trim().toLowerCase());
-  /** The design's invite search (`ShareDialog`): by name or email, never offering a member. */
+  /**
+   * The design's invite search (`ShareDialog`): by name or email, never offering a member. FL-1870: an
+   * address only matches when it is typed in full, so the list can't be used to find one out piece by piece.
+   */
   const matches = $derived(
-    available.filter((user) => !needle || `${user.name} ${user.email}`.toLowerCase().includes(needle)),
+    available.filter(
+      (user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle,
+    ),
   );
 
   const kindLabel = $derived(

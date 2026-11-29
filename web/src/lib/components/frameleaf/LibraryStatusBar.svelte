@@ -82,7 +82,12 @@
     {/if}
   </span>
   <!-- Always in the page, so a view that stops being kept is announced. -->
-  <span class="fl-status-saved" class:is-unsaved={!saved} role="status" title={saved ? undefined : $t('frameleaf_status_not_saved_help')}>
+  <span
+    class="fl-status-saved"
+    class:is-unsaved={!saved}
+    role="status"
+    title={saved ? undefined : $t('frameleaf_status_not_saved_help')}
+  >
     {#if !saved}
       <Icon icon={mdiAlertCircleOutline} size="13" aria-hidden={true} />
       {$t('frameleaf_status_not_saved')}
@@ -156,8 +161,13 @@
     font-size: var(--fl-font-small);
     white-space: nowrap;
   }
+  /* Out of sight but still in the page: a live region that appears with its text is often not announced. */
   .fl-status-saved:not(.is-unsaved) {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .fl-status-saved :global(svg) {
     color: var(--fl-warning);
