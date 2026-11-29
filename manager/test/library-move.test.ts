@@ -43,8 +43,13 @@ test('a move rejects unsupported mappings and overlapping storage before stoppin
     try {
       await assert.rejects(move.review('/mnt/cache/photo/thumbs', 'thumbs'), /media_move_overlap/);
       // FL-1784: picked in the folder browser, the same pool path is the administrator's choice and gets past the
-      // overlap rule (here it then stops at the photos folder, which this test has not made).
-      await assert.rejects(move.review('/mnt/cache/photo/thumbs', 'thumbs', true), /media_folder_missing/);
+      // overlap rule. It then stops at the photos folder, which this test has not made. FL-1870: inside a
+      // container Manager cannot see a folder that is not mapped in, so it stops one line later, at the
+      // thumbnails folder that is not there either. Both are refusals before any writer is stopped.
+      await assert.rejects(
+        move.review('/mnt/cache/photo/thumbs', 'thumbs', true),
+        /media_folder_missing|thumbnail_folder_missing/,
+      );
       // The whole photos folder by its pool path, and a folder inside it by its own path, stay refused.
       await assert.rejects(move.review('/mnt/cache/photo', 'thumbs', true), /media_move_overlap/);
       await assert.rejects(move.review('/mnt/user/photo/other', 'thumbs', true), /thumbnail_folder_inside_library/);
@@ -57,7 +62,10 @@ test('a move rejects unsupported mappings and overlapping storage before stoppin
       await assert.rejects(move.review('/mnt/cache/previews/thumbs/empty', 'thumbs', true), /media_move_overlap/);
       await assert.rejects(move.review('/mnt/cache/previews', 'thumbs', true), /media_move_overlap/);
       // The same folder by its pool path is not an overlap: it goes on to the same-folder test.
-      await assert.rejects(move.review('/mnt/cache/previews/thumbs', 'thumbs', true), /media_folder_missing/);
+      await assert.rejects(
+        move.review('/mnt/cache/previews/thumbs', 'thumbs', true),
+        /media_folder_missing|thumbnail_folder_missing/,
+      );
       await assert.rejects(move.review(join(directory, 'database', 'thumbs'), 'thumbs', true), /media_move_overlap/);
     } finally {
       if (platform === undefined) delete process.env.MANAGER_PLATFORM;
