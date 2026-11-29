@@ -410,6 +410,9 @@ describe('overview rules', () => {
     expect(roomLeft(120e9, perDay)).toEqual({ unit: 'months', count: 4 });
     expect(roomLeft(10e9, perDay)).toEqual({ unit: 'days', count: 10 });
     expect(roomLeft(10e9, null)).toBeNull();
+    // FL-1870: past fifty years the estimate is "many more years", never "20739 more years".
+    expect(roomLeft(perDay * 365 * 49, perDay)).toEqual({ unit: 'years', count: 49 });
+    expect(roomLeft(perDay * 365 * 20_739, perDay)).toEqual({ unit: 'many', count: 50 });
     expect(growthPerDay(series.slice(0, 1))).toBeNull();
   });
 

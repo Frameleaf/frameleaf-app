@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
    * One database backup (FL-81 CC-18): the prototype's backup row (`design/frameleaf/template/src/
-   * Maintenance.jsx:355-418`) — when it was made, its version, a status pill, its size and visible
-   * Download / Restore / Delete buttons — in place of the legacy `MaintenanceBackupEntry` card with
+   * Maintenance.jsx:355-418`) — when it was made, its size, a status pill and visible
+   * Download / Restore / Delete buttons, with the file name and version under "Details for support"
+   * (FL-1870) — in place of the legacy `MaintenanceBackupEntry` card with
    * its hidden context menu. Restore opens the typed RESTORE dialog; Delete asks "Delete this backup?"
    * in the Frameleaf confirmation (`handleDeleteDatabaseBackup`).
    */
@@ -63,11 +64,7 @@
   <Icon icon={mdiDatabaseOutline} size="20" aria-hidden={true} />
   <div class="mt-row-main">
     <strong>{when}</strong>
-    <small class="filename">{filename}</small>
-    <small>
-      {#if relativeTime}{`${relativeTime} · `}{/if}{$t('version')}
-      {version ? `v${version}` : $t('unknown')}
-    </small>
+    <small>{relativeTime ? `${relativeTime} · ${size}` : size}</small>
   </div>
   <div class="mt-row-meta">
     {#if status === BackupFileStatus.OK}
@@ -77,7 +74,6 @@
     {:else}
       <span class="mt-status is-error">{$t('admin.maintenance_restore_backup_unknown_version')}</span>
     {/if}
-    <small>{size}</small>
   </div>
   <div class="mt-actions">
     <button
@@ -105,6 +101,16 @@
       {$t('delete')}
     </button>
   </div>
+  <!-- FL-1870: the file's own name and version are for support, so they wait behind a disclosure. -->
+  <details class="mt-support">
+    <summary>{$t('frameleaf_care_fc_support')}</summary>
+    <dl>
+      <dt>{$t('file_name_text')}</dt>
+      <dd class="filename">{filename}</dd>
+      <dt>{$t('version')}</dt>
+      <dd>{version ? `v${version}` : $t('unknown')}</dd>
+    </dl>
+  </details>
 </div>
 
 <MaintenanceRestoreConfirmDialog
@@ -150,13 +156,34 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* FL-1870: the row is already small text; a <small> inside it must not shrink again to about 10px. */
   .mt-row small {
     color: var(--fl-muted);
+    font-size: inherit;
   }
   .filename {
     font-family: inherit;
     font-variant-numeric: tabular-nums;
     word-break: break-all;
+  }
+  .mt-support {
+    grid-column: 2 / -1;
+    color: var(--fl-muted);
+  }
+  .mt-support summary {
+    width: fit-content;
+    padding: 4px 0;
+    cursor: pointer;
+  }
+  .mt-support dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 14px;
+    margin: 6px 0 2px;
+  }
+  .mt-support dd {
+    margin: 0;
+    color: var(--fl-text);
   }
   .mt-status {
     display: inline-flex;
@@ -210,11 +237,6 @@
     .mt-actions {
       grid-column: 2;
       justify-content: flex-start;
-    }
-    .mt-row-meta {
-      flex-direction: row;
-      align-items: center;
-      gap: 10px;
     }
   }
 </style>

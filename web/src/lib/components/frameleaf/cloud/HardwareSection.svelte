@@ -73,6 +73,7 @@
     mdiExpansionCard,
     mdiMovieOpenOutline,
     mdiPlus,
+    mdiPower,
     mdiRefresh,
     mdiSpeedometer,
   } from '@mdi/js';
@@ -127,11 +128,25 @@
 
   /** AI features do not answer: this counts as needing attention, and nothing about them is claimed. */
   const aiDown = $derived(!!check && !check.ml.reachable);
-  type Kind = 'ai-down' | 'setup' | 'working' | 'none';
+  /**
+   * FL-1870: switched off is a choice, not a fault. The saved switch is read from the settings page's
+   * draft, so this page says "turned off" where Search & intelligence does, and keeps "not running"
+   * for switched on and not answering.
+   */
+  const aiOff = $derived(aiDown && draft?.baseline?.machineLearning?.enabled === false);
+  type Kind = 'ai-off' | 'ai-down' | 'setup' | 'working' | 'none';
   /** "Not being used" claims a card: only when a container saw one, never on a server where none was found. */
   const cardFound = $derived(check?.server.gpu?.present === true || check?.ml.gpu?.present === true);
   const kind = $derived<Kind>(
-    aiDown ? 'ai-down' : issues.length > 0 && cardFound ? 'setup' : worker.gpu || worker.serverGpu ? 'working' : 'none',
+    aiOff
+      ? 'ai-off'
+      : aiDown
+        ? 'ai-down'
+        : issues.length > 0 && cardFound
+          ? 'setup'
+          : worker.gpu || worker.serverGpu
+            ? 'working'
+            : 'none',
   );
 
   // The sentences end in their own full stop; "12:09 p.m." would make it two.
@@ -149,6 +164,16 @@
     }
     const checked = when(check.checkedAt);
     switch (kind) {
+      case 'ai-off': {
+        return {
+          tone: 'quiet' as const,
+          icon: mdiPower,
+          title: $t('frameleaf_computers_ai_off_title'),
+          body: $t('frameleaf_gpucheck_ai_off_body', {
+            values: { video: check.server.reachable && check.server.test?.ok ? 'yes' : 'no', when: checked },
+          }),
+        };
+      }
       case 'ai-down': {
         return {
           tone: 'warn' as const,
@@ -218,10 +243,14 @@
           : {
               tone: worker.serverGpu ? 'good' : 'off',
               value: worker.serverGpu ? $t('frameleaf_gpucheck_on_card') : $t('frameleaf_gpucheck_on_processor'),
+              // FL-1870: under 1 the server is slower than the video plays, so it is said that way round
+              // ("takes about 3 times as long"), never "0.3 times faster".
               note:
-                speed === null
+                speed === null || speed <= 0
                   ? $t('frameleaf_gpucheck_not_measured')
-                  : $t('frameleaf_gpucheck_video_speed', { values: { speed: number(speed) } }),
+                  : speed < 1
+                    ? $t('frameleaf_gpucheck_video_slower', { values: { times: number(1 / speed) } })
+                    : $t('frameleaf_gpucheck_video_speed', { values: { speed: number(speed) } }),
             }
         : {
             tone: 'warn',
@@ -235,8 +264,8 @@
       detail: $t('frameleaf_gpucheck_ai_detail'),
       ...(aiDown
         ? {
-            tone: 'warn',
-            value: $t('frameleaf_gpucheck_not_answering'),
+            tone: aiOff ? 'off' : 'warn',
+            value: aiOff ? $t('frameleaf_computers_fact_ai_off') : $t('frameleaf_gpucheck_not_answering'),
             note: $t('frameleaf_gpucheck_nothing_checked'),
           }
         : hasIssue('ml')
@@ -331,6 +360,18 @@
     }),
   );
   const needsHelp = $derived(can.some(({ answer }) => answer === 'no'));
+  /**
+   * FL-1870: while search and recognition do not answer, every kind of work they do has the same
+   * answer, so it is said once, naming the kinds, in place of one identical row each.
+   */
+  const waitsForAi = (row: { work: (typeof WORK_KINDS)[number]; answer: HereAnswer }) =>
+    aiDown && row.answer === 'unknown' && isAiWork(row.work);
+  const canRows = $derived(can.filter((row) => !waitsForAi(row)));
+  const waiting = $derived(
+    new Intl.ListFormat($locale, { style: 'long', type: 'conjunction' }).format(
+      can.filter((row) => waitsForAi(row)).map((row) => $t(workKindNameKey(row.work))),
+    ),
+  );
 
   // ---- tune and measure ----------------------------------------------------------------------------
 
@@ -580,7 +621,7 @@
           <Icon icon={mdiRefresh} size="16" aria-hidden />
           {$t(kind === 'ai-down' ? 'frameleaf_gpucheck_try_again' : 'frameleaf_gpucheck_check_again')}
         </Button>
-        {#if kind === 'ai-down'}
+        {#if kind === 'ai-down' || kind === 'ai-off'}
           <a class="button" href={commandCenterUrl('intelligence', 'machine-learning')}>
             {$t('frameleaf_gpucheck_turn_on_ai')}
           </a>
@@ -591,22 +632,28 @@
 
     {#if issues.length > 0}
       <Section title={$t('frameleaf_gpucheck_fix')} description={$t('frameleaf_gpucheck_fix_description')}>
-        {#each issues as issue (issue.id)}
-          {@const [heading, rest] = splitFirst($t(problemExplainKey(issue.id) as Translations))}
-          <div class="problem">
-            <strong>{heading}.</strong>
-            {#if rest}<span>{rest}</span>{/if}
-          </div>
-        {/each}
+        <!-- FL-1870: what the check found is written for whoever set the server up (container and
+             driver terms), so it and the restart command wait inside the closed disclosures. -->
+        <Advanced summary={$t('frameleaf_gpucheck_found_show')}>
+          {#each issues as issue (issue.id)}
+            {@const [heading, rest] = splitFirst($t(problemExplainKey(issue.id) as Translations))}
+            <div class="problem">
+              <strong>{heading}.</strong>
+              {#if rest}<span>{rest}</span>{/if}
+            </div>
+          {/each}
+        </Advanced>
         {#each fixes as entry, index (index)}
           <Advanced summary={$t('frameleaf_gpucheck_fix_show', { values: { maker: fixTitle(entry.id) } })}>
             {@render fix(entry.id, entry.values)}
             {#each entry.symptoms as symptom (symptom)}
               <p class="hint">{$t('frameleaf_gpucheck_fix_log', { values: { symptom } })}</p>
             {/each}
+            {#if fixYaml(entry.id, entry.values)}
+              <p class="hint">{$t('frameleaf_gpucheck_after_fix')}</p>
+            {/if}
           </Advanced>
         {/each}
-        <p class="hint">{$t('frameleaf_gpucheck_after_fix')}</p>
       </Section>
     {/if}
 
@@ -616,7 +663,15 @@
           {$t('frameleaf_computers_page_routing')}
         </a>
       {/snippet}
-      {#each can as row (row.work)}
+      {#if waiting}
+        <Row
+          label={$t('frameleaf_gpucheck_ai')}
+          help={`${waiting}. ${$t(aiOff ? 'frameleaf_gpucheck_help_off_ai' : 'frameleaf_gpucheck_help_unknown_ai')}`}
+        >
+          <Pill tone={ANSWER_TONES.unknown}>{$t(ANSWER_KEYS.unknown)}</Pill>
+        </Row>
+      {/if}
+      {#each canRows as row (row.work)}
         <Row label={$t(workKindNameKey(row.work))} help={row.help}>
           <Pill tone={ANSWER_TONES[row.answer]}>{$t(ANSWER_KEYS[row.answer])}</Pill>
         </Row>
