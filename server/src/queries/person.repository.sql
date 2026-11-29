@@ -123,8 +123,12 @@ where
   "ownerId" = $1
   and "viewerKey" = $2
 begin
+SET
+  LOCAL lock_timeout = '20s'
 SELECT
   pg_advisory_xact_lock(hashtextextended ($1, 0))
+SET
+  LOCAL lock_timeout TO DEFAULT
 select
   "computedAt",
   "checkedFrom",
@@ -533,8 +537,12 @@ where
   "ownerId" = $1
   and "viewerKey" = $2
 begin
+SET
+  LOCAL lock_timeout = '20s'
 SELECT
   pg_advisory_xact_lock(hashtextextended ($1, 0))
+SET
+  LOCAL lock_timeout TO DEFAULT
 select
   "computedAt",
   "checkedFrom",
@@ -933,8 +941,12 @@ where
   "ownerId" = $1
   and "viewerKey" = $2
 begin
+SET
+  LOCAL lock_timeout = '20s'
 SELECT
   pg_advisory_xact_lock(hashtextextended ($1, 0))
+SET
+  LOCAL lock_timeout TO DEFAULT
 select
   "computedAt",
   "checkedFrom",
@@ -1815,8 +1827,12 @@ where
   "ownerId" = $1
   and "viewerKey" = $2
 begin
+SET
+  LOCAL lock_timeout = '20s'
 SELECT
   pg_advisory_xact_lock(hashtextextended ($1, 0))
+SET
+  LOCAL lock_timeout TO DEFAULT
 select
   "computedAt",
   "checkedFrom",
