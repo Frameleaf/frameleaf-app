@@ -293,6 +293,14 @@ export const setupBaseMockApiRoutes = async (
     }
     await route.fallback();
   });
+  // FL-1796: the library rail reads the slim album list on every page; unanswered, it says it couldn't load.
+  await context.route('**/api/albums/rail*', async (route) => {
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: { albums: [] },
+    });
+  });
   await context.route('**/api/memories*', async (route) => {
     return route.fulfill({
       status: 200,
