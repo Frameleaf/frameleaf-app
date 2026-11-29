@@ -36,9 +36,12 @@
   let { store, sections, areaTitles, disabled = false }: Props = $props();
 
   let reviewing = $state(false);
-  // A page can ask for the review (the Job manager's "Review n pending settings").
+  // A page can ask for the review (the Job manager's "Review n pending settings"). Requests from before this bar
+  // was drawn were answered by the one before it.
+  let answered = untrack(() => store.reviewRequests);
   $effect(() => {
-    if (store.reviewRequests > 0) {
+    if (store.reviewRequests !== answered) {
+      answered = store.reviewRequests;
       untrack(() => (reviewing = store.changes.length > 0));
     }
   });
