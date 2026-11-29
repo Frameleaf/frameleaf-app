@@ -958,7 +958,11 @@ export class ICloudSyncService {
           .finally(() => pool.running.delete(resource.id)),
       );
     }
-    if (inventoryComplete && pool.running.size > 0) {
+    // FL-1870: a step that found every slot busy claims nothing, and by the time its wait ends the slots may all
+    // be free again (always, at one download at a time). That is work done, not an idle step: answering "idle"
+    // here parked the run for the idle wait after every single item.
+    const awaited = inventoryComplete && pool.running.size > 0;
+    if (awaited) {
       // ...or the record interval passes: a long download holding every slot must not freeze progress, nor
       // keep a cancel or a pause from being noticed
       const untilRecord = Math.max(0, pool.recordedAt + ICLOUD_RECORD_INTERVAL_MS - Date.now());
@@ -983,6 +987,7 @@ export class ICloudSyncService {
     const metadataComplete = relationsComplete && (await this.metadata.reconcile(id, connection.ownerId));
     if (
       claimed > 0 ||
+      awaited ||
       pool.running.size > 0 ||
       !inventoryComplete ||
       !albumsComplete ||

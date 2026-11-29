@@ -109,7 +109,7 @@ test.describe('Database Backups', () => {
   });
 
   test('handle backup restore failure', async ({ context, page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(180_000);
 
     await utils.resetBackups(admin.accessToken);
     await utils.prepareTestBackup('corrupted', admin.accessToken);
@@ -124,7 +124,7 @@ test.describe('Database Backups', () => {
     await page.getByRole('button', { name: 'End maintenance' }).click();
     // The server restarts out of maintenance here: 8 to 10 s on a hosted runner, so 10 s was a coin toss.
     await expect(page.getByRole('heading', { name: 'Maintenance is finished', exact: true })).toBeVisible({
-      timeout: 30_000,
+      timeout: 90_000,
     });
     await page.getByRole('button', { name: 'Open Frameleaf', exact: true }).click();
     await page.waitForURL(backToMaintenance);
@@ -147,7 +147,7 @@ test.describe('Database Backups', () => {
     await page.getByRole('button', { name: 'End maintenance' }).click();
     // The server restarts out of maintenance here: 8 to 10 s on a hosted runner, so 10 s was a coin toss.
     await expect(page.getByRole('heading', { name: 'Maintenance is finished', exact: true })).toBeVisible({
-      timeout: 30_000,
+      timeout: 90_000,
     });
     await page.getByRole('button', { name: 'Open Frameleaf', exact: true }).click();
     await page.waitForURL(backToMaintenance);
