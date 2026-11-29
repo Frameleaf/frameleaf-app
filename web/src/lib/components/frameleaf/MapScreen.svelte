@@ -163,7 +163,7 @@
     { key: 'withSharedAlbums', label: $t('frameleaf_map_include_shared') },
     ...(scoped ? [{ key: 'withPartners' as const, label: $t('frameleaf_map_include_partner') }] : []),
     { key: 'onlyFavorites', label: $t('frameleaf_map_only_favorites') },
-    { key: 'showAssetPanel', label: $t('frameleaf_map_asset_panel') },
+    { key: 'showAssetPanel', label: $t('frameleaf_map_show_list') },
     // FL-1214: the whole library in one download, grouped by the browser, as before large libraries
     ...(scoped ? [] : [{ key: 'loadAllItems' as const, label: $t('frameleaf_map_load_all') }]),
   ]);
@@ -1298,7 +1298,7 @@
         <span class="chip">
           <Icon icon={mdiMapMarkerMultipleOutline} size="16" />
           {$t('frameleaf_map_in_view', { values: { count: inViewCount } })}
-          <small>· {$t('frameleaf_map_located', { values: { count: located } })}</small>
+          <small>· {$t('frameleaf_map_located', { values: { count: located.toLocaleString($locale) } })}</small>
         </span>
       {:else if !loadFailed}
         <!-- No counts until there is an answer: "0 in view" would read as an empty map. -->
@@ -1467,16 +1467,16 @@
         <dl class="counts">
           <div>
             <dt>{$t('frameleaf_map_count_located')}</dt>
-            <dd>{located}</dd>
+            <dd>{located.toLocaleString($locale)}</dd>
           </div>
           <div>
             <dt>{$t('frameleaf_map_count_in_view')}</dt>
-            <dd>{inViewCount}</dd>
+            <dd>{inViewCount.toLocaleString($locale)}</dd>
           </div>
           {#if statistics}
             <div>
               <dt>{$t('frameleaf_map_count_unlocated')}</dt>
-              <dd>{statistics.unlocated}</dd>
+              <dd>{statistics.unlocated.toLocaleString($locale)}</dd>
             </div>
           {/if}
         </dl>

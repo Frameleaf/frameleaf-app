@@ -236,6 +236,8 @@
   }
   .picker {
     display: grid;
+    /* The column is the list's own width, so a long name is cut with an ellipsis and its count stays in view. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     max-height: 360px;
     margin: 0;

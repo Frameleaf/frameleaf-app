@@ -1268,7 +1268,8 @@
         </a>
       </p>
     {/if}
-    {#if browse.searching}
+    <!-- FL-1870 (EXP-20): with no match the empty state speaks; "0 results … each one shows where it lives" did not. -->
+    {#if browse.searching && browse.listed.length > 0}
       <p class="search-note">
         {here
           ? $t('frameleaf_albums_search_results_here', { values: { count: browse.listed.length, name: nameOf(here) } })
@@ -1765,6 +1766,12 @@
   .new-menu :global(.menu-root > button) {
     border-radius: var(--fl-radius-pill);
   }
+  /* FL-1870 (EXP-08): Group and Sort look like the order button and Select beside them. */
+  .sort :global(.menu-root > button) {
+    gap: 0.375rem;
+    padding-inline: 0.875rem;
+    background: var(--fl-panel);
+  }
   /* The prototype's primary New menu trigger (Collections.jsx:702, Menu primary). */
   .new-menu :global(.menu-root > button) {
     font-weight: 600;
@@ -2103,18 +2110,21 @@
    */
   @media (max-width: 520px) {
     .sort :global(.menu-root > button),
+    .order,
     .select-toggle {
       justify-content: center;
       min-width: var(--fl-control-height);
       padding-inline: 0;
     }
     .sort :global(.menu-root > button > span),
+    .order > span,
     .select-toggle > span {
       display: none;
     }
   }
   @media (max-width: 520px) and (pointer: coarse) {
     .sort :global(.menu-root > button),
+    .order,
     .select-toggle {
       min-width: var(--fl-control-height-touch);
     }
@@ -2165,7 +2175,7 @@
     .controls {
       margin-inline-start: 0;
     }
-    .order,
+    /* FL-1870 (EXP-09): the order button stays on a phone (as its icon, below), so the order can be changed there. */
     .muted {
       display: none;
     }

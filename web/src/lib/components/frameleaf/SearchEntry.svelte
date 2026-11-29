@@ -18,6 +18,7 @@
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { isSettingsRoute } from '$lib/frameleaf/navigation';
   import { albumSearchContext, searchContextFor, workspaceHref } from '$lib/frameleaf/search-context';
+  import { readAllText } from '$lib/frameleaf/search-palette';
   import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
   import { openAboutDialog, openSupportDialog } from '$lib/frameleaf/system-dialogs';
   import {
@@ -340,7 +341,8 @@
 {#if !isSettings}
   <button type="button" class="search-entry fl-control" data-testid="search-entry" onclick={openEntry}>
     <Icon icon={mdiMagnify} size="1.25em" aria-hidden={true} />
-    <span class="label">{currentQuery.text || $t('frameleaf_search_title')}</span>
+    <!-- FL-1870: an "All text" search carries its words in the filter; the field still shows them. -->
+    <span class="label">{currentQuery.text || readAllText(currentQuery.filter) || $t('frameleaf_search_title')}</span>
     <!-- S-25 / CC-7 (App.jsx:2374 "⌘ K"): the hint names the platform's own modifier. -->
     <kbd aria-hidden="true">{$t(searchShortcutHintKey())}</kbd>
   </button>

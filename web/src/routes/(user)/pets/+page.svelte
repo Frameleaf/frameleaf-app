@@ -507,8 +507,9 @@
       <input type="date" bind:value={createBirthDate} />
     </label>
     <div class="form-actions">
-      <FrameleafButton variant="quiet" onclick={() => (createOpen = false)}>{$t('cancel')}</FrameleafButton>
-      <FrameleafButton variant="primary" type="submit">{$t('frameleaf_pets_create')}</FrameleafButton>
+      <!-- FL-1870 (EXP-25): Cancel is a button like every other dialog's, and the action is named Create. -->
+      <FrameleafButton onclick={() => (createOpen = false)}>{$t('cancel')}</FrameleafButton>
+      <FrameleafButton variant="primary" type="submit">{$t('create')}</FrameleafButton>
     </div>
   </form>
 </Dialog>
@@ -530,7 +531,7 @@
       </label>
       <p class="hint">{$t('frameleaf_pets_confirmed_photos', { values: { count: detailsFor.assetCount } })}</p>
       <div class="form-actions">
-        <FrameleafButton variant="quiet" onclick={() => (detailsOpen = false)}>{$t('cancel')}</FrameleafButton>
+        <FrameleafButton onclick={() => (detailsOpen = false)}>{$t('cancel')}</FrameleafButton>
         <FrameleafButton variant="primary" type="submit">{$t('save')}</FrameleafButton>
       </div>
     </form>

@@ -81,7 +81,7 @@
             values: { reason: $t(recognitionReasonKey(recognition.reason)) },
           })}
           {#if isAdmin}
-            <a href={Route.systemProcessingDestinations()}>{$t('frameleaf_pets_recognition_open_settings')}</a>
+            <a href={Route.systemProcessingDestinations()}>{$t('frameleaf_computers_page_routing')}</a>
           {:else}
             {$t('frameleaf_pets_recognition_ask_admin')}
           {/if}
