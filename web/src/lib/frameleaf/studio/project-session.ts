@@ -961,6 +961,12 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
           }
           cancel(retry);
           retry = null;
+          if (draft && draft !== current) {
+            // A newer document has not been judged yet; it gets its own attempt.
+            emit({ status: isOnline() ? 'dirty' : 'offline' });
+            scheduleFlush();
+            return;
+          }
           emit({ status: 'error', error: error instanceof Error ? error.message : String(error) });
           return;
         }
@@ -1358,9 +1364,18 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
         if (gen !== generation) {
           return created.id;
         }
+        // The editor keeps editing what the copy now holds, from a revision of the earlier project it may
+        // still be on; its next graph builds on the copy.
+        const base = draft?.baseRevision ?? state.project.revision;
+        const bases = [base, ...editorSaves.keys()].filter(
+          (revision) => revision < created.revision && followEditorSaves(revision) === followEditorSaves(base),
+        );
         draft = null;
         applyLease(created.lease, true);
         applyDetail(created, gen, created.lease.heldByYou);
+        for (const revision of bases) {
+          editorSaves.set(revision, created.revision);
+        }
         emit({ status: 'saved', conflict: null, lastSavedAt: now() });
         scheduleRenewal(gen);
         return created.id;

@@ -8,15 +8,17 @@ import type { StudioProjectSession, StudioProjectSessionState, StudioProjectStat
 
 /** The longest one request to save keeps the person waiting; the save itself carries on after it. */
 export const STUDIO_SAVE_WAIT_MS = 30_000;
-/** Edits made while a save is under way get a save of their own, at most this often. */
-const SAVE_ROUNDS = 5;
+/** The part of that wait the editor may take to hand over its newest edit, thumbnail included. */
+export const STUDIO_STAGE_WAIT_MS = 15_000;
+/** The pause before another round, while there is newer work to save. */
+const SAVE_ROUND_MS = 250;
 
 export interface StudioWorkToSave {
   session: Pick<StudioProjectSession, 'state' | 'flush'>;
   /** The editor has work it has not staged with the session yet. */
   dirty?: () => boolean;
   /** Resolves true once the editor has staged everything, false when it did not in time. */
-  editorStaged?: () => Promise<boolean>;
+  editorStaged?: (waitMs: number) => Promise<boolean>;
   waitMs?: number;
 }
 
@@ -35,6 +37,8 @@ const finishes = async (work: Promise<void>, ms: number): Promise<boolean> => {
   }
 };
 
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** True only when everything, up to the newest edit, is stored. Nothing is ever discarded here. */
 export const saveStudioWork = async ({
   session,
@@ -44,20 +48,42 @@ export const saveStudioWork = async ({
 }: StudioWorkToSave): Promise<boolean> => {
   const unsaved = () => dirty() || session.state.hasDraft;
   const deadline = Date.now() + waitMs;
-  for (let round = 0; unsaved() && round < SAVE_ROUNDS; round++) {
-    if (!canWrite(session.state) || !(await editorStaged()) || !canWrite(session.state)) {
+  const left = () => Math.max(0, deadline - Date.now());
+  let again = true;
+  while (unsaved()) {
+    if (!canWrite(session.state)) {
       return false;
     }
-    if (!(await finishes(session.flush(), deadline - Date.now())) || !canWrite(session.state)) {
+    const staged = await editorStaged(Math.min(STUDIO_STAGE_WAIT_MS, left()));
+    // A draft the session already holds is stored even when the editor has not handed over the rest.
+    if (
+      !canWrite(session.state) ||
+      !(await finishes(session.flush(), left())) ||
+      !canWrite(session.state) ||
+      left() === 0
+    ) {
       return false;
+    }
+    if (!staged) {
+      return !unsaved();
     }
     const { hasDraft, status, error } = session.state;
-    // A draft without an error was staged during the save; it goes in the next round.
-    if (hasDraft && (error || (status !== 'dirty' && status !== 'saving'))) {
-      return false;
+    if (hasDraft) {
+      if (status !== 'dirty' && status !== 'saving') {
+        return false;
+      }
+      // After an error the draft may already be due to go again in another form: once more, no more.
+      if (error && !again) {
+        return false;
+      }
+      again &&= !error;
+    }
+    if (unsaved()) {
+      // Edits made meanwhile, or a save of the editor's own still under way.
+      await pause(Math.min(SAVE_ROUND_MS, left()));
     }
   }
-  return !unsaved();
+  return true;
 };
 
 /** Why the work is still unsaved, in the words the save banner uses. */

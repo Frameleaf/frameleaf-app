@@ -543,7 +543,7 @@ describe('studio editor frame (FL-88)', () => {
   });
 });
 
-it.each(['source', 'project'] as const)(
+it.each(['source', 'project', 'refused'] as const)(
   'preserves the normalized pending draft before %s revocation removes the frame',
   async (kind) => {
     const listen = vi.spyOn(websocketEvents, 'on');
@@ -581,6 +581,7 @@ it.each(['source', 'project'] as const)(
               context: { generatedMedia: [{ generatedId, id: generatedMediaAlias(generatedId) }] },
             });
             port.postMessage({ type: 'mounted' });
+            port.postMessage({ type: 'dirty', dirty: true });
 
             break;
           }
@@ -611,6 +612,9 @@ it.each(['source', 'project'] as const)(
           }
           case 'service-result': {
             expect(host.stageDraft).toHaveBeenCalledWith(draft, ['editor.save'], 2, 0);
+            if (kind === 'refused') {
+              port.postMessage({ type: 'dirty', dirty: true });
+            }
             port.postMessage({ type: 'disposed' });
 
             break;
@@ -637,6 +641,8 @@ it.each(['source', 'project'] as const)(
       }
       await vi.waitFor(() => expect(host.reportFatal).toHaveBeenCalledOnce());
       expect(frame.frames[0].isConnected).toBe(false);
+      // Work is unsaved in the editor only when its final snapshot was refused.
+      expect(host.setDirty).toHaveBeenLastCalledWith(kind === 'refused');
       await instance.dispose();
     } finally {
       listen.mockRestore();

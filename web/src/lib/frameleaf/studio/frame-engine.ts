@@ -423,6 +423,10 @@ export const createFrameStudioEngine = ({
     let settleDispose: (() => void) | null = null;
     let settleRevocation: (() => void) | null = null;
     let revoking = false;
+    /** The editor reported work it has not handed over since its final snapshot was staged. */
+    let unstaged = false;
+    // This instance starts from the host's graph, with nothing of its own unsaved.
+    services.setDirty(false);
     const send = (message: StudioHostToFrameMessage) => {
       if (!disposed) {
         port.postMessage(message);
@@ -451,6 +455,10 @@ export const createFrameStudioEngine = ({
           break;
         }
         case 'disposed': {
+          // The final snapshot is with the host; a refused one reports itself before this.
+          if (revoking && !disposing && !unstaged) {
+            services.setDirty(false);
+          }
           settleRevocation?.();
           settleDispose?.();
           break;
@@ -462,6 +470,9 @@ export const createFrameStudioEngine = ({
           // Own properties only: `constructor` or `__proto__` must not reach a handler lookup.
           const handler = isStudioFrameServiceName(message.name) ? serviceCalls[message.name] : undefined;
           const args = Array.isArray(message.args) ? message.args : [];
+          if (message.name === 'stageDraft') {
+            unstaged = false;
+          }
           const sourceCall = message.name === 'resolveStudioProjectSource';
           const token = sourceGeneration;
           const authority = latest;
@@ -553,7 +564,8 @@ export const createFrameStudioEngine = ({
         }
         case 'dirty': {
           // The frame is not trusted to send a boolean.
-          services.setDirty((message as { dirty: unknown }).dirty === true);
+          unstaged = (message as { dirty: unknown }).dirty === true;
+          services.setDirty(unstaged);
           break;
         }
         case 'fatal': {

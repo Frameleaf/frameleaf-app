@@ -489,6 +489,47 @@ describe('studio project session', () => {
         expect(last()).toMatchObject({ status: 'saved', hasDraft: false, project: { id: 'p-9' } });
       });
 
+      it('gives a newer document its own attempt, and stops when that is refused too', async () => {
+        let refuse!: (error: unknown) => void;
+        api.save
+          .mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)))
+          .mockRejectedValueOnce(httpError(413, { message: 'Too large' }));
+        const session = create();
+        await session.open();
+        session.stage({ step: 1 });
+        const saving = session.flush();
+        session.stage({ step: 2 });
+        refuse(httpError(413, { message: 'Too large' }));
+        await saving;
+        expect(last()).toMatchObject({ status: 'dirty', hasDraft: true });
+        await timers.fire((timer) => timer.ms === 1500);
+        expect(api.save.mock.calls[1][1].envelope.graph).toEqual({ step: 2 });
+        expect(last()).toMatchObject({ status: 'error', hasDraft: true });
+        expect(timers.pending().map((timer) => timer.ms)).toEqual([30_000]);
+      });
+
+      it('takes the editor’s next edit on the copy of a project that was never created', async () => {
+        api.create
+          .mockRejectedValueOnce(httpError(413, { message: 'Too large' }))
+          .mockResolvedValueOnce(detail({ id: 'p-2', revision: 1 }));
+        api.save.mockResolvedValueOnce(saved(2)).mockResolvedValueOnce(saved(3));
+        const session = create(null);
+        await session.open();
+        const graph = (step: number) => ({ timeline: { items: [step] } });
+        expect(session.stageEditor(graph(1), ['editor.save'], 0, 0)).toBe('staged');
+        await session.flush();
+        await expect(session.saveAsCopy('Copy')).resolves.toBe('p-2');
+        for (const step of [2, 3]) {
+          expect(session.stageEditor(graph(step), ['editor.save'], 0, 0)).toBe('staged');
+          await session.flush();
+        }
+        expect(api.save.mock.calls.map(([id, dto]) => [id, dto.expectedRevision])).toEqual([
+          ['p-2', 1],
+          ['p-2', 2],
+        ]);
+        expect(last()).toMatchObject({ status: 'saved', project: { revision: 3 } });
+      });
+
       it('saves the draft as a copy', async () => {
         const session = await refusedSession();
         api.create.mockResolvedValue(detail({ id: 'p-2', revision: 1 }));

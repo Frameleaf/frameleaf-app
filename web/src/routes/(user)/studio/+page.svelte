@@ -803,15 +803,16 @@
         // than the revision before their last change. A failed save leaves its own status.
         // A document the server refused is not sent again by moving the playhead.
         const refused = sessionState?.status === 'error' && sessionState.hasDraft;
-        const stored = !refused && (await saveStudioWork({ session }));
+        if (writable && !refused) {
+          await saveStudioWork({ session });
+        }
 
         if (!previewRequestGate.isCurrent(request)) {
           return project.revision;
         }
 
         const revision = storedRevision;
-        if (!stored || revision === null) {
-          void resetPreview();
+        if (revision === null) {
           preview = unsavedStudioPreviewView();
           return project.revision;
         }
@@ -835,7 +836,8 @@
       },
       'project.exportBundle': async (envelope) => {
         // A bundle is made from the stored revision, so edits waiting for autosave go first.
-        if (!(await saveWork())) {
+        // A project this window may not write (put away, lease lost, conflict) exports what is stored.
+        if (writable && !(await saveWork())) {
           toastManager.danger($t('frameleaf_studio_bundle_export_failed'));
           throw new Error('The newest edits are not stored');
         }
@@ -1492,8 +1494,6 @@
       toastManager.primary($t('frameleaf_studio_export_caption_languages_saved', { values: { languages } }));
     }
   };
-  /** How long a save waits for the editor to hand over an edit it has marked but not staged yet. */
-  const EDITOR_STAGE_WAIT_MS = 3000;
   let stagedWaiters: Array<() => void> = [];
   $effect(() => {
     if (!dirty) {
@@ -1505,7 +1505,7 @@
     }
   });
   /** Resolves true once the editor's latest edit is staged with the session (or there is none): it stays dirty until then. */
-  const editorStaged = () =>
+  const editorStaged = (waitMs: number) =>
     new Promise<boolean>((resolve) => {
       if (!dirty) {
         resolve(true);
@@ -1518,7 +1518,7 @@
       const timer = setTimeout(() => {
         stagedWaiters = stagedWaiters.filter((waiter) => waiter !== done);
         resolve(false);
-      }, EDITOR_STAGE_WAIT_MS);
+      }, waitMs);
       stagedWaiters.push(done);
     });
   /** True once everything up to the editor's newest edit is stored. */
