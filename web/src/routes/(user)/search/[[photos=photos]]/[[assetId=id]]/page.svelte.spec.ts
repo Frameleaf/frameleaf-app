@@ -276,9 +276,13 @@ describe('a search by meaning the server cannot answer (FL-1403)', () => {
     expect(await screen.findByText(en.frameleaf_library_empty_filtered_title)).toBeInTheDocument();
     // FL-1412 (M13): the one empty-page pattern, and clearing is its one action.
     const empty = screen.getByTestId('frameleaf-empty-state');
-    // FL-1457: words and no filters ask for fewer words, never for filters the page does not have.
-    expect(empty).toHaveTextContent(en.frameleaf_search_empty_fewer_words);
+    // FL-1870 (EXP-01): the line says what was searched; one word has no fewer words to try (FL-1457: nor
+    // filters the page does not have).
+    expect(empty).toHaveTextContent('Nothing has “zzzzqqq” in its file name, description or folder.');
+    expect(empty).not.toHaveTextContent(en.frameleaf_search_empty_fewer_words);
     expect(empty).not.toHaveTextContent('clear the filters');
+    // The notice above the results already says search by meaning is off; the empty state does not repeat it.
+    expect(screen.queryByTestId('search-meaning-off')).toBeNull();
     expect(within(empty).getAllByRole('button')).toHaveLength(1);
     expect(within(empty).getByRole('button', { name: en.frameleaf_library_empty_filtered_clear })).toHaveClass(
       'primary',
@@ -291,6 +295,58 @@ describe('a search by meaning the server cannot answer (FL-1403)', () => {
     expect(sent).not.toHaveProperty('query');
     expect(sent.filter?.or).toContainEqual({ originalFileName: { like: 'zzzzqqq' } });
     expect(screen.getByTestId('search-by-text-notice')).toHaveTextContent(en.frameleaf_search_by_text_notice);
+  });
+
+  // FL-1870 (EXP-01): with search by meaning off, the search dialog searches all text. Its words travel in
+  // the filter; the page still titles the search with them and says what found nothing.
+  describe('an All text search from the search dialog', () => {
+    const allTextSearch = (text: string) => {
+      const query = emptyDiscoveryQuery();
+      query.filter = {
+        or: [
+          { originalFileName: { like: text } },
+          { description: { like: text } },
+          { ocr: { matches: text } },
+          { originalPath: { like: text } },
+        ],
+      };
+      state.url = new URL(discoveryUrl(query), 'http://localhost');
+    };
+
+    it('is titled with its words and says what was searched when nothing matches', async () => {
+      addMessages('dev', en);
+      allTextSearch('beach');
+      render(SearchPage);
+
+      expect(await screen.findByRole('heading', { level: 1, name: 'Results for “beach”' })).toBeInTheDocument();
+      const empty = await screen.findByTestId('frameleaf-empty-state');
+      expect(empty).toHaveTextContent('Nothing has “beach” in its file name, description or folder.');
+      expect(empty).not.toHaveTextContent(en.frameleaf_search_empty_fewer_words);
+      expect(screen.getByTestId('search-meaning-off')).toHaveTextContent(en.frameleaf_search_meaning_off);
+      // The four text conditions are the words, never an "Any of 4 filter groups" chip.
+      expect(document.querySelector('#search-chips')).toHaveTextContent('All text: beach');
+      expect(document.querySelector('#search-chips')).not.toHaveTextContent('filter groups');
+    });
+
+    it('clears back to the Library from Clear search', async () => {
+      addMessages('dev', en);
+      allTextSearch('beach');
+      vi.mocked(searchAssets).mockResolvedValue(result(['named']));
+      render(SearchPage);
+
+      await fireEvent.click(await screen.findByRole('button', { name: en.frameleaf_search_results_clear }));
+      expect(navigation.goto).toHaveBeenLastCalledWith(Route.photos());
+    });
+
+    it('does not say search by meaning is off while it is on', async () => {
+      addMessages('dev', en);
+      flags.smartSearch = true;
+      allTextSearch('beach');
+      render(SearchPage);
+
+      await screen.findByTestId('frameleaf-empty-state');
+      expect(screen.queryByTestId('search-meaning-off')).toBeNull();
+    });
   });
 
   // FL-1457 (N4): the text fallback's words are a chip, so the Filter badge's 1 is explained; removing it clears them.

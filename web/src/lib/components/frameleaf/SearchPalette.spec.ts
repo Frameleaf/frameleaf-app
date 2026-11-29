@@ -220,6 +220,27 @@ describe('SearchPalette', () => {
       expect(screen.queryByText('Try a search')).toBeNull();
       expect(screen.queryAllByRole('option')).toEqual([]);
     });
+
+    // FL-1870 (EXP-01, FL-1403): without smart search a fresh search matches all text, never file names
+    // alone, and the dialog says what typing searches and that search by meaning is off.
+    it('starts a fresh search in All text and says so when smart search is off', () => {
+      features.value.smartSearch = false;
+      const { input } = setup();
+      expect(screen.getByRole('button', { name: 'Search mode: All text' })).toBeInTheDocument();
+      expect(input).toHaveAttribute('placeholder', 'Search your library');
+      expect(
+        screen.getByText(
+          'Type a word to search file names, descriptions and folder names, or start from a place or a date.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Finding photos by what is in them is off.')).toBeInTheDocument();
+    });
+
+    it('says nothing about smart search being off while it is on', () => {
+      setup();
+      expect(screen.getByRole('button', { name: 'Search mode: Smart search' })).toBeInTheDocument();
+      expect(screen.queryByText('Finding photos by what is in them is off.')).toBeNull();
+    });
   });
 
   it('submits a toolbar filter to the mounted album without navigating away (FL-40)', async () => {

@@ -126,9 +126,7 @@
   );
 
   const quickEnrichment = $derived(
-    PALETTE_ENRICHMENT_FILTERS.filter(
-      (item) => enrichmentCounts[item.value] !== undefined || enrichment === item.value,
-    ),
+    PALETTE_ENRICHMENT_FILTERS.filter((item) => (enrichmentCounts[item.value] ?? 0) > 0 || enrichment === item.value),
   );
 
   const formatDate = (value: string | undefined) =>
@@ -231,23 +229,6 @@
     {/each}
   {/if}
 
-  {#if quickEnrichment.length > 0}
-    <section>
-      <h3>{$t('frameleaf_search_enrichment')}</h3>
-      <div class="sp-facets">
-        {#each quickEnrichment as item (item.value)}
-          <button type="button" aria-pressed={enrichment === item.value} onclick={() => onToggleEnrichment(item.value)}>
-            <Icon icon={ENRICHMENT_ICONS[item.icon]} size="14" aria-hidden={true} />
-            {$t(item.labelKey)}
-            {#if enrichmentCounts[item.value] !== undefined}
-              <small>{enrichmentCounts[item.value]?.toLocaleString($locale ?? undefined)}</small>
-            {/if}
-          </button>
-        {/each}
-      </div>
-    </section>
-  {/if}
-
   {#if !typing && namedPlaces.length > 0}
     <section>
       <h3>{$t('frameleaf_named_places_yours')}</h3>
@@ -288,6 +269,24 @@
       </div>
     </section>
   {/if}
+
+  <!-- FL-1870 (EXP-03): the review filters come last, and only those that would find something. -->
+  {#if quickEnrichment.length > 0}
+    <section>
+      <h3>{$t('frameleaf_search_enrichment')}</h3>
+      <div class="sp-facets">
+        {#each quickEnrichment as item (item.value)}
+          <button type="button" aria-pressed={enrichment === item.value} onclick={() => onToggleEnrichment(item.value)}>
+            <Icon icon={ENRICHMENT_ICONS[item.icon]} size="14" aria-hidden={true} />
+            {$t(item.labelKey)}
+            {#if enrichmentCounts[item.value] !== undefined}
+              <small>{enrichmentCounts[item.value]?.toLocaleString($locale ?? undefined)}</small>
+            {/if}
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
 </aside>
 
 <style>
@@ -300,6 +299,9 @@
     border-inline-start: 1px solid var(--sp-edge);
     background: color-mix(in srgb, var(--fl-canvas) 30%, transparent);
     font-size: 13px;
+  }
+  .sp-side > section {
+    min-width: 0;
   }
   button {
     font: inherit;
@@ -346,7 +348,8 @@
   }
   .sp-histogram button {
     flex: 1;
-    min-width: 3px;
+    /* FL-1870: many years still fit the column; the chart never runs past its edge. */
+    min-width: 0;
     height: var(--h);
     border: 0;
     padding: 0;

@@ -738,7 +738,10 @@
     bottom: 0;
     justify-content: flex-start;
     padding-inline: 18px;
-    background: var(--fl-panel);
+    /* FL-1870 (EXP-30): a grey close to the dialog's glass with a hairline above, not a white strip across
+       it. It stays opaque so the filters scrolling under it cannot be read through it. */
+    background: color-mix(in srgb, var(--fl-panel) 88%, var(--fl-text));
+    border-top: 1px solid var(--sp-edge, var(--fl-border));
   }
   @media (max-width: 700px) {
     .filter-panel.embedded .scroll {
