@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checksumOf, createWorkerClient, holdLease, serverOrigin } from './bundled-worker-client.mjs';
@@ -658,6 +659,28 @@ describe('bundled worker client', () => {
     assert.throws(() => serverOrigin('file:///etc/passwd'));
   });
 
+  it('reports an answer the server gives before it has read the whole upload', async () => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'fl408-upload-'));
+    const file = path.join(folder, 'artifact');
+    await writeFile(file, Buffer.alloc(32 * 1024 * 1024));
+    const server = createServer((_request, response) => {
+      response.statusCode = 403;
+      response.end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const client = createWorkerClient({ serverUrl: `http://127.0.0.1:${server.address().port}` });
+      for (let attempt = 0; attempt < 5; attempt++)
+        await assert.rejects(client.uploadArtifact(randomUUID(), 'claim', file, {}, {}), { status: 403 });
+      // Nothing of the call is left open.
+      await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    } finally {
+      server.closeAllConnections();
+      server.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it('reads declared SHA-1 and SHA-256 checksums in hex or base64', () => {
     const digest = createHash('sha256').update('x').digest();
     assert.equal(checksumOf(digest.toString('hex')).algorithm, 'sha256');
@@ -770,7 +793,7 @@ describe('bundled worker configuration', () => {
 });
 
 /** A fake render-worker API that records every call and answers like the server. */
-const fakeServer = async (claim, { media = MEDIA, inputBytes = new Map(), heartbeat = () => ({}) } = {}) => {
+const fakeServer = async (claim, { media = MEDIA, inputBytes = new Map(), heartbeat = () => ({}), verifyMs = 0 } = {}) => {
   const calls = [];
   const uploads = [];
   const root = `/api/render-workers/operations/${claim.operationId}`;
@@ -809,8 +832,10 @@ const fakeServer = async (claim, { media = MEDIA, inputBytes = new Map(), heartb
         body,
         claimToken: request.headers['x-render-claim-token'],
       });
+      await sleep(verifyMs);
       return json({ accepted: true, refusal: null });
     }
+    if (['/checkpoints', '/validate', '/complete'].some((name) => route === root + name)) await sleep(verifyMs);
     if (route.startsWith(root)) return json({ accepted: true, refusal: null });
     response.statusCode = 404;
     response.end();
@@ -893,6 +918,50 @@ describe('bundled worker executor', () => {
     server.calls.map(
       ({ method, route }) => `${method} ${route.replace(`/api/render-workers/operations/${claim.operationId}`, '')}`,
     );
+
+  it('waits for a slow read-back of the artifact at every step that verifies it', async (t) => {
+    const claim = claimOf();
+    // Time runs a hundred times faster here: an ordinary request may take 150 ms, and the platform's
+    // own fetch gives up on an answer after about a second.
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    t.mock.method(AbortSignal, 'timeout', (ms) => timeout(ms / 100));
+    const dispatcher = Symbol.for('undici.globalDispatcher.1');
+    const server = await fakeServer(claim, { verifyMs: 2000 });
+    await fetch(server.url).then((response) => response.arrayBuffer());
+    const original = globalThis[dispatcher];
+    globalThis[dispatcher] = new original.constructor({ headersTimeout: 300 });
+    try {
+      await assert.rejects(
+        fetch(`${server.url}/api/render-workers/operations/${claim.operationId}/validate`, {
+          method: 'POST',
+          headers: { 'x-frameleaf-worker-session': 'session-token' },
+        }),
+      );
+      const result = await run(claim, server, fakeRenderer());
+      assert.equal(result.status, 'completed');
+      assert.equal(server.uploads.length, 1);
+    } finally {
+      globalThis[dispatcher] = original;
+      await server.close();
+    }
+  });
+
+  it('stops waiting for the read-back when the lease is lost', async () => {
+    const claim = claimOf();
+    const server = await fakeServer(claim, {
+      verifyMs: 3000,
+      heartbeat: (calls) => (calls.some((call) => call.route.endsWith('/checkpoints')) ? { leaseExtended: false } : {}),
+    });
+    try {
+      const started = Date.now();
+      const result = await run(claim, server, fakeRenderer(), { heartbeatIntervalMs: 100 });
+      assert.equal(result.status, 'lease_lost');
+      assert.ok(Date.now() - started < 2500);
+      assert.equal(server.uploads.length, 0);
+    } finally {
+      await server.close();
+    }
+  });
 
   it('joins a stopped render before removing scratch and reports worker stop without owner cancellation', async () => {
     const claim = claimOf();

@@ -5,10 +5,18 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 const JSON_LIMIT = 32 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 15_000;
+/**
+ * The server reads a whole artifact back before it answers a plan, validation or completion. A long
+ * export on a slow disk takes many minutes; the lease signal still stops the wait when it is lost.
+ */
+export const VERIFY_TIMEOUT_MS = 2 * 60 * 60_000;
 
 export class WorkerHttpError extends Error {
   constructor(status) {
@@ -39,14 +47,45 @@ const readJson = async (response) => {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 };
 
-export function createWorkerClient({ serverUrl, sessionToken = null, fetchImpl = fetch }) {
+/**
+ * A request without a limit of its own on the wait for an answer: Node's `fetch` gives up five minutes
+ * after the request was sent, whatever its signal says. Redirects are never followed.
+ */
+const patientFetch = (url, { method, headers, body, signal }) =>
+  new Promise((resolve, reject) => {
+    const transport = url.protocol === 'https:' ? https : http;
+    // One connection for this call. Kept alive, a server that answers before it has read the whole
+    // upload leaves the connection open, so its answer arrives instead of a broken pipe.
+    const agent = new transport.Agent({ keepAlive: true });
+    const fail = (error) => {
+      agent.destroy();
+      reject(signal?.aborted ? signal.reason : error);
+    };
+    const request = transport.request(url, { method, headers, signal, agent }, (response) => {
+      response.once('close', () => agent.destroy());
+      const empty = [204, 205, 304].includes(response.statusCode);
+      if (empty) response.resume();
+      resolve(new Response(empty ? null : Readable.toWeb(response), { status: response.statusCode }));
+    });
+    request.on('error', fail);
+    if (body instanceof Readable) pipeline(body, request).catch(fail);
+    else request.end(body);
+  });
+
+export function createWorkerClient({
+  serverUrl,
+  sessionToken = null,
+  fetchImpl = fetch,
+  patientFetchImpl = fetchImpl === fetch ? patientFetch : fetchImpl,
+}) {
   const origin = serverOrigin(serverUrl);
   const headers = (extra = {}) => ({
     ...(sessionToken && { 'x-frameleaf-worker-session': sessionToken }),
     ...extra,
   });
-  const request = async (method, pathname, { body, timeoutMs = 15_000, signal, extraHeaders } = {}) => {
-    const response = await fetchImpl(new URL(pathname, origin), {
+  const request = async (method, pathname, { body, timeoutMs = DEFAULT_TIMEOUT_MS, signal, extraHeaders } = {}) => {
+    const send = timeoutMs > DEFAULT_TIMEOUT_MS ? patientFetchImpl : fetchImpl;
+    const response = await send(new URL(pathname, origin), {
       method,
       headers: headers({
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
@@ -68,7 +107,7 @@ export function createWorkerClient({ serverUrl, sessionToken = null, fetchImpl =
   };
   return {
     origin,
-    withSession: (token) => createWorkerClient({ serverUrl, sessionToken: token, fetchImpl }),
+    withSession: (token) => createWorkerClient({ serverUrl, sessionToken: token, fetchImpl, patientFetchImpl }),
     post: (pathname, body, options) => request('POST', pathname, { ...options, body }),
 
     /**
@@ -124,10 +163,10 @@ export function createWorkerClient({ serverUrl, sessionToken = null, fetchImpl =
       return { size, sha256: hashes.sha256.toString('hex') };
     },
 
-    /** Upload the encoded export as the whole-export artifact (sequence 0). */
+    /** Upload the encoded export as the whole-export artifact (sequence 0); the server reads it back first. */
     async uploadArtifact(operationId, claimToken, file, metadata, { signal }) {
       const query = new URLSearchParams(metadata);
-      const response = await fetchImpl(
+      const response = await patientFetchImpl(
         new URL(`/api/render-workers/operations/${operationId}/artifacts/0?${query}`, origin),
         {
           method: 'PUT',

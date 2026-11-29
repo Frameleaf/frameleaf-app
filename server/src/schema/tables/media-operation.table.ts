@@ -44,6 +44,8 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 @Index({ columns: ['ownerId', 'createdAt'] })
 @Index({ columns: ['status', 'claimExpiresAt'] })
 @Index({ columns: ['kind', 'status'] })
+// The jobs of one Studio project (migration 1795830000000).
+@Index({ name: 'media_operation_projectId_idx', columns: ['projectId'], where: '"projectId" IS NOT NULL' })
 // FL-59: one enrichment plan per owner and client idempotency key (migration 2100000000380).
 @Index({
   name: 'media_operation_enrichment_plan_requestKey_uq',

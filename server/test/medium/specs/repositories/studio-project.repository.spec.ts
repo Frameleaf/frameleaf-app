@@ -11,6 +11,7 @@ import {
   MediaOperationKind,
   MediaOperationStatus,
   StorageFolder,
+  StudioExportVersionState,
 } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaOperationCreate, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
@@ -215,31 +216,274 @@ describe(StudioProjectRepository.name, () => {
       await expect(operations.createRetry({ ...operation, retryOfId: first.id })).rejects.toThrow('storage limit');
     });
 
-    it('refuses a revision at the history budget without moving the head or deleting history', async () => {
-      const { ctx, sut } = setup();
-      const { user } = await ctx.newUser();
-      const project = await leasedProject(sut, user.id);
-      await expect(
-        sut.appendRevision(append(project.id, user.id, { graphBytes: STUDIO_REVISION_MAX_BYTES + 1 })),
-      ).rejects.toThrow('revision history limit');
+    /** Fill a leased project's history to the count limit, one plain autosave every three seconds. */
+    const fillHistory = async (
+      ctx: ReturnType<typeof setup>['ctx'],
+      project: { id: string; ownerId: string },
+      overrides: (revision: number) => object = () => ({}),
+    ) => {
+      const start = Date.now() - STUDIO_REVISION_MAX_COUNT * 3000;
       await ctx.database
         .insertInto('studio_project_revision')
         .values(
           Array.from({ length: STUDIO_REVISION_MAX_COUNT }, (_, i) => ({
             projectId: project.id,
             revision: i + 1,
-            authorId: user.id,
+            authorId: project.ownerId,
             envelope: {},
-            digest: `digest-${i}`,
+            digest: `digest-${i + 1}`,
             graphBytes: 1,
             summary: {},
             requestKey: null,
+            createdAt: new Date(start + i * 3000),
+            ...overrides(i + 1),
           })),
         )
         .execute();
-      await expect(sut.appendRevision(append(project.id, user.id))).rejects.toThrow('revision history limit');
-      expect((await sut.getById(project.id))!.currentRevision).toBe(0);
-      expect((await sut.listRevisions(project.id, { take: 1, skip: 0 })).total).toBe(STUDIO_REVISION_MAX_COUNT);
+      await ctx.database
+        .updateTable('studio_project')
+        .set({ currentRevision: STUDIO_REVISION_MAX_COUNT })
+        .where('id', '=', project.id)
+        .execute();
+    };
+    const storedRevisions = async (projectId: string) =>
+      (
+        await defaultDatabase
+          .selectFrom('studio_project_revision')
+          .select('revision')
+          .where('projectId', '=', projectId)
+          .orderBy('revision')
+          .execute()
+      ).map((row) => row.revision);
+    const next = (projectId: string, userId: string, overrides: Partial<StudioRevisionAppend> = {}) =>
+      append(projectId, userId, { expectedRevision: STUDIO_REVISION_MAX_COUNT, ...overrides });
+
+    it('refuses a revision no thinning can fit without moving the head or deleting history', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const project = await leasedProject(sut, user.id);
+      await expect(
+        sut.appendRevision(append(project.id, user.id, { graphBytes: STUDIO_REVISION_MAX_BYTES + 1 })),
+      ).rejects.toThrow('revision history limit');
+      await fillHistory(ctx, project, () => ({ restoredFromRevision: 1 }));
+      await expect(sut.appendRevision(next(project.id, user.id))).rejects.toThrow('revision history limit');
+      expect((await sut.getById(project.id))!.currentRevision).toBe(STUDIO_REVISION_MAX_COUNT);
+      expect(await storedRevisions(project.id)).toHaveLength(STUDIO_REVISION_MAX_COUNT);
+    });
+
+    it('makes room for a save by thinning old plain autosaves and nothing that is referred to', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { user: reviewer } = await ctx.newUser();
+      const project = await leasedProject(sut, user.id);
+      const other = await leasedProject(sut, user.id);
+      await fillHistory(ctx, project, (revision) => (revision === 20 ? { restoredFromRevision: 30 } : {}));
+      await fillHistory(ctx, other);
+      // Revisions 2 to 19 are the first to go, so each reference sits among them.
+      await sut.createComment({
+        projectId: project.id,
+        authorId: reviewer.id,
+        revision: 4,
+        timeNum: 1,
+        timeDen: 1,
+        text: 'Here',
+        requestKey: null,
+      });
+      await sql`INSERT INTO public.studio_generated_resource
+        ("projectId",id,"ownerId","sourceRevision",producer,checksum,path,"derivedFrom")
+        VALUES (${project.id}::uuid,'generated',${user.id}::uuid,6,'proxy',${'a'.repeat(64)},'/generated','["x"]'::jsonb)`.execute(
+        ctx.database,
+      );
+      await ctx.database
+        .insertInto('studio_export_version')
+        .values({
+          ownerId: user.id,
+          projectId: project.id,
+          revision: 8,
+          revisionDigest: 'digest-8',
+          destination: MediaOperationDestination.Local,
+          settings: {},
+        })
+        .execute();
+      const operation = (kind: MediaOperationKind, status: MediaOperationStatus, snapshot: object, values = {}) => ({
+        ownerId: user.id,
+        kind,
+        status,
+        destination: MediaOperationDestination.Local,
+        label: 'Job',
+        projectId: project.id,
+        snapshot: snapshot as never,
+        settings: {},
+        ...values,
+      });
+      await ctx.database
+        .insertInto('media_operation')
+        .values([
+          operation(MediaOperationKind.StudioExport, MediaOperationStatus.Queued, { studio: { revision: 10 } }),
+          operation(
+            MediaOperationKind.StudioReverseConform,
+            MediaOperationStatus.Completed,
+            {},
+            {
+              result: { sourceRevision: 12 },
+            },
+          ),
+          operation(MediaOperationKind.StudioPreview, MediaOperationStatus.Rendering, { projectRevision: 14 }),
+          operation(
+            MediaOperationKind.StudioBundleExport,
+            MediaOperationStatus.Failed,
+            {},
+            { revisionId: 'digest-16' },
+          ),
+          operation(MediaOperationKind.StudioMovie, MediaOperationStatus.Rendering, { nested: [{ revisions: [18] }] }),
+          operation(MediaOperationKind.StudioPreview, MediaOperationStatus.Completed, { projectRevision: 5 }),
+        ])
+        .execute();
+
+      const saved = await sut.appendRevision(next(project.id, user.id));
+      expect(saved).toMatchObject({ status: 'appended', revision: { revision: STUDIO_REVISION_MAX_COUNT + 1 } });
+      const stored = await storedRevisions(project.id);
+      expect(stored.length).toBeLessThan(STUDIO_REVISION_MAX_COUNT);
+      expect(stored.length).toBeGreaterThan(STUDIO_REVISION_MAX_COUNT * 0.9);
+      expect(stored).toEqual(expect.arrayContaining([1, 4, 6, 8, 10, 12, 14, 16, 18, 20, 30]));
+      expect(stored).toEqual(expect.arrayContaining(Array.from({ length: 50 }, (_, i) => 952 + i)));
+      expect(stored).not.toContain(5);
+      expect(await storedRevisions(other.id)).toHaveLength(STUDIO_REVISION_MAX_COUNT);
+
+      // The next saves fit without thinning again.
+      await sut.appendRevision(
+        next(project.id, user.id, { expectedRevision: STUDIO_REVISION_MAX_COUNT + 1, requestKey: 'req-2' }),
+      );
+      expect(await storedRevisions(project.id)).toEqual([...stored, STUDIO_REVISION_MAX_COUNT + 2]);
+
+      // A comment from someone still looking at a thinned revision stays on one that exists.
+      const comment = await sut.createComment({
+        projectId: project.id,
+        authorId: reviewer.id,
+        revision: 5,
+        timeNum: 1,
+        timeDen: 1,
+        text: 'And here',
+        requestKey: null,
+      });
+      expect(comment!.revision).toBe(4);
+    });
+
+    it('releases a finished job whose revision nothing reads any more, and only those', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const project = await leasedProject(sut, user.id);
+      const { Completed, Failed, Cancelled, Queued, Paused } = MediaOperationStatus;
+      const { StudioExport, StudioExportPublish, StudioReverseConform, StudioTranscription } = MediaOperationKind;
+      const { StudioMovie, StudioBundleExport, StudioPreviewStream, StudioPreview, CloudMlJob } = MediaOperationKind;
+      const dismissedAt = new Date();
+      const jobs: { kind: MediaOperationKind; status: MediaOperationStatus; kept: boolean; values?: object }[] = [
+        { kind: StudioPreview, status: Completed, kept: false },
+        { kind: StudioPreview, status: Queued, kept: true },
+        { kind: StudioPreviewStream, status: Failed, kept: false },
+        { kind: StudioExport, status: Completed, kept: false },
+        { kind: StudioExport, status: Paused, kept: true },
+        { kind: StudioExportPublish, status: Failed, kept: false },
+        { kind: StudioExportPublish, status: Queued, kept: true },
+        { kind: StudioMovie, status: Completed, kept: true },
+        { kind: StudioMovie, status: Failed, kept: false },
+        { kind: StudioReverseConform, status: Completed, kept: true },
+        { kind: StudioReverseConform, status: Cancelled, kept: false },
+        { kind: StudioTranscription, status: Completed, kept: false },
+        { kind: StudioTranscription, status: Failed, kept: true },
+        { kind: StudioTranscription, status: Cancelled, kept: false, values: { dismissedAt } },
+        { kind: StudioBundleExport, status: Completed, kept: true },
+        { kind: StudioBundleExport, status: Completed, kept: false, values: { requestedSequenceIds: null } },
+        { kind: StudioBundleExport, status: Cancelled, kept: true },
+        { kind: StudioBundleExport, status: Failed, kept: false, values: { dismissedAt } },
+        { kind: CloudMlJob, status: Completed, kept: true },
+      ];
+      const exports = [
+        { state: StudioExportVersionState.Published, kept: true },
+        { state: StudioExportVersionState.Staged, kept: true },
+        { state: StudioExportVersionState.Rendering, kept: true },
+        { state: StudioExportVersionState.Failed, kept: false },
+        { state: StudioExportVersionState.Cancelled, kept: false },
+      ];
+      const named = jobs.length + exports.length;
+      // Everything else is pinned, so every plain autosave that may go does go.
+      await fillHistory(ctx, project, (revision) =>
+        revision >= 100 && revision < 100 + named ? {} : { restoredFromRevision: 1 },
+      );
+      for (const [index, { kind, status, values = {} }] of jobs.entries()) {
+        const { dismissedAt, ...snapshot } = values as { dismissedAt?: Date };
+        await ctx.database
+          .insertInto('media_operation')
+          .values({
+            ownerId: user.id,
+            kind,
+            status,
+            destination: MediaOperationDestination.Local,
+            label: 'Job',
+            projectId: project.id,
+            snapshot: { ...snapshot, revision: 100 + index },
+            settings: {},
+            dismissedAt: dismissedAt ?? null,
+          })
+          .execute();
+      }
+      for (const [index, { state }] of exports.entries())
+        await ctx.database
+          .insertInto('studio_export_version')
+          .values({
+            ownerId: user.id,
+            projectId: project.id,
+            revision: 100 + jobs.length + index,
+            revisionDigest: `digest-${100 + jobs.length + index}`,
+            destination: MediaOperationDestination.Local,
+            settings: {},
+            state,
+          })
+          .execute();
+
+      await sut.appendRevision(next(project.id, user.id));
+      const stored = new Set(await storedRevisions(project.id));
+      expect([...jobs, ...exports].map((item, index) => ({ ...item, kept: stored.has(100 + index) }))).toEqual([
+        ...jobs,
+        ...exports,
+      ]);
+    });
+
+    it('keeps the revision a restore copies forward', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const project = await leasedProject(sut, user.id);
+      await fillHistory(ctx, project);
+      await sut.appendRevision(next(project.id, user.id, { restoredFromRevision: 2 }));
+      expect(await storedRevisions(project.id)).toEqual(expect.arrayContaining([2, STUDIO_REVISION_MAX_COUNT + 1]));
+    });
+
+    it('thins nothing for a save that is not accepted', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const project = await leasedProject(sut, user.id);
+      await fillHistory(ctx, project, (revision) => (revision === 999 ? { requestKey: 'used' } : {}));
+      expect(await sut.appendRevision(next(project.id, user.id, { expectedRevision: 3 }))).toEqual({
+        status: 'rejected',
+      });
+      expect(await sut.appendRevision(next(project.id, user.id, { requestKey: 'used' }))).toEqual({
+        status: 'duplicate-key',
+      });
+      expect(await storedRevisions(project.id)).toHaveLength(STUDIO_REVISION_MAX_COUNT);
+    });
+
+    it('refuses a save over the account quota even when thinning would make room', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const project = await leasedProject(sut, user.id);
+      await fillHistory(ctx, project);
+      await ctx.database
+        .updateTable('user')
+        .set({ quotaSizeInBytes: STUDIO_REVISION_MAX_COUNT, quotaUsageInBytes: 0 })
+        .where('id', '=', user.id)
+        .execute();
+      await expect(sut.appendRevision(next(project.id, user.id))).rejects.toThrow('storage quota');
+      expect(await storedRevisions(project.id)).toHaveLength(STUDIO_REVISION_MAX_COUNT);
     });
   });
 

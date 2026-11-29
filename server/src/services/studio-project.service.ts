@@ -641,8 +641,9 @@ export class StudioProjectService {
   /**
    * Bring an earlier revision back as a new one.
    *
-   * History is append-only: the old revision is copied forward, never edited and never made the
-   * head by pointer, so the restore is itself in the history and can be undone by another restore.
+   * The old revision is copied forward, never edited and never made the head by pointer, so the
+   * restore is itself in the history and can be undone by another restore. Both stay when a full
+   * history is thinned.
    * The same head and lease rules as a save apply, because a restore over somebody's newer work is
    * as much a conflict as any other stale write.
    */
@@ -715,7 +716,8 @@ export class StudioProjectService {
   }
 
   /**
-   * What changed between two revisions, as paths and counts.
+   * What changed between two revisions, as paths and counts. The commands are those of the saves
+   * still stored between them; a thinned save's changes are in the paths.
    *
    * No value from either graph is returned, so the diff reveals structure and nothing private.
    * A reviewer still gets it only when the later revision is fully resolvable for them, the same

@@ -187,7 +187,7 @@ export class StudioEditorImportService {
         !(INTERCHANGE_SIDECAR_EXTENSIONS as readonly string[]).includes(extension)
       ) {
         throw new BadRequestException(
-          'Frameleaf reads Premiere Pro projects, Final Cut Pro XML, Final Cut Pro 7 XML, OpenTimelineIO and EDL, with CDL and LUT files',
+          'Frameleaf reads Premiere Pro and DaVinci Resolve projects, Final Cut Pro XML, Final Cut Pro 7 XML, OpenTimelineIO, AAF and EDL, with CDL and LUT files',
         );
       }
       const hash = createHash('sha256');

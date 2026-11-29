@@ -12486,6 +12486,18 @@
           "synchronize": true
         },
         {
+          "name": "media_operation_projectId_idx",
+          "definition": "CREATE INDEX \"media_operation_projectId_idx\" ON public.media_operation USING btree (\"projectId\") WHERE (\"projectId\" IS NOT NULL)",
+          "tableName": "media_operation",
+          "columnNames": [
+            "projectId"
+          ],
+          "using": "btree",
+          "where": "(\"projectId\" IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "media_operation_resultAssetId_idx",
           "definition": "CREATE INDEX \"media_operation_resultAssetId_idx\" ON public.media_operation USING btree (\"resultAssetId\")",
           "tableName": "media_operation",

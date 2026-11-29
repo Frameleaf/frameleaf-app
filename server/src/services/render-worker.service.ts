@@ -1806,6 +1806,7 @@ export class RenderWorkerService {
       workerId,
       ttlSeconds: Math.floor(INPUT_GRANT_TTL_MS / 1000),
       now,
+      sourceEpochs: operation.snapshot.sourceEpochs as StudioAuthorizedManifest['sourceEpochs'],
     });
     const checksums = new Map<string, string | null>(
       manifest.entries.flatMap((entry) => [
@@ -1849,6 +1850,7 @@ export class RenderWorkerService {
       workerId,
       auth,
       backgroundRunner: true,
+      sourceEpochs: operation.snapshot.sourceEpochs as StudioAuthorizedManifest['sourceEpochs'],
     });
     if (!verification.valid) {
       this.logger.warn(`Input grant refused on media operation ${operation.id}: ${verification.reason}`);

@@ -135,6 +135,8 @@ async function open(
     services: options.services ?? ({} as StudioHostServices),
     onBack: vi.fn(),
     onImportRetention: undefined as (() => void) | undefined,
+    onSaveCopy: undefined as (() => void) | undefined,
+    dirty: false,
     accessLost: false,
     session,
     saveStatus: state.status,
@@ -280,3 +282,14 @@ it.each(['absent', 'missing-workers', 'ready'] as const)(
     expect(view.queryByRole('menuitem', { name: 'frameleaf_studio_receipts_title' })).toBeNull();
   },
 );
+
+it('offers Save as copy for work the server refused, and says the draft is kept', async () => {
+  const onSaveCopy = vi.fn();
+  const view = await open(StudioProjectAccess.Owner, 'ready');
+  await view.refresh({ saveStatus: 'error', dirty: true, onSaveCopy });
+  expect(view.getByTestId('studio-save-banner')).toHaveTextContent('frameleaf_studio_save_refused');
+  await fireEvent.click(view.getByText('frameleaf_studio_conflict_save_copy'));
+  expect(onSaveCopy).toHaveBeenCalledTimes(1);
+  await view.refresh({ saveStatus: 'error', dirty: false, onSaveCopy });
+  expect(view.queryByText('frameleaf_studio_conflict_save_copy')).toBeNull();
+});

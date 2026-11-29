@@ -568,7 +568,7 @@ class AlbumAssetExifSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .where(albumAssetVisibleTo(userId))
       .where(syncLockRevealed(options))
-      .where(detailsSentTo(options.userId))
+      .where(detailsSentTo(userId))
       .stream();
   }
   @GenerateSql({ params: [dummyQueryOptions, { updateId: DummyValue.UUID }], stream: true })

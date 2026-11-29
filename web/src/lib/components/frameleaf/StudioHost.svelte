@@ -129,6 +129,7 @@
     type StudioProjectSession,
     type StudioProjectStatus,
   } from '$lib/frameleaf/studio/project-session';
+  import { studioUnsavedKey } from '$lib/frameleaf/studio/save-work';
   import { readStudioThemeTokens } from '$lib/frameleaf/studio/theme';
   import { engineControlsStrings } from '$lib/frameleaf/studio/engine-controls-strings';
   import { shellStrings } from '$lib/frameleaf/studio/shell-strings';
@@ -341,7 +342,7 @@
     onReacquire?: () => void;
     /** Take the lease from another of this account's instances. Explicit; shown for `lease-lost`. */
     onTakeOver?: () => void;
-    /** Keep the draft by saving it as a new project. Shown for `conflict` and `lease-lost`. */
+    /** Keep the draft by saving it as a new project. Shown for `conflict`, `lease-lost` and a refused save. */
     onSaveCopy?: () => void;
     loadEngine?: () => Promise<StudioEngineResolution>;
   } = $props();
@@ -1064,7 +1065,7 @@
         {:else if bannerStatus === 'offline'}
           {$t('frameleaf_studio_offline_saving')}
         {:else}
-          {$t('frameleaf_studio_save_failed')}
+          {$t(dirty ? studioUnsavedKey('error') : 'frameleaf_studio_save_failed')}
         {/if}
       </p>
       <div class="fl-studio-banner-actions">
@@ -1077,7 +1078,7 @@
         {#if bannerStatus === 'lease-lost' && conflict?.lease?.heldByAnother && onTakeOver}
           <Button variant="quiet" onclick={onTakeOver}>{$t('frameleaf_studio_lease_lost_take_over')}</Button>
         {/if}
-        {#if (bannerStatus === 'conflict' || bannerStatus === 'lease-lost') && onSaveCopy}
+        {#if (bannerStatus === 'conflict' || bannerStatus === 'lease-lost' || (bannerStatus === 'error' && dirty)) && onSaveCopy}
           <Button variant="primary" onclick={onSaveCopy}>{$t('frameleaf_studio_conflict_save_copy')}</Button>
         {/if}
       </div>

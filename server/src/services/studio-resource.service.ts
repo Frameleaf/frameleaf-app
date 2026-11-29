@@ -284,8 +284,11 @@ const LIBRARY_BACKED_KINDS: ReadonlySet<StudioResourceKind> = new Set([
 ]);
 
 export type StudioReadGrantPayload = {
-  v: 1 | 2;
+  /** 3 binds the admission by `sourceEpochsDigest`; 2 carries it whole; 1 predates admissions. */
+  v: 1 | 2 | 3;
   sourceEpochs?: SourceEpoch[];
+  /** The admission the operation keeps, by digest, so a grant does not grow with its sources. */
+  sourceEpochsDigest?: string;
   scope: 'render' | 'preview';
   kind: StudioResourceKind;
   source?: StudioAudioSource;
@@ -312,6 +315,12 @@ export type StudioReadGrantPayload = {
    */
   restorationIds?: string[];
 };
+
+/** One digest for one set of source epochs, whatever order they are listed in. */
+const sourceEpochsDigest = (epochs: readonly SourceEpoch[]): string =>
+  createHash('sha256')
+    .update(JSON.stringify(epochs.map((row) => [row?.assetId, row?.ownerId, row?.epoch].join(' ')).sort()))
+    .digest('hex');
 
 export type StudioReadGrant = {
   key: string;
@@ -1271,6 +1280,10 @@ export class StudioResourceService extends BaseService {
   /**
    * Issue one short-lived read grant per file-backed entry, bound to the worker that will redeem
    * it. Grants are `render` scope only: there is no grant that lets anyone download an original.
+   *
+   * `sourceEpochs` is the admission the caller keeps and presents again on redemption (a worker's
+   * operation snapshot). The grants then bind it by digest: they travel in a URL, and a list of
+   * every source in each of them would not fit there.
    */
   issueReadGrants(
     manifest: StudioAuthorizedManifest,
@@ -1278,9 +1291,20 @@ export class StudioResourceService extends BaseService {
       workerId,
       ttlSeconds = STUDIO_GRANT_TTL_SECONDS,
       now = new Date(),
-    }: { workerId: string; ttlSeconds?: number; now?: Date },
+      sourceEpochs,
+    }: { workerId: string; ttlSeconds?: number; now?: Date; sourceEpochs?: readonly SourceEpoch[] },
   ): StudioReadGrant[] {
     this.assertAuthorizedManifest(manifest, { now });
+    if (
+      sourceEpochs &&
+      manifest.sourceEpochs?.some((bound) =>
+        sourceEpochs.every(
+          (kept) => kept.assetId !== bound.assetId || kept.ownerId !== bound.ownerId || kept.epoch !== bound.epoch,
+        ),
+      )
+    ) {
+      throw new BadRequestException('Studio source admission changed; resolve the project again');
+    }
 
     const expiresAt = new Date(now.getTime() + ttlSeconds * 1000).toISOString();
     const grants: StudioReadGrant[] = [];
@@ -1289,8 +1313,9 @@ export class StudioResourceService extends BaseService {
         continue;
       }
       const payload: StudioReadGrantPayload = {
-        v: manifest.sourceEpochs ? 2 : 1,
-        sourceEpochs: manifest.sourceEpochs,
+        ...(sourceEpochs && manifest.sourceEpochs
+          ? { v: 3 as const, sourceEpochsDigest: sourceEpochsDigest(sourceEpochs) }
+          : { v: manifest.sourceEpochs ? (2 as const) : (1 as const), sourceEpochs: manifest.sourceEpochs }),
         scope: 'render',
         kind: entry.kind,
         ...(entry.kind === StudioResourceKind.Audio && { source: entry.source }),
@@ -1383,7 +1408,18 @@ export class StudioResourceService extends BaseService {
    */
   async verifyReadGrant(
     token: string,
-    { workerId, auth, backgroundRunner }: { workerId: string; auth: AuthDto; backgroundRunner?: boolean },
+    {
+      workerId,
+      auth,
+      backgroundRunner,
+      sourceEpochs,
+    }: {
+      workerId: string;
+      auth: AuthDto;
+      backgroundRunner?: boolean;
+      /** The admission a digest-bound grant was issued for, from the operation that holds it. */
+      sourceEpochs?: readonly SourceEpoch[];
+    },
   ): Promise<StudioGrantVerification> {
     let grant: StudioReadGrantPayload;
     try {
@@ -1393,7 +1429,7 @@ export class StudioResourceService extends BaseService {
       return { valid: false, reason: /expired/i.test(detail) ? 'expired' : 'invalid-token', detail };
     }
 
-    if (![1, 2].includes(grant?.v) || !grant.kind || !grant.id) {
+    if (![1, 2, 3].includes(grant?.v) || !grant.kind || !grant.id) {
       return { valid: false, reason: 'invalid-token', detail: 'Malformed grant.' };
     }
     if (grant.workerId !== workerId) {
@@ -1414,7 +1450,11 @@ export class StudioResourceService extends BaseService {
       LIBRARY_BACKED_KINDS.has(grant.kind) &&
       (grant.kind !== StudioResourceKind.Audio || grant.source === undefined || grant.source === 'asset');
     const sourceIds = [...new Set([...(grant.assetIds ?? []), ...(libraryBacked ? [grant.id] : [])])];
-    if (!(await this.sourceEpochsMatch(grant.sourceEpochs, sourceIds, grant.v === 2))) {
+    const bound = grant.v === 3 ? sourceEpochs : grant.sourceEpochs;
+    if (
+      (grant.v === 3 && (!Array.isArray(bound) || sourceEpochsDigest(bound) !== grant.sourceEpochsDigest)) ||
+      !(await this.sourceEpochsMatch(bound, sourceIds, grant.v !== 1))
+    ) {
       return {
         valid: false,
         reason: 'invalid-token',
@@ -1446,7 +1486,7 @@ export class StudioResourceService extends BaseService {
           return { valid: false, reason: decision.reason, detail: decision.detail };
         }
       }
-      return (await this.sourceEpochsMatch(grant.sourceEpochs, sourceIds, grant.v === 2))
+      return (await this.sourceEpochsMatch(bound, sourceIds, grant.v !== 1))
         ? { valid: true, grant, path: '' }
         : { valid: false, reason: 'invalid-token', detail: 'Source admission was revoked; resolve the project again.' };
     }
@@ -1457,7 +1497,7 @@ export class StudioResourceService extends BaseService {
       if (!decision.ok) {
         return { valid: false, reason: decision.reason, detail: decision.detail };
       }
-      return (await this.sourceEpochsMatch(grant.sourceEpochs, sourceIds, grant.v === 2))
+      return (await this.sourceEpochsMatch(bound, sourceIds, grant.v !== 1))
         ? { valid: true, grant, path: decision.path }
         : { valid: false, reason: 'invalid-token', detail: 'Source admission was revoked; resolve the project again.' };
     }
@@ -1489,7 +1529,7 @@ export class StudioResourceService extends BaseService {
         if (!master) {
           return { valid: false, reason: StudioRefusalReason.NotFound, detail: 'The edited master is gone.' };
         }
-        return (await this.sourceEpochsMatch(grant.sourceEpochs, sourceIds, grant.v === 2))
+        return (await this.sourceEpochsMatch(bound, sourceIds, grant.v !== 1))
           ? { valid: true, grant, path: master.path }
           : {
               valid: false,
@@ -1505,7 +1545,7 @@ export class StudioResourceService extends BaseService {
           detail: 'The source file changed since the grant was issued.',
         };
       }
-      return (await this.sourceEpochsMatch(grant.sourceEpochs, sourceIds, grant.v === 2))
+      return (await this.sourceEpochsMatch(bound, sourceIds, grant.v !== 1))
         ? { valid: true, grant, path: decision.asset.originalPath }
         : { valid: false, reason: 'invalid-token', detail: 'Source admission was revoked; resolve the project again.' };
     }
@@ -1513,7 +1553,7 @@ export class StudioResourceService extends BaseService {
     // Project-owned and deployment-owned files carry their checksum in the grant; the reader
     // (FL-95) compares it with the bytes it serves. Their access is the project's, decided when the
     // manifest was resolved and bound here by the manifest digest.
-    return (await this.sourceEpochsMatch(grant.sourceEpochs, sourceIds, grant.v === 2))
+    return (await this.sourceEpochsMatch(bound, sourceIds, grant.v !== 1))
       ? { valid: true, grant, path: '' }
       : { valid: false, reason: 'invalid-token', detail: 'Source admission was revoked; resolve the project again.' };
   }
