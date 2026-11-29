@@ -243,6 +243,34 @@
 
   <SharedSpaceInvitations {invitations} onAnswered={refresh} />
 
+  <!-- The page is named for its shared spaces, so they come first under the title; partners follow
+       under their own heading (FL-1870). -->
+  <section class="grid-section" aria-label={$t('frameleaf_spaces_title')}>
+    {#if spaces.length > 0}
+      <div class="grid">
+        {#each spaces as space (space.id)}
+          <div
+            class="cell"
+            animate:listFlip={{ count: spaces.length }}
+            in:listEnter={{ count: spaces.length }}
+            out:listLeave={{ count: spaces.length }}
+          >
+            <AlbumTile album={space} {currentUserId} href={Route.viewAlbum({ id: space.id })}>
+              {#snippet actions()}{@render menu(space)}{/snippet}
+            </AlbumTile>
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <EmptyState
+        icon={mdiAccountMultipleOutline}
+        title={$t('frameleaf_spaces_empty_title')}
+        message={$t('frameleaf_spaces_empty_text')}
+        action={{ label: $t('frameleaf_spaces_new'), onClick: () => (createOpen = true), icon: mdiPlus }}
+      />
+    {/if}
+  </section>
+
   {#if partners.length > 0 || sharingOnly.length > 0}
     <section class="partners" aria-labelledby="frameleaf-spaces-partners-heading">
       <div class="partners-head">
@@ -275,32 +303,6 @@
       </ul>
     </section>
   {/if}
-
-  <section class="grid-section" aria-label={$t('frameleaf_spaces_title')}>
-    {#if spaces.length > 0}
-      <div class="grid">
-        {#each spaces as space (space.id)}
-          <div
-            class="cell"
-            animate:listFlip={{ count: spaces.length }}
-            in:listEnter={{ count: spaces.length }}
-            out:listLeave={{ count: spaces.length }}
-          >
-            <AlbumTile album={space} {currentUserId} href={Route.viewAlbum({ id: space.id })}>
-              {#snippet actions()}{@render menu(space)}{/snippet}
-            </AlbumTile>
-          </div>
-        {/each}
-      </div>
-    {:else}
-      <EmptyState
-        icon={mdiAccountMultipleOutline}
-        title={$t('frameleaf_spaces_empty_title')}
-        message={$t('frameleaf_spaces_empty_text')}
-        action={{ label: $t('frameleaf_spaces_new'), onClick: () => (createOpen = true), icon: mdiPlus }}
-      />
-    {/if}
-  </section>
 </section>
 
 <AlbumCreateDialog bind:open={createOpen} kind={AlbumKind.Space} collections={[]} onCreate={create} />

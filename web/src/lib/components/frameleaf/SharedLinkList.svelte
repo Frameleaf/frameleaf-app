@@ -465,6 +465,7 @@
           {@const expired = isExpired(link)}
           {@const isAlbum = link.type === SharedLinkType.Album}
           {@const cover = sharedLinkCover(link)}
+          {@const badges = sharedLinkBadges(link).filter(({ id }) => id !== 'expired')}
           <li
             class="sl-card fl-reveal"
             style:--i={index}
@@ -499,15 +500,19 @@
                 <h2>{title}</h2>
                 <span class="sl-type">{isAlbum ? $t('album') : $t('frameleaf_sharing.type_individual')}</span>
               </div>
-              <p class="sl-desc">{link.description || $t('frameleaf_sharing.no_description')}</p>
-              <ul class="sl-badges" aria-label={$t('frameleaf_sharing.link_details')}>
-                {#each sharedLinkBadges(link) as badge (badge.id)}
-                  <li class="sl-badge" data-tone={badge.tone}>
-                    <Icon icon={badgeIcons[badge.id]} size="14" aria-hidden={true} />
-                    {badgeLabel(badge.id, badge.at)}
-                  </li>
-                {/each}
-              </ul>
+              <!-- A description only when there is one: "No description" on every card was filler (FL-1870). -->
+              {#if link.description}<p class="sl-desc">{link.description}</p>{/if}
+              <!-- "Expired" is said once, on the cover, so it is left out of the details here. -->
+              {#if badges.length > 0}
+                <ul class="sl-badges" aria-label={$t('frameleaf_sharing.link_details')}>
+                  {#each badges as badge (badge.id)}
+                    <li class="sl-badge" data-tone={badge.tone}>
+                      <Icon icon={badgeIcons[badge.id]} size="14" aria-hidden={true} />
+                      {badgeLabel(badge.id, badge.at)}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
               <p class="sl-meta">{metaOf(link)}</p>
             </div>
             <div class="sl-actions">
@@ -581,7 +586,8 @@
   </div>
 </section>
 
-<Dialog title={$t('frameleaf_sharing.pick_album_title')} closeLabel={$t('close')} bind:open={pickOpen}>
+<!-- Named after the button that opens it, with the footer every Frameleaf dialog has (FL-1870). -->
+<Dialog title={$t('frameleaf_sharing.new_link')} closeLabel={$t('close')} bind:open={pickOpen}>
   {#if albums.length}
     <label>
       <span>{$t('album')}</span>
@@ -591,14 +597,14 @@
         {/each}
       </select>
     </label>
-    <p class="muted">{$t('frameleaf_sharing.pick_album_hint')}</p>
-    <div class="sl-dialog-actions">
-      <Button onclick={() => (pickOpen = false)}>{$t('cancel')}</Button>
-      <Button variant="primary" disabled={!pickAlbumId} onclick={startCreateFromAlbum}>{$t('continue')}</Button>
-    </div>
-  {:else}
-    <p class="muted">{$t('frameleaf_sharing.pick_album_hint')}</p>
   {/if}
+  <p class="muted">{$t('frameleaf_sharing.pick_album_hint')}</p>
+  {#snippet actions()}
+    <Button onclick={() => (pickOpen = false)}>{$t('cancel')}</Button>
+    {#if albums.length}
+      <Button variant="primary" disabled={!pickAlbumId} onclick={startCreateFromAlbum}>{$t('continue')}</Button>
+    {/if}
+  {/snippet}
 </Dialog>
 
 {#if dialog?.kind === 'create'}
@@ -835,8 +841,6 @@
     flex-shrink: 0;
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
   }
   .sl-desc {
     margin: 0;
@@ -908,12 +912,6 @@
   }
   .sl-card-loading:hover {
     box-shadow: none;
-  }
-  .sl-dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: 1rem;
   }
   .muted {
     color: var(--fl-muted);

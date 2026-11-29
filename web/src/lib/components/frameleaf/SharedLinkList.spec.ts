@@ -239,7 +239,9 @@ describe('SharedLinkList', () => {
     render(SharedLinkList);
     await screen.findByText('Open link');
 
-    const [open, old] = screen.getAllByRole('list', { name: en.frameleaf_sharing.link_details });
+    // The expired link has nothing else to list: "Expired" is said once, on its cover.
+    const [open, ...others] = screen.getAllByRole('list', { name: en.frameleaf_sharing.link_details });
+    expect(others).toHaveLength(0);
     expect([...open.querySelectorAll('li')].map((item) => item.textContent?.trim())).toEqual([
       en.password,
       en.frameleaf_sharing.badge_downloads,
@@ -248,8 +250,9 @@ describe('SharedLinkList', () => {
       'Expires in 3 days',
     ]);
     expect(open.querySelector('[data-tone="info"]')).toHaveTextContent('Expires in 3 days');
-    expect(old.querySelector('[data-tone="danger"]')).toHaveTextContent(en.expired);
-    expect(screen.getByText(en.frameleaf_sharing.no_description)).toBeInTheDocument();
+    expect(screen.getAllByText(en.expired)).toHaveLength(1);
+    // no filler where a link has no description
+    expect(screen.queryByText('No description')).toBeNull();
     // An album link opens the album itself; the public page opens from its own action.
     expect(screen.getByRole('link', { name: 'Open album Open link' })).toHaveAttribute('href', '/albums/open');
     expect(screen.getByRole('button', { name: 'Open public page for Open link' })).toBeInTheDocument();
