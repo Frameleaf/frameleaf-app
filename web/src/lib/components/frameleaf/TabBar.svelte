@@ -102,7 +102,12 @@
       border: 1px solid var(--fl-material-edge);
       /* Concentric: the tabs' corner plus the bar's 6px padding. */
       border-radius: calc(var(--fl-radius-capsule) + 6px);
-      background: var(--fl-material);
+      /*
+       * A denser material than the toolbars' (FL-1870): the bar floats over running text on every
+       * page, and at the plain material's 72% the words behind it could still be read through it.
+       * Mixed from the token, so it is still solid under Increase Contrast and Reduce Transparency.
+       */
+      background: color-mix(in srgb, var(--fl-material) 10%, var(--fl-panel));
       box-shadow: 0 10px 40px rgb(0 0 0 / 44%);
     }
     .fl-tabbar a,
