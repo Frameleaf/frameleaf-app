@@ -1418,9 +1418,8 @@ test.describe('Timeline', () => {
       await expect(thumbnailUtils.withAssetId(page, assetToTrash.id)).toHaveCount(0);
       await railLink(page, 'Trash').click();
       await restoreFromTrash(page, assetToTrash.id);
-      // FL-71: Trash is a Command Center section, a full-screen settings screen without the
-      // library rail; the prototype returns through its "Back to library" link.
-      await page.getByRole('link', { name: 'Back to library', exact: true }).click();
+      // FL-1806: Trash stays beside the library rail, so the rail is the way back.
+      await railLink(page, 'Library').click();
       await thumbnailUtils.expectInViewport(page, assetToTrash.id);
     });
 

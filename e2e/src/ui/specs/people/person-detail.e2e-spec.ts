@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
 import type { PeopleListItemDto, PersonResponseDto } from '@frameleaf/sdk';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
   Changes,
   createDefaultTimelineConfig,
@@ -23,6 +23,29 @@ import { assetViewerUtils, selectionBarUtils, thumbnailUtils, timelineUtils } fr
  * also change the person's People card.
  */
 test.describe.configure({ mode: 'parallel' });
+
+/** FL-1814: the one date field takes an exact day as its day, month and year. */
+const fillDay = async (field: Locator, { day, month, year }: { day: number; month: number; year: number }) => {
+  await field.getByRole('spinbutton', { name: 'Day' }).fill(String(day));
+  await field.getByRole('combobox', { name: 'Month' }).selectOption(String(month));
+  await field.getByRole('spinbutton', { name: 'Year' }).fill(String(year));
+};
+
+/** Two days from now. At the end of December that is next year, which the field refuses as a year out of range. */
+const futureDay = () => {
+  const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2);
+  return {
+    day: date.getDate(),
+    month: date.getMonth() + 1,
+    year: date.getFullYear(),
+    refusal:
+      date.getFullYear() === now.getFullYear()
+        ? 'Choose a date that is not in the future.'
+        : `Enter a year from 1 to ${now.getFullYear()}.`,
+  };
+};
+
 test.describe('person page', () => {
   let adminUserId: string;
   let timelineRestData: TimelineData;
@@ -204,32 +227,44 @@ test.describe('person page', () => {
     // FL-1813: dates have one way in, the line under the name
     await page.getByRole('button', { name: 'Add date of birth' }).click();
     const dialog = page.getByRole('dialog', { name: 'Dates' });
-    const field = dialog.getByLabel('Date of birth for Ada');
+    const field = dialog.getByRole('group', { name: 'Date of birth for Ada' });
     const save = dialog.getByRole('button', { name: 'Save', exact: true });
     await expect(save).toBeDisabled();
 
-    await field.fill('2999-01-01');
-    await expect(dialog.getByText('Choose a date that is not in the future.')).toBeVisible();
+    // FL-1814: a date is added, then filled in the one date field
+    await dialog.getByRole('button', { name: 'Date of birth for Ada' }).click();
+    await expect(field.getByRole('combobox', { name: 'How sure are you?' })).toHaveValue('day');
+
+    // a year that has not begun
+    await fillDay(field, { day: 1, month: 1, year: 2999 });
+    await expect(field.getByText(/Enter a year from 1 to \d{4}\./)).toBeVisible();
+    await expect(save).toBeDisabled();
+
+    // a day that has not come yet
+    const future = futureDay();
+    await fillDay(field, future);
+    await expect(dialog.getByText(future.refusal)).toBeVisible();
     await expect(save).toBeDisabled();
     expect(updates).toEqual([]);
 
-    await field.fill('1990-05-17');
-    await expect(dialog.getByText('Choose a date that is not in the future.')).toBeHidden();
+    await fillDay(field, { day: 17, month: 5, year: 1990 });
+    await expect(dialog.getByText(future.refusal)).toBeHidden();
     await expect(save).toBeEnabled();
     await save.click();
 
     await expect(page.getByText('Dates saved.')).toBeVisible();
-    expect(updates).toEqual([{ birthDate: '1990-05-17' }]);
+    expect(updates).toEqual([{ birthDate: '1990-05-17', birthDatePrecision: null }]);
     await expect(page.getByRole('button', { name: /^Born / })).toBeVisible();
 
     // FL-864: a date of passing turns the age into a lifespan.
     await page.getByRole('button', { name: /^Born / }).click();
     await dialog.getByRole('button', { name: 'Add a date of passing' }).click();
-    await dialog.getByLabel('Date of passing (optional)').fill('2021-10-09');
+    const passing = dialog.getByRole('group', { name: 'Date of passing (optional)' });
+    await fillDay(passing, { day: 9, month: 10, year: 2021 });
     await expect(dialog.getByText(/Ada’s page shows 1990 – 2021 instead of an age/)).toBeVisible();
     await save.click();
 
-    expect(updates.at(-1)).toEqual({ deathDate: '2021-10-09' });
+    expect(updates.at(-1)).toEqual({ deathDate: '2021-10-09', deathDatePrecision: null });
     await expect(page.getByRole('button', { name: '1990 – 2021' })).toBeVisible();
   });
 

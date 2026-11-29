@@ -43,7 +43,8 @@ test.describe('Library care', () => {
 
   const scanAndWait = async (page: Page) => {
     await page.getByRole('button', { name: 'Scan again' }).click();
-    await expect(page.getByRole('status')).toContainText('Scan queued');
+    // the empty list is a status too, so the notice is found by its words
+    await expect(page.getByRole('status').filter({ hasText: 'Scan queued' })).toBeVisible();
     await expect
       .poll(
         async () => {
@@ -134,8 +135,8 @@ test.describe('Library care', () => {
       .check();
     await page.getByRole('button', { name: 'Relink verified matches' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirm 1 item' }).click();
-    const notice = page.getByRole('status');
-    await expect(notice).toContainText('queued for relinking');
+    const notice = page.getByRole('status').filter({ hasText: 'queued for relinking' });
+    await expect(notice).toBeVisible();
     await expect(notice.getByRole('button', { name: 'Undo' })).toHaveCount(0);
 
     // reconcile: the finding is settled and names who relinked it and from where

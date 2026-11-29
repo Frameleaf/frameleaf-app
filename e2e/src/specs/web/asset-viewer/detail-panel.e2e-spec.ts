@@ -245,7 +245,9 @@ test.describe('Detail Panel', () => {
       const test = {
         filepath: 'metadata/dates/datetimeoriginal-gps.jpg',
         expected: {
-          date: '2025-12-01',
+          day: '1',
+          month: '12',
+          year: '2025',
           time: '11:30',
           // Test with a timezone which is NOT the first among timezones with the same offset
           // This is to check that the editor does not simply fall back to the first available timezone with that offset
@@ -272,10 +274,15 @@ test.describe('Detail Panel', () => {
       await page.getByTestId('detail-panel-edit-date-button').click();
 
       // V-23: the template's "Edit date and time" dialog: date, time, and a time zone that keeps the current one.
+      // FL-1814: the date is the one date field, which asks how sure you are first; an exact date opens as its day,
+      // month and year with the time.
       // It is a native <dialog> opened with showModal() (frameleaf/Dialog.svelte), so it has no role attribute.
       const dialog = page.getByRole('dialog', { name: 'Edit date and time' });
       await expect(dialog).toBeVisible();
-      await expect(dialog.getByLabel('Date', { exact: true })).toHaveValue(test.expected.date);
+      await expect(dialog.getByRole('combobox', { name: 'How sure are you?' })).toHaveValue('day');
+      await expect(dialog.getByRole('spinbutton', { name: 'Day' })).toHaveValue(test.expected.day);
+      await expect(dialog.getByRole('combobox', { name: 'Month' })).toHaveValue(test.expected.month);
+      await expect(dialog.getByRole('spinbutton', { name: 'Year' })).toHaveValue(test.expected.year);
       await expect(dialog.getByLabel('Time', { exact: true })).toHaveValue(test.expected.time);
       // The <label> wraps the <select>, so the label's text also carries every option; match by role and name.
       const timeZone = dialog.getByRole('combobox', { name: 'Time zone' });
@@ -294,7 +301,10 @@ test.describe('Detail Panel', () => {
       await page.getByTestId('detail-panel-edit-date-button').click();
 
       const dialog = page.getByRole('dialog', { name: 'Edit date and time' });
-      await dialog.getByLabel('Date', { exact: true }).fill('2024-03-05');
+      // FL-1814: the one date field takes the day, month and year apart.
+      await dialog.getByRole('spinbutton', { name: 'Day' }).fill('5');
+      await dialog.getByRole('combobox', { name: 'Month' }).selectOption('March');
+      await dialog.getByRole('spinbutton', { name: 'Year' }).fill('2024');
       await dialog.getByLabel('Time', { exact: true }).fill('09:15');
       await dialog.getByRole('combobox', { name: 'Time zone' }).selectOption('UTC');
       await dialog.getByRole('button', { name: 'Save' }).click();
@@ -328,7 +338,9 @@ test.describe('Detail Panel', () => {
       await page.waitForSelector('#immich-asset-viewer');
       await page.getByRole('button', { name: 'Information', exact: true }).click();
       await page.getByTestId('detail-panel-edit-date-button').click();
-      await expect(page.locator('input[type="date"]')).toBeVisible();
+      // The "Edit date and time" editor (FL-1814): its own time input, so no later check passes on a control that never was.
+      const privateEditor = page.locator('#fl-viewer-date-form input[type="time"]');
+      await expect(privateEditor).toBeVisible();
       // The open date modal hides the rest of the page from the accessibility tree, top bar included.
       const lock = page.getByRole('button', { name: 'Hide Locked content', includeHidden: true }).first();
       await expect(lock).toBeAttached();
@@ -363,7 +375,7 @@ test.describe('Detail Panel', () => {
       const shield = page.locator('dialog.session-lock-shield[open]');
       await expect(shield).toHaveCount(1);
       await expect.poll(() => attempts).toBe(1);
-      await expect(page.locator('input[type="date"]')).toBeHidden();
+      await expect(privateEditor).toBeHidden();
       await expect
         .poll(() => page.evaluate(() => sessionStorage.getItem('frameleaf:session-lock-pending')))
         .toBe('true');
@@ -373,7 +385,7 @@ test.describe('Detail Panel', () => {
       await expect.poll(() => lockStatuses).toContain(204);
       await expect(page).toHaveURL(/\/photos(?:\?|$)/);
       await expect(shield).toHaveCount(0);
-      await expect(page.locator('input[type="date"]')).toHaveCount(0);
+      await expect(privateEditor).toHaveCount(0);
       await expect(nativeDialog).toHaveCount(0);
       await expect.poll(() => page.evaluate(() => sessionStorage.getItem('frameleaf:session-lock-pending'))).toBeNull();
     });

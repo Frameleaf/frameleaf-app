@@ -302,7 +302,8 @@ test.describe('Settings area directories', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Where photos are kept' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'When things are deleted' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Library analytics' }).locator('.tile')).toBeVisible();
-    await page.getByRole('button', { name: 'Library care', exact: true }).click();
+    // FL-1806: Library care is a place beside the library rail, not in the Settings list.
+    await page.goto('/user-settings?area=care');
     await expect(page.getByRole('heading', { level: 1, name: 'Library care' })).toBeVisible();
     // FL-366: Library care opens on its landing page, not a grouped directory.
     await expect(page.getByText('Duplicates', { exact: true }).first()).toBeVisible();

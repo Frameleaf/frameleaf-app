@@ -1,9 +1,18 @@
-import { getPerson, LoginResponseDto, PeopleListItemDto, PersonResponseDto } from '@frameleaf/sdk';
+import { getPerson, LoginResponseDto, ManualJobName, PeopleListItemDto, PersonResponseDto } from '@frameleaf/sdk';
 import { createUserDto, uuidDto } from 'src/fixtures.js';
 import { errorDto } from 'src/responses.js';
 import { app, asBearerAuth, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+/**
+ * FL-1790: merge suggestions are worked out by the cleanup job, not as they are read. Faces written
+ * straight into the database ask for nothing, so the job is run here.
+ */
+const workOutSuggestions = async (accessToken: string) => {
+  await utils.createJob(accessToken, { name: ManualJobName.PersonCleanup });
+  await utils.waitForQueueFinish(accessToken, 'backgroundTask');
+};
 
 describe('/people', () => {
   let admin: LoginResponseDto;
@@ -474,6 +483,7 @@ describe('/people', () => {
       ]);
       await utils.createFeaturedFaceWithEmbedding({ assetId: assetA.id, personGroupId: first.id, seed: 7 });
       await utils.createFeaturedFaceWithEmbedding({ assetId: assetB.id, personGroupId: second.id, seed: 7 });
+      await workOutSuggestions(admin.accessToken);
       const pair = (body: { suggestions: { person: { id: string }; suggestion: { id: string } }[] }) =>
         body.suggestions.some(
           ({ person, suggestion }) =>
@@ -524,6 +534,7 @@ describe('/people', () => {
       const asset = await utils.createAsset(admin.accessToken);
       await utils.createFeaturedFaceWithEmbedding({ assetId: asset.id, personGroupId: first.id, seed: 11 });
       await utils.createFeaturedFaceWithEmbedding({ assetId: asset.id, personGroupId: second.id, seed: 300 });
+      await workOutSuggestions(admin.accessToken);
 
       const { body } = await request(app)
         .get('/people/merge-suggestions')

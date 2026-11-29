@@ -194,6 +194,18 @@ describe(MediaRecoveryService.name, () => {
     },
   );
 
+  it('waits for a free validation slot instead of putting the item off (FL-1848)', async () => {
+    const validate = vi
+      .spyOn(MediaIntegrityService.prototype, 'validate')
+      .mockResolvedValueOnce({ status: 'transient', reason: 'validation_busy' });
+    try {
+      expect(await sut.reconcile(input)).toEqual({ outcome: 'repaired-missing', assetId: candidate.id });
+      expect(validate.mock.calls[0]).toEqual(validate.mock.calls[1]);
+    } finally {
+      validate.mockRestore();
+    }
+  });
+
   it('repairs missing originals at a new path with the same ID and retained stage', async () => {
     expect(await sut.reconcile(input)).toEqual({ outcome: 'repaired-missing', assetId: candidate.id });
     expect(await readFile(reservation.promotedPath)).toEqual(bytes);

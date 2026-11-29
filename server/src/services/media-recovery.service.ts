@@ -13,7 +13,12 @@ import {
   RecoveryTarget,
 } from 'src/repositories/media-recovery.repository.js';
 import { ICloudScheduledStagingService } from 'src/services/icloud-scheduled-staging.service.js';
-import { MediaIntegrityResult, MediaIntegrityService } from 'src/services/media-integrity.service.js';
+import {
+  MediaIntegrityInput,
+  MediaIntegrityResult,
+  MediaIntegrityService,
+} from 'src/services/media-integrity.service.js';
+import { executionDelay } from 'src/utils/execution-signal.js';
 
 export type MediaRecoveryInput = RecoveryAuthority & {
   stagedPath: string;
@@ -31,6 +36,8 @@ export class LocalEffectsPendingError extends Error {
   }
 }
 
+const VALIDATION_SLOT_WAIT_MS = 60_000;
+
 @Injectable()
 export class MediaRecoveryService {
   constructor(
@@ -38,6 +45,22 @@ export class MediaRecoveryService {
     private integrity: MediaIntegrityService,
     @Optional() private scheduledStaging?: ICloudScheduledStagingService,
   ) {}
+
+  /**
+   * More transfers run at once (FL-1724) than the integrity service reads files. A refusal for being busy says
+   * nothing about the file, and as a retry it would hold the item and its run back for minutes.
+   */
+  private async validate(input: MediaIntegrityInput): Promise<MediaIntegrityResult> {
+    const deadline = performance.now() + VALIDATION_SLOT_WAIT_MS;
+    for (;;) {
+      const result = await this.integrity.validate(input);
+      const busy = result.status === 'transient' && result.reason === 'validation_busy';
+      if (!busy || performance.now() >= deadline) {
+        return result;
+      }
+      await executionDelay(100);
+    }
+  }
 
   async verifyMapped(input: RecoveryAuthority): Promise<RecoveryResult | undefined> {
     try {
@@ -77,7 +100,7 @@ export class MediaRecoveryService {
         return;
       }
       const validate = () =>
-        this.integrity.validate({
+        this.validate({
           path: candidate.originalPath,
           originalFileName: candidate.originalFileName,
           type: candidate.type,
@@ -145,7 +168,7 @@ export class MediaRecoveryService {
       }
       const staged =
         input.scheduledVerified ??
-        (await this.integrity.validate({
+        (await this.validate({
           path: input.stagedPath,
           originalFileName: input.originalFileName,
           type: input.type,
@@ -212,7 +235,7 @@ export class MediaRecoveryService {
       if (candidate) {
         const current = input.scheduledValidate
           ? await input.scheduledValidate(candidate.originalPath)
-          : await this.integrity.validate({
+          : await this.validate({
               path: candidate.originalPath,
               originalFileName: candidate.originalFileName,
               type: candidate.type,
@@ -310,7 +333,7 @@ export class MediaRecoveryService {
         verifyFinal: () =>
           input.scheduledValidate
             ? input.scheduledValidate(reservation.promotedPath)
-            : this.integrity.validate({
+            : this.validate({
                 path: reservation.promotedPath,
                 originalFileName: input.originalFileName,
                 type: input.type,
