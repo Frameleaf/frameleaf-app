@@ -92,7 +92,12 @@ test.describe('Registration', () => {
     // FL-176: other accounts get the one-time "Set up your account" page, never setup
     await expect(page).toHaveURL('/auth/onboarding');
     await expect(page.getByRole('heading', { name: 'Set up your account', level: 1 })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Link your Frameleaf account' })).toBeVisible();
+    // FL-1870: this server is not linked to Frameleaf Cloud, so the page says so instead of offering to link.
+    await expect(
+      page.getByText(
+        'Your administrator has not linked this server to Frameleaf yet. You can keep signing in at home as usual.',
+      ),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
 
     // success

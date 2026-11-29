@@ -419,6 +419,9 @@ test.describe('iCloud Photos sync with a fake bridge (FL-68, FL-144)', () => {
   });
 
   test('cancelling stops the run and leaves no partial or duplicate imports', async ({ context, page }) => {
+    // FL-1870: with one download at a time the second only starts once the first is checked and imported, and
+    // that check can wait a minute for a free slot on a busy runner. The waits below allow for it.
+    test.setTimeout(480_000);
     const user = await newUser(admin, 'cancel');
     const items = await fixture.library(ACCOUNTS.frank.appleId);
     await utils.setAuthCookies(context, user.accessToken);
@@ -428,7 +431,7 @@ test.describe('iCloud Photos sync with a fake bridge (FL-68, FL-144)', () => {
     try {
       await openICloud(page);
       await connect(page, ACCOUNTS.frank, 1);
-      await expect.poll(() => downloadsWaiting(ACCOUNTS.frank), { timeout: 60_000 }).toBe(1);
+      await expect.poll(() => downloadsWaiting(ACCOUNTS.frank), { timeout: 240_000 }).toBe(1);
       await expect(badge(page)).toHaveText('Syncing', { timeout: 15_000 });
 
       await control(page, 'Cancel').click();

@@ -445,8 +445,6 @@
   {@render gate()}
   <Section title={$t('frameleaf_cloud_backup_off_title')} description={$t('frameleaf_cloud_backup_off_description')}>
     {#snippet action()}
-      <!-- FL-1870: a button that can't be pressed says why, beside it. -->
-      {#if !entitled}<span class="why-not">{$t('frameleaf_gate_backup')}</span>{/if}
       <Button variant="primary" disabled={!entitled} onclick={() => (setupOpen = true)}>
         <Icon icon={mdiCloudUploadOutline} size="18" />
         {$t('frameleaf_cloud_backup_set_up')}
@@ -885,13 +883,6 @@
 </Dialog>
 
 <style>
-  .why-not {
-    align-self: center;
-    max-width: 220px;
-    color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-    text-align: end;
-  }
   .benefits,
   .under {
     margin: 0;
