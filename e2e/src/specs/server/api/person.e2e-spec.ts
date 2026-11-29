@@ -1,4 +1,4 @@
-import { getPerson, LoginResponseDto, PeopleListItemDto, PersonResponseDto } from '@frameleaf/sdk';
+import { getPerson, LoginResponseDto, ManualJobName, PeopleListItemDto, PersonResponseDto } from '@frameleaf/sdk';
 import { createUserDto, uuidDto } from 'src/fixtures.js';
 import { errorDto } from 'src/responses.js';
 import { app, asBearerAuth, utils } from 'src/utils.js';
@@ -463,6 +463,13 @@ describe('/people', () => {
   });
 
   describe('merge suggestions and a rejected merge', () => {
+    // FL-1790: suggestions are worked out by the cleanup job, not as they are read. Faces written straight
+    // into the database ask for nothing, so the job is run here.
+    const workOutSuggestions = async () => {
+      await utils.createJob(admin.accessToken, { name: ManualJobName.PersonCleanup });
+      await utils.waitForQueueFinish(admin.accessToken, 'backgroundTask');
+    };
+
     it('drops a pair answered "different" from the suggestions and brings it back on undo', async () => {
       const [first, second] = await Promise.all([
         utils.createPerson(admin.accessToken, { name: 'Twin one' }),
@@ -474,6 +481,7 @@ describe('/people', () => {
       ]);
       await utils.createFeaturedFaceWithEmbedding({ assetId: assetA.id, personGroupId: first.id, seed: 7 });
       await utils.createFeaturedFaceWithEmbedding({ assetId: assetB.id, personGroupId: second.id, seed: 7 });
+      await workOutSuggestions();
       const pair = (body: { suggestions: { person: { id: string }; suggestion: { id: string } }[] }) =>
         body.suggestions.some(
           ({ person, suggestion }) =>
@@ -524,6 +532,7 @@ describe('/people', () => {
       const asset = await utils.createAsset(admin.accessToken);
       await utils.createFeaturedFaceWithEmbedding({ assetId: asset.id, personGroupId: first.id, seed: 11 });
       await utils.createFeaturedFaceWithEmbedding({ assetId: asset.id, personGroupId: second.id, seed: 300 });
+      await workOutSuggestions();
 
       const { body } = await request(app)
         .get('/people/merge-suggestions')
