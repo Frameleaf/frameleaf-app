@@ -63,7 +63,6 @@ import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js';
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
-import { resendAlbumExif } from 'src/utils/album-exif.js';
 import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
@@ -125,6 +124,7 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 import { globToPostgresRegex } from 'src/utils/misc.js';
 import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { filterNamesPeople } from 'src/utils/search-filter.js';
+import { resendSharedDetails } from 'src/utils/shared-details.js';
 import { escapeLikeTerm } from 'src/utils/trash-review.js';
 
 export type AssetStats = Record<AssetType, number>;
@@ -2914,9 +2914,9 @@ export class AssetRepository {
       .executeTakeFirstOrThrow();
     return Number(row.count);
   }
-  /** Sends the details of items that came back to the other members of their albums (see `resendAlbumExif`). */
-  resendAlbumExif(ids: string[]): Promise<void> {
-    return resendAlbumExif(this.db, ids);
+  /** Sends the details of items that came back to the others who see them (see `resendSharedDetails`). */
+  resendSharedDetails(ids: string[]): Promise<void> {
+    return resendSharedDetails(this.db, ids);
   }
   /** Whether a shared link's visitor uploaded the asset (as the ledger recorded it). */
   async isSharedLinkUpload(id: string): Promise<boolean> {
