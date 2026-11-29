@@ -17,10 +17,11 @@
   } from '$lib/frameleaf/background-work';
   import { cloudWorkRows, type CloudWorkRow } from '$lib/frameleaf/cloud-backup';
   import { runTitleKey } from '$lib/frameleaf/durable-runs';
-  import { jobQueue } from '$lib/frameleaf/job-queues';
+  import { isFeatureOff, jobQueue } from '$lib/frameleaf/job-queues';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import type { WorkFeature, WorkFeatureId } from '$lib/frameleaf/work-features';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import {
     CloudBackupTargetSetting,
@@ -75,10 +76,37 @@
     });
   const pausable = (feature: WorkFeature) => feature.queues.some((name) => jobQueue(name)?.canPause);
 
+  /**
+   * FL-1870 (EXP-11): the feature is turned off on this server, as Settings › Background work says: it is
+   * one of the four a setting can turn off (those in `WORKLOADS`), and every task of it that depends on a
+   * setting is off. A row never reads "Up to date" or "Tonight" for work that will not run. Ready to
+   * browse and Upkeep always have tasks that run, so they are never called off.
+   */
+  const turnedOff = (feature: WorkFeature) => {
+    if (!Object.hasOwn(WORKLOADS, feature.id)) {
+      return false;
+    }
+    // Until the server's settings have been read, nothing is called off.
+    let flags;
+    try {
+      flags = featureFlagsManager.value;
+    } catch {
+      return false;
+    }
+    const gated = feature.queues.flatMap((name) => {
+      const definition = jobQueue(name);
+      return definition?.feature ? [definition] : [];
+    });
+    return gated.length > 0 && gated.every((definition) => isFeatureOff(definition, flags));
+  };
+
   /** How far a feature has got, in the prototype's words (`stageText`). */
   const tagOf = (row: WorkFeatureRow) => {
     const left = (state: string) =>
       row.left > 0 ? $t('frameleaf_bgwork_state_left', { values: { state, count: row.left } }) : state;
+    if ((row.state === 'idle' || row.state === 'tonight') && turnedOff(row.feature)) {
+      return left($t('frameleaf_bgwork_state_off'));
+    }
     switch (row.state) {
       case 'running': {
         return row.total
@@ -189,7 +217,7 @@
       class="fw3-feature"
       class:is-running={row.state === 'running'}
       class:is-warning={row.state === 'paused' || row.state === 'stuck'}
-      class:is-tonight={row.state === 'tonight'}
+      class:is-tonight={row.state === 'tonight' && !turnedOff(row.feature)}
     >
       <span class="fw3-icon" aria-hidden="true"><Icon icon={row.feature.icon} size="20" /></span>
       <div class="fw3-name">
@@ -216,7 +244,7 @@
         <a class="fw3-where" href={commandCenterUrl('processing', 'computers')}>
           <Icon icon={placeIcon(place)} size="14" aria-hidden />{place
             ? placeName(place)
-            : $t('frameleaf_bgwork_where')}
+            : $t('frameleaf_activity_work_where_see')}
         </a>
       {:else}
         <span class="fw3-where">
