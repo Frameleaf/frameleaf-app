@@ -96,6 +96,11 @@
   const span = $derived(captureSpan(insights));
   const throughYear = $derived(Number(report.through.slice(0, 4)));
   const yearMax = $derived(Math.max(1, ...years.map((row) => row.count)));
+  /**
+   * FL-1870: on a phone, sixty years of two-digit labels overprinted each other. A narrow chart labels
+   * the round years only: every second year up to two dozen, every fifth after that, every tenth past forty.
+   */
+  const yearLabelStep = $derived(years.length > 40 ? 10 : years.length > 24 ? 5 : 2);
   const bestYear = $derived.by(() => {
     let best: (typeof years)[number] | null = null;
     for (const row of years) {
@@ -255,6 +260,7 @@
             class="an-year"
             class:partial={row.year === throughYear}
             class:best={row === bestYear}
+            class:minor={row.year % yearLabelStep !== 0}
             title="{row.year}: {f.number(row.count)}"
           >
             <span class="value">{f.compact(row.count)}</span>
@@ -798,11 +804,13 @@
     font-size: 11px;
     font-variant-numeric: var(--fl-numeric);
   }
-  /* ponytail: many years on a narrow screen label every other year, counted back from this year.
-     Past ~30 years on a phone the labels touch again; step by 3 then if it matters. */
+  /* Many years on a narrow screen label the round years only (`yearLabelStep`). */
   @container (max-width: 560px) {
-    .an-years.dense .an-year:nth-last-child(even) .label {
+    .an-years.dense .an-year.minor .label {
       visibility: hidden;
+    }
+    .an-years.dense .an-year .label {
+      white-space: nowrap;
     }
   }
 

@@ -43,7 +43,7 @@ describe('Edited masters (FL-422)', () => {
     render(EditedMasters);
 
     expect(screen.getByText(/cuts exactly where you choose/)).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Fast · keyframe aligned' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Fast' }));
     expect(store.draft.editing!.trimMode).toBe(VideoTrimMode.Fast);
     expect(screen.getByText(/saves in seconds when a trim is the only change/)).toBeInTheDocument();
   });
@@ -78,7 +78,7 @@ describe('Edited masters (FL-422)', () => {
     useDraft();
     render(EditedMasters);
 
-    expect(screen.getByRole('button', { name: 'Fast · keyframe aligned' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Fast' })).toBeDisabled();
   });
 });
 

@@ -493,7 +493,7 @@ describe('the Command Center (FL-71)', () => {
   it('tags Change history as the whole server for an administrator', () => {
     open('/user-settings?area=history');
     render(SettingsHost, { sections });
-    expect(screen.getByText('Whole server')).toHaveClass('cc-scope-fixed');
+    expect(screen.getByText('Applies to the whole server')).toHaveClass('cc-scope-fixed');
     expect(screen.queryByText('Applies to your account')).toBeNull();
   });
 
@@ -690,7 +690,8 @@ describe('the Command Center (FL-71)', () => {
     open('/user-settings?area=users');
     const { unmount } = render(SettingsHost, { sections });
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
-    expect(screen.getByLabelText('Users pages')).toBeInTheDocument();
+    // FL-1870: a sub-menu with one entry only repeats the area above it, so the rail draws none.
+    expect(screen.queryByLabelText('Users pages')).toBeNull();
     unmount();
     open('/user-settings?area=trash');
     const { container } = render(SettingsHost, { sections });

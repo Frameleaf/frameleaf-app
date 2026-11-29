@@ -77,7 +77,7 @@ describe('Users manager (FL-71, AccountsLibraries.jsx)', () => {
     ]);
     render(UsersSection);
 
-    expect(screen.getByText('Your server')).toBeInTheDocument();
+    expect(screen.getByText('Server')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Users' })).toBeInTheDocument();
     expect(screen.getByText('Everyone with an account, and how much space each has.')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: '2 people have an account on this server' })).toBeInTheDocument();

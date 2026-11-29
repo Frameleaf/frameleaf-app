@@ -429,7 +429,7 @@
 {:else}
   <section class="fl-libraries" aria-label={$t('frameleaf_libraries_title')}>
     <PageHeading
-      overline={$t('frameleaf_libraries_eyebrow')}
+      overline={$t('frameleaf_settings_group_library')}
       title={$t('frameleaf_libraries_title')}
       description={$t('frameleaf_libraries_subtitle')}
     />

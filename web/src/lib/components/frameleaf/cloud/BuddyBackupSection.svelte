@@ -8,6 +8,7 @@
   import CloudCard from '$lib/components/frameleaf/cloud/CloudCard.svelte';
   import BackupPlaceHeader from '$lib/components/frameleaf/backup/BackupPlaceHeader.svelte';
   import Meter from '$lib/components/frameleaf/settings/kit/Meter.svelte';
+  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { buddyPlaceState } from '$lib/frameleaf/backup-overview';
@@ -378,9 +379,12 @@
       </div>
     {/if}
   {:else}
-    {#if !status.enabled}<p class="fc-notice">
+    {#if !status.enabled}
+      <!-- FL-1870: this was loose text above the cards; it is a notice like every other one in Backup. -->
+      <Notice>
         {$t('frameleaf_buddy_new_buddy_backups_are_not_enabled_on_this_server_existing_restore_points_remain_av')}
-      </p>{/if}
+      </Notice>
+    {/if}
     {#if showStatus || !status.pairing}
       <Section
         title={$t('frameleaf_buddy_my_backup')}
