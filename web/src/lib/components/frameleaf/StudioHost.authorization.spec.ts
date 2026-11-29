@@ -136,6 +136,8 @@ async function open(
     onBack: vi.fn(),
     onImportRetention: undefined as (() => void) | undefined,
     onSaveCopy: undefined as (() => void) | undefined,
+    onReload: undefined as (() => void) | undefined,
+    onOpenSettings: undefined as (() => void) | undefined,
     dirty: false,
     accessLost: false,
     session,
@@ -292,4 +294,36 @@ it('offers Save as copy for work the server refused, and says the draft is kept'
   expect(onSaveCopy).toHaveBeenCalledTimes(1);
   await view.refresh({ saveStatus: 'error', dirty: false, onSaveCopy });
   expect(view.queryByText('frameleaf_studio_conflict_save_copy')).toBeNull();
+});
+
+describe('what takes the place of the editor (FL-1870)', () => {
+  it('gives a project that could not be read its own state, not the failed-save banner', async () => {
+    const onReload = vi.fn();
+    const view = await open(StudioProjectAccess.Owner);
+    await view.refresh({ saveStatus: 'error', access: null, onRename: undefined, onReload });
+    const blocked = view.getByTestId('studio-blocked');
+    expect(blocked).toHaveAttribute('data-reason', 'load');
+    expect(blocked).toHaveTextContent('frameleaf_studio_load_failed_title');
+    expect(view.queryByTestId('studio-save-banner')).toBeNull();
+    expect(view.queryByTestId('studio-state')).toBeNull();
+    expect(view.queryByRole('textbox', { name: 'Project name' })).toBeNull();
+    await fireEvent.click(view.getByRole('button', { name: 'frameleaf_studio_retry' }));
+    expect(onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('still says a save failed when an opened project cannot be saved', async () => {
+    const view = await open(StudioProjectAccess.Owner, 'ready');
+    await view.refresh({ saveStatus: 'error' });
+    expect(view.getByTestId('studio-save-banner')).toHaveTextContent('frameleaf_studio_save_failed');
+    expect(view.queryByTestId('studio-blocked')).toBeNull();
+  });
+
+  it('sends whoever runs the server to the Studio settings, and nobody else', async () => {
+    const onOpenSettings = vi.fn();
+    const view = await open(StudioProjectAccess.Owner);
+    expect(view.queryByRole('button', { name: 'frameleaf_studio_open_settings' })).toBeNull();
+    await view.refresh({ onOpenSettings });
+    await fireEvent.click(view.getByRole('button', { name: 'frameleaf_studio_open_settings' }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
 });

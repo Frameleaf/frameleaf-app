@@ -246,7 +246,8 @@
 
   <div class="fl-studio-scroll" bind:this={scroller} aria-busy={loading}>
     {#if failed}
-      <InlineError compact message={$t('frameleaf_studio_command_failed')} onRetry={load} />
+      <!-- Nothing was being saved: the lists did not arrive, and the sentence says that. -->
+      <InlineError compact message={$t('frameleaf_studio_review_load_failed')} onRetry={load} />
     {:else if tab === 'comments'}
       {#if loading && comments.length === 0}
         <Skeleton variant="text" lines={4} />
