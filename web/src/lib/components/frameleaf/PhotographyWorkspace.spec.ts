@@ -109,7 +109,7 @@ describe('PhotographyWorkspace', () => {
     }
     // before a shoot is opened, the rail names the newest one
     expect(within(rail).getByTitle('Pages for Harbour portraits')).toHaveTextContent('Harbour portraits');
-    expect(within(rail).getByText('Studio')).toBeInTheDocument();
+    expect(within(rail).getByText('Business')).toBeInTheDocument();
 
     await fireEvent.click(await card());
     const tabs = await screen.findByRole('navigation', { name: 'Shoot sections' });

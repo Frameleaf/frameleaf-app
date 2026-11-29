@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import PhotographyLinkUnavailable from '$lib/components/frameleaf/PhotographyLinkUnavailable.svelte';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import {
@@ -103,83 +104,92 @@
   });
 </script>
 
-<main class="pay" style:--pay-studio={link?.brand.color}>
-  <div class="inner">
-    {#if link}
-      <header class="brand">
-        {#if link.brand.logoInitials}<span>{link.brand.logoInitials}</span>{/if}
-        {link.brand.name}
-      </header>
-    {/if}
-    {#if phase === 'ready' && link}
-      <section class="card">
-        <h1>{link.title}</h1>
-        {#if link.description}<p>{link.description}</p>{/if}
-        <div class="amount">{money(link.amount, link.currency)} <small>{link.currency}</small></div>
-        <form onsubmit={pay}>
-          <label
-            ><span>{$t('frameleaf_clients_pay_email')}</span>
-            <input type="email" required autocomplete="email" maxlength="254" bind:value={email} /></label
+{#if phase === 'unavailable'}
+  <PhotographyLinkUnavailable
+    title={$t('frameleaf_clients_pay_unavailable_title')}
+    body={$t('frameleaf_clients_pay_unavailable_body')}
+  />
+{:else}
+  <main class="pay" style:--pay-studio={link?.brand.color}>
+    <div class="inner">
+      {#if link}
+        <header class="brand">
+          {#if link.brand.logoInitials}<span>{link.brand.logoInitials}</span>{/if}
+          {link.brand.name}
+        </header>
+      {/if}
+      {#if phase === 'ready' && link}
+        <section class="card">
+          <h1>{link.title}</h1>
+          {#if link.description}<p>{link.description}</p>{/if}
+          <div class="amount">{money(link.amount, link.currency)} <small>{link.currency}</small></div>
+          <form onsubmit={pay}>
+            <label
+              ><span>{$t('frameleaf_clients_pay_email')}</span>
+              <input type="email" required autocomplete="email" maxlength="254" bind:value={email} /></label
+            >
+            {#if failed}<p class="error" role="alert">{$t('frameleaf_clients_pay_failed')}</p>{/if}
+            <Button variant="primary" type="submit">{$t('frameleaf_clients_pay_continue')}</Button>
+          </form>
+        </section>
+      {:else if phase === 'loading' || phase === 'paying'}
+        <div class="status" role="status">
+          <Icon icon={mdiClockOutline} size="1.5rem" aria-hidden={true} />
+          <h2>{$t('frameleaf_clients_pay_loading')}</h2>
+        </div>
+      {:else if phase === 'checking'}
+        <div class="status" role="status">
+          <Icon icon={mdiClockOutline} size="1.5rem" aria-hidden={true} />
+          <h2>{$t('frameleaf_clients_pay_checking_title')}</h2>
+          <p>{$t('frameleaf_clients_pay_checking_body')}</p>
+        </div>
+      {:else if phase === 'later' && paymentId}
+        <div class="status" role="status">
+          <Icon icon={mdiClockOutline} size="1.5rem" aria-hidden={true} />
+          <h2>{$t('frameleaf_clients_pay_later_title')}</h2>
+          <p>{$t('frameleaf_clients_pay_later_body')}</p>
+          <Button
+            onclick={() => {
+              phase = 'checking';
+              void check(paymentId);
+            }}>{$t('frameleaf_clients_pay_check_again')}</Button
           >
-          {#if failed}<p class="error" role="alert">{$t('frameleaf_clients_pay_failed')}</p>{/if}
-          <Button variant="primary" type="submit">{$t('frameleaf_clients_pay_continue')}</Button>
-        </form>
-      </section>
-    {:else if phase === 'loading' || phase === 'paying'}
-      <div class="status" role="status">
-        <Icon icon={mdiClockOutline} size="1.5rem" aria-hidden={true} />
-        <h2>{$t('frameleaf_clients_pay_loading')}</h2>
-      </div>
-    {:else if phase === 'checking'}
-      <div class="status" role="status">
-        <Icon icon={mdiClockOutline} size="1.5rem" aria-hidden={true} />
-        <h2>{$t('frameleaf_clients_pay_checking_title')}</h2>
-        <p>{$t('frameleaf_clients_pay_checking_body')}</p>
-      </div>
-    {:else if phase === 'later' && paymentId}
-      <div class="status" role="status">
-        <Icon icon={mdiClockOutline} size="1.5rem" aria-hidden={true} />
-        <h2>{$t('frameleaf_clients_pay_later_title')}</h2>
-        <p>{$t('frameleaf_clients_pay_later_body')}</p>
-        <Button
-          onclick={() => {
-            phase = 'checking';
-            void check(paymentId);
-          }}>{$t('frameleaf_clients_pay_check_again')}</Button
+        </div>
+      {:else if phase === 'refunded'}
+        <div class="status" role="status">
+          <Icon icon={mdiInformationOutline} size="1.5rem" aria-hidden={true} />
+          <h2>{$t('frameleaf_clients_pay_refunded_title')}</h2>
+          <p>{$t('frameleaf_clients_pay_refunded_body')}</p>
+        </div>
+      {:else if phase === 'thanks' && paid}
+        <div class="status" role="status">
+          <Icon icon={mdiCheckCircleOutline} size="1.5rem" aria-hidden={true} />
+          <h2>{$t('frameleaf_clients_pay_thanks_title')}</h2>
+          <p>
+            {link
+              ? $t('frameleaf_clients_pay_thanks_body', {
+                  values: { amount: money(paid.amount, paid.currency), studio: link.brand.name },
+                })
+              : $t('frameleaf_clients_pay_thanks_body_plain', {
+                  values: { amount: money(paid.amount, paid.currency) },
+                })}
+          </p>
+        </div>
+      {:else}
+        <div class="status" role="status">
+          <Icon icon={mdiInformationOutline} size="1.5rem" aria-hidden={true} />
+          <h2>{$t('frameleaf_clients_pay_unavailable_title')}</h2>
+          <p>{$t('frameleaf_clients_pay_unavailable_body')}</p>
+        </div>
+      {/if}
+      {#if link?.brand.email}
+        <a href={`mailto:${link.brand.email}`}
+          >{$t('frameleaf_clients_pay_contact', { values: { studio: link.brand.name } })}</a
         >
-      </div>
-    {:else if phase === 'refunded'}
-      <div class="status" role="status">
-        <Icon icon={mdiInformationOutline} size="1.5rem" aria-hidden={true} />
-        <h2>{$t('frameleaf_clients_pay_refunded_title')}</h2>
-        <p>{$t('frameleaf_clients_pay_refunded_body')}</p>
-      </div>
-    {:else if phase === 'thanks' && paid}
-      <div class="status" role="status">
-        <Icon icon={mdiCheckCircleOutline} size="1.5rem" aria-hidden={true} />
-        <h2>{$t('frameleaf_clients_pay_thanks_title')}</h2>
-        <p>
-          {link
-            ? $t('frameleaf_clients_pay_thanks_body', {
-                values: { amount: money(paid.amount, paid.currency), studio: link.brand.name },
-              })
-            : $t('frameleaf_clients_pay_thanks_body_plain', { values: { amount: money(paid.amount, paid.currency) } })}
-        </p>
-      </div>
-    {:else}
-      <div class="status" role="status">
-        <Icon icon={mdiInformationOutline} size="1.5rem" aria-hidden={true} />
-        <h2>{$t('frameleaf_clients_pay_unavailable_title')}</h2>
-        <p>{$t('frameleaf_clients_pay_unavailable_body')}</p>
-      </div>
-    {/if}
-    {#if link?.brand.email}
-      <a href={`mailto:${link.brand.email}`}
-        >{$t('frameleaf_clients_pay_contact', { values: { studio: link.brand.name } })}</a
-      >
-    {/if}
-  </div>
-</main>
+      {/if}
+    </div>
+  </main>
+{/if}
 
 <style>
   .pay {

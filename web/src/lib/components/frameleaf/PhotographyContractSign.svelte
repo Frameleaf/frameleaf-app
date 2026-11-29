@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import PhotographyLinkUnavailable from '$lib/components/frameleaf/PhotographyLinkUnavailable.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import {
     isHttpError,
@@ -108,120 +109,124 @@
 
 <svelte:head><title>{contract?.name ?? $t('frameleaf_clients_contract_title')}</title></svelte:head>
 
-<main class="sign" style:--studio={contract?.studio.color}>
-  <div class="inner">
-    {#if contract}
-      <header>
-        <span aria-hidden="true">{contract.studio.name.slice(0, 1)}</span>
-        {contract.studio.name}
-      </header>
-    {/if}
-    <section class="card" aria-busy={phase === 'loading' || phase === 'signing'}>
-      {#if phase === 'loading' || phase === 'signing'}
-        <p role="status" class="status">
-          {phase === 'signing' ? $t('frameleaf_clients_contract_saving') : $t('frameleaf_clients_contract_opening')}
-        </p>
-      {:else if phase === 'unavailable'}
-        <h1>{$t('frameleaf_clients_contract_unavailable')}</h1>
-        <p>{$t('frameleaf_clients_contract_unavailable_body')}</p>
-      {:else if phase === 'error' || !contract}
-        <h1>{$t('frameleaf_clients_contract_open_error')}</h1>
-        <Button onclick={load}>{$t('frameleaf_clients_contract_try_again')}</Button>
-      {:else if contract.signed}
-        <h1>{$t('frameleaf_clients_contract_signed')}</h1>
-        <p>{$t('frameleaf_clients_contract_signed_body')}</p>
-        <dl>
-          <div>
-            <dt>{$t('frameleaf_clients_contract_signed_by')}</dt>
-            <dd>{contract.signerName}</dd>
-          </div>
-          <div>
-            <dt>{$t('status')}</dt>
-            <dd>{$t('frameleaf_clients_contract_status_signed')}</dd>
-          </div>
-        </dl>
-        <details>
-          <summary>{$t('frameleaf_clients_contract_history')}</summary>
-          <ol>
-            {#each contract.history as event, index (index)}
-              <li><time datetime={event.at}>{when(event.at)}</time> · {$t(historyLabels[event.type])}</li>
-            {/each}
-          </ol>
-        </details>
-        <a class="download" href="/api/photography/sign/{token}/pdf" download
-          >{$t('frameleaf_clients_contract_download_signed')}</a
-        >
-      {:else}
-        <h1>{contract.name}</h1>
-        <p class="body">{contract.body}</p>
-        <form
-          onsubmit={(event) => {
-            event.preventDefault();
-            void sign();
-          }}
-        >
-          <label
-            >{$t('frameleaf_clients_contract_full_name')}<input
-              required
-              maxlength="200"
-              autocomplete="name"
-              bind:value={name}
-            /></label
-          >
-          <fieldset>
-            <legend>{$t('frameleaf_clients_contract_signature')}</legend>
-            <label class="choice"
-              ><input type="radio" bind:group={method} value={PhotographyContractSignatureType.Typed} />
-              {$t('frameleaf_clients_contract_use_typed')}</label
-            >
-            <label class="choice"
-              ><input
-                type="radio"
-                bind:group={method}
-                value={PhotographyContractSignatureType.Drawn}
-                onchange={clear}
-              />
-              {$t('frameleaf_clients_contract_draw')}</label
-            >
-          </fieldset>
-          {#if method === PhotographyContractSignatureType.Typed}
-            {#if name.trim()}<p class="typed" aria-hidden="true">{name}</p>{/if}
-          {:else}
-            <canvas
-              bind:this={canvas}
-              width={WIDTH}
-              height={HEIGHT}
-              aria-label={$t('frameleaf_clients_contract_pad_label')}
-              onpointerdown={start}
-              onpointermove={move}
-              onpointerup={() => (drawing = false)}
-              onpointercancel={() => (drawing = false)}
-            ></canvas>
-            <div><Button disabled={!drawn} onclick={clear}>{$t('frameleaf_clients_contract_clear')}</Button></div>
-          {/if}
-          <label class="consent"
-            ><input type="checkbox" bind:checked={consent} />
-            {$t('frameleaf_clients_contract_consent')}</label
-          >
-          {#if phase === 'sign-error'}<p role="alert" class="error">
-              {$t('frameleaf_clients_contract_sign_error')}
-            </p>{/if}
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!name.trim() || !consent || (method === PhotographyContractSignatureType.Drawn && !drawn)}
-            >{$t('frameleaf_clients_contract_sign')}</Button
-          >
-        </form>
+{#if phase === 'unavailable'}
+  <PhotographyLinkUnavailable
+    title={$t('frameleaf_clients_contract_unavailable')}
+    body={$t('frameleaf_clients_contract_unavailable_body')}
+  />
+{:else}
+  <main class="sign" style:--studio={contract?.studio.color}>
+    <div class="inner">
+      {#if contract}
+        <header>
+          <span aria-hidden="true">{contract.studio.name.slice(0, 1)}</span>
+          {contract.studio.name}
+        </header>
       {/if}
-    </section>
-    {#if contract?.studio.email}
-      <a class="contact" href="mailto:{contract.studio.email}"
-        >{$t('frameleaf_clients_contract_contact', { values: { studio: contract.studio.name } })}</a
-      >
-    {/if}
-  </div>
-</main>
+      <section class="card" aria-busy={phase === 'loading' || phase === 'signing'}>
+        {#if phase === 'loading' || phase === 'signing'}
+          <p role="status" class="status">
+            {phase === 'signing' ? $t('frameleaf_clients_contract_saving') : $t('frameleaf_clients_contract_opening')}
+          </p>
+        {:else if phase === 'error' || !contract}
+          <h1>{$t('frameleaf_clients_contract_open_error')}</h1>
+          <Button onclick={load}>{$t('frameleaf_clients_contract_try_again')}</Button>
+        {:else if contract.signed}
+          <h1>{$t('frameleaf_clients_contract_signed')}</h1>
+          <p>{$t('frameleaf_clients_contract_signed_body')}</p>
+          <dl>
+            <div>
+              <dt>{$t('frameleaf_clients_contract_signed_by')}</dt>
+              <dd>{contract.signerName}</dd>
+            </div>
+            <div>
+              <dt>{$t('status')}</dt>
+              <dd>{$t('frameleaf_clients_contract_status_signed')}</dd>
+            </div>
+          </dl>
+          <details>
+            <summary>{$t('frameleaf_clients_contract_history')}</summary>
+            <ol>
+              {#each contract.history as event, index (index)}
+                <li><time datetime={event.at}>{when(event.at)}</time> · {$t(historyLabels[event.type])}</li>
+              {/each}
+            </ol>
+          </details>
+          <a class="download" href="/api/photography/sign/{token}/pdf" download
+            >{$t('frameleaf_clients_contract_download_signed')}</a
+          >
+        {:else}
+          <h1>{contract.name}</h1>
+          <p class="body">{contract.body}</p>
+          <form
+            onsubmit={(event) => {
+              event.preventDefault();
+              void sign();
+            }}
+          >
+            <label
+              >{$t('frameleaf_clients_contract_full_name')}<input
+                required
+                maxlength="200"
+                autocomplete="name"
+                bind:value={name}
+              /></label
+            >
+            <fieldset>
+              <legend>{$t('frameleaf_clients_contract_signature')}</legend>
+              <label class="choice"
+                ><input type="radio" bind:group={method} value={PhotographyContractSignatureType.Typed} />
+                {$t('frameleaf_clients_contract_use_typed')}</label
+              >
+              <label class="choice"
+                ><input
+                  type="radio"
+                  bind:group={method}
+                  value={PhotographyContractSignatureType.Drawn}
+                  onchange={clear}
+                />
+                {$t('frameleaf_clients_contract_draw')}</label
+              >
+            </fieldset>
+            {#if method === PhotographyContractSignatureType.Typed}
+              {#if name.trim()}<p class="typed" aria-hidden="true">{name}</p>{/if}
+            {:else}
+              <canvas
+                bind:this={canvas}
+                width={WIDTH}
+                height={HEIGHT}
+                aria-label={$t('frameleaf_clients_contract_pad_label')}
+                onpointerdown={start}
+                onpointermove={move}
+                onpointerup={() => (drawing = false)}
+                onpointercancel={() => (drawing = false)}
+              ></canvas>
+              <div><Button disabled={!drawn} onclick={clear}>{$t('frameleaf_clients_contract_clear')}</Button></div>
+            {/if}
+            <label class="consent"
+              ><input type="checkbox" bind:checked={consent} />
+              {$t('frameleaf_clients_contract_consent')}</label
+            >
+            {#if phase === 'sign-error'}<p role="alert" class="error">
+                {$t('frameleaf_clients_contract_sign_error')}
+              </p>{/if}
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!name.trim() || !consent || (method === PhotographyContractSignatureType.Drawn && !drawn)}
+              >{$t('frameleaf_clients_contract_sign')}</Button
+            >
+          </form>
+        {/if}
+      </section>
+      {#if contract?.studio.email}
+        <a class="contact" href="mailto:{contract.studio.email}"
+          >{$t('frameleaf_clients_contract_contact', { values: { studio: contract.studio.name } })}</a
+        >
+      {/if}
+    </div>
+  </main>
+{/if}
 
 <style>
   @font-face {
