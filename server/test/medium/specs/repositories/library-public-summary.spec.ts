@@ -205,7 +205,10 @@ it('preserves exact selected-root priority for every pair of actual stage outcom
     const after = (await store.listRuns(10, 0)).find((run) => run.id === runId)!;
     expect(after).toMatchObject({ total: expected.size, ...expectedCounts });
     expect(after.stageTotals.total).toBe(249);
-    expect(after.reasons.filter((reason) => knownReasons.includes(reason))).toEqual(knownReasons);
+    // FL-1717: with no offline photo behind it, `source-unavailable` is an ordinary wait and is not named
+    expect(after.reasons.filter((reason) => knownReasons.includes(reason))).toEqual(
+      knownReasons.filter((reason) => reason !== 'source-unavailable'),
+    );
   } finally {
     await db.destroy();
   }
