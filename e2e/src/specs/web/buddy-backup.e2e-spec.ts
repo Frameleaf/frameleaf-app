@@ -147,8 +147,8 @@ test.describe('Buddy Backup production Command Center (FL-310)', () => {
       await navigation.getByRole('link', { name: 'Overview', exact: true }).click();
       await page.getByRole('link', { name: 'Set up Cloud Backup', exact: true }).click();
       await expect(page).toHaveURL(`${backupUrl}&section=cloud`);
-      await expect(page.getByRole('heading', { name: 'Cloud backup is not set up', exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Set up cloud backup', exact: true })).toBeDisabled();
+      await expect(page.getByRole('heading', { name: 'Cloud Backup is not set up', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Set up Cloud Backup', exact: true })).toBeDisabled();
       await recordScreen(page, info, `${screen.name}-cloud`, '.kit-page');
 
       await page.getByRole('link', { name: 'Backup', exact: true }).click();
@@ -161,7 +161,7 @@ test.describe('Buddy Backup production Command Center (FL-310)', () => {
       await expect(outgoing.getByText(/Buddy Backup needs a Server licence on both servers/)).toBeVisible();
       await expect(outgoing.getByRole('button', { name: 'Get Frameleaf Cloud' })).toBeVisible();
       await expect(outgoing.getByRole('button', { name: 'Set up Buddy Backup' })).toBeDisabled();
-      await expect(incoming.getByText('Not configured', { exact: true })).toBeVisible();
+      await expect(incoming.getByText('Not set up', { exact: true })).toBeVisible();
       await expect(incoming.getByText('30 days, 12 monthly points, and the latest complete backup')).toBeVisible();
       await expect(incoming.locator('img, video, canvas')).toHaveCount(0);
       const settings = incoming.getByRole('button', { name: 'Hosting & transfer settings', exact: true });

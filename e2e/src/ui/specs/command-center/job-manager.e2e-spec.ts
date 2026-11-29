@@ -220,7 +220,7 @@ test.describe('Job manager', () => {
     await expect(tasks.getByRole('listitem').filter({ hasText: 'Housekeeping' })).toBeVisible();
     // Recent work is in Activity now.
     await expect(page.getByRole('link', { name: 'Recent work is in Activity' })).toHaveAttribute('href', '/activity');
-    await expect(page.getByText('Queue action history')).toHaveCount(0);
+    await expect(page.getByText('What was done to this task')).toHaveCount(0);
 
     await look.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => requests.problems).toEqual([{ cause: 'mlUnavailable', action: 'retry' }]);
@@ -241,7 +241,7 @@ test.describe('Job manager', () => {
     await page.getByRole('dialog', { name: 'Resume queue' }).getByRole('button', { name: 'Resume queue' }).click();
     await expect.poll(() => requests.updates.at(-1)).toEqual({ name: 'thumbnailGeneration', isPaused: false });
 
-    const history = page.locator('details', { hasText: 'Queue action history' });
+    const history = page.locator('details', { hasText: 'What was done to this task' });
     await history.locator('summary').click();
     await expect(history.getByText('Pause queue')).toBeVisible();
     await expect(history.getByText('Resume queue')).toBeVisible();

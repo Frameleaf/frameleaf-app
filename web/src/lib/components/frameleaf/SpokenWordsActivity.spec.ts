@@ -24,8 +24,8 @@ it('shows initially unavailable indexing even with no asset operation and retrie
   sdkMock.getSpeechStatus.mockResolvedValue(status as never);
   sdkMock.retrySpeechIndexing.mockResolvedValue(status as never);
   render(SpokenWordsActivity);
-  await screen.findByText('The selected worker is unavailable. Indexing will resume when it returns.');
-  await fireEvent.click(screen.getByRole('button', { name: 'Retry failed indexing' }));
+  await screen.findByText('The chosen computer isn’t answering. Listening carries on when it is back.');
+  await fireEvent.click(screen.getByRole('button', { name: 'Try the failed videos again' }));
   expect(sdkMock.retrySpeechIndexing).toHaveBeenCalledWith({ speechRevisionDto: { expectedGeneration: 'generation' } });
   expect(screen.queryByText(/private-source|transcript text/)).not.toBeInTheDocument();
 });
@@ -36,14 +36,14 @@ it('evicts the safe aggregate on account revocation and ignores late status', as
   await waitFor(() => expect(sdkMock.getSpeechStatus).toHaveBeenCalled());
   eventManager.emit('AuthLogout');
   resolve({ enabled: true, indexed: 900, pending: 2, failed: 1 } as never);
-  await waitFor(() => expect(screen.queryByText(/900 indexed/)).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByText(/900 ready to search/)).not.toBeInTheDocument());
 });
 it('clears an earlier retry error when a later retry succeeds', async () => {
   const status = { enabled: true, generation: 'generation', indexed: 0, pending: 0, failed: 1 };
   sdkMock.getSpeechStatus.mockResolvedValue(status as never);
   sdkMock.retrySpeechIndexing.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(status as never);
   render(SpokenWordsActivity);
-  const retry = await screen.findByRole('button', { name: 'Retry failed indexing' });
+  const retry = await screen.findByRole('button', { name: 'Try the failed videos again' });
   await fireEvent.click(retry);
   await screen.findByText(/could not be loaded or saved/);
   await fireEvent.click(retry);

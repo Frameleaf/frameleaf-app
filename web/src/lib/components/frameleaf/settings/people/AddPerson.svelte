@@ -272,6 +272,8 @@
     flex-wrap: wrap;
     gap: var(--fl-space-2);
     margin-top: var(--fl-space-4);
+    /* FL-1870: the card has no bottom padding of its own, so the buttons bring the usual air. */
+    padding-bottom: var(--fl-space-5);
   }
   .password code {
     display: inline-block;
@@ -291,7 +293,8 @@
     padding: 2px;
     background: none;
     border: 2px solid transparent;
-    border-radius: 50%;
+    /* FL-1870: the ring follows the rounded-square swatch inside it (18% of the photo, plus the gap). */
+    border-radius: 24%;
     cursor: pointer;
   }
   .swatches button[aria-pressed='true'] {

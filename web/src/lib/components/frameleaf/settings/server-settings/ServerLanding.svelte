@@ -72,7 +72,9 @@
               ? $t('frameleaf_server_updates_running', { values })
               : $t('frameleaf_server_updates_running_unknown'),
             body:
-              answer === 'off' ? $t('frameleaf_server_updates_off_body') : $t('frameleaf_server_updates_waiting_body'),
+              answer === 'off'
+                ? $t('frameleaf_server_landing_updates_off_body')
+                : $t('frameleaf_server_updates_waiting_body'),
           },
   );
 

@@ -429,7 +429,7 @@
 {:else}
   <section class="fl-libraries" aria-label={$t('frameleaf_libraries_title')}>
     <PageHeading
-      overline={$t('frameleaf_libraries_eyebrow')}
+      overline={$t('frameleaf_settings_group_library')}
       title={$t('frameleaf_libraries_title')}
       description={$t('frameleaf_libraries_subtitle')}
     />
@@ -582,7 +582,8 @@
     width: 44px;
     height: 44px;
     overflow: hidden;
-    border-radius: 50%;
+    /* FL-1870: account photos are rounded squares everywhere (FL-1395), never circles. */
+    border-radius: 18%;
   }
   /* An account being removed has no face to show: the quiet folder tile in its place (kit Item). */
   .owner-gone {

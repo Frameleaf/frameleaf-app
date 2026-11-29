@@ -28,6 +28,7 @@
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
+  import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import { utilitiesUrl } from '$lib/frameleaf/utilities';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -365,14 +366,23 @@
     }
     return { tone: 'good', value: $t('frameleaf_carehome_files_ok'), note: whenShort(lastChecked) };
   });
+  /**
+   * FL-1870: with search and recognition switched off nothing is being read, so "All read" in green
+   * was not true. The saved switch is on the settings page's draft (administrators); it is said as
+   * "Turned off", the way Overview and Search & intelligence say it.
+   */
+  const savedSettings = getSystemConfigDraft();
+  const readingOff = $derived(savedSettings?.baseline?.machineLearning?.enabled === false);
   const readingFact = $derived.by((): { tone: KitTone; value: string; note: string } =>
-    waiting > 0
-      ? {
-          tone: 'good',
-          value: $t('frameleaf_carehome_reading_waiting', { values: { count: waiting } }),
-          note: $t('frameleaf_carehome_reading_waiting_note'),
-        }
-      : { tone: 'good', value: $t('frameleaf_carehome_reading_done'), note: $t('frameleaf_carehome_reading_none') },
+    readingOff
+      ? { tone: 'off', value: $t('frameleaf_attention_state_off'), note: '' }
+      : waiting > 0
+        ? {
+            tone: 'good',
+            value: $t('frameleaf_carehome_reading_waiting', { values: { count: waiting } }),
+            note: $t('frameleaf_carehome_reading_waiting_note'),
+          }
+        : { tone: 'good', value: $t('frameleaf_carehome_reading_done'), note: $t('frameleaf_carehome_reading_none') },
   );
 
   /**

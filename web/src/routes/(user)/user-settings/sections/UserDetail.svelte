@@ -121,7 +121,7 @@
        Held to the cards' width, so "View analytics" ends where the cards do. -->
   <div class="heading">
     <PageHeading
-      overline={$t('frameleaf_users_eyebrow')}
+      overline={$t('frameleaf_settings_area_users')}
       title={user.name}
       description={$t('frameleaf_users_person_description', {
         values: {

@@ -209,6 +209,7 @@
         class:is-gpu={entry.band === 'gpu'}
         class:is-cloud={entry.band === 'cloud'}
         class:is-none={entry.band === 'none'}
+        class:is-placeholder={entry.item.id === GENERIC_CLOUD_STOP}
         class:is-selected={checked}
         class:is-disabled={entry.disabled}
         title={entry.disabled
@@ -230,9 +231,14 @@
         {#if tiered}
           <span class="ms-tier" aria-hidden="true">{tierOf(index)}</span>
         {/if}
+        <!-- FL-1870: a tiered slider (Visual search, Faces) is read by its quality word. The model's own
+             name is for whoever looks after the server: it stays in the stop's tooltip and its spoken
+             label, and the Frameleaf Cloud stop keeps its name. -->
         <span class="ms-stop-name" aria-hidden="true">
           <Icon icon={ICONS[entry.band]} size="14" />
-          <span>{modelName(entry, true)}</span>
+          {#if !tiered || entry.item.id === GENERIC_CLOUD_STOP}
+            <span>{modelName(entry, true)}</span>
+          {/if}
         </span>
         <span class="sr-only">
           {tiered ? `${tierOf(index)}, ` : ''}{modelName(entry)}: {stopLabel(entry)}{entry.disabled
@@ -257,7 +263,10 @@
     >
       <Icon icon={ICONS[selected.band]} size="16" aria-hidden={true} />
       <span>
-        <strong>{tiered ? `${tierOf(selectedIndex)} · ` : ''}{modelName(selected)}</strong> · {stopLabel(selected)}
+        <strong title={tiered ? modelName(selected) : undefined}
+          >{tiered ? tierOf(selectedIndex) || modelName(selected) : modelName(selected)}</strong
+        >
+        · {stopLabel(selected)}
         <small>
           {noteOf(selected)}
           {detail(selected)}

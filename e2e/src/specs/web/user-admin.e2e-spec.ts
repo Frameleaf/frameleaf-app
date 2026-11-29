@@ -53,7 +53,7 @@ test.describe('User Administration', () => {
     await page.goto(`/admin/users`);
     await page.waitForURL('**/user-settings?area=users&section=accounts');
     await expect(page).toHaveTitle(/Settings/);
-    await expect(page.locator('.kit-page-heading').getByText('Your server')).toBeVisible();
+    await expect(page.locator('.kit-page-heading').getByText('Server', { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
     await expect(page.getByText('Everyone with an account, and how much space each has.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add a person', exact: true })).toBeVisible();

@@ -881,7 +881,8 @@
                   <span class="pending" title={$t('unsaved_change')}></span>
                 {/if}
               </button>
-              {#if item.id === area && !$sidebarCollapsed && children.length > 0}
+              <!-- FL-1870: a sub-menu with a single entry only repeats the area above it, so it is not drawn. -->
+              {#if item.id === area && !$sidebarCollapsed && children.length > 1}
                 <div
                   class="cc-nav-children"
                   role="group"
@@ -956,9 +957,9 @@
       {:else}
         <!-- An administrator outside the scoped pages: say who the page applies to instead of offering a picker it ignores. -->
         <p class="cc-account-scope cc-scope-fixed">
-          <!-- Change history lists the whole server's saves, so it carries the server's scope tag. -->
+          <!-- Change history lists the whole server's saves, so it says so in the words every other page uses. -->
           {addressArea === 'history'
-            ? $t('frameleaf_cc_scope_tag_server')
+            ? $t('frameleaf_cc_scope_applies_server')
             : appliesToAccount
               ? $t('frameleaf_cc_scope_applies_account')
               : $t('frameleaf_cc_scope_applies_server')}
@@ -1271,12 +1272,15 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     /* command-center.css: an inset rounded row, 10px in from each side of the rail. */
     width: calc(100% - 2 * var(--fl-space-2) - 2px);
     min-height: 34px;
     margin: 1px calc(var(--fl-space-2) + 2px);
-    padding: 8px 12px;
+    /* FL-1870: a tighter end and gap, so the longest area name ("Computers & background work", a few
+       pixels too wide, more when it is the current page and bold) fits the rail on one line instead
+       of clipping to "background w…". */
+    padding: 8px 4px 8px 12px;
     line-height: 1.3;
     text-align: start;
     color: var(--fl-muted);

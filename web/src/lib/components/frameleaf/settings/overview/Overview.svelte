@@ -48,6 +48,7 @@
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { phonesBehind } from '$lib/components/frameleaf/settings/overview/overview';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { cloudManager } from '$lib/managers/cloud-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import {
@@ -186,7 +187,14 @@
 
   const dismissed = $derived(new Set<string>(attention?.dismissed));
   const cloud = $derived(cloudManager.status ? cloudGlance(cloudManager.status, cloudManager.license) : null);
-  const aiState = $derived(ml ? mlEndpointState(ml.destinations, ml.routes) : null);
+  /**
+   * FL-1870: search and recognition switched off is a choice, not a fault. The computer that would run
+   * them does not answer while they are off, so the saved switch is read first: off is said as
+   * "Turned off", and "not answering" is kept for switched on and not reached.
+   */
+  const settings = getSystemConfigDraft();
+  const aiOff = $derived(settings?.baseline?.machineLearning?.enabled === false);
+  const aiState = $derived(aiOff ? 'off' : ml ? mlEndpointState(ml.destinations, ml.routes) : null);
   const studioReady = $derived(compatibility ? gpuStudioState(compatibility) : null);
   const studioNeedsComputer = $derived(!!compatibility && compatibility.unavailable.length > 0);
   const checkOf = (kind: string) => attention?.checks.find((check) => check.kind === kind)?.state;
@@ -525,7 +533,12 @@
         name: $t('frameleaf_overview_check_ai'),
         detail: $t('frameleaf_overview_check_ai_detail'),
         tone: aiState === 'reachable' ? 'good' : aiState === 'unreachable' ? 'bad' : 'off',
-        status: aiState ? $t(`frameleaf_overview_ai_${aiState}` as Translations) : unread,
+        status:
+          aiState === 'off'
+            ? $t('frameleaf_attention_state_off')
+            : aiState
+              ? $t(`frameleaf_overview_ai_${aiState}` as Translations)
+              : unread,
         href: commandCenterUrl('intelligence'),
       },
       {

@@ -122,9 +122,13 @@ describe('Graphics card check (FL-364)', () => {
       'href',
       expect.stringContaining('area=intelligence'),
     );
+    // FL-1870: the same answer for every kind of recognition work is said once, naming the kinds.
+    const waiting = can('Search and recognition');
+    expect(waiting).toMatch(/^Search and recognition Visual search, .* Can’t tell yet$/);
     for (const name of ['Visual search', 'Descriptions & tags', 'Transcripts & captions']) {
-      expect(can(name)).toBe(`${name} Can’t tell until search and recognition answer. Can’t tell yet`);
+      expect(waiting).toContain(name);
     }
+    expect(screen.getAllByText(/Can’t tell until search and recognition answer\./)).toHaveLength(1);
     // Studio export is the video side's, and the server says nothing connected can do it.
     expect(can('Studio export')).toContain('Can’t run here');
 

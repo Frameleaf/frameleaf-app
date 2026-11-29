@@ -83,7 +83,7 @@
   {:else if verification}
     <dl>
       <div>
-        <dt>{$t('admin.frameleaf_restore_test_database')}</dt>
+        <dt>{$t('frameleaf_backup_cover_data')}</dt>
         <dd>{proved(verification.metadataVerifiedAt)}</dd>
       </div>
       <div>
@@ -137,9 +137,11 @@
 
 <style>
   /* Maintenance.jsx `.mt-card`, as the backups card above it. */
+  /* FL-1870: the card sits among settings-kit cards on Backup › Restore, so it takes their inner
+     margin and text sizes instead of its own tighter, smaller ones. */
   .restore-test {
     margin-top: 16px;
-    padding: 20px;
+    padding: var(--fl-space-5) var(--fl-space-6);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -154,21 +156,33 @@
   }
   h2 {
     margin: 0 0 4px;
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
+    letter-spacing: -0.1px;
+  }
+  header > div:first-child {
+    flex: 1 1 320px;
+    min-width: 0;
   }
   header p,
   .muted {
+    max-width: 640px;
     margin: 0;
-    font-size: var(--fl-font-small);
-    line-height: 1.6;
+    font-size: var(--fl-font-callout);
+    line-height: 1.5;
     color: var(--fl-muted);
+  }
+  .muted {
+    margin-top: var(--fl-space-3);
   }
   dl {
     display: grid;
-    gap: 6px;
     margin: 0;
-    font-size: var(--fl-font-small);
+    font-size: var(--fl-font-callout);
+  }
+  dl div {
+    padding: var(--fl-space-3) 0;
+    border-top: 1px solid var(--fl-border);
   }
   dl div {
     display: flex;

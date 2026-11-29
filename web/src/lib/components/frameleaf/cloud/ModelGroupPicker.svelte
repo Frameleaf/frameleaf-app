@@ -121,6 +121,8 @@
   });
   const hasPlaceholder = $derived(cloudPlaceholder && !models);
   const stopCount = $derived(localStops.length + cloudModels.length + (hasPlaceholder ? 1 : 0));
+  /** The stop that stands for Frameleaf Cloud before it is set up is the only one: there is no choice yet. */
+  const onlyPlaceholder = $derived(hasPlaceholder && stopCount === 1);
   const tiers = $derived(
     stopTiers(
       [...localStops.map((stop) => `local:${stop.model.value}`), ...cloudModels.map((model) => model.id)],
@@ -325,7 +327,9 @@
     <fieldset class="ms" data-group={group} aria-busy={saving} bind:this={fieldset}>
       <legend class="ms-legend">{legend}</legend>
       {#if stopCount > 0}
-        <div class="ms-track is-split">
+        <!-- FL-1870: with nothing to choose but "set up Frameleaf Cloud", the track is one short stop,
+             not a full-width blue bar with a scale under it. -->
+        <div class="ms-track is-split" class:is-only-placeholder={onlyPlaceholder}>
           {#if local && localStops.length > 0}
             {@const side = local}
             <div
@@ -385,7 +389,7 @@
               aria-label={$t('admin.frameleaf_cloud_model_for', { values: { name } })}
               style:--ms-count={1}
             >
-              <label class="ms-stop is-cloud" title={$t('frameleaf_enhance_model_cloud_help')}>
+              <label class="ms-stop is-cloud is-placeholder" title={$t('frameleaf_enhance_model_cloud_help')}>
                 <input
                   type="radio"
                   class="sr-only"
@@ -450,10 +454,12 @@
             </div>
           {/if}
         </div>
-        <div class="ms-scale" aria-hidden="true">
-          <span>{$t('frameleaf_model_scale_faster')}</span>
-          <span>{$t('frameleaf_model_scale_better_results')}</span>
-        </div>
+        {#if !onlyPlaceholder}
+          <div class="ms-scale" aria-hidden="true">
+            <span>{$t('frameleaf_model_scale_faster')}</span>
+            <span>{$t('frameleaf_model_scale_better_results')}</span>
+          </div>
+        {/if}
       {/if}
 
       {#if local?.readOnly}

@@ -82,7 +82,8 @@
       </dl>
       <div class="mt-actions">
         {#if !active}
-          <Button onclick={() => (confirmOpen = true)}>
+          <!-- FL-1870: the page's one action reads as one; the two beside it only open other pages. -->
+          <Button variant="primary" onclick={() => (confirmOpen = true)}>
             <Icon icon={mdiWrenchOutline} size="1em" aria-hidden={true} />
             {$t('admin.frameleaf_maintenance_start')}
           </Button>
@@ -145,15 +146,16 @@
   }
   .mt-card-title h2 {
     margin: 0 0 var(--fl-space-2);
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
   }
+  /* FL-1870: the page's text sizes and row spacing are the settings cards', not the older 12px grid. */
   .mt-card-title p {
     max-width: 720px;
     margin: 0;
     color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-    line-height: 1.6;
+    font-size: var(--fl-font-callout);
+    line-height: 1.5;
   }
   .mt-status {
     display: inline-flex;
@@ -183,9 +185,10 @@
   .mt-facts {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 8px 18px;
-    margin: 0 0 16px;
-    font-size: var(--fl-font-small);
+    gap: var(--fl-space-3) var(--fl-space-5);
+    margin: 0 0 var(--fl-space-5);
+    font-size: var(--fl-font-callout);
+    line-height: 1.5;
   }
   .mt-facts dt {
     color: var(--fl-muted);
@@ -230,7 +233,7 @@
   }
   .mt-preview p {
     margin: 0;
-    font-size: var(--fl-font-small);
+    font-size: var(--fl-font-callout);
     line-height: 1.6;
   }
   .mt-preview small {
