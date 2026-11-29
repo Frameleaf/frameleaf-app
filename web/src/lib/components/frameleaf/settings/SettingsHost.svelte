@@ -1271,12 +1271,15 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     /* command-center.css: an inset rounded row, 10px in from each side of the rail. */
     width: calc(100% - 2 * var(--fl-space-2) - 2px);
     min-height: 34px;
     margin: 1px calc(var(--fl-space-2) + 2px);
-    padding: 8px 12px;
+    /* FL-1870: a tighter end and gap, so the longest area name ("Computers & background work", a few
+       pixels too wide, more when it is the current page and bold) fits the rail on one line instead
+       of clipping to "background w…". */
+    padding: 8px 4px 8px 12px;
     line-height: 1.3;
     text-align: start;
     color: var(--fl-muted);

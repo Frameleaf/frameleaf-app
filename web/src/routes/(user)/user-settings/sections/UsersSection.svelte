@@ -520,7 +520,8 @@
     width: 44px;
     height: 44px;
     overflow: hidden;
-    border-radius: 50%;
+    /* FL-1870: account photos are rounded squares everywhere (FL-1395), never circles. */
+    border-radius: 18%;
   }
   .hint {
     margin: 0;

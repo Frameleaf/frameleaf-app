@@ -587,10 +587,13 @@
           >
         {/snippet}
         {#if backup}
-          <p class="sentence small">{backupSentence}</p>
-          {#if backupSteps.length > 0}
-            <Steps steps={backupSteps} label={$t('frameleaf_overnight_backups_order')} />
-          {/if}
+          <!-- FL-1870: the card has no bottom padding of its own; the last step sat on its border. -->
+          <div class="backup-order">
+            <p class="sentence small">{backupSentence}</p>
+            {#if backupSteps.length > 0}
+              <Steps steps={backupSteps} label={$t('frameleaf_overnight_backups_order')} />
+            {/if}
+          </div>
         {:else}
           <p class="hint pad">{$t('frameleaf_overnight_backups_unread')}</p>
         {/if}
@@ -679,6 +682,9 @@
 </KitPage>
 
 <style>
+  .backup-order {
+    padding-bottom: var(--fl-space-5);
+  }
   .columns {
     display: grid;
     grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr);

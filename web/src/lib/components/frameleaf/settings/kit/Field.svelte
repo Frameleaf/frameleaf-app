@@ -57,8 +57,10 @@
   .kit-field.is-wide {
     width: 380px;
   }
+  /* FL-1870: an example ("Alex", "https://photos.example.com") must not read as a saved value, so it
+     is clearly lighter than typed text. */
   .kit-field::placeholder {
-    color: var(--fl-muted);
+    color: color-mix(in srgb, var(--fl-muted) 62%, transparent);
   }
   .kit-field:disabled {
     opacity: 0.6;

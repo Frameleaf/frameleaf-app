@@ -146,6 +146,8 @@
     align-items: center;
     gap: var(--fl-space-3);
     margin: var(--fl-space-3) 0 0;
+    /* FL-1870: this line ends its card, and the card has no bottom padding: the button sat on the border. */
+    padding-bottom: var(--fl-space-5);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }

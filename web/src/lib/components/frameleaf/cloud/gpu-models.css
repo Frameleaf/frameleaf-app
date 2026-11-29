@@ -64,6 +64,20 @@
 .ms-stop.is-cloud .ms-band {
   background: var(--ms-blue);
 }
+/*
+ * FL-1870: the stop that stands for Frameleaf Cloud before it is set up. A solid blue band read as
+ * the chosen stop, so it is drawn as an outline until there is something on it to choose.
+ */
+.ms-stop.is-cloud.is-placeholder .ms-band {
+  background: color-mix(in srgb, var(--ms-blue) 14%, var(--fl-raised));
+  border: 1px dashed color-mix(in srgb, var(--ms-blue) 70%, transparent);
+}
+.ms-track.is-only-placeholder {
+  max-width: 220px;
+}
+.ms-track.is-only-placeholder .ms-stop .ms-band {
+  border-radius: var(--fl-radius-pill);
+}
 .ms-stop.is-none .ms-band {
   background: repeating-linear-gradient(
     135deg,
@@ -183,7 +197,8 @@
   padding: 0;
   list-style: none;
   color: var(--fl-muted);
-  font-size: var(--fl-font-micro);
+  /* FL-1870: the colour key was about 10px; it is read, so it takes the small text size. */
+  font-size: var(--fl-font-small);
 }
 .ms-key li,
 .ms-reasons li {
