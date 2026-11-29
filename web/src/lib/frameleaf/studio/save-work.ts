@@ -99,9 +99,15 @@ export const studioUnsavedKey = (status: StudioProjectStatus): Translations => {
       return 'frameleaf_studio_offline_saving';
     }
     // Final until the person changes something: not being tried again on its own.
-    case 'error':
+    case 'error': {
+      return 'frameleaf_studio_save_refused';
+    }
     case 'review': {
       return 'frameleaf_locked_rules_save_failed';
+    }
+    // Everything the session holds is stored; the editor has not handed over its newest edit.
+    case 'saved': {
+      return 'frameleaf_studio_save_not_ready';
     }
     default: {
       return 'frameleaf_studio_save_failed';

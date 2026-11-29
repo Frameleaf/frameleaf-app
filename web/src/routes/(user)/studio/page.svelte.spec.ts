@@ -309,7 +309,8 @@ describe('leaving with unsaved work', () => {
   });
 
   it.each([
-    ['error', 'frameleaf_locked_rules_save_failed'],
+    ['error', 'frameleaf_studio_save_refused'],
+    ['saved', 'frameleaf_studio_save_not_ready'],
     ['offline', 'frameleaf_studio_offline_saving'],
     ['dirty', 'frameleaf_studio_save_failed'],
     ['conflict', 'frameleaf_studio_conflict_body'],

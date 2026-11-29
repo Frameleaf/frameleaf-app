@@ -287,7 +287,7 @@ it('offers Save as copy for work the server refused, and says the draft is kept'
   const onSaveCopy = vi.fn();
   const view = await open(StudioProjectAccess.Owner, 'ready');
   await view.refresh({ saveStatus: 'error', dirty: true, onSaveCopy });
-  expect(view.getByTestId('studio-save-banner')).toHaveTextContent('frameleaf_locked_rules_save_failed');
+  expect(view.getByTestId('studio-save-banner')).toHaveTextContent('frameleaf_studio_save_refused');
   await fireEvent.click(view.getByText('frameleaf_studio_conflict_save_copy'));
   expect(onSaveCopy).toHaveBeenCalledTimes(1);
   await view.refresh({ saveStatus: 'error', dirty: false, onSaveCopy });

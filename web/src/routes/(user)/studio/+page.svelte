@@ -1734,7 +1734,7 @@
     try {
       const id = await session.saveAsCopy($t('frameleaf_studio_copy_name', { values: { name: project.name } }));
       if (!id) {
-        toastManager.danger($t('frameleaf_locked_rules_save_failed'));
+        toastManager.danger($t('frameleaf_studio_copy_failed'));
         return;
       }
       // Same route, new project: the URL follows without re-running the load or remounting.
