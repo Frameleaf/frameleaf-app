@@ -835,7 +835,7 @@ export class LibraryScanService {
         }),
       },
     );
-    await this.assetRepository.resendAlbumExif(backOnline);
+    await this.assetRepository.resendSharedDetails(backOnline);
     return counts;
   }
 

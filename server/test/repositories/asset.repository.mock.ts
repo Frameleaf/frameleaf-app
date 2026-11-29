@@ -66,7 +66,7 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     isPathNamedByOthers: vitest.fn().mockResolvedValue(false),
     findLivePhotoMatch: vitest.fn(),
     isSharedLinkUpload: vitest.fn(),
-    resendAlbumExif: vitest.fn(),
+    resendSharedDetails: vitest.fn(),
     getStatistics: vitest.fn(),
     getSharedFavoriteIds: vitest.fn(),
     setSharedFavorites: vitest.fn(),

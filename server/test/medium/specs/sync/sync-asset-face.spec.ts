@@ -1,10 +1,11 @@
 import { Kysely } from 'kysely';
-import { AssetVisibility, SyncEntityType, SyncRequestType } from 'src/enum.js';
+import { AssetStatus, AssetVisibility, SyncEntityType, SyncRequestType } from 'src/enum.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
+import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
-import { getKyselyDB } from 'test/utils.js';
+import { getKyselyDB, wait } from 'test/utils.js';
 
 let defaultDatabase: Kysely<DB>;
 
@@ -270,6 +271,62 @@ describe(SyncEntityType.AssetFaceV3, () => {
 
     await ctx.syncAckAll(auth, response);
     await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetFacesV3]);
+  });
+
+  it.each([true, false])(
+    "sends no face of another user's item in Trash until it is restored (synced before: %s)",
+    async (syncedBefore) => {
+      const { auth, ctx, user } = await setup();
+      const { user: user2 } = await ctx.newUser({ clusterGroupId: user.clusterGroupId });
+      const { asset } = await ctx.newAsset({ ownerId: user2.id });
+      const { assetFace } = await ctx.newAssetFace({ assetId: asset.id });
+      const facesOf = async (reader: typeof auth) => {
+        await wait(2);
+        const response: any[] = await ctx.syncStream(reader, [SyncRequestType.AssetFacesV3]);
+        await ctx.syncAckAll(reader, response);
+        return response.filter(({ type }) => type === SyncEntityType.AssetFaceV3).map(({ data }) => data.id);
+      };
+      if (syncedBefore) {
+        await expect(facesOf(auth)).resolves.toEqual([assetFace.id]);
+      }
+
+      await defaultDatabase
+        .updateTable('asset')
+        .set({ status: AssetStatus.Trashed, deletedAt: new Date() })
+        .where('id', '=', asset.id)
+        .execute();
+      await defaultDatabase
+        .updateTable('asset_face')
+        .set({ boundingBoxX1: 5 })
+        .where('id', '=', assetFace.id)
+        .execute();
+      await expect(facesOf(auth)).resolves.toEqual([]);
+      const { session } = await ctx.newSession({ userId: user2.id });
+      const owner = factory.auth({ session, user: { id: user2.id, name: user2.name, email: user2.email } });
+      await expect(facesOf(owner)).resolves.toEqual([assetFace.id]);
+
+      await expect(new TrashRepository(defaultDatabase).restoreAll([asset.id], owner)).resolves.toEqual([asset.id]);
+      await expect(facesOf(auth)).resolves.toEqual([assetFace.id]);
+    },
+  );
+
+  it('leaves the faces of a restored item as they are when nobody shares its people', async () => {
+    const { auth, ctx } = await setup();
+    const { asset } = await ctx.newAsset({
+      ownerId: auth.user.id,
+      status: AssetStatus.Trashed,
+      deletedAt: new Date(),
+    });
+    const { assetFace } = await ctx.newAssetFace({ assetId: asset.id });
+    const updateId = () =>
+      defaultDatabase
+        .selectFrom('asset_face')
+        .select('updateId')
+        .where('id', '=', assetFace.id)
+        .executeTakeFirstOrThrow();
+    const before = await updateId();
+    await expect(new TrashRepository(defaultDatabase).restoreAll([asset.id], auth)).resolves.toEqual([asset.id]);
+    await expect(updateId()).resolves.toEqual(before);
   });
 
   it('should detect and sync a deleted asset face belonging to another user in the same cluster group', async () => {
