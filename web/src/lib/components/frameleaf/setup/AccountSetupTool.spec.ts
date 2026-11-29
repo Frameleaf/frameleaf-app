@@ -38,7 +38,18 @@ describe('Set up your account (FL-176)', () => {
     sdkMock.setUserOnboarding.mockResolvedValue({} as never);
   });
 
+  it('leaves linking out, and out of the count, on a server that is not linked to Frameleaf', async () => {
+    render(AccountSetupTool);
+    expect(await screen.findByLabelText('0 of 4 done')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Link your Frameleaf account' })).toBeNull();
+    expect(screen.getByText(en.frameleaf_personal_server_not_linked)).toBeInTheDocument();
+    for (const title of ['Profile', 'Appearance', 'Privacy and notifications', 'The mobile app']) {
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    }
+  });
+
   it('shows every section on the dark stage and counts what is done', async () => {
+    sdkMock.getFrameleafAccountLink.mockResolvedValue({ linked: false, available: true } as never);
     const { container } = render(AccountSetupTool);
     expect(container.querySelector<HTMLElement>('section.frs-tool-root')?.dataset.theme).toBe('dark');
     expect(screen.getByRole('heading', { name: 'Set up your account' })).toBeInTheDocument();

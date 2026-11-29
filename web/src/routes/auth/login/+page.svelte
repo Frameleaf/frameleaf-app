@@ -56,6 +56,8 @@
 
   let { data }: { data: PageData } = $props();
   let errorMessage = $state('');
+  /** Which field the message is about, so only that one is marked: an empty password must not turn the email red. */
+  let errorField = $state<'email' | 'password' | 'both' | null>(null);
   let email = $state('');
   let password = $state('');
   let oauthError = $state('');
@@ -96,6 +98,8 @@
   let stayRemote = $state(false);
   // FL-859: Sign in with a passkey, at home and through remote access (owner, 2026-11-07)
   let passkeyShown = $state(false);
+  /** A passkey can be used here; false when only the note saying it cannot is shown. */
+  let passkeyOffered = $state(false);
   let passkeyBusy = $state(false);
   const passkeysHere = passkeysInThisBrowser().ok;
   /** The secure address the http note links to: the external domain, else the Frameleaf address. */
@@ -287,18 +291,22 @@
     const address = email.trim();
     if (!address) {
       errorMessage = $t('frameleaf_auth_error_email_required');
+      errorField = 'email';
       return;
     }
     if (!password) {
       errorMessage = $t('frameleaf_auth_error_password_required');
+      errorField = 'password';
       return;
     }
     if (!setRememberMePreference(rememberMe)) {
       errorMessage = $t('frameleaf_auth_error_storage_session_choice');
+      errorField = null;
       return;
     }
     try {
       errorMessage = '';
+      errorField = null;
       passwordChanged = false;
       loading = true;
       const user = await login({ loginCredentialDto: { email: address, password, rememberMe, twoFactor: true } });
@@ -316,6 +324,7 @@
         return;
       }
       errorMessage = getServerErrorMessage(error) || $t('errors.incorrect_email_or_password');
+      errorField = 'both';
       password = '';
       rejected = true;
     } finally {
@@ -350,6 +359,7 @@
     twoStep = null;
     password = '';
     errorMessage = '';
+    errorField = null;
   };
 
   const handleOAuthLogin = async () => {
@@ -560,7 +570,7 @@
               autocomplete={passkeysHere ? 'username webauthn' : 'username'}
               autofocus
               bind:value={email}
-              aria-invalid={!!errorMessage || undefined}
+              aria-invalid={(!!errorMessage && (errorField === 'email' || errorField === 'both')) || undefined}
               placeholder={$t('frameleaf_auth_email_placeholder')}
             />
           </div>
@@ -569,7 +579,7 @@
             label={$t('frameleaf_auth_password')}
             autocomplete="current-password"
             bind:value={password}
-            invalid={!!errorMessage}
+            invalid={!!errorMessage && (errorField === 'password' || errorField === 'both')}
           />
           <div class="auth-row">
             <label class="auth-check"
@@ -587,7 +597,8 @@
           <button type="submit" class="button primary auth-submit" disabled={loading || passkeyBusy}
             >{loading ? $t('frameleaf_auth_signing_in') : $t('frameleaf_auth_sign_in')}</button
           >
-          {#if passkeyShown && !publicConfig.oauth.enabled && !showFrameleafAtHome}
+          <!-- "Or" only before another way to sign in, never before the note that passkeys need a secure address. -->
+          {#if passkeyOffered && !publicConfig.oauth.enabled && !showFrameleafAtHome}
             <div class="auth-divider" aria-hidden="true">{$t('frameleaf_auth_or')}</div>
           {/if}
         {/if}
@@ -603,7 +614,10 @@
             disabled={loading}
             onSignedIn={finishUser}
             onBusy={(busy) => (passkeyBusy = busy)}
-            onShown={(shown) => (passkeyShown = shown)}
+            onShown={(shown, offered) => {
+              passkeyShown = shown;
+              passkeyOffered = offered;
+            }}
           />
         {/if}
         {#if publicConfig.oauth.enabled || showFrameleafAtHome}

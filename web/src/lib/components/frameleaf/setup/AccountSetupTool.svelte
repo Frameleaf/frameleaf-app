@@ -38,6 +38,7 @@
   import {
     mdiAccountCircleOutline,
     mdiCellphone,
+    mdiCloudOffOutline,
     mdiCheck,
     mdiCloudOutline,
     mdiMoonWaningCrescent,
@@ -76,7 +77,16 @@
     mobile: mdiCellphone,
     frameleaf: mdiCloudOutline,
   };
-  const progress = $derived(accountToolProgress(tool));
+  /**
+   * False once the server says it is not linked to Frameleaf, so nobody here can link an account. The
+   * recommended card then gives way to one line saying so, and linking is left out of the count: a
+   * recommendation whose only button is disabled read as something the person had failed to do (FL-1870).
+   */
+  let linkOffered = $state(true);
+  const progress = $derived.by(() => {
+    const all = accountToolProgress(tool);
+    return linkOffered ? all : { done: all.done - (tool.done.includes('frameleaf') ? 1 : 0), total: all.total - 1 };
+  });
   const isDone = (id: AccountSectionId) => tool.done.includes(id);
   const done = (id: AccountSectionId) => {
     tool = markSection(tool, id);
@@ -89,6 +99,7 @@
       if (link.linked) {
         done('frameleaf');
       }
+      linkOffered = link.linked || link.available;
     } catch {
       // the section itself says when the link can't be read
     }
@@ -288,20 +299,27 @@
         </div>
       </header>
 
-      <section class="frs-link-card" class:linked={isDone('frameleaf')} aria-labelledby="frs-tool-frameleaf">
-        <div class="frs-link-art" aria-hidden="true"><img src={symbolUrl} alt="" /></div>
-        <div class="frs-link-copy">
-          <span class="frs-eyebrow">{$t('frameleaf_setup_recommended')}</span>
-          <h2 id="frs-tool-frameleaf">{$t('frameleaf_setup_tool_link_title')}</h2>
-          <ul class="frs-ticks">
-            <li>{$t('frameleaf_setup_tool_link_anywhere')}</li>
-            <li>{$t('frameleaf_setup_tool_link_badge')}</li>
-            <li>{$t('frameleaf_setup_tool_link_cloud')}</li>
-          </ul>
-          <small>{$t('frameleaf_setup_tool_link_note')}</small>
-        </div>
-        <div class="frs-link-action"><FrameleafAccountSection /></div>
-      </section>
+      {#if linkOffered}
+        <section class="frs-link-card" class:linked={isDone('frameleaf')} aria-labelledby="frs-tool-frameleaf">
+          <div class="frs-link-art" aria-hidden="true"><img src={symbolUrl} alt="" /></div>
+          <div class="frs-link-copy">
+            <span class="frs-eyebrow">{$t('frameleaf_setup_recommended')}</span>
+            <h2 id="frs-tool-frameleaf">{$t('frameleaf_setup_tool_link_title')}</h2>
+            <ul class="frs-ticks">
+              <li>{$t('frameleaf_setup_tool_link_anywhere')}</li>
+              <li>{$t('frameleaf_setup_tool_link_badge')}</li>
+              <li>{$t('frameleaf_setup_tool_link_cloud')}</li>
+            </ul>
+            <small>{$t('frameleaf_setup_tool_link_note')}</small>
+          </div>
+          <div class="frs-link-action"><FrameleafAccountSection /></div>
+        </section>
+      {:else}
+        <p class="auth-note frs-link-unavailable">
+          <Icon icon={mdiCloudOffOutline} size="18" aria-hidden={true} />
+          {$t('frameleaf_personal_server_not_linked')}
+        </p>
+      {/if}
 
       {#if error}<p class="auth-error" role="alert">{error}</p>{/if}
 

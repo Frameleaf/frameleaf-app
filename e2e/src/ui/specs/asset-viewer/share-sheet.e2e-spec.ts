@@ -71,7 +71,7 @@ test.describe('compact desktop share sheet', () => {
       sheet.getByRole('button', { name: 'Close', exact: true }),
       sheet.getByRole('button', { name: 'Download', exact: true }),
       sheet.getByRole('button', { name: 'Cancel', exact: true }),
-      sheet.getByRole('button', { name: 'Save sharing', exact: true }),
+      sheet.getByRole('button', { name: 'Share', exact: true }),
     ]) {
       const height = await button.evaluate((element) => element.getBoundingClientRect().height);
       expect(height).toBeGreaterThanOrEqual(34);

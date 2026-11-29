@@ -43,8 +43,11 @@
     secureUrl?: string | null;
     onSignedIn: (user: LoginResponseDto) => void | Promise<void>;
     onBusy?: (busy: boolean) => void;
-    /** Whether anything is drawn: the button, its waiting card or the http note. */
-    onShown?: (shown: boolean) => void;
+    /**
+     * Whether anything is drawn: the button, its waiting card or the http note. `offered` is true only
+     * when that is a way to sign in (the button or its waiting card), not the note saying there is none.
+     */
+    onShown?: (shown: boolean, offered: boolean) => void;
   } = $props();
 
   type State = 'checking' | 'ready' | 'waiting' | 'http' | 'hidden';
@@ -66,7 +69,7 @@
 
   const setView = (next: State) => {
     view = next;
-    onShown?.(next !== 'checking' && next !== 'hidden');
+    onShown?.(next !== 'checking' && next !== 'hidden', next === 'ready' || next === 'waiting');
     onBusy?.(next === 'waiting');
   };
 

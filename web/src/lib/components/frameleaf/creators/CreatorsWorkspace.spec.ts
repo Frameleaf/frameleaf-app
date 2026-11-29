@@ -106,7 +106,16 @@ describe('CreatorsWorkspace', () => {
       'href',
       '/pro?area=creators&creator=creator-1',
     );
-    expect(screen.getByRole('region', { name: 'Downloads' })).toBeInTheDocument();
+    // nothing has been downloaded, so no idle "Downloads, 0 running" tray floats over the page
+    expect(screen.queryByRole('region', { name: 'Downloads' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Downloads tray once there is a download', async () => {
+    sdkMock.getMediaImports.mockResolvedValue({
+      imports: [inspectionFixture({ id: 'import-going', albumId: 'album-1', state: MediaImportState.Downloading })],
+    });
+    render(CreatorsWorkspace);
+    expect(await screen.findByRole('region', { name: 'Downloads' })).toBeInTheDocument();
   });
 
   it('says Creators is unavailable on an older Library', async () => {

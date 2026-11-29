@@ -456,12 +456,13 @@
                     <button type="button" role="option" aria-selected={picked} onclick={() => toggleInvitee(user.id)}>
                       <span class="avatar" aria-hidden="true"><UserAvatar {user} size="sm" /></span>
                       <span class="who">
+                        <!-- The name only: nobody's address is shown to someone sharing an album (FL-1743). -->
                         <strong>{user.name}</strong>
-                        <small>{user.email}</small>
                       </span>
-                      {#if picked}
-                        <span class="picked" aria-hidden="true"><Icon icon={mdiCheck} size={ICON_SIZE.lg} /></span>
-                      {/if}
+                      <!-- An empty ring until ticked, so the row reads as something to choose (FL-1870). -->
+                      <span class="pick" class:is-picked={picked} aria-hidden="true">
+                        {#if picked}<Icon icon={mdiCheck} size="14" />{/if}
+                      </span>
                     </button>
                   </li>
                 {:else}
@@ -738,10 +739,6 @@
     gap: var(--fl-space-1) var(--fl-space-2);
     min-width: 0;
   }
-  .who small {
-    color: var(--fl-muted);
-    overflow-wrap: anywhere;
-  }
   .role-static {
     color: var(--fl-muted);
     font-size: 0.875rem;
@@ -788,10 +785,20 @@
   .people button[aria-selected='true'] {
     background: var(--fl-accent-soft);
   }
-  .picked {
-    display: inline-flex;
+  .pick {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
     margin-inline-start: auto;
-    color: var(--fl-accent);
+    border: 1.5px solid var(--fl-muted);
+    border-radius: 50%;
+    color: var(--fl-accent-text);
+  }
+  .pick.is-picked {
+    border-color: var(--fl-accent);
+    background: var(--fl-accent);
   }
   .people-loading {
     display: flex;

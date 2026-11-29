@@ -63,18 +63,37 @@
     gap: var(--fl-space-4);
     width: min(30rem, 100%);
     margin: 0;
-    padding-inline-start: 1.25rem;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
     color: var(--fl-text);
     font-size: 0.875rem;
   }
+  /*
+   * The steps are numbered. A flex item is not a list item, so the list's own numbers never showed and
+   * the steps sat indented for no visible reason; each step now draws its number itself.
+   */
   .steps li {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
-    padding-inline-start: 0.25rem;
+    padding-inline-start: 2.25rem;
+    counter-increment: step;
   }
-  .steps li::marker {
+  .steps li::before {
+    content: counter(step);
+    position: absolute;
+    inset-inline-start: 0;
+    top: -0.125rem;
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: var(--fl-raised);
     color: var(--fl-muted);
+    font-size: var(--fl-font-small);
     font-weight: 600;
   }
   .steps span {

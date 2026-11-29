@@ -39,7 +39,8 @@
   <title>{$t(state.title)}</title>
 </svelte:head>
 
-<PublicShellFrame hero>
+<!-- The card's own button is the way on, so the frame's footer link is left out when it is shown. -->
+<PublicShellFrame hero footer={!!state.retry}>
   <div class="pv-state" role="status">
     <Icon icon={state.icon} size="40" aria-hidden={true} />
     <h1>{$t(state.title)}</h1>
