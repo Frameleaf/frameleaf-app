@@ -3409,7 +3409,7 @@
   "frameleaf_album_options_locked_description": "Vos éléments de cet album sont déplacés dans Verrouillés, avec le reste de leurs piles et leurs vidéos Live Photo, même en dehors de l’album. Vos éléments ajoutés par la suite le sont aussi. Les éléments des autres membres et les liens ne sont pas verrouillés. Désactiver cette option arrête le verrouillage des nouveaux éléments et laisse les éléments verrouillés en l’état. Pour afficher à nouveau un élément, retirez-le d’abord, avec le reste de sa pile, de tous vos albums verrouillés.",
   "frameleaf_album_options_saved": "Options sauvegardées",
   "frameleaf_album_options_title": "Options",
-  "frameleaf_album_owner_badges": "Badges de propriétaire",
+  "frameleaf_album_owner_badges": "Afficher qui a ajouté chaque photo",
   "frameleaf_album_people_chip": "{name} · {count, number}",
   "frameleaf_album_people_clear": "Effacer la sélection de personnes",
   "frameleaf_album_people_title": "Personnes dans cet album",

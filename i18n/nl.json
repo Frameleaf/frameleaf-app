@@ -3411,7 +3411,7 @@
   "frameleaf_album_options_locked_description": "Je items in dit album gaan naar Vergrendeld, samen met de rest van hun stapels en Live Photo-video’s, ook die buiten het album. Dat geldt ook voor items die je later toevoegt. Items en links van andere leden worden niet vergrendeld. Als je dit uitschakelt, worden nieuwe items niet meer vergrendeld en blijven vergrendelde items vergrendeld. Om een item weer te tonen, haal je het en de rest van zijn stapel eerst uit al je vergrendelde albums.",
   "frameleaf_album_options_saved": "Opties opgeslagen",
   "frameleaf_album_options_title": "Opties",
-  "frameleaf_album_owner_badges": "Eigenaarbadges",
+  "frameleaf_album_owner_badges": "Tonen wie elke foto heeft toegevoegd",
   "frameleaf_album_people_chip": "{name} · {count, number}",
   "frameleaf_album_people_clear": "Mensen wissen",
   "frameleaf_album_people_title": "Mensen in dit album",

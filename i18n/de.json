@@ -3411,7 +3411,7 @@
   "frameleaf_album_options_locked_description": "Deine Elemente in diesem Album werden gesperrt, zusammen mit dem Rest ihrer Stapel und Live-Photo-Videos, auch außerhalb des Albums. Das gilt auch für später von dir hinzugefügte. Elemente und Links anderer Mitglieder werden nicht gesperrt. Wenn du dies ausschaltest, werden neue Elemente nicht mehr gesperrt, gesperrte Elemente bleiben aber gesperrt. Um ein Element wieder anzuzeigen, nimm es und den Rest seines Stapels zuerst aus allen deinen gesperrten Alben heraus.",
   "frameleaf_album_options_saved": "Optionen gespeichert",
   "frameleaf_album_options_title": "Optionen",
-  "frameleaf_album_owner_badges": "Eigentümer-Abzeichen",
+  "frameleaf_album_owner_badges": "Anzeigen, wer jedes Foto hinzugefügt hat",
   "frameleaf_album_people_chip": "{name} · {count, number}",
   "frameleaf_album_people_clear": "Personen zurücksetzen",
   "frameleaf_album_people_title": "Personen in diesem Album",

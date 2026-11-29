@@ -3407,7 +3407,7 @@
   "frameleaf_album_options_locked_description": "Dina objekt i det här albumet hamnar i Låst, tillsammans med resten av deras staplar och Live Photo-videor, även de utanför albumet. Det gör även de du lägger till senare. Andra medlemmars objekt och länkar låses inte. Om du stänger av detta slutar nya objekt låsas, och låsta objekt förblir låsta. För att visa ett objekt igen tar du först ut det och resten av dess stapel ur alla dina låsta album.",
   "frameleaf_album_options_saved": "Alternativen sparades",
   "frameleaf_album_options_title": "Alternativ",
-  "frameleaf_album_owner_badges": "Ägarmärken",
+  "frameleaf_album_owner_badges": "Visa vem som lade till varje bild",
   "frameleaf_album_people_chip": "{name} · {count, number}",
   "frameleaf_album_people_clear": "Rensa personer",
   "frameleaf_album_people_title": "Personer i det här albumet",

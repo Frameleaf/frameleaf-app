@@ -3314,7 +3314,7 @@
   "frameleaf_album_options_locked_description": "Your items in this album go into Locked, with the rest of their stacks and Live Photo videos, even those outside the album. So do yours added later. Other members’ items and links aren’t locked. Turning this off stops new items locking and leaves locked items locked. To show one item again, take it and the rest of its stack out of every locked album of yours first.",
   "frameleaf_album_options_saved": "Options saved",
   "frameleaf_album_options_title": "Options",
-  "frameleaf_album_owner_badges": "Owner badges",
+  "frameleaf_album_owner_badges": "Show who added each photo",
   "frameleaf_album_people_chip": "{name} · {count, number}",
   "frameleaf_album_people_clear": "Clear people",
   "frameleaf_album_people_title": "People in this album",

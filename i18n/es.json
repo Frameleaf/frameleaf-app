@@ -3411,7 +3411,7 @@
   "frameleaf_album_options_locked_description": "Tus elementos de este álbum pasan a Bloqueado, con el resto de sus pilas y los vídeos de Live Photo, incluso los que están fuera del álbum. Los que añadas después también. Los elementos y enlaces de otros miembros no se bloquean. Al desactivarlo, los elementos nuevos dejan de bloquearse y los bloqueados siguen bloqueados. Para volver a mostrar un elemento, saca primero ese elemento y el resto de su pila de todos tus álbumes bloqueados.",
   "frameleaf_album_options_saved": "Opciones guardadas",
   "frameleaf_album_options_title": "Opciones",
-  "frameleaf_album_owner_badges": "Insignias de propietario",
+  "frameleaf_album_owner_badges": "Mostrar quién añadió cada foto",
   "frameleaf_album_people_chip": "{name} · {count, number}",
   "frameleaf_album_people_clear": "Borrar personas",
   "frameleaf_album_people_title": "Personas de este álbum",

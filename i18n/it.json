@@ -3411,7 +3411,7 @@
   "frameleaf_album_options_locked_description": "I tuoi elementi in questo album vanno in Bloccati, con il resto dei loro raggruppamenti e i video Live Photo, anche quelli fuori dall’album. Lo stesso vale per quelli che aggiungi in seguito. Gli elementi e i link degli altri membri non vengono bloccati. Disattivando questa opzione, i nuovi elementi non vengono più bloccati e quelli bloccati restano bloccati. Per mostrare di nuovo un elemento, togli prima lui e il resto del suo raggruppamento da ogni tuo album bloccato.",
   "frameleaf_album_options_saved": "Opzioni salvate",
   "frameleaf_album_options_title": "Opzioni",
-  "frameleaf_album_owner_badges": "Badge del proprietario",
+  "frameleaf_album_owner_badges": "Mostra chi ha aggiunto ogni foto",
   "frameleaf_album_people_chip": "{name} · {count, number}",
   "frameleaf_album_people_clear": "Cancella persone",
   "frameleaf_album_people_title": "Persone in questo album",

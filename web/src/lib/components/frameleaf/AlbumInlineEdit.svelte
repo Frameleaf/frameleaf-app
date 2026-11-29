@@ -46,6 +46,10 @@
 
     field?.focus();
     field?.select();
+    // A name longer than the field opens at its start, not scrolled to its end (FL-1870, EXP-07).
+    if (field) {
+      field.scrollLeft = 0;
+    }
   });
 
   const start = () => {
@@ -160,15 +164,19 @@
     font-weight: 650;
   }
   /*
-   * A title stays on one line and is cut with an ellipsis only when its row is too narrow for it.
-   * Phones, where the row is short, let it run onto a second line instead.
+   * FL-1870 (EXP-07): a long title runs onto a second line before it is cut with an ellipsis, so a
+   * name is not lost at half the header's width. Phones let it run on as before.
    */
   @media (min-width: 701px) {
     h1.plain,
     h1 .label {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      overflow-wrap: anywhere;
+      line-height: 1.2;
     }
     h1 .label {
       min-inline-size: 0;
@@ -221,6 +229,8 @@
     border-radius: var(--fl-radius);
   }
   .field.title {
+    /* As wide as the title it replaces. */
+    max-inline-size: 100%;
     font-size: 1.5rem;
     font-weight: 650;
   }

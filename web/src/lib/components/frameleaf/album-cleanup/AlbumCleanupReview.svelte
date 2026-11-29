@@ -692,6 +692,10 @@
   </section>
 {:else if phase === 'error'}
   <section class="ac-page">
+    <button type="button" class="ac-back" onclick={() => goto(Route.albums())}>
+      <Icon icon={mdiArrowLeft} size="18" aria-hidden={true} />
+      {$t('albums')}
+    </button>
     <div class="ac-head">
       <h1>{$t('frameleaf_album_cleanup_title')}</h1>
       <p role="alert">{$t('frameleaf_album_cleanup_load_failed')}</p>
@@ -701,7 +705,12 @@
     </div>
   </section>
 {:else if phase === 'unready'}
-  <section class="ac-page">
+  <!-- FL-1870 (EXP-14): the wait has a way back and the shape of what is coming, not a bare line. -->
+  <section class="ac-page" aria-busy="true">
+    <button type="button" class="ac-back" onclick={() => goto(Route.albums())}>
+      <Icon icon={mdiArrowLeft} size="18" aria-hidden={true} />
+      {$t('albums')}
+    </button>
     <div class="ac-head">
       <p class="ac-eyebrow">
         <Icon icon={mdiAutoFix} size="16" aria-hidden={true} />
@@ -710,6 +719,7 @@
       <h1>{$t('frameleaf_album_cleanup_title')}</h1>
       <p role="status">{$t('frameleaf_album_cleanup_scanning')}</p>
     </div>
+    <ListSkeleton rows={4} avatar={false} />
   </section>
 {:else if phase === 'done' && plan && summary}
   <section class="ac-page" aria-label={$t('frameleaf_album_cleanup_finished_label')}>

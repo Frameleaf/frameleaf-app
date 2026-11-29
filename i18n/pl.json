@@ -3412,7 +3412,7 @@
   "frameleaf_album_options_locked_description": "Twoje elementy w tym albumie trafiają do Zablokowanych, wraz z pozostałymi elementami ich stosów i filmami Live Photo, nawet tymi spoza albumu. Tak samo dodane później. Elementy i linki innych członków nie są blokowane. Wyłączenie tej opcji zatrzymuje blokowanie nowych elementów i pozostawia zablokowane elementy zablokowane. Aby ponownie pokazać jeden element, najpierw wyjmij go wraz z resztą jego stosu ze wszystkich Twoich zablokowanych albumów.",
   "frameleaf_album_options_saved": "Zapisano opcje",
   "frameleaf_album_options_title": "Opcje",
-  "frameleaf_album_owner_badges": "Odznaki właściciela",
+  "frameleaf_album_owner_badges": "Pokaż, kto dodał każde zdjęcie",
   "frameleaf_album_people_chip": "{name} · {count, number}",
   "frameleaf_album_people_clear": "Wyczyść osoby",
   "frameleaf_album_people_title": "Osoby w tym albumie",

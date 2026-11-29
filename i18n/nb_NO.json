@@ -3411,7 +3411,7 @@
   "frameleaf_album_options_locked_description": "Elementene dine i dette albumet havner i Låst, sammen med resten av stablene deres og Live Photo-videoer, også de utenfor albumet. Det samme gjelder elementer du legger til senere. Andre medlemmers elementer og lenker låses ikke. Hvis du slår dette av, slutter nye elementer å bli låst, og låste elementer forblir låst. For å vise ett element igjen, ta det og resten av stabelen ut av alle dine låste album først.",
   "frameleaf_album_options_saved": "Valgene er lagret",
   "frameleaf_album_options_title": "Valg",
-  "frameleaf_album_owner_badges": "Eiermerker",
+  "frameleaf_album_owner_badges": "Vis hvem som la til hvert bilde",
   "frameleaf_album_people_chip": "{name} · {count, number}",
   "frameleaf_album_people_clear": "Fjern personer",
   "frameleaf_album_people_title": "Personer i dette albumet",
