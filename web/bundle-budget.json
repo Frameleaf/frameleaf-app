@@ -222,11 +222,11 @@
       "routes": {}
     },
     {
-      "date": "2026-11-29",
-      "reason": "FL-1848: 1.3.0. Settings keeps its unsaved draft between areas, so the draft loads with the page (FL-1863); core messages grew with the Studio and Albums redesigns (FL-1822, FL-1836), and Studio has no message area of its own yet",
-      "raised": 2,
-      "bytes": 28381,
       "added": 0,
+      "bytes": 28381,
+      "date": "2026-11-29",
+      "raised": 2,
+      "reason": "FL-1848: 1.3.0. Settings keeps its unsaved draft between areas, so the draft loads with the page (FL-1863); core messages grew with the Studio and Albums redesigns (FL-1822, FL-1836), and Studio has no message area of its own yet",
       "removed": 0,
       "routes": {
         "/(user)/user-settings": 22151,
