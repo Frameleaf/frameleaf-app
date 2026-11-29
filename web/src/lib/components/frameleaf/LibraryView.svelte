@@ -32,8 +32,7 @@
   import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
-  import Button from '$lib/components/frameleaf/Button.svelte';
-  import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import LibraryEmptyState from '$lib/components/frameleaf/LibraryEmptyState.svelte';
   import LibraryLayoutSwitch, {
     LAYOUT_HINTS,
@@ -132,17 +131,23 @@
     type ArchiveOperationResponseDto,
   } from '@frameleaf/sdk';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
-  import { Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
+  import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
   import {
     mdiCalendarRange,
     mdiCompare,
     mdiFilterOffOutline,
+    mdiFormatListBulleted,
     mdiImageMultipleOutline,
+    mdiInformationOutline,
     mdiMovieOpenPlayOutline,
     mdiOpenInNew,
     mdiPencilOutline,
+    mdiPlayBoxOutline,
+    mdiSelectAll,
     mdiTrayArrowUp,
+    mdiViewGridOutline,
   } from '@mdi/js';
+  import { MediaQuery } from 'svelte/reactivity';
   import { get } from 'svelte/store';
   import { hasRouterStarted } from '$lib/utils/router-started';
   import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
@@ -703,7 +708,7 @@
     }
   });
 
-  /** Whether this device kept the view (the status bar's "Saved on this device"). */
+  /** Whether this device kept the view; the status bar warns when it could not. */
   let savedOnDevice = $state(true);
 
   // Persist the device-local part of the session, and keep the link in step with the view state.
@@ -1586,7 +1591,8 @@
   /* ---------------------------------------------------------------------- */
 
   let selectionBarRef = $state<SelectionBarComponent>();
-  let moreActionsOpen = $state(false);
+  /** The one-line phone toolbar drops Slideshow and Grid / List (ResultsToolbar, 700px), so "…" offers them. */
+  const phoneToolbar = new MediaQuery('max-width: 700px');
 
   /** A library page with its own chrome: not public, not a picking step. */
   const libraryChrome = $derived(!publicView && !selectionMode);
@@ -2120,6 +2126,43 @@
                 <LibraryLayoutSwitch {session} layouts={lockedView ? ['timeline'] : undefined} />
               </div>
             {/if}
+            <!--
+              "More library actions" (FL-1870): a popover menu like Filter, View and Sort beside it, not
+              a dialog over the whole app. Compare is on the selection bar only.
+            -->
+            {#snippet moreActions()}
+              {#if canSelectAllMatching}
+                <MenuItem disabled={resultCount === 0} onSelect={() => void selectEverything()}>
+                  <Icon icon={mdiSelectAll} size="18" aria-hidden />
+                  {resultCount === null
+                    ? $t('frameleaf_library_select_all_matching')
+                    : $t('frameleaf_library_select_all_matching_count', { values: { count: resultCount } })}
+                </MenuItem>
+              {/if}
+              <!-- Phones (UI review 2026-10-30 #7): the one-line toolbar drops Slideshow and Grid / List, so they live here. -->
+              {#if phoneToolbar.current && canSlideshow}
+                <MenuItem disabled={resultCount === 0} onSelect={() => void startSlideshow()}>
+                  <Icon icon={mdiPlayBoxOutline} size="18" aria-hidden />
+                  {$t('slideshow')}
+                </MenuItem>
+              {/if}
+              {#if phoneToolbar.current && toolbarView}
+                <MenuItem onSelect={() => changeView(toolbarView === 'grid' ? 'list' : 'grid')}>
+                  <Icon
+                    icon={toolbarView === 'grid' ? mdiFormatListBulleted : mdiViewGridOutline}
+                    size="18"
+                    aria-hidden
+                  />
+                  {$t(toolbarView === 'grid' ? 'frameleaf_library_list_view' : 'frameleaf_library_grid_view')}
+                </MenuItem>
+              {/if}
+              {#if canShowInfoPanel}
+                <MenuItem onSelect={() => (inspectorOpen = !inspectorOpen)}>
+                  <Icon icon={mdiInformationOutline} size="18" aria-hidden />
+                  {$t(inspectorOpen ? 'frameleaf_work_inspector_hide' : 'frameleaf_work_inspector_show')}
+                </MenuItem>
+              {/if}
+            {/snippet}
             {#if !publicView && !bare}
               <div class="fl-library-toolbar" bind:this={toolbarStrip}>
                 <!-- Compare, Quick edit and Open in Studio live on the selection bar (September 24). -->
@@ -2146,7 +2189,7 @@
                   unappliedFields={queryApplied.unapplied}
                   view={toolbarView}
                   onViewChange={changeView}
-                  onMoreActions={libraryChrome ? () => (moreActionsOpen = true) : undefined}
+                  moreMenu={libraryChrome ? moreActions : undefined}
                   leading={toolbarStart}
                   start={tabsInToolbar ? toolbarTabs : undefined}
                   countElsewhere={tabsInToolbar && showStatusBar}
@@ -2244,7 +2287,7 @@
     {/if}
   {/if}
   {#if showStatusBar && resultCount !== 0}
-    <!-- App.jsx footer (LIB-P6): the count, the selection, "Saved on this device" and Thumbnail size. -->
+    <!-- App.jsx footer (LIB-P6): the count, any selection, a view that could not be kept, and Thumbnail size. -->
     {#if thumbnailControl}
       <LibraryStatusBar
         count={resultCount}
@@ -2325,63 +2368,6 @@
     <LibraryEmptyState icon={mdiCalendarRange} message={$t('frameleaf_library_empty')} />
   {/if}
 {/snippet}
-
-{#if moreActionsOpen}
-  <!-- Prototype `panel === "actions"`: the view's actions in one sheet. Compare is on the selection bar only. -->
-  <Dialog bind:open={moreActionsOpen} title={$t('frameleaf_library_view_actions_title')} closeLabel={$t('close')}>
-    <div class="fl-action-list">
-      {#if canSelectAllMatching}
-        <Button
-          disabled={resultCount === 0}
-          onclick={() => {
-            moreActionsOpen = false;
-            void selectEverything();
-          }}
-        >
-          {resultCount === null
-            ? $t('frameleaf_library_select_all_matching')
-            : $t('frameleaf_library_select_all_matching_count', { values: { count: resultCount } })}
-        </Button>
-      {/if}
-      <!-- Phones (UI review 2026-10-30 #7): the one-line toolbar drops Slideshow and Grid / List, so they live here. -->
-      {#if canSlideshow}
-        <span class="fl-phone-action">
-          <Button
-            disabled={resultCount === 0}
-            onclick={() => {
-              moreActionsOpen = false;
-              void startSlideshow();
-            }}
-          >
-            {$t('slideshow')}
-          </Button>
-        </span>
-      {/if}
-      {#if toolbarView}
-        <span class="fl-phone-action">
-          <Button
-            onclick={() => {
-              moreActionsOpen = false;
-              changeView(toolbarView === 'grid' ? 'list' : 'grid');
-            }}
-          >
-            {$t(toolbarView === 'grid' ? 'frameleaf_library_list_view' : 'frameleaf_library_grid_view')}
-          </Button>
-        </span>
-      {/if}
-      {#if canShowInfoPanel}
-        <Button
-          onclick={() => {
-            inspectorOpen = !inspectorOpen;
-            moreActionsOpen = false;
-          }}
-        >
-          {$t(inspectorOpen ? 'frameleaf_work_inspector_hide' : 'frameleaf_work_inspector_show')}
-        </Button>
-      {/if}
-    </div>
-  </Dialog>
-{/if}
 
 {#if helpOpen}
   <ShortcutsHelp surface={assetViewerManager.isViewing ? 'viewer' : 'timeline'} onClose={() => (helpOpen = false)} />
@@ -2586,21 +2572,6 @@
     background: var(--fl-canvas);
   }
   /* Prototype `.action-list`. */
-  .fl-action-list {
-    display: grid;
-    gap: 8px;
-  }
-  .fl-action-list :global(button) {
-    justify-content: flex-start;
-  }
-  .fl-phone-action {
-    display: grid;
-  }
-  @media (min-width: 701px) {
-    .fl-phone-action {
-      display: none;
-    }
-  }
   .fl-library-panel {
     flex: 0 0 320px;
     overflow-y: auto;

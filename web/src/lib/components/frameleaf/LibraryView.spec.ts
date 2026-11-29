@@ -1342,9 +1342,14 @@ describe('LibraryView', () => {
       expect(screen.getByTestId('frameleaf-work-inspector')).toBeInTheDocument();
 
       await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_more_actions' }));
-      expect(await screen.findByRole('heading', { name: 'frameleaf_library_view_actions_title' })).toBeInTheDocument();
-      // Compare lives on the selection bar only; the sheet does not repeat it.
-      expect(screen.queryByRole('button', { name: 'frameleaf_library_compare_selected' })).not.toBeInTheDocument();
+      // FL-1870: a popover menu like the row's other controls, not a dialog over the app.
+      const actions = await screen.findByRole('menu', { name: 'frameleaf_library_more_actions' });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(within(actions).getByRole('menuitem', { name: 'frameleaf_work_inspector_hide' })).toBeInTheDocument();
+      // Compare lives on the selection bar only; the menu does not repeat it.
+      expect(
+        within(actions).queryByRole('menuitem', { name: 'frameleaf_library_compare_selected' }),
+      ).not.toBeInTheDocument();
     });
 
     it('opens the Frameleaf shortcuts sheet on ?, with Done', async () => {

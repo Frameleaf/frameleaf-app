@@ -53,6 +53,18 @@
   const normalized = $derived(trimmed.startsWith('#') ? trimmed : `#${trimmed}`);
   const valid = $derived(isHexColor(normalized));
   const invalid = $derived(touched && trimmed !== '' && !valid);
+  /**
+   * FL-1870: Cancel and "Show matches" belong to a colour being chosen. With no draft they sat in the
+   * middle of the Filters panel and read as that panel's own footer, so they wait for a draft.
+   */
+  const drafting = $derived.by(() => {
+    const applied = colorChoiceOf(color);
+    return (
+      (trimmed === '' ? '' : normalized.toLowerCase()) !== (applied?.hex ?? '') ||
+      tolerance !== (applied?.tolerance ?? ColorTolerance.Normal) ||
+      mainOnly !== (applied?.mainOnly ?? false)
+    );
+  });
   const show = () => {
     if (valid) {
       onChange(colorFilterFrom({ hex: normalized, tolerance, mainOnly }));
@@ -128,16 +140,21 @@
     <span>{$t('frameleaf_boards_colour_main_only')}</span>
   </label>
   <p class="fl-color-note">{$t('frameleaf_boards_colour_video_note')}</p>
-  <div class="fl-color-actions">
-    {#if color}<Button variant="quiet" onclick={() => onChange(undefined)}>{$t('frameleaf_color_clear')}</Button>{/if}
-    <Button
-      onclick={() => {
-        reset();
-        onCancel?.();
-      }}>{$t('cancel')}</Button
-    >
-    <Button variant="primary" disabled={!valid} onclick={show}>{$t('frameleaf_boards_colour_show')}</Button>
-  </div>
+  {#if color || drafting}
+    <div class="fl-color-actions">
+      {#if color}<Button variant="quiet" onclick={() => onChange(undefined)}>{$t('frameleaf_color_clear')}</Button
+        >{/if}
+      {#if drafting}
+        <Button
+          onclick={() => {
+            reset();
+            onCancel?.();
+          }}>{$t('cancel')}</Button
+        >
+        <Button variant="primary" disabled={!valid} onclick={show}>{$t('frameleaf_boards_colour_show')}</Button>
+      {/if}
+    </div>
+  {/if}
 </fieldset>
 
 <style>
@@ -164,7 +181,8 @@
     min-height: 24px;
     padding: 0;
     background: var(--swatch);
-    border: 1px solid var(--fl-border);
+    /* An edge from the text colour, so white keeps its outline on a light panel and black on a dark one. */
+    border: 1px solid color-mix(in srgb, var(--fl-text) 30%, transparent);
     border-radius: 50%;
     cursor: pointer;
   }

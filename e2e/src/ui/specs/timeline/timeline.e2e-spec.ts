@@ -600,9 +600,9 @@ test.describe('Timeline', () => {
       expect(Math.abs(middle(countBox) - middle(sortBox))).toBeLessThanOrEqual(12);
 
       await more.click();
-      const sheet = page.getByRole('dialog');
-      await expect(sheet.getByRole('button', { name: 'Slideshow' })).toBeVisible();
-      await sheet.getByRole('button', { name: 'List view' }).click();
+      const sheet = page.getByRole('menu', { name: 'More library actions' });
+      await expect(sheet.getByRole('menuitem', { name: 'Slideshow' })).toBeVisible();
+      await sheet.getByRole('menuitem', { name: 'List view' }).click();
       await expect(page).toHaveURL(/%22view%22%3A%22list%22/);
 
       await timelineUtils.setLayout(page, 'Timeline');
@@ -665,10 +665,12 @@ test.describe('Timeline', () => {
       await expect(page.getByTestId('frameleaf-work-inspector')).toBeVisible();
 
       await toolbar.getByRole('button', { name: 'More library actions' }).click();
-      const actions = page.getByRole('dialog', { name: 'View actions' });
+      // FL-1870: a popover menu like the row's other controls, not a dialog over the app.
+      const actions = page.getByRole('menu', { name: 'More library actions' });
       await expect(actions).toBeVisible();
-      // Compare lives on the selection bar only; the sheet does not repeat it.
-      await expect(actions.getByRole('button', { name: 'Compare selected items' })).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: 'View actions' })).toHaveCount(0);
+      // Compare lives on the selection bar only; the menu does not repeat it.
+      await expect(actions.getByRole('menuitem', { name: 'Compare selected items' })).toHaveCount(0);
     });
 
     // FL-1390: with a mouse a control is drawn 36px tall and what is pressed is still 44px. The 4px
