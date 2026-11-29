@@ -48,6 +48,13 @@
   };
 </script>
 
+<!--
+  FL-1870: the phone drawer dims the page behind it, so it reads as a layer over the Library and a tap
+  beside it (which `clickOutside` already takes as "close") has something to land on.
+-->
+{#if isExpanded}
+  <div class="fl-sidebar-scrim" aria-hidden="true"></div>
+{/if}
 <nav
   id="sidebar"
   aria-label={ariaLabel}
@@ -113,15 +120,27 @@
     min-height: 0;
     overflow: hidden auto;
   }
-  /* Too short to pin anything without swallowing the list: the rail scrolls as one, footer last. */
-  @media (max-height: 500px) {
+  /*
+   * Too short to pin anything without swallowing the list: the rail scrolls as one, footer last. The
+   * drawer of narrower screens always does (FL-1870): on a phone the pinned footer and the workspaces
+   * left the Library list about 160px, with Favorites already cut off at rest.
+   */
+  @media (max-height: 500px), (max-width: 849px) {
     .fl-sidebar {
       overflow: hidden auto;
+      overscroll-behavior: contain;
     }
     .fl-sidebar-list {
       flex: none;
       overflow: visible;
     }
+  }
+  /* Covers the page area the rail sits in (the shell's grid), under the drawer and over the page. */
+  .fl-sidebar-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: var(--fl-scrim, rgb(0 0 0 / 40%));
   }
   /* A hidden (narrow-screen, closed) rail is zero wide: its edge must not leave a 1px hairline. */
   .fl-sidebar[inert] {

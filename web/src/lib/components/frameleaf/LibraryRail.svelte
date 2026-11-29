@@ -102,7 +102,6 @@
   import {
     mdiAccountGroupOutline,
     mdiAccountKeyOutline,
-    mdiAccountOutline,
     mdiAlertCircleOutline,
     mdiChevronDoubleLeft,
     mdiChevronDoubleRight,
@@ -184,7 +183,7 @@
   );
   const scopedHref = (href: string) => workspaceHref(href, workspaceScope, page.url.origin);
   /*
-   * FL-1796: the tree and the partners live in the session (`rail-session`), not in this rail. A
+   * FL-1796: the tree lives in the session (`rail-session`), not in this rail. A
    * rail that mounts again draws the last answer at once and reads it again behind it, instead of
    * going blank on every page.
    */
@@ -221,17 +220,12 @@
       boardsAlbums = [];
       if (authManager.authenticated) {
         void refreshAlbums();
-        void refreshPartners();
         if (boards) {
           void refreshBoardsCounts();
         }
       }
     }),
   );
-
-  /** People who share their library with this account (the prototype's partner library entry). */
-  const partners = $derived(railSession.partners ?? []);
-  const refreshPartners = () => railSession.refreshPartners();
 
   /*
    * Right-click (approved design, 2026-11-04): an album, collection or space opens its menu at the
@@ -501,7 +495,6 @@
     void refreshAlbums();
   };
   onMount(() => {
-    void refreshPartners();
     void savedSearchesStore.load();
 
     return eventManager.on({
@@ -1669,16 +1662,10 @@
               {#each tree.spaces as space (space.id)}
                 {@render spaceLink(space)}
               {/each}
-              <!-- LibraryRail.jsx: each partner's library follows the spaces ("Jamie's library"). -->
-              {#each partners as partner (partner.id)}
-                {@render railLink(
-                  $t('frameleaf_rail_partner_library', { values: { name: partner.name } }),
-                  mdiAccountOutline,
-                  Route.viewPartner({ id: partner.id }),
-                  pathname.startsWith(Route.viewPartner({ id: partner.id })),
-                  false,
-                )}
-              {/each}
+              <!--
+                No partner entry here (FL-1870): a partner's photos arrive in the viewer's own Library
+                (FL-326), so there is no separate library to open. The Sharing page lists partners.
+              -->
             {/if}
           </div>
         </div>
@@ -1933,6 +1920,10 @@
     }
     /* Boards' drawer is its "Collections and filters" sheet, which has a heading and Close of its own. */
     .fl-rail-header.is-boards {
+      display: none;
+    }
+    /* The drawer scrolls as one list (Sidebar), footer last, so nothing is hidden behind a pinned footer. */
+    .fl-rail-more-wrap {
       display: none;
     }
   }
