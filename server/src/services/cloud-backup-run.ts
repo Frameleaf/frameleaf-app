@@ -1,13 +1,14 @@
-import { type BackupResult, type Repository, backup } from '@frameleaf/backup-core';
+import { type BackupResult, type Repository, type Snapshot, backup } from '@frameleaf/backup-core';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import type { CloudBackupAsset, CloudBackupIndexRepository } from 'src/repositories/cloud-backup-index.repository.js';
 import type { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { AssetFileType } from 'src/enum.js';
 import {
   CATALOG_PATH,
   CLOUD_BACKUP_CATALOG_VERSION,
@@ -18,7 +19,7 @@ import {
   treeKey,
 } from 'src/utils/cloud-backup-catalog.js';
 import { BackupSource, type BackupSourceFile } from 'src/utils/cloud-backup-source.js';
-import { readVaultCatalog } from 'src/utils/cloud-backup-vault.js';
+import { VaultFileError, readVaultCatalog, readVaultFile } from 'src/utils/cloud-backup-vault.js';
 import {
   CLOUD_BACKUP_MANIFEST_FORMAT,
   type CloudBackupAssetDetails,
@@ -38,6 +39,7 @@ import {
   pathsBeingReplaced,
   sealedFileOwnerKeyId,
   sealedOwnerKeyIdOrUnreadable,
+  unreadableLockedKeyId,
 } from 'src/utils/locked-backup.js';
 
 /** Assets read from the library per query while the run's list of files is made. */
@@ -74,12 +76,57 @@ export type CloudBackupRunOutcome = {
   /** Files read and sent now, and files taken from the previous backup without reading them. */
   uploaded: number;
   skipped: number;
-  /** Files that were gone, and files that changed or could not be read; the next run backs those up. */
+  /** Files that could not be read and are in this backup as the last one holds them. */
+  kept: number;
+  /** Files that were gone or could not be read and are not in this backup, and files that changed while they were read. */
   missing: number;
   changed: number;
+  /** Of the missing: all but the previews and copies this server makes (`REGENERATED`). Only an older backup may hold them. */
+  unprotected: number;
   lockedKeyOwners: string[];
   lockedKeyIds: string[];
   sealedKeyIds: string[];
+};
+
+/** What this server makes from an original, and can make again: everything else is somebody's own work. */
+const REGENERATED: ReadonlySet<string> = new Set([
+  AssetFileType.FullSize,
+  AssetFileType.Preview,
+  AssetFileType.HdrPreview,
+  AssetFileType.HdrFullSize,
+  AssetFileType.Thumbnail,
+  AssetFileType.EncodedVideo,
+]);
+
+/** Enough of an encrypted Locked file to read its header. */
+const LOCKED_HEADER_MAX = 1024 * 1024;
+
+/** A file as the last backup's catalog records it, and what is known of the item it belongs to. */
+type EarlierFile = {
+  file: CloudBackupManifestFile;
+  checksum: Pick<CloudBackupAssetRecord, 'checksum' | 'checksumAlgorithm'>;
+  /** Its item may be encrypted there: an original recorded with its checksum (FL-738), or without a record. */
+  sealed: boolean;
+};
+
+const earlierKey = (role: string, subject: string | null, tree: string) => `${role}\0${subject ?? ''}\0${tree}`;
+
+const recordEarlier = (catalog: CloudBackupManifest, into: Map<string, EarlierFile>) => {
+  for (const [assetId, { checksum, checksumAlgorithm, files, ...asset }] of Object.entries(catalog.assets)) {
+    const recorded = checksum ? { checksum, checksumAlgorithm } : {};
+    for (const file of files) {
+      into.set(earlierKey(file.role, assetId, file.objectKey!), {
+        file,
+        checksum: recorded,
+        sealed: !!checksum || asset.fileCreatedAt === undefined,
+      });
+    }
+  }
+  for (const section of [catalog.profiles, catalog.lockedKeys ?? {}]) {
+    for (const [ownerId, file] of Object.entries(section)) {
+      into.set(earlierKey(file.role, ownerId, file.objectKey!), { file, checksum: {}, sealed: false });
+    }
+  }
 };
 
 /** What this server records of a backup, worked out from its catalog. */
@@ -157,8 +204,10 @@ export class CloudBackupRunner {
     const outcome = {
       uploaded: 0,
       skipped: 0,
+      kept: 0,
       missing: 0,
       changed: 0,
+      unprotected: 0,
       lockedKeyOwners: [] as string[],
       lockedKeyIds: [] as string[],
       sealedKeyIds: [] as string[],
@@ -195,6 +244,8 @@ export class CloudBackupRunner {
     await mkdir(options.scratch, { recursive: true, mode: 0o700 });
 
     let summary: CloudBackupRunSummary | undefined;
+    // files that could not be read and stay as the last backup holds them, with their size there
+    const kept = new Map<string, number>();
     const filesTotal = keys.length + files.length + 2;
     const source: BackupSource = new BackupSource(
       [
@@ -204,7 +255,15 @@ export class CloudBackupRunner {
         {
           name: 'catalog',
           files: async () => {
-            summary = await this.writeCatalog(catalogPath, source, [...keys, ...files], databaseKey, options, outcome);
+            summary = await this.writeCatalog(
+              catalogPath,
+              source,
+              [...keys, ...files],
+              databaseKey,
+              kept,
+              options,
+              outcome,
+            );
             return [{ treePath: CATALOG_PATH, path: catalogPath, required: true }];
           },
         },
@@ -218,6 +277,7 @@ export class CloudBackupRunner {
         snapshotId: options.snapshotId,
         time: new Date(options.createdAt),
         signal,
+        onKept: (path, size) => kept.set(treeKey(path), size),
         onProgress: ({ files: done, bytes, storedBytes }) =>
           options.onProgress?.({ files: done, filesTotal, bytes, storedBytes }),
       });
@@ -322,14 +382,16 @@ export class CloudBackupRunner {
    * The catalog, written to a file once the engine has been through everything else. For each file the
    * run listed it records what the snapshot holds: the hash of what the engine read, or, for a file the
    * engine took from the previous backup unread, the hash the previous catalog has for it. A file that was
-   * gone, or that could not be read to its end, is left out and counted. Memory holds one page of item
-   * details at a time.
+   * gone, or that could not be read to its end, is left out and counted, unless the engine kept what the
+   * previous backup holds of it, which is then described as that backup's catalog does (`keptCopy`). Memory
+   * holds one page of item details at a time.
    */
   private async writeCatalog(
     path: string,
     source: BackupSource,
     files: RunFile[],
     databaseKey: string,
+    kept: ReadonlyMap<string, number>,
     options: Parameters<CloudBackupRunner['run']>[0],
     outcome: Omit<CloudBackupRunOutcome, 'stored' | 'summary'>,
   ): Promise<CloudBackupRunSummary> {
@@ -341,35 +403,121 @@ export class CloudBackupRunner {
     const database = { key: databaseKey, sha256: dump.sha256, size: dump.size };
 
     // Read only when something was taken from the previous backup unread. The engine's index is loaded by now.
-    let previous: Map<string, { sha256: string; size: number }> | undefined;
+    let last: Snapshot | undefined;
+    let previous: Map<string, CloudBackupManifestFile> | undefined;
+    /** What the last backup recorded for each file of each item or person, read only when the engine kept files. */
+    const recorded = new Map<string, EarlierFile>();
     const earlier = async (tree: string) => {
       if (!previous) {
         previous = new Map();
-        const last = (await repository.listSnapshots()).at(-1);
-        if (last) {
-          const catalog = await readVaultCatalog(repository, await repository.readSnapshot(last.key));
+        const newest = (await repository.listSnapshots()).at(-1);
+        if (newest) {
+          last = await repository.readSnapshot(newest.key);
+          const catalog = await readVaultCatalog(repository, last);
           for (const file of catalogFiles(catalog)) {
-            previous.set(file.objectKey!, { sha256: file.sha256, size: file.size });
+            previous.set(file.objectKey!, file);
+          }
+          if (kept.size > 0) {
+            recordEarlier(catalog, recorded);
           }
         }
       }
       return previous.get(tree);
     };
 
+    const copy = join(options.scratch, `kept-${options.runId}`);
+    /** The bytes the last backup holds of a file, up to `limit`, in `copy` for `use`. */
+    const withStored = async <T>(tree: string, limit: number, use: () => Promise<T>): Promise<T> => {
+      const parts: Buffer[] = [];
+      let size = 0;
+      for await (const part of readVaultFile(repository, last!, tree, signal)) {
+        parts.push(part);
+        size += part.length;
+        if (size >= limit) {
+          break;
+        }
+      }
+      await writeFile(copy, Buffer.concat(parts), { mode: 0o600 });
+      try {
+        return await use();
+      } finally {
+        await rm(copy, { force: true });
+      }
+    };
+
+    /**
+     * What the last backup holds of a file that could not be read, when this one still describes it truly: the
+     * engine kept those bytes, they were recorded for this very item (or person) in this role, never only for
+     * this path, which another item may have had, and the key file an encrypted one needs is in this backup too.
+     */
+    const keptCopy = async (file: RunFile): Promise<EarlierFile | null> => {
+      const size = kept.get(file.tree);
+      if (size === undefined) {
+        return null;
+      }
+      await earlier(file.tree);
+      const before = recorded.get(earlierKey(file.role, file.assetId ?? file.ownerId, file.tree));
+      if (!before || before.file.size !== size) {
+        return null;
+      }
+      try {
+        if (file.role === LOCKED_KEY_BACKUP_ROLE) {
+          const id = await withStored(file.tree, size, () => lockedKeyFileKeyId(copy, file.ownerId!));
+          if (!id) {
+            return null;
+          }
+          keptKeyIds.set(file.ownerId!, id);
+        } else if (before.sealed) {
+          const sealed = await withStored(file.tree, LOCKED_HEADER_MAX, () => sealedFileOwnerKeyId(copy));
+          // one whose header cannot be read is opened by no key file; it is reported like one read now (FL-1500)
+          const id = sealed === unreadableLockedKeyId(copy) ? unreadableLockedKeyId(file.path) : sealed;
+          if (sealed && id === sealed && !capturedKeyIds.has(sealed)) {
+            return null;
+          }
+          if (id && !outcome.sealedKeyIds.includes(id)) {
+            outcome.sealedKeyIds.push(id);
+          }
+        }
+      } catch (error) {
+        if (error instanceof VaultFileError) {
+          return null;
+        }
+        throw error;
+      }
+      return before;
+    };
+    const keptKeyIds = new Map<string, string>();
+    const capturedKeyIds = new Set<string>();
+
+    const leftOut = async (file: RunFile): Promise<CloudBackupManifestFile | null> => {
+      const before = await keptCopy(file);
+      if (!before) {
+        outcome.missing++;
+        if (!REGENERATED.has(file.role)) {
+          outcome.unprotected++;
+        }
+        return null;
+      }
+      outcome.kept++;
+      if (file.role === 'original' && file.assetId) {
+        keptOriginals.set(file.assetId, before.checksum);
+      }
+      const { sha256, size, mtime } = before.file;
+      return { role: file.role, path: file.path, objectKey: file.tree, sha256, size, mtime };
+    };
+
     const stored = async (file: RunFile): Promise<CloudBackupManifestFile | null> => {
       const listed = source.listed.get(file.tree);
       if (!listed) {
         // gone when its folder was listed, or it could not be looked at
-        outcome[source.missing.has(file.tree) ? 'missing' : 'changed']++;
-        return null;
+        return leftOut(file);
       }
       let read: { sha256: string; size: number };
       let sealed: string | null;
       if (source.opened.has(file.tree)) {
         const hashed = source.hashed.get(file.tree);
         if (!hashed) {
-          outcome.changed++;
-          return null;
+          return leftOut(file);
         }
         read = hashed;
         // FL-738: encrypted or not as stored, whatever the file on disk is by now
@@ -404,6 +552,8 @@ export class CloudBackupRunner {
       };
     };
     const sealedOriginals = new Map<string, boolean>();
+    /** FL-738: an original kept from the last backup keeps the checksum recorded for it there, or none. */
+    const keptOriginals = new Map<string, Pick<CloudBackupAssetRecord, 'checksum' | 'checksumAlgorithm'>>();
 
     const summary: CloudBackupRunSummary = { assets: 0, files: 0, bytes: 0, originals: [], database };
     const count = (file: CloudBackupManifestFile) => {
@@ -412,6 +562,24 @@ export class CloudBackupRunner {
     };
     const profiles: string[] = [];
     const lockedKeys: string[] = [];
+    // the key files first: an encrypted file kept from the last backup needs its key file in this one
+    for (const file of files) {
+      if (file.role !== LOCKED_KEY_BACKUP_ROLE || !file.ownerId) {
+        continue;
+      }
+      const entry = await stored(file);
+      if (!entry) {
+        continue;
+      }
+      count(entry);
+      lockedKeys.push(`${JSON.stringify(file.ownerId)}:${JSON.stringify(entry)}`);
+      outcome.lockedKeyOwners.push(file.ownerId);
+      const id = keptKeyIds.get(file.ownerId) ?? (await lockedKeyFileKeyId(file.path, file.ownerId));
+      if (id) {
+        outcome.lockedKeyIds.push(id);
+        capturedKeyIds.add(id);
+      }
+    }
     const albumIds = new Set<string>();
     const people = new Map<string, { ownerId: string; personId: string }>();
     const byItem = files
@@ -474,6 +642,7 @@ export class CloudBackupRunner {
             ...(known && {
               // FL-738: the item's checksum is kept only for an original that is encrypted in this backup
               ...backupRecordFor(known.record, !!original && (sealedOriginals.get(assetId) ?? false)),
+              ...keptOriginals.get(assetId),
               details: known.details,
             }),
           });
@@ -484,7 +653,7 @@ export class CloudBackupRunner {
       }
 
       for (const file of files) {
-        if (file.assetId !== null) {
+        if (file.assetId !== null || file.role === LOCKED_KEY_BACKUP_ROLE) {
           continue;
         }
         const entry = await stored(file);
@@ -492,16 +661,7 @@ export class CloudBackupRunner {
           continue;
         }
         count(entry);
-        if (file.role === LOCKED_KEY_BACKUP_ROLE) {
-          lockedKeys.push(`${JSON.stringify(file.ownerId)}:${JSON.stringify(entry)}`);
-          outcome.lockedKeyOwners.push(file.ownerId);
-          const id = await lockedKeyFileKeyId(file.path, file.ownerId);
-          if (id) {
-            outcome.lockedKeyIds.push(id);
-          }
-        } else {
-          profiles.push(`${JSON.stringify(file.ownerId)}:${JSON.stringify(entry)}`);
-        }
+        profiles.push(`${JSON.stringify(file.ownerId)}:${JSON.stringify(entry)}`);
       }
       const albums = await index.getAlbumRecords([...albumIds]);
       const persons = await index.getPersonRecords(people.values().toArray());

@@ -3,6 +3,7 @@ import {
   AssetBulkUploadCheckResult,
   AssetMediaResponseDto,
   AssetMediaStatus,
+  AssetRejectReason,
   AssetUploadAction,
   AssetVisibility,
   Permission,
@@ -18,6 +19,7 @@ import {
   getAllAlbums,
   getSupportedMediaTypes,
   getUploadLimits,
+  lockAssets,
   resumeResumableUpload,
   startResumableUpload,
 } from '@frameleaf/sdk';
@@ -41,8 +43,11 @@ const UPLOAD_WATCH_STABLE_MS = 5000;
 
 // TODO figure out why `id` is missing
 type AssetBulkUploadCheckResults = Array<AssetBulkUploadCheckResult & { id: string }>;
-/** `duplicate` marks an upload the server answered as a duplicate: it kept the asset it had, without this file's XMP. */
-type Asset = { id: string; filepath: string; duplicate?: true };
+/**
+ * `duplicate` marks an upload the server answered as a duplicate: it kept the asset it had, without this file's XMP.
+ * `isTrashed` marks a duplicate whose only copy on the server is in Trash.
+ */
+type Asset = { id: string; filepath: string; duplicate?: true; isTrashed?: true };
 
 export interface UploadOptionsDto {
   recursive?: boolean;
@@ -207,10 +212,61 @@ const scan = async (pathsToCrawl: string[], options: UploadOptionsDto) => {
   return files;
 };
 
+/**
+ * The item the server already has for each file, by the file's path. Every file is submitted once per digest, so a
+ * match on either digest counts, and one outside Trash comes before one in it.
+ */
+const findMatches = (results: AssetBulkUploadCheckResults) => {
+  const matches = new Map<string, Asset>();
+  for (const { id: filepath, assetId, action, reason, isTrashed } of results) {
+    if (action === AssetUploadAction.Accept || reason !== AssetRejectReason.Duplicate || !assetId) {
+      continue;
+    }
+    const known = matches.get(filepath);
+    if (!known || (known.isTrashed && !isTrashed)) {
+      matches.set(filepath, { id: assetId, filepath, ...(isTrashed && { isTrashed }) });
+    }
+  }
+  return matches;
+};
+
+const LOCK_BATCH_SIZE = 100;
+
+/**
+ * Locks every copy outside Trash the server named, in small groups; a group the server refuses is locked one item at a
+ * time, so one refusal never fails the others. Returns the files with a copy that could not be locked, with the reason.
+ */
+const lockMatches = async (results: AssetBulkUploadCheckResults) => {
+  const files = new Map<string, Set<string>>();
+  for (const { id: filepath, assetId, action, reason, isTrashed } of results) {
+    if (action === AssetUploadAction.Accept || reason !== AssetRejectReason.Duplicate || !assetId || isTrashed) {
+      continue;
+    }
+    files.set(assetId, (files.get(assetId) ?? new Set()).add(filepath));
+  }
+  const failed = new Map<string, unknown>();
+  for (const ids of chunk(files.keys().toArray(), LOCK_BATCH_SIZE)) {
+    try {
+      await lockAssets({ bulkIdsDto: { ids } });
+    } catch {
+      for (const id of ids) {
+        try {
+          await lockAssets({ bulkIdsDto: { ids: [id] } });
+        } catch (error) {
+          for (const filepath of files.get(id)!) {
+            failed.set(filepath, error);
+          }
+        }
+      }
+    }
+  }
+  return failed;
+};
+
 /** `hashes` receives each hashed file's SHA-256, so a resumable upload doesn't read the file twice. */
 export const checkForDuplicates = async (
   files: string[],
-  { concurrency, skipHash, progress }: UploadOptionsDto,
+  { concurrency, dryRun, skipHash, progress, visibility, watch }: UploadOptionsDto,
   hashes = new Map<string, string>(),
 ) => {
   if (skipHash) {
@@ -267,6 +323,9 @@ export const checkForDuplicates = async (
 
     const newFiles: string[] = [];
     const duplicates: Asset[] = [];
+    let deletedCount = 0;
+    let unnamedCount = 0;
+    const lockFailures = new Map<string, unknown>();
 
     const checkBulkUploadQueue = new Queue<AssetBulkUploadCheckItem[], void>(
       async (assets: AssetBulkUploadCheckItem[]) => {
@@ -274,27 +333,37 @@ export const checkForDuplicates = async (
 
         const results = response.results as AssetBulkUploadCheckResults;
 
-        // Every file is submitted once per digest (see below), so results are
-        // aggregated by `id` (the file path): a reject on any digest means the
-        // server already has the file.
-        const checkedFiles = new Set<string>();
-        const duplicateAssetIds = new Map<string, string>();
-        for (const { id: filepath, assetId, action } of results) {
-          checkedFiles.add(filepath);
-          if (action !== AssetUploadAction.Accept) {
-            // rejects are always duplicates
-            duplicateAssetIds.set(filepath, assetId as string);
-          }
-        }
+        const checkedFiles = new Set(results.map(({ id }) => id));
+        const matches = findMatches(results);
+        // refused without a copy to name: deleted by the account, or an item this session does not see
+        const refused = new Map(
+          results
+            .filter(
+              ({ action, reason }) =>
+                action !== AssetUploadAction.Accept && reason !== AssetRejectReason.UnsupportedFormat,
+            )
+            .map(({ id, deletedByOwner }) => [id, deletedByOwner]),
+        );
+
+        // Into Locked, a file the library already has is not sent, so its copies are locked here. One the server does
+        // not name is sent: the server locks it.
+        const isLockedUpload = visibility === AssetVisibility.Locked;
+        const unlocked = isLockedUpload && !dryRun ? await lockMatches(results) : new Map<string, unknown>();
 
         // Update progress based on total size of processed files
         let processedSize = 0;
         for (const filepath of checkedFiles) {
-          const duplicateAssetId = duplicateAssetIds.get(filepath);
-          if (duplicateAssetId === undefined) {
+          const duplicate = matches.get(filepath);
+          if (unlocked.has(filepath)) {
+            lockFailures.set(filepath, unlocked.get(filepath));
+          } else if (duplicate) {
+            duplicates.push(duplicate);
+          } else if (!refused.has(filepath) || (isLockedUpload && !refused.get(filepath))) {
             newFiles.push(filepath);
+          } else if (refused.get(filepath)) {
+            deletedCount++;
           } else {
-            duplicates.push({ id: duplicateAssetId, filepath });
+            unnamedCount++;
           }
 
           const stats = statsMap.get(filepath);
@@ -353,6 +422,12 @@ export const checkForDuplicates = async (
     multiBar = undefined;
 
     console.log(`Found ${newFiles.length} new files and ${duplicates.length} duplicate${s(duplicates.length)}`);
+    if (deletedCount > 0) {
+      console.log(`Skipped ${deletedCount} file${s(deletedCount)} deleted in Frameleaf`);
+    }
+    if (unnamedCount > 0) {
+      console.log(`Skipped ${unnamedCount} file${s(unnamedCount)} the server has but does not show here`);
+    }
 
     // Report failures
     const failedTasks = queue.tasks.filter((task) => task.status === 'failed');
@@ -373,7 +448,15 @@ export const checkForDuplicates = async (
         }
       }
     }
-    if (failedTasks.length > 0 || failedChecks.length > 0) {
+    // A copy that could not be locked is no confirmed duplicate: the file is neither sent nor deleted.
+    if (lockFailures.size > 0) {
+      console.log(`Failed to move ${lockFailures.size} existing item${s(lockFailures.size)} to Locked:`);
+      for (const [filepath, error] of lockFailures) {
+        console.log(`- ${filepath} - ${error}`);
+      }
+    }
+    // a watch goes on to later files, so one failure is not how the whole run went
+    if (!watch && (failedTasks.length > 0 || failedChecks.length > 0 || lockFailures.size > 0)) {
       process.exitCode = 1;
     }
 
@@ -501,6 +584,9 @@ export const uploadFiles = async (
     console.log(`Failed to upload ${failedTasks.length} asset${s(failedTasks.length)}:`);
     for (const task of failedTasks) {
       console.log(`- ${task.data} - ${task.error}`);
+    }
+    if (!options.watch) {
+      process.exitCode = 1;
     }
   }
 
@@ -736,12 +822,99 @@ const sidecarsInUse = (dir: string, selected: Set<string>): Set<string> | false 
   return inUse;
 };
 
+/**
+ * Asks the server again about files that are duplicates, hashed as they are now: the copy may since have gone to Trash
+ * or been removed, and an upload's answer names neither Trash nor, for an item this session may not see, the copy.
+ * `confirmed` holds each file that may be deleted, as it was when hashed.
+ */
+const confirmDuplicates = async (filepaths: string[], concurrency: number) => {
+  const confirmed = new Map<string, Stats>();
+  const trashed: string[] = [];
+  const unconfirmed: string[] = [];
+  const hashed = new Map<string, { stats: Stats; items: AssetBulkUploadCheckItem[] }>();
+  for (const batch of chunk(filepaths, concurrency)) {
+    await Promise.all(
+      batch.map(async (filepath) => {
+        try {
+          const stats = await stat(filepath);
+          const { sha1, sha256 } = await hashFile(filepath);
+          hashed.set(filepath, {
+            stats,
+            items: [
+              { id: filepath, checksum: sha256 },
+              { id: filepath, checksum: sha1 },
+            ],
+          });
+        } catch (error) {
+          unconfirmed.push(filepath);
+          console.log(`Failed to read ${filepath}: ${error}`);
+        }
+      }),
+    );
+  }
+  // every file is hashed before the first question, so the answers are fresh when files are deleted
+  for (const batch of chunk([...hashed], 2500)) {
+    let matches = new Map<string, Asset>();
+    try {
+      const { results } = await checkBulkUpload({
+        assetBulkUploadCheckDto: { assets: batch.flatMap(([, { items }]) => items) },
+      });
+      matches = findMatches(results as AssetBulkUploadCheckResults);
+    } catch (error) {
+      console.log(`Failed to check ${batch.length} duplicate${s(batch.length)}: ${error}`);
+    }
+    for (const [filepath, { stats }] of batch) {
+      const match = matches.get(filepath);
+      if (!match) {
+        unconfirmed.push(filepath);
+      } else if (match.isTrashed) {
+        trashed.push(filepath);
+      } else {
+        confirmed.set(filepath, stats);
+      }
+    }
+  }
+  return { confirmed, trashed, unconfirmed };
+};
+
+const isUnchanged = async (filepath: string, known: Stats) => {
+  try {
+    const { size, mtimeMs } = await stat(filepath);
+    return size === known.size && mtimeMs === known.mtimeMs;
+  } catch {
+    return false;
+  }
+};
+
+const reportKept = (files: string[], reason: string) => {
+  if (files.length > 0) {
+    console.log(`Keeping ${files.length} local file${s(files.length)}, because ${reason}:`);
+    for (const filepath of files) {
+      console.log(`- ${filepath}`);
+    }
+  }
+};
+
 export const deleteFiles = async (uploaded: Asset[], duplicates: Asset[], options: UploadOptionsDto): Promise<void> => {
+  const candidates = [
+    ...(options.delete ? uploaded.filter(({ duplicate }) => duplicate) : []),
+    ...(options.deleteDuplicates ? duplicates : []),
+  ];
+  const trashed = candidates.filter(({ isTrashed }) => isTrashed).map(({ filepath }) => filepath);
+  const others = new Set(candidates.map(({ filepath }) => filepath)).difference(new Set(trashed));
+  // a dry run deletes nothing, so it goes by the first check
+  const { confirmed, unconfirmed, ...checked } = await confirmDuplicates(
+    options.dryRun ? [] : [...others],
+    options.concurrency,
+  );
+  trashed.push(...checked.trashed);
+  reportKept(trashed, 'the copy on the server is in Trash');
+  reportKept(unconfirmed, 'the server did not confirm that it has a copy outside Trash');
   const files = new Set(
     [...(options.delete ? uploaded : []), ...(options.deleteDuplicates ? duplicates : [])].map(
       ({ filepath }) => filepath,
     ),
-  );
+  ).difference(new Set([...trashed, ...unconfirmed]));
   const fileCount = files.size;
 
   if (options.dryRun) {
@@ -760,6 +933,7 @@ export const deleteFiles = async (uploaded: Asset[], duplicates: Asset[], option
   );
   deletionProgress.start(fileCount, 0);
 
+  const changed: string[] = [];
   const keptSidecars = new Set<string>();
   try {
     const sidecars = new Set<string>();
@@ -795,7 +969,16 @@ export const deleteFiles = async (uploaded: Asset[], duplicates: Asset[], option
       sidecars.delete(sidecar);
     }
     for (const batch of chunk(files.values().toArray(), options.concurrency)) {
-      await Promise.all(batch.map((filepath) => unlink(filepath)));
+      await Promise.all(
+        batch.map(async (filepath) => {
+          const checked = confirmed.get(filepath);
+          if (checked && !(await isUnchanged(filepath, checked))) {
+            changed.push(filepath);
+          } else {
+            await unlink(filepath);
+          }
+        }),
+      );
       deletionProgress.increment(batch.length);
     }
     // Shared sidecars are removed once, after all selected originals were removed.
@@ -805,6 +988,7 @@ export const deleteFiles = async (uploaded: Asset[], duplicates: Asset[], option
   } finally {
     deletionProgress.stop();
   }
+  reportKept(changed, 'the file changed or is gone since it was checked');
   if (keptSidecars.size > 0) {
     console.log(
       `Kept ${keptSidecars.size} XMP sidecar${s(keptSidecars.size)} of duplicates, which the server doesn't have`,

@@ -139,15 +139,11 @@
     }
   };
 
-  // The recovery key is shown once: the dialog stays until it is saved.
-  const requestClose = () => {
-    if (step !== 'recovery' || saved) {
-      open = false;
-    }
-  };
+  // The recovery key is shown once: the dialog stays while it is being made and until it is saved.
+  const mustStay = $derived(working || (step === 'recovery' && !saved));
 </script>
 
-<Dialog title={titles[step]} closeLabel={$t('close')} size="medium" bind:open onRequestClose={requestClose}>
+<Dialog title={titles[step]} closeLabel={$t('close')} size="medium" bind:open stay={mustStay}>
   <div class="le-form">
     {#if step === 'how'}
       <p>{$t('frameleaf_le_on_how_body')}</p>

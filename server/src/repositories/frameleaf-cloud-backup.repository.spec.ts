@@ -118,6 +118,19 @@ describe(FrameleafCloudBackupRepository.name, () => {
     expect(requestJson).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ body: report }));
   });
 
+  it('asks for the number of the newest signed backup Cloud holds', async () => {
+    const vaultId = 'f0000000-0000-4000-8000-000000000001';
+    const answer = { snapshots: [], nextAfterSequence: null };
+    requestJson.mockResolvedValueOnce({ ...answer, head: { sequence: 7, digest: 'c'.repeat(64) } });
+    await expect(sut.lastReportedSnapshot(target, vaultId)).resolves.toBe(7);
+    expect(requestJson.mock.calls[0][1]).toEqual({
+      url: `https://api.frameleaf.test/v2/backup/snapshots?vaultId=${vaultId}&afterSequence=0&limit=1`,
+      dpop: target.token,
+    });
+    requestJson.mockResolvedValueOnce({ ...answer, head: null });
+    await expect(sut.lastReportedSnapshot(target, vaultId)).resolves.toBe(0);
+  });
+
   it('sends only the v2 signed descriptor and wrapped package, and deletes every package for that vault', async () => {
     const vaultId = 'f0000000-0000-4000-8000-000000000001';
     const record: BackupSnapshotRecord = {

@@ -307,10 +307,12 @@ describe(ImportConnectorWorkerService.name, () => {
         locked: false,
       });
     }),
-    getAlbumFor: vi.fn((_owner: string, folder: string) => Promise.resolve(albumOf.get(folder))),
+    getAlbumFor: vi.fn((_owner: string, source: string, folder: string) =>
+      Promise.resolve(albumOf.get(`${source}/${folder}`)),
+    ),
     isFolderAlbumRemoved: vi.fn().mockResolvedValue(false),
-    setAlbumFor: vi.fn((_owner: string, folder: string, albumId: string) => {
-      albumOf.set(folder, albumId);
+    setAlbumFor: vi.fn((_owner: string, source: string, folder: string, albumId: string) => {
+      albumOf.set(`${source}/${folder}`, albumId);
       return Promise.resolve(albumId);
     }),
     withImport: vi.fn(
@@ -539,6 +541,8 @@ describe(ImportConnectorWorkerService.name, () => {
     expect(albumNamed('Italy')).toHaveLength(2);
     expect(albumNamed('Camera')).toEqual([library[0].id]);
     expect(albumNames.size).toBe(2);
+    // FL-1840: the mapping belongs to the connection that made the album
+    expect(takeout.setAlbumFor).toHaveBeenCalledWith(ownerId, connectionId, expect.any(String), expect.any(String));
     // Activity names the connection, not Google Photos.
     expect(assetMedia.uploadAsset.mock.calls[0][5]).toEqual({ origin: 'import', label: 'My Nextcloud' });
     // Staging is emptied as each file goes into the library.

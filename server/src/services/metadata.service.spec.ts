@@ -37,7 +37,7 @@ import { videoInfoStub } from 'test/fixtures/media.stub.js';
 import { tagStub } from 'test/fixtures/tag.stub.js';
 import { getForMetadataExtraction, getForSidecarWrite } from 'test/mappers.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
-import { factory } from 'test/small.factory.js';
+import { factory, newUuid } from 'test/small.factory.js';
 import { ServiceMocks, automock, newTestService } from 'test/utils.js';
 
 const forSidecarJob = (
@@ -3270,6 +3270,20 @@ describe(MetadataService.name, () => {
         userId: motionAsset.ownerId,
         assetId: motionAsset.id,
       });
+    });
+
+    it('keeps the motion part a photo already has', async () => {
+      const asset = AssetFactory.create({ livePhotoVideoId: newUuid() });
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+      mocks.asset.findLivePhotoMatch.mockResolvedValue(AssetFactory.create({ type: AssetType.Video }));
+      mockReadTags({ ContentIdentifier: 'CID' });
+
+      await sut.handleMetadataExtraction({ id: asset.id });
+
+      expect(mocks.asset.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({ visibility: AssetVisibility.Hidden }),
+      );
+      expect(mocks.album.removeAssetsFromAll).not.toHaveBeenCalled();
     });
 
     it('should search by libraryId', async () => {

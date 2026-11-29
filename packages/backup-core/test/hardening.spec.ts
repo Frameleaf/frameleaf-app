@@ -162,6 +162,38 @@ describe('backup', () => {
     expect((await content(repository, third.snapshot, ['docs', 'b.txt'])).toString()).toBe('beta');
   });
 
+  it('keeps what the last backup held of a file it cannot read, while all of it is still stored', async () => {
+    const { store, repository } = await fresh();
+    await backup(repository, made({ 'a.bin': Buffer.from('alpha'), 'b.bin': Buffer.from('beta') }), { packTarget });
+    const inner = made({ 'a.bin': Buffer.from('alpha, edited'), 'b.bin': Buffer.from('never read') });
+    const failing: Source = {
+      list: (path) => inner.list(path),
+      read: (path) => {
+        if (path[0] === 'b.bin') {
+          throw new Error('EIO: i/o error, read');
+        }
+        return inner.read(path);
+      },
+    };
+    const kept: Array<[string, number]> = [];
+    const onKept = (path: string[], size: number) => kept.push([path.join('/'), size]);
+    const second = await backup(repository, failing, { packTarget, onKept });
+    expect(second.problems).toEqual([{ path: ['b.bin'], message: 'EIO: i/o error, read' }]);
+    expect(kept).toEqual([['b.bin', 4]]);
+    expect((await content(repository, second.snapshot, ['a.bin'])).toString()).toBe('alpha, edited');
+    expect((await content(repository, second.snapshot, ['b.bin'])).toString()).toBe('beta');
+
+    // once it can be read again it is, and one whose chunks are gone is left out as before
+    const third = await backup(repository, inner, { packTarget });
+    expect((await content(repository, third.snapshot, ['b.bin'])).toString()).toBe('never read');
+    await repository.recordDamagedPacks([...repository.index.values()].map(({ pack }) => pack));
+    const later = await Repository.open(store, { rootKey });
+    kept.length = 0;
+    const fourth = await backup(later, failing, { packTarget, onKept });
+    expect(kept).toEqual([]);
+    expect((await listFolder(later, fourth.snapshot, [])).map((entry) => entry.name)).toEqual(['a.bin']);
+  });
+
   // Root may look inside any folder, so there is nothing to refuse it.
   it.skipIf(process.getuid?.() === 0)('lists a folder whose entries it may not look at, one problem each', async () => {
     await mkdir(join(work, 'shut'));

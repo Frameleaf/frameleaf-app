@@ -28,6 +28,7 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
     wal_buffers: '32MB',
+    max_connections: '200',
   });
   // A "16 GB" host reports a little less; rounding keeps it in the 16 GB tier
   assert.deepEqual(settings(15.6 * GiB), {
@@ -41,6 +42,7 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
     wal_buffers: '64MB',
+    max_connections: '200',
   });
   assert.deepEqual(settings(128 * GiB), {
     shm_size: '2048mb',
@@ -53,6 +55,7 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
     wal_buffers: '64MB',
+    max_connections: '200',
   });
   assert.equal(settings(1024 * GiB).shared_buffers, '8192MB');
   assert.equal(settings(1024 * GiB).effective_cache_size, '32768MB');
@@ -68,6 +71,7 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
     wal_buffers: '4MB',
+    max_connections: '200',
   });
   assert.equal(settings(512 * 2 ** 20).shared_buffers, '128MB');
   assert.deepEqual(postgresTuning(125.7 * GiB), postgresTuning(125.8 * GiB));

@@ -151,9 +151,14 @@ export class Fencing {
    * Other containers that can write to these folders (a backup tool, a file manager, an app sharing an external
    * library). Never a refusal: people share these folders on purpose, so Manager only says who else can write.
    */
-  async mediaWriters(media: Mount[], installation?: Installation, workers: string[] = []): Promise<string[]> {
+  async mediaWriters(
+    media: Mount[],
+    installation?: Installation,
+    workers: string[] = [],
+    { autostart: withAutostart = true } = {},
+  ): Promise<string[]> {
     const all = await this.docker.inventory();
-    const autostart = this.autostartFile ? await this.readAutostart() : '';
+    const autostart = withAutostart && this.autostartFile ? await this.readAutostart() : '';
     const names = new Set(autostart.split('\n').map((line) => line.trim().split(/\s+/)[0]));
     return all
       .filter((c) => {
@@ -176,7 +181,11 @@ export class Fencing {
     const database: Mount[] = installation?.databaseRoot
       ? [{ type: 'bind', source: installation.databaseRoot, target: '', readOnly: false }]
       : [];
-    const writers = await this.mediaWriters([...media, ...database], installation, workers);
+    // A lookup that fails is only a warning that could not be given.
+    const writers = await this.mediaWriters([...media, ...database], installation, workers).catch((error) => {
+      console.warn(`manager: could not check which other containers can write to Frameleaf's folders: ${error?.message ?? error}`);
+      return [] as string[];
+    });
     if (writers.length) console.warn(`manager: other containers can write to Frameleaf's folders: ${writers.join(', ')}`);
   }
   async stop(source: Source | SourceFence): Promise<void> {

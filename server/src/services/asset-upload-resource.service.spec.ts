@@ -12,6 +12,7 @@ import type { AssetUploadResource } from 'src/repositories/asset-upload-resource
 import { AssetUploadResourceController } from 'src/controllers/asset-upload-resource.controller.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
+import { AssetVisibility } from 'src/enum.js';
 import { MediaDownloadError } from 'src/repositories/media-downloader.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
@@ -93,6 +94,8 @@ describe('resumable asset byte commit boundaries', () => {
       lockedMany: vi.fn(),
       publishLivePhoto: vi.fn(),
       livePhotoPairIngested: vi.fn(() => Promise.resolve(false)),
+      endPublished: vi.fn(() => Promise.resolve()),
+      recordLockedCopies: vi.fn(() => Promise.resolve()),
       completeDuplicate: vi.fn(() => Promise.resolve(undefined)),
       claimIngestion: vi.fn(() => Promise.resolve(undefined)),
       publish: vi.fn(() => {
@@ -117,6 +120,10 @@ describe('resumable asset byte commit boundaries', () => {
       restoreLostOriginal: vi.fn((): Promise<{ id: string; visible: boolean } | undefined> =>
         Promise.resolve(undefined),
       ),
+      mayLockExisting: vi.fn(() => true),
+      requireMayLockDuplicates: vi.fn(() => Promise.resolve()),
+      lockUploadedDuplicates: vi.fn(() => Promise.resolve()),
+      lockExistingCopy: vi.fn(() => Promise.resolve()),
       getUploadAssetIdByChecksum: vi.fn(() => Promise.resolve({ id: 'asset' })),
       canSeeUploadResult: vi.fn(() => Promise.resolve(false)),
     };
@@ -221,6 +228,142 @@ describe('resumable asset byte commit boundaries', () => {
     const expiry = new Date(h.row().expiresAt as unknown as Date).getTime();
     expect(expiry).toBeGreaterThanOrEqual(before + 7 * 86_400_000);
     expect(expiry).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
+  });
+
+  describe('an upload into Locked (FL-1852)', () => {
+    const verified = (visibility?: AssetVisibility) => {
+      const h = setup();
+      h.mutate({
+        state: 'verified',
+        finalPath: join(folder, 'verified.jpg'),
+        verifiedChecksum: h.row().expectedChecksum,
+        legacyChecksum: Buffer.alloc(20),
+        metadata: { ...h.row().metadata, visibility },
+      });
+      return h;
+    };
+
+    it('locks the copies the library holds before it is complete, each once and never what it created', async () => {
+      const h = verified(AssetVisibility.Locked);
+      h.mutate({
+        state: 'published',
+        resultStatus: AssetMediaStatus.DUPLICATE,
+        resultAssetId: 'copy',
+        metadata: { ...h.row().metadata, lockedCopies: ['before'] },
+      });
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.media.lockUploadedDuplicates).toHaveBeenCalledWith(
+        auth,
+        h.row().metadata,
+        [h.row().expectedChecksum, Buffer.alloc(20)],
+        expect.objectContaining({ done: ['before'] }),
+      );
+      expect(h.uploads.completeDuplicate).toHaveBeenCalledOnce();
+
+      h.mutate({ resultStatus: AssetMediaStatus.CREATED, resultAssetId: 'made' });
+      h.uploads.claimIngestion.mockResolvedValue(h.row() as never);
+      Object.assign(h.uploads, { checkIngestion: vi.fn(() => Promise.resolve()) });
+      await h.service['finalize'](auth, h.row().id, async () => {}).catch(() => {});
+      expect(h.media.lockUploadedDuplicates).toHaveBeenLastCalledWith(
+        auth,
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ done: ['before', 'made'] }),
+      );
+    });
+
+    it('ends when a copy that appeared while it was published may not be locked', async () => {
+      const h = verified(AssetVisibility.Locked);
+      h.mutate({ state: 'published', resultStatus: AssetMediaStatus.DUPLICATE, resultAssetId: 'copy' });
+      h.media.lockUploadedDuplicates.mockRejectedValue(new ForbiddenException('asset.update'));
+      await expect(h.service['finalize'](auth, h.row().id, async () => {})).rejects.toThrow('asset.update');
+      expect(h.uploads.endPublished).toHaveBeenCalledWith(h.row().id, auth.user.id);
+      expect(h.uploads.completeDuplicate).not.toHaveBeenCalled();
+    });
+
+    it('locks the photo the upload put back', async () => {
+      const h = verified(AssetVisibility.Locked);
+      h.media.restoreLostOriginal.mockResolvedValue({ id: 'put-back', visible: true });
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.media.lockExistingCopy).toHaveBeenCalledWith(auth, h.row().metadata, 'put-back', expect.anything());
+    });
+
+    it('refuses before anything is put back, and is cancelled so recovery never does it', async () => {
+      const h = verified(AssetVisibility.Locked);
+      h.mutate({ metadata: { ...h.row().metadata, mayLockExisting: false } });
+      h.media.requireMayLockDuplicates.mockRejectedValue(new ForbiddenException('asset.update'));
+      await expect(h.service['finalize'](auth, h.row().id, async () => {})).rejects.toThrow('asset.update');
+      expect(h.media.requireMayLockDuplicates).toHaveBeenCalledWith(
+        auth,
+        expect.objectContaining({ mayLockExisting: false }),
+        expect.anything(),
+      );
+      expect(h.media.restoreLostOriginal).not.toHaveBeenCalled();
+      expect(h.media.lockUploadedDuplicates).not.toHaveBeenCalled();
+      expect(h.row().state).toBe('cancelled');
+    });
+
+    it('remembers, for whoever finishes it, that its key may not lock what is here', async () => {
+      const h = setup();
+      const create = vi.fn((_id: string, _owner: string, _input: { metadata: object }) => Promise.resolve(h.row()));
+      Object.assign(h.uploads, { create });
+      h.media.mayLockExisting.mockReturnValue(false);
+      const headers = {
+        'upload-draft-interop-version': '9',
+        'upload-complete': '?0',
+        'content-type': 'image/jpeg',
+        'repr-digest': `sha-256=:${h.row().expectedChecksum.toString('base64')}:`,
+        'asset-metadata': Buffer.from(
+          JSON.stringify({
+            filename: 'photo.jpg',
+            fileCreatedAt: new Date().toISOString(),
+            fileModifiedAt: new Date().toISOString(),
+            visibility: 'locked',
+          }),
+        ).toString('base64url'),
+      };
+      await h.service.create(auth, headers, Readable.from([]), vi.fn());
+      expect(create.mock.calls[0][2].metadata).toMatchObject({ mayLockExisting: false });
+    });
+
+    it('tries a published duplicate again until its copy is locked', async () => {
+      const h = verified(AssetVisibility.Locked);
+      h.mutate({
+        state: 'published',
+        ingested: false,
+        resultStatus: AssetMediaStatus.DUPLICATE,
+        resultAssetId: 'copy',
+      });
+      h.media.lockUploadedDuplicates.mockRejectedValueOnce(new Error('database gone'));
+      await expect(h.service['finalize'](auth, h.row().id, async () => {})).rejects.toThrow('database gone');
+      expect(h.uploads.completeDuplicate).not.toHaveBeenCalled();
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.media.lockUploadedDuplicates).toHaveBeenCalledTimes(2);
+      expect(h.uploads.completeDuplicate).toHaveBeenCalledOnce();
+    });
+
+    it('locks nothing for a Live Photo pair that could not be created', async () => {
+      const h = verified(AssetVisibility.Locked);
+      h.mutate({ state: 'pair-verified', metadata: { ...h.row().metadata, publication: 'live-photo' } });
+      vi.spyOn(h.service as unknown as { finalize: () => Promise<AssetUploadResource> }, 'finalize').mockImplementation(
+        () => Promise.resolve(h.row()),
+      );
+      h.rateLimits.claimUploadStream.mockResolvedValue(true);
+      h.rateLimits.isUploadStreamCurrent.mockResolvedValue(true);
+      h.uploads.lockedMany.mockImplementation((_ids, _owner, callback) => callback({}, [h.row(), h.row()]));
+      h.uploads.publishLivePhoto.mockRejectedValue(new ConflictException('already here'));
+      await expect(
+        h.service.commitLivePhoto(auth, { stillResourceId: 'still', videoResourceId: 'video' }),
+      ).rejects.toThrow('already here');
+      expect(h.media.lockUploadedDuplicates).not.toHaveBeenCalled();
+    });
+
+    it('locks nothing for another destination', async () => {
+      const h = verified();
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.uploads.publish).toHaveBeenCalledOnce();
+      expect(h.media.lockUploadedDuplicates).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps completed Connect bytes private until an explicit authorized commit', async () => {

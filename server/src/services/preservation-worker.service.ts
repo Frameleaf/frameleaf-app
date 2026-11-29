@@ -348,6 +348,7 @@ export class PreservationWorkerService {
           this.operations.heartbeat(job.operation.id, job.claimToken, PRESERVATION_LEASE_MS, {
             requireActiveClaim: true,
           }),
+        leaseMs: PRESERVATION_LEASE_MS,
         stopped: () => this.stopping,
       },
       () => this.runClaim(job),

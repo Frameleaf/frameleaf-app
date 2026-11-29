@@ -585,6 +585,27 @@ describe('Buddy production run controls and checkpoints', () => {
     expect(release).not.toHaveBeenCalled();
   });
 
+  it.each(['handed back', 'cancelled'])('shows a run whose execution ends as paused once it is %s', async (how) => {
+    const { worker, operation, transport, operations, repository, release } = fixture;
+    operation.claimToken = 'first-claim';
+    operations.heartbeat.mockResolvedValue(false);
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: Date.now() });
+    transport.onUpload = async () => {
+      if (how === 'cancelled') operation.cancelRequestedAt = new Date();
+      await vi.advanceTimersByTimeAsync(5000);
+    };
+    await worker.run(operation, 'first-claim');
+    expect(await repository.state()).toMatchObject({ run: { state: 'paused' } });
+    expect(operations.fail).not.toHaveBeenCalled();
+    if (how === 'cancelled') {
+      expect(operations.acknowledgeCancel).toHaveBeenCalledOnce();
+      expect(release).toHaveBeenCalledExactlyOnceWith(operation.id);
+    } else {
+      expect(operations.requeue).toHaveBeenCalledOnce();
+      expect(release).not.toHaveBeenCalled();
+    }
+  });
+
   it('does not commit a restore point when pairing revocation is learned during an upload', async () => {
     const { worker, operation, transport, operations, repository, capturePath, captureBytes, release, state } = fixture;
     transport.onUpload = async () => {

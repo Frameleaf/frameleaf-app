@@ -223,7 +223,7 @@ pnpmfileChecksum: sha256-Z7xhVQDEt6nNd2Xged6phL8wQvZOafNiGiMy93aNN6w=
 patchedDependencies:
   '@achingbrain/nat-port-mapper@4.0.5': 4188767a630c9ab0119503acb364fc020f42354c521b87bf0914a39077de794c
   nestjs-zod@5.5.0: 07f26d2c15b8fcefe928074084f63d634e24ac7482ff17313fadcb53721181a0
-  postgres@3.4.9: 11079952043a4900badfa80e4d18c38f424d64ba907147607c20d1c65fe78629
+  postgres@3.4.9: 8b740846392181945da179babd693c85301587f4e938311e07f74ad66ce64eb4
   werift@0.25.0: ed0f2926676f6a7071143cb05aaa0f039ab6af495ae26ba0e2d07d3d6c00e9ba
   zod@4.6.7: d90d8cd7e9ada87f7aef9a5f4694710cc8f1eae16904b6b77a0875f309f0e27d
 
@@ -706,13 +706,13 @@ importers:
         version: 0.29.6
       kysely-postgres-js:
         specifier: ^5.0.1
-        version: 5.0.1(kysely@0.29.6)(postgres@3.4.9(patch_hash=11079952043a4900badfa80e4d18c38f424d64ba907147607c20d1c65fe78629))
+        version: 5.0.1(kysely@0.29.6)(postgres@3.4.9(patch_hash=8b740846392181945da179babd693c85301587f4e938311e07f74ad66ce64eb4))
       pg-connection-string:
         specifier: ^2.14.1
         version: 2.14.1
       postgres:
         specifier: ^3.4.9
-        version: 3.4.9(patch_hash=11079952043a4900badfa80e4d18c38f424d64ba907147607c20d1c65fe78629)
+        version: 3.4.9(patch_hash=8b740846392181945da179babd693c85301587f4e938311e07f74ad66ce64eb4)
 
   packages/ui:
     dependencies:
@@ -905,7 +905,7 @@ importers:
         version: 0.29.6
       kysely-postgres-js:
         specifier: ^5.0.1
-        version: 5.0.1(kysely@0.29.6)(postgres@3.4.9(patch_hash=11079952043a4900badfa80e4d18c38f424d64ba907147607c20d1c65fe78629))
+        version: 5.0.1(kysely@0.29.6)(postgres@3.4.9(patch_hash=8b740846392181945da179babd693c85301587f4e938311e07f74ad66ce64eb4))
       lodash-es:
         specifier: ^4.18.1
         version: 4.18.1
@@ -950,7 +950,7 @@ importers:
         version: 4.0.7
       postgres:
         specifier: 3.4.9
-        version: 3.4.9(patch_hash=11079952043a4900badfa80e4d18c38f424d64ba907147607c20d1c65fe78629)
+        version: 3.4.9(patch_hash=8b740846392181945da179babd693c85301587f4e938311e07f74ad66ce64eb4)
       prom-client:
         specifier: 14.2.0
         version: 14.2.0
@@ -22040,11 +22040,11 @@ snapshots:
       type-is: 2.1.0
       vary: 1.1.2
 
-  kysely-postgres-js@5.0.1(kysely@0.29.6)(postgres@3.4.9(patch_hash=11079952043a4900badfa80e4d18c38f424d64ba907147607c20d1c65fe78629)):
+  kysely-postgres-js@5.0.1(kysely@0.29.6)(postgres@3.4.9(patch_hash=8b740846392181945da179babd693c85301587f4e938311e07f74ad66ce64eb4)):
     dependencies:
       kysely: 0.29.6
     optionalDependencies:
-      postgres: 3.4.9(patch_hash=11079952043a4900badfa80e4d18c38f424d64ba907147607c20d1c65fe78629)
+      postgres: 3.4.9(patch_hash=8b740846392181945da179babd693c85301587f4e938311e07f74ad66ce64eb4)
 
   kysely@0.29.6: {}
 
@@ -24130,7 +24130,7 @@ snapshots:
     dependencies:
       xtend: 4.0.2
 
-  postgres@3.4.9(patch_hash=11079952043a4900badfa80e4d18c38f424d64ba907147607c20d1c65fe78629): {}
+  postgres@3.4.9(patch_hash=8b740846392181945da179babd693c85301587f4e938311e07f74ad66ce64eb4): {}
 
   potpack@2.1.0: {}
 

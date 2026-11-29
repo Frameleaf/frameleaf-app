@@ -23,5 +23,6 @@ export interface BackupOptions {
         bytes: number;
         storedBytes: number;
     }) => void;
+    onKept?: (path: string[], size: number) => void;
 }
 export declare function backup(repository: Repository, source: Source, options?: BackupOptions): Promise<BackupResult>;

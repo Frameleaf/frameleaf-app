@@ -41,7 +41,7 @@ import { VideoEditVersionParamsDto } from 'src/dtos/editing.dto.js';
 import { ApiTag, CacheControl, Permission, RequestHeader, RouteKey } from 'src/enum.js';
 import { AssetUploadInterceptor } from 'src/middleware/asset-upload.interceptor.js';
 import { Auth, Authenticated, FileResponse, OriginalTransfer } from 'src/middleware/auth.guard.js';
-import { FileUploadInterceptor, getFiles } from 'src/middleware/file-upload.interceptor.js';
+import { DuplicateUploadRequest, FileUploadInterceptor, getFiles } from 'src/middleware/file-upload.interceptor.js';
 import { requestVia } from 'src/middleware/frameleaf-via.middleware.js';
 import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -116,9 +116,18 @@ export class AssetMediaController {
     @Auth() auth: AuthDto,
     @UploadedFiles(new ParseFilePipe({ validators: [new FileNotEmptyValidator(['assetData'])] })) files: UploadFiles,
     @Body() dto: AssetMediaCreateDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AssetMediaResponseDto> {
     const { file, sidecarFile } = getFiles(files);
+    // FL-1852: named a duplicate by its checksum header, but received to see its whole form
+    const named = (request as DuplicateUploadRequest).duplicateUpload;
+    const duplicate =
+      named && (await this.service.answerReceivedDuplicate(auth, dto, file, named.checksum, sidecarFile));
+    if (duplicate) {
+      res.status(HttpStatus.OK);
+      return duplicate;
+    }
     // FL-813: what the account deleted and asked not to have uploaded again is refused (409 deleted_by_owner)
     await this.service.refuseDeletedUpload(auth, file, sidecarFile);
     const responseDto = await this.service.uploadAsset(auth, dto, file, sidecarFile);

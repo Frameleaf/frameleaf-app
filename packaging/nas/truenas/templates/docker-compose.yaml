@@ -9,6 +9,8 @@
 {% set postgres = tpl.add_container(values.consts.postgres_container_name, values.frameleaf.postgres_image_selector) %}
 {% do postgres.set_user(999, 999) %}
 {% do postgres.remove_devices() %}
+{# The server's own pools can ask for more than the default 100 connections. #}
+{% do postgres.set_command(["postgres", "-c", "max_connections=200"]) %}
 {% do postgres.set_shm_size_mb(256) %}
 {% do postgres.set_grace_period(60) %}
 {% do postgres.environment.add_env("POSTGRES_USER", values.consts.db_user) %}

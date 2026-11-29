@@ -8,6 +8,8 @@ import { anyUuid } from 'src/utils/database.js';
 /** How an original arrived. Text, not an enum: new ways are added without a schema change. */
 export type AssetLedgerAddedVia =
   | 'upload'
+  /** A shared link's visitor uploaded it. */
+  | 'shared-link'
   | 'library-scan'
   | 'import'
   | 'partner-copy'

@@ -29,3 +29,11 @@ test('SERVER_ADMIN matches where the final server image stage installs the admin
   assert.match(read('server/bin/frameleaf-admin'), /start\.sh frameleaf-admin "\$@"/);
   assert.match(read('server/bin/start.sh'), /SERVER_HOME="\$\(readlink -f "\$\(dirname "\$0"\)\/\.\."\)"/);
 });
+
+// FL-1849: Compose's `--wait` fails as soon as the server is unhealthy, so a first start that migrates a large library
+// is only given the time Manager waits while the image's start period covers it.
+test('the server image is not unhealthy before Manager stops waiting for it', () => {
+  const minutes = Number(/^HEALTHCHECK .*--start-period=(\d+)m .*CMD frameleaf-healthcheck$/m.exec(read('server/Dockerfile'))?.[1]);
+  const waited = Number(/'--wait-timeout', '(\d+)'/.exec(read('manager/src/docker.ts'))?.[1]);
+  assert.ok(waited > 0 && minutes * 60 >= waited, `${minutes} minutes cover ${waited} seconds`);
+});

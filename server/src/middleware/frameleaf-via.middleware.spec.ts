@@ -1,5 +1,7 @@
 import express, { type Request, type Response } from 'express';
+import { globSync, readFileSync } from 'node:fs';
 import {
+  FRAMELEAF_REQUEST_HEADERS,
   FRAMELEAF_VIA_UNVERIFIED,
   type FrameleafRequest,
   expressTrustProxy,
@@ -197,6 +199,46 @@ describe('frameleafViaMiddleware (FL-161)', () => {
     expect(run({ [token]: 'upload-token' }).headers[token]).toBe('upload-token');
     const lan = run({ 'x-frameleaf-via': 'lan', 'x-frameleaf-via-auth': secret, [token]: 'upload-token' });
     expect(lan.headers[token]).toBe('upload-token');
+  });
+
+  it.each(Object.entries(FRAMELEAF_REQUEST_HEADERS).filter(([, rule]) => rule !== 'arrival'))(
+    'lets %s (%s) reach the feature that reads it',
+    (name, rule) => {
+      const remote = { 'x-frameleaf-via': 'wan', 'x-frameleaf-via-auth': secret };
+      expect(run({ [name]: 'value' }).headers[name]).toBe('value');
+      expect(run({ ...remote, [name]: 'value' }).headers[name]).toBe(rule === 'keep' ? 'value' : undefined);
+    },
+  );
+
+  it('decides every X-Frameleaf-* request header this server names', () => {
+    // sent to other servers (Frameleaf Cloud, the machine learning container, a workflow's address) or in a response,
+    // never read from a request
+    const sent = new Set([
+      'x-frameleaf-delivery',
+      'x-frameleaf-hdr-histogram',
+      'x-frameleaf-link-token',
+      'x-frameleaf-min-score',
+      'x-frameleaf-ml-routing',
+      'x-frameleaf-model-download-key',
+      'x-frameleaf-promotion-pricing',
+      'x-frameleaf-signature',
+      'x-frameleaf-timestamp',
+      'x-frameleaf-user-fingerprint',
+    ]);
+    const named = new Set(
+      globSync('src/**/*.ts')
+        .filter((file) => !/\.(spec|d)\.ts$/.test(file))
+        .flatMap((file) =>
+          readFileSync(file, 'utf8')
+            .matchAll(/['"`](x-frameleaf-[a-z0-9-]*[a-z0-9])['"`]/gi)
+            .map(([, name]) => name.toLowerCase())
+            .toArray(),
+        ),
+    );
+
+    expect(named.size).toBeGreaterThan(sent.size);
+    // a header missing here never reaches the code that reads it
+    expect([...named].filter((name) => !sent.has(name) && !(name in FRAMELEAF_REQUEST_HEADERS))).toEqual([]);
   });
 
   it('reads the arrival before the headers are stripped', () => {

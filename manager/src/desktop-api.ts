@@ -180,7 +180,17 @@ export function desktopApi(
       throw new Refusal('desktop_operation_not_authorized', 403);
     return found;
   };
-  const publicOperation = ({ input, receipts, ...safe }: Operation) => safe;
+  // Released Desktops refuse an operation with any other field.
+  const publicOperation = ({ id, kind, state, step, completed, error, createdAt, updatedAt }: Operation) => ({
+    id,
+    kind,
+    state,
+    step,
+    completed,
+    error,
+    createdAt,
+    updatedAt,
+  });
   const restoreOperation = (id: string, installationId: string) => {
     const found = store.history().find((value) => value.id === id);
     if (

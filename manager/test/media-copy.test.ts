@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-const { freeze, copy, verify } = createRequire(import.meta.url)('../media-copy.cjs');
+const { freeze, copy, verify, manifestLines } = createRequire(import.meta.url)('../media-copy.cjs');
 
 async function fixture(run: (source: string, destination: string, manifest: string, cancel: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'manager-media-move-'));
@@ -115,5 +115,63 @@ test('an ACL change at the destination refuses verification', async () => {
     await verify(source, destination, manifest);
     set(to, false);
     await assert.rejects(verify(source, destination, manifest), /media_copy_mismatch/);
+  });
+});
+
+// FL-1849: the helper has 512 MB, and a library of a million files must not need more than one of ten.
+test('freezing and verifying a large library holds no list of its files', { timeout: 120_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'manager-media-large-'));
+  try {
+    const script = `
+      const fs = require('node:fs/promises'), child = require('node:child_process'), { Readable } = require('node:stream');
+      child.execFileSync = () => '';
+      const real = { lstat: fs.lstat, readdir: fs.readdir, open: fs.open };
+      const synthetic = (path) => path.startsWith('/synthetic');
+      const at = { dev: 1n, nlink: 1n, mode: 0o640n, uid: 1n, gid: 1n, mtimeNs: 1n, ctimeNs: 1n };
+      const stat = (path, file) => ({ ...at, ino: BigInt(path.length), size: file ? 5n : 0n,
+        isSymbolicLink: () => false, isDirectory: () => !file, isFile: () => file });
+      fs.lstat = async (path, options) => synthetic(path) ? stat(path, path.endsWith('.jpg')) : real.lstat(path, options);
+      fs.readdir = async (path) => path === '/synthetic'
+        ? Array.from({ length: 60 }, (_, n) => 'folder-' + String(n).padStart(4, '0'))
+        : Array.from({ length: 1000 }, (_, n) => 'a-long-enough-photo-name-'.repeat(4) + String(n).padStart(6, '0') + '.jpg');
+      fs.open = async (path, ...rest) => synthetic(path)
+        ? { stat: async () => stat(path, true), createReadStream: () => [Buffer.from('photo')], close: async () => {} }
+        : real.open(path, ...rest);
+      const { freeze, verify } = require(${JSON.stringify(join(import.meta.dirname, '../media-copy.cjs'))});
+      const manifest = ${JSON.stringify(join(root, 'manifest.json'))};
+      (async () => {
+        const frozen = await freeze('/synthetic', manifest);
+        await freeze('/synthetic', manifest);
+        const verified = await verify('/synthetic', '/synthetic', manifest);
+        process.stdout.write(JSON.stringify([frozen, verified]));
+      })();`;
+    const output = execFileSync(process.execPath, ['--max-old-space-size=24', '-e', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    assert.deepEqual(JSON.parse(output), Array(2).fill({ files: 60_000, bytes: 300_000 }));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a move frozen by an earlier Manager resumes, and any file name reads back', async () => {
+  await fixture(async (source, destination, manifest, cancel) => {
+    await writeFile(join(source, 'one two \nthree.jpg'), 'original');
+    await writeFile(join(source, 'zero'), '');
+    const frozen = await freeze(source, manifest);
+    const lines: string[] = [];
+    for await (const line of manifestLines(manifest)) lines.push(line);
+    assert.equal(lines.length, 3);
+    // Earlier Managers wrote one JSON array.
+    await writeFile(manifest, `[${lines.join(',')}]`);
+    assert.deepEqual(await freeze(source, manifest), frozen);
+    await copy(source, destination, manifest, cancel);
+    assert.deepEqual(await verify(source, destination, manifest), frozen);
+    // A file that went missing is found even when it is the last one.
+    await rm(join(destination, 'zero'));
+    await assert.rejects(verify(source, destination, manifest), /media_copy_mismatch/);
+    // A manifest cut short is never taken for a whole one.
+    await writeFile(manifest, lines.slice(0, 2).join('\n') + '\n' + lines[2].slice(0, 20));
+    await assert.rejects(verify(source, destination, manifest), /media_source_changed/);
+    await writeFile(manifest, lines.slice(0, 2).join('\n') + '\n');
+    await assert.rejects(verify(source, destination, manifest), /media_source_changed/);
   });
 });

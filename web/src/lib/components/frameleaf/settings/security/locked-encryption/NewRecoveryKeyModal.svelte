@@ -52,18 +52,15 @@
       working = false;
     }
   };
-  const requestClose = () => {
-    if (!recoveryKey || saved) {
-      open = false;
-    }
-  };
+  // Once asked for, the old key may already be gone: stay open until the answer is known and the new key saved.
+  const mustStay = $derived(working || (recoveryKey !== '' && !saved));
 </script>
 
 <Dialog
   title={recoveryKey ? $t('frameleaf_le_on_recovery_title') : $t('frameleaf_le_new_key_title')}
   closeLabel={$t('close')}
   bind:open
-  onRequestClose={requestClose}
+  stay={mustStay}
 >
   <div class="le-form">
     {#if recoveryKey}

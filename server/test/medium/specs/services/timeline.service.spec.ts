@@ -306,7 +306,6 @@ describe(TimelineService.name, () => {
     const { asset } = await ctx.newAsset({
       ownerId: user.id,
       localDateTime: new Date('1970-02-12'),
-      deletedAt: new Date(),
     });
     const { album } = await ctx.newAlbum({ ownerId: user.id });
     await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
@@ -321,12 +320,45 @@ describe(TimelineService.name, () => {
 
     await ctx.newExif({ assetId: asset.id, city: 'Austin', country: 'USA' });
     const auth = factory.auth({ sharedLink: { id: sharedLinkId, showExif: false } });
-    const rawResponse = await sut.getTimeBucket(auth, { albumId: album.id, timeBucket: '1970-02-01', isTrashed: true });
+    const rawResponse = await sut.getTimeBucket(auth, { albumId: album.id, timeBucket: '1970-02-01' });
     const response = JSON.parse(rawResponse);
     expect(response).not.toHaveProperty('city');
     expect(response).not.toHaveProperty('country');
     expect(response).not.toHaveProperty('rating');
     expect(response).not.toHaveProperty('originalFileName');
+  });
+
+  it('lists trash only to its owner, however the timeline is narrowed (FL-1846)', async () => {
+    const { sut, ctx } = setup();
+    const { user: owner } = await ctx.newUser();
+    const { user: member } = await ctx.newUser();
+    const localDateTime = new Date('1970-02-10');
+    const { asset } = await ctx.newAsset({ ownerId: owner.id, localDateTime, deletedAt: new Date() });
+    await ctx.newExif({ assetId: asset.id, make: 'Canon' });
+    const { person } = await ctx.newPerson({ ownerId: owner.id, name: 'Ada' });
+    await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
+    const { album } = await ctx.newAlbum({ ownerId: owner.id }, [asset.id]);
+    await ctx.newAlbumUser({ albumId: album.id, userId: member.id, role: AlbumUserRole.Editor });
+    await ctx.database.insertInto('asset_favorite').values({ assetId: asset.id, userId: member.id }).execute();
+    const theirs = factory.auth({ user: { id: member.id } });
+    const own = factory.auth({ user: { id: owner.id } });
+
+    for (const narrowed of [
+      { albumId: album.id },
+      { personId: person.personGroupId },
+      { albumId: album.id, personId: person.personGroupId },
+      { filter: { personIds: { any: [person.personGroupId] } } },
+      { isFavorite: true },
+    ]) {
+      await expect(sut.getTimeBuckets(theirs, { ...narrowed, isTrashed: true })).resolves.toEqual([]);
+      const bucket = JSON.parse(
+        await sut.getTimeBucket(theirs, { ...narrowed, isTrashed: true, timeBucket: '1970-02-01' }),
+      );
+      expect(bucket.id).toEqual([]);
+    }
+    await expect(sut.getTimeBuckets(own, { albumId: album.id, isTrashed: true })).resolves.toEqual([
+      { count: 1, timeBucket: '1970-02-01' },
+    ]);
   });
 
   describe('Locked media in album timelines (FL-32)', () => {

@@ -685,6 +685,7 @@ export class BuddyBackupService {
     return withOperationExecution(
       {
         renew: () => this.operations.heartbeat(operation.id, token, LEASE_MS, { requireActiveClaim: true }),
+        leaseMs: LEASE_MS,
         stopped: () => this.stopped,
       },
       () => this.runClaim(operation, token),
@@ -906,7 +907,16 @@ export class BuddyBackupService {
       await this.capture.release(id);
     } catch (caughtError) {
       const error = executionSignal()?.aborted ? executionSignal()!.reason : caughtError;
-      if (await settleOperationStop(this.operations, operation, token)) return;
+      const settled = await settleOperationStop(this.operations, operation, token);
+      if (settled) {
+        if (settled === 'cancelled') await this.capture.release(id);
+        if (settled !== 'gone')
+          await this.repository.update((current) => ({
+            ...current,
+            run: current.run?.id === id ? { ...current.run, state: 'paused' } : current.run,
+          }));
+        return;
+      }
       if (error instanceof BuddyStopped) {
         if (cancelled) {
           await this.capture.release(id);

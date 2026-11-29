@@ -1,6 +1,7 @@
 import {
   AlbumKind,
   AlbumUserRole,
+  getAlbumFolders,
   getAlbumInfo,
   getTimeBucket,
   getTimelineDatesToCheck,
@@ -35,6 +36,8 @@ const owners = vi.hoisted(() => ({
         onSlideshow: () => Promise<void>;
         datesToCheck?: number;
         onFixDates?: () => void;
+        album: AlbumResponseDto;
+        onAlbumChange: (album: AlbumResponseDto) => void;
       }
     | undefined,
 }));
@@ -53,6 +56,7 @@ vi.mock('$app/state', () => ({
 vi.mock('@frameleaf/sdk', async (original) => ({
   ...(await original<object>()),
   getAlbumInfo: vi.fn(),
+  getAlbumFolders: vi.fn(),
   getAllTags: vi.fn().mockResolvedValue([]),
   // A collection's photos page by cursor through the album subtree filter.
   searchAssets: vi.fn().mockResolvedValue({ assets: { items: [], nextCursor: null } }),
@@ -477,4 +481,54 @@ it('gives a mixed album the dates to check count and a Fix dates that opens on t
   vi.mocked(getTimelineDatesToCheck).mockResolvedValue({ count: 1, years: [2031], timeBuckets: ['2031-06-01'] });
   eventManager.emit('AlbumAddAssets', { albumIds: ['mixed'], assetIds: ['added'] });
   await waitFor(() => expect(owners.header?.datesToCheck).toBe(1));
+});
+
+describe('an album made from a folder (FL-1852)', () => {
+  const folderAlbum = () =>
+    albumFactory.build({ id: 'folder', kind: AlbumKind.Album, albumName: 'Shoot', fromFolder: true });
+
+  it('keeps Select all to what its grid shows when its folders could not be read', async () => {
+    vi.mocked(getAlbumFolders).mockRejectedValue(new Error('offline'));
+    render(AlbumPage, { data: data(folderAlbum()) as never });
+    // without the sections the request is an ordinary album's
+    await waitFor(() => expect(albumLibraryFixture.options).not.toHaveProperty('albumSections'));
+    expect(albumLibraryFixture.selectAll).toBe('shown');
+  });
+
+  it('is still one after an edit, whichever way the answer arrives', async () => {
+    vi.mocked(getAlbumFolders).mockResolvedValue({ folders: [], sections: [], versionsChanged: false } as never);
+    render(AlbumPage, { data: data(folderAlbum()) as never });
+    await waitFor(() => expect(albumLibraryFixture.selectAll).toBe('shown'));
+    const answer = (albumName: string) =>
+      albumFactory.build({ id: 'folder', kind: AlbumKind.Album, albumName, fromFolder: undefined });
+    const patched = (albumName: string) => {
+      const { fromFolder: _, ...rest } = answer(albumName);
+      return rest as AlbumResponseDto;
+    };
+
+    owners.header!.onAlbumChange(patched('Renamed here'));
+    await waitFor(() => expect(owners.header!.album.albumName).toBe('Renamed here'));
+    eventManager.emit('AlbumUpdate', patched('Renamed in the sidebar'));
+    await waitFor(() => expect(owners.header!.album.albumName).toBe('Renamed in the sidebar'));
+
+    expect(albumLibraryFixture.selectAll).toBe('shown');
+    expect(albumLibraryFixture.options).toMatchObject({ albumSections: true });
+  });
+});
+
+it('keeps what only reading an album tells after an edit: smart state, text cards, contributors', async () => {
+  const read = {
+    isSmart: true,
+    smartRuleId: 'rule',
+    textCards: [{ id: 'card' }],
+    contributorCounts: [{ userId: 'owner', assetCount: 2 }],
+    recovered: true,
+  };
+  const base = albumFactory.build({ id: 'smart', kind: AlbumKind.Album });
+  render(AlbumPage, { data: data({ ...base, ...read } as never) as never });
+  await waitFor(() => expect(owners.header).toBeDefined());
+  expect(albumLibraryFixture.selectAll).toBe('loaded');
+
+  owners.header!.onAlbumChange({ ...base, albumName: 'Renamed' });
+  await waitFor(() => expect(owners.header!.album).toMatchObject({ ...read, albumName: 'Renamed' }));
 });

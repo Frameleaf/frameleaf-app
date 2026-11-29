@@ -41,6 +41,8 @@ export interface BackupOptions {
   signal?: AbortSignal;
   /** Called as the run goes: after every file, and after every chunk of a file being read. */
   onProgress?: (progress: { files: number; bytes: number; storedBytes: number }) => void;
+  /** Called for a file that could not be read when the new backup keeps it as the last one held it, all of it still stored. */
+  onKept?: (path: string[], size: number) => void;
 }
 
 /** The source could not give a file's content. */
@@ -111,19 +113,24 @@ export async function backup(
     return { ids, bytes };
   };
 
+  /** Whether storage still holds all of a file of the last backup, none of it in a pack found damaged. */
+  const held = async (before: Entry) =>
+    before.type === 'file' &&
+    (await fileChunks(repository, before).then(
+      (ids) => ids.every((id) => repository.holds(id)),
+      () => false,
+    ));
+
   const file = async (path: string[], now: SourceEntry, before: Entry | undefined): Promise<Entry | null> => {
     const { size: _, ...rest } = now;
-    if (before && same(before, now)) {
-      const ids = await fileChunks(repository, before).catch(() => null);
-      // Reuse only what storage really holds, and not from a pack found damaged; anything else is read again.
-      if (ids?.every((id) => repository.holds(id))) {
-        unchanged++;
-        return {
-          ...rest,
-          size: before.size,
-          ...(before.lists ? { lists: before.lists } : { chunks: before.chunks ?? [] }),
-        };
-      }
+    // Reuse only what storage really holds, and not from a pack found damaged; anything else is read again.
+    if (before && same(before, now) && (await held(before))) {
+      unchanged++;
+      return {
+        ...rest,
+        size: before.size,
+        ...(before.lists ? { lists: before.lists } : { chunks: before.chunks ?? [] }),
+      };
     }
     let read: Awaited<ReturnType<typeof readFile>>;
     try {
@@ -141,6 +148,11 @@ export async function backup(
         throw error;
       }
       problems.push({ path, message: error.message });
+      // It keeps what the last backup held of it, like an entry that can't be looked at.
+      if (before && (await held(before))) {
+        options.onKept?.(path, before.size);
+        return before;
+      }
       return null;
     }
     if (read.ids.length <= INLINE_CHUNKS) {
@@ -193,6 +205,9 @@ export async function backup(
         problems.push({ path: child, message: now.unreadable });
         if (earlier) {
           entries.push(earlier);
+          if (await held(earlier)) {
+            options.onKept?.(child, earlier.size);
+          }
         }
         continue;
       }

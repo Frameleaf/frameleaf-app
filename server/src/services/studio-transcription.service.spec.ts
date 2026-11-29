@@ -350,7 +350,7 @@ if (process.argv.at(-1) === 'ordinary') {
     it('keeps inherited operation cancellation for media probes without explicit options', async () => {
       const repository = new MediaRepository({ setContext: () => {} } as never);
       await expect(
-        withOperationExecution({ renew: () => Promise.resolve(true), deadlineMs: 1 }, async () => {
+        withOperationExecution({ renew: () => Promise.resolve(true), leaseMs: 60_000, deadlineMs: 1 }, async () => {
           await new Promise((resolve) => setTimeout(resolve, 10));
           return repository.probe('must-not-start');
         }),

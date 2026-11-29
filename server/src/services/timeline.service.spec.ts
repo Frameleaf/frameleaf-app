@@ -32,6 +32,30 @@ describe(TimelineService.name, () => {
       expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
     });
 
+    it.each([{ bbox: { west: -10, south: 40, east: 10, north: 50 } }, { personId: 'person-id' }])(
+      'does not narrow any timeline read by place or person for a link that hides metadata (%j)',
+      async (narrowed) => {
+        mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set(['album-id']));
+        const link = (showExif: boolean) =>
+          ({ ...authStub.adminSharedLink, sharedLink: { ...authStub.adminSharedLink.sharedLink, showExif } }) as never;
+        const dto = { albumId: 'album-id', ...narrowed };
+        const reads = [
+          (auth: never) => sut.getTimeBuckets(auth, dto),
+          (auth: never) => sut.getTimeBucket(auth, { ...dto, timeBucket: '2020-01-01' }),
+          (auth: never) => sut.getTimelineOrdered(auth, { ...dto, sort: 'custom', skip: 0, take: 10 }),
+          (auth: never) => sut.getTimelineHighlights(auth, { ...dto, grouping: 'year' }),
+          (auth: never) => sut.getDatesToCheck(auth, dto),
+        ];
+        for (const read of reads) {
+          await expect(read(link(false))).rejects.toThrow('does not allow filtering by place or person');
+        }
+
+        mocks.asset.getTimeBuckets.mockResolvedValue([]);
+        await expect(sut.getTimeBuckets(link(true), dto)).resolves.toEqual([]);
+        await expect(sut.getTimeBuckets(link(false), { albumId: 'album-id' })).resolves.toEqual([]);
+      },
+    );
+
     it('keeps page summary options separate from the authorized asset filters', async () => {
       const locateAssetId = '00000000-0000-4000-8000-000000000001';
       mocks.asset.getTimeBuckets.mockResolvedValue([]);
@@ -52,6 +76,26 @@ describe(TimelineService.name, () => {
         {
           userIds: [authStub.admin.user.id],
         },
+        authStub.admin,
+      );
+    });
+
+    it('lists trash only to its owner, in an album too', async () => {
+      mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set(['album-id']));
+      mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set(['album-id']));
+      mocks.asset.getTimeBuckets.mockResolvedValue([]);
+
+      await expect(
+        sut.getTimeBuckets(authStub.adminSharedLink, { albumId: 'album-id', isTrashed: true }),
+      ).rejects.toThrow('not available through a shared link');
+      await expect(sut.getTimeBuckets(authStub.admin, { userId: 'other', isTrashed: true })).rejects.toThrow(
+        "another user's trash",
+      );
+      expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
+
+      await sut.getTimeBuckets(authStub.admin, { albumId: 'album-id', isTrashed: true });
+      expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith(
+        expect.objectContaining({ albumId: 'album-id', isTrashed: true, userIds: [authStub.admin.user.id] }),
         authStub.admin,
       );
     });

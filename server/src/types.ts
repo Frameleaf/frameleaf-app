@@ -1270,6 +1270,8 @@ export type FrameleafCloudBackupRun = {
   uploaded: number;
   skipped: number;
   missing: number;
+  /** Files that could not be read: the backup holds them as the one before did. Runs from before this have none. */
+  kept?: number;
   bytesUploaded: number;
   manifestKey?: string;
   error?: string;

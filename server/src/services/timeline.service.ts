@@ -259,6 +259,18 @@ export class TimelineService extends BaseService {
       dto.userId = auth.user.id;
     }
 
+    // Trash is its owner's alone: a trashed item keeps its place in its albums, so a visitor or another
+    // album member would otherwise still be listed it
+    if (dto.isTrashed) {
+      if (auth.sharedLink) {
+        throw new BadRequestException('isTrashed is not available through a shared link');
+      }
+      if (dto.userId && dto.userId !== auth.user.id) {
+        throw new BadRequestException("You may not access another user's trash");
+      }
+      dto.userId = auth.user.id;
+    }
+
     // a shared link reads as its owner, whose favourites the visitor never sees: filtering on them
     // would reveal which items are favourites even though each item reports isFavorite false
     if (auth.sharedLink && dto.isFavorite !== undefined) {
@@ -324,7 +336,12 @@ export class TimelineService extends BaseService {
     // FL-58: a pet is its owner's alone; the bucket SQL also only matches the caller's own pets
     requirePetFilterAllowed(auth, dto.petId ? [dto.petId] : undefined);
 
+    // a link that hides metadata neither sends coordinates nor narrows by a place or a person: both are withheld
+    // from its items (`AlbumService.getPeople`, `getMapMarkers`), so no list may depend on them either
     if (auth.sharedLink && !auth.sharedLink.showExif) {
+      if (dto.bbox || dto.personId) {
+        throw new BadRequestException('This link does not allow filtering by place or person');
+      }
       dto.withCoordinates = false;
     }
   }

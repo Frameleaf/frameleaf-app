@@ -1313,13 +1313,16 @@ with
         )
       )
       and date_trunc('MONTH', "localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' = $6
-      and not exists (
-        select
-        from
-          "stack"
-        where
-          "stack"."id" = "asset"."stackId"
-          and "stack"."primaryAssetId" != "asset"."id"
+      and (
+        "asset"."stackId" is null
+        or not exists (
+          select
+          from
+            "stack"
+          where
+            "stack"."id" = "asset"."stackId"
+            and "stack"."primaryAssetId" != "asset"."id"
+        )
       )
     order by
       (asset."localDateTime" AT TIME ZONE 'UTC')::date desc,
@@ -1533,13 +1536,16 @@ with
           and asset_metadata.value #>> '{description,status}' = 'success'
       )
       and date_trunc('MONTH', "localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' = $19
-      and not exists (
-        select
-        from
-          "stack"
-        where
-          "stack"."id" = "asset"."stackId"
-          and "stack"."primaryAssetId" != "asset"."id"
+      and (
+        "asset"."stackId" is null
+        or not exists (
+          select
+          from
+            "stack"
+          where
+            "stack"."id" = "asset"."stackId"
+            and "stack"."primaryAssetId" != "asset"."id"
+        )
       )
     order by
       (asset."localDateTime" AT TIME ZONE 'UTC')::date desc,
@@ -1713,13 +1719,16 @@ with
             asset_lock."assetId" = "asset"."id"
         )
       )
-      and not exists (
-        select
-        from
-          "stack"
-        where
-          "stack"."id" = "asset"."stackId"
-          and "stack"."primaryAssetId" != "asset"."id"
+      and (
+        "asset"."stackId" is null
+        or not exists (
+          select
+          from
+            "stack"
+          where
+            "stack"."id" = "asset"."stackId"
+            and "stack"."primaryAssetId" != "asset"."id"
+        )
       )
     order by
       asset."originalFileName" collate "und-x-icu" asc,

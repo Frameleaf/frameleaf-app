@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   Injectable,
   NotFoundException,
@@ -23,7 +24,7 @@ import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { UploadFieldName } from 'src/dtos/asset-media.dto.js';
 import { LivePhotoUploadCommitDto } from 'src/dtos/asset-upload-resource.dto.js';
 import { ConnectUploadCommitDto } from 'src/dtos/connect-media.dto.js';
-import { FrameleafWorker, LibraryScope, Permission, StorageFolder } from 'src/enum.js';
+import { AssetVisibility, FrameleafWorker, LibraryScope, Permission, StorageFolder } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import {
   type AssetUploadResource,
@@ -195,6 +196,10 @@ export class AssetUploadResourceService {
     await this.refuseClaimedItem(ownerId, parsed.metadata.sourceIdentity);
     // FL-813: an item its owner deleted and asked not to have uploaded again is refused before any bytes
     if (this.honoursSkipList(parsed.metadata)) await this.media.refuseDeletedByOwner(auth, [parsed.checksum]);
+    if (parsed.metadata.visibility === AssetVisibility.Locked) {
+      if (!this.media.mayLockExisting(auth, parsed.metadata)) parsed.metadata.mayLockExisting = false;
+      await this.media.requireMayLockDuplicates(auth, parsed.metadata, [parsed.checksum]);
+    }
     // The committed resource exists before its URI is sent, including on an interrupted POST.
     if (mode === 'capture') await this.captures.assertNotCancelled(auth, id);
     const resource = await this.uploads.create(id, ownerId, { ...parsed, maxSize: limits.maxSize });
@@ -919,6 +924,7 @@ export class AssetUploadResourceService {
     if (row.state === 'verified' && row.metadata.publication !== 'live-photo') {
       await check();
       await this.refuseDeleted(auth, [row]);
+      await this.refuseUnlockable(auth, [row]);
       const prepared = await this.media.prepareUploadAsset(auth, this.metadata(row), this.file(row));
       // Media health: the bytes of a photo whose original is gone go back under that photo (an
       // iCloud edit render is bound to its own asset and is never a repair).
@@ -927,6 +933,9 @@ export class AssetUploadResourceService {
         source?.kind === 'icloud' && source.role === 'edit-render'
           ? undefined
           : await this.media.restoreLostOriginal(auth, this.metadata(row), this.file(row));
+      // FL-1852: a photo put back is complete once published, so it is locked first; `ingest` locks what a copy matched
+      if (restored && row.metadata.visibility === AssetVisibility.Locked)
+        await this.media.lockExistingCopy(auth, row.metadata, restored.id, this.lockedOnce(row));
       row = await this.uploads.locked(id, auth.user.id, async (tx, current) => {
         await check(tx);
         if (current.state === 'published') {
@@ -966,6 +975,58 @@ export class AssetUploadResourceService {
       await this.sweepFolder(id, check);
     }
     return current;
+  }
+
+  /** FL-1852: an upload into Locked locks the copies the library already holds. */
+  private async lockMatchedCopies(auth: AuthDto, row: AssetUploadResource) {
+    if (row.metadata.visibility === AssetVisibility.Locked)
+      await this.media.lockUploadedDuplicates(
+        auth,
+        row.metadata,
+        [row.verifiedChecksum!, row.legacyChecksum!],
+        this.lockedOnce(row),
+      );
+  }
+
+  private lockedOnce(row: AssetUploadResource) {
+    return {
+      // what this upload created is Locked from the start, and its owner's to unlock
+      done: [
+        ...(row.metadata.lockedCopies ?? []),
+        ...(row.resultStatus === AssetMediaStatus.CREATED ? [row.resultAssetId!] : []),
+      ],
+      record: (tx: Transaction<DB>, ids: string[]) => this.uploads.recordLockedCopies(tx, row.id, ids),
+    };
+  }
+
+  /**
+   * FL-1852: checked before anything is put back or published. A refused upload is cancelled, so its work is never
+   * done later by recovery.
+   */
+  private async refuseUnlockable(auth: AuthDto, rows: AssetUploadResource[]) {
+    try {
+      for (const row of rows) {
+        if (row.metadata.visibility === AssetVisibility.Locked)
+          await this.media.requireMayLockDuplicates(auth, row.metadata, [row.verifiedChecksum!, row.legacyChecksum!]);
+      }
+    } catch (error) {
+      if (error instanceof ForbiddenException) await this.cancelRefused(auth, rows);
+      throw error;
+    }
+  }
+
+  private async cancelRefused(auth: AuthDto, rows: AssetUploadResource[]) {
+    for (const { id } of rows) {
+      await this.uploads.locked(id, auth.user.id, async (tx, current) => {
+        if (current.state !== 'published') {
+          await tx
+            .updateTable('asset_upload_resource')
+            .set({ state: 'cancelled', expiresAt: new Date() })
+            .where('id', '=', id)
+            .execute();
+        }
+      });
+    }
   }
 
   /**
@@ -1021,19 +1082,7 @@ export class AssetUploadResourceService {
         rows.flatMap((row) => [row.verifiedChecksum, row.legacyChecksum]),
       );
     } catch (error) {
-      if (error instanceof ConflictException) {
-        for (const { id } of rows) {
-          await this.uploads.locked(id, auth.user.id, async (tx, current) => {
-            if (current.state !== 'published') {
-              await tx
-                .updateTable('asset_upload_resource')
-                .set({ state: 'cancelled', expiresAt: new Date() })
-                .where('id', '=', id)
-                .execute();
-            }
-          });
-        }
-      }
+      if (error instanceof ConflictException) await this.cancelRefused(auth, rows);
       throw error;
     }
   }
@@ -1068,6 +1117,13 @@ export class AssetUploadResourceService {
 
   private async ingest(auth: AuthDto, row: AssetUploadResource) {
     if (row.resultStatus === AssetMediaStatus.DUPLICATE) {
+      // the row stays uningested, and is tried again, until its copies are locked
+      try {
+        await this.lockMatchedCopies(auth, row);
+      } catch (error) {
+        if (error instanceof ForbiddenException) await this.uploads.endPublished(row.id, auth.user.id);
+        throw error;
+      }
       await this.uploads.completeDuplicate(row.id, auth.user.id);
       return;
     }
@@ -1080,6 +1136,11 @@ export class AssetUploadResourceService {
       await this.uploads.checkIngestion(row.id, auth.user.id, token);
     };
     await check();
+    // a copy stored under its SHA-1 did not keep this from being created
+    await this.lockMatchedCopies(auth, claimed).catch((error: unknown) => {
+      if (!(error instanceof ForbiddenException)) throw error;
+      this.logger.warn(`Upload ${row.id} may not lock a copy that appeared while it was published`);
+    });
     const asset = await this.assets.getById(claimed.resultAssetId!);
     if (!asset) {
       throw new NotFoundException('Upload result unavailable');
@@ -1160,6 +1221,7 @@ export class AssetUploadResourceService {
           video.metadata.publication === 'live-photo'
         ) {
           await this.refuseDeleted(auth, [still, video]);
+          await this.refuseUnlockable(auth, [still, video]);
           prepared = {
             still: await this.media.prepareUploadAsset(auth, this.metadata(still), this.file(still)),
             video: await this.media.prepareUploadAsset(auth, this.metadata(video), this.file(video)),

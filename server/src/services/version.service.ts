@@ -20,6 +20,7 @@ import {
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { handlePromiseError } from 'src/utils/misc.js';
+import { ScheduleLock } from 'src/utils/schedule-lock.js';
 
 // can't use gt because it's broken for release candidates https://github.com/npm/node-semver/issues/483
 // FL-421: shared with "What needs your attention", so both say the same about a new version.
@@ -80,23 +81,31 @@ const describeError = (error: unknown): string => {
  */
 @Injectable()
 export class VersionService extends BaseService {
+  private schedule?: ScheduleLock;
+
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap(): Promise<void> {
-    const hasLock = await this.databaseRepository.tryLock(DatabaseLock.VersionCheck);
-    if (hasLock) {
-      // The first check runs in the background: a slow or unreachable release feed must never delay
-      // the cron setup or the rest of the bootstrap (the lookup itself gives up after 10 seconds).
-      handlePromiseError(this.handleVersionCheck(), this.logger);
+    const schedule = new ScheduleLock({
+      database: this.databaseRepository,
+      logger: this.logger,
+      lock: DatabaseLock.VersionCheck,
+      setUp: () => {
+        // The first check runs in the background: a slow or unreachable release feed must never delay
+        // the cron setup or the rest of the bootstrap (the lookup itself gives up after 10 seconds).
+        handlePromiseError(this.handleVersionCheck(), this.logger);
 
-      const randomMinute = Math.floor(Math.random() * 60);
-      const expression = `${randomMinute} * * * *`;
-      this.logger.debug(`Scheduling version check for cron ${expression}`);
-      this.cronRepository.create({
-        name: CronJob.VersionCheck,
-        expression,
-        onTick: () => handlePromiseError(this.handleQueueVersionCheck(), this.logger),
-      });
-    }
+        const randomMinute = Math.floor(Math.random() * 60);
+        const expression = `${randomMinute} * * * *`;
+        this.logger.debug(`Scheduling version check for cron ${expression}`);
+        this.cronRepository.create({
+          name: CronJob.VersionCheck,
+          expression,
+          onTick: () => schedule.tick(() => this.handleQueueVersionCheck()),
+        });
+      },
+    });
+    this.schedule = schedule;
+    await schedule.start(undefined);
 
     await this.databaseRepository.withLock(DatabaseLock.VersionHistory, async () => {
       const previous = await this.versionRepository.getLatest();
@@ -112,6 +121,11 @@ export class VersionService extends BaseService {
         await this.versionRepository.create({ version: current });
       }
     });
+  }
+
+  @OnEvent({ name: 'AppShutdown' })
+  async onShutdown() {
+    await this.schedule?.stop();
   }
 
   getVersion() {

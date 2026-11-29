@@ -76,6 +76,9 @@ export class StorageCore {
    */
   private reportedMoves = new Set<string>();
 
+  /** Folders moves made whose entry in their parent is not flushed to disk yet. */
+  private unflushedFolders = new Set<string>();
+
   private constructor(
     private assetRepository: AssetRepository,
     private configRepository: ConfigRepository,
@@ -274,10 +277,12 @@ export class StorageCore {
       return true;
     }
 
-    this.ensureFolders(newPath);
+    this.ensureMoveFolders(newPath);
 
     let move = await this.moveRepository.getByEntity(entityId, pathType);
     if (move) {
+      // an attempt that stopped, perhaps in another process, may have made folders and not flushed them
+      this.markUnflushed(resolve(dirname(newPath)), StorageCore.getMediaLocation());
       this.logger.log(`Attempting to finish incomplete move: ${move.oldPath} => ${move.newPath}`);
       const isOldPathExists = await this.storageRepository.checkFileExists(move.oldPath);
       const isNewPathExists = await this.storageRepository.checkFileExists(move.newPath);
@@ -362,7 +367,7 @@ export class StorageCore {
       try {
         result = await this.assetRepository.moveFile(moveArgs, {
           rename: async () => {
-            state.placed = (await this.rename(staged, newPath, replace)) === 'renamed';
+            state.placed = await this.placeStaged(staged, newPath, replace);
             return state.placed;
           },
           // the source is untouched until the new path is saved
@@ -605,7 +610,7 @@ export class StorageCore {
 
   /**
    * Copies a file to `staged`, beside its new path (so the final step is a rename on one filesystem),
-   * and verifies the copy. A copy an interrupted attempt left there is removed first, and the copy is only
+   * verifies the copy and flushes it to disk. A copy an interrupted attempt left there is removed first, and the copy is only
    * ever made where nothing is. Returns the staged path, or nothing when the copy failed or did not match,
    * having removed it.
    */
@@ -625,10 +630,31 @@ export class StorageCore {
       }
       const { atime, mtime } = await this.storageRepository.stat(source);
       await this.storageRepository.utimes(staged, atime, mtime);
+      // the source is removed later, so by then the copy is on disk and not only in memory
+      await this.storageRepository.syncFile(staged);
       return staged;
     } catch (error: any) {
       this.logger.warn(`Unable to copy ${source} for its move: ${error}`);
       await this.removeStaged(staged);
+    }
+  }
+
+  /**
+   * Renames a staged copy to its new path and flushes the new directory entries. When they cannot be flushed the
+   * copy is taken back, so the source is only ever removed once its copy would survive a power cut.
+   */
+  private async placeStaged(staged: string, to: string, replace: boolean): Promise<boolean> {
+    if ((await this.rename(staged, to, replace)) !== 'renamed') {
+      return false;
+    }
+    try {
+      await this.storageRepository.syncDirectory(dirname(to));
+      await this.flushFolders(to);
+      return true;
+    } catch (error: any) {
+      this.logger.warn(`Unable to complete move. Error flushing ${dirname(to)} to disk: ${error}`);
+      await this.undoRename(to, staged, replace);
+      return false;
     }
   }
 
@@ -676,7 +702,7 @@ export class StorageCore {
     if (!staged) {
       return false;
     }
-    if ((await this.rename(staged, to, replace)) !== 'renamed') {
+    if (!(await this.placeStaged(staged, to, replace))) {
       await this.removeStaged(staged);
       return false;
     }
@@ -725,6 +751,37 @@ export class StorageCore {
 
   ensureFolders(input: string) {
     this.storageRepository.mkdirSync(dirname(input));
+  }
+
+  /** `ensureFolders` for a move, remembering the folders it made until `flushFolders` flushes them. */
+  private ensureMoveFolders(newPath: string) {
+    const folder = resolve(dirname(newPath));
+    try {
+      const first = this.storageRepository.mkdirSync(folder);
+      if (first) {
+        this.markUnflushed(folder, dirname(resolve(first)));
+      }
+    } catch (error) {
+      // some of them may have been made
+      this.markUnflushed(folder, StorageCore.getMediaLocation());
+      throw error;
+    }
+  }
+
+  private markUnflushed(folder: string, existing: string) {
+    for (let current = folder; current !== existing && current !== dirname(current); current = dirname(current)) {
+      this.unflushedFolders.add(current);
+    }
+  }
+
+  /** Flushes the parent of every folder above `file` that is not flushed yet, whichever move made it. */
+  private async flushFolders(file: string) {
+    for (let folder = resolve(dirname(file)); folder !== dirname(folder); folder = dirname(folder)) {
+      if (this.unflushedFolders.has(folder)) {
+        await this.storageRepository.syncDirectory(dirname(folder));
+        this.unflushedFolders.delete(folder);
+      }
+    }
   }
 
   removeEmptyDirs(folder: StorageFolder) {

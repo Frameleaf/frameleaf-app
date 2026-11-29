@@ -171,8 +171,10 @@
      * produced the results. A destination whose contents come from timeline options instead —
      * Favorites, Archive, a person, a partner — offers `loaded`, which loads the remaining months
      * and selects everything in the view, exactly as the legacy select bar's Select All did.
+     * `loaded` may still be resolved on the server where that gives exactly the same items (`pageScope`);
+     * `shown` never is, for an album whose grid leaves out items the album holds (an album made from a folder).
      */
-    selectAll?: 'matching' | 'loaded';
+    selectAll?: 'matching' | 'loaded' | 'shown';
     /** Shortcuts this component does not act on itself (favorite, edit, tag, delete, ...). */
     onShortcut?: (shortcut: LibraryShortcut) => void;
     loading?: boolean;
@@ -340,7 +342,9 @@
   const pageScope = $derived(
     pageSelectAll === 'loaded' && !publicView && !selectionMode && !viewChanged ? matchingScope(pageOptions) : null,
   );
-  const selectAll = $derived(viewChanged ? 'loaded' : pageScope ? 'matching' : pageSelectAll);
+  const selectAll = $derived(
+    viewChanged || pageSelectAll === 'shown' ? 'loaded' : pageScope ? 'matching' : pageSelectAll,
+  );
 
   let helpOpen = $state(false);
   let restored = false;

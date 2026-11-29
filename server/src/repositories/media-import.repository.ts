@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Kysely, Selectable, Transaction, sql } from 'kysely';
+import { Kysely, RawBuilder, Selectable, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -45,6 +45,7 @@ import {
 } from 'src/repositories/icloud-edit-transaction.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { hiddenFromOthers, tagIsSuppressed } from 'src/utils/database.js';
+import { withDatabaseCleanup } from 'src/utils/execution-database.js';
 import { isNotLocked } from 'src/utils/locked.js';
 import {
   MEDIA_RECENT_COUNT,
@@ -825,42 +826,47 @@ export class MediaImportRepository {
   async withCapacity<T>(row: Pick<MediaImport, 'connectionId'>, provider: string | null, action: () => Promise<T>) {
     return this.db.connection().execute(async (connection) => {
       const session = row.connectionId ?? 'public';
-      // Inspection has no trusted provider identity yet, so it excludes downloads for this session.
-      const gate = provider
-        ? await sql<{ ok: boolean }>`select pg_try_advisory_lock_shared(-1429, hashtext(${session})) as ok`.execute(
-            connection,
-          )
-        : await sql<{ ok: boolean }>`select pg_try_advisory_lock(-1429, hashtext(${session})) as ok`.execute(
-            connection,
-          );
-      if (!gate.rows[0].ok) return;
       const key = `${provider}:${session}`;
-      let providerHeld = false;
-      let slot: number | undefined;
+      // A try-lock can succeed in PostgreSQL just as its response is cancelled, so each one counts as held from before
+      // it is asked for until it answers no.
+      const held: RawBuilder<unknown>[] = [];
+      const acquire = async (lock: RawBuilder<unknown>, unlock: RawBuilder<unknown>) => {
+        held.push(unlock);
+        const { rows } = await sql<{ ok: boolean }>`select ${lock} as ok`.execute(connection);
+        if (!rows[0].ok) held.pop();
+        return rows[0].ok;
+      };
       try {
-        if (provider) {
-          const lock = await sql<{ ok: boolean }>`select pg_try_advisory_lock(-1427, hashtext(${key})) as ok`.execute(
-            connection,
-          );
-          if (!lock.rows[0].ok) return;
-          providerHeld = true;
+        // Inspection has no trusted provider identity yet, so it excludes downloads for this session.
+        const gate = provider
+          ? await acquire(
+              sql`pg_try_advisory_lock_shared(-1429, hashtext(${session}))`,
+              sql`pg_advisory_unlock_shared(-1429, hashtext(${session}))`,
+            )
+          : await acquire(
+              sql`pg_try_advisory_lock(-1429, hashtext(${session}))`,
+              sql`pg_advisory_unlock(-1429, hashtext(${session}))`,
+            );
+        if (!gate) return;
+        if (
+          provider &&
+          !(await acquire(
+            sql`pg_try_advisory_lock(-1427, hashtext(${key}))`,
+            sql`pg_advisory_unlock(-1427, hashtext(${key}))`,
+          ))
+        ) {
+          return;
         }
-        for (const candidate of [0, 1]) {
-          const lock = await sql<{ ok: boolean }>`select pg_try_advisory_lock(-1428, ${candidate}) as ok`.execute(
-            connection,
-          );
-          if (lock.rows[0].ok) {
-            slot = candidate;
-            break;
+        for (const slot of [0, 1]) {
+          if (await acquire(sql`pg_try_advisory_lock(-1428, ${slot})`, sql`pg_advisory_unlock(-1428, ${slot})`)) {
+            return await action();
           }
         }
-        if (slot === undefined) return;
-        return await action();
       } finally {
-        if (slot !== undefined) await sql`select pg_advisory_unlock(-1428, ${slot})`.execute(connection);
-        if (providerHeld) await sql`select pg_advisory_unlock(-1427, hashtext(${key}))`.execute(connection);
-        if (provider) await sql`select pg_advisory_unlock_shared(-1429, hashtext(${session}))`.execute(connection);
-        else await sql`select pg_advisory_unlock(-1429, hashtext(${session}))`.execute(connection);
+        // The job's own signal may already be aborted; the locks must not go back to the pool with the connection.
+        await withDatabaseCleanup(async () => {
+          for (const unlock of held.toReversed()) await sql`select ${unlock}`.execute(connection);
+        });
       }
     });
   }

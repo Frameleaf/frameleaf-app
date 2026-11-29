@@ -4,6 +4,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import type { TLSSocket } from 'node:tls';
 import { RequestHeader } from 'src/enum.js';
 import { type FrameleafVia, claimsFrameleafVia, frameleafVia } from 'src/utils/frameleaf-sign-in.js';
+import { HOUSEHOLD_BODY_HEADER } from 'src/utils/household-protocol.js';
 
 /**
  * FL-161 (instance contract "Via-header contract"): how a request reached this server.
@@ -17,10 +18,9 @@ import { type FrameleafVia, claimsFrameleafVia, frameleafVia } from 'src/utils/f
  * closed instead of letting remote visitors in as if they were at home. A request with neither header
  * never went through the edge worker and is unmarked (`frameleafVia: null`). Every other
  * `X-Frameleaf-*` header a client sent is then dropped, so nothing later in the request can read a
- * claim the edge worker did not make. The exceptions are credentials this server issued or authorized
- * and checks where they are used: render-worker credentials, installation-signed desktop request
- * proofs and, only on a request that did not come through the edge worker, the Manager machine
- * credential and Desktop preservation copy token.
+ * claim the edge worker did not make. The exceptions are the headers a feature reads from its client
+ * (`FRAMELEAF_REQUEST_HEADERS`): credentials and signatures checked where they are used, some of them
+ * only on a request that did not come through the edge worker, and plain request values.
  *
  * A split deployment that runs the edge worker in another container than the API must set
  * `FRAMELEAF_EDGE_SECRET` explicitly and give both the same value; otherwise each generates its own.
@@ -38,19 +38,32 @@ export const DESKTOP_COPY_TOKEN_HEADER = 'x-frameleaf-desktop-copy';
 export const FRAMELEAF_VIA_UNVERIFIED = 'frameleaf_via_unverified';
 
 /**
- * Headers in the `X-Frameleaf-` namespace that clients legitimately send: credentials this server
- * issued or authorized itself, checked where they are used, never arrival claims. Everything else is dropped.
+ * Every `X-Frameleaf-*` request header this server reads (the spec fails for one that is missing here).
+ * `keep`: sent by a client; a credential or signature is checked where it is used, the rest is a plain
+ * request value that grants nothing. `local`: a credential only a caller on this host holds, dropped
+ * from anything that came through remote access. `arrival`: the edge worker's claims, read here and
+ * then dropped. Any other header in the namespace is dropped.
  */
-const CLIENT_CREDENTIAL_HEADERS = new Set<string>([
-  RequestHeader.RenderWorkerSession,
-  'x-frameleaf-desktop-proof',
+export const FRAMELEAF_REQUEST_HEADERS: Readonly<Record<string, 'keep' | 'local' | 'arrival'>> = {
+  [RequestHeader.RenderWorkerSession]: 'keep',
+  'x-frameleaf-desktop-proof': 'keep',
   // FL-1761: a desktop on the home network may arrive through the edge worker, so this is not local-only
-  'x-frameleaf-transcode-upload',
-  MANAGER_TOKEN_HEADER,
-  DESKTOP_COPY_TOKEN_HEADER,
-]);
-/** Credentials only a caller on this host holds; dropped from anything that came through remote access. */
-const LOCAL_ONLY_CREDENTIAL_HEADERS = new Set<string>([MANAGER_TOKEN_HEADER, DESKTOP_COPY_TOKEN_HEADER]);
+  'x-frameleaf-transcode-upload': 'keep',
+  // FL-1012: another household's signature over the body it sent; that server arrives remotely
+  [HOUSEHOLD_BODY_HEADER]: 'keep',
+  // what the client says it can answer at sign-in; declaring more only ever asks it for more
+  'x-frameleaf-capabilities': 'keep',
+  // where a player is in a stream
+  [RequestHeader.HlsInitSegment]: 'keep',
+  [RequestHeader.HlsPosition]: 'keep',
+  [MANAGER_TOKEN_HEADER]: 'local',
+  [DESKTOP_COPY_TOKEN_HEADER]: 'local',
+  // offline albums are handed to a desktop on this host only (`offlineAlbumHost`)
+  'x-frameleaf-offline-handoff': 'local',
+  'x-frameleaf-offline-grant': 'local',
+  [RequestHeader.FrameleafVia]: 'arrival',
+  [RequestHeader.FrameleafViaAuth]: 'arrival',
+};
 
 export type FrameleafForwarded = {
   /** The visitor's address as the edge worker reported it. */
@@ -99,16 +112,17 @@ export const readFrameleafArrival = (headers: IncomingHttpHeaders, edgeSecret: s
 };
 
 /**
- * Drop every client-supplied `X-Frameleaf-*` header except the credentials this server issued. A
+ * Drop every client-supplied `X-Frameleaf-*` header except those `FRAMELEAF_REQUEST_HEADERS` keeps. A
  * `remote` request (one the edge worker received) also loses local-only credentials.
  */
 export const stripFrameleafHeaders = (headers: IncomingHttpHeaders, remote: boolean) => {
   for (const name of Object.keys(headers)) {
     const lower = name.toLowerCase();
-    if (
-      lower.startsWith('x-frameleaf-') &&
-      (!CLIENT_CREDENTIAL_HEADERS.has(lower) || (remote && LOCAL_ONLY_CREDENTIAL_HEADERS.has(lower)))
-    ) {
+    if (!lower.startsWith('x-frameleaf-')) {
+      continue;
+    }
+    const rule = Object.hasOwn(FRAMELEAF_REQUEST_HEADERS, lower) ? FRAMELEAF_REQUEST_HEADERS[lower] : undefined;
+    if (rule !== 'keep' && (rule !== 'local' || remote)) {
       delete headers[name];
     }
   }

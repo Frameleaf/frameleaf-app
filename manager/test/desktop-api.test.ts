@@ -537,6 +537,9 @@ test('a scoped native backup request is accepted idempotently and returns only i
       );
       assert.equal(accepted.status, 200);
       await operations.wait(accepted.body.id);
+      const [failed] = store.history();
+      failed.detail = 'A private explanation for the administrator';
+      store.save(failed);
       const replay = await call(
         route,
         body,
@@ -553,8 +556,12 @@ test('a scoped native backup request is accepted idempotently and returns only i
       assert.equal(result.status, 200);
       assert.equal(result.body.kind, 'backup');
       assert.equal(result.body.state, 'failed');
-      assert.equal(result.body.receipts, undefined);
-      assert.equal(result.body.input, undefined);
+      // Released Desktops refuse any other field, and then show none of Manager's status.
+      const fields = ['id', 'kind', 'state', 'step', 'completed', 'error', 'createdAt', 'updatedAt'];
+      assert.deepEqual(Object.keys(result.body), fields);
+      const status = '/manager-api/desktop/status';
+      const listed = await call(status, '{}', signed(grant, status));
+      assert.deepEqual(listed.body.operations.map(Object.keys), [fields]);
       assert.equal(store.history().length, 1);
       assert.deepEqual(effects, []);
     },

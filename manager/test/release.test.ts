@@ -230,8 +230,23 @@ test('Manager reads every release page: a late patch can sit past the first page
   assert.ok(listed.some((item) => item.tag === 'frameleaf-v3.2.1'));
 });
 
+test('one release is asked for again after a brief GitHub failure, never after a refusal', async (t) => {
+  const releases = new Releases('/nonexistent', 'seed', [1, 1]);
+  const answers: (() => Response)[] = [
+    () => { throw new TypeError('fetch failed'); },
+    () => new Response('{}', { status: 502 }),
+    () => new Response(JSON.stringify({ draft: false, prerelease: false, body: '' })),
+    () => new Response('{}', { status: 403 }),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => answers.shift()!());
+  assert.equal((await releases.eligible('frameleaf-v1.1.8')).draft, false);
+  assert.equal(answers.length, 1);
+  await assert.rejects(releases.eligible('frameleaf-v1.1.8'), { code: 'release_service_unavailable' });
+  assert.equal(answers.length, 0, 'a rate limit is not asked again');
+});
+
 test('a missing release is ineligible, while other GitHub failures retain their HTTP status', async (t) => {
-  const releases = new Releases('/nonexistent', 'seed');
+  const releases = new Releases('/nonexistent', 'seed', []);
   for (const status of [404, 403, 429, 500]) {
     t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status }));
     await assert.rejects(releases.eligible('frameleaf-v1.1.8'), (error: unknown) => {

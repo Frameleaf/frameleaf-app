@@ -33,6 +33,7 @@ import {
   CacheControl,
   JobName,
   LibraryScope,
+  Permission,
   UserMetadataKey,
 } from 'src/enum.js';
 import { AuthRequest } from 'src/middleware/auth.guard.js';
@@ -534,6 +535,36 @@ describe(AssetMediaService.name, () => {
           }),
         ),
       });
+    });
+
+    it('lets an upload link choose nothing of its owner: no live photo video, favourite or visibility', async () => {
+      const visitor = AuthFactory.from().sharedLink({ allowUpload: true }).build();
+      for (const visibility of [AssetVisibility.Locked, AssetVisibility.Hidden, AssetVisibility.Archive]) {
+        await expect(
+          sut.prepareUploadAsset(
+            visitor,
+            { ...createDto, livePhotoVideoId: 'motion', isFavorite: true, visibility },
+            fileStub.livePhotoStill,
+          ),
+        ).resolves.toMatchObject({
+          asset: { livePhotoVideoId: undefined, isFavorite: false, visibility: AssetVisibility.Timeline },
+          lock: undefined,
+        });
+      }
+    });
+
+    it('never writes a visitor’s metadata', async () => {
+      const visitor = AuthFactory.from().sharedLink({ allowUpload: true }).build();
+      mocks.sharedLink.addAssets.mockResolvedValue([] as never);
+      await sut.finishUploadAsset(
+        visitor,
+        { ...createDto, metadata: [{ key: 'ml-enrichment', value: { nsfwDetection: {} } }] },
+        fileStub.livePhotoStill,
+        assetEntity,
+        undefined,
+        { preparedFile: true },
+      );
+      expect(mocks.asset.upsertMetadata).not.toHaveBeenCalled();
     });
 
     it('prepares the still without hiding or announcing the motion before publication', async () => {
@@ -1526,6 +1557,197 @@ describe(AssetMediaService.name, () => {
         data: { files: ['fake_path/asset_1.jpeg', undefined] },
       });
       expect(mocks.user.updateUsage).not.toHaveBeenCalled();
+    });
+
+    describe('into Locked, of a photo already in the library (FL-1852)', () => {
+      const file = {
+        uuid: 'random-uuid',
+        originalPath: 'fake_path/asset_1.jpeg',
+        mimeType: 'image/jpeg',
+        checksum: Buffer.from('file hash', 'utf8'),
+        originalName: 'asset_1.jpeg',
+        size: 0,
+      };
+      const lockedDto = { ...createDto, visibility: AssetVisibility.Locked };
+      const existing = AssetFactory.create({ ownerId: authStub.user1.user.id });
+
+      const row = (deletedAt: Date | null = null) =>
+        ({
+          id: existing.id,
+          checksum: file.checksum,
+          deletedAt,
+          status: deletedAt ? AssetStatus.Trashed : AssetStatus.Active,
+          originalPath: existing.originalPath,
+          libraryId: null,
+          isExternal: false,
+        }) as never;
+
+      beforeEach(() => {
+        mocks.asset.create.mockRejectedValue(
+          Object.assign(new Error('unique key violation'), { constraint_name: ASSET_CHECKSUM_CONSTRAINT }),
+        );
+        mocks.asset.getUploadAssetIdByChecksum.mockResolvedValue(existing.id);
+        mocks.asset.getByChecksums.mockResolvedValue([row()]);
+        mocks.storage.checkFileExists.mockResolvedValue(true);
+        mocks.asset.getReuploadWanted.mockResolvedValue(new Set());
+        mocks.asset.getById.mockResolvedValue(existing as never);
+        mocks.asset.findLockGroupIds.mockResolvedValue([existing.id, 'motion']);
+        mocks.asset.lock.mockResolvedValue([existing.id, 'motion']);
+        mocks.asset.getLockedEncryptionItems.mockResolvedValue([{ id: existing.id, pending: false }] as never);
+        mocks.partnerOrigin.withOriginEdit.mockImplementation((_kind, _ids, _fields, write) => write());
+        mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue([]);
+        mocks.sharedLink.addAssets.mockResolvedValue([]);
+      });
+
+      it('locks the existing copy with its live photo, as Move to Locked does', async () => {
+        await expect(sut.uploadAsset(authStub.user1, lockedDto, file)).resolves.toEqual({
+          id: existing.id,
+          status: AssetMediaStatus.DUPLICATE,
+        });
+        expect(mocks.asset.lock).toHaveBeenCalledWith([existing.id], AssetLockReason.Marked, authStub.user1.user.id);
+        expect(mocks.event.emit).toHaveBeenCalledWith('AssetLocked', { assetIds: [existing.id, 'motion'] });
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedSeal, data: { id: existing.id } }]);
+      });
+
+      it('reports the upload as failed when the copy could not be locked', async () => {
+        mocks.asset.lock.mockRejectedValue(new Error('database gone'));
+        await expect(sut.uploadAsset(authStub.user1, lockedDto, file)).rejects.toThrow('database gone');
+      });
+
+      it('locks a copy this session may not see, still without naming it', async () => {
+        mocks.asset.getUploadAssetIdByChecksum.mockImplementation((_ownerId, _checksum, options) =>
+          Promise.resolve(options?.lockedOwnerId ? existing.id : undefined),
+        );
+        await expect(sut.uploadAsset({ ...authStub.user1, hideNsfwAssets: true }, lockedDto, file)).resolves.toEqual({
+          id: '00000000-0000-0000-0000-000000000000',
+          status: AssetMediaStatus.DUPLICATE,
+        });
+        expect(mocks.asset.lock).toHaveBeenCalledWith([existing.id], AssetLockReason.Marked, authStub.user1.user.id);
+      });
+
+      it('leaves a copy in the Trash, another destination and a shared link’s upload alone', async () => {
+        await sut.uploadAsset(authStub.user1, createDto, file);
+        await sut.uploadAsset(
+          { ...authStub.user1, sharedLink: { ...authStub.adminSharedLink.sharedLink!, allowUpload: true } } as never,
+          lockedDto,
+          file,
+        );
+        mocks.asset.getById.mockResolvedValue({ ...existing, deletedAt: new Date() } as never);
+        mocks.asset.getByChecksums.mockResolvedValue([row(new Date())]);
+        await expect(sut.uploadAsset(authStub.user1, lockedDto, file)).resolves.toMatchObject({
+          status: AssetMediaStatus.DUPLICATE,
+        });
+        expect(mocks.asset.lock).not.toHaveBeenCalled();
+      });
+
+      it('refuses a key that may upload but not change the library', async () => {
+        const key = (...permissions: Permission[]) =>
+          ({ ...authStub.user1, apiKey: { id: 'key', permissions } }) as never;
+        await expect(sut.uploadAsset(key(Permission.AssetUpload), lockedDto, file)).rejects.toThrow('asset.update');
+        // begun by such a key, finished by recovery
+        await expect(
+          sut.lockUploadedDuplicates(authStub.user1, { ...lockedDto, mayLockExisting: false }, [file.checksum]),
+        ).rejects.toThrow('asset.update');
+        await expect(
+          sut.requireMayLockDuplicates(key(Permission.AssetUpload), lockedDto, [file.checksum]),
+        ).rejects.toThrow('asset.update');
+        expect(mocks.asset.lock).not.toHaveBeenCalled();
+
+        await sut.uploadAsset(key(Permission.AssetUpload, Permission.AssetUpdate), lockedDto, file);
+        expect(mocks.asset.lock).toHaveBeenCalledTimes(1);
+      });
+
+      it('refuses such a key before a lost photo is put back or one leaves the Trash', async () => {
+        const restore = vi.spyOn(sut, 'restoreLostOriginal');
+        const key = { ...authStub.user1, apiKey: { id: 'key', permissions: [Permission.AssetUpload] } } as never;
+        mocks.storage.checkFileExists.mockResolvedValue(false);
+        await expect(sut.uploadAsset(key, lockedDto, file)).rejects.toThrow('asset.update');
+        mocks.asset.getByChecksums.mockResolvedValue([]);
+        mocks.asset.getRepairedByOriginal.mockResolvedValue(existing.id);
+        await expect(sut.uploadAsset(key, lockedDto, file)).rejects.toThrow('asset.update');
+        expect(restore).not.toHaveBeenCalled();
+      });
+
+      it('locks a copy stored under its SHA-1 although the upload is no duplicate of it', async () => {
+        const sha1 = Buffer.alloc(20, 1);
+        mocks.asset.getByChecksums.mockImplementation((_ownerId, checksums) =>
+          Promise.resolve(checksums.includes(sha1) && checksums.length === 1 ? [row()] : []),
+        );
+        mocks.asset.create.mockResolvedValue(AssetFactory.create());
+        await sut.uploadAsset(authStub.user1, lockedDto, { ...file, legacyChecksum: sha1 }).catch(() => {});
+        expect(mocks.asset.lock).toHaveBeenCalledWith([existing.id], AssetLockReason.Marked, authStub.user1.user.id);
+      });
+
+      it('knows the size of what a checksum header names', async () => {
+        const recorded = Buffer.alloc(32, 2);
+        mocks.forkSchema.getChecksumTranslations.mockResolvedValue([{ sha1: Buffer.alloc(20, 1), checksum: recorded }]);
+        mocks.asset.getById.mockResolvedValue({ ...existing, exifInfo: { fileSizeInByte: 12 } } as never);
+        await expect(sut.getUploadDuplicateSize(authStub.user1, '01'.repeat(20))).resolves.toBe(12);
+        expect(mocks.asset.getByChecksums).toHaveBeenLastCalledWith(
+          authStub.user1.user.id,
+          [Buffer.alloc(20, 1), recorded],
+          { lockedOwnerId: authStub.user1.user.id },
+        );
+      });
+
+      describe('received although its checksum header named a duplicate', () => {
+        const sha1 = Buffer.alloc(20, 1);
+        const received = { ...file, legacyChecksum: sha1 };
+        const answer = (dto = lockedDto, header = sha1.toString('hex'), auth = authStub.user1) =>
+          sut.answerReceivedDuplicate(auth, dto, received, header);
+        const discarded = { name: JobName.FileDelete, data: { files: [file.originalPath, undefined] } };
+        // the copy is stored under its SHA-1 only
+        beforeEach(() => {
+          mocks.forkSchema.getChecksumTranslations.mockResolvedValue([]);
+          mocks.user.getMetadata.mockResolvedValue([]);
+        });
+
+        it('answers the SHA-1 copy for an ordinary upload, creating nothing', async () => {
+          await expect(answer(createDto as never)).resolves.toEqual({
+            id: existing.id,
+            status: AssetMediaStatus.DUPLICATE,
+          });
+          expect(mocks.asset.lock).not.toHaveBeenCalled();
+          expect(mocks.asset.create).not.toHaveBeenCalled();
+          expect(mocks.job.queue).toHaveBeenCalledWith(discarded);
+        });
+
+        it('locks the SHA-1 copy for an upload into Locked', async () => {
+          await expect(answer()).resolves.toMatchObject({ id: existing.id });
+          expect(mocks.asset.getByChecksums).toHaveBeenCalledWith(
+            authStub.user1.user.id,
+            [file.checksum, sha1],
+            expect.anything(),
+          );
+          expect(mocks.asset.lock).toHaveBeenCalledWith([existing.id], AssetLockReason.Marked, authStub.user1.user.id);
+          expect(mocks.job.queue).toHaveBeenCalledWith(discarded);
+        });
+
+        it('fails, and keeps no file, when the copy may not be locked', async () => {
+          const key = { ...authStub.user1, apiKey: { id: 'key', permissions: [Permission.AssetUpload] } };
+          await expect(answer(lockedDto, undefined, key as never)).rejects.toThrow('asset.update');
+          expect(mocks.job.queue).toHaveBeenCalledWith(discarded);
+        });
+
+        it('leaves other bytes, and a duplicate that is gone, to the ordinary upload', async () => {
+          await expect(answer(lockedDto, 'ff'.repeat(20))).resolves.toBeUndefined();
+          mocks.asset.getUploadAssetIdByChecksum.mockResolvedValue(void 0);
+          mocks.asset.getByChecksums.mockResolvedValue([]);
+          await expect(answer()).resolves.toBeUndefined();
+          expect(mocks.job.queue).not.toHaveBeenCalled();
+          expect(mocks.asset.lock).not.toHaveBeenCalled();
+        });
+      });
+
+      it('locks each copy once, recorded with the lock', async () => {
+        const record = vi.fn();
+        const tx = {} as never;
+        mocks.partnerOrigin.withOriginEdit.mockImplementation((_kind, _ids, _fields, write) => write(tx));
+        await sut.lockUploadedDuplicates(authStub.user1, lockedDto, [file.checksum], { done: [], record });
+        expect(record).toHaveBeenCalledWith(tx, [existing.id]);
+        await sut.lockUploadedDuplicates(authStub.user1, lockedDto, [file.checksum], { done: [existing.id], record });
+        expect(mocks.asset.lock).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('should throw an error if the duplicate could not be found by checksum', async () => {

@@ -86,6 +86,8 @@ export const newStorageRepositoryMock = (): Mocked<RepositoryInterface<StorageRe
     }),
     rename: vitest.fn(),
     copyFile: vitest.fn(),
+    syncFile: vitest.fn().mockResolvedValue(void 0),
+    syncDirectory: vitest.fn().mockResolvedValue(void 0),
     link: vitest.fn(),
     isOtherLinkOf: vitest.fn(),
     utimes: vitest.fn(),

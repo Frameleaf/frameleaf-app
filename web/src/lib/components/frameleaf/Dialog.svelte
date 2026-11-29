@@ -24,6 +24,7 @@
     returnFocus,
     open = $bindable(false),
     onRequestClose,
+    stay = false,
     onkeydown,
     wide = false,
     size = 'default',
@@ -39,6 +40,8 @@
     open?: boolean;
     /** Lets a caller guard X and Escape before the dialog closes. */
     onRequestClose?: () => void;
+    /** While true nothing the person does closes it: not X, Escape (however often) or a back gesture. */
+    stay?: boolean;
     /** Lets a modal keep its keys from underlying viewer shortcuts. */
     onkeydown?: (event: KeyboardEvent) => void;
     /** A workflow with side-by-side evidence (FL-59), like the design's wide dialogs. Same as `size="wide"`. */
@@ -68,7 +71,19 @@
   // has not been ported) has no `.frameleaf[data-theme]` ancestor to inherit from, so the
   // token scope is applied here directly rather than assumed from the caller's tree.
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
-  const requestClose = () => (onRequestClose ? onRequestClose() : (open = false));
+  const requestClose = () => {
+    if (!stay) {
+      (onRequestClose ?? (() => (open = false)))();
+    }
+  };
+  // A browser without `closedby` lets a repeated Escape or a back gesture close it outright: open it again.
+  const closed = () => {
+    if (stay && open && !destroyed) {
+      dialog.showModal();
+    } else {
+      open = false;
+    }
+  };
 
   // Not $state: bookkeeping for the exit, never rendered.
   let shown = false;
@@ -171,7 +186,8 @@
     event.preventDefault();
     requestClose();
   }}
-  onclose={() => (open = false)}
+  closedby={stay ? 'none' : undefined}
+  onclose={closed}
 >
   <header class="dialog-title">
     <h2 id={titleId}>{title}</h2>
