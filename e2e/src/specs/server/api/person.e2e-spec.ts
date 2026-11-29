@@ -11,8 +11,15 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
  */
 const workOutSuggestions = async (accessToken: string) => {
   await utils.createJob(accessToken, { name: ManualJobName.PersonCleanup });
-  await utils.waitForQueueFinish(accessToken, 'backgroundTask');
+  await utils.waitForQueueFinish(accessToken, 'backgroundTask', SUGGESTIONS_QUEUE_WAIT);
 };
+
+/**
+ * FL-1870: the cleanup job shares its queue with the whole-library landmark pass a fresh server starts
+ * with, which can hold the queue for well over a minute, so these waits outlast it.
+ */
+const SUGGESTIONS_QUEUE_WAIT = 150_000;
+const SUGGESTIONS_TESTS = { timeout: 180_000 };
 
 describe('/people', () => {
   let admin: LoginResponseDto;
@@ -471,7 +478,7 @@ describe('/people', () => {
     });
   });
 
-  describe('merge suggestions and a rejected merge', () => {
+  describe('merge suggestions and a rejected merge', SUGGESTIONS_TESTS, () => {
     it('drops a pair answered "different" from the suggestions and brings it back on undo', async () => {
       const [first, second] = await Promise.all([
         utils.createPerson(admin.accessToken, { name: 'Twin one' }),

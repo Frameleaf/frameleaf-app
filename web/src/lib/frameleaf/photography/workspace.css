@@ -1963,6 +1963,13 @@
     max-width: none;
     justify-content: flex-start;
   }
+  /* FL-1870: so do two buttons (Shoots: Create galleries in bulk, New shoot). */
+  .phw-header-actions:has(> button ~ button) {
+    flex-basis: 100%;
+    max-width: none;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
   /* The counts wrap under the shoot's name rather than vanish behind the Client preview button. */
   .phx-project-text small {
     white-space: normal;

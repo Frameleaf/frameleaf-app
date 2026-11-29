@@ -210,7 +210,8 @@ test.describe('Library care', () => {
       .check();
     await page.getByRole('button', { name: 'Dismiss findings' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirm 1 item' }).click();
-    const notice = page.getByRole('status');
+    // The emptied list is a status too: the notice is the one that is a message.
+    const notice = page.getByRole('status').and(page.locator('.message'));
     await expect(notice).toContainText('1 item updated.');
     await expect(page.getByRole('row', { name: /Cabin\.png/ })).toHaveCount(0);
 
