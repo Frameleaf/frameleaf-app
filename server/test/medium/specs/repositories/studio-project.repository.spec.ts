@@ -11,6 +11,7 @@ import {
   MediaOperationKind,
   MediaOperationStatus,
   StorageFolder,
+  StudioExportVersionState,
 } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaOperationCreate, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
@@ -334,15 +335,7 @@ describe(StudioProjectRepository.name, () => {
             {},
             { revisionId: 'digest-16' },
           ),
-          operation(
-            MediaOperationKind.StudioMovie,
-            MediaOperationStatus.Completed,
-            {},
-            {
-              projectId: null,
-              result: { projectId: project.id, revision: 18 },
-            },
-          ),
+          operation(MediaOperationKind.StudioMovie, MediaOperationStatus.Rendering, { nested: [{ revisions: [18] }] }),
           operation(MediaOperationKind.StudioPreview, MediaOperationStatus.Completed, { projectRevision: 5 }),
         ])
         .execute();
@@ -374,6 +367,86 @@ describe(StudioProjectRepository.name, () => {
         requestKey: null,
       });
       expect(comment!.revision).toBe(4);
+    });
+
+    it('releases a finished job whose revision nothing reads any more, and only those', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const project = await leasedProject(sut, user.id);
+      const { Completed, Failed, Cancelled, Queued, Paused } = MediaOperationStatus;
+      const { StudioExport, StudioExportPublish, StudioReverseConform, StudioTranscription } = MediaOperationKind;
+      const { StudioMovie, StudioBundleExport, StudioPreviewStream, StudioPreview, CloudMlJob } = MediaOperationKind;
+      const dismissedAt = new Date();
+      const jobs: { kind: MediaOperationKind; status: MediaOperationStatus; kept: boolean; values?: object }[] = [
+        { kind: StudioPreview, status: Completed, kept: false },
+        { kind: StudioPreview, status: Queued, kept: true },
+        { kind: StudioPreviewStream, status: Failed, kept: false },
+        { kind: StudioExport, status: Completed, kept: false },
+        { kind: StudioExport, status: Paused, kept: true },
+        { kind: StudioExportPublish, status: Failed, kept: false },
+        { kind: StudioExportPublish, status: Queued, kept: true },
+        { kind: StudioMovie, status: Completed, kept: false },
+        { kind: StudioMovie, status: Failed, kept: false },
+        { kind: StudioReverseConform, status: Completed, kept: true },
+        { kind: StudioReverseConform, status: Cancelled, kept: false },
+        { kind: StudioTranscription, status: Completed, kept: false },
+        { kind: StudioTranscription, status: Failed, kept: true },
+        { kind: StudioTranscription, status: Cancelled, kept: false, values: { dismissedAt } },
+        { kind: StudioBundleExport, status: Completed, kept: true },
+        { kind: StudioBundleExport, status: Completed, kept: false, values: { requestedSequenceIds: null } },
+        { kind: StudioBundleExport, status: Cancelled, kept: true },
+        { kind: StudioBundleExport, status: Failed, kept: false, values: { dismissedAt } },
+        { kind: CloudMlJob, status: Completed, kept: true },
+      ];
+      const exports = [
+        { state: StudioExportVersionState.Published, kept: true },
+        { state: StudioExportVersionState.Staged, kept: true },
+        { state: StudioExportVersionState.Rendering, kept: true },
+        { state: StudioExportVersionState.Failed, kept: false },
+        { state: StudioExportVersionState.Cancelled, kept: false },
+      ];
+      const named = jobs.length + exports.length;
+      // Everything else is pinned, so every plain autosave that may go does go.
+      await fillHistory(ctx, project, (revision) =>
+        revision >= 100 && revision < 100 + named ? {} : { restoredFromRevision: 1 },
+      );
+      for (const [index, { kind, status, values = {} }] of jobs.entries()) {
+        const { dismissedAt, ...snapshot } = values as { dismissedAt?: Date };
+        await ctx.database
+          .insertInto('media_operation')
+          .values({
+            ownerId: user.id,
+            kind,
+            status,
+            destination: MediaOperationDestination.Local,
+            label: 'Job',
+            projectId: project.id,
+            snapshot: { ...snapshot, revision: 100 + index },
+            settings: {},
+            dismissedAt: dismissedAt ?? null,
+          })
+          .execute();
+      }
+      for (const [index, { state }] of exports.entries())
+        await ctx.database
+          .insertInto('studio_export_version')
+          .values({
+            ownerId: user.id,
+            projectId: project.id,
+            revision: 100 + jobs.length + index,
+            revisionDigest: `digest-${100 + jobs.length + index}`,
+            destination: MediaOperationDestination.Local,
+            settings: {},
+            state,
+          })
+          .execute();
+
+      await sut.appendRevision(next(project.id, user.id));
+      const stored = new Set(await storedRevisions(project.id));
+      expect([...jobs, ...exports].map((item, index) => ({ ...item, kept: stored.has(100 + index) }))).toEqual([
+        ...jobs,
+        ...exports,
+      ]);
     });
 
     it('keeps the revision a restore copies forward', async () => {

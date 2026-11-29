@@ -659,6 +659,28 @@ describe('bundled worker client', () => {
     assert.throws(() => serverOrigin('file:///etc/passwd'));
   });
 
+  it('reports an answer the server gives before it has read the whole upload', async () => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'fl408-upload-'));
+    const file = path.join(folder, 'artifact');
+    await writeFile(file, Buffer.alloc(32 * 1024 * 1024));
+    const server = createServer((_request, response) => {
+      response.statusCode = 403;
+      response.end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const client = createWorkerClient({ serverUrl: `http://127.0.0.1:${server.address().port}` });
+      for (let attempt = 0; attempt < 5; attempt++)
+        await assert.rejects(client.uploadArtifact(randomUUID(), 'claim', file, {}, {}), { status: 403 });
+      // Nothing of the call is left open.
+      await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    } finally {
+      server.closeAllConnections();
+      server.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it('reads declared SHA-1 and SHA-256 checksums in hex or base64', () => {
     const digest = createHash('sha256').update('x').digest();
     assert.equal(checksumOf(digest.toString('hex')).algorithm, 'sha256');

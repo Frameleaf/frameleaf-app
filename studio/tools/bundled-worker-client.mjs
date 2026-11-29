@@ -53,15 +53,20 @@ const readJson = async (response) => {
  */
 const patientFetch = (url, { method, headers, body, signal }) =>
   new Promise((resolve, reject) => {
-    const fail = (error) => reject(signal?.aborted ? signal.reason : error);
-    const { request: send } = url.protocol === 'https:' ? https : http;
-    const request = send(url, { method, headers, signal, agent: false }, (response) =>
-      resolve(
-        new Response([204, 205, 304].includes(response.statusCode) ? null : Readable.toWeb(response), {
-          status: response.statusCode,
-        }),
-      ),
-    );
+    const transport = url.protocol === 'https:' ? https : http;
+    // One connection for this call. Kept alive, a server that answers before it has read the whole
+    // upload leaves the connection open, so its answer arrives instead of a broken pipe.
+    const agent = new transport.Agent({ keepAlive: true });
+    const fail = (error) => {
+      agent.destroy();
+      reject(signal?.aborted ? signal.reason : error);
+    };
+    const request = transport.request(url, { method, headers, signal, agent }, (response) => {
+      response.once('close', () => agent.destroy());
+      const empty = [204, 205, 304].includes(response.statusCode);
+      if (empty) response.resume();
+      resolve(new Response(empty ? null : Readable.toWeb(response), { status: response.statusCode }));
+    });
     request.on('error', fail);
     if (body instanceof Readable) pipeline(body, request).catch(fail);
     else request.end(body);
