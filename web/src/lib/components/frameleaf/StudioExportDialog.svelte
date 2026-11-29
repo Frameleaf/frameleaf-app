@@ -1292,8 +1292,9 @@
   /* studio.css `.fls-dialog-grid`, `.fls-field`, `.fls-note`. */
   .export {
     display: grid;
-    gap: 0.75rem;
-    margin-top: 0.75rem;
+    /* 16px between the blocks of a long form; 12px ran them together. */
+    gap: var(--fl-space-4);
+    margin-top: var(--fl-space-3);
     min-width: min(30rem, 100%);
   }
   .grid {
@@ -1309,7 +1310,8 @@
   }
   .field select,
   .field input {
-    min-height: 34px;
+    /* The control height: 36px with a mouse, the touch size on a tablet. */
+    min-height: var(--fl-control-height);
     padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -1542,15 +1544,16 @@
   .segmented {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: var(--fl-space-1);
-    padding: var(--fl-space-1);
+    gap: 2px;
+    padding: 2px;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-canvas);
     justify-self: start;
   }
   .segmented button {
-    min-height: 28px;
+    /* With the track's padding and border, the control height of the fields around it. */
+    min-height: calc(var(--fl-control-height) - 6px);
     padding: 0 var(--fl-space-4);
     border: 0;
     border-radius: var(--fl-radius-pill);

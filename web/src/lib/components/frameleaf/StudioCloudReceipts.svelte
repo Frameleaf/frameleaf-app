@@ -112,35 +112,60 @@
               {/each}
             </dl>
             {#if stage === 'done' && receipt.resultAssetId}
-              <a href={Route.viewAsset({ id: receipt.resultAssetId })}>{$t('frameleaf_activity_open_result')}</a>
+              <a class="button" href={Route.viewAsset({ id: receipt.resultAssetId })}
+                >{$t('frameleaf_activity_open_result')}</a
+              >
             {/if}
           </li>
         {/each}
       </ul>
     {/if}
-    <div class="actions">
-      <a href={Route.activity()}>{$t('frameleaf_activity_open')}</a>
-      <Button disabled={busy} onclick={() => void load(0)}>{$t('frameleaf_studio_receipts_refresh')}</Button>
-      {#if more}
-        <Button disabled={busy} onclick={() => void load(skip)}>{$t('frameleaf_studio_receipts_older')}</Button>
-      {/if}
-    </div>
   </section>
+  {#snippet actions()}
+    {#if more}
+      <Button disabled={busy} onclick={() => void load(skip)}>{$t('frameleaf_studio_receipts_older')}</Button>
+    {/if}
+    <Button disabled={busy} onclick={() => void load(0)}>{$t('frameleaf_studio_receipts_refresh')}</Button>
+    <a class="button" href={Route.activity()}>{$t('frameleaf_activity_open')}</a>
+  {/snippet}
 </Dialog>
 
 <style>
   section,
   ul {
     display: grid;
-    gap: 1rem;
+    gap: var(--fl-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  section {
+    margin-top: var(--fl-space-3);
+  }
+
+  section > p {
+    margin: 0;
+    color: var(--fl-muted);
   }
 
   li {
+    display: grid;
+    justify-items: start;
+    gap: var(--fl-space-2);
     border-block-start: 1px solid var(--fl-border);
-    padding-block-start: 0.75rem;
+    padding-block-start: var(--fl-space-4);
+  }
+
+  li p {
+    margin: 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
   }
 
   h3 {
+    margin: 0;
+    font-size: var(--fl-font-size);
     font-weight: 600;
     overflow-wrap: anywhere;
   }
@@ -149,23 +174,28 @@
     margin-inline-start: 0.5rem;
   }
 
+  /* The cost facts: a label and its amount a row, the amounts lined up at the end. */
   dl {
-    margin-block-start: 0.5rem;
+    display: grid;
+    gap: var(--fl-space-1);
+    width: 100%;
+    margin: 0;
   }
 
   dl div {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.5rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--fl-space-3);
+  }
+
+  dt {
+    color: var(--fl-muted);
   }
 
   dd {
+    margin: 0;
     overflow-wrap: anywhere;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+    font-variant-numeric: var(--fl-numeric);
+    text-align: end;
   }
 </style>

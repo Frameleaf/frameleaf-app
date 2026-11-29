@@ -397,8 +397,9 @@
             <Icon icon={mdiFolderOpenOutline} size="18" />
             {tr('frameleaf_studio_editor_import_choose_file')}
           </Button>
-          <small>
-            {tr('frameleaf_studio_editor_import_drop_hint')}
+          <!-- The link is a full-height target, so it sits beside the sentence rather than inside its lines. -->
+          <small class="hint">
+            <span>{tr('frameleaf_studio_editor_import_drop_hint')}</span>
             <button type="button" class="link" onclick={() => folderInput?.click()}>
               {tr('frameleaf_studio_editor_import_choose_folder')}
             </button>
@@ -750,7 +751,8 @@
     padding: 2px var(--fl-space-2);
     border-radius: var(--fl-radius-control);
     background: var(--fl-accent-soft);
-    color: var(--fl-accent-text);
+    /* The accent on its own soft fill; the text-on-accent colour is for a solid accent ground. */
+    color: var(--fl-accent);
     font-size: var(--fl-font-small);
     font-weight: 600;
   }
@@ -787,9 +789,14 @@
     background: var(--fl-accent);
     color: var(--fl-accent-text, #fff);
   }
+  /* A heading reads above the bold row names under it: 16px over it, 8px under. */
   h3 {
-    margin: var(--fl-space-2) 0 var(--fl-space-1);
+    margin: var(--fl-space-1) 0 var(--fl-space-2);
     font-size: var(--fl-font-size);
+    font-weight: 600;
+  }
+  h3:not(:first-child) {
+    margin-top: var(--fl-space-4);
   }
   h3 small,
   .groups strong small {
@@ -832,6 +839,12 @@
     align-items: flex-start;
     border-style: dashed;
   }
+  .hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--fl-space-2);
+  }
   .link {
     padding: 0;
     border: 0;
@@ -852,7 +865,7 @@
   .rows,
   .phases {
     display: grid;
-    gap: var(--fl-space-2);
+    gap: var(--fl-space-3);
     margin: 0;
     padding: 0;
     list-style: none;
