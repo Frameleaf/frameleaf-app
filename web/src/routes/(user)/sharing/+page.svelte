@@ -26,6 +26,7 @@
       <SharedSpacesWorkspace
         spaces={data.spaces}
         partners={data.partners}
+        sharingWith={data.sharingWith}
         invitations={data.invitations}
         onRefresh={refresh}
       />

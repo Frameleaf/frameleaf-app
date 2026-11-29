@@ -445,7 +445,16 @@ describe('SharedLinkList', () => {
     await waitFor(() =>
       expect(handleError).toHaveBeenCalledWith(expect.any(Error), en.frameleaf_sharing.links_load_failed),
     );
-    expect(await screen.findByText(en.frameleaf_sharing.empty_links_title)).toBeInTheDocument();
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent(en.frameleaf_sharing.links_load_failed);
+    // never "No shared links yet": someone with links would think they were gone
+    expect(screen.queryByText(en.frameleaf_sharing.empty_links_title)).toBeNull();
+
+    const link = sharedLinkFactory.build({ description: 'Rockies' });
+    serverLinks.mockResolvedValue([link]);
+    await fireEvent.click(within(failure).getByRole('button', { name: en.frameleaf_error_retry }));
+    expect(await screen.findByText('Rockies')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says so when the albums for a new link cannot be loaded', async () => {

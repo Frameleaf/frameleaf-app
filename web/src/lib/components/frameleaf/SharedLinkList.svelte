@@ -4,6 +4,7 @@
   import Dialog from './Dialog.svelte';
   import EmptyState from './EmptyState.svelte';
   import IconButton from './IconButton.svelte';
+  import InlineError from './InlineError.svelte';
   import SharedLinkCopyButton from './SharedLinkCopyButton.svelte';
   import SharedLinkForm from './SharedLinkForm.svelte';
   import Skeleton from './Skeleton.svelte';
@@ -71,6 +72,8 @@
   /** How many links there are of each type on every page, from the server: the tabs count links not read yet. */
   let totals = $state({ album: 0, individual: 0 });
   let loading = $state(true);
+  /** The links could not be read: said in place of the list, never as "No shared links yet" (FL-1870). */
+  let loadFailed = $state(false);
   let tab: 'all' | 'album' | 'individual' = $state('all');
   let query = $state('');
 
@@ -108,7 +111,10 @@
       links = page.links;
       nextCursor = page.nextCursor;
       totals = { album: page.albumCount, individual: page.individualCount };
+      loadFailed = false;
     } catch (error) {
+      // With no links on screen the page itself also says so and offers Try again.
+      loadFailed = true;
       handleError(error, $t('frameleaf_sharing.links_load_failed'));
     } finally {
       loading = false;
@@ -535,21 +541,26 @@
               >
                 <Icon icon={mdiOpenInNew} size="18" />
               </IconButton>
-              <span class="grow"></span>
-              <Button onclick={() => openEdit(link)}>
-                <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />
-                {$t('edit')}
-              </Button>
-              <span class="sl-danger">
-                <Button onclick={() => openDelete(link)}>
-                  <Icon icon={mdiDeleteOutline} size="18" aria-hidden={true} />
-                  {$t('delete')}
+              <!-- One group, so on a narrow card Edit and Delete move to the next row together and
+                   Delete is never left alone on a row of its own (FL-1870). -->
+              <span class="sl-manage">
+                <Button onclick={() => openEdit(link)}>
+                  <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />
+                  {$t('edit')}
                 </Button>
+                <span class="sl-danger">
+                  <Button onclick={() => openDelete(link)}>
+                    <Icon icon={mdiDeleteOutline} size="18" aria-hidden={true} />
+                    {$t('delete')}
+                  </Button>
+                </span>
               </span>
             </div>
           </li>
         {/each}
       </ul>
+    {:else if loadFailed && links.length === 0}
+      <InlineError message={$t('frameleaf_sharing.links_load_failed')} onRetry={() => void refresh()} />
     {:else}
       <EmptyState
         icon={mdiLinkVariant}
@@ -881,13 +892,16 @@
     padding: 10px 12px;
     border-top: 1px solid var(--fl-border);
   }
-  .sl-actions .grow {
-    flex: 1;
+  .sl-manage {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--fl-space-2);
+    /* At the trailing edge, on the first row or on a row of its own. */
+    margin-inline-start: auto;
   }
   .sl-danger {
     display: inline-flex;
-    /* Stays at the trailing edge when it wraps to a row of its own. */
-    margin-inline-start: auto;
   }
   .sl-danger :global(button) {
     color: var(--fl-danger);

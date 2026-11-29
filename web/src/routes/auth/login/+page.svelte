@@ -96,6 +96,8 @@
   let stayRemote = $state(false);
   // FL-859: Sign in with a passkey, at home and through remote access (owner, 2026-11-07)
   let passkeyShown = $state(false);
+  /** A passkey can be used here; false when only the note saying it cannot is shown. */
+  let passkeyOffered = $state(false);
   let passkeyBusy = $state(false);
   const passkeysHere = passkeysInThisBrowser().ok;
   /** The secure address the http note links to: the external domain, else the Frameleaf address. */
@@ -587,7 +589,8 @@
           <button type="submit" class="button primary auth-submit" disabled={loading || passkeyBusy}
             >{loading ? $t('frameleaf_auth_signing_in') : $t('frameleaf_auth_sign_in')}</button
           >
-          {#if passkeyShown && !publicConfig.oauth.enabled && !showFrameleafAtHome}
+          <!-- "Or" only before another way to sign in, never before the note that passkeys need a secure address. -->
+          {#if passkeyOffered && !publicConfig.oauth.enabled && !showFrameleafAtHome}
             <div class="auth-divider" aria-hidden="true">{$t('frameleaf_auth_or')}</div>
           {/if}
         {/if}
@@ -603,7 +606,10 @@
             disabled={loading}
             onSignedIn={finishUser}
             onBusy={(busy) => (passkeyBusy = busy)}
-            onShown={(shown) => (passkeyShown = shown)}
+            onShown={(shown, offered) => {
+              passkeyShown = shown;
+              passkeyOffered = offered;
+            }}
           />
         {/if}
         {#if publicConfig.oauth.enabled || showFrameleafAtHome}

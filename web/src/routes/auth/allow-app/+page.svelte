@@ -177,6 +177,11 @@
             >{$t('frameleaf_apps_allow_open_settings')}</a
           >
         </div>
+      {:else if phase === 'invalid' || phase === 'expired'}
+        <!-- Nothing here can be retried: without a way on, the page was a dead end (FL-1870). -->
+        <div class="result-actions">
+          <a class="button" href="/">{$t('frameleaf_public_go_home')}</a>
+        </div>
       {/if}
     </div>
   {:else if app}

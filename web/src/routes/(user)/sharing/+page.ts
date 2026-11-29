@@ -8,9 +8,11 @@ export const load = (async ({ url, depends }) => {
   depends('spaces:data');
   // Invitations are not memberships, so they are not in the tree: a shared
   // space the recipient has not accepted is reachable only as a preview.
-  const [tree, partners, invitations] = await Promise.all([
+  const [tree, partners, sharingWith, invitations] = await Promise.all([
     getAlbumTree({}),
     getPartners({ direction: PartnerDirection.SharedWith }),
+    // The other direction too: someone who only shares still sees their partner here (FL-1870).
+    getPartners({ direction: PartnerDirection.SharedBy }),
     getSharedSpaceInvitations(),
   ]);
   const $t = await getFormatter();
@@ -18,6 +20,7 @@ export const load = (async ({ url, depends }) => {
   return {
     spaces: tree.spaces,
     partners,
+    sharingWith,
     invitations,
     meta: {
       title: $t('frameleaf_spaces_title'),

@@ -66,6 +66,12 @@
     spaces: AlbumResponseDto[];
     partners: PartnerResponseDto[];
     /**
+     * People this account shares its library with. Anyone here who does not also share back gets a
+     * card saying so, so a person who only shares still sees their partner and the way to manage it
+     * (FL-1870).
+     */
+    sharingWith?: PartnerResponseDto[];
+    /**
      * Shared spaces this account has been invited to and has not answered. They
      * are not memberships, so they are not in `spaces`: nothing about them is
      * reachable until the invitation is accepted.
@@ -75,7 +81,10 @@
     onRefresh: () => Promise<void> | void;
   }
 
-  let { spaces, partners, invitations = [], onRefresh }: Props = $props();
+  let { spaces, partners, sharingWith = [], invitations = [], onRefresh }: Props = $props();
+
+  /** Partners this account shares with who do not share back: they have no copies to count. */
+  const sharingOnly = $derived(sharingWith.filter(({ id }) => partners.every((partner) => partner.id !== id)));
 
   const currentUserId = $derived(authManager.user.id);
   let createOpen = $state(false);
@@ -223,15 +232,18 @@
       <h1 id="frameleaf-spaces-heading">{$t('frameleaf_spaces_title')}</h1>
       <p>{$t('frameleaf_spaces_intro')}</p>
     </div>
-    <button type="button" class="primary" disabled={busy} onclick={() => (createOpen = true)}>
-      <Icon icon={mdiPlus} size={ICON_SIZE.md} aria-hidden={true} />
-      {$t('frameleaf_spaces_new')}
-    </button>
+    <!-- With no spaces yet the empty state below carries this button, so it is not shown twice (FL-1870). -->
+    {#if spaces.length > 0}
+      <button type="button" class="primary" disabled={busy} onclick={() => (createOpen = true)}>
+        <Icon icon={mdiPlus} size={ICON_SIZE.md} aria-hidden={true} />
+        {$t('frameleaf_spaces_new')}
+      </button>
+    {/if}
   </header>
 
   <SharedSpaceInvitations {invitations} onAnswered={refresh} />
 
-  {#if partners.length > 0}
+  {#if partners.length > 0 || sharingOnly.length > 0}
     <section class="partners" aria-labelledby="frameleaf-spaces-partners-heading">
       <div class="partners-head">
         <h2 id="frameleaf-spaces-partners-heading">
@@ -248,6 +260,15 @@
             <span class="partner-text">
               <strong>{partner.name}</strong>
               <small>{partnerSummary(partner)}</small>
+            </span>
+          </li>
+        {/each}
+        {#each sharingOnly as partner (partner.id)}
+          <li class="partner">
+            <UserAvatar user={partner} size="lg" />
+            <span class="partner-text">
+              <strong>{partner.name}</strong>
+              <small>{$t('frameleaf_spaces_partner_receives')}</small>
             </span>
           </li>
         {/each}
