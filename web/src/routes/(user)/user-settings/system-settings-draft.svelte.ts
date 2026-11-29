@@ -76,7 +76,7 @@ export const createSystemSettingsDraft = (current: AdminConfigRevisionResponseDt
       if (oauth.enabled || passwordLogin.enabled) {
         return true;
       }
-      return Boolean(await modalManager.show(AuthDisableLoginConfirmModal));
+      return Boolean(await modalManager.show(AuthDisableLoginConfirmModal, {}));
     },
   });
   settingsDraft.registerGuard({

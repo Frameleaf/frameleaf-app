@@ -49,7 +49,7 @@
     "src/schema/tables/asset-geoname.table.ts": "34c7b567f2caa47d6ac707750b81565df846de5f9b942902ec39e00729998092",
     "src/schema/tables/asset-health.table.ts": "7ff758f764539a7dd51d38ebd28bfc9c4bdccb35e9d9444d2c8751fd4b1bae88",
     "src/schema/tables/asset-job-status.table.ts": "51e6242d5e9f29fbd13d1c47ab78e86c47202c80dfcd489e361da3b5095540aa",
-    "src/schema/tables/asset-ledger.table.ts": "a063aa30c9d115d02fe714b17ee5e21cee02acbf6a6a754ef25319240bdb1c8b",
+    "src/schema/tables/asset-ledger.table.ts": "9b771c7cbc5f8f06d3f25e53bb7699553a659184fa6c745de75753bfe1ed8d54",
     "src/schema/tables/asset-local-effect.table.ts": "5f45865af1335a7b60e3c71f3e760a2afb60751f79e392172ecac216bd18feac",
     "src/schema/tables/asset-lock.table.ts": "5bccc0bfc516bc21e2859d5bf8086f85e36f6b49abc6705755ee310607f74fde",
     "src/schema/tables/asset-metadata-audit.table.ts": "01d0b03e885a65b771c8726aff0d132a6410fb0a38850944ff67c0d51d8539cc",
