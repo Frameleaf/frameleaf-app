@@ -517,6 +517,9 @@ test.describe('Album', () => {
       return page.getByRole('menu', { name: `Actions for ${name}` });
     };
 
+    // FL-1836: empty albums are hidden, and this one stays empty throughout; a search finds it all the same.
+    await page.getByRole('searchbox', { name: 'Search albums' }).fill('Dialogs album');
+
     // CollectionFormDialog (CollectionHeader.jsx:330-455) edits as well as creates (AL-2).
     let menu = await openActions('Dialogs album');
     await menu.getByRole('menuitem', { name: 'Edit' }).click();
@@ -558,10 +561,19 @@ test.describe('Album', () => {
       albumName: 'Order shelf',
       kind: AlbumKind.Collection,
     });
-    await utils.createAlbum(admin.accessToken, { albumName: 'Order first', parentId: collection.id });
-    await utils.createAlbum(admin.accessToken, { albumName: 'Order second', parentId: collection.id });
+    // FL-1836: an empty album is hidden, and an order is only arranged with the whole group on screen.
+    const { id: assetId } = await utils.createAsset(admin.accessToken);
+    for (const albumName of ['Order first', 'Order second']) {
+      await utils.createAlbum(admin.accessToken, { albumName, parentId: collection.id, assetIds: [assetId] });
+    }
 
     await page.goto('/albums');
+    // FL-1836: a collection is one tile at the top level; its albums show once it is opened.
+    await page.getByRole('link', { name: 'Open Order shelf', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    const shelf = page.getByRole('region', { name: 'Order shelf', exact: true });
+    await expect(shelf.getByRole('article')).toHaveCount(2);
+
     // The sort menu is keyboard-complete: open it, arrow to "Custom order", choose it.
     const sort = page.getByRole('button', { name: 'Sort albums' });
     await sort.focus();
@@ -569,10 +581,10 @@ test.describe('Album', () => {
     await page.getByRole('menuitemcheckbox', { name: 'Custom order' }).focus();
     await page.keyboard.press('Enter');
 
-    const shelf = page.getByRole('region', { name: 'Order shelf' });
     const names = () =>
       shelf.getByRole('article').evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('aria-label')));
     const [first, second] = await names();
+    expect([first, second]).toEqual(expect.arrayContaining(['Order first', 'Order second']));
 
     // Move earlier from the tile's menu, by keyboard only.
     await shelf.getByRole('button', { name: `Actions for ${second}` }).focus();
@@ -591,9 +603,13 @@ test.describe('Album', () => {
   test('moves an album into a collection with the keyboard only (FL-52)', async ({ context, page }) => {
     await utils.setAuthCookies(context, admin.accessToken);
     await utils.createAlbum(admin.accessToken, { albumName: 'Keyboard target', kind: AlbumKind.Collection });
-    await utils.createAlbum(admin.accessToken, { albumName: 'Keyboard mover' });
+    // FL-1836: an empty album is hidden, so the one that moves holds a photo.
+    const { id: assetId } = await utils.createAsset(admin.accessToken);
+    await utils.createAlbum(admin.accessToken, { albumName: 'Keyboard mover', assetIds: [assetId] });
 
     await page.goto('/albums');
+    const search = page.getByRole('searchbox', { name: 'Search albums' });
+    await search.fill('Keyboard');
     await page.getByRole('button', { name: 'Actions for Keyboard mover' }).first().focus();
     await page.keyboard.press('Enter');
     await page.getByRole('menuitem', { name: 'Move to…' }).focus();
@@ -606,8 +622,18 @@ test.describe('Album', () => {
     await page.keyboard.press('Enter');
 
     await expect(page.getByText('Moved “Keyboard mover” into “Keyboard target”')).toBeVisible();
+    // FL-1836: a search says where it now lives. It left the top level, and shows once the collection is opened.
+    await expect(page.getByRole('article', { name: 'Keyboard mover' })).toContainText('in Keyboard target');
+    await search.fill('');
+    await expect(page.getByRole('article', { name: 'Keyboard mover' })).toHaveCount(0);
+    const target = page.getByRole('article', { name: 'Keyboard target' });
+    await expect(target).toContainText('1 album');
+    await target.getByRole('link', { name: 'Open Keyboard target', exact: true }).focus();
+    await page.keyboard.press('Enter');
     await expect(
-      page.getByRole('region', { name: 'Keyboard target' }).getByRole('article', { name: 'Keyboard mover' }),
+      page
+        .getByRole('region', { name: 'Keyboard target', exact: true })
+        .getByRole('article', { name: 'Keyboard mover' }),
     ).toBeVisible();
   });
 
