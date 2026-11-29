@@ -316,13 +316,13 @@
               bind:value={search}
             />
             <div class="pm-batches" role="group" aria-label={$t('frameleaf_people_visibility_shortcuts')}>
-              <FrameleafButton disabled={busy} onclick={() => void batch('hide')}
+              <FrameleafButton disabled={busy || totalCount === 0} onclick={() => void batch('hide')}
                 ><Icon icon={mdiEyeOffOutline} size="18" />{$t('frameleaf_people_hide_all')}</FrameleafButton
               >
-              <FrameleafButton disabled={busy} onclick={() => void batch('unnamed')}
+              <FrameleafButton disabled={busy || totalCount === 0} onclick={() => void batch('unnamed')}
                 ><Icon icon={mdiAccountOffOutline} size="18" />{$t('frameleaf_people_hide_unnamed')}</FrameleafButton
               >
-              <FrameleafButton disabled={busy} onclick={() => void batch('show')}
+              <FrameleafButton disabled={busy || totalCount === 0} onclick={() => void batch('show')}
                 ><Icon icon={mdiEyeOutline} size="18" />{$t('frameleaf_people_show_all')}</FrameleafButton
               >
               <FrameleafButton disabled={busy || !pending} label={$t('reset_people_visibility')} onclick={reset}

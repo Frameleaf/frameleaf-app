@@ -531,6 +531,12 @@
   .dv-link:hover {
     color: var(--fl-text);
   }
+  /* FL-1870 (EXP-33): a finger gets the shared touch target; the link looks the same. */
+  @media (pointer: coarse) {
+    .dv-link {
+      min-height: var(--fl-control-height-touch);
+    }
+  }
   .dv-state {
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
