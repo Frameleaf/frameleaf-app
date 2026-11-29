@@ -1062,6 +1062,10 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
+  and (
+    "asset"."deletedAt" is null
+    or "asset"."ownerId" = $10::uuid
+  )
 order by
   "album_asset"."updateId" asc
 
@@ -1148,6 +1152,10 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
+  and (
+    "asset"."deletedAt" is null
+    or "asset"."ownerId" = $10::uuid
+  )
 order by
   "asset_exif"."updateId" asc
 
@@ -1233,6 +1241,10 @@ where
       asset_lock
     where
       asset_lock."assetId" = "asset"."id"
+  )
+  and (
+    "asset"."deletedAt" is null
+    or "asset"."ownerId" = $9::uuid
   )
 order by
   "album_asset"."updateId" asc

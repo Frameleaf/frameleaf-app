@@ -1,4 +1,5 @@
 import { Kysely, sql } from 'kysely';
+import { randomBytes } from 'node:crypto';
 import { AdminAuditAction, AssetLockReason, AssetStatus } from 'src/enum.js';
 import { AdminAuditRepository } from 'src/repositories/admin-audit.repository.js';
 import {
@@ -10,7 +11,7 @@ import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
-import { newMediumService } from 'test/medium.factory.js';
+import { mediumFactory, newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 /**
@@ -76,6 +77,31 @@ beforeAll(async () => {
 });
 
 describe(AssetLedgerRepository.name, () => {
+  it('keeps how a recovered original first arrived through a shared link', async () => {
+    const { ctx, assets } = setup();
+    const { user } = await ctx.newUser();
+    const { user: other } = await ctx.newUser();
+    const create = async (ownerId: string, checksum: Buffer, addedVia: 'shared-link' | 'recovered' | 'upload') => {
+      const asset = mediumFactory.assetInsert({ ownerId, checksum });
+      await assets.create(asset, undefined, undefined, addedVia);
+      return asset;
+    };
+    const [visitors, owners] = [randomBytes(32), randomBytes(32)];
+    const lost = await create(user.id, visitors, 'shared-link');
+    const lostUpload = await create(user.id, owners, 'upload');
+    await assets.remove({ id: lost.id! });
+    await assets.remove({ id: lostUpload.id! });
+
+    const recovered = await create(user.id, visitors, 'recovered');
+    await expect(assets.isSharedLinkUpload(recovered.id!)).resolves.toBe(true);
+    const recoveredUpload = await create(user.id, owners, 'recovered');
+    await expect(ledgerOf(recoveredUpload.id!)).resolves.toMatchObject({ addedVia: 'recovered' });
+    await expect(assets.isSharedLinkUpload(recoveredUpload.id!)).resolves.toBe(false);
+    // only within the same account
+    const elsewhere = await create(other.id, visitors, 'recovered');
+    await expect(assets.isSharedLinkUpload(elsewhere.id!)).resolves.toBe(false);
+  });
+
   it('writes a row with the asset: an upload by its owner, a library scan by nobody', async () => {
     const { ctx, assets } = setup();
     const { user } = await ctx.newUser();

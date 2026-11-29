@@ -1873,6 +1873,49 @@ describe(MetadataService.name, () => {
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
 
+    it.each([true, false])(
+      'takes no other video of the owner as the motion part of a photo added through a shared link (file there: %s)',
+      async (fileExists) => {
+        const video = AssetFactory.create({ type: AssetType.Video });
+        const asset = AssetFactory.create();
+        mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+        mockReadTags({ Directory: 'foo/bar/', MotionPhoto: 1, MicroVideo: 1, MicroVideoOffset: 1 });
+        mocks.crypto.hashSha1.mockReturnValue(randomBytes(512));
+        mocks.asset.getByChecksum.mockResolvedValue(video);
+        mocks.asset.isSharedLinkUpload.mockResolvedValue(true);
+        mocks.storage.readFile.mockResolvedValue(randomBytes(512));
+        mocks.storage.checkFileExists.mockResolvedValue(fileExists);
+
+        await sut.handleMetadataExtraction({ id: asset.id });
+
+        expect(mocks.asset.isSharedLinkUpload).toHaveBeenCalledWith(asset.id);
+        expect(mocks.asset.update).not.toHaveBeenCalledWith(expect.objectContaining({ id: video.id }));
+        expect(mocks.asset.update).not.toHaveBeenCalledWith(
+          expect.objectContaining({ livePhotoVideoId: expect.anything() }),
+        );
+        expect(mocks.storage.createFile).not.toHaveBeenCalled();
+        expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith(
+          expect.objectContaining({ assetId: asset.id, metadataExtractedAt: expect.any(Date) }),
+        );
+      },
+    );
+
+    it('takes no video of the owner found while a photo added through a shared link is read', async () => {
+      const video = AssetFactory.create({ type: AssetType.Video });
+      const asset = AssetFactory.create();
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+      mockReadTags({ Directory: 'foo/bar/', MotionPhoto: 1, MicroVideo: 1, MicroVideoOffset: 1 });
+      mocks.crypto.hashSha1.mockReturnValue(randomBytes(512));
+      mocks.asset.getByChecksum.mockResolvedValueOnce(void 0).mockResolvedValue(video);
+      mocks.asset.isSharedLinkUpload.mockResolvedValue(true);
+      mocks.storage.readFile.mockResolvedValue(randomBytes(512));
+
+      await sut.handleMetadataExtraction({ id: asset.id });
+
+      expect(mocks.asset.update).not.toHaveBeenCalledWith(expect.objectContaining({ id: video.id }));
+      expect(mocks.job.queue).toHaveBeenCalledWith(expect.objectContaining({ name: JobName.FileDelete }));
+    });
+
     it('rewrites a missing extracted motion video and re-encodes it', async () => {
       const motionAsset = AssetFactory.create({ type: AssetType.Video, visibility: AssetVisibility.Hidden });
       motionAsset.originalPath = StorageCore.getAndroidMotionPath(motionAsset, motionAsset.id);

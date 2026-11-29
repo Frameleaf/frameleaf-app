@@ -53,6 +53,16 @@ const keptState = sql`case when exists (
   ) then 'merged' else 'kept' end`;
 
 /**
+ * A recovered original whose earlier row says a shared link's visitor uploaded it is still that: recovery changes
+ * its asset, not where it came from.
+ * ponytail: reads the owner's ledger rows once per recovered file; an index on the checksum if recoveries get large.
+ */
+const recoveredVia = sql`case when exists (
+    select 1 from asset_ledger before
+    where before."ownerId" = a."ownerId" and before.checksum = a.checksum and before."addedVia" = 'shared-link'
+  ) then 'shared-link' else 'recovered' end`;
+
+/**
  * FL-921: writes a ledger row for assets that were just inserted, in the caller's transaction and in one
  * statement however many there are. A row that is already there is left alone.
  */
@@ -70,7 +80,9 @@ export const recordLedgerAdded = async (
   await sql`
     insert into asset_ledger
       ("assetId", "ownerId", checksum, "originalFileName", "addedAt", "addedVia", state, "stateAt", "stateBy")
-    select a.id, a."ownerId", a.checksum, a."originalFileName", a."createdAt", ${addedVia}, ${stateOfAsset},
+    select a.id, a."ownerId", a.checksum, a."originalFileName", a."createdAt", ${
+      addedVia === 'recovered' ? recoveredVia : addedVia
+    }, ${stateOfAsset},
       coalesce(a."deletedAt", a."createdAt"), ${stateBy}
     from asset a
     where a.id = ${anyUuid(assetIds)}

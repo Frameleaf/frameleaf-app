@@ -788,6 +788,7 @@ export class LibraryScanService {
     await this.requireSources(roots, signal);
     await this.requireNonemptySources(library, roots, signal);
     if (signal.aborted) return;
+    let backOnline: string[] = [];
     const counts = await this.applyBatch(
       operation,
       claimToken,
@@ -812,6 +813,7 @@ export class LibraryScanService {
         if (trashedOffline.length > 0) await assets.updateAll(trashedOffline, { isOffline: true });
         if (online.length > 0) await assets.updateAll(online, { isOffline: false, deletedAt: null });
         if (trashedOnline.length > 0) await assets.updateAll(trashedOnline, { isOffline: false });
+        backOnline = online;
         return {
           offlined: offline.length + trashedOffline.length,
           onlined: online.length + trashedOnline.length,
@@ -833,6 +835,7 @@ export class LibraryScanService {
         }),
       },
     );
+    await this.assetRepository.resendAlbumExif(backOnline);
     return counts;
   }
 
