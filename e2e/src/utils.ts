@@ -760,7 +760,7 @@ export const utils = {
     await utils.drainQueues(
       (db, context) =>
         retryResetTransaction(context, async () => {
-          // a full TRUNCATE takes over a second on a busy Arm runner
+          // emptying every table takes over a second on a busy Arm runner
           const timeout = Math.min(5000, context.remaining());
           await db.query('BEGIN');
           try {
