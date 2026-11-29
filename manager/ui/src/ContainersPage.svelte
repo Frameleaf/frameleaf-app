@@ -427,7 +427,9 @@
     <div class="modal-body">
       <h2 id="cs-add-title">Add a setting</h2>
       <button class="button quiet modal-close" aria-label="Close" onclick={() => (adding = false)}><Icon name="close" /></button>
-      <label class="cs-search"><Icon name="search" /><input placeholder="Search: log, iCloud, proxy, memory…" aria-label="Search settings" bind:value={query} /></label>
+      <!-- Owner rule: a picker opens with the cursor in its search field. showModal() honours autofocus. -->
+      <!-- svelte-ignore a11y_autofocus -->
+      <label class="cs-search"><Icon name="search" /><input placeholder="Search: log, iCloud, proxy, memory…" aria-label="Search settings" bind:value={query} autofocus /></label>
       <div class="cs-catalog">
         {#each Object.entries(GROUPS) as [group, groupLabel] (group)}
           {@const list = offered.filter((e) => e.group === group)}

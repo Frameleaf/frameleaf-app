@@ -128,3 +128,19 @@ progress.progress,progress.meter{appearance:none;border:0;display:block;width:10
 .gip-summary{gap:12px}.gip-summary h3:first-child{margin-top:0}.gip-chips{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none}.gip-chips li{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border:1px solid var(--border);border-radius:999px;background:var(--raised);font-size:12px}.gip-chips svg{width:16px;height:16px;color:var(--accent)}.gip-chips strong{font-weight:600}.gip-behind-short{color:var(--muted);font-size:12px;line-height:1.6}
 .feature-copy h2 .gip-beta{margin-left:4px}
 @media(max-width:760px){.gip{padding:16px}.gip-carried{grid-template-columns:1fr 1fr}.gip-problem{grid-template-columns:auto minmax(0,1fr)}.gip-problem .button{grid-column:2;justify-self:start;min-height:44px}.gip-spaces li{grid-template-columns:auto minmax(0,1fr)}.gip-spaces li>span:last-child{grid-column:2}}
+/* FL-1870 polish. Later rules on purpose: they correct the sizes and states set above. */
+/* The connection dot follows the connection: amber when Manager is not connected or Docker isn't answering. */
+.status-dot.offline{background:var(--amber)}
+/* Folder picker: a path field to type or paste into, New folder in every use, and a loading state. */
+.folder-path{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.folder-path input{flex:1 1 120px;min-width:0;min-height:36px;padding:7px 11px;font-size:14px;color:var(--text);background:var(--canvas);border:1px solid var(--border);border-radius:9px}.folder-path input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.folder-path .button,.folder-path>.button:nth-child(3){width:auto;flex-shrink:0}
+.folder-opening{display:flex;gap:8px;align-items:center}.folder-list[aria-busy=true] button{opacity:.6}.folder-list button:disabled{cursor:progress}
+.folder-note{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+/* Paths are facts to read, not code: the body face at a readable size. */
+.mapping-path{overflow-wrap:anywhere}p.mapping-path{font-size:14px}
+/* Text that was 11-12px: hints, drive lines, check results. */
+.st-hint,.st-drive,.st-facts dt,.st-suggest,.st-suggest p,.st-suggest-note,.check-timeline li,.check-fine li>span:nth-child(2),.list-row .service-extra{font-size:13px}.check-issue p,.check-issue ol{font-size:14px}.st-suggest .button{min-height:36px;font-size:13px}
+/* Marks follow the theme's own red and amber; panels carry the card border so they read on the light canvas. */
+.check-issue-mark{color:var(--red);background:color-mix(in srgb,var(--red) 14%,transparent)}.check-issue[data-status=warning] .check-issue-mark{color:var(--amber);background:color-mix(in srgb,var(--amber) 14%,transparent)}.check-timeline,.check-issue,.check-fine{border:1px solid var(--border)}
+.detected-label{letter-spacing:0}
+/* Phones: 44px touch targets everywhere, and a row's buttons go under its text instead of squeezing it. */
+@media(max-width:640px){.button,.nav-item,.account-menu button,.install-item,.text-button{min-height:44px}.icon-button{min-width:44px}.list-row{flex-wrap:wrap}.list-row>div:first-of-type{flex:1 1 calc(100% - 130px)}.list-row>svg~.button:first-of-type{margin-left:30px}.check-row input,.radio-card input{width:20px;height:20px;flex-shrink:0}}

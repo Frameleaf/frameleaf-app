@@ -447,6 +447,8 @@ export function canCancel(operation: JournalOperation, installation: { mayHaveWr
     !installation?.mayHaveWrittenMedia
   );
 }
+/** A release as people say it: "3.2.0-1", never the tag "frameleaf-v3.2.0-1". */
+export const version = (tag: string | null | undefined) => (tag ?? '').replace(/^frameleaf-v?/, '');
 export function serviceState(service: { running: boolean; health: string }) {
   return !service.running
     ? 'Stopped'
