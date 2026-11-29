@@ -893,6 +893,49 @@ describe(ICloudSyncService.name, () => {
       expect(operations.complete).toHaveBeenCalled();
     });
 
+    it('carries on with the next item when a step only waited for a busy slot to free (FL-1870)', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        // One download at a time (the connection's setting here): while the first is in flight the only slot is
+        // busy, so a step claims nothing and waits. The slot is free when that wait ends, with more to fetch.
+        const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+        let releaseFirst!: () => void;
+        const first = new Promise<void>((resolve) => (releaseFirst = resolve));
+        let firstDone = false;
+        const handed: string[] = [];
+        repository.claim.mockReset();
+        repository.claim.mockImplementation(() => {
+          const next = handed.length === 0 ? 'first' : firstDone && handed.length === 1 ? 'second' : undefined;
+          if (next) {
+            handed.push(next);
+          }
+          return Promise.resolve(next ? item(next) : undefined);
+        });
+        staging.download.mockImplementation(async (_connection: unknown, current: { id: string }) => {
+          if (current.id === 'first') {
+            await first;
+            firstDone = true;
+          }
+          return '/private/complete';
+        });
+        repository.hasPending.mockImplementation(() => Promise.resolve(handed.length < 2));
+
+        const done = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(ICLOUD_RECORD_INTERVAL_MS * 3);
+        // steps have come and gone with the slot busy; one is waiting on the download now
+        expect(handed).toEqual(['first']);
+        releaseFirst();
+        await vi.runAllTimersAsync();
+        await done;
+
+        // not parked as idle with an item still waiting
+        expect(handed).toEqual(['first', 'second']);
+        expect(operations.complete).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('waits for downloads still in flight before handing a failed step back (FL-1724)', async () => {
       repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, concurrency: 2 } });
       const item = (id: string) => ({ ...resource, id, sourceAssetId: id });

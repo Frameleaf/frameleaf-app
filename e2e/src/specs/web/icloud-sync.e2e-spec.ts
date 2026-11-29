@@ -419,6 +419,9 @@ test.describe('iCloud Photos sync with a fake bridge (FL-68, FL-144)', () => {
   });
 
   test('cancelling stops the run and leaves no partial or duplicate imports', async ({ context, page }) => {
+    // FL-1870: with one download at a time the second only starts once the first is checked and imported, and
+    // that check can wait a minute for a free slot on a busy runner. The waits below allow for it.
+    test.setTimeout(480_000);
     const user = await newUser(admin, 'cancel');
     const items = await fixture.library(ACCOUNTS.frank.appleId);
     await utils.setAuthCookies(context, user.accessToken);
@@ -428,7 +431,7 @@ test.describe('iCloud Photos sync with a fake bridge (FL-68, FL-144)', () => {
     try {
       await openICloud(page);
       await connect(page, ACCOUNTS.frank, 1);
-      await expect.poll(() => downloadsWaiting(ACCOUNTS.frank), { timeout: 60_000 }).toBe(1);
+      await expect.poll(() => downloadsWaiting(ACCOUNTS.frank), { timeout: 240_000 }).toBe(1);
       await expect(badge(page)).toHaveText('Syncing', { timeout: 15_000 });
 
       await control(page, 'Cancel').click();
@@ -442,9 +445,11 @@ test.describe('iCloud Photos sync with a fake bridge (FL-68, FL-144)', () => {
     await expect(badge(page)).toHaveText('Cancelled', { timeout: 60_000 });
     const cancelled = await runOf(user);
     expect(cancelled?.status).toBe(MediaOperationStatus.Cancelled);
-    // Only the item already downloading completed; each import is whole and appears once.
+    // The item already downloading completed. FL-1870: the run notices a cancel at its next progress record
+    // (ICLOUD_RECORD_INTERVAL_MS), so a small item or two may start and finish after the click. Whatever was
+    // downloaded is whole and appears once.
     const atCancel = await fixture.account(ACCOUNTS.frank.appleId);
-    expect(atCancel.downloadsServed).toBe(2);
+    expect(atCancel.downloadsServed).toBeGreaterThanOrEqual(2);
     expectExactly(
       await assetsOf(user),
       items.filter(({ name }) => atCancel.served[name] === 1),
@@ -452,14 +457,17 @@ test.describe('iCloud Photos sync with a fake bridge (FL-68, FL-144)', () => {
     // Nothing keeps downloading or importing behind a cancelled run: the fake sees no download
     // waiting and its counters hold still across consecutive samples.
     const later = await settled(ACCOUNTS.frank.appleId);
-    expect(later.downloadsServed).toBe(2);
-    expect(await assetsOf(user)).toHaveLength(2);
+    expect(later.downloadsServed).toBe(atCancel.downloadsServed);
+    expect(await assetsOf(user)).toHaveLength(atCancel.downloadsServed);
 
-    // Retrying finishes the rest: the two already imported are matched, never downloaded again.
-    await expect(control(page, 'Retry')).toBeEnabled();
-    await control(page, 'Retry').click();
-    await expect(notice(page)).toContainText('Retry started for the items that did not finish.');
-    await expect(badge(page)).toHaveText('Completed', { timeout: RUN_TIMEOUT });
+    // Retrying finishes the rest: those already imported are matched, never downloaded again. (When the
+    // cancel landed after the last small item, there is nothing left to retry.)
+    if (atCancel.downloadsServed < items.length) {
+      await expect(control(page, 'Retry')).toBeEnabled();
+      await control(page, 'Retry').click();
+      await expect(notice(page)).toContainText('Retry started for the items that did not finish.');
+      await expect(badge(page)).toHaveText('Completed', { timeout: RUN_TIMEOUT });
+    }
     expectExactly(await assetsOf(user), items);
     const { served } = await fixture.account(ACCOUNTS.frank.appleId);
     expect(served).toEqual(Object.fromEntries(items.map(({ name }) => [name, 1])));

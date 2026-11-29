@@ -964,6 +964,14 @@ export class MediaRecoveryRepository {
     ) {
       return;
     }
+    // FL-1870: the connection is locked before the resource, the order the library listing takes them in
+    // (it updates the connection, then marks resources). Taking the resource first deadlocked with it, and
+    // the item then waited out a retry.
+    await sql`SELECT 1 FROM public.icloud_connection c
+      WHERE c."ownerId" = ${input.ownerId}::uuid
+        AND c.id = (SELECT r."connectionId" FROM public.icloud_resource r
+          WHERE r.id = ${input.resourceId}::uuid AND r."ownerId" = ${input.ownerId}::uuid)
+        FOR SHARE OF c`.execute(trx);
     const result = await sql<RecoveryResource>`SELECT r.*, r."expectedSize"::float8 AS "expectedSize"
       FROM public.icloud_resource r JOIN public.icloud_connection c ON c.id = r."connectionId" AND c."ownerId" = r."ownerId"
       WHERE r.id = ${input.resourceId}::uuid AND r."ownerId" = ${input.ownerId}::uuid

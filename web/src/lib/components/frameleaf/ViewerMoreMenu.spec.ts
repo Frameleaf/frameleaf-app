@@ -252,7 +252,14 @@ describe('the short list and its sections (FL-1811)', () => {
   const names = () => screen.getAllByRole('menuitem').map((item) => item.textContent?.trim());
   const show = (overrides = {}) =>
     render(ViewerMoreMenu, {
-      asset: assetFactory.build({ ownerId: 'owner', type: AssetTypeEnum.Image, isOffline: false, ...overrides }),
+      // A fixed name: the factory's random one is sometimes a JPEG, which adds the Repair photo row.
+      asset: assetFactory.build({
+        ownerId: 'owner',
+        type: AssetTypeEnum.Image,
+        isOffline: false,
+        originalFileName: 'IMG.HEIC',
+        ...overrides,
+      }),
       preAction: vi.fn(),
       onAction: vi.fn(),
       canNavigateCollection: true,
