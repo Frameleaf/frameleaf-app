@@ -2081,6 +2081,10 @@ where
         and nsfw_asset.is_nsfw = true
     )
   )
+  and (
+    "asset"."deletedAt" is null
+    or "asset"."ownerId" = $7::uuid
+  )
 order by
   "asset_face"."updateId" asc
 

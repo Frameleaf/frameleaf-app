@@ -30,10 +30,10 @@ import {
 } from 'src/repositories/icloud-edit-transaction.js';
 
 import { DB } from 'src/schema/index.js';
-import { resendAlbumExif } from 'src/utils/album-exif.js';
 import { anyUuid, asUuid, withHiddenContentFilter } from 'src/utils/database.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId, isLocked, isNotLocked } from 'src/utils/locked.js';
+import { resendSharedDetails } from 'src/utils/shared-details.js';
 import {
   TrashReviewAction,
   escapeLikeTerm,
@@ -498,7 +498,7 @@ export class TrashRepository {
       seed.items.length > 0,
     );
     if (trashActionTargetStatus(action) === AssetStatus.Active) {
-      await resendAlbumExif(this.db, committed.changed ?? []);
+      await resendSharedDetails(this.db, committed.changed ?? []);
     }
     capture?.(committed.sequenced);
     if (committed.undoEffects) captureUndoEffects?.(committed.undoEffects);
@@ -636,7 +636,7 @@ export class TrashRepository {
       .returning('id')
       .execute();
     const restoredIds = restored.map(({ id }) => id);
-    await resendAlbumExif(this.db, restoredIds);
+    await resendSharedDetails(this.db, restoredIds);
     return restoredIds;
   }
   /**

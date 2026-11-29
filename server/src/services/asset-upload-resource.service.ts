@@ -422,7 +422,7 @@ export class AssetUploadResourceService {
       });
     });
     // an import may bring the photo back from the Trash
-    await this.assets.resendAlbumExif([assetId]);
+    await this.assets.resendSharedDetails([assetId]);
     await this.finalize(auth, id, check);
     return assetId;
   }

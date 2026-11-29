@@ -541,6 +541,7 @@ describe(LibraryScanService.name, () => {
       mocks.asset.getExcludedExternalAssetIds.mockResolvedValue([]);
       await sut.run(operationOf(), 'token');
       expect(mocks.asset.updateAll).toHaveBeenCalledWith(['inside'], { isOffline: false, deletedAt: null });
+      expect(mocks.asset.resendSharedDetails).toHaveBeenCalledWith(['inside']);
       expect(mocks.asset.updateAll).not.toHaveBeenCalledWith(
         expect.arrayContaining(['sibling']),
         expect.objectContaining({ isOffline: false }),
