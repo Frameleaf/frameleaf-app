@@ -109,6 +109,12 @@ const syncChecksum = () =>
  */
 const albumAssetVisibleTo = (userId: string) => notLockedOrOwnedBy(userId, 'asset');
 /**
+ * An item in its owner's Trash keeps its place in its albums. The other members' devices are told that it is
+ * trashed, so they stop showing it, and nothing that describes it (`mapAlbumSyncAsset`): its exif is not sent.
+ */
+const albumAssetDetailsFor = (userId: string) =>
+  sql<boolean>`("asset"."deletedAt" is null or "asset"."ownerId" = ${userId}::uuid)`;
+/**
  * The visibility a device receives (FL-34): `locked` for a locked asset, so a client that keeps the
  * upstream Locked folder still files it there; the stored visibility otherwise.
  */
@@ -561,6 +567,7 @@ class AlbumAssetExifSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .where(albumAssetVisibleTo(userId))
       .where(syncLockRevealed(options))
+      .where(albumAssetDetailsFor(options.userId))
       .stream();
   }
   @GenerateSql({ params: [dummyQueryOptions, { updateId: DummyValue.UUID }], stream: true })
@@ -578,6 +585,7 @@ class AlbumAssetExifSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .where(albumAssetVisibleTo(options.userId))
       .where(syncLockRevealed(options))
+      .where(albumAssetDetailsFor(options.userId))
       .stream();
   }
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
@@ -595,6 +603,7 @@ class AlbumAssetExifSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .where(albumAssetVisibleTo(options.userId))
       .where(syncLockRevealed(options))
+      .where(albumAssetDetailsFor(options.userId))
       .stream();
   }
 }

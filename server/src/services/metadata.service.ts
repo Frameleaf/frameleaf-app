@@ -1574,6 +1574,11 @@ export class MetadataService extends BaseService {
         libraryId: asset.libraryId ?? undefined,
         checksum,
       });
+      // What a shared link's visitor uploaded never takes another of the owner's videos as its motion part.
+      const isOther = existing && existing.id !== asset.livePhotoVideoId;
+      if (isOther && (await this.assetRepository.isSharedLinkUpload(asset.id))) {
+        return;
+      }
       if (existing) {
         if (!(await this.storageRepository.checkFileExists(existing.originalPath))) {
           // Only our own extracted copy is rewritten; a missing upload is left to media health.
@@ -1605,6 +1610,15 @@ export class MetadataService extends BaseService {
         const checksumQuery = { ownerId: asset.ownerId, libraryId: asset.libraryId ?? undefined, checksum };
         let motionAsset = await this.assetRepository.getByChecksum(checksumQuery);
         const created = !motionAsset;
+        if (
+          motionAsset &&
+          motionAsset.id !== asset.livePhotoVideoId &&
+          (await this.assetRepository.isSharedLinkUpload(asset.id))
+        ) {
+          // another photo with the same video was read meanwhile: as above
+          await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [outputPath] } });
+          return;
+        }
         if (!motionAsset) {
           motionAsset = await this.assetRepository.create({
             id: motionAssetId,

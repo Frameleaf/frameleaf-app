@@ -86,6 +86,17 @@ export const mapOwnSyncAsset = ({ lockWithheld, ...asset }: AssetLike & { lockWi
   mapSyncAssetV2(lockWithheld ? withheldLockedAsset(asset) : asset);
 
 /**
+ * An album asset row for `userId`. Another member's item that is in its owner's Trash is sent so that a device
+ * that holds it stops showing it, without anything that describes it; it is sent in full once restored.
+ */
+export const mapAlbumSyncAsset = (asset: AssetLike & { lockWithheld: boolean | null }, userId: string) =>
+  mapOwnSyncAsset(
+    asset.deletedAt && asset.ownerId !== userId
+      ? { ...withheldLockedAsset(asset), visibility: asset.visibility, deletedAt: asset.deletedAt }
+      : asset,
+  );
+
+/**
  * A partner's Locked asset (FL-34) is still streamed, with visibility `locked`, so a device that
  * already holds it hides it; nothing that describes the picture goes with it.
  */
