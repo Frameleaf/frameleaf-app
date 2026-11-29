@@ -55,6 +55,10 @@ const unlock = async (page: Page) => {
   await page.getByRole('button', { name: 'Continue' }).click();
 };
 
+/** FL-826: a download first asks for the format, starting on the original. */
+const confirmDownload = (page: Page) =>
+  page.getByRole('dialog', { name: 'Download' }).getByRole('button', { name: 'Download', exact: true }).click();
+
 test.describe('Shared Links', () => {
   let admin: LoginResponseDto;
   let asset: AssetMediaResponseDto;
@@ -112,6 +116,7 @@ test.describe('Shared Links', () => {
     await page.locator(`[data-asset-id="${asset.id}"]`).getByRole('checkbox').click();
     // PublicViewer.jsx: a selection turns the header's download into "Download selected (n)".
     await page.getByRole('button', { name: 'Download selected (1)' }).click();
+    await confirmDownload(page);
     // FL-45: a public share prepares the archive in its own strip (PublicViewer.jsx:402-426), not the
     // Downloads panel, then saves it with "Save archive".
     await expect(page.getByRole('region', { name: 'Downloads' })).toHaveCount(0);
@@ -133,6 +138,7 @@ test.describe('Shared Links', () => {
     await page.goto(`/share/${sharedLink.key}`);
     await page.getByRole('heading', { name: 'Test Album' }).waitFor();
     await page.getByRole('button', { name: 'Download all' }).click();
+    await confirmDownload(page);
     const save = page.getByRole('button', { name: 'Save archive' });
     await expect(save).toBeVisible();
     const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
@@ -286,6 +292,7 @@ test.describe('Shared Links', () => {
 
       await revoke();
       await page.getByRole('button', { name: 'Download all' }).click();
+      await confirmDownload(page);
 
       await page.getByRole('heading', { name: 'This link is not available' }).waitFor();
       await expect(page.getByText('(Frameleaf Server Error)')).toHaveCount(0);
