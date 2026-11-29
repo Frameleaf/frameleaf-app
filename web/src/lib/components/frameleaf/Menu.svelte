@@ -79,6 +79,45 @@
     return { destroy: () => menu.remove() };
   };
 
+  /**
+   * FL-1870: a popup hanging from a trigger near the window's edge is moved back inside it (8px
+   * margin), so a phone's top-bar menu is never cut off. `translate` leaves the Pop transform alone.
+   * Its items arrive after it mounts, so it is placed again whenever its size changes.
+   */
+  const fit = (menu: HTMLElement, anchored: boolean) => {
+    if (!anchored) {
+      return;
+    }
+    const update = () => {
+      // Its parent is the root it hangs from (`root` itself is not bound yet when this first runs).
+      const anchor = menu.parentElement?.getBoundingClientRect();
+      if (!anchor) {
+        return;
+      }
+      const width = menu.offsetWidth;
+      // The page's own width: it follows rotation and zoom, and a popup that overflows does not widen it.
+      const page = document.documentElement.clientWidth;
+      if (width === 0 || page === 0) {
+        return;
+      }
+      const fromLeft = (align === 'end') === (getComputedStyle(menu).direction === 'rtl');
+      const left = fromLeft ? anchor.left : anchor.right - width;
+      const shift = Math.max(8, Math.min(left, page - width - 8)) - left;
+      menu.style.translate = shift === 0 ? '' : `${shift}px 0`;
+    };
+    update();
+    // Placed again when the window is resized or turned, and when its own size changes.
+    addEventListener('resize', update);
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(menu);
+    return {
+      destroy: () => {
+        removeEventListener('resize', update);
+        observer?.disconnect();
+      },
+    };
+  };
+
   // A right-click opens the menu where it happened; another right-click moves it there.
   $effect(() => {
     const point = at;
@@ -294,6 +333,7 @@
       class:end={align === 'end'}
       class:floating
       use:float={floating ? at : null}
+      use:fit={!floating}
       oncontextmenu={(event) => event.preventDefault()}
     >
       {@render children()}

@@ -164,6 +164,8 @@ test.describe('Explore', () => {
     // FL-1827: photos are scored by a paced scan that never runs on a test server, so this library has no
     // scores. Give one item five stars, let its jobs finish, and clear any score all the same: a rated
     // library with nothing scored.
+    // FL-1870: each queue may take its full wait on a busy runner, so the test's own limit covers them all.
+    test.setTimeout(uploadQueues.length * 60_000 + 60_000);
     await updateAsset({ id: first.id, updateAssetDto: { rating: 5 } }, { headers: asBearerAuth(admin.accessToken) });
     for (const queue of uploadQueues) {
       await utils.waitForQueueFinish(admin.accessToken, queue);

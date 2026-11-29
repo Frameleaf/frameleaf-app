@@ -177,12 +177,15 @@ const control = (page: Page, name: string) => page.locator('.ic-toolbar').getByR
 /** Add the user's first connection and open its sign-in dialog. */
 const addConnection = async (page: Page, concurrency?: number) => {
   await expect(page.getByRole('heading', { name: 'Connect an iCloud library' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await expect(notice(page)).toContainText('Connection added.');
+  // FL-1870: the limits belong to a connection, so they are only on the page once one is added.
   if (concurrency !== undefined) {
     await page.getByText('Advanced: download limits').click();
     await page.getByLabel('Downloads at once').fill(String(concurrency));
+    await control(page, 'Save').click();
+    await expect(notice(page)).toContainText('Connection updated.');
   }
-  await page.getByRole('button', { name: 'Add connection' }).click();
-  await expect(notice(page)).toContainText('Connection added.');
   await page.getByRole('button', { name: 'Connect account' }).click();
   await expect(dialog(page)).toBeVisible();
 };

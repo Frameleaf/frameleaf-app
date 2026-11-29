@@ -21,7 +21,7 @@ test.describe('Maintenance', () => {
   });
 
   test('enter and exit maintenance mode', async ({ context, page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(180_000);
     await utils.setAuthCookies(context, admin.accessToken);
 
     // FL-71: maintenance mode is the Command Center's Maintenance → Maintenance mode section.
@@ -35,8 +35,10 @@ test.describe('Maintenance', () => {
     await dialog.getByLabel('Reason shown on the maintenance page (optional)').fill('Replacing the library disk');
     await dialog.getByRole('button', { name: 'Start maintenance' }).click();
 
+    // FL-1870: the page shows "Server is restarting" until the workers are back, which takes a busy
+    // runner well over ten seconds.
     await expect(page.getByRole('heading', { name: 'Frameleaf is being looked after' })).toBeVisible({
-      timeout: 10_000,
+      timeout: 60_000,
     });
     await expect(page.getByText('Replacing the library disk')).toBeVisible();
     // The normal workers restart before inactive status; use the server maintenance startup budget.

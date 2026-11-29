@@ -98,6 +98,7 @@
     });
   });
 
+  const formId = $props.id();
   let albumName = $state('');
   let description = $state('');
   /**
@@ -224,7 +225,7 @@
 </script>
 
 <Dialog {title} closeLabel={$t('close')} wide={smartOn} bind:open onClosed={() => (pickerMounted = false)}>
-  <form class="create" class:smart={smartOn} onsubmit={submit}>
+  <form id={formId} class="create" class:smart={smartOn} onsubmit={submit}>
     {#if kind === AlbumKind.Space && !editing}
       <p class="hint">{$t('frameleaf_albums_space_description')}</p>
     {/if}
@@ -315,11 +316,14 @@
     {#if error}
       <Status message={error} />
     {/if}
-    <div class="buttons">
-      <button type="button" onclick={() => (open = false)} disabled={busy}>{$t('cancel')}</button>
-      <button type="submit" class="primary" disabled={busy || tooDeep}>{editing ? $t('save') : $t('create')}</button>
-    </div>
   </form>
+  <!-- FL-1870: pinned under the scrolling form, so Create stays in view above a long place list. -->
+  {#snippet actions()}
+    <button type="button" class="action" onclick={() => (open = false)} disabled={busy}>{$t('cancel')}</button>
+    <button type="submit" form={formId} class="action primary" disabled={busy || tooDeep}
+      >{editing ? $t('save') : $t('create')}</button
+    >
+  {/snippet}
 </Dialog>
 
 <style>
@@ -412,27 +416,19 @@
     outline: 2px solid var(--fl-accent);
     outline-offset: 2px;
   }
-  /* The footer over a hairline, as every Dialog's actions footer (prototype dialog footers). */
-  .buttons {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--fl-space-2);
-    padding-top: var(--fl-space-4);
-    border-top: 1px solid var(--fl-border);
-  }
-  .buttons button {
+  .action {
     padding: 0 1rem;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius);
     background: var(--fl-raised);
     color: var(--fl-text);
   }
-  .buttons .primary {
+  .action.primary {
     background: var(--fl-accent);
     border-color: var(--fl-accent);
     color: var(--fl-accent-text);
   }
-  .buttons button:disabled {
+  .action:disabled {
     opacity: 0.6;
   }
 </style>
