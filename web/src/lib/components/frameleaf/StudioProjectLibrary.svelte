@@ -34,7 +34,11 @@
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { studioBundleDownloadPath } from '$lib/frameleaf/studio/bundles';
+  import { toStudioCapabilities } from '$lib/frameleaf/studio/capabilities';
   import { EDITOR_IMPORT_APPS } from '$lib/frameleaf/studio/editor-import';
+  import { unmetRequiredCapabilities } from '$lib/frameleaf/studio/host-contract';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import {
     isStudioBundleSettled,
     reviewStudioBundle,
@@ -63,6 +67,7 @@
     emptyStudioProjectTrash,
     exportStudioProjectBundle,
     getBaseUrl,
+    getMlCapabilities,
     getStudioBundleOperation,
     importStudioBundle,
     MediaOperationStatus,
@@ -80,6 +85,7 @@
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
+    mdiAlertCircleOutline,
     mdiArchiveOutline,
     mdiDotsHorizontal,
     mdiFilmstrip,
@@ -235,6 +241,39 @@
       }
     }),
   );
+
+  /**
+   * Whether the editor can open at all, so the page does not invite a film it would then refuse.
+   * `unavailable`: the server answered and lacks what Studio needs. A question that could not be
+   * asked proves nothing, so it leaves the page as it was.
+   */
+  let unavailable = $state(false);
+  onMount(() => {
+    void (async () => {
+      try {
+        const { studio } = await getMlCapabilities();
+        if (!disposed) {
+          unavailable = unmetRequiredCapabilities(toStudioCapabilities(studio)).length > 0;
+        }
+      } catch {
+        // Not known; the editor's own page says so if it comes to that.
+      }
+    })();
+  });
+
+  /** Studio is for a tablet or a computer (owner decision): a phone reads its projects and is told so. */
+  const NARROW = '(max-width: 43.75rem)';
+  let narrow = $state(globalThis.matchMedia?.(NARROW).matches ?? false);
+  onMount(() => {
+    const narrowQuery = globalThis.matchMedia?.(NARROW);
+    const onNarrow = () => (narrow = narrowQuery?.matches ?? false);
+    narrowQuery?.addEventListener('change', onNarrow);
+    return () => narrowQuery?.removeEventListener('change', onNarrow);
+  });
+  /** Whoever runs the server is offered the Studio settings; `user` throws when nobody is signed in. */
+  const isAdmin = $derived(authManager.authenticated && authManager.user.isAdmin);
+  /** Why a new film cannot be started here, when it cannot. */
+  const noEditor = $derived(narrow ? ('narrow' as const) : unavailable ? ('unavailable' as const) : null);
 
   $effect(() => {
     // Re-read whenever the shelf, the order or the search changes; typing waits for a pause.
@@ -572,7 +611,19 @@
   /** The welcome empty state (no projects yet), which carries its own "New project". */
   const showsWelcome = $derived(!failed && !loading && items.length === 0 && !query.trim() && shelf === 'active');
   /** Waiting for the first page: neither place shows "New project" yet, so it never jumps. */
-  const showHeaderNew = $derived(!showsWelcome && (!loading || items.length > 0 || failed));
+  const showHeaderNew = $derived(!noEditor && !showsWelcome && (!loading || items.length > 0 || failed));
+  /**
+   * Search and the order are for a shelf that has something in it. They stay while a search or a
+   * re-read is under way, and go once a shelf is known to be empty.
+   */
+  let showFilters = $state(false);
+  $effect(() => {
+    if (items.length > 0 || query.trim()) {
+      showFilters = true;
+    } else if (!loading && !failed) {
+      showFilters = false;
+    }
+  });
 </script>
 
 <main class="frameleaf fl-studio-library" aria-labelledby="fl-studio-library-title">
@@ -593,7 +644,7 @@
       </Button>
       <!-- #18: "New project" once, here while there are projects and in the empty state when there are none. -->
       {#if showHeaderNew}
-        <Button variant="primary" onclick={() => void goto(Route.studio())}>
+        <Button variant={shelf === 'active' ? 'primary' : 'default'} onclick={() => void goto(Route.studio())}>
           <Icon icon={mdiPlus} size={ICON_SIZE.md} />
           {$t('frameleaf_studio_library_new')}
         </Button>
@@ -609,28 +660,43 @@
       value={shelf}
       onChange={(next) => setShelf(next as StudioLibraryShelf)}
     />
-    <div class="filters">
-      <!-- Prototype StudioProjects.jsx `.sp-search`: the field carries its magnifier. -->
-      <label class="search">
-        <Icon icon={mdiMagnify} size={ICON_SIZE.md} aria-hidden />
-        <input
-          type="search"
-          placeholder={$t('frameleaf_studio_library_search')}
-          aria-label={$t('frameleaf_studio_library_search')}
-          bind:value={query}
+    {#if showFilters}
+      <div class="filters">
+        <!-- Prototype StudioProjects.jsx `.sp-search`: the field carries its magnifier. -->
+        <label class="search">
+          <Icon icon={mdiMagnify} size={ICON_SIZE.md} aria-hidden />
+          <input
+            type="search"
+            placeholder={$t('frameleaf_studio_library_search')}
+            aria-label={$t('frameleaf_studio_library_search')}
+            bind:value={query}
+          />
+        </label>
+        <SegmentedControl
+          label={$t('frameleaf_studio_library_sort')}
+          options={STUDIO_LIBRARY_SORTS.map((option) => ({ value: option.id, label: $t(option.labelKey) }))}
+          value={sort}
+          onChange={(next) => (sort = next as StudioLibrarySort)}
         />
-      </label>
-      <SegmentedControl
-        label={$t('frameleaf_studio_library_sort')}
-        options={STUDIO_LIBRARY_SORTS.map((option) => ({ value: option.id, label: $t(option.labelKey) }))}
-        value={sort}
-        onChange={(next) => (sort = next as StudioLibrarySort)}
-      />
-      {#if shelf === 'trashed' && items.length > 0}
-        <Button onclick={() => (confirmEmptyOpen = true)}>{$t('frameleaf_studio_library_empty_trash')}</Button>
-      {/if}
-    </div>
+        {#if shelf === 'trashed' && items.length > 0}
+          <Button onclick={() => (confirmEmptyOpen = true)}>{$t('frameleaf_studio_library_empty_trash')}</Button>
+        {/if}
+      </div>
+    {/if}
   </div>
+
+  {#if noEditor && items.length > 0}
+    <!-- The projects stay readable; what cannot be done here is said once, above them. -->
+    <p class="notice" role="status" data-testid="studio-library-no-editor">
+      <Icon icon={mdiAlertCircleOutline} size={ICON_SIZE.md} aria-hidden />
+      <span>
+        {$t(noEditor === 'narrow' ? 'frameleaf_studio_small_screen_body' : 'frameleaf_studio_unavailable_title')}
+      </span>
+      {#if noEditor === 'unavailable' && isAdmin}
+        <a href={commandCenterUrl('editing', 'studio')}>{$t('frameleaf_studio_open_settings')}</a>
+      {/if}
+    </p>
+  {/if}
 
   {#if shelf === 'trashed'}
     <p class="note">{$t('frameleaf_studio_library_trash_note')}</p>
@@ -653,6 +719,23 @@
   {:else if items.length === 0}
     {#if query.trim()}
       <EmptyState compact icon={mdiMagnify} message={$t('frameleaf_studio_library_no_match')} />
+    {:else if shelf === 'active' && noEditor === 'narrow'}
+      <!-- A phone: the first film is made on a bigger screen, and the page says where. -->
+      <EmptyState
+        icon={mdiFilmstrip}
+        title={$t('frameleaf_studio_library_empty_title')}
+        message={$t('frameleaf_studio_small_screen_body')}
+      />
+    {:else if shelf === 'active' && noEditor === 'unavailable'}
+      <!-- The editor cannot open on this server: say so here, before the person starts a film. -->
+      <EmptyState
+        icon={mdiAlertCircleOutline}
+        title={$t('frameleaf_studio_unavailable_title')}
+        message={$t('frameleaf_studio_unavailable_body')}
+        action={isAdmin
+          ? { label: $t('frameleaf_studio_open_settings'), href: commandCenterUrl('editing', 'studio') }
+          : undefined}
+      />
     {:else if shelf === 'active'}
       <EmptyState
         icon={mdiFilmstrip}
@@ -991,8 +1074,33 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
+  /* Prototype `.sp-head`: the count sits 8px under the title. */
+  .summary {
+    margin-top: var(--fl-space-2);
+  }
   .note {
     margin: 0;
+  }
+  /* What cannot be done on this screen or this server, said once above the projects. */
+  .notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-2) var(--fl-space-3);
+    margin: 0;
+    padding: var(--fl-space-3) var(--fl-space-4);
+    color: var(--fl-text);
+    background: var(--fl-raised);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+  }
+  .notice span {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+  .notice a {
+    color: var(--fl-accent);
+    font-weight: 600;
   }
   .warning {
     color: var(--fl-warning);
@@ -1018,11 +1126,12 @@
   }
   /*
    * P4 (review-1030-shell.css `.sp-toolbar`): the search and the segmented controls in a row share
-   * one height, the 34px control, or the 44px touch size on a touch screen.
+   * one height, the control height (36px with a mouse, as Import and New project above them), or
+   * the touch size on a touch screen.
    */
   .toolbar :global(.segments) {
     box-sizing: border-box;
-    height: var(--fl-control-height-compact);
+    height: var(--fl-control-height);
     padding: 2px;
   }
   .toolbar :global(.segments button) {
@@ -1031,7 +1140,7 @@
   }
   .toolbar .search {
     box-sizing: border-box;
-    height: var(--fl-control-height-compact);
+    height: var(--fl-control-height);
   }
   @media (pointer: coarse) {
     .toolbar :global(.segments),

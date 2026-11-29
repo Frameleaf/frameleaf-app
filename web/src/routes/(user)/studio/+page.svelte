@@ -12,6 +12,8 @@
   import { newRequestKey } from '$lib/frameleaf/request-key';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { beforeNavigate, goto, replaceState } from '$app/navigation';
+  import { formatFinishedTime } from '$lib/frameleaf/activity';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { locale, t, type Translations } from 'svelte-i18n';
   import { locale as numberLocale } from '$lib/stores/preferences.store';
@@ -2008,6 +2010,7 @@
   {capabilities}
   {renderEvidence}
   onRetry={() => capabilityRefresh.refresh()}
+  onOpenSettings={user.isAdmin ? () => void goto(commandCenterUrl('editing', 'studio')) : undefined}
   {services}
   {onBack}
   {onBackToEditor}
@@ -2082,38 +2085,57 @@
 />
 
 {#if sessionState?.access === 'owner' && !accessLost && !forbidden && project.id !== STUDIO_DRAFT_PROJECT_ID}
+  <!--
+    The files Frameleaf made and kept with this project (restored and generated clips), newest first:
+    what each one is called, when it was added and where it stands. Never an internal id.
+  -->
   <Dialog bind:open={receiptsOpen} title={$t('frameleaf_studio_receipts_title')} closeLabel={$t('close')}>
-    <section aria-label={$t('frameleaf_studio_receipts_section')} class="fl-import-receipts">
-      <p>{$t('frameleaf_studio_receipts_intro')}</p>
-      <Button disabled={receiptsBusy} onclick={() => void readReceipts()}
-        >{$t('frameleaf_studio_receipts_refresh')}</Button
-      >
+    <section aria-label={$t('frameleaf_studio_receipts_title')} class="fl-import-receipts" aria-busy={receiptsBusy}>
+      <p class="fl-import-receipts-note">{$t('frameleaf_studio_receipts_intro')}</p>
       {#if receiptsUnavailable}<p role="status">{$t('frameleaf_studio_receipts_unavailable')}</p>{/if}
       {#if receiptOperation}<p role="status">{receiptOperation}</p>{/if}
       {#if receiptPage}
-        {#each receiptPage.items as receipt (receipt.publicationId)}
-          <p>
-            <code>{receipt.importId}</code>:
-            {#if receipt.state === 'registered'}{$t('frameleaf_studio_receipts_state_registered')}
-            {:else if receipt.state === 'preparing'}{$t('frameleaf_studio_receipts_state_preparing')}
-            {:else if receipt.state === 'published'}{$t('frameleaf_studio_receipts_state_published')}
-            {:else}{$t('frameleaf_studio_receipts_state_cancelled')}{/if}
-            {#if receipt.cleanupPending}{$t('frameleaf_studio_receipts_cleanup_pending')}{/if}
-            {#if receipt.state === 'registered' || receipt.state === 'preparing'}
-              <Button disabled={receiptsBusy} onclick={() => void onCancelPublication(receipt)}
-                >{$t('frameleaf_studio_receipts_cancel')}</Button
-              >
-            {/if}
-          </p>
-        {/each}
-        {#if receiptPage.items.length === 0}<p>{$t('frameleaf_studio_receipts_empty')}</p>{/if}
-        {#if receiptPage.nextCursor}
-          <Button disabled={receiptsBusy} onclick={() => void readReceipts(receiptPage?.nextCursor ?? undefined)}
-            >{$t('frameleaf_studio_receipts_older')}</Button
-          >
+        {#if receiptPage.items.length === 0}
+          <p>{$t('frameleaf_studio_receipts_empty')}</p>
+        {:else}
+          <ul>
+            {#each receiptPage.items as receipt (receipt.publicationId)}
+              <li>
+                <div class="fl-import-receipt-text">
+                  <strong>{receipt.imported?.name ?? $t('frameleaf_studio_bundle_unnamed_source')}</strong>
+                  <span class="fl-import-receipts-note">
+                    <time datetime={receipt.createdAt}
+                      >{formatFinishedTime(Date.parse(receipt.createdAt), $locale ?? undefined)}</time
+                    >
+                    ·
+                    {#if receipt.state === 'registered'}{$t('frameleaf_studio_receipts_state_registered')}
+                    {:else if receipt.state === 'preparing'}{$t('frameleaf_studio_receipts_state_preparing')}
+                    {:else if receipt.state === 'published'}{$t('frameleaf_studio_receipts_state_published')}
+                    {:else}{$t('frameleaf_studio_receipts_state_cancelled')}{/if}
+                    {#if receipt.cleanupPending}{$t('frameleaf_studio_receipts_cleanup_pending')}{/if}
+                  </span>
+                </div>
+                {#if receipt.state === 'registered' || receipt.state === 'preparing'}
+                  <Button disabled={receiptsBusy} onclick={() => void onCancelPublication(receipt)}
+                    >{$t('frameleaf_studio_receipts_cancel')}</Button
+                  >
+                {/if}
+              </li>
+            {/each}
+          </ul>
         {/if}
       {/if}
     </section>
+    {#snippet actions()}
+      {#if receiptPage?.nextCursor}
+        <Button disabled={receiptsBusy} onclick={() => void readReceipts(receiptPage?.nextCursor ?? undefined)}
+          >{$t('frameleaf_studio_receipts_older')}</Button
+        >
+      {/if}
+      <Button disabled={receiptsBusy} onclick={() => void readReceipts()}
+        >{$t('frameleaf_studio_receipts_refresh')}</Button
+      >
+    {/snippet}
   </Dialog>
 {/if}
 
@@ -2146,12 +2168,39 @@
 <style>
   .fl-import-receipts {
     display: grid;
-    gap: var(--fl-space-3);
+    gap: var(--fl-space-4);
     max-width: 36rem;
+    margin-top: var(--fl-space-3);
     overflow-wrap: anywhere;
   }
   .fl-import-receipts p {
     margin: 0;
+  }
+  .fl-import-receipts-note {
+    color: var(--fl-muted);
+  }
+  .fl-import-receipts ul {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* One file a row: its name over when and how it stands, the one action at the end. */
+  .fl-import-receipts li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-4);
+    padding-block: var(--fl-space-3);
+    border-top: 1px solid var(--fl-border);
+  }
+  .fl-import-receipt-text {
+    display: grid;
+    gap: var(--fl-space-1);
+    min-width: 0;
+  }
+  .fl-import-receipt-text span {
+    font-size: var(--fl-font-small);
   }
   .fl-studio-leave {
     margin: var(--fl-space-3) 0 0;

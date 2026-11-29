@@ -2,6 +2,7 @@
   import PhotographyStudioBooking from '$lib/components/frameleaf/PhotographyStudioBooking.svelte';
   import StudioSite from '$lib/components/frameleaf/StudioSite.svelte';
   import { photographyPublicBookingTypes, type PhotographyPublicBookingTypeListDto } from '@frameleaf/sdk';
+  import { PhotographyError } from '$lib/frameleaf/photography/errors';
   import { publicStudio, sendInquiry, type PublicSite } from '$lib/frameleaf/photography/workflow-api';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -11,6 +12,8 @@
   let { site: address }: { site: string } = $props();
   let site = $state<PublicSite | null>(null);
   let error = $state('');
+  /** No studio lives at this address: asking again cannot help, so no Try again is offered. */
+  let missing = $state(false);
   /** FL-1053: the studio's bookable sessions; the header offers booking only when there are some. */
   let bookingTypes = $state<PhotographyPublicBookingTypeListDto['types']>([]);
   // Back from Stripe's deposit page (`?booking=sent`): the form opens on its confirmation.
@@ -23,15 +26,17 @@
 
   async function reload() {
     error = '';
+    missing = false;
     try {
       const result = await publicStudio(address);
       if (!disposed) {
         site = result;
       }
-    } catch {
+    } catch (error_) {
       if (!disposed) {
         site = null;
-        error = $t('frameleaf_photography_public_unavailable');
+        missing = error_ instanceof PhotographyError && error_.status === 404;
+        error = $t(missing ? 'frameleaf_photography_public_not_found' : 'frameleaf_photography_public_unavailable');
       }
     }
   }
@@ -77,6 +82,6 @@
 {:else}<div class="pc pc-gate">
     <main class="pc-access">
       <h1>{error || $t('frameleaf_photography_public_opening')}</h1>
-      {#if error}<button type="button" onclick={reload}>{$t('frameleaf_error_retry')}</button>{/if}
+      {#if error && !missing}<button type="button" onclick={reload}>{$t('frameleaf_error_retry')}</button>{/if}
     </main>
   </div>{/if}

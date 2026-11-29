@@ -111,10 +111,42 @@ describe('StudioProjectLibrary states and cards', () => {
 
     expect(await screen.findByRole('heading', { name: 'Make your first film' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/studio');
-    expect(screen.getByRole('link', { name: 'Pick photos from your library' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Pick from your library' })).toBeInTheDocument();
     // UI review 2026-10-30 #18: "New project" once, in the empty state, and the page is just "Studio".
     expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Studio' })).toBeInTheDocument();
+  });
+
+  it('says Studio cannot open on this server instead of inviting a first film', async () => {
+    sdkMock.searchStudioProjects.mockResolvedValue({ items: [], total: 0 });
+    sdkMock.getMlCapabilities.mockResolvedValueOnce({ studio: { gpuWorker: false, renderWorker: true } } as never);
+    render(StudioProjectLibrary);
+
+    expect(await screen.findByRole('heading', { name: 'Studio is not available on this server' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'New project' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Make your first film' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the projects readable and offers no New project when Studio cannot open', async () => {
+    sdkMock.searchStudioProjects.mockResolvedValue({ items: [project(null)], total: 1 });
+    sdkMock.getMlCapabilities.mockResolvedValueOnce({ studio: { gpuWorker: false, renderWorker: false } } as never);
+    render(StudioProjectLibrary);
+
+    expect(await screen.findByRole('link', { name: 'Lake trip' })).toBeInTheDocument();
+    expect(await screen.findByTestId('studio-library-no-editor')).toHaveTextContent(
+      'Studio is not available on this server',
+    );
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument();
+  });
+
+  it('hides search and the order until a shelf has something in it', async () => {
+    sdkMock.searchStudioProjects.mockResolvedValue({ items: [], total: 0 });
+    render(StudioProjectLibrary);
+
+    expect(await screen.findByRole('heading', { name: 'Make your first film' })).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Search projects' })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Project shelves' })).toBeInTheDocument();
   });
 
   it('offers New project in the header once there are projects (UI review 2026-10-30 #18)', async () => {
