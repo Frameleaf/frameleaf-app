@@ -15,6 +15,8 @@
     isAbortError,
   } from '$lib/frameleaf/documents';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { sessionAccess, trackSessionLockRefresh } from '$lib/frameleaf/session-access.svelte';
   import '$lib/frameleaf/tokens.css';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -221,7 +223,7 @@
         </label>
         <Button disabled={assets.length === 0} onclick={() => void startSlideshow()}>
           <Icon icon={mdiPlayBoxOutline} size="16" aria-hidden={true} />
-          {$t('slideshow')}
+          <span class="doc-slideshow-label">{$t('slideshow')}</span>
         </Button>
       </div>
     </div>
@@ -254,7 +256,18 @@
                   message={$t('frameleaf_documents_no_matches', { values: { query: query.trim() } })}
                 />
               {:else if !featureFlagsManager.value.ocr}
-                <EmptyState icon={mdiTextBoxSearchOutline} message={$t('frameleaf_documents_empty_disabled')} />
+                <!-- FL-1870: says what is off and, to someone who can change it, where to turn it on. -->
+                <EmptyState
+                  icon={mdiTextBoxSearchOutline}
+                  title={$t('frameleaf_documents_empty_disabled_title')}
+                  message={$t('frameleaf_documents_empty_disabled')}
+                  action={authManager.user.isAdmin
+                    ? {
+                        label: $t('frameleaf_documents_empty_disabled_action'),
+                        href: commandCenterUrl('intelligence', 'documents'),
+                      }
+                    : undefined}
+                />
               {:else}
                 <EmptyState icon={mdiTextBoxSearchOutline} message={$t('frameleaf_documents_empty')} />
               {/if}
@@ -403,6 +416,20 @@
     }
     .search {
       flex: 1 1 auto;
+    }
+  }
+  /*
+   * A phone (FL-1870): Slideshow is its icon, named for screen readers, so the search field beside it
+   * has room for its whole placeholder.
+   */
+  @media (max-width: 480px) {
+    .doc-slideshow-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
   @media (pointer: coarse) {

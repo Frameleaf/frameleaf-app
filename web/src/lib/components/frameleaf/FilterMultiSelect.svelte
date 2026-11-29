@@ -153,7 +153,8 @@
         {/if}
       </label>
     {/each}
-    {#if matches.length === 0}
+    <!-- Only an answer to something typed (FL-1870): an empty list said "No matching people." at rest. -->
+    {#if matches.length === 0 && term.trim() !== ''}
       <p class="muted">{$t('frameleaf_search_no_matches_in', { values: { label: label.toLowerCase() } })}</p>
     {/if}
   </div>

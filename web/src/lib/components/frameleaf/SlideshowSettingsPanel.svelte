@@ -257,8 +257,8 @@
     margin: 10px 0;
     font-size: var(--fl-font-small);
   }
+  /* The one chevron every dropdown has comes from base.css; the browser's own arrow is not added to it. */
   .slideshow-settings-row select {
-    appearance: auto;
     min-width: 156px;
     max-width: 190px;
     min-height: 34px;

@@ -18,6 +18,7 @@
    */
   import FilterChip from '$lib/components/frameleaf/FilterChip.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
+  import Menu from '$lib/components/frameleaf/Menu.svelte';
   import LibraryViewMenu from '$lib/components/frameleaf/LibraryViewMenu.svelte';
   import { SORT_OPTIONS } from '$lib/components/frameleaf/results-sort';
   import type { DiscoveryFilterSection } from '$lib/components/discovery/query';
@@ -97,8 +98,13 @@
     /** Grid or List (prototype "Grid view" / "List view"), in every layout (LIB-P7); undefined draws neither. */
     view?: 'grid' | 'list';
     onViewChange?: (view: 'grid' | 'list') => void;
-    /** Open the "More library actions" dialog. */
+    /** Open the "More library actions" dialog (the search page's sheet). */
     onMoreActions?: () => void;
+    /**
+     * The items of the "More library actions" menu (FL-1870): given these, "…" opens a popover menu
+     * like the row's other controls instead of asking the host for a dialog.
+     */
+    moreMenu?: import('svelte').Snippet;
     /** Extra controls (Work's file-name toggle, a page's own) supplied by the host. */
     children?: import('svelte').Snippet;
     /**
@@ -130,6 +136,7 @@
     view,
     onViewChange,
     onMoreActions,
+    moreMenu,
     children,
     leading,
     start,
@@ -444,7 +451,7 @@
     </div>
   {/if}
 
-  <div class="fl-toolbar-row" class:fl-has-more={!!onMoreActions} class:fl-has-start={!!start}>
+  <div class="fl-toolbar-row" class:fl-has-more={!!onMoreActions || !!moreMenu} class:fl-has-start={!!start}>
     {#if start}
       <div class="fl-toolbar-start">{@render start()}</div>
     {/if}
@@ -614,7 +621,16 @@
       <span class="fl-slot fl-slot-extra">{@render children()}</span>
     {/if}
 
-    {#if onMoreActions}
+    {#if moreMenu}
+      <span class="fl-slot fl-slot-more fl-slot-more-menu">
+        <Menu label={$t('frameleaf_library_more_actions')} align="end">
+          {#snippet trigger()}
+            <Icon icon={mdiDotsHorizontal} size="18" aria-hidden />
+          {/snippet}
+          {@render moreMenu()}
+        </Menu>
+      </span>
+    {:else if onMoreActions}
       <span class="fl-slot fl-slot-more">
         <IconButton label={$t('frameleaf_library_more_actions')} onclick={onMoreActions}>
           <Icon icon={mdiDotsHorizontal} size="18" aria-hidden />
@@ -859,6 +875,16 @@
   .fl-slot-more :global(.fl-control) {
     border-color: var(--fl-border);
   }
+  /* The menu's own trigger is the same square as the icon buttons beside it, and clear until hovered. */
+  .fl-slot-more-menu :global(.menu-root > .fl-control) {
+    min-width: var(--fl-control-height);
+    padding: 0.375rem;
+    background: transparent;
+  }
+  .fl-slot-more-menu :global(.menu-root > .fl-control:hover),
+  .fl-slot-more-menu :global(.menu-root > .fl-control[aria-expanded='true']) {
+    background: var(--fl-raised);
+  }
   .fl-slot-view :global(.fl-control[aria-pressed='true']) {
     color: var(--fl-text);
     background: color-mix(in srgb, var(--fl-text) 12%, var(--fl-raised));
@@ -920,13 +946,13 @@
     .fl-tool,
     .fl-sort,
     .fl-slot-info :global(button),
-    .fl-slot-more :global(button),
+    .fl-slot-more :global(button:not([role^='menuitem'])),
     .fl-slot-extra :global(button) {
       height: 36px;
       min-height: 36px;
     }
     .fl-filter-button,
-    .fl-slot-more :global(button) {
+    .fl-slot-more :global(button:not([role^='menuitem'])) {
       justify-content: center;
       width: 36px;
       min-width: 36px;

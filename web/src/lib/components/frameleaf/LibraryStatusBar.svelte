@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Icon } from '@frameleaf/ui';
-  import { mdiAlertCircleOutline, mdiCheckCircle } from '@mdi/js';
+  import { mdiAlertCircleOutline } from '@mdi/js';
   import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -10,9 +10,11 @@
    *
    * It only appears where photos are browsed (library, person and partner views, September 24
    * polish pass). As in the template (LIB-P6) it says how many items the view shows ("128 of
-   * 4,210 items" while a filter narrows it), how many are selected and how many of those these
-   * results do not show, and whether this device kept the view ("Saved on this device"), then the
-   * Thumbnail size control. Compare, Quick edit and Open in Studio are not here; they live on the
+   * 4,210 items" while a filter narrows it), then the Thumbnail size control. It stays quiet about
+   * what needs no attention (FL-1870): the selection is named only when something is selected ("0
+   * selected" was noise), with how many of those these results do not show, and the view's saved
+   * state only when this device could not keep it ("Saved on this device" read as if the photos
+   * were stored here). Compare, Quick edit and Open in Studio are not here; they live on the
    * selection bar, which takes this bar's place while anything is selected. On phones the tab bar
    * replaces it.
    *
@@ -70,21 +72,21 @@
               : $t('frameleaf_status_items', { values: { count: shown } })}
         </span>
       {/key}
-      <i aria-hidden="true"></i>
     {/if}
-    {$t('selected_count', { values: { count: selected } })}
-    {#if outside > 0}
-      {$t('frameleaf_status_outside', { values: { count: outside } })}
+    {#if selected > 0}
+      {#if shown !== null}<i aria-hidden="true"></i>{/if}
+      {$t('selected_count', { values: { count: selected } })}
+      {#if outside > 0}
+        {$t('frameleaf_status_outside', { values: { count: outside } })}
+      {/if}
     {/if}
   </span>
-  <span
-    class="fl-status-saved"
-    class:is-unsaved={!saved}
-    role="status"
-    title={saved ? undefined : $t('frameleaf_status_not_saved_help')}
-  >
-    <Icon icon={saved ? mdiCheckCircle : mdiAlertCircleOutline} size="13" aria-hidden={true} />
-    {saved ? $t('frameleaf_status_saved') : $t('frameleaf_status_not_saved')}
+  <!-- Always in the page, so a view that stops being kept is announced. -->
+  <span class="fl-status-saved" class:is-unsaved={!saved} role="status" title={saved ? undefined : $t('frameleaf_status_not_saved_help')}>
+    {#if !saved}
+      <Icon icon={mdiAlertCircleOutline} size="13" aria-hidden={true} />
+      {$t('frameleaf_status_not_saved')}
+    {/if}
   </span>
   {@render controls?.()}
 </footer>
@@ -145,29 +147,20 @@
     margin: 0 12px;
     border-inline-start: 1px solid var(--fl-material-edge);
   }
-  /* Template `.saved-label`: muted, with the teal check; a view this device could not keep warns. */
+  /* A view this device could not keep warns; a kept view says nothing. */
   .fl-status-saved {
     display: flex;
     align-items: center;
     gap: var(--fl-space-2);
-    color: var(--fl-on-material-muted);
+    color: var(--fl-text);
     font-size: var(--fl-font-small);
     white-space: nowrap;
   }
+  .fl-status-saved:not(.is-unsaved) {
+    display: none;
+  }
   .fl-status-saved :global(svg) {
-    color: var(--fl-teal);
-  }
-  .fl-status-saved.is-unsaved {
-    color: var(--fl-text);
-  }
-  .fl-status-saved.is-unsaved :global(svg) {
     color: var(--fl-warning);
-  }
-  /* Template `@media (max-width: 1000px)`: a narrow window keeps the counts and the size control. */
-  @media (max-width: 1000px) {
-    .fl-status-saved:not(.is-unsaved) {
-      display: none;
-    }
   }
   /* On phones the tab bar replaces the library bar. */
   @media (max-width: 700px) {

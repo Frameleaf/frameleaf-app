@@ -64,12 +64,16 @@
   type Turn = { role: 'user'; text: string } | { role: 'assistant'; result: HelpAskResponseDto };
   type Row = { key: string; action: () => void };
   const MAX_TURNS = 6;
-  const STARTERS = [
+  const ALL_STARTERS = [
     'frameleaf_help_panel_starter_share',
     'frameleaf_help_panel_starter_gpu',
     'frameleaf_help_panel_starter_backup',
     'frameleaf_help_panel_starter_faces',
   ] as const;
+  /** FL-1870: which models the server's hardware can run is a question for whoever runs the server. */
+  const STARTERS = $derived(
+    ALL_STARTERS.filter((key) => key !== 'frameleaf_help_panel_starter_gpu' || authManager.user?.isAdmin),
+  );
 
   let dialog = $state<HTMLDialogElement>();
   let input = $state<HTMLInputElement>();

@@ -76,6 +76,8 @@
     onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
   >
     <!-- FL-978 (FL-821 mock): the ranking's aesthetic score is learned from common photographic taste -->
+    <!-- FL-1870: what the page is comes first; the caveat about how the picks are made follows it, smaller. -->
+    <p class="best-intro">{$t('frameleaf_best_photos_intro')}</p>
     <p class="aesthetic-note">{$t('frameleaf_best_photos_aesthetic_note')}</p>
 
     {#snippet subheader()}
@@ -101,10 +103,17 @@
 </UserPageLayout>
 
 <style>
+  .best-intro,
   .aesthetic-note {
     max-width: 40rem;
-    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
+  }
+  .best-intro {
+    margin: var(--fl-space-2) 0 0;
     font-size: var(--fl-font-callout);
+  }
+  .aesthetic-note {
+    margin: var(--fl-space-1) 0 0;
+    font-size: var(--fl-font-small);
   }
 </style>

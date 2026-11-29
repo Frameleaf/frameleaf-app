@@ -134,6 +134,16 @@ describe('viewerHeadline', () => {
     ]);
   });
 
+  it('leaves out a built-in lens that only names the camera again (FL-1870)', () => {
+    const exifInfo = {
+      ...still().exifInfo,
+      make: 'Apple',
+      model: 'iPhone 16 Pro',
+      lensModel: 'iPhone 16 Pro back triple camera 6.765mm f/1.78',
+    };
+    expect(viewerHeadline(still({ exifInfo })).slice(0, 2)).toEqual(['Apple iPhone 16 Pro', 'ƒ/1.4']);
+  });
+
   it('replaces the exposure of a video with its frame rate and duration (V-26)', () => {
     const headline = viewerHeadline(
       still({ type: AssetTypeEnum.Video, duration: 65_000, exifInfo: { ...still().exifInfo, fps: 29.97 } }),

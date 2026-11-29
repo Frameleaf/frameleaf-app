@@ -41,7 +41,7 @@ const deferred = <T>() => {
   return { promise, resolve, reject };
 };
 
-/** FL-1796: the rail's tree and partners are kept for the session and dropped when access changes. */
+/** FL-1796: the rail's tree is kept for the session and dropped when access changes. */
 describe('railSession', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -87,8 +87,7 @@ describe('railSession', () => {
     'drops everything on %s, and an answer still on its way',
     async (event) => {
       sdkMock.getAlbumRail.mockResolvedValueOnce(rail('Trips') as never);
-      sdkMock.getPartners.mockResolvedValueOnce([{ id: 'partner' }] as never);
-      await Promise.all([railSession.refreshAlbums(), railSession.refreshPartners()]);
+      await railSession.refreshAlbums();
       const late = deferred<never>();
       sdkMock.getAlbumRail.mockReturnValueOnce(late.promise);
       const pending = railSession.refreshAlbums();
@@ -98,7 +97,6 @@ describe('railSession', () => {
       await pending;
 
       expect(railSession.albums).toEqual({});
-      expect(railSession.partners).toBeUndefined();
     },
   );
 
@@ -109,20 +107,6 @@ describe('railSession', () => {
     railSession.dropAlbums();
     expect(names()).toBeUndefined();
     expect(names(LibraryViewScope.Design)).toEqual(['Trips']);
-  });
-
-  it('reads the partners again when one stops sharing, and shows none after a failed read', async () => {
-    sdkMock.getPartners.mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }] as never);
-    await railSession.refreshPartners();
-    expect(railSession.partners).toHaveLength(2);
-
-    sdkMock.getPartners.mockResolvedValueOnce([{ id: 'b' }] as never);
-    eventManager.emit('PartnerRevoke', { sharedById: 'a', sharedWithId: 'me' });
-    await vi.waitFor(() => expect(railSession.partners).toHaveLength(1));
-
-    sdkMock.getPartners.mockRejectedValueOnce(new Error('offline'));
-    await railSession.refreshPartners();
-    expect(railSession.partners).toEqual([]);
   });
 
   it('reads the full albums only when asked, once until the tree changes', async () => {

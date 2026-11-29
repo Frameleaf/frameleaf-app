@@ -112,7 +112,6 @@ beforeEach(() => {
   app.page.url = new URL('http://localhost/photos');
   authManager.setUser(userAdminFactory.build());
   serve({ roots: [] });
-  sdkMock.getPartners.mockResolvedValue([]);
   sdkMock.getMyPreferences.mockResolvedValue({ savedSearches: [], revision: 'r0' } as never);
   sdkMock.searchLibraryItems.mockResolvedValue({ count: 0, countCapped: false, items: [], nextCursor: null });
 });
@@ -549,15 +548,12 @@ describe('LibraryRail', () => {
     expect(within(footer).queryByRole('link', { name: 'Support Frameleaf' })).toBeNull();
   });
 
-  it('lists each partner library under Shared spaces, and no "All shared spaces" entry', async () => {
-    sdkMock.getPartners.mockResolvedValue([
-      { id: 'jamie', name: 'Jamie', email: 'jamie@example.test', profileImagePath: '', avatarColor: 'primary' },
-    ] as never);
+  it('lists no partner library under Shared spaces, and no "All shared spaces" entry', async () => {
     render(LibraryRail);
 
-    const partner = await screen.findByRole('link', { name: 'Jamie’s library' });
-    expect(partner).toHaveAttribute('href', Route.viewPartner({ id: 'jamie' }));
-    expect(sdkMock.getPartners).toHaveBeenCalledWith({ direction: 'shared-with' });
+    await screen.findByRole('link', { name: 'All shared' });
+    expect(screen.queryByRole('link', { name: /’s library$/ })).toBeNull();
+    expect(sdkMock.getPartners).not.toHaveBeenCalled();
     expect(screen.queryByRole('link', { name: 'All shared spaces' })).toBeNull();
   });
 });
