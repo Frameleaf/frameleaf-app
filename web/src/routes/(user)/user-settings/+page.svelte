@@ -18,10 +18,12 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Theme as AppTheme, themeManager } from '@frameleaf/ui';
+  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
   import { personalSections } from './personal-sections';
+  import { createSystemSettingsDraft } from './system-settings-draft.svelte';
   import SystemSettings from './SystemSettings.svelte';
   import SectionBody from './sections/SectionBody.svelte';
 
@@ -47,6 +49,11 @@
     return isPlaceArea(presentedArea(area, section)) || (!authManager.user.isAdmin && isPlaceArea(area));
   });
 
+  // Made here, above both frames, so crossing between them keeps the saved values and the draft.
+  const settingsDraft = untrack(
+    () => data.system && createSystemSettingsDraft(data.system.current, data.system.defaultConfig),
+  );
+
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
   const personal = $derived(
     personalSections($t, { oauth: featureFlagsManager.value.oauth, isAdmin: authManager.user.isAdmin }),
@@ -60,13 +67,8 @@
 {#snippet host()}
   <Theme theme={appTheme}>
     <div class="command-page" class:in-shell={place}>
-      {#if data.system}
-        <SystemSettings
-          current={data.system.current}
-          defaultConfig={data.system.defaultConfig}
-          {personal}
-          {sectionBody}
-        />
+      {#if data.system && settingsDraft}
+        <SystemSettings {settingsDraft} {personal} {sectionBody} />
       {:else}
         <SettingsHost sections={personal} {sectionBody} />
       {/if}

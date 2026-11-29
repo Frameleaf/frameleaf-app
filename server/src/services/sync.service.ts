@@ -17,7 +17,15 @@ import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/ut
 
 import { withoutStoredLockedRuleIds } from 'src/utils/preferences.js';
 import { ClientDisconnectedError, waitForDrain } from 'src/utils/response.js';
-import { SerializeOptions, fromAck, mapOwnSyncAsset, serialize, toAck, withPartnerOrigin } from 'src/utils/sync.js';
+import {
+  SerializeOptions,
+  fromAck,
+  mapAlbumSyncAsset,
+  mapOwnSyncAsset,
+  serialize,
+  toAck,
+  withPartnerOrigin,
+} from 'src/utils/sync.js';
 
 const parseAssetBootstrapAck = (ack: string, type = SyncEntityType.AssetBootstrapV1) => {
   const parts = ack.split('|');
@@ -806,7 +814,11 @@ export class SyncService extends BaseService {
       );
 
       for await (const { updateId, ...data } of backfill) {
-        await send(response, { type: backfillType, ids: [createId, updateId], data: mapOwnSyncAsset(data) });
+        await send(response, {
+          type: backfillType,
+          ids: [createId, updateId],
+          data: mapAlbumSyncAsset(data, options.userId),
+        });
       }
     }
 
@@ -816,7 +828,7 @@ export class SyncService extends BaseService {
         createCheckpoint,
       );
       for await (const { updateId, ...data } of updates) {
-        await send(response, { type: updateType, ids: [updateId], data: mapOwnSyncAsset(data) });
+        await send(response, { type: updateType, ids: [updateId], data: mapAlbumSyncAsset(data, options.userId) });
       }
     }
 
@@ -832,7 +844,7 @@ export class SyncService extends BaseService {
         });
         isFirst = false;
       }
-      await send(response, { type: createType, ids: [updateId], data: mapOwnSyncAsset(data) });
+      await send(response, { type: createType, ids: [updateId], data: mapAlbumSyncAsset(data, options.userId) });
     }
   }
 

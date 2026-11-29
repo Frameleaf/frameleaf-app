@@ -1004,7 +1004,8 @@ class ImageDescriptionModel(InferenceModel):
     def cached(self) -> bool:
         if manifest := florence_manifest(self.hf_model_name):
             # Existing revision directories must verify, never silently repair corruption on the inference path.
-            if not self.model_path.exists():
+            # Files an interrupted download never wrote are fetched, as for any other model.
+            if not all(os.path.lexists(self.model_path / name) for name in manifest["files"]):
                 return False
             verify_florence_snapshot(self.model_path, manifest)
             return True

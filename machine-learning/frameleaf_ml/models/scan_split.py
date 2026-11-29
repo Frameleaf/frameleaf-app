@@ -165,6 +165,7 @@ class ScanSplitModel(InferenceModel):
 
     depends = []
     identity = (ModelType.VISUAL, ModelTask.SCAN_SPLIT)
+    downloadable = False
 
     def __init__(self, model_name: str, **model_kwargs: Any) -> None:
         super().__init__(model_name, **model_kwargs, model_format=ModelFormat.ONNX)

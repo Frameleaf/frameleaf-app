@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from shutil import rmtree
@@ -31,6 +32,10 @@ _MISSING_MODEL_STATUSES = {401, 403, 404, 410}
 
 class ModelUnavailableError(RuntimeError):
     """The configured model source does not serve the requested model."""
+
+
+class ModelDownloadError(ModelUnavailableError):
+    """A download the model source or this machine could not finish for now; what arrived is kept."""
 
 
 class ModelRuntimeUnavailable(ImportError):
@@ -65,6 +70,7 @@ def _refused_credentials(error: BaseException) -> bool:
 class InferenceModel(ABC):
     depends: ClassVar[list[ModelIdentity]]
     identity: ClassVar[ModelIdentity]
+    downloadable: ClassVar[bool] = True  # provisioned snapshots are not: nothing here writes or clears them
     threads: ClassVar[int] = 2  # how many threads one run takes for CPU inference
     # FL-984: the height and width every input image is resized to, if fixed (an NPU compiles one shape).
     static_input_hw: ClassVar[int | None] = None
@@ -80,6 +86,7 @@ class InferenceModel(ABC):
         self.loaded = session is not None
         self.load_attempts = 0
         self.load_retry_at: float | None = None
+        self.completed_at: float | None = None
         self._load_lock = Lock()
         self.model_name = clean_name(model_name)
         self.cache_dir = Path(cache_dir) if cache_dir is not None else self._cache_dir_default
@@ -97,15 +104,47 @@ class InferenceModel(ABC):
             if not self.cached:
                 raise ModelUnavailableError("Model is not staged; stop inference and run the model-staging command")
             return
-        if not self.cached:
+        if self.partial or not self.cached:
             model_type = self.model_type.replace("-", " ")
             log.info(f"Downloading {model_type} model '{self.model_name}' to {self.model_path}. This may take a while.")
+            self.download_missing(mark=True)
+
+    def download_missing(self, *, mark: bool = False) -> None:
+        """Download the files the model's folder does not have yet; finished ones are kept.
+
+        With `mark` the folder counts as unfinished until this succeeds. A folder that may well be complete
+        (one that only would not load) is not marked: it must stay usable when the model source is out of reach.
+        """
+        try:
+            if mark:
+                self._partial_mark.parent.mkdir(parents=True, exist_ok=True)
+                self._partial_mark.touch()
             self._download()
+        except (ModelUnavailableError, ImportError, FileExistsError, NotADirectoryError):
+            raise
+        except Exception as error:
+            message = f"Model '{self.model_name}' could not be downloaded for now: {error}"
+            log.warning(message, exc_info=error)
+            self.load_retry_at = time.monotonic() + 30.0
+            raise ModelDownloadError(message) from error
+        self._partial_mark.unlink(missing_ok=True)
+
+    @property
+    def partial(self) -> bool:
+        """A download into this model's folder has started and not finished."""
+        return self._partial_mark.exists()
+
+    @property
+    def _partial_mark(self) -> Path:
+        # Beside the folder: the Hub client takes any non-empty folder for the model when it is offline.
+        return self.cache_dir.with_name(f".{self.cache_dir.name}.{self.model_type.value}.partial")
 
     def load(self, *, allow_download: bool = True) -> None:
         with self._load_lock:  # two requests may arrive for a model neither has loaded
             if self.loaded:
                 return
+            if allow_download and self.load_retry_at is not None and time.monotonic() < self.load_retry_at:
+                raise ModelDownloadError(f"Model '{self.model_name}' is cooling down after a failed download")
             self.load_attempts += 1
 
             if allow_download:

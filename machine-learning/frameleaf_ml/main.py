@@ -4,10 +4,12 @@ import gc
 import importlib.util
 import math
 import os
+import re
 import secrets
 import signal
 import threading
 import time
+from concurrent.futures import Executor
 from contextlib import ExitStack, asynccontextmanager
 from functools import partial
 from pathlib import Path
@@ -19,6 +21,7 @@ import onnxruntime as ort
 import orjson
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse, StreamingResponse
+from huggingface_hub.errors import HfHubHTTPError
 from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchFile
 from PIL.Image import Image
 from pydantic import BaseModel, Field, ValidationError
@@ -29,7 +32,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from frameleaf_ml import allocator
 from frameleaf_ml.models import assistant_planner, get_model_deps
-from frameleaf_ml.models.base import InferenceModel, ModelRuntimeUnavailable, ModelUnavailableError
+from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
 from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS, get_model_source, is_custom_clip_model
 from frameleaf_ml.models.facial_recognition.landmarks import FaceLandmarker, eye_scores, grey_image
@@ -99,6 +102,9 @@ downloading: set[Path] = set()
 downloading_lock = threading.Lock()
 active_requests = 0
 last_called: float | None = None
+# Seconds before a model that still will not load has its folder checked for missing files again.
+COMPLETE_INTERVAL = 600.0
+OUT_OF_MEMORY = re.compile(r"out of memory|failed to allocate|not enough memory|bad alloc", re.IGNORECASE)
 # Cut-outs run one at a time (see /subject-matte).
 subject_matte_turn = asyncio.Lock()
 # Hands the memory a burst of requests used back to the system shortly after the last one finishes.
@@ -782,7 +788,7 @@ async def transcribe(
             while True:
                 last_called = time.time()
                 try:
-                    item = await reservation.run(thread_pool, next, items, None)
+                    item = await reservation.run(started_pool(), next, items, None)
                 except Exception as error:
                     log.error(f"Transcription failed: {error}")
                     yield _inference_stream_error(ModelTask.TRANSCRIBE, "Transcription failed")
@@ -828,6 +834,8 @@ async def music(entries: InferenceEntries = Depends(get_entries)) -> StreamingRe
     model = await model_cache.get(entry["name"], entry["type"], entry["task"], ttl=settings.model_ttl)
     model = await load(model)
     assert isinstance(model, MusicGenModel)
+    # A full worker refuses the request here; once admitted, every step of it waits for its slot.
+    await run(lambda: None)
     items = model.stream(**options)
 
     async def body() -> AsyncGenerator[bytes, None]:
@@ -838,7 +846,7 @@ async def music(entries: InferenceEntries = Depends(get_entries)) -> StreamingRe
             while True:
                 last_called = time.time()
                 try:
-                    item = await run(next, items, None)
+                    item = await run_started(next, items, None)
                 except Exception as error:
                     log.error(f"Music generation failed: {error}")
                     yield _inference_stream_error(ModelTask.MUSIC, "Music generation failed")
@@ -925,7 +933,7 @@ async def voice_cleanup(
             while True:
                 last_called = time.time()
                 try:
-                    item = await reservation.run(thread_pool, next, items, None)
+                    item = await reservation.run(started_pool(), next, items, None)
                 except Exception as error:
                     log.error(f"Voice clean-up failed: {error}")
                     yield _inference_stream_error(ModelTask.VOICE_CLEANUP, "Voice clean-up failed")
@@ -1097,10 +1105,12 @@ async def subject_matte(
             if frame.size is not None and frame.size > SUBJECT_MATTE_MAX_FRAME_BYTES:
                 raise ValueError(f"A cut-out frame is at most {SUBJECT_MATTE_MAX_FRAME_BYTES // (1024 * 1024)} MiB")
             data = await frame.read()
-            size = await run(subject_matte_frame_size, data, size)
+            size = await (run_started if encoded else run)(subject_matte_frame_size, data, size)
             encoded.append(data)
     except ValueError as error:
         raise HTTPException(400, str(error)[:512]) from error
+    except InferenceBusy:
+        raise
     except Exception as error:
         raise HTTPException(400, "A cut-out frame is not an image") from error
     if size is None or min(size) <= 0:
@@ -1121,12 +1131,12 @@ async def subject_matte(
         try:
             last_called = time.time()
             # One cut-out runs at a time. Later ones wait here, on the event loop, rather than in pool
-            # threads blocked on the model's lock, which could starve the running one (InferenceBusy).
+            # threads blocked on the model's lock, which could leave none for the running one.
             async with subject_matte_turn:
                 while True:
                     last_called = time.time()
                     try:
-                        item = await run(next, items, None)
+                        item = await run_started(next, items, None)
                     except ValueError as error:
                         # The server reads at most 512 characters of a message (its stream schema).
                         yield _inference_stream_error(ModelTask.SUBJECT_MATTE, str(error)[:512])
@@ -1213,6 +1223,18 @@ async def run(func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     return await asyncio.get_running_loop().run_in_executor(thread_pool, partial_func)
 
 
+def started_pool() -> Executor | None:
+    return None if thread_pool is None else thread_pool.started
+
+
+async def run_started(func: Callable[..., T], *args: Any) -> T:
+    """The next step of an admitted stream: on a full worker it waits for a slot (see `InferenceExecutor.started`)."""
+    pool = started_pool()
+    if pool is None:
+        return func(*args)
+    return await asyncio.get_running_loop().run_in_executor(pool, partial(func, *args))
+
+
 async def run_load(func: Callable[..., T], *args: Any) -> T:
     pool = load_pool if load_pool is not None else thread_pool
     if pool is None:
@@ -1225,33 +1247,84 @@ def is_downloading(cache_dir: Path) -> bool:
         return cache_dir in downloading
 
 
+def download_alone(model: InferenceModel, download: Callable[[], None]) -> None:
+    with download_lock:
+        if model.loaded:
+            return
+        with downloading_lock:
+            downloading.add(model.cache_dir)
+        try:
+            download()
+        finally:
+            with downloading_lock:
+                downloading.discard(model.cache_dir)
+
+
+def unavailable(model: InferenceModel, error: ModelUnavailableError) -> HTTPException:
+    """A 503 for a model this worker cannot get; a failed download is not tried again for 30 seconds."""
+    if isinstance(error, ModelDownloadError):
+        model.load_retry_at = time.monotonic() + 30.0
+    return HTTPException(503, str(error))
+
+
+def is_passing(error: BaseException) -> bool:
+    """A load failure of the network or the machine (out of memory or file handles, an unreadable disk), not of the
+    model's files: those stay as they are."""
+    if isinstance(error, (FileNotFoundError, FileExistsError, IsADirectoryError, NotADirectoryError)):
+        return False
+    return isinstance(error, OSError) and (
+        error.errno is not None or isinstance(error, (HfHubHTTPError, ConnectionError, TimeoutError))
+    )
+
+
+def is_out_of_memory(error: BaseException) -> bool:
+    # torch, OpenVINO and ONNX Runtime each have an error type of their own for it, and these words
+    return isinstance(error, MemoryError) or bool(OUT_OF_MEMORY.search(str(error)))
+
+
+def can_complete(model: InferenceModel) -> bool:
+    """Whether a model whose files would not load should have missing ones downloaded, once in a while."""
+    completed_at = getattr(model, "completed_at", None)
+    return (
+        settings.model_downloads
+        and model.downloadable
+        and (completed_at is None or time.monotonic() - completed_at >= COMPLETE_INTERVAL)
+    )
+
+
+def complete(model: InferenceModel) -> None:
+    """Download what is missing from a model's folder, keeping what is there (an older release's interrupted one)."""
+    model.completed_at = time.monotonic()
+    try:
+        download_alone(model, model.download_missing)
+    except ModelUnavailableError as error:
+        model.completed_at = None
+        raise unavailable(model, error) from error
+
+
 def fetch(model: InferenceModel) -> None:
     """Download a model (a no-op once cached) before the global load lock is taken.
 
-    Only one download runs at a time, but loads of cached models never wait for it. A missing model is
-    reported as the load would report it; a cache the download could not write is left to the locked
-    load, whose own repair and cooldown apply. Staged models (downloads off) are verified under the
-    lock, which no download ever holds for long.
+    Only one download runs at a time, but loads of cached models never wait for it. A missing model or a
+    failed download is reported as the load would report it; a cache folder that cannot be one (a file in
+    its place) is left to the locked load, whose own repair and cooldown apply. Staged models (downloads
+    off) are verified under the lock, which no download ever holds for long.
     """
     try:
         if model.loaded:
             return
         # `cached` is read before `downloading`: a download registers its directory before it writes
         # a byte, so a partial cache seen here is still found registered afterwards.
-        if settings.model_downloads and model.cached and not is_downloading(model.cache_dir):
+        if (
+            settings.model_downloads
+            and model.partial is not True
+            and model.cached
+            and not is_downloading(model.cache_dir)
+        ):
             return
-        with download_lock:
-            if model.loaded:
-                return
-            with downloading_lock:
-                downloading.add(model.cache_dir)
-            try:
-                model.download()
-            finally:
-                with downloading_lock:
-                    downloading.discard(model.cache_dir)
+        download_alone(model, model.download)
     except ModelUnavailableError as error:
-        raise HTTPException(503, str(error)) from error
+        raise unavailable(model, error) from error
     except (OSError, InvalidProtobuf, BadZipFile, NoSuchFile) as error:
         if not settings.model_downloads:
             model.load_retry_at = time.monotonic() + 30.0
@@ -1270,6 +1343,27 @@ async def load(model: InferenceModel) -> InferenceModel:
         if retry_at is not None and time.monotonic() < retry_at:
             raise HTTPException(503, f"Model '{model.model_name}' is cooling down after a load failure")
         fetch(model)
+        try:
+            return locked_load(model)
+        except (HTTPException, ModelUnavailableError, ImportError):
+            raise
+        except Exception as error:
+            if is_passing(error) or is_out_of_memory(error) or not can_complete(model):
+                raise
+            # An incomplete folder fails in as many ways as there are libraries, so any failure is taken for one
+            # once. Outside the global lock: other models keep loading meanwhile.
+            log.warning(
+                f"Failed to load model '{model.model_name}'; downloading any missing files before trying again.",
+                exc_info=error,
+            )
+            try:
+                complete(model)
+            except HTTPException:
+                raise error
+        model.load_attempts = 0
+        return locked_load(model)
+
+    def locked_load(model: InferenceModel) -> InferenceModel:
         with lock:
             if model.loaded:
                 return model
@@ -1307,6 +1401,15 @@ async def load(model: InferenceModel) -> InferenceModel:
                         raise HTTPException(
                             503, "Staged model failed to load; repair it with the model-staging command"
                         ) from error
+                    if is_passing(error):
+                        model.load_retry_at = time.monotonic() + 30.0
+                        log.warning(f"Failed to load model '{model.model_name}' for now.", exc_info=error)
+                        raise HTTPException(503, f"Model '{model.model_name}' could not be loaded for now") from error
+                    if not model.downloadable or not isinstance(
+                        error, (InvalidProtobuf, BadZipFile, FileExistsError, NotADirectoryError)
+                    ):
+                        # A missing file is downloaded (`complete`); the files that are there stay.
+                        raise
                     log.warning(
                         f"Failed to load {model.model_type.replace('_', ' ')} model '{model.model_name}'. "
                         "Clearing cache."
@@ -1315,10 +1418,11 @@ async def load(model: InferenceModel) -> InferenceModel:
                     return attempt()
             except ModelUnavailableError as error:
                 # A missing model is a configuration problem; clearing the cache cannot fix it.
-                raise HTTPException(503, str(error)) from error
+                raise unavailable(model, error) from error
             except (OSError, InvalidProtobuf, BadZipFile, NoSuchFile):
                 # Cache hits extend TTL, so failed instances need a bounded recovery window of their own.
-                model.load_retry_at = time.monotonic() + 30.0
+                if not can_complete(model):
+                    model.load_retry_at = time.monotonic() + 30.0
                 raise
 
     return await run_load(_load, model)

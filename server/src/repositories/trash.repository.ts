@@ -30,6 +30,7 @@ import {
 } from 'src/repositories/icloud-edit-transaction.js';
 
 import { DB } from 'src/schema/index.js';
+import { resendAlbumExif } from 'src/utils/album-exif.js';
 import { anyUuid, asUuid, withHiddenContentFilter } from 'src/utils/database.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId, isLocked, isNotLocked } from 'src/utils/locked.js';
@@ -496,6 +497,9 @@ export class TrashRepository {
       },
       seed.items.length > 0,
     );
+    if (trashActionTargetStatus(action) === AssetStatus.Active) {
+      await resendAlbumExif(this.db, committed.changed ?? []);
+    }
     capture?.(committed.sequenced);
     if (committed.undoEffects) captureUndoEffects?.(committed.undoEffects);
     return committed.changed;
@@ -631,7 +635,9 @@ export class TrashRepository {
       .set({ status: AssetStatus.Active, deletedAt: null })
       .returning('id')
       .execute();
-    return restored.map(({ id }) => id);
+    const restoredIds = restored.map(({ id }) => id);
+    await resendAlbumExif(this.db, restoredIds);
+    return restoredIds;
   }
   /**
    * The name and size of each changed original, for a utility activity entry. Read after the change,

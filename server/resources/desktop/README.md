@@ -125,6 +125,14 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 23: the server's own AI after the 1.3.0 worker fixes (FL-1862)
+
+Epoch 23 appends nine processor profiles for runtime source `6b841ea9` (`6b841ea98948d3da0f9a75f49406f615bc8c9280`, kept on branch `aj/fl-1862-runtime-source`): the image encoder and both text encoders of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli`. `model-spaces.json` epoch 12 gives each model's three a space. Nothing before them changes.
+
+Why: FL-1862 changed `main.py`, `models/base.py`, `models/clip/hugging_face.py`, `models/image_description.py`, `models/scan_split.py`, `models/semantic_mask.py` and `models/subject_matte.py` (streams on a busy worker, interrupted downloads, passing errors, cut-out memory), so the preprocessing identity became `d0271546…`. None of them changes a search model's input or output.
+
+How: `machine-learning/scripts/recut_desktop_catalogue.py`, once for all of these changes. All nine reproduced their reference output (`ready-cpu`, macOS arm64, onnxruntime 1.31.0).
+
 ## Epoch 22: desktop runtimes that take their models from Hugging Face (FL-1839)
 
 Epoch 22 appends a twin of every `b3905b4a` profile (60: CPU, CoreML, CUDA and OpenVINO) for runtime source `8f59d32a` (`8f59d32af167975a3469c53fa7d8f7dc96ae0aeb`, branch `aj/fl-1839-runtime-accelerated-decisive`), and of every `35ba35dd` profile (17: smart search, faces, text recognition and both photo descriptions) for runtime source `eab83324` (`eab833240036a10b33c1eff5155be154793143cc`, branch `aj/fl-1839-runtime-cpu-decisive`). Each source is its original plus one commit. Nothing before them changes.

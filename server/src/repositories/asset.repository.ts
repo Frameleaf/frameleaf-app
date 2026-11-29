@@ -63,6 +63,7 @@ import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js';
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
+import { resendAlbumExif } from 'src/utils/album-exif.js';
 import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
@@ -2912,6 +2913,20 @@ export class AssetRepository {
       .where('deletedAt', 'is', null)
       .executeTakeFirstOrThrow();
     return Number(row.count);
+  }
+  /** Sends the details of items that came back to the other members of their albums (see `resendAlbumExif`). */
+  resendAlbumExif(ids: string[]): Promise<void> {
+    return resendAlbumExif(this.db, ids);
+  }
+  /** Whether a shared link's visitor uploaded the asset (as the ledger recorded it). */
+  async isSharedLinkUpload(id: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('asset_ledger')
+      .select('assetId')
+      .where('assetId', '=', asUuid(id))
+      .where('addedVia', '=', 'shared-link')
+      .executeTakeFirst();
+    return row !== undefined;
   }
   findLivePhotoMatch(options: LivePhotoSearchOptions) {
     const { ownerId, otherAssetId, livePhotoCID, type } = options;
