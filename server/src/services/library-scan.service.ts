@@ -670,7 +670,9 @@ export class LibraryScanService {
     initial: LibraryScanResult,
     signal: AbortSignal,
   ): Promise<LibraryScanResult | undefined> {
-    let result = initial;
+    // a scan paused before items were checked in path order left an item id as its cursor: its check starts again
+    let result =
+      initial.cursor && UUID_CURSOR.test(initial.cursor) ? { ...initial, cursor: null, checked: 0 } : initial;
 
     while (true) {
       if (signal.aborted) return;
@@ -682,9 +684,7 @@ export class LibraryScanService {
         return;
       }
 
-      // a scan paused before items were checked in path order left an item id here: its check starts again
-      const after = result.cursor && UUID_CURSOR.test(result.cursor) ? null : result.cursor;
-      const page = await this.libraryRepository.getAssetIdPage(library.id, after, LIBRARY_SCAN_BATCH);
+      const page = await this.libraryRepository.getAssetIdPage(library.id, result.cursor, LIBRARY_SCAN_BATCH);
       signal.throwIfAborted();
       if (page.length === 0) {
         return result;

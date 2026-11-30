@@ -669,12 +669,21 @@ export class IntegrityService extends BaseService {
     // One listing of a folder answers for every file in it, where looking at each file by itself costs a disk read
     // per file (and, on a pooled array, a look on every disk). Only a name its folder's listing lacks is looked at by
     // itself, so what counts as missing is still decided by `pathExists` alone (a file system that ignores case, a
-    // folder that cannot be listed).
+    // folder that cannot be listed, a link).
     const listings = new Map<string, Promise<Set<string> | void>>();
     const listed = (folder: string) => {
       let listing = listings.get(folder);
       if (!listing) {
-        listing = (async () => new Set(await this.storageRepository.readdir(folder)))().catch(() => {});
+        listing = (async () => {
+          const names = new Set<string>();
+          for (const entry of await this.storageRepository.readdirWithTypes(folder)) {
+            // a link's name is there even when what it points to is gone
+            if (!entry.isSymbolicLink()) {
+              names.add(entry.name);
+            }
+          }
+          return names;
+        })().catch(() => {});
         listings.set(folder, listing);
       }
       return listing;

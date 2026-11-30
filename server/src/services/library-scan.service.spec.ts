@@ -871,6 +871,7 @@ describe(LibraryScanService.name, () => {
         ...emptyLibraryScanResult(),
         phase: 'check',
         cursor: '3f2b8c1e-0d4a-4b6f-9a77-1c2d3e4f5a6b',
+        checked: 9,
         fingerprint: libraryPathsFingerprint(library),
       };
       mocks.library.getAssetIdPage
@@ -894,6 +895,10 @@ describe(LibraryScanService.name, () => {
         library.id,
         '/mnt/photos/a.jpg',
         LIBRARY_SCAN_BATCH,
+      );
+      // the items counted before the restart are not counted twice
+      expect(operations.setBulkResult.mock.lastCall?.[2]).toEqual(
+        expect.objectContaining({ result: expect.objectContaining({ checked: 1 }) }),
       );
     });
 
