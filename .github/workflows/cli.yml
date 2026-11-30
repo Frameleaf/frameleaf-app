@@ -178,13 +178,18 @@ jobs:
       - name: Verify release commit is the current delivery branch
         env:
           CANDIDATE_SHA: ${{ github.sha }}
+          FETCH_TOKEN: ${{ github.token }}
         run: |-
           set -euo pipefail
           if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Invalid release commit SHA."
             exit 1
           fi
-          git fetch --no-tags origin refs/heads/main
+          # FL-1870: the checkout keeps no credentials, and Forgejo refuses an anonymous fetch of this
+          # repository. The job's own read token goes on this one command only.
+          auth=$(printf 'x-access-token:%s' "${FETCH_TOKEN:-}" | base64 | tr -d '\n')
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --no-tags origin refs/heads/main
           branch_sha=$(git rev-parse FETCH_HEAD)
           head_sha=$(git rev-parse HEAD)
           if [[ "$branch_sha" != "$CANDIDATE_SHA" || "$head_sha" != "$CANDIDATE_SHA" ]]; then
