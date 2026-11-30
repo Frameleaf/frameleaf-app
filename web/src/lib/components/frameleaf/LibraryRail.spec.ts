@@ -17,6 +17,7 @@ import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
 import { helpPanel } from '$lib/frameleaf/help-panel.svelte';
 import { resetIconCatalogueCache } from '$lib/frameleaf/icon-catalogue';
 import { RAIL_CLOSED_SECTIONS_KEY } from '$lib/frameleaf/navigation';
+import { providePhotoSelection, startPhotoDrag } from '$lib/frameleaf/photo-drag';
 import { recentAlbumIds } from '$lib/frameleaf/pinned-albums';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -84,7 +85,7 @@ const serve = (hierarchy: HierarchyFixture | unknown) => {
   sdkMock.getAlbumHierarchy.mockResolvedValue(hierarchy as never);
 };
 
-/** FL-1836: the Albums section lists only pinned and recent albums; specs pin the ones they look at. */
+/** FL-1836: pinned albums get a row of their own above the tree, so a pinned album is listed twice. */
 const pin = (pinned: string[], pinnedCustomOrder = false) => {
   const preferences = preferencesFactory.build();
   authManager.setPreferences({ ...preferences, albums: { ...preferences.albums, pinned, pinnedCustomOrder } });
@@ -146,7 +147,6 @@ const treeWithIcon = (icon: string | null) => ({
 describe('LibraryRail', () => {
   it('draws the last album tree at once when it mounts again, and reads it again behind it (FL-1796)', async () => {
     serve(treeWithIcon(null));
-    pin(['album']);
     const first = render(LibraryRail);
     expect(await screen.findByRole('link', { name: 'Album' })).toBeInTheDocument();
     first.unmount();
@@ -211,11 +211,13 @@ describe('LibraryRail', () => {
         ['Album', 'album'],
         ['Space', 'space'],
       ]) {
-        const link = await screen.findByRole('link', { name });
-        await waitFor(() => expect(link.querySelector('path')).toHaveAttribute('d', expected));
-        // Every node, a shared space too, opens in the album (library) view.
-        expect(link).toHaveAttribute('href', Route.viewAlbum({ id }));
-        expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+        // a pinned album has its pinned row and its row in the tree
+        for (const link of await screen.findAllByRole('link', { name })) {
+          await waitFor(() => expect(link.querySelector('path')).toHaveAttribute('d', expected));
+          // Every node, a shared space too, opens in the album (library) view.
+          expect(link).toHaveAttribute('href', Route.viewAlbum({ id }));
+          expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+        }
       }
       expect(screen.getByRole('link', { name: 'Child' })).toHaveAttribute('aria-current', 'page');
       expect(fetch).toHaveBeenCalledTimes(icon?.startsWith('mdi') ? 1 : 0);
@@ -355,7 +357,6 @@ describe('LibraryRail', () => {
   it('updates stored icon geometry after an album event and releases the subscription on unmount', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ mdiCameraBurst, mdiHeartOutline })));
     serve(treeWithIcon('mdiCameraBurst'));
-    pin(['album']);
     const { unmount } = render(LibraryRail);
     const link = await screen.findByRole('link', { name: 'Album' });
     await waitFor(() => expect(link.querySelector('path')).toHaveAttribute('d', mdiCameraBurst));
@@ -397,10 +398,10 @@ describe('LibraryRail', () => {
     render(LibraryRail);
     const albums = screen.getByRole('button', { name: 'Albums' }).getAttribute('aria-controls')!;
     const section = within(document.querySelector<HTMLElement>(`#${albums}`)!);
-    await section.findByRole('link', { name: 'Porto' });
+    await section.findAllByRole('link', { name: 'Porto' });
     await section.findByRole('link', { name: 'Lisbon' });
     const names = section.getAllByRole('link').map((link) => link.textContent?.trim());
-    expect(names).toEqual(['All albums', 'Porto', 'Lisbon', 'All shared', 'Shared links']);
+    expect(names).toEqual(['Porto', 'All albums', 'Porto', 'Lisbon', 'All shared', 'Shared links']);
     sdkMock.getMyPreferences.mockResolvedValue({ savedSearches: [], revision: 'r2' } as never);
     await savedSearchesStore.load(true);
   });
@@ -795,6 +796,9 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
         .queryAllByRole('link')
         .filter((link) => link.dataset.pinned !== undefined),
     );
+  /** The row above the tree (Pinned or Recent), not the album's own row in it. */
+  const shortcut = async (name: string) =>
+    (await albumsSection().findAllByRole('link', { name })).find((link) => !link.closest('.fl-tree'))!;
   const saved = (pinned: string[], pinnedCustomOrder: boolean) => {
     const preferences = preferencesFactory.build();
     return { ...preferences, albums: { ...preferences.albums, pinned, pinnedCustomOrder } };
@@ -812,15 +816,71 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     });
   });
 
-  it('lists the pinned albums A to Z, numbers in order, and not the rest of the tree', async () => {
+  // The tree went missing when Pinned and Recent arrived (FL-1836); the owner wants both.
+  const treeRows = () =>
+    names(within(albumsSection().getByRole('group', { name: 'All albums' })).queryAllByRole('link'));
+
+  it('keeps the whole album tree under All albums, nested, below Pinned and Recent', async () => {
+    serve({
+      roots: [
+        {
+          album: albumFactory.build({ id: 'trips', albumName: 'Trips', kind: AlbumKind.Collection }),
+          children: [{ album: albumFactory.build({ id: 't2', albumName: 'Trip 2', parentId: 'trips' }), children: [] }],
+        },
+        album('other', 'Other'),
+      ],
+    });
+    pin(['t2']);
+    render(LibraryRail);
+    await waitFor(() => expect(pinnedRows()).toEqual(['Trip 2']));
+
+    expect(treeRows()).toEqual(['Trips', 'Other']);
+    await fireEvent.click(screen.getByRole('button', { name: 'Expand Trips' }));
+    expect(treeRows()).toEqual(['Trips', 'Trip 2', 'Other']);
+    // All albums heads the tree, after the pins
+    expect(names(albumsSection().getAllByRole('link')).slice(0, 3)).toEqual(['Trip 2', 'All albums', 'Trips']);
+    const other = within(albumsSection().getByRole('group', { name: 'All albums' })).getByRole('link', {
+      name: 'Other',
+    });
+    expect(other).toHaveAttribute('draggable', 'true');
+  });
+
+  it('adds photos dropped on an album in the tree to it', async () => {
+    sdkMock.addAssetsToAlbum.mockResolvedValue([{ id: 'photo-1', success: true }] as never);
+    const undo = providePhotoSelection(() => []);
+    startPhotoDrag(new Event('dragstart') as DragEvent, 'photo-1');
+    render(LibraryRail);
+    const other = await albumsSection().findByRole('link', { name: 'Other' });
+    expect(other.closest('.fl-tree')).not.toBeNull();
+    await fireEvent.dragOver(other);
+    expect(other).toHaveClass('fl-photo-drop');
+    await fireEvent.drop(other);
+    await waitFor(() =>
+      expect(sdkMock.addAssetsToAlbum).toHaveBeenCalledWith({ id: 'other', bulkIdsDto: { ids: ['photo-1'] } }),
+    );
+    undo();
+  });
+
+  it('renames a pinned album in its tree row only, so the field keeps the cursor', async () => {
+    pin(['other']);
+    render(LibraryRail);
+    await fireEvent.contextMenu(await shortcut('Other'), { clientX: 20, clientY: 20 });
+    await fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Actions for Other' })).getByRole('menuitem', { name: 'Rename' }),
+    );
+    const field = await screen.findByRole('textbox', { name: 'New name for Other' });
+    expect(field.closest('.fl-tree')).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('lists the pinned albums A to Z, numbers in order', async () => {
     pin(['t10', 't2', 'beach', 'gone']);
     render(LibraryRail);
-    await albumsSection().findByRole('link', { name: 'beach' });
+    await shortcut('beach');
 
     expect(albumsSection().getByRole('heading', { level: 3, name: 'Pinned' })).toBeInTheDocument();
     expect(pinnedRows()).toEqual(['beach', 'Trip 2', 'Trip 10']);
     expect(albumsSection().getByRole('link', { name: 'All albums' })).toBeInTheDocument();
-    expect(albumsSection().queryByRole('link', { name: 'Other' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sort A to Z' })).toBeNull();
     // nothing opened yet on this device
     expect(albumsSection().queryByRole('heading', { name: 'Recent' })).toBeNull();
@@ -830,7 +890,7 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     pin(['t10', 'beach', 't2'], true);
     sdkMock.updateMyPreferences.mockResolvedValue(saved(['t10', 'beach', 't2'], false));
     render(LibraryRail);
-    await albumsSection().findByRole('link', { name: 'beach' });
+    await shortcut('beach');
     expect(pinnedRows()).toEqual(['Trip 10', 'beach', 'Trip 2']);
 
     await fireEvent.click(screen.getByRole('button', { name: 'Sort A to Z' }));
@@ -845,7 +905,7 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     pin(['t10', 't2', 'beach']);
     sdkMock.updateMyPreferences.mockResolvedValue(saved(['t2', 'beach', 't10'], true));
     render(LibraryRail);
-    const beach = await albumsSection().findByRole('link', { name: 'beach' });
+    const beach = await shortcut('beach');
     expect(beach).toHaveAttribute('draggable', 'true');
 
     await fireEvent.keyDown(beach, { key: 'ArrowDown', altKey: true });
@@ -854,7 +914,7 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     });
     await waitFor(() => expect(pinnedRows()).toEqual(['Trip 2', 'beach', 'Trip 10']));
     expect(await screen.findByRole('button', { name: 'Sort A to Z' })).toBeInTheDocument();
-    await waitFor(() => expect(document.activeElement).toBe(albumsSection().getByRole('link', { name: 'beach' })));
+    expect(await shortcut('beach')).toHaveFocus();
     // the tree's own moves never run for a pinned album
     expect(sdkMock.setAlbumOrder).not.toHaveBeenCalled();
   });
@@ -863,8 +923,8 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     pin(['t10', 't2', 'beach']);
     sdkMock.updateMyPreferences.mockResolvedValue(saved(['t10', 'beach', 't2'], true));
     render(LibraryRail);
-    const trip10 = await albumsSection().findByRole('link', { name: 'Trip 10' });
-    const beach = albumsSection().getByRole('link', { name: 'beach' });
+    const trip10 = await shortcut('Trip 10');
+    const beach = await shortcut('beach');
 
     await fireEvent.dragStart(trip10);
     await fireEvent.dragOver(beach);
@@ -880,9 +940,9 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
   it('puts the order back when a drag is let go outside the list', async () => {
     pin(['t10', 't2', 'beach']);
     render(LibraryRail);
-    const trip10 = await albumsSection().findByRole('link', { name: 'Trip 10' });
+    const trip10 = await shortcut('Trip 10');
     await fireEvent.dragStart(trip10);
-    await fireEvent.dragOver(albumsSection().getByRole('link', { name: 'beach' }));
+    await fireEvent.dragOver(await shortcut('beach'));
     await fireEvent.dragEnd(trip10);
     expect(pinnedRows()).toEqual(['beach', 'Trip 2', 'Trip 10']);
     expect(sdkMock.updateMyPreferences).not.toHaveBeenCalled();
@@ -892,14 +952,14 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     recentAlbumIds.set(['other', 'beach', 'gone', 'more', 't10', 't2']);
     pin(['beach']);
     render(LibraryRail);
-    await albumsSection().findByRole('link', { name: 'Other' });
+    await shortcut('Other');
 
     const recent = albumsSection().getByRole('heading', { level: 3, name: 'Recent' });
     expect(recent).toBeInTheDocument();
     const rows = albumsSection()
       .getAllByRole('link')
       .filter((link) => link.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_PRECEDING)
-      .filter((link) => !!link.dataset.albumId);
+      .filter((link) => !!link.dataset.albumId && !link.closest('.fl-tree'));
     expect(names(rows)).toEqual(['Other', 'More', 'Trip 10', 'Trip 2']);
     expect(rows[0]).toHaveAttribute('href', Route.viewAlbum({ id: 'other' }));
     expect(rows[0]).not.toHaveAttribute('draggable');
@@ -911,9 +971,11 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     });
     recentAlbumIds.set(['a', 'b', 'c', 'd', 'e', 'f']);
     render(LibraryRail);
-    await albumsSection().findByRole('link', { name: 'Album a' });
-    expect(albumsSection().queryByRole('link', { name: 'Album f' })).toBeNull();
-    expect(albumsSection().getAllByRole('link', { name: /^Album / })).toHaveLength(5);
+    await shortcut('Album a');
+    const recent = albumsSection()
+      .getAllByRole('link', { name: /^Album / })
+      .filter((link) => !link.closest('.fl-tree'));
+    expect(names(recent)).toEqual(['Album a', 'Album b', 'Album c', 'Album d', 'Album e']);
     // nothing pinned: no Pinned sub-heading
     expect(albumsSection().queryByRole('heading', { name: 'Pinned' })).toBeNull();
   });
@@ -928,7 +990,7 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
   it('opens the album menu from a recent album too', async () => {
     recentAlbumIds.set(['other']);
     render(LibraryRail);
-    await fireEvent.contextMenu(await albumsSection().findByRole('link', { name: 'Other' }), {
+    await fireEvent.contextMenu(await shortcut('Other'), {
       clientX: 30,
       clientY: 40,
     });
@@ -960,10 +1022,11 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
 
   beforeEach(() => {
     authManager.setUser(me);
-    pin(['family', 'rockies']);
     serve({
       roots: [{ album: family, children: [{ album: rockies, children: [] }] }],
     });
+    // Rockies sits inside Family, which starts closed: its pinned row is the one on screen
+    pin(['rockies']);
   });
 
   it('offers an album’s commands at the pointer, including taking it out of its collection', async () => {

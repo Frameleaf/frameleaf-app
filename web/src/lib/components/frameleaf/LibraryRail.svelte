@@ -333,7 +333,9 @@
     }
     await refreshAlbums();
     await tick();
-    railElement?.querySelector<HTMLElement>(`a[data-album-id="${CSS.escape(albumId)}"]`)?.focus();
+    // the tree's row, not a pinned or recent copy of it above
+    const row = `a[data-album-id="${CSS.escape(albumId)}"]`;
+    railElement?.querySelector<HTMLElement>(`.fl-tree ${row}, .fl-boards-tree ${row}`)?.focus();
   };
   const where = (event: DragEvent, node: FrameleafAlbumNode) => {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -1072,7 +1074,8 @@
   nested: boolean,
   attrs?: Record<string, unknown>,
 )}
-  {#if typeof icon !== 'string' && renaming === icon.id}
+  <!-- A pinned or recent row is a second copy of its album: two rename fields would blur each other shut. -->
+  {#if typeof icon !== 'string' && renaming === icon.id && !attrs}
     {@render renameRow(icon, nested && !iconOnly)}
   {:else}
     <a
@@ -1627,7 +1630,10 @@
             aria-hidden={isSectionOpen(section.id) ? undefined : 'true'}
           >
             {#each section.destinations as destination (destination.id)}
-              {@render destinationLink(destination)}
+              <!-- With the rail open, All albums heads the album tree, below the shortcuts. -->
+              {#if destination.id !== 'allAlbums' || iconOnly}
+                {@render destinationLink(destination)}
+              {/if}
 
               {#if destination.id === 'allAlbums'}
                 <!-- FL-1836: Pinned, then Recent; the collapsed rail keeps the rows as icons (named on hover). -->
@@ -1652,6 +1658,21 @@
                   {#each recentNodes as node (node.id)}
                     {@render shortcutLink(node, {})}
                   {/each}
+                {/if}
+                <!--
+                  Every album, nested as it is on the Albums page: the place to move albums by dragging and
+                  to drop photos on any of them. Pinned and Recent are shortcuts into it, not a replacement.
+                -->
+                {#if !iconOnly}
+                  {@render destinationLink(destination)}
+                  {#if albumRoots.length > 0}
+                    <div class="fl-tree" role="group" aria-label={$t(destination.labelKey)}>
+                      <p class="sr-only">{$t('frameleaf_rail_move_hint')}</p>
+                      {#each albumRoots as node (node.id)}
+                        {@render albumBranch(node)}
+                      {/each}
+                    </div>
+                  {/if}
                 {/if}
                 <!-- LibraryRail.jsx: saved searches follow the albums, before Shared links. -->
                 <RailSavedSearches {iconOnly} />
@@ -1730,6 +1751,19 @@
   }
   .nested-branch .nested-branch {
     margin-inline-start: 12px;
+  }
+  /*
+   * The Library's album tree: every icon at a level shares one column (42px at the top, with the
+   * pinned rows), a twisty sits in the column before it, and each level steps in 16px.
+   */
+  .fl-tree .nested-branch > .fl-branch {
+    padding-inline-start: 8px;
+  }
+  .fl-tree .nested-branch > .fl-nested {
+    padding-inline-start: 58px;
+  }
+  .fl-tree .nested-branch .nested-branch {
+    margin-inline-start: 16px;
   }
   /*
    * FL-1836 sub-headings (prototype .rail-subhead): text on the rail's 22px inset, in line with the
