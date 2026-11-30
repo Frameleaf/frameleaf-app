@@ -907,6 +907,53 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     expect(document.activeElement).toBe(fields[0]);
   });
 
+  it('puts the cursor back on the tree row after a rename there, not on the pinned copy', async () => {
+    pin(['other']);
+    render(LibraryRail);
+    await shortcut('Other');
+    const row = () =>
+      within(albumsSection().getByRole('group', { name: 'All albums' })).getByRole('link', { name: 'Other' });
+    await fireEvent.contextMenu(row(), { clientX: 20, clientY: 20 });
+    await fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Actions for Other' })).getByRole('menuitem', { name: 'Rename' }),
+    );
+    await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'New name for Other' }), { key: 'Escape' });
+    await waitFor(() => expect(row()).toHaveFocus());
+  });
+
+  it('opens the album another was put inside with the keyboard, and keeps the cursor on the moved one', async () => {
+    const owned = (id: string, parentId: string | null) =>
+      albumFactory.build({
+        id,
+        albumName: id,
+        kind: AlbumKind.Album,
+        parentId,
+        albumUsers: [{ user: authManager.user, role: AlbumUserRole.Owner }],
+      } as never);
+    serve({
+      roots: [album('Hikes', 'Hikes'), album('Summer', 'Summer')].map(({ album: { id } }) => ({
+        album: owned(id, null),
+        children: [],
+      })),
+    });
+    sdkMock.updateAlbumInfo.mockImplementation(() => {
+      // the server now holds Summer inside Hikes
+      serve({
+        roots: [{ album: owned('Hikes', null), children: [{ album: owned('Summer', 'Hikes'), children: [] }] }],
+      });
+      return Promise.resolve(owned('Summer', 'Hikes'));
+    });
+    sdkMock.setAlbumOrder.mockResolvedValue(undefined as never);
+    render(LibraryRail);
+    await fireEvent.keyDown(await albumsSection().findByRole('link', { name: 'Summer' }), {
+      key: 'ArrowRight',
+      altKey: true,
+    });
+    await waitFor(() => expect(sdkMock.setAlbumOrder).toHaveBeenCalled());
+    expect(await screen.findByRole('button', { name: 'Collapse Hikes' })).toBeInTheDocument();
+    await waitFor(() => expect(albumsSection().getByRole('link', { name: 'Summer' })).toHaveFocus());
+  });
+
   it('lists the pinned albums A to Z, numbers in order', async () => {
     pin(['t10', 't2', 'beach', 'gone']);
     render(LibraryRail);

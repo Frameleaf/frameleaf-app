@@ -341,10 +341,26 @@
       }
     }
     await refreshAlbums();
+    // An album put inside a closed one would have no row to show or focus: open the way down to it.
+    const byId = new Map(albumRecords.map((record) => [record.id, record]));
+    const seen = new SvelteSet<string>();
+    for (let up = byId.get(albumId)?.parentId; up && !seen.has(up); up = byId.get(up)?.parentId) {
+      seen.add(up);
+      if (!isCollectionOpen(up)) {
+        toggleCollection(up);
+      }
+    }
     await tick();
-    // the tree's row, not a pinned or recent copy of it above
+    albumRow('', albumId)?.focus();
+  };
+  /** An album's row in one zone: the tree for `''`, else a pinned album's rows or Recent. Any row if that one is gone. */
+  const albumRow = (zone: string, albumId: string) => {
     const row = `a[data-album-id="${CSS.escape(albumId)}"]`;
-    railElement?.querySelector<HTMLElement>(`.fl-tree ${row}, .fl-boards-tree ${row}`)?.focus();
+    return (
+      railElement?.querySelector<HTMLElement>(
+        zone ? `[data-rail-zone="${CSS.escape(zone)}"] ${row}` : `.fl-tree ${row}, .fl-boards-tree ${row}`,
+      ) ?? railElement?.querySelector<HTMLElement>(row)
+    );
   };
   const where = (event: DragEvent, node: FrameleafAlbumNode) => {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -467,7 +483,8 @@
       );
     }
     await tick();
-    railElement?.querySelector<HTMLElement>(`a[data-album-id="${CSS.escape(node.id)}"]`)?.focus();
+    // back to the row that was renamed, not another copy of the album
+    albumRow(renameZone, node.id)?.focus();
   };
   /** The rename field takes focus with its text selected; Enter keeps, Escape puts the name back. */
   const renameField = (input: HTMLInputElement, node: FrameleafAlbumNode) => {
