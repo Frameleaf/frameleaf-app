@@ -371,7 +371,9 @@ describe(LibraryScanService.name, () => {
           yield ['/mnt/photos/late.jpg'];
         });
       } else {
-        mocks.library.getAssetIdPage.mockResolvedValueOnce([{ id: 'asset-1' }]).mockResolvedValue([]);
+        mocks.library.getAssetIdPage
+          .mockResolvedValueOnce([{ id: 'asset-1', originalPath: '/library/asset-1.jpg' }])
+          .mockResolvedValue([]);
         mocks.assetJob.getForSyncAssets.mockResolvedValue([
           {
             id: 'asset-1',
@@ -420,7 +422,9 @@ describe(LibraryScanService.name, () => {
       const progress = vi.fn();
       const context = { signal: controller.signal, progressUnits: 0, progress } as unknown as QueueExecution;
       const result = { ...emptyLibraryScanResult(), phase: 'check', fingerprint: libraryPathsFingerprint(library) };
-      mocks.library.getAssetIdPage.mockResolvedValueOnce([{ id: 'asset-1' }]).mockResolvedValue([]);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([{ id: 'asset-1', originalPath: '/library/asset-1.jpg' }])
+        .mockResolvedValue([]);
       mocks.assetJob.getForSyncAssets.mockResolvedValue([
         {
           id: 'asset-1',
@@ -533,7 +537,12 @@ describe(LibraryScanService.name, () => {
     });
 
     it('does not restore a reappearing asset from a sibling of the import folder', async () => {
-      mocks.library.getAssetIdPage.mockResolvedValueOnce([{ id: 'inside' }, { id: 'sibling' }]).mockResolvedValue([]);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([
+          { id: 'inside', originalPath: '/library/inside.jpg' },
+          { id: 'sibling', originalPath: '/library/sibling.jpg' },
+        ])
+        .mockResolvedValue([]);
       mocks.assetJob.getForSyncAssets.mockResolvedValue([
         { id: 'inside', originalPath: '/mnt/photos/inside.jpg', isOffline: true, status: AssetStatus.Active },
         { id: 'sibling', originalPath: '/mnt/photos-old/sibling.jpg', isOffline: true, status: AssetStatus.Active },
@@ -549,7 +558,9 @@ describe(LibraryScanService.name, () => {
     });
 
     it('leaves an item alone when its file cannot be read for a reason other than being gone', async () => {
-      mocks.library.getAssetIdPage.mockResolvedValueOnce([{ id: 'flaky' }]).mockResolvedValue([]);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([{ id: 'flaky', originalPath: '/library/flaky.jpg' }])
+        .mockResolvedValue([]);
       mocks.assetJob.getForSyncAssets.mockResolvedValue([
         {
           id: 'flaky',
@@ -587,7 +598,9 @@ describe(LibraryScanService.name, () => {
       mocks.storage.walkLibrary.mockImplementation(() => walkOf(['/mnt/photos/new.jpg', '/mnt/photos/old.jpg']));
       mocks.asset.filterNewExternalAssetPaths.mockResolvedValue(['/mnt/photos/new.jpg']);
       mocks.asset.getLibraryAssetCount.mockResolvedValue(2);
-      mocks.library.getAssetIdPage.mockResolvedValueOnce([{ id: 'asset-1' }]).mockResolvedValue([]);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([{ id: 'asset-1', originalPath: '/library/asset-1.jpg' }])
+        .mockResolvedValue([]);
       mocks.assetJob.getForSyncAssets.mockResolvedValue([
         { ...existing, originalPath: '/mnt/photos/gone.jpg', fileModifiedAt: new Date('2024-01-01') },
       ] as never);
@@ -639,7 +652,9 @@ describe(LibraryScanService.name, () => {
       mocks.storage.walkLibrary.mockImplementation(() => walkOf(['/mnt/photos/other.jpg']));
       mocks.asset.filterNewExternalAssetPaths.mockResolvedValue([]);
       mocks.asset.getLibraryAssetCount.mockResolvedValue(1);
-      mocks.library.getAssetIdPage.mockResolvedValueOnce([{ id: 'asset-1' }]).mockResolvedValue([]);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([{ id: 'asset-1', originalPath: '/library/asset-1.jpg' }])
+        .mockResolvedValue([]);
       mocks.assetJob.getForSyncAssets.mockResolvedValue([
         { ...existing, originalPath: '/mnt/photos/locked/a.jpg', fileModifiedAt: new Date('2024-01-01') },
       ] as never);
@@ -660,7 +675,9 @@ describe(LibraryScanService.name, () => {
       mocks.storage.walkLibrary.mockImplementation(() => walkOf(['/mnt/photos/other.jpg']));
       mocks.asset.filterNewExternalAssetPaths.mockResolvedValue([]);
       mocks.asset.getLibraryAssetCount.mockResolvedValue(1000);
-      mocks.library.getAssetIdPage.mockResolvedValueOnce(ids.map((id) => ({ id }))).mockResolvedValue([]);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce(ids.map((id) => ({ id, originalPath: `/library/${id}.jpg` })))
+        .mockResolvedValue([]);
       mocks.assetJob.getForSyncAssets.mockImplementation((assetIds: string[]) =>
         Promise.resolve(
           assetIds.map((id) => ({
@@ -808,7 +825,7 @@ describe(LibraryScanService.name, () => {
     it('fails instead of marking everything missing when a folder comes back empty', async () => {
       mocks.storage.walkLibrary.mockImplementation(() => walkOf([]));
       mocks.library.countOnlineAssetsUnder.mockResolvedValue(120);
-      mocks.library.getAssetIdPage.mockResolvedValue([{ id: 'asset-1' }]);
+      mocks.library.getAssetIdPage.mockResolvedValue([{ id: 'asset-1', originalPath: '/library/asset-1.jpg' }]);
 
       await sut.run(operationOf(), 'token');
 
@@ -829,7 +846,7 @@ describe(LibraryScanService.name, () => {
 
     it('stops checking items when the folder disappears mid-scan', async () => {
       const result = { ...emptyLibraryScanResult(), phase: 'check', fingerprint: libraryPathsFingerprint(library) };
-      mocks.library.getAssetIdPage.mockResolvedValue([{ id: 'asset-1' }]);
+      mocks.library.getAssetIdPage.mockResolvedValue([{ id: 'asset-1', originalPath: '/library/asset-1.jpg' }]);
       let calls = 0;
       mocks.storage.stat.mockImplementation((path: string) => {
         if (path === '/mnt/photos') {
@@ -904,7 +921,9 @@ describe(LibraryScanService.name, () => {
 
     it.each(['resume', 'mid-stat'])('refuses an empty readable root during %s checking', async (when) => {
       const result = { ...emptyLibraryScanResult(), phase: 'check', fingerprint: libraryPathsFingerprint(library) };
-      mocks.library.getAssetIdPage.mockResolvedValueOnce([{ id: 'asset-1' }]).mockResolvedValue([]);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([{ id: 'asset-1', originalPath: '/library/asset-1.jpg' }])
+        .mockResolvedValue([]);
       mocks.assetJob.getForSyncAssets.mockResolvedValue([
         { id: 'asset-1', originalPath: '/mnt/photos/gone.jpg', isOffline: false, status: AssetStatus.Active },
       ] as never);
@@ -944,7 +963,9 @@ describe(LibraryScanService.name, () => {
           yield ['/mnt/photos/stale.jpg'];
         });
       } else {
-        mocks.library.getAssetIdPage.mockResolvedValueOnce([{ id: 'asset-1' }]).mockResolvedValue([]);
+        mocks.library.getAssetIdPage
+          .mockResolvedValueOnce([{ id: 'asset-1', originalPath: '/library/asset-1.jpg' }])
+          .mockResolvedValue([]);
         mocks.assetJob.getForSyncAssets.mockResolvedValue([
           { id: 'asset-1', originalPath: '/mnt/photos/old.jpg', isOffline: false, status: AssetStatus.Active },
         ] as never);
