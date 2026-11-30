@@ -2748,10 +2748,11 @@ test("FL-1764: Test skips app suites only when none of them can see the change",
   );
 });
 
-test("FL-1764: heavy Test jobs wait for every fast check, and main is tested on a schedule", () => {
+test("FL-1764: heavy Test jobs wait for every fast check, and main is tested only when a run is started", () => {
   const w = workflow("test.yml");
   assert.equal(w.on.push, undefined);
-  assert.equal(w.on.schedule.length, 1);
+  // no timer: the hourly run on main took every runner and held up releases
+  assert.equal(w.on.schedule, undefined);
   assert.equal(
     w.concurrency["cancel-in-progress"],
     "${{ github.event_name != 'schedule' }}",

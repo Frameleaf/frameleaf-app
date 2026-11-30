@@ -10,12 +10,10 @@ name: Test
   pull_request:
     branches:
       - main
-  # FL-1764: main is tested hourly, not per push. Every merge used to cancel the run before it, so most never
-  # finished. scripts/ci-plan.mjs stands an hourly run down when main has no new commit.
-  schedule:
-    - cron: '17 * * * *'
+  # Main is tested when someone starts a run (a release does), not per push and not on a timer: the hourly run
+  # took every runner for hours and held up releases.
 # FL-1733: a dispatch is a release candidate for the exact commit it started on. It has its own group, so a
-# later change to main cannot cancel it. FL-1764: an hourly run queues behind the one before it.
+# later change to main cannot cancel it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('candidate-{0}', github.sha) || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
@@ -211,7 +209,7 @@ jobs:
             *) echo "::error::Unknown server lane $LANE"; exit 1 ;;
           esac
       - name: Save server ESLint cache for PRs
-        if: success() && startsWith(matrix.lane, 'lint-') && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        if: success() && startsWith(matrix.lane, 'lint-') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: server/.eslintcache
