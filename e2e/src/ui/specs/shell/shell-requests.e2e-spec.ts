@@ -178,11 +178,13 @@ test.describe('app shell requests', () => {
   test('never empties the album list in the rail while a page opens', async ({ context, page }) => {
     const albumId = '3f0c1c1e-0000-4000-8000-000000000001';
     await context.route('**/api/albums/rail*', json({ albums: [railAlbum(albumId, 'Summer in the Rockies')] }));
-    // FL-1836: the rail lists pinned albums and the ones opened recently on this device, not the whole tree.
+    // FL-1836: the rail lists the album under Recent and again in the tree below, so it has two rows.
     await context.addInitScript((id) => localStorage.setItem('frameleaf-recent-albums', JSON.stringify([id])), albumId);
     await page.goto('/photos');
     const rail = page.getByRole('navigation', { name: 'Library navigation' });
-    const row = rail.getByRole('link', { name: 'Summer in the Rockies' });
+    const rows = rail.getByRole('link', { name: 'Summer in the Rockies' });
+    await expect(rows).toHaveCount(2);
+    const row = rows.first();
     await expect(row).toBeVisible();
     // Every moment the row is missing from the rail is recorded from here on.
     await page.evaluate(() => {
