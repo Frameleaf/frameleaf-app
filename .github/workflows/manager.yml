@@ -271,6 +271,7 @@ jobs:
           CANDIDATE_SHA: ${{ github.sha }}
           RELEASE_TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN || github.token }}
+          FETCH_TOKEN: ${{ github.token }}
         run: |-
           set -euo pipefail
           if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -283,7 +284,10 @@ jobs:
             echo '::error::Manager version tag already exists'; exit 1
           fi
           grep -q 'HTTP 404' "$RUNNER_TEMP/manager-tag-error"
-          git fetch --no-tags origin "$GITHUB_REF"
+          # FL-1870: the checkout keeps no credentials, so the fetch carries the job's read token.
+          auth=$(printf 'x-access-token:%s' "${FETCH_TOKEN:-}" | base64 | tr -d '\n')
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --no-tags origin "$GITHUB_REF"
           branch_sha=$(git rev-parse FETCH_HEAD)
           head_sha=$(git rev-parse HEAD)
           if [[ "$branch_sha" != "$CANDIDATE_SHA" || "$head_sha" != "$CANDIDATE_SHA" ]]; then
@@ -397,9 +401,13 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN || github.token }}
           SOURCE_SHA: ${{ github.sha }}
+          FETCH_TOKEN: ${{ github.token }}
         run: |-
           set -euo pipefail
-          git fetch --no-tags origin "$GITHUB_REF"
+          # FL-1870: the checkout keeps no credentials, so the fetch carries the job's read token.
+          auth=$(printf 'x-access-token:%s' "${FETCH_TOKEN:-}" | base64 | tr -d '\n')
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --no-tags origin "$GITHUB_REF"
           [[ "$(git rev-parse FETCH_HEAD)" == "$SOURCE_SHA" ]]
           (cd "$RUNNER_TEMP" && sha256sum manager-manifest.json frameleaf-manager.xml frameleaf-manager.compose.yaml frameleaf-manager.hexos.json > SHA256SUMS)
           printf 'Standalone Frameleaf Manager %s. Image: ghcr.io/frameleaf/frameleaf-manager@%s\nOnly Manager is published from source %s. NAS installers consume the authenticated manifest and immutable digest.\n' "$RELEASE_TAG" "$DIGEST" "$SOURCE_SHA" > "$RUNNER_TEMP/manager-notes.md"
