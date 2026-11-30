@@ -292,9 +292,13 @@ jobs:
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
           SOURCE_SHA: ${{ github.sha }}
+          FETCH_TOKEN: ${{ github.token }}
         run: |-
           set -euo pipefail
-          git fetch --no-tags origin refs/heads/main
+          # FL-1870: as in the branch check above, the fetch carries the job's read token.
+          auth=$(printf 'x-access-token:%s' "${FETCH_TOKEN:-}" | base64 | tr -d '\n')
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --no-tags origin refs/heads/main
           [[ "$(git rev-parse FETCH_HEAD)" == "$SOURCE_SHA" ]]
           oras tag "ghcr.io/frameleaf/frameleaf-cli@$DIGEST" latest
           [[ "$(oras resolve ghcr.io/frameleaf/frameleaf-cli:latest)" == "$DIGEST" ]]
