@@ -77,6 +77,37 @@ describe(ICloudStagingService.name, () => {
     expect(repository.progress).not.toHaveBeenCalled();
   });
 
+  it('reads the disk when downloads start, and again only once they have used half that reading', async () => {
+    vi.stubEnv('FRAMELEAF_ICLOUD_FREE_SPACE_BYTES', '0');
+    // room for four 4-byte downloads; half of it is two
+    const read = vi
+      .spyOn(diskUsage, 'getDiskUsageBigInt')
+      .mockResolvedValue({ total: 100n, free: 16n, available: 16n });
+    const item = (id: string) => ({ ...resource, id });
+    await sut.download(connection, item('one'));
+    await sut.download(connection, item('two'));
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // half the reading is counted off: the disk is asked again before the third
+    await sut.download(connection, item('three'));
+    expect(read).toHaveBeenCalledTimes(2);
+    await sut.download(connection, item('four'));
+    expect(read).toHaveBeenCalledTimes(2);
+
+    // a disk that really is full refuses, without being asked again right away
+    read.mockResolvedValue({ total: 100n, free: 0n, available: 0n });
+    await expect(sut.download(connection, item('five'))).rejects.toThrow('staging_disk_full');
+    await expect(sut.download(connection, item('six'))).rejects.toThrow('staging_disk_full');
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('cleans up again without complaint when the folder is already gone', async () => {
+    const path = await sut.download(connection, resource);
+    const staged = { ...resource, stagingPath: path };
+    await sut.cleanup(staged);
+    await expect(sut.cleanup(staged)).resolves.toBeUndefined();
+  });
+
   it('streams exact bytes, publishes complete only, reuses a crash marker and retains until cleanup', async () => {
     const path = await sut.download(connection, resource);
     expect(await readFile(path, 'utf8')).toBe('data');

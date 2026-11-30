@@ -292,6 +292,122 @@ describe(ICloudSyncRepository.name, () => {
       await repository.startRun(connection);
       expect(await repository.resource(resource.id)).toMatchObject({ status: 'failed' });
     });
+
+    describe('a finished item on the next full run', () => {
+      /** The listing finished, so the next run is a fresh pass. */
+      const nextRun = async () => {
+        await repository.savePage(connection.id, 'inventory-complete', '', [], null, true);
+        await repository.startRun(connection);
+      };
+
+      it('stays finished while its photo is in the library and fine', async () => {
+        const { resource, healthId } = await mappedItem('finalized');
+        await sql`UPDATE public.asset_health SET "resolvedAt"=now() WHERE id=${healthId}::uuid`.execute(db);
+        await nextRun();
+        expect(await repository.resource(resource.id)).toMatchObject({ status: 'finalized' });
+      });
+
+      it('is checked again while its photo has a missing or damaged file', async () => {
+        const { resource } = await mappedItem('finalized');
+        await nextRun();
+        expect(await repository.resource(resource.id)).toMatchObject({ status: 'pending' });
+      });
+
+      it('is checked from a clean slate, without the tries its first import took', async () => {
+        const { resource } = await mappedItem('finalized');
+        await nextRun();
+        expect(await repository.resource(resource.id)).toMatchObject({ status: 'pending', attempts: 0 });
+      });
+
+      /** As runs before this one left it: put back in line although nothing was wrong with it. */
+      const leftWaiting = async (lastError: string | null) => {
+        const { resource, healthId } = await mappedItem('pending');
+        await sql`UPDATE public.asset_health SET "resolvedAt"=now() WHERE id=${healthId}::uuid`.execute(db);
+        await sql`UPDATE icloud_resource SET sha1=decode(repeat('aa',20),'hex'),sha256=decode(repeat('bb',32),'hex'),verification='{"outcome":"imported"}'::jsonb,
+          "stagingPath"='/staging/' || id || '/complete',
+          "lastError"=${lastError} WHERE id=${resource.id}::uuid`.execute(db);
+        return resource;
+      };
+
+      it('is finished again when an earlier run left it waiting with nothing wrong', async () => {
+        const resource = await leftWaiting(null);
+        await repository.startRun(connection);
+        expect(await repository.resource(resource.id)).toMatchObject({ status: 'finalized' });
+        expect(await repository.claim(connection.id, 1000)).toBeUndefined();
+      });
+
+      it('stays in line when its last try failed', async () => {
+        const resource = await leftWaiting('validation_busy');
+        await repository.startRun(connection);
+        expect(await repository.resource(resource.id)).toMatchObject({ status: 'pending' });
+      });
+
+      it('stays finished through “look through iCloud again”', async () => {
+        const { resource, healthId } = await mappedItem('finalized');
+        await sql`UPDATE public.asset_health SET "resolvedAt"=now() WHERE id=${healthId}::uuid`.execute(db);
+        await repository.resetInventory(connection.id);
+        await repository.startRun(connection);
+        expect(await repository.resource(resource.id)).toMatchObject({ status: 'finalized' });
+      });
+
+      it('is checked again when its photo was moved to the trash', async () => {
+        const { resource, photo, healthId } = await mappedItem('finalized');
+        await sql`UPDATE public.asset_health SET "resolvedAt"=now() WHERE id=${healthId}::uuid`.execute(db);
+        await sql`UPDATE public.asset SET "deletedAt"=now() WHERE id=${photo.id}::uuid`.execute(db);
+        await nextRun();
+        expect(await repository.resource(resource.id)).toMatchObject({ status: 'pending' });
+      });
+    });
+  });
+
+  it('gives back its share of the staging budget when a try fails with nothing staged', async () => {
+    await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+    await repository.materialize(connection, 'library', library);
+    const reserved = async (id: string) =>
+      (
+        await sql<{
+          bytes: number;
+        }>`SELECT "reservedBytes"::float8 AS bytes FROM icloud_resource WHERE id=${id}::uuid`.execute(db)
+      ).rows[0].bytes;
+    const resource = (await repository.claim(connection.id, 1000))!;
+    expect(await reserved(resource.id)).toBeGreaterThan(0);
+    await repository.finish(resource, 'retry', 'icloud_transport_failed');
+    expect(await reserved(resource.id)).toBe(0);
+  });
+
+  it('waits longer each time Apple throttles, and never stops the connection for it', async () => {
+    await repository.startRun(connection);
+    const state = async () =>
+      (
+        await sql<{ state: string; minutes: number }>`SELECT state, extract(epoch from "nextRunAt"-now())/60 AS minutes
+          FROM public.icloud_connection WHERE id=${connection.id}::uuid`.execute(db)
+      ).rows[0];
+    await repository.defer(connection.id, connection.ownerId, 'rate_limited');
+    expect((await state()).minutes).toBeLessThan(3);
+    for (let count = 0; count < 12; count++) {
+      await repository.defer(connection.id, connection.ownerId, 'rate_limited');
+    }
+    const after = await state();
+    expect(after.state).toBe('connected');
+    expect(after.minutes).toBeGreaterThan(40);
+    expect(after.minutes).toBeLessThan(90);
+    // a download getting through clears transport failures, not the throttling back-off
+    await repository.transportRecovered(connection.id);
+    await repository.defer(connection.id, connection.ownerId, 'rate_limited');
+    expect((await state()).minutes).toBeGreaterThan(40);
+  });
+
+  it('counts transport failures from the start once downloads get through again', async () => {
+    await repository.startRun(connection);
+    const attempts = async () =>
+      (
+        await sql<{ attempts: string | null }>`SELECT counts->>'transportAttempts' AS attempts FROM public.icloud_run
+          WHERE "connectionId"=${connection.id}::uuid AND status='running'`.execute(db)
+      ).rows[0].attempts;
+    await repository.defer(connection.id, connection.ownerId, 'icloud_transport_failed');
+    expect(await attempts()).toBe('1');
+    await repository.transportRecovered(connection.id);
+    expect(await attempts()).toBeNull();
   });
 
   it('repairs historic unstaged terminal reservations before admitting another claim', async () => {
@@ -455,6 +571,46 @@ describe(ICloudSyncRepository.name, () => {
     });
 
     it('starts a fresh pass after a listing that finished', async () => {
+      await repository.startRun(connection);
+      await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+      await repository.savePage(connection.id, 'inventory-complete', '', [], null, true);
+      await endRun();
+      await repository.startRun(connection);
+      expect(await checkpointScopes()).toEqual([]);
+    });
+
+    /** A run that listed the library in full and read the change feed to its end. */
+    const listedInFull = async () => {
+      await repository.startRun(connection);
+      await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+      await repository.savePage(connection.id, 'changes:library', 'library', [], 'token', true);
+      await repository.savePage(connection.id, 'materialize:library', '', [], null, true);
+      await repository.savePage(connection.id, 'inventory-complete', '', [], null, true);
+      await endRun();
+    };
+
+    it('keeps a full listing, however old, and asks the change feed for what is new', async () => {
+      await listedInFull();
+      await sql`UPDATE public.icloud_checkpoint SET "updatedAt"=now() - interval '90 days' WHERE scope='assets:library'`.execute(
+        db,
+      );
+      await repository.startRun(connection);
+      expect(await checkpointScopes()).toEqual(['assets:library', 'changes:library']);
+      expect(await repository.checkpoint(connection.id, 'assets:library')).toMatchObject({ complete: true });
+      expect(await repository.checkpoint(connection.id, 'changes:library')).toMatchObject({
+        cursor: 'token',
+        complete: false,
+      });
+    });
+
+    it('lists in full again when the owner asks to look through iCloud again', async () => {
+      await listedInFull();
+      await repository.resetInventory(connection.id);
+      await repository.startRun(connection);
+      expect(await checkpointScopes()).toEqual([]);
+    });
+
+    it('lists in full when there is no change token to carry on from', async () => {
       await repository.startRun(connection);
       await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
       await repository.savePage(connection.id, 'inventory-complete', '', [], null, true);
@@ -677,15 +833,32 @@ describe(ICloudSyncRepository.name, () => {
     expect(await repository.materialize(connection, 'library', library)).toBe(false);
     expect(await repository.counts(connection.id)).toMatchObject({ logicalAssets: 200, resources: 200 });
   }, 60_000);
+  it('takes a photo the change feed reports in Recently Deleted as gone from iCloud', async () => {
+    await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+    await repository.materialize(connection, 'library', library);
+    const trashed = { ...asset, fields: { ...asset.fields, isDeleted: field(1) } };
+    await repository.savePage(connection.id, 'changes:library', 'library', [trashed], 'token', true);
+    const { rows } = await sql<{ current: string; gone: string }>`SELECT source->>'current' AS current,
+      source->>'sourceDisappeared' AS gone FROM public.icloud_resource`.execute(db);
+    expect(rows).toEqual([{ current: 'false', gone: 'true' }]);
+    expect(await repository.claim(connection.id, 1000)).toBeUndefined();
+  });
+
   it('refreshes only the affected library without consuming cursor recovery attempts', async () => {
     await repository.startRun(connection);
     await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
     await repository.materialize(connection, 'library', library);
     const resource = (await repository.claim(connection.id, 1000))!;
     await repository.savePage(connection.id, 'changes:other', 'other', [], { token: 'keep' }, true);
+    await repository.savePage(connection.id, 'changes:library', 'library', [], { token: 'here' }, true);
     await repository.savePage(connection.id, 'albums:library', 'library', [], null, true);
     await repository.refreshResource(resource);
-    expect(await repository.checkpoint(connection.id, 'assets:library')).toBeUndefined();
+    // the listing stays and the change feed is read on from its token: one edited photo lists nothing again
+    expect(await repository.checkpoint(connection.id, 'assets:library')).toMatchObject({ complete: true });
+    expect(await repository.checkpoint(connection.id, 'changes:library')).toMatchObject({
+      cursor: { token: 'here' },
+      complete: false,
+    });
     expect(await repository.checkpoint(connection.id, 'materialize:library')).toBeUndefined();
     expect(await repository.checkpoint(connection.id, 'changes:other')).toMatchObject({ cursor: { token: 'keep' } });
     expect(await repository.checkpoint(connection.id, 'albums:library')).toBeDefined();

@@ -108,7 +108,8 @@ export class MediaRecoveryService {
           deep: true,
         });
       const verified = await validate();
-      if (['missing', 'unreadable', 'corrupt'].includes(verified.status)) {
+      // A file the server may not read right now (a permission, a mount) is not a file to fetch again and replace.
+      if (['missing', 'corrupt'].includes(verified.status)) {
         return;
       }
       if (verified.status !== 'healthy') {
@@ -246,7 +247,7 @@ export class MediaRecoveryService {
           // FL-721 (spec §8.3): an encrypted Locked original is never repaired or replaced from here
           return { outcome: 'needs-review', reason: current.reason };
         }
-        if (['timeout', 'transient', 'unsupported'].includes(current.status)) {
+        if (['timeout', 'transient', 'unsupported', 'unreadable'].includes(current.status)) {
           return { outcome: current.status === 'unsupported' ? 'needs-review' : 'retry', reason: current.reason };
         }
         outcome =

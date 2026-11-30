@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -31,6 +31,11 @@ export class ICloudTransportError extends Error {
 }
 
 const BUNDLED_BRIDGE = '/usr/local/bin/icloud-bridge';
+/**
+ * How long a bridge request may stay silent. Longer than the bridge's own allowances added up (90 seconds for
+ * Apple to answer a lookup, then two minutes for the content to start), so the bridge gives up first and says why.
+ */
+const BRIDGE_SILENCE_MS = 240_000;
 
 /** Server-owned home for the bundled bridge's secrets and staging; nothing here is user-configured. */
 export const bundledICloudDirectory = () => {
@@ -86,6 +91,7 @@ export class ICloudTransportRepository {
   /** Bumped when switched off, so a startup already under way cannot leave a bridge running. */
   private bridgeGeneration = 0;
   private readonly sessionCrypto = new AsyncLocalStorage<{ key: Buffer } | { error: unknown }>();
+  private readonly logger = new Logger('ICloudBridge');
 
   /** Capture configuration before locks; retain failure only if this operation actually needs crypto. */
   async withSessionCrypto<T>(action: () => Promise<T>): Promise<T> {
@@ -190,7 +196,8 @@ export class ICloudTransportRepository {
     }
     // Only these variables: the child must not inherit database or other server secrets.
     const child = spawn(BUNDLED_BRIDGE, [], {
-      stdio: 'ignore',
+      // stderr carries the bridge's one-line reasons for failed requests (fixed tags, nothing of Apple's or the user's)
+      stdio: ['ignore', 'ignore', 'pipe'],
       env: {
         ICLOUD_BRIDGE_LISTEN: `127.0.0.1:${port}`,
         ICLOUD_BRIDGE_TOKEN_FILE: tokenPath,
@@ -198,10 +205,23 @@ export class ICloudTransportRepository {
       },
     });
     this.bundledChild = child;
+    child.stderr?.setEncoding('utf8').on('data', (text: string) => {
+      for (const line of text.split('\n')) {
+        if (line.trim()) {
+          this.logger.warn(line.trim().slice(0, 300));
+        }
+      }
+    });
     const stop = () => child.kill();
     process.once('exit', stop);
     let running = true;
-    const onGone = () => {
+    const onGone = (reason?: unknown, signal?: unknown) => {
+      if (running) {
+        // every request in flight just failed with it; without this line that looks like Apple being down
+        this.logger.warn(
+          `iCloud bridge stopped (${reason instanceof Error ? reason.message : `exit ${reason}, signal ${signal}`})`,
+        );
+      }
       running = false;
       // A bridge that was replaced must not clear its replacement.
       if (this.bundledChild === child) {
@@ -227,6 +247,10 @@ export class ICloudTransportRepository {
       await sleep(100);
     }
     child.kill();
+    // Its exit comes later; by then a new bridge may be starting, which this one must not clear.
+    if (this.bundledChild === child) {
+      this.bundledChild = undefined;
+    }
     throw new ICloudTransportError('icloud_transport_failed');
   }
 
@@ -264,7 +288,7 @@ export class ICloudTransportRepository {
           ca,
           signal,
           maxHeaderSize: 1024 ** 2,
-          timeout: 60_000,
+          timeout: BRIDGE_SILENCE_MS,
           headers: {
             authorization: `Bearer ${token}`,
             'content-type': 'application/json',
@@ -272,7 +296,7 @@ export class ICloudTransportRepository {
           },
         },
         (res) => {
-          res.setTimeout(60_000, () => res.destroy(new ICloudTransportError('icloud_transport_timeout')));
+          res.setTimeout(BRIDGE_SILENCE_MS, () => res.destroy(new ICloudTransportError('icloud_transport_timeout')));
           if (res.statusCode === 200) {
             resolve(res);
             return;
@@ -280,7 +304,7 @@ export class ICloudTransportRepository {
           void this.readJson(res)
             .then((value) => {
               const code = (value as { error?: { code?: string } }).error?.code;
-              const safe = [
+              const safe = new Set([
                 'reauthentication_required',
                 'device_approval_required',
                 'resource_changed',
@@ -288,16 +312,26 @@ export class ICloudTransportRepository {
                 'rate_limited',
                 'unsupported',
                 'invalid_request',
-              ];
-              reject(new ICloudTransportError(code && safe.includes(code) ? code : 'icloud_transport_failed'));
+                'resource_unavailable',
+              ]);
+              if (!code || !safe.has(code)) {
+                const shown = typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : 'no usable code';
+                this.logger.warn(`iCloud bridge ${endpoint} answered ${res.statusCode}: ${shown}`);
+              }
+              reject(new ICloudTransportError(code && safe.has(code) ? code : 'icloud_transport_failed'));
             })
             .catch(() => reject(new ICloudTransportError('icloud_transport_failed')));
         },
       );
-      req.on('timeout', () => req.destroy());
-      req.on('error', () =>
-        reject(new ICloudTransportError(signal?.aborted ? 'icloud_cancelled' : 'icloud_transport_failed')),
-      );
+      req.on('timeout', () => req.destroy(new ICloudTransportError('icloud_transport_timeout')));
+      req.on('error', (error: NodeJS.ErrnoException) => {
+        if (signal?.aborted) {
+          reject(new ICloudTransportError('icloud_cancelled'));
+          return;
+        }
+        this.logger.warn(`iCloud bridge ${endpoint} request failed: ${error.code ?? error.name}`);
+        reject(error instanceof ICloudTransportError ? error : new ICloudTransportError('icloud_transport_failed'));
+      });
       req.end(data);
     });
   }

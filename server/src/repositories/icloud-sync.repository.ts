@@ -4,7 +4,13 @@ import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
 import type { MediaOperation } from 'src/repositories/media-operation.repository.js';
 import { ICLOUD_MAX_CONCURRENCY, type ICloudConfig } from 'src/dtos/icloud-sync.dto.js';
-import { MediaOperationDestination, MediaOperationKind, NotificationLevel, NotificationType } from 'src/enum.js';
+import {
+  AssetStatus,
+  MediaOperationDestination,
+  MediaOperationKind,
+  NotificationLevel,
+  NotificationType,
+} from 'src/enum.js';
 import { recordSyncIdentity, releaseSyncClaim } from 'src/repositories/icloud-identity.repository.js';
 import { lockICloudItemClaims } from 'src/repositories/icloud-item-claim-lock.js';
 import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-scheduled-staging.repository.js';
@@ -213,6 +219,14 @@ export type ICloudRecord = {
 /** FL-1472: the item's library photo has an open missing or damaged file problem (`r` is the resource). */
 const hasOpenFileProblem = sql`EXISTS (SELECT 1 FROM public.asset_health h WHERE h."assetId" = r."assetId"
   AND h.category IN ('missing', 'corrupt') AND h."resolvedAt" IS NULL AND h."dismissedAt" IS NULL)`;
+/**
+ * The `nextAttemptAt` of an item Library care asked for: due since the epoch, which is how a claim finds it
+ * ahead of the line through an index. A try that fails gives it an ordinary back-off, and its place in line.
+ */
+const ICLOUD_ASKED_AT = sql`to_timestamp(0)`;
+/** The item's library photo is there to be used as it is: the owner's, not in the trash, a managed file on line. */
+const hasUsablePhoto = sql`EXISTS (SELECT 1 FROM public.asset a WHERE a.id = r."assetId" AND a."ownerId" = r."ownerId"
+  AND a."deletedAt" IS NULL AND a.status = ${AssetStatus.Active} AND NOT a."isExternal" AND NOT a."isOffline")`;
 @Injectable()
 export class ICloudSyncRepository {
   constructor(
@@ -426,7 +440,7 @@ export class ICloudSyncRepository {
             attempts = CASE WHEN r.status IN ('failed','needs-review') THEN 0 ELSE r.attempts END,
             "expectedTarget" = CASE WHEN r.status = 'finalized' THEN NULL ELSE r."expectedTarget" END,
             "promotedPath" = CASE WHEN r.status = 'finalized' THEN NULL ELSE r."promotedPath" END,
-            "nextAttemptAt" = NULL, "updatedAt" = now()
+            "nextAttemptAt" = ${ICLOUD_ASKED_AT}, "updatedAt" = now()
           FROM public.icloud_connection c
           WHERE c.id = r."connectionId" AND c.state = 'connected' AND r."ownerId" = ${ownerId}::uuid AND r."assetId" = ${assetId}::uuid
             AND r."auditRequestId" IS NULL AND NOT coalesce(r.verification ? 'auditValidationInputs', false)
@@ -473,16 +487,44 @@ export class ICloudSyncRepository {
           AND EXISTS (SELECT 1 FROM public.icloud_checkpoint WHERE "connectionId"=${connection.id}::uuid AND "updatedAt" > now() - interval '1 day')
           AS fresh`.execute(db);
       if (created.rows.length > 0 && !fresh[0]?.fresh) {
-        await sql`DELETE FROM public.icloud_checkpoint WHERE "connectionId"=${connection.id}::uuid AND scope NOT LIKE 'changes:%'`.execute(
+        // A library's photos are listed in full once. After that Apple's change feed (its token is kept) brings
+        // what was added, changed or deleted: listing a library of hundreds of thousands again on every run is
+        // thousands of requests to Apple and a rewrite of every stored record. Albums, kinds and what to
+        // download are still worked out afresh each run. A sign-in, a settings change, an expired change token
+        // and "look through iCloud again" drop every checkpoint, so they list in full.
+        await sql`DELETE FROM public.icloud_checkpoint c WHERE c."connectionId"=${connection.id}::uuid AND c.scope NOT LIKE 'changes:%'
+          AND NOT (c.scope LIKE 'assets:%' AND c.complete
+            AND EXISTS (SELECT 1 FROM public.icloud_checkpoint t WHERE t."connectionId"=c."connectionId"
+              AND t.scope='changes:' || substr(c.scope, 8) AND t.cursor IS NOT NULL AND t.cursor <> 'null'::jsonb))`.execute(
           db,
         );
-        await sql`UPDATE public.icloud_checkpoint SET complete=false WHERE "connectionId"=${connection.id}::uuid`.execute(
-          db,
-        );
-        await sql`UPDATE public.icloud_resource SET status='pending',"expectedTarget"=NULL,"promotedPath"=NULL
-          WHERE "connectionId"=${connection.id}::uuid AND status='finalized' AND "auditRequestId" IS NULL`.execute(db);
+        await sql`UPDATE public.icloud_checkpoint SET complete=false
+          WHERE "connectionId"=${connection.id}::uuid AND scope NOT LIKE 'assets:%'`.execute(db);
+        // A finished item is checked again only when its library photo is gone, in the trash, offline, external or
+        // has an open file problem. Putting every finished item back made a whole imported library read as waiting
+        // to download, and read every file again, on each run; a changed iCloud original is caught by the listing.
+        // An item iCloud no longer lists is never claimed, so it is left as it is.
+        await sql`UPDATE public.icloud_resource r SET status='pending',"expectedTarget"=NULL,"promotedPath"=NULL,
+            attempts=0,"nextAttemptAt"=NULL,"lastError"=NULL,"stagingPath"=NULL
+          WHERE r."connectionId"=${connection.id}::uuid AND r.status='finalized' AND r."auditRequestId" IS NULL
+            AND coalesce((r.source->>'current')::boolean,true)
+            AND (${hasOpenFileProblem} OR NOT ${hasUsablePhoto})`.execute(db);
       }
       if (created.rows.length > 0) {
+        // Runs before this one put every finished item back in line to be checked, and a run that stopped left a
+        // whole imported library waiting. Such an item is exactly as its last run finished it (nothing failed,
+        // nothing staged, nobody asked for it again) and its library photo is fine, so it is finished.
+        // `updatedAt` stays: it orders the recent list. A finished download keeps the path it was staged at, so
+        // that is no sign of work in hand; a reservation or a lease is.
+        await sql`UPDATE public.icloud_resource r SET status='finalized',attempts=0,"nextAttemptAt"=NULL,"stagingPath"=NULL
+          WHERE r."connectionId"=${connection.id}::uuid AND r.status='pending' AND r."auditRequestId" IS NULL
+            AND r."lastError" IS NULL AND r."leaseToken" IS NULL AND r."reservedBytes"=0
+            AND r."expectedTarget" IS NULL AND r."promotedPath" IS NULL AND r."pendingJobs"='[]'::jsonb
+            AND r."assetId" IS NOT NULL AND r.sha256 IS NOT NULL
+            AND r.verification->>'outcome' IN ('imported','reused','repaired-missing','repaired-corrupt')
+            AND NOT coalesce(r.verification ? 'auditValidationInputs',false)
+            AND NOT coalesce((r.source->>'repairRequested')::boolean,false)
+            AND ${hasUsablePhoto} AND NOT ${hasOpenFileProblem}`.execute(db);
         // FL-1472: an item that failed or waits for review is tried again while its library photo is missing or
         // damaged; the run checks it as it did the first time
         await sql`UPDATE public.icloud_resource r SET status='pending',attempts=0,"nextAttemptAt"=NULL
@@ -498,21 +540,29 @@ export class ICloudSyncRepository {
     });
   }
   async counts(connectionId: string): Promise<Record<string, number>> {
-    const resources = await sql<{
+    // one pass gives the counts by status and by outcome
+    const { rows: grouped } = await sql<{
       status: string;
+      outcome: string | null;
       count: number;
-    }>`SELECT status, count(*)::int AS count FROM public.icloud_resource
-      WHERE "connectionId" = ${connectionId}::uuid AND "auditRequestId" IS NULL GROUP BY status`.execute(this.db);
+    }>`SELECT status, verification->>'outcome' AS outcome, count(*)::int AS count FROM public.icloud_resource
+      WHERE "connectionId" = ${connectionId}::uuid AND "auditRequestId" IS NULL GROUP BY 1, 2`.execute(this.db);
+    const tally = (key: 'status' | 'outcome') => {
+      const totals = new Map<string, number>();
+      for (const row of grouped) {
+        const name = row[key];
+        if (name !== null) {
+          totals.set(name, (totals.get(name) ?? 0) + row.count);
+        }
+      }
+      return [...totals].map(([name, count]) => ({ [key]: name, count }));
+    };
+    const resources = { rows: tally('status') as { status: string; count: number }[] };
+    const outcomes = tally('outcome') as { outcome: string; count: number }[];
     const assets = await sql<{
       count: number;
     }>`SELECT count(DISTINCT ("libraryKey", "sourceAssetId"))::int AS count FROM public.icloud_resource
       WHERE "connectionId" = ${connectionId}::uuid AND "auditRequestId" IS NULL`.execute(this.db);
-    const { rows: outcomes } = await sql<{
-      outcome: string;
-      count: number;
-    }>`SELECT verification->>'outcome' AS outcome,count(*)::int AS count
-      FROM public.icloud_resource WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND verification->>'outcome' IS NOT NULL
-      GROUP BY verification->>'outcome'`.execute(this.db);
     const { rows: discovered } = await sql<{
       count: number;
     }>`SELECT count(*)::int AS count FROM public.icloud_record
@@ -616,14 +666,20 @@ export class ICloudSyncRepository {
               };
             }
           | undefined;
+        // A photo moved to Recently Deleted comes down the change feed as a live record marked deleted. A full
+        // listing never includes it, so it is gone from iCloud the same way a record that stopped being listed is.
+        const trashed = (record.fields?.isDeleted as { value?: unknown } | undefined)?.value;
+        const deleted =
+          record.deleted === true ||
+          ((record.recordType ?? 'CPLAsset') === 'CPLAsset' && (trashed === 1 || trashed === true));
         await sql`INSERT INTO public.icloud_record ("connectionId", "libraryKey", "recordId", "recordType", revision, "masterId", fields, deleted)
           VALUES (${connectionId}::uuid, ${libraryKey}, ${record.recordName}, ${record.recordType ?? 'CPLAsset'}, ${record.recordChangeTag ?? null},
-            ${master?.value?.recordName ?? null}, ${sanitizeICloudFields({ ...record.fields, ...((scope.startsWith('assets:') || scope === 'libraries') && { __icloudSnapshot: snapshotId }) })}::jsonb, ${record.deleted ?? false})
+            ${master?.value?.recordName ?? null}, ${sanitizeICloudFields({ ...record.fields, ...((scope.startsWith('assets:') || scope === 'libraries') && { __icloudSnapshot: snapshotId }) })}::jsonb, ${deleted})
           ON CONFLICT ("connectionId", "libraryKey", "recordId") DO UPDATE SET revision = excluded.revision, "masterId" = excluded."masterId",
             "recordType" = CASE WHEN excluded.deleted THEN public.icloud_record."recordType" ELSE excluded."recordType" END, fields = excluded.fields, deleted = excluded.deleted, "updatedAt" = now()`.execute(
           db,
         );
-        if (record.deleted) {
+        if (deleted) {
           await sql`UPDATE public.icloud_resource SET source=source || '{"current":false,"sourceDisappeared":true}'::jsonb
             WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${libraryKey} AND "sourceAssetId"=${record.recordName} AND "auditRequestId" IS NULL`.execute(
             db,
@@ -664,7 +720,7 @@ export class ICloudSyncRepository {
       await sql`DELETE FROM public.icloud_checkpoint WHERE "connectionId" = ${connectionId}::uuid`.execute(db);
       await this.retryFailures(connectionId, db);
       await sql`UPDATE public.icloud_resource SET status = 'pending', "attempts" = 0, "nextAttemptAt" = NULL
-        WHERE "connectionId" = ${connectionId}::uuid AND "auditRequestId" IS NULL AND status IN ('retry','failed','finalized','reused')`.execute(
+        WHERE "connectionId" = ${connectionId}::uuid AND "auditRequestId" IS NULL AND status IN ('retry','failed')`.execute(
         db,
       );
     }, transaction);
@@ -686,18 +742,33 @@ export class ICloudSyncRepository {
       if (!connection || connection.state !== 'connected') {
         return;
       }
-      let candidate: ICloudResource | undefined;
-      for (let count = 0; count < 100; count++) {
-        candidate =
-          await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
-          WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND status IN ('pending','retry','staging','validated','promoted','committed')
+      const claimable = sql`"connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL
           AND NOT coalesce(verification ? 'auditValidationInputs',false)
           AND (status='committed' OR coalesce((source->>'current')::boolean,true))
-          AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt"<now()) AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=now())
-          ORDER BY CASE WHEN status='committed' THEN 0 WHEN coalesce((source->>'repairRequested')::boolean,false) THEN 1 ELSE 2 END,
-            "createdAt",id FOR UPDATE SKIP LOCKED LIMIT 1`
+          AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt"<now())`;
+      let candidate: ICloudResource | undefined;
+      for (let count = 0; count < 100; count++) {
+        // Ordered exactly as icloud_resource_claim_order_idx, so the next item is read off the index. Sorting
+        // every waiting item for each claim took seconds a photo on a first import of a large library.
+        candidate =
+          await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
+          WHERE ${claimable} AND status IN ('pending','retry','staging','validated','promoted','committed')
+          AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=now())
+          ORDER BY "connectionId",CASE WHEN status='committed' THEN 0 ELSE 1 END,"createdAt",id FOR UPDATE SKIP LOCKED LIMIT 1`
             .execute(db)
             .then(({ rows }) => rows[0]);
+        if (candidate && candidate.status !== 'committed') {
+          // A photo Library care asked for goes before the rest of the line. It is found by the time
+          // `requestRepair` gives it (icloud_resource_pending_idx), not by reading every waiting item's source.
+          const asked =
+            await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
+            WHERE ${claimable} AND status IN ('pending','retry') AND "nextAttemptAt"=${ICLOUD_ASKED_AT}
+            AND coalesce((source->>'repairRequested')::boolean,false)
+            ORDER BY "nextAttemptAt",id FOR UPDATE SKIP LOCKED LIMIT 1`
+              .execute(db)
+              .then(({ rows }) => rows[0]);
+          candidate = asked ?? candidate;
+        }
         if (!candidate || candidate.status === 'committed' || !candidate.role.startsWith('edited-')) {
           break;
         }
@@ -858,7 +929,7 @@ export class ICloudSyncRepository {
         "leaseExpiresAt" = NULL, "attempts" = "attempts" + CASE WHEN ${status} = 'retry' OR ${committedFailure} THEN 1 ELSE 0 END,
         "nextAttemptAt" = CASE WHEN ${status} = 'retry' OR (${status}='committed' AND ${error}::text IS NOT NULL)
           THEN now() + interval '1 minute' * least(1440, power(2, "attempts" + 1)) * (0.75 + random()*0.5) ELSE NULL END,
-        "reservedBytes" = CASE WHEN ${release} THEN 0 ELSE "reservedBytes" END,
+        "reservedBytes" = CASE WHEN ${release} OR (${status} = 'retry' AND "stagingPath" IS NULL) THEN 0 ELSE "reservedBytes" END,
         "stagingPath" = CASE WHEN ${release} THEN NULL ELSE "stagingPath" END, "updatedAt" = now(),
         source = CASE WHEN ${status} = 'needs-review' AND ${matchAssetIds?.length ? JSON.stringify(matchAssetIds) : null}::text::jsonb IS NOT NULL
           THEN jsonb_set(source, '{_sync}', coalesce(source->'_sync', '{}'::jsonb)
@@ -1586,7 +1657,7 @@ export class ICloudSyncRepository {
         return false;
       }
       await cleanup();
-      await sql`UPDATE public.icloud_resource SET status='finalized',"reservedBytes"=0,"leaseToken"=NULL,
+      await sql`UPDATE public.icloud_resource SET status='finalized',"reservedBytes"=0,"leaseToken"=NULL,"stagingPath"=NULL,
         "leaseExpiresAt"=NULL,"lastError"=NULL,source=source - 'repairRequested',"updatedAt"=now() WHERE id=${resource.id}::uuid`.execute(
         db,
       );
@@ -1615,6 +1686,24 @@ export class ICloudSyncRepository {
   }
   async defer(connectionId: string, ownerId: string, reason: string): Promise<void> {
     await this.active(async (db) => {
+      if (reason === 'rate_limited') {
+        // Apple asking for a pause is not a fault: the wait doubles while the throttling goes on (to about an
+        // hour), starts again after three hours without any (longer than the longest wait), and never stops
+        // the connection.
+        const { rows } = await sql<{
+          attempts: number;
+        }>`UPDATE public.icloud_run SET counts=counts||jsonb_build_object('rateLimitedAt',extract(epoch from now()),'rateLimits',
+            CASE WHEN (counts->>'rateLimitedAt')::float8 > extract(epoch from now())-10800
+              THEN least(coalesce((counts->>'rateLimits')::int,0),5)+1 ELSE 1 END)
+          WHERE "connectionId"=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND status='running'
+          RETURNING (counts->>'rateLimits')::int AS attempts`.execute(db);
+        await sql`UPDATE public.icloud_connection SET "lastError"=${reason},
+          "nextRunAt"=now()+interval '1 minute'*power(2,${rows[0]?.attempts ?? 1}::int)*(0.75+random()*0.5)
+          WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state NOT IN ('paused','disconnected')`.execute(
+          db,
+        );
+        return;
+      }
       const { rows } = await sql<{
         attempts: number;
       }>`UPDATE public.icloud_run SET counts=jsonb_set(counts,'{transportAttempts}',to_jsonb(coalesce((counts->>'transportAttempts')::int,0)+1))
@@ -1628,6 +1717,13 @@ export class ICloudSyncRepository {
       );
     });
   }
+  /** downloads are getting through again, so `defer` counts its failures from the start. */
+  async transportRecovered(connectionId: string): Promise<void> {
+    await sql`UPDATE public.icloud_run SET counts=counts-'transportAttempts'
+      WHERE "connectionId"=${connectionId}::uuid AND status='running' AND counts ? 'transportAttempts'`.execute(
+      this.db,
+    );
+  }
   async refreshResource(resource: ICloudResource): Promise<void> {
     await this.active(async (db) => {
       const { rows } = await sql`SELECT id FROM public.icloud_connection WHERE id=${resource.connectionId}::uuid
@@ -1635,11 +1731,15 @@ export class ICloudSyncRepository {
       if (rows.length === 0) {
         return;
       }
-      // Keep the old rendition and its staging reservation; a refreshed manifest decides its successor.
+      // Keep the old rendition and its staging reservation; a refreshed manifest decides its successor. The
+      // change feed is read on from its token, which brings the changed photo, and the library's items are
+      // worked out again. The listing itself stays: one edited photo must not list a whole library twice over.
+      // ponytail: if Apple ever reports a change the feed does not carry, the item fails after its retries;
+      // "look through iCloud again" lists in full.
       await sql`DELETE FROM public.icloud_checkpoint WHERE "connectionId"=${resource.connectionId}::uuid
-        AND scope IN (${`assets:${resource.libraryKey}`},${`changes:${resource.libraryKey}`},${`materialize:${resource.libraryKey}`},'inventory-complete')`.execute(
-        db,
-      );
+        AND scope IN (${`materialize:${resource.libraryKey}`},'inventory-complete')`.execute(db);
+      await sql`UPDATE public.icloud_checkpoint SET complete=false WHERE "connectionId"=${resource.connectionId}::uuid
+        AND scope=${`changes:${resource.libraryKey}`}`.execute(db);
       await sql`UPDATE public.icloud_connection SET "lastError"='resource_changed',"nextRunAt"=now()+interval '5 minutes'
         WHERE id=${resource.connectionId}::uuid`.execute(db);
     });

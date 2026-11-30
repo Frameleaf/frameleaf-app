@@ -453,6 +453,7 @@ describe('weekly consent foundation, never execution authority', () => {
     const key = Buffer.alloc(32, 7);
     const providerSession = { account: 'fixture-account', credential: 'fixture-credential' };
     const encrypted = encryptICloudSession(key, f.connection.id, providerSession);
+    const refreshedSession = { ...providerSession, credential: 'fixture-credential-refreshed' };
     await sync.update(f.connection.id, f.user.id, { encryptedSession: encrypted });
     await sut.setAuthority(f.auth, f.connection.id, f.input);
     const before = await sql`SELECT * FROM public.icloud_weekly_grant
@@ -474,7 +475,8 @@ describe('weekly consent foundation, never execution authority', () => {
         stream: Readable.from([bytes]),
         fingerprint: resource.fingerprint,
         size: bytes.length,
-        session: providerSession,
+        // the provider hands back a refreshed session; an unchanged one is not written again
+        session: refreshedSession,
       }),
     );
     const transport = {
@@ -505,7 +507,7 @@ describe('weekly consent foundation, never execution authority', () => {
       expect(download).toHaveBeenCalledOnce();
       const refreshed = (await sync.get(f.connection.id, f.user.id))!;
       expect(refreshed.encryptedSession).not.toBe(encrypted);
-      expect(decryptICloudSession(key, f.connection.id, refreshed.encryptedSession!)).toEqual(providerSession);
+      expect(decryptICloudSession(key, f.connection.id, refreshed.encryptedSession!)).toEqual(refreshedSession);
       expect(
         (
           await sql`SELECT * FROM public.icloud_weekly_grant
