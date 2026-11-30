@@ -97,6 +97,8 @@ type LibraryRow = NonNullable<Awaited<ReturnType<LibraryRepository['get']>>>;
 const WRITE_DENIED = new Set(['EACCES', 'EPERM', 'EROFS']);
 /** Errors that mean the file is gone. Permission errors are "could not check", never "gone". */
 const GONE = new Set(['ENOENT', 'ENOTDIR']);
+const UUID_CURSOR = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
 /** A scan marks at most this many items missing, or this share of the library when that is larger. */
 export const LIBRARY_SCAN_MISSING_FLOOR = 100;
 export const LIBRARY_SCAN_MISSING_SHARE = 0.1;
@@ -668,7 +670,9 @@ export class LibraryScanService {
     initial: LibraryScanResult,
     signal: AbortSignal,
   ): Promise<LibraryScanResult | undefined> {
-    let result = initial;
+    // a scan paused before items were checked in path order left an item id as its cursor: its check starts again
+    let result =
+      initial.cursor && UUID_CURSOR.test(initial.cursor) ? { ...initial, cursor: null, checked: 0 } : initial;
 
     while (true) {
       if (signal.aborted) return;
@@ -697,6 +701,7 @@ export class LibraryScanService {
           claimToken,
           library,
           slice.map(({ id }) => id),
+          slice.at(-1)!.originalPath,
           roots,
           result,
           signal,
@@ -704,7 +709,7 @@ export class LibraryScanService {
         if (!counts) return;
         result = {
           ...result,
-          cursor: slice.at(-1)!.id,
+          cursor: slice.at(-1)!.originalPath,
           checked: result.checked + slice.length,
           updated: result.updated + counts.updated,
           offlined: result.offlined + counts.offlined,
@@ -720,6 +725,7 @@ export class LibraryScanService {
     claimToken: string,
     library: LibraryRow,
     assetIds: string[],
+    cursor: string,
     roots: string[],
     result: LibraryScanResult,
     signal: AbortSignal,
@@ -826,7 +832,7 @@ export class LibraryScanService {
         sourceIds: () => toUpdate,
         checkpoint: (counts) => ({
           ...result,
-          cursor: assetIds.at(-1)!,
+          cursor,
           checked: result.checked + assetIds.length,
           updated: result.updated + counts.updated,
           offlined: result.offlined + counts.offlined,

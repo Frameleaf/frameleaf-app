@@ -161,6 +161,8 @@ from
     "integrity_report"."assetId" = "allPaths"."assetId"
     or "integrity_report"."fileAssetId" = "allPaths"."fileAssetId"
   )
+order by
+  "allPaths"."path" collate "C"
 
 -- IntegrityRepository.streamAssetChecksums
 select

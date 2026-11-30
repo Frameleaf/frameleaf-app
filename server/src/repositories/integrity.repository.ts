@@ -486,53 +486,62 @@ export class IntegrityRepository {
   }
   @GenerateSql({ params: [], stream: true })
   streamAssetPathsForMissingFiles() {
-    return this.db
-      .selectFrom((eb) =>
-        eb
-          .selectFrom('asset')
-          .where('asset.deletedAt', 'is', null)
-          .select('asset.originalPath as path')
-          .select((eb) => [
-            eb.ref('asset.id').$castTo<string | null>().as('assetId'),
-            sql<string | null>`null::uuid`.as('fileAssetId'),
-          ])
-          .unionAll(
-            eb
-              .selectFrom('asset_file')
-              .select(['path'])
-              .select((eb) => [
-                sql<string | null>`null::uuid`.as('assetId'),
-                eb.ref('asset_file.id').$castTo<string | null>().as('fileAssetId'),
+    return (
+      this.db
+        .selectFrom((eb) =>
+          eb
+            .selectFrom('asset')
+            .where('asset.deletedAt', 'is', null)
+            .select('asset.originalPath as path')
+            .select((eb) => [
+              eb.ref('asset.id').$castTo<string | null>().as('assetId'),
+              sql<string | null>`null::uuid`.as('fileAssetId'),
+            ])
+            .unionAll(
+              eb
+                .selectFrom('asset_file')
+                .select(['path'])
+                .select((eb) => [
+                  sql<string | null>`null::uuid`.as('assetId'),
+                  eb.ref('asset_file.id').$castTo<string | null>().as('fileAssetId'),
+                ]),
+            )
+            .as('allPaths'),
+        )
+        .leftJoin('integrity_report', (join) =>
+          join
+            .on('integrity_report.type', '=', IntegrityReport.MissingFile)
+            .on((eb) =>
+              eb.or([
+                eb('integrity_report.assetId', '=', eb.ref('allPaths.assetId')),
+                eb('integrity_report.fileAssetId', '=', eb.ref('allPaths.fileAssetId')),
               ]),
-          )
-          .as('allPaths'),
-      )
-      .leftJoin('integrity_report', (join) =>
-        join
-          .on('integrity_report.type', '=', IntegrityReport.MissingFile)
-          .on((eb) =>
-            eb.or([
-              eb('integrity_report.assetId', '=', eb.ref('allPaths.assetId')),
-              eb('integrity_report.fileAssetId', '=', eb.ref('allPaths.fileAssetId')),
-            ]),
-          ),
-      )
-      .select(['allPaths.path as path', 'allPaths.assetId', 'allPaths.fileAssetId', 'integrity_report.id as reportId'])
-      .stream() as AsyncIterableIterator<
-      {
-        path: string;
-        reportId: string | null;
-      } & (
-        | {
-            assetId: string;
-            fileAssetId: null;
-          }
-        | {
-            assetId: null;
-            fileAssetId: string;
-          }
-      )
-    >;
+            ),
+        )
+        .select([
+          'allPaths.path as path',
+          'allPaths.assetId',
+          'allPaths.fileAssetId',
+          'integrity_report.id as reportId',
+        ])
+        // files of one folder come together, so the check lists each folder once and the disks are read in order
+        .orderBy(sql`"allPaths"."path" collate "C"`)
+        .stream() as AsyncIterableIterator<
+        {
+          path: string;
+          reportId: string | null;
+        } & (
+          | {
+              assetId: string;
+              fileAssetId: null;
+            }
+          | {
+              assetId: null;
+              fileAssetId: string;
+            }
+        )
+      >
+    );
   }
   @GenerateSql({ params: [DummyValue.DATE], stream: true })
   streamAssetChecksums(startMarker?: Date, { rereadRecent = false }: { rereadRecent?: boolean } = {}) {

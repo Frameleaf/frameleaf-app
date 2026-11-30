@@ -187,14 +187,15 @@ order by
 
 -- LibraryRepository.getAssetIdPage
 select
-  "asset"."id"
+  "asset"."id",
+  "asset"."originalPath"
 from
   "asset"
 where
   "asset"."libraryId" = $1::uuid
-  and "asset"."id" > $2::uuid
+  and "asset"."originalPath" > $2
 order by
-  "asset"."id" asc
+  "asset"."originalPath" asc
 limit
   $3
 

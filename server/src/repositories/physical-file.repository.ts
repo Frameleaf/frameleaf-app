@@ -101,6 +101,9 @@ export const countPathReferences = async (
   // Saved versions remain owners of their rendered files (and a master's lineage sidecar) even
   // after they leave the current asset projection. A version's source is its asset's original,
   // which the asset row already protects, so the recorded source path is not a reference.
+  // The file a lineage sidecar sits beside, asked for by its own path: `f.path || '.lineage.json' = path` reads
+  // every row of `asset_file`, once for each stray file the untracked-file check asks about.
+  const lineageOwner = path.endsWith('.lineage.json') ? path.slice(0, -'.lineage.json'.length) : null;
   const historyRefs = await sql<{
     count: string;
   }>`SELECT count(*) FROM (
@@ -112,7 +115,7 @@ export const countPathReferences = async (
     WHERE r."masterPath"=${path} OR r."previewPath"=${path} OR r."hdrMasterPath"=${path} OR r."hdrPreviewPath"=${path}
     UNION ALL SELECT 1 FROM public.develop_batch_return returned WHERE returned."pendingMasterPath"=${path}
     UNION ALL SELECT 1 FROM public.asset_file f
-    WHERE f."isEdited" AND f.type='encoded_video' AND f.path || '.lineage.json'=${path}
+    WHERE f."isEdited" AND f.type='encoded_video' AND f.path=${lineageOwner}
   ) retained`.execute(trx);
   // Outputs served by Frameleaf features and retained Buddy snapshots are live file owners.
   // Their references are released only when the owning rows are removed or cleared.

@@ -328,15 +328,18 @@ export class LibraryRepository {
     return executor ? work(executor) : this.db.transaction().execute(work);
   }
 
-  /** One page of a library's item ids in id order, after `afterId` (FL-78 scan check phase). */
-  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, 1000] })
-  getAssetIdPage(libraryId: string, afterId: string | null, take: number) {
+  /**
+   * One page of a library's items in path order, after the path `afterPath` (FL-78 scan check phase). Path order
+   * keeps a folder's files together: looked at in id order, every file is a jump to another part of another disk.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING, 1000] })
+  getAssetIdPage(libraryId: string, afterPath: string | null, take: number) {
     return this.db
       .selectFrom('asset')
-      .select('asset.id')
+      .select(['asset.id', 'asset.originalPath'])
       .where('asset.libraryId', '=', asUuid(libraryId))
-      .$if(afterId !== null, (qb) => qb.where('asset.id', '>', asUuid(afterId!)))
-      .orderBy('asset.id', 'asc')
+      .$if(afterPath !== null, (qb) => qb.where('asset.originalPath', '>', afterPath!))
+      .orderBy('asset.originalPath', 'asc')
       .limit(take)
       .execute();
   }
