@@ -218,7 +218,7 @@ test('Manager lists only installable releases, newest first', async (t) => {
 test('Manager reads every release page: a late patch can sit past the first page', async (t) => {
   const assets = MANAGER_ASSETS.map((name: string) => ({ name }));
   const release = (n: number) => ({ tag_name: `frameleaf-v3.2.${n}`, published_at: `2026-10-01T00:00:${String(n % 60).padStart(2, '0')}Z`, draft: false, prerelease: false, body: '', assets });
-  const pages = [Array.from({ length: 30 }, (_, n) => release(n + 10)), [release(1)]];
+  const pages = [Array.from({ length: 100 }, (_, n) => release(n + 10)), [release(1)]];
   const requested: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     requested.push(new URL(url).searchParams.get('page')!);
@@ -226,7 +226,7 @@ test('Manager reads every release page: a late patch can sit past the first page
   });
   const listed = await new Releases('/nonexistent', 'seed').available();
   assert.deepEqual(requested, ['1', '2']);
-  assert.equal(listed.length, 31);
+  assert.equal(listed.length, 101);
   assert.ok(listed.some((item) => item.tag === 'frameleaf-v3.2.1'));
 });
 
@@ -243,6 +243,30 @@ test('one release is asked for again after a brief GitHub failure, never after a
   assert.equal(answers.length, 1);
   await assert.rejects(releases.eligible('frameleaf-v1.1.8'), { code: 'release_service_unavailable' });
   assert.equal(answers.length, 0, 'a rate limit is not asked again');
+});
+
+test('the release list is asked of GitHub once in ten minutes, and a refusal offers the last list', async (t) => {
+  const assets = MANAGER_ASSETS.map((name: string) => ({ name }));
+  const one = [{ tag_name: 'frameleaf-v3.2.1', published_at: '2026-10-01T00:00:00Z', draft: false, prerelease: false, body: '', assets }];
+  const limit = () => ({ status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Date.now() / 1000 + 600) } });
+  let asked = 0;
+  let refuse = false;
+  t.mock.method(globalThis, 'fetch', async () => (asked++, refuse ? new Response('{}', limit()) : new Response(JSON.stringify(one))));
+  t.mock.timers.enable({ apis: ['Date'] });
+  const releases = new Releases('/nonexistent', 'seed', []);
+  await releases.available();
+  assert.equal((await releases.available()).length, 1);
+  assert.equal(asked, 1);
+  refuse = true;
+  t.mock.timers.tick(600_000);
+  assert.equal((await releases.available())[0].tag, 'frameleaf-v3.2.1');
+  assert.equal(asked, 2);
+  await assert.rejects(releases.eligible('frameleaf-v3.2.1'), (error: unknown) => {
+    assert.ok(error instanceof Refusal);
+    assert.match(error.detail!, /HTTP 403\. This network address has used up GitHub's hourly allowance of requests; it is available again in about 10 minutes\./);
+    return true;
+  });
+  await assert.rejects(new Releases('/nonexistent', 'seed').available(), { code: 'release_service_unavailable' });
 });
 
 test('a missing release is ineligible, while other GitHub failures retain their HTTP status', async (t) => {
