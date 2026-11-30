@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ArgOf } from 'src/repositories/event.repository.js';
@@ -666,7 +666,24 @@ export class IntegrityService extends BaseService {
   private async checkMissingFiles({ items }: Omit<IIntegrityMissingFilesJob, 'runId'>): Promise<JobStatus> {
     this.logger.log(`Processing batch of ${items.length} files to check if they are missing.`);
 
-    const exists = await Promise.all(items.map(({ path }) => this.pathExists(path)));
+    // One listing of a folder answers for every file in it, where looking at each file by itself costs a disk read
+    // per file (and, on a pooled array, a look on every disk). Only a name its folder's listing lacks is looked at by
+    // itself, so what counts as missing is still decided by `pathExists` alone (a file system that ignores case, a
+    // folder that cannot be listed).
+    const listings = new Map<string, Promise<Set<string> | void>>();
+    const listed = (folder: string) => {
+      let listing = listings.get(folder);
+      if (!listing) {
+        listing = (async () => new Set(await this.storageRepository.readdir(folder)))().catch(() => {});
+        listings.set(folder, listing);
+      }
+      return listing;
+    };
+    const exists = await Promise.all(
+      items.map(async ({ path }) =>
+        (await listed(dirname(path)))?.has(basename(path)) ? true : this.pathExists(path),
+      ),
+    );
 
     const outdatedReports: string[] = [];
     const missingFiles = [];

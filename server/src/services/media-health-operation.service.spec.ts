@@ -224,6 +224,20 @@ describe(MediaHealthOperationService.name, () => {
       expect(operations.complete).toHaveBeenCalled();
     });
 
+    it('scans a night’s share of the library without walking storage for untracked files (FL-1686)', async () => {
+      const share = {
+        ...scanSnapshot,
+        changedSince: '2026-11-01T00:00:00.000Z',
+        slice: { after: null, to: 'asset-9' },
+      };
+      mediaHealth.scanPage.mockResolvedValueOnce(page(2, 'asset-2', { missing: 0, corrupt: 0 }));
+
+      await sut.run(operationOf(share), 'token');
+
+      expect(mediaHealth.restoreUntracked).not.toHaveBeenCalled();
+      expect(operations.complete).toHaveBeenCalled();
+    });
+
     it('works through the owner’s assets a batch at a time, then restores untracked files and completes', async () => {
       mediaHealth.scanPage
         .mockResolvedValueOnce(page(MEDIA_HEALTH_SCAN_BATCH, 'asset-25', { missing: 1, corrupt: 0 }))

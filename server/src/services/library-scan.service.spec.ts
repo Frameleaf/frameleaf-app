@@ -866,6 +866,37 @@ describe(LibraryScanService.name, () => {
       expect(operations.complete).toHaveBeenCalled();
     });
 
+    it('checks items in path order and starts again from an item id an older scan left as its cursor', async () => {
+      const result = {
+        ...emptyLibraryScanResult(),
+        phase: 'check',
+        cursor: '3f2b8c1e-0d4a-4b6f-9a77-1c2d3e4f5a6b',
+        fingerprint: libraryPathsFingerprint(library),
+      };
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([{ id: 'asset-1', originalPath: '/mnt/photos/a.jpg' }])
+        .mockResolvedValue([]);
+      mocks.assetJob.getForSyncAssets.mockResolvedValue([
+        {
+          id: 'asset-1',
+          originalPath: '/mnt/photos/a.jpg',
+          isOffline: false,
+          status: AssetStatus.Active,
+          fileModifiedAt: new Date('2024-01-01'),
+        },
+      ] as never);
+
+      await sut.run(operationOf({ result: result as never }), 'token');
+
+      expect(mocks.library.getAssetIdPage).toHaveBeenNthCalledWith(1, library.id, null, LIBRARY_SCAN_BATCH);
+      expect(mocks.library.getAssetIdPage).toHaveBeenNthCalledWith(
+        2,
+        library.id,
+        '/mnt/photos/a.jpg',
+        LIBRARY_SCAN_BATCH,
+      );
+    });
+
     it.each(['resume', 'mid-stat'])('refuses an empty readable root during %s checking', async (when) => {
       const result = { ...emptyLibraryScanResult(), phase: 'check', fingerprint: libraryPathsFingerprint(library) };
       mocks.library.getAssetIdPage.mockResolvedValueOnce([{ id: 'asset-1' }]).mockResolvedValue([]);

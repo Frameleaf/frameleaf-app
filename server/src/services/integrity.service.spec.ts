@@ -733,6 +733,32 @@ describe(IntegrityService.name, () => {
       );
     });
 
+    it('lists a folder once for all its files and looks only at a file the listing lacks', async () => {
+      mocks.storage.readdir.mockImplementation((folder) =>
+        folder === '/lib/2020' ? Promise.resolve(['a.jpg', 'b.jpg']) : Promise.reject(new Error('EIO')),
+      );
+      mocks.storage.stat.mockImplementation((path) =>
+        path === '/lib/2020/gone.jpg'
+          ? Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
+          : Promise.resolve({} as never),
+      );
+      await sut.handleMissingFiles({
+        items: [
+          { path: '/lib/2020/a.jpg', reportId: 'fixed', assetId: 'a', fileAssetId: null },
+          { path: '/lib/2020/b.jpg', reportId: null, assetId: 'b', fileAssetId: null },
+          { path: '/lib/2020/gone.jpg', reportId: null, assetId: 'c', fileAssetId: null },
+          { path: '/unlisted/d.jpg', reportId: null, assetId: 'd', fileAssetId: null },
+        ],
+      });
+      expect(mocks.storage.readdir).toHaveBeenCalledTimes(2);
+      // the listed files cost no look of their own; the unlisted folder's file is judged as before
+      expect(mocks.storage.stat.mock.calls.map(([path]) => path)).toEqual(['/lib/2020/gone.jpg', '/unlisted/d.jpg']);
+      expect(mocks.integrityReport.create).toHaveBeenCalledWith([
+        { type: IntegrityReport.MissingFile, path: '/lib/2020/gone.jpg', assetId: 'c', fileAssetId: null },
+      ]);
+      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['fixed']);
+    });
+
     it('completes an untracked-file run with no batches at once', async () => {
       mocks.crypto.randomUUID.mockReturnValue('run-2');
       mocks.integrityReport.streamIntegrityReportsWithAssetChecksum.mockReturnValue((async function* () {})() as never);
