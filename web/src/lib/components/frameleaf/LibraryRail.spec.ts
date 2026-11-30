@@ -861,16 +861,50 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     undo();
   });
 
-  it('renames a pinned album in its tree row only, so the field keeps the cursor', async () => {
-    pin(['other']);
+  it('opens a pinned album to the albums inside it, in its pinned row', async () => {
+    serve({
+      roots: [
+        {
+          album: albumFactory.build({ id: 'trips', albumName: 'Trips', kind: AlbumKind.Album }),
+          children: [{ album: albumFactory.build({ id: 't2', albumName: 'Trip 2', parentId: 'trips' }), children: [] }],
+        },
+      ],
+    });
+    pin(['trips']);
     render(LibraryRail);
-    await fireEvent.contextMenu(await shortcut('Other'), { clientX: 20, clientY: 20 });
+    await waitFor(() => expect(pinnedRows()).toEqual(['Trips']));
+    const pinned = within(document.querySelector<HTMLElement>('[data-rail-zone="pin:trips"]')!);
+
+    expect(pinned.queryByRole('link', { name: 'Trip 2' })).toBeNull();
+    await fireEvent.click(pinned.getByRole('button', { name: 'Expand Trips' }));
+    const inside = pinned.getByRole('link', { name: 'Trip 2' });
+    // its row in the tree stays as it was
+    expect(treeRows()).toEqual(['Trips']);
+    expect(inside).toHaveAttribute('href', Route.viewAlbum({ id: 't2' }));
+    // the album inside moves like any album; the pinned row itself reorders the pins
+    expect(inside).toHaveAttribute('draggable', 'true');
+    expect(inside.dataset.pinned).toBeUndefined();
+  });
+
+  it('renames an album in the row its menu was opened on, even when its tree row is folded away', async () => {
+    serve({
+      roots: [
+        {
+          album: albumFactory.build({ id: 'trips', albumName: 'Trips', kind: AlbumKind.Collection }),
+          children: [{ album: albumFactory.build({ id: 't2', albumName: 'Trip 2', parentId: 'trips' }), children: [] }],
+        },
+      ],
+    });
+    pin(['t2']);
+    render(LibraryRail);
+    await fireEvent.contextMenu(await shortcut('Trip 2'), { clientX: 20, clientY: 20 });
     await fireEvent.click(
-      within(await screen.findByRole('menu', { name: 'Actions for Other' })).getByRole('menuitem', { name: 'Rename' }),
+      within(await screen.findByRole('menu', { name: 'Actions for Trip 2' })).getByRole('menuitem', { name: 'Rename' }),
     );
-    const field = await screen.findByRole('textbox', { name: 'New name for Other' });
-    expect(field.closest('.fl-tree')).not.toBeNull();
-    expect(document.activeElement).toBe(field);
+    const fields = await screen.findAllByRole('textbox', { name: 'New name for Trip 2' });
+    expect(fields).toHaveLength(1);
+    expect(fields[0].closest('[data-rail-zone]')).toHaveAttribute('data-rail-zone', 'pin:t2');
+    expect(document.activeElement).toBe(fields[0]);
   });
 
   it('lists the pinned albums A to Z, numbers in order', async () => {

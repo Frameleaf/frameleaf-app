@@ -234,6 +234,11 @@
    */
   let railMenu: RailAlbumMenu | undefined = $state();
   let renaming = $state<string | null>(null);
+  /**
+   * An album can be on screen more than once (pinned, recent, inside a pinned album, in the tree).
+   * Each group of rows is a zone (`data-rail-zone`); rename edits the row its menu was opened on.
+   */
+  let renameZone = $state('');
   const contextTarget = (target: EventTarget | null) => {
     const element = target instanceof Element ? target : null;
     if (!element || !railElement?.contains(element) || iconOnly) {
@@ -249,7 +254,11 @@
       railMenu?.openHeading(section, at);
       return true;
     }
-    return !!holder.dataset.albumId && !!railMenu?.openFor(holder.dataset.albumId, at);
+    if (!holder.dataset.albumId || !railMenu?.openFor(holder.dataset.albumId, at)) {
+      return false;
+    }
+    renameZone = holder.closest<HTMLElement>('[data-rail-zone]')?.dataset.railZone ?? '';
+    return true;
   };
   const onRailContextMenu = (event: MouseEvent) => {
     const holder = contextTarget(event.target);
@@ -1073,9 +1082,10 @@
   current: boolean,
   nested: boolean,
   attrs?: Record<string, unknown>,
+  zone = '',
 )}
-  <!-- A pinned or recent row is a second copy of its album: two rename fields would blur each other shut. -->
-  {#if typeof icon !== 'string' && renaming === icon.id && !attrs}
+  <!-- Only the row whose menu was opened: two rename fields for one album would blur each other shut. -->
+  {#if typeof icon !== 'string' && renaming === icon.id && renameZone === zone}
     {@render renameRow(icon, nested && !iconOnly)}
   {:else}
     <a
@@ -1114,8 +1124,10 @@
   )}
 {/snippet}
 
-{#snippet albumBranch(node: FrameleafAlbumNode)}
+{#snippet albumBranch(node: FrameleafAlbumNode, zone = '', attrs?: Record<string, unknown>)}
   {#if node.children.length > 0 || node.kind === 'collection'}
+    <!-- A pinned album opens and closes on its own, apart from its row in the tree. -->
+    {@const openKey = zone + node.id}
     <div class="nested-branch">
       <div class="fl-branch" class:fl-current={isCollectionCurrent(node)}>
         <!-- The twisty only opens the branch; the node keeps its own page,
@@ -1124,16 +1136,16 @@
           type="button"
           class="fl-twisty"
           aria-label={$t(
-            isCollectionOpen(node.id) ? 'frameleaf_rail_collapse_collection' : 'frameleaf_rail_expand_collection',
+            isCollectionOpen(openKey) ? 'frameleaf_rail_collapse_collection' : 'frameleaf_rail_expand_collection',
             { values: { name: node.name } },
           )}
-          aria-expanded={isCollectionOpen(node.id)}
-          onclick={() => toggleCollection(node.id)}
+          aria-expanded={isCollectionOpen(openKey)}
+          onclick={() => toggleCollection(openKey)}
         >
           <!-- One chevron that turns, in step with the section headings. -->
           <Icon icon={mdiChevronRight} size="1em" aria-hidden={true} class="fl-chevron" />
         </button>
-        {#if renaming === node.id}
+        {#if renaming === node.id && renameZone === zone}
           {@render renameRow(node, false)}
         {:else}
           <a
@@ -1143,8 +1155,8 @@
             data-album-id={node.id}
             data-sveltekit-preload-data="hover"
             class:fl-photo-drop={photoDropId === node.id}
-            {...moveAttrs(node)}
-            class:fl-dragging={dragId === node.id}
+            {...attrs ?? moveAttrs(node)}
+            class:fl-dragging={dragId === node.id || (!!attrs && pinDragId === node.id)}
             data-drop={dropClass(node.id) || undefined}
           >
             <AlbumMark icon={node.icon} color={node.color} size="1.25em" class="fl-icon" />
@@ -1153,23 +1165,33 @@
           </a>
         {/if}
       </div>
-      {#if isCollectionOpen(node.id)}
+      {#if isCollectionOpen(openKey)}
         {#each node.children as album (album.id)}
-          {@render albumBranch(album)}
+          {@render albumBranch(album, zone)}
         {/each}
       {/if}
     </div>
+  {:else if attrs}
+    {@render shortcutLink(node, attrs, zone)}
   {:else}
-    {@render albumLink(node)}
+    {@render albumLink(node, zone)}
   {/if}
 {/snippet}
 
-{#snippet shortcutLink(node: FrameleafAlbumNode, attrs: Record<string, unknown>)}
-  {@render railLink(node.name, node, shortcutHref(node), isShortcutCurrent(node), true, attrs)}
+{#snippet shortcutLink(node: FrameleafAlbumNode, attrs: Record<string, unknown>, zone: string)}
+  {@render railLink(node.name, node, shortcutHref(node), isShortcutCurrent(node), true, attrs, zone)}
 {/snippet}
 
-{#snippet albumLink(node: FrameleafAlbumNode)}
-  {@render railLink(node.name, node, scopedHref(Route.viewAlbum({ id: node.id })), isAlbumCurrent(node), true)}
+{#snippet albumLink(node: FrameleafAlbumNode, zone = '')}
+  {@render railLink(
+    node.name,
+    node,
+    scopedHref(Route.viewAlbum({ id: node.id })),
+    isAlbumCurrent(node),
+    true,
+    undefined,
+    zone,
+  )}
 {/snippet}
 
 {#snippet spaceLink(node: FrameleafAlbumNode)}
@@ -1650,14 +1672,23 @@
                     <p class="sr-only">{$t('frameleaf_rail_pinned_hint')}</p>
                   {/if}
                   {#each pinnedNodes as node (node.id)}
-                    {@render shortcutLink(node, pinAttrs(node))}
+                    <!-- A pinned album opens like its row in the tree, with the albums inside it. -->
+                    <div class="fl-album-rows" data-rail-zone="pin:{node.id}">
+                      {#if iconOnly || node.kind === 'space'}
+                        {@render shortcutLink(node, pinAttrs(node), `pin:${node.id}`)}
+                      {:else}
+                        {@render albumBranch(node, `pin:${node.id}`, pinAttrs(node))}
+                      {/if}
+                    </div>
                   {/each}
                 {/if}
                 {#if recentNodes.length > 0}
                   {#if !iconOnly}<h3 class="fl-subhead">{$t('frameleaf_rail_recent')}</h3>{/if}
-                  {#each recentNodes as node (node.id)}
-                    {@render shortcutLink(node, {})}
-                  {/each}
+                  <div data-rail-zone="recent">
+                    {#each recentNodes as node (node.id)}
+                      {@render shortcutLink(node, {}, 'recent')}
+                    {/each}
+                  </div>
                 {/if}
                 <!--
                   Every album, nested as it is on the Albums page: the place to move albums by dragging and
@@ -1666,7 +1697,7 @@
                 {#if !iconOnly}
                   {@render destinationLink(destination)}
                   {#if albumRoots.length > 0}
-                    <div class="fl-tree" role="group" aria-label={$t(destination.labelKey)}>
+                    <div class="fl-tree fl-album-rows" role="group" aria-label={$t(destination.labelKey)}>
                       <p class="sr-only">{$t('frameleaf_rail_move_hint')}</p>
                       {#each albumRoots as node (node.id)}
                         {@render albumBranch(node)}
@@ -1753,16 +1784,16 @@
     margin-inline-start: 12px;
   }
   /*
-   * The Library's album tree: every icon at a level shares one column (42px at the top, with the
+   * The Library's album rows (the tree, and a pinned album with what is inside it): every icon at a level shares one column (42px at the top, with the
    * pinned rows), a twisty sits in the column before it, and each level steps in 16px.
    */
-  .fl-tree .nested-branch > .fl-branch {
+  .fl-album-rows .nested-branch > .fl-branch {
     padding-inline-start: 8px;
   }
-  .fl-tree .nested-branch > .fl-nested {
+  .fl-album-rows .nested-branch > .fl-nested {
     padding-inline-start: 58px;
   }
-  .fl-tree .nested-branch .nested-branch {
+  .fl-album-rows .nested-branch .nested-branch {
     margin-inline-start: 16px;
   }
   /*
