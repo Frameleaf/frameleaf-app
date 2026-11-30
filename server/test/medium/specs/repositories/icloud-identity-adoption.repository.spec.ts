@@ -1445,7 +1445,7 @@ describe('iCloud exact identity adoption', () => {
                   statement = 'claimGlobalLock';
                 } else if (template.includes('FROM public.icloud_connection') && template.includes('FOR UPDATE')) {
                   statement = 'claimConnectionLock';
-                } else if (template.includes("ORDER BY CASE WHEN status='committed'")) {
+                } else if (template.includes(`ORDER BY "connectionId",CASE WHEN status='committed'`)) {
                   statement = 'claimCandidate';
                 } else if (template.includes('sum("reservedBytes")')) {
                   statement = template.includes('WHERE "connectionId"=')

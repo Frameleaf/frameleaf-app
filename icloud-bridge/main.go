@@ -49,6 +49,9 @@ const (
 // wall-clock ceiling, so a large original on a slow link completes as long as it keeps moving.
 var downloadIdleTimeout = 2 * time.Minute
 
+// The pause before the one second try at opening a resource.
+var openRetryDelay = time.Second
+
 var capabilities = map[string]any{
 	"protocolVersion": 1, "rcloneVersion": fs.VersionTag, "rcloneCommit": revision,
 	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
@@ -92,11 +95,30 @@ type cursor struct {
 type fault struct {
 	status int
 	code   string
+	// A fixed tag naming where the request failed, for the diagnostic line only; never sent to the caller.
+	why string
 }
 
 func (e fault) Error() string { return e.code }
-func bad() error              { return fault{400, "invalid_request"} }
-func upstream() error         { return fault{502, "upstream_error"} }
+func bad() error              { return fault{status: 400, code: "invalid_request"} }
+func upstream() error         { return fault{status: 502, code: "upstream_error"} }
+
+// because names the place an upstream failure happened, from a fixed set of tags.
+func because(why string) error { return fault{status: 502, code: "upstream_error", why: why} }
+
+// unavailable is Apple answering that this one resource cannot be had: the record is gone, or it carries
+// no such file. The caller settles that item; the account and the bridge are fine.
+func unavailable(why string) error {
+	return fault{status: 404, code: "resource_unavailable", why: why}
+}
+
+// Diagnostics go to stderr, which the server logs: one line per failed request with the route, the
+// answer and a fixed tag. Never a URL, an identifier, a session value or anything Apple sent.
+var diagnostics io.Writer = os.Stderr
+
+func diagnose(route string, f fault) {
+	fmt.Fprintf(diagnostics, "icloud-bridge %s status=%d code=%s why=%s\n", route, f.status, f.code, f.why)
+}
 
 type bridge struct {
 	token [32]byte
@@ -121,7 +143,7 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	presented := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	sum := sha256.Sum256([]byte(presented))
 	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") || subtle.ConstantTimeCompare(sum[:], b.token[:]) != 1 {
-		writeError(w, fault{401, "unauthorized"})
+		writeError(w, fault{status: 401, code: "unauthorized"})
 		return
 	}
 	if r.URL.RawQuery != "" {
@@ -164,6 +186,14 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = bad()
 	}
 	if err != nil {
+		var f fault
+		if !errors.As(err, &f) {
+			f = fault{status: 502, code: "upstream_error", why: "unclassified"}
+		}
+		// A refused request is the caller's bug, not an event worth a line per attempt.
+		if f.status >= 404 {
+			diagnose(r.URL.Path, f)
+		}
 		writeError(w, err)
 	}
 }
@@ -172,12 +202,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 func writeError(w http.ResponseWriter, err error) {
-	f := fault{502, "upstream_error"}
+	f := fault{status: 502, code: "upstream_error"}
 	var typed fault
 	if errors.As(err, &typed) {
 		f = typed
 	}
-	messages := map[string]string{"invalid_request": "Invalid bridge request.", "unauthorized": "Authentication required.", "reauthentication_required": "Apple authentication must be renewed.", "device_approval_required": "Approve access on a trusted Apple device.", "resource_changed": "The source resource changed; refresh inventory.", "rate_limited": "The request was throttled; retry later.", "invalid_change_token": "The change cursor expired; refresh inventory.", "range_not_satisfiable": "The requested byte range is outside the resource.", "upstream_error": "The Apple request could not be completed.", "unsupported": "This operation is unsupported."}
+	messages := map[string]string{"invalid_request": "Invalid bridge request.", "unauthorized": "Authentication required.", "reauthentication_required": "Apple authentication must be renewed.", "device_approval_required": "Approve access on a trusted Apple device.", "resource_changed": "The source resource changed; refresh inventory.", "rate_limited": "The request was throttled; retry later.", "resource_unavailable": "The source no longer has this resource.", "invalid_change_token": "The change cursor expired; refresh inventory.", "range_not_satisfiable": "The requested byte range is outside the resource.", "upstream_error": "The Apple request could not be completed.", "unsupported": "This operation is unsupported."}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(f.status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"version": 1, "error": map[string]string{"code": f.code, "message": messages[f.code]}})
@@ -260,7 +290,7 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 	// Session validation is routine (every connected account, every sync); only credential actions
 	// are throttled per account.
 	if !b.allowAuth(accountKey(e.AppleID), q.Action != "validate") {
-		return fault{429, "rate_limited"}
+		return fault{status: 429, code: "rate_limited"}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
@@ -408,13 +438,13 @@ func (b *bridge) post(ctx context.Context, e *envelope, target string, body, res
 		}
 	}
 	if resp.StatusCode == 401 || resp.StatusCode == 421 {
-		return fault{409, "reauthentication_required"}
+		return fault{status: 409, code: "reauthentication_required"}
 	}
 	if resp.StatusCode == 423 {
-		return fault{409, "device_approval_required"}
+		return fault{status: 409, code: "device_approval_required"}
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return fault{429, "rate_limited"}
+		return fault{status: 429, code: "rate_limited"}
 	}
 	raw, err = io.ReadAll(io.LimitReader(resp.Body, maxMetadata+1))
 	if err != nil || len(raw) > maxMetadata {
@@ -452,10 +482,10 @@ func (f cloudFailure) err() error {
 		switch code {
 		case "":
 			continue
-		case "THROTTLED":
-			return fault{429, "rate_limited"}
+		case "THROTTLED", "TRY_AGAIN_LATER":
+			return fault{status: 429, code: "rate_limited"}
 		case "CHANGE_TOKEN_EXPIRED":
-			return fault{409, "invalid_change_token"}
+			return fault{status: 409, code: "invalid_change_token"}
 		default:
 			return upstream()
 		}
@@ -510,7 +540,7 @@ func validLibrary(l *library) bool {
 func endpoint(e *envelope, area, path string) (string, error) {
 	ws := e.Upstream.AccountInfo.Webservices[api.WsPhotos]
 	if ws == nil || ws.Status != "active" {
-		return "", fault{409, "reauthentication_required"}
+		return "", fault{status: 409, code: "reauthentication_required"}
 	}
 	root, err := url.Parse(ws.URL)
 	if err != nil || root.RawQuery != "" || root.Fragment != "" || (root.Path != "" && root.Path != "/") || validateURL(ws.URL) != nil {
@@ -564,7 +594,7 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		return err
 	}
 	if e.State != "connected" {
-		return fault{409, "reauthentication_required"}
+		return fault{status: 409, code: "reauthentication_required"}
 	}
 	if q.Limit == 0 {
 		q.Limit = 100
@@ -805,7 +835,7 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		return err
 	}
 	if e.State != "connected" {
-		return fault{409, "reauthentication_required"}
+		return fault{status: 409, code: "reauthentication_required"}
 	}
 	var out struct {
 		Records []struct {
@@ -823,29 +853,54 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 	touch := func() { idle.Reset(downloadIdleTimeout) }
 	lookup := map[string]any{"zoneID": q.Library.ZoneID, "records": []any{map[string]string{"recordName": q.RecordID}}}
 	if err = b.cloud(ctx, e, q.Library.Area, "records/lookup", lookup, &out); err != nil {
+		var f fault
+		if errors.As(err, &f) && f.code == "upstream_error" && f.why == "" {
+			f.why = "lookup"
+			return f
+		}
 		return err
 	}
-	if len(out.Records) != 1 || out.Records[0].ServerErrorCode != "" || out.Records[0].RecordName != q.RecordID {
-		return upstream()
+	// The lookup answered, so the idle allowance starts again for the transfer itself.
+	touch()
+	if len(out.Records) != 1 || out.Records[0].RecordName != q.RecordID {
+		return because("lookup_shape")
+	}
+	// A record's own error is exact protocol data, like a zone's: throttling backs the account off, a
+	// record that is gone is this item's answer, anything else stays an upstream failure.
+	switch code := out.Records[0].ServerErrorCode; code {
+	case "":
+	case "NOT_FOUND":
+		return unavailable("record_not_found")
+	default:
+		if err := (cloudFailure{ServerErrorCode: code}).err(); err != nil {
+			var f fault
+			if errors.As(err, &f) && f.code == "upstream_error" {
+				return because("record_error")
+			}
+			return err
+		}
 	}
 	var field struct {
 		Value map[string]json.RawMessage `json:"value"`
 	}
 	if json.Unmarshal(out.Records[0].Fields[q.ResourceKey], &field) != nil || len(field.Value) == 0 {
-		return upstream()
+		return unavailable("resource_field_missing")
 	}
 	value := field.Value
 	var target string
-	if json.Unmarshal(value["downloadURL"], &target) != nil || validateURL(target) != nil {
-		return upstream()
+	if json.Unmarshal(value["downloadURL"], &target) != nil || target == "" {
+		return unavailable("download_url_missing")
+	}
+	if validateURL(target) != nil {
+		return because("download_url_refused")
 	}
 	fp := resourceFingerprint(value)
 	if q.ExpectedFingerprint != "" && q.ExpectedFingerprint != fp {
-		return fault{409, "resource_changed"}
+		return fault{status: 409, code: "resource_changed"}
 	}
 	var size int64
 	if json.Unmarshal(value["size"], &size) != nil || size < 0 {
-		return upstream()
+		return because("size_invalid")
 	}
 	start, end, partial, err := parseRange(r.Header.Get("Range"), size)
 	if err != nil {
@@ -863,6 +918,15 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		return nil
 	}
 	body, typ, err := b.openResource(ctx, target, start, end, size, touch)
+	// Nothing has been sent yet, so a first open that failed for a passing reason is simply tried once more.
+	var opened fault
+	if errors.As(err, &opened) && opened.code == "upstream_error" && ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(openRetryDelay):
+			body, typ, err = b.openResource(ctx, target, start, end, size, touch)
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -888,6 +952,15 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		// Range, or restarts. A client that stopped reading, a stalled transfer or a used-up reopen
 		// budget ends it here.
 		if sink.err != nil || ctx.Err() != nil || reopens >= downloadReopenLimit {
+			why := "reopen_limit"
+			if sink.err != nil {
+				why = "caller_stopped_reading"
+			} else if r.Context().Err() != nil {
+				why = "caller_gone"
+			} else if ctx.Err() != nil {
+				why = "idle_timeout"
+			}
+			diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: why})
 			panic(http.ErrAbortHandler)
 		}
 		reopens++
@@ -895,6 +968,7 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		// never run on a nil interface, which would turn the abort into a logged runtime panic.
 		reopened, _, openErr := b.openResource(ctx, target, offset, end, size, touch)
 		if openErr != nil {
+			diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "reopen_failed"})
 			panic(http.ErrAbortHandler)
 		}
 		body = reopened
@@ -927,7 +1001,7 @@ func parseRange(header string, size int64) (start, end int64, partial bool, err 
 		end = min(end, size-1)
 	}
 	if start >= size {
-		return 0, 0, false, fault{416, "range_not_satisfiable"}
+		return 0, 0, false, fault{status: 416, code: "range_not_satisfiable"}
 	}
 	return start, end, true, nil
 }
@@ -949,7 +1023,7 @@ func (b *bridge) openResource(ctx context.Context, target string, offset, end, s
 	// Signed resource URLs are self-authorizing. Never forward Apple session cookies.
 	resp, err := b.http.Do(req)
 	if err != nil {
-		return nil, "", upstream()
+		return nil, "", because("open_transport")
 	}
 	typ := resp.Header.Get("Content-Type")
 	if typ == "" {
@@ -961,13 +1035,13 @@ func (b *bridge) openResource(ctx context.Context, target string, offset, end, s
 		var from, to, total int64
 		if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &from, &to, &total); err != nil || from != offset || to != end || total != size || (resp.ContentLength >= 0 && resp.ContentLength != want) {
 			resp.Body.Close()
-			return nil, "", upstream()
+			return nil, "", because("open_range_mismatch")
 		}
 		return resp.Body, typ, nil
 	case resp.StatusCode == http.StatusOK:
 		if resp.ContentLength >= 0 && resp.ContentLength != size {
 			resp.Body.Close()
-			return nil, "", upstream()
+			return nil, "", because("open_length_mismatch")
 		}
 		if offset > 0 {
 			if _, err := io.CopyN(io.Discard, touchReader{resp.Body, touch}, offset); err != nil {
@@ -976,9 +1050,12 @@ func (b *bridge) openResource(ctx context.Context, target string, offset, end, s
 			}
 		}
 		return limitedBody{io.LimitReader(resp.Body, want), resp.Body}, typ, nil
+	case resp.StatusCode == http.StatusTooManyRequests:
+		resp.Body.Close()
+		return nil, "", fault{status: 429, code: "rate_limited", why: "open_status_429"}
 	default:
 		resp.Body.Close()
-		return nil, "", upstream()
+		return nil, "", because("open_status_" + strconv.Itoa(resp.StatusCode))
 	}
 }
 
@@ -1052,7 +1129,7 @@ func publicIP(ip netip.Addr) bool {
 	return true
 }
 func safeClient() *http.Client {
-	transport := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: 60 * time.Second, IdleConnTimeout: 60 * time.Second, MaxIdleConns: 20}
+	transport := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: 60 * time.Second, IdleConnTimeout: 60 * time.Second, MaxIdleConns: 200, MaxIdleConnsPerHost: 100}
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil || port != "443" || !allowedHost(host) {

@@ -101,10 +101,32 @@ export const ICLOUD_MAX_CONNECTIONS = 20;
  */
 export const ICLOUD_RECORD_INTERVAL_MS = 5000;
 
+/**
+ * The staging folder itself is unusable, the same for every photo until someone fixes it. A full disk is not
+ * here: free space is judged against one photo's size, so one large video must not stop the rest.
+ */
+const STAGING_FOLDER_CODES = new Set(['staging_permissions_invalid', 'staging_overlaps_library', 'staging_symlink']);
+/** Apple's answer about one photo (it is gone from iCloud): that photo's to settle, and proof Apple is answering. */
+const ITEM_ANSWER_CODES = new Set(['resource_unavailable']);
+/**
+ * No answer at all: the bridge or Apple could not be reached. One of these is that photo's bad luck; only a run
+ * of them, with no answer in between, is an outage. Every other failure (the account, throttling, a broken
+ * session or configuration) is the same for every photo and stops or backs off the connection at once.
+ */
+const NO_ANSWER_CODES = new Set(['icloud_transport_failed', 'icloud_transport_timeout']);
+/** Downloads left unanswered in a row, with no answer in between, before the bridge or Apple is taken to be down. */
+export const ICLOUD_FAILED_DOWNLOADS_IN_A_ROW = 8;
+
 /** The run's transfers in flight, keyed by resource. A transfer never rejects here; its error waits in `error`. */
 type TransferPool = {
   running: Map<string, Promise<void>>;
   error?: { reason: unknown };
+  /** Downloads that failed since one last worked. */
+  failedInARow: number;
+  /** A download worked since the connection's count of transport failures was last cleared. */
+  downloaded: boolean;
+  /** The counts as last read, and how long reading them took: a large library's are not read at every record. */
+  counts?: { at: number; took: number; value: Record<string, number> };
   reconciledAt: number;
   /** When the run last recorded progress; a step's wait ends at the next record, not a fresh interval later. */
   recordedAt: number;
@@ -144,6 +166,21 @@ const failureCode = (error: unknown) =>
   error instanceof ICloudTransportError ? error.code : 'icloud_operation_failed';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Our own failures are thrown as a snake_case code (`staging_disk_full`); anything else is somebody's message. */
+const ownCode = (error: unknown) =>
+  error instanceof Error && /^[a-z]+(_[a-z]+)+$/.test(error.message) ? error.message : undefined;
+
+/** What kind of error it was, for a log line: never its message, which may quote a path or a value. */
+const errorKind = (error: unknown) => {
+  if (!(error instanceof Error)) {
+    return 'unknown';
+  }
+  const code = (error as NodeJS.ErrnoException).code;
+  return (
+    ownCode(error) ?? (typeof code === 'string' && /^[\w-]{1,40}$/.test(code) ? `${error.name} ${code}` : error.name)
+  );
+};
 
 /** The stable code for a connection that cannot run, translated by the client. */
 export const connectionStateCode = (connection: Pick<ICloudConnection, 'state' | 'lastError'>, fallback?: string) => {
@@ -818,7 +855,13 @@ export class ICloudSyncService {
         );
     }, ICLOUD_HEARTBEAT_MS);
     // FL-1724: transfers overlap steps, so every way out of the run waits for them first.
-    const pool: TransferPool = { running: new Map(), reconciledAt: 0, recordedAt: 0 };
+    const pool: TransferPool = {
+      running: new Map(),
+      reconciledAt: 0,
+      recordedAt: 0,
+      failedInARow: 0,
+      downloaded: false,
+    };
     const drain = async () => {
       await Promise.all(pool.running.values());
     };
@@ -850,6 +893,8 @@ export class ICloudSyncService {
         } catch (error) {
           await drain();
           const code = failureCode(error);
+          this.logger.warn(`iCloud sync run ${id}: step stopped: ${code} (${errorKind(error)})`);
+          await this.transportRecovered(connectionId, pool);
           await this.failure(connectionId, ownerId, error);
           const after = await this.repository.get(connectionId, ownerId);
           if (after?.state === 'connected') {
@@ -878,7 +923,16 @@ export class ICloudSyncService {
           continue;
         }
         pool.recordedAt = Date.now();
-        const written = await this.record(claim, connectionId, outcome === 'done' ? 'complete' : 'syncing', 0, true);
+        await this.transportRecovered(connectionId, pool);
+        const written = await this.record(
+          claim,
+          connectionId,
+          outcome === 'done' ? 'complete' : 'syncing',
+          0,
+          true,
+          // the last record of a run always reads fresh counts
+          outcome === 'done' ? undefined : pool,
+        );
         if (
           !written ||
           written.status === MediaOperationStatus.Cancelling ||
@@ -951,8 +1005,20 @@ export class ICloudSyncService {
       claimed++;
       pool.running.set(
         resource.id,
-        this.transfer(connection, resource, claim)
+        this.transfer(connection, resource, claim, pool)
           .catch((error: unknown) => {
+            const code = error instanceof ICloudTransportError ? error.code : undefined;
+            if (code === 'icloud_cancelled') {
+              // our own abort (a pause, a sign-in, a lost lease): it says nothing about the photo or the bridge
+              return;
+            }
+            if (code && ITEM_ANSWER_CODES.has(code)) {
+              pool.failedInARow = 0;
+              return;
+            }
+            if (code && NO_ANSWER_CODES.has(code) && ++pool.failedInARow < ICLOUD_FAILED_DOWNLOADS_IN_A_ROW) {
+              return;
+            }
             pool.error ??= { reason: error };
           })
           .finally(() => pool.running.delete(resource.id)),
@@ -1000,11 +1066,46 @@ export class ICloudSyncService {
   }
 
   /**
+   * the connection stops after eight transport failures; a download that worked since starts that count
+   * again, so it means eight with nothing getting through, not eight over a whole library.
+   */
+  private async transportRecovered(connectionId: string, pool: TransferPool): Promise<void> {
+    if (pool.downloaded) {
+      pool.downloaded = false;
+      try {
+        await this.repository.transportRecovered(connectionId);
+      } catch (error) {
+        // housekeeping: failing here must not keep a failure from being recorded
+        this.logger.warn(`iCloud connection ${connectionId}: ${message(error)}`);
+      }
+    }
+  }
+
+  /**
    * Real counts onto the run's row, and the lease renewed. The answer says whether to carry on.
    * `progressed` is a step that did work: it gives back the automatic retry an earlier lost claim spent (FL-1662).
    */
-  private async record(claim: Claim, connectionId: string, phase: string, idleWaits: number, progressed = false) {
-    const counts = await this.repository.counts(connectionId);
+  private async record(
+    claim: Claim,
+    connectionId: string,
+    phase: string,
+    idleWaits: number,
+    progressed = false,
+    pool?: TransferPool,
+  ) {
+    // Counting a library of hundreds of thousands takes a second or more. While a run is going the counts are
+    // read again only after twenty times as long as the last reading took, so they cost a twentieth of the
+    // database's time at most; a small library is still counted at every record.
+    // never more than a minute stale, however slow one reading was
+    const keep = pool?.counts ? Math.min(pool.counts.took * 20, 60_000) : 0;
+    let counts = pool?.counts && Date.now() - pool.counts.at < keep ? pool.counts.value : undefined;
+    if (!counts) {
+      const started = Date.now();
+      counts = await this.repository.counts(connectionId);
+      if (pool) {
+        pool.counts = { at: Date.now(), took: Date.now() - started, value: counts };
+      }
+    }
     const total = counts.resources ?? 0;
     const open = OPEN_RESOURCE_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
     const processed = Math.max(0, total - open);
@@ -1287,7 +1388,12 @@ export class ICloudSyncService {
       : this.repository.finish(resource, status, error, cleanup));
   }
 
-  private async transfer(connection: ICloudConnection, resource: ICloudResource, claim: Claim): Promise<void> {
+  private async transfer(
+    connection: ICloudConnection,
+    resource: ICloudResource,
+    claim: Claim,
+    pool: TransferPool,
+  ): Promise<void> {
     try {
       if (resource.status !== 'committed') {
         const authority = {
@@ -1328,6 +1434,8 @@ export class ICloudSyncService {
           }
           if (adopted === 'miss') {
             const path = await this.staging.download(connection, resource);
+            pool.failedInARow = 0;
+            pool.downloaded = true;
             const type = resource.source.type;
             if (type !== AssetType.Image && type !== AssetType.Video) {
               await this.finishResource(resource, 'unsupported', 'media_type_unsupported');
@@ -1379,13 +1487,19 @@ export class ICloudSyncService {
       await this.repository.finalize(resource, () => this.staging.cleanup(committed));
     } catch (error) {
       const editReason = editAuthorityReviewReason(error);
+      // Our own failures are thrown as a stable code (`staging_disk_full`, `source_size_mismatch`); that code is
+      // the reason kept on the item. Anything else is a message, which is logged and never stored.
+      const own = ownCode(error);
       const reason =
         editReason ??
         (error instanceof LocalEffectsPendingError
           ? 'local_effects_pending'
           : error instanceof ICloudTransportError
             ? error.code
-            : 'icloud_transfer_failed');
+            : (own ?? 'icloud_transfer_failed'));
+      if (reason !== 'icloud_cancelled') {
+        this.logger.warn(`iCloud item ${resource.id} not transferred: ${reason} (${errorKind(error)})`);
+      }
       const current = await this.repository.resource(resource.id);
       await this.finishResource(
         resource,
@@ -1398,6 +1512,10 @@ export class ICloudSyncService {
       }
       if (error instanceof ICloudTransportError) {
         throw error;
+      }
+      if (own && STAGING_FOLDER_CODES.has(own)) {
+        // the staging folder: every photo would fail the same way, so the connection says why
+        throw new ICloudTransportError(own);
       }
     }
   }

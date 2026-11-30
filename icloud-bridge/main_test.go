@@ -1038,3 +1038,118 @@ func (s stalledBody) Read([]byte) (int, error) {
 	return 0, s.ctx.Err()
 }
 func (stalledBody) Close() error { return nil }
+
+// A download that outlasts the server's request read timeout must still complete: the timeout bounds
+// reading the request, not the transfer. Served through a real http.Server, since a recorder has no deadlines.
+func TestDownloadOutlastsTheRequestReadTimeout(t *testing.T) {
+	const content = "abcdef"
+	b := newBridge([]byte(testToken))
+	b.http = downloadTransport(t, content, func(_ int, r *http.Request) *http.Response {
+		resp := response(content)
+		resp.Body = &tricklingBody{ctx: r.Context(), data: content, delay: 100 * time.Millisecond}
+		return resp
+	})
+	server := httptest.NewUnstartedServer(b)
+	server.Config.ReadTimeout = 200 * time.Millisecond
+	server.Start()
+	defer server.Close()
+	in := downloadRequest(t, "")
+	req, _ := http.NewRequest(http.MethodPost, server.URL+"/v1/download", in.Body)
+	req.Header = in.Header
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, err := io.ReadAll(resp.Body)
+	if err != nil || string(got) != content {
+		t.Fatalf("download cut off by the read timeout: %q %v", got, err)
+	}
+}
+
+func downloadFailure(t *testing.T, lookup string, serve func(call int, r *http.Request) *http.Response) (int, string, string) {
+	t.Helper()
+	previous, previousDelay := diagnostics, openRetryDelay
+	var lines bytes.Buffer
+	diagnostics, openRetryDelay = &lines, time.Millisecond
+	defer func() { diagnostics, openRetryDelay = previous, previousDelay }()
+	b := newBridge([]byte(testToken))
+	fetches := 0
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/records/lookup") {
+			return response(lookup), nil
+		}
+		fetches++
+		return serve(fetches, r), nil
+	})}
+	w := httptest.NewRecorder()
+	b.ServeHTTP(w, downloadRequest(t, ""))
+	var result struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &result)
+	if w.Code == 200 {
+		return w.Code, w.Body.String(), lines.String()
+	}
+	return w.Code, result.Error.Code, lines.String()
+}
+
+// One photo Apple no longer has is that photo's answer, told apart from Apple or the bridge being down.
+func TestDownloadTellsAMissingResourceFromAnOutage(t *testing.T) {
+	const good = `{"records":[{"recordName":"master-1","fields":{"resOriginalRes":{"value":{"downloadURL":"https://asset.icloud-content.com/fresh","size":3}}}}]}`
+	never := func(int, *http.Request) *http.Response { t.Fatal("opened a resource that was not offered"); return nil }
+	for _, tc := range []struct {
+		name, lookup string
+		status       int
+		code, why    string
+	}{
+		{"record gone", `{"records":[{"recordName":"master-1","serverErrorCode":"NOT_FOUND","reason":"SECRET"}]}`, 404, "resource_unavailable", "record_not_found"},
+		{"no such file on the record", `{"records":[{"recordName":"master-1","fields":{}}]}`, 404, "resource_unavailable", "resource_field_missing"},
+		{"no download address", `{"records":[{"recordName":"master-1","fields":{"resOriginalRes":{"value":{"size":3}}}}]}`, 404, "resource_unavailable", "download_url_missing"},
+		{"record throttled", `{"records":[{"recordName":"master-1","serverErrorCode":"THROTTLED"}]}`, 429, "rate_limited", ""},
+		{"record error", `{"records":[{"recordName":"master-1","serverErrorCode":"INTERNAL_ERROR"}]}`, 502, "upstream_error", "record_error"},
+		{"address off Apple", `{"records":[{"recordName":"master-1","fields":{"resOriginalRes":{"value":{"downloadURL":"https://example.com/SECRET","size":3}}}}]}`, 502, "upstream_error", "download_url_refused"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, code, lines := downloadFailure(t, tc.lookup, never)
+			if status != tc.status || code != tc.code || !strings.Contains(lines, "code="+tc.code+" why="+tc.why) || strings.Contains(lines, "SECRET") {
+				t.Fatalf("got %d %s, diagnostics %q", status, code, lines)
+			}
+		})
+	}
+	t.Run("content host throttled", func(t *testing.T) {
+		status, code, lines := downloadFailure(t, good, func(int, *http.Request) *http.Response {
+			resp := response("")
+			resp.StatusCode = http.StatusTooManyRequests
+			return resp
+		})
+		if status != 429 || code != "rate_limited" || !strings.Contains(lines, "why=open_status_429") {
+			t.Fatalf("got %d %s, diagnostics %q", status, code, lines)
+		}
+	})
+	t.Run("a first open that fails once is tried again", func(t *testing.T) {
+		status, body, _ := downloadFailure(t, good, func(call int, _ *http.Request) *http.Response {
+			if call == 1 {
+				resp := response("")
+				resp.StatusCode = http.StatusServiceUnavailable
+				return resp
+			}
+			return response("abc")
+		})
+		if status != 200 || body != "abc" {
+			t.Fatalf("got %d %q", status, body)
+		}
+	})
+	t.Run("a first open that keeps failing says where", func(t *testing.T) {
+		status, code, lines := downloadFailure(t, good, func(int, *http.Request) *http.Response {
+			resp := response("")
+			resp.StatusCode = http.StatusServiceUnavailable
+			return resp
+		})
+		if status != 502 || code != "upstream_error" || !strings.Contains(lines, "why=open_status_503") {
+			t.Fatalf("got %d %s, diagnostics %q", status, code, lines)
+		}
+	})
+}

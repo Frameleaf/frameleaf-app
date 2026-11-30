@@ -73,6 +73,7 @@ describe(ICloudSyncService.name, () => {
     finalize: vi.fn(),
     waitForClaim: vi.fn(),
     defer: vi.fn(),
+    transportRecovered: vi.fn(),
     counts: vi.fn(),
     get: vi.fn(),
     list: vi.fn(),
@@ -963,6 +964,119 @@ describe(ICloudSyncService.name, () => {
 
       expect(repository.defer).toHaveBeenCalledWith('connection', 'owner', 'rate_limited');
       expect(slowDoneAtRequeue).toBe(true);
+    });
+
+    it('carries on past one photo whose download fails, and forgets earlier failures once a download works', async () => {
+      const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+      repository.claim.mockReset();
+      repository.claim
+        .mockResolvedValueOnce(item('broken'))
+        .mockResolvedValueOnce(item('fine'))
+        .mockResolvedValue(undefined);
+      staging.download.mockImplementation((_connection: unknown, current: { id: string }) =>
+        current.id === 'broken'
+          ? Promise.reject(new ICloudTransportError('icloud_transport_failed'))
+          : Promise.resolve('/private/complete'),
+      );
+
+      await sut.run(operation(), 'token');
+
+      // the photo waits out its own back-off; the connection is not backed off or stopped for it
+      expect(repository.finish).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'broken' }),
+        expect.anything(),
+        'icloud_transport_failed',
+        expect.anything(),
+      );
+      expect(repository.defer).not.toHaveBeenCalled();
+      expect(repository.block).not.toHaveBeenCalled();
+      expect(staging.download).toHaveBeenCalledTimes(2);
+      expect(repository.transportRecovered).toHaveBeenCalledWith('connection');
+    });
+
+    it('backs the connection off once eight downloads in a row have failed', async () => {
+      const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+      repository.claim.mockReset();
+      for (let index = 0; index < 8; index++) {
+        repository.claim.mockResolvedValueOnce(item(`broken-${index}`));
+      }
+      repository.claim.mockResolvedValue(undefined);
+      staging.download.mockRejectedValue(new ICloudTransportError('icloud_transport_failed'));
+
+      await sut.run(operation(), 'token');
+
+      expect(staging.download).toHaveBeenCalledTimes(8);
+      expect(repository.defer).toHaveBeenCalledTimes(1);
+      expect(repository.defer).toHaveBeenCalledWith('connection', 'owner', 'icloud_transport_failed');
+      expect(repository.transportRecovered).not.toHaveBeenCalled();
+    });
+
+    it('does not take Apple to be down while it is still answering about photos', async () => {
+      const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+      repository.claim.mockReset();
+      for (let index = 0; index < 15; index++) {
+        repository.claim.mockResolvedValueOnce(item(index === 7 ? 'gone' : `unanswered-${index}`));
+      }
+      repository.claim.mockResolvedValue(undefined);
+      staging.download.mockImplementation((_connection: unknown, current: { id: string }) =>
+        Promise.reject(
+          new ICloudTransportError(current.id === 'gone' ? 'resource_unavailable' : 'icloud_transport_failed'),
+        ),
+      );
+
+      await sut.run(operation(), 'token');
+
+      // seven unanswered, one answer (that photo is gone from iCloud), seven unanswered: never eight in a row
+      expect(staging.download).toHaveBeenCalledTimes(15);
+      expect(repository.defer).not.toHaveBeenCalled();
+      expect(repository.block).not.toHaveBeenCalled();
+    });
+
+    it('stops the connection with the reason when the staging folder is unusable', async () => {
+      repository.claim.mockReset();
+      repository.claim.mockResolvedValueOnce({ ...resource, id: 'any' }).mockResolvedValue(undefined);
+      staging.download.mockRejectedValue(new Error('staging_permissions_invalid'));
+
+      await sut.run(operation(), 'token');
+
+      expect(repository.finish).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'any' }),
+        expect.anything(),
+        'staging_permissions_invalid',
+        expect.anything(),
+      );
+      expect(repository.block).toHaveBeenCalledWith('connection', 'owner', 'error', 'staging_permissions_invalid');
+    });
+
+    it('keeps a photo too large for the free space to itself, and never stores a stray message', async () => {
+      const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+      repository.claim.mockReset();
+      repository.claim
+        .mockResolvedValueOnce(item('huge'))
+        .mockResolvedValueOnce(item('cut-off'))
+        .mockResolvedValue(undefined);
+      staging.download.mockImplementation((_connection: unknown, current: { id: string }) =>
+        Promise.reject(new Error(current.id === 'huge' ? 'staging_disk_full' : 'aborted')),
+      );
+
+      await sut.run(operation(), 'token');
+
+      const reasons = Object.fromEntries(
+        repository.finish.mock.calls.map((call: unknown[]) => [(call[0] as { id: string }).id, call[2]]),
+      );
+      expect(reasons).toEqual({ huge: 'staging_disk_full', 'cut-off': 'icloud_transfer_failed' });
+      expect(repository.block).not.toHaveBeenCalled();
+      expect(repository.defer).not.toHaveBeenCalled();
+    });
+
+    it('stops at once for a failure every photo would share, such as a broken session', async () => {
+      repository.claim.mockReset();
+      repository.claim.mockResolvedValueOnce({ ...resource, id: 'any' }).mockResolvedValue(undefined);
+      staging.download.mockRejectedValue(new ICloudTransportError('icloud_session_invalid'));
+
+      await sut.run(operation(), 'token');
+
+      expect(repository.block).toHaveBeenCalledWith('connection', 'owner', 'error', 'icloud_session_invalid');
     });
 
     it('finishes the downloads it already claimed when a later claim fails (FL-1724)', async () => {
