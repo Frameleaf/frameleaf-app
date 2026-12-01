@@ -13,7 +13,8 @@
    * is shown as "Custom" and kept until another choice replaces it. Changes wait for the Save bar.
    *
    * ACCOUNT-P4: beside the tools, "Your sidebar" says back what the switches make, as they change. It
-   * is built by the rail's own `buildRailSections`, so it is the sidebar the Library really shows;
+   * is built by the rail's own `buildRailSections`, so its groups, order and names are the Library's (the
+   * albums, spaces and saved searches a person's own library adds are left out);
    * the Memories and People options are closed disclosures under their rows while the tool is on.
    */
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
@@ -137,7 +138,17 @@
       tags: on('tags'),
       folders: on('folders'),
       sharedLinks: on('shared_links'),
-    }).filter(({ destinations }) => destinations.length > 0),
+    })
+      .filter(({ destinations }) => destinations.length > 0)
+      // As the rail: a supporter is thanked instead of asked.
+      .map((section) => ({
+        ...section,
+        destinations: section.destinations.map((item) =>
+          item.id === 'support' && authManager.isPurchased
+            ? { ...item, labelKey: 'frameleaf_support_thanks' as Translations }
+            : item,
+        ),
+      })),
   );
   const added = $derived(new Set(shown.map((tool) => tool.rail)));
 
@@ -282,8 +293,8 @@
       <aside class="preview fl-continuous-corners" aria-label={$t('frameleaf_prefs_tools_sidebar')}>
         <h2>{$t('frameleaf_prefs_tools_sidebar')}</h2>
         {#each sections as section (section.id)}
-          <ul aria-label={section.labelKey ? $t(section.labelKey) : undefined}>
-            {#if section.labelKey}<li class="is-heading" role="presentation">{$t(section.labelKey)}</li>{/if}
+          {#if section.labelKey}<h3 id="preview-{section.id}">{$t(section.labelKey)}</h3>{/if}
+          <ul aria-labelledby={section.labelKey ? `preview-${section.id}` : undefined}>
             {#each section.destinations as item (item.id)}
               <li class:is-fixed={!added.has(item.id)}>
                 <Icon icon={item.icon} size="18" aria-hidden={true} />{$t(item.labelKey)}
@@ -365,13 +376,14 @@
   .preview li.is-fixed :global(svg) {
     color: inherit;
   }
-  .preview li.is-heading {
-    min-height: 28px;
+  .preview h3 {
+    margin: 0 0 calc(var(--fl-space-2) * -1);
+    padding: 0 var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 11px;
+    font-weight: 600;
     letter-spacing: 0.8px;
     text-transform: uppercase;
-    background: none;
   }
   .preview p {
     margin: 0;

@@ -55,6 +55,7 @@ const values = (overrides: Record<string, unknown> = {}) => ({
   'cast.gCastEnabled': false,
   'cast.adminDisabled': false,
   'recentlyAdded.sidebarWeb': false,
+  'pets.sidebarWeb': false,
   ...overrides,
 });
 
@@ -135,7 +136,7 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
     const items = within(preview)
       .getAllByRole('listitem')
       .map((item) => item.textContent?.trim());
-    // People is in the sidebar but turned off, so it is not there
+    // People is in the sidebar but turned off, and Pets is out of it, so People & pets is not there
     const rail = buildRailSections({
       ...defaultRailCapabilities(),
       search: true,
@@ -151,6 +152,20 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
     // The explore group runs in the rail's order, not the switches'
     expect(items.indexOf('Tags')).toBeLessThan(items.indexOf('Folders'));
     expect(within(preview).getByText('You added Folders and Tags. The grey ones are always there.')).toBeVisible();
+    // Only what the switches added stands out
+    const row = (name: string) => within(preview).getByText(name, { selector: 'li' });
+    expect(row('Folders')).not.toHaveClass('is-fixed');
+    expect(row('Tags')).not.toHaveClass('is-fixed');
+    expect(row('Favorites')).toHaveClass('is-fixed');
+    expect(row('Trash')).toHaveClass('is-fixed');
+  });
+
+  it('keeps People & pets in the sidebar, as added, while Pets alone is in it', () => {
+    tools.draft = values({ 'pets.sidebarWeb': true });
+    render(FeatureSettings);
+
+    const preview = screen.getByRole('complementary', { name: 'Your sidebar' });
+    expect(within(preview).getByText('People & pets', { selector: 'li' })).not.toHaveClass('is-fixed');
   });
 
   it('puts the Memories options under the Memories row while it is on, and none for People while it is off', async () => {
