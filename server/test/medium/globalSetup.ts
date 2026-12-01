@@ -30,6 +30,8 @@ const globalSetup = async () => {
   }
   const postgresContainer = await postgresImage
     .withExposedPorts(5432)
+    // Docker gives a container 64 MB of /dev/shm; parallel queries across many test workers outgrow it (FL-1881).
+    .withSharedMemorySize(1024 * 1024 * 1024)
     .withEnvironment({
       POSTGRES_PASSWORD: 'postgres',
       POSTGRES_USER: 'postgres',
