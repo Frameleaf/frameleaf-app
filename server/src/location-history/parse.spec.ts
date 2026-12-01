@@ -98,8 +98,12 @@ describe('location history files', () => {
     try {
       const zipPath = path.join(directory, 'takeout.zip');
       const archive = new ZipArchive();
-      archive.file(path.join(fixtures, 'Records.json'), { name: 'Takeout/Location History (Timeline)/Records.json' });
-      archive.file(path.join(fixtures, '2019_JULY.json'), {
+      // Appended as bytes so the order is fixed: the report names the kind of the first history file in
+      // the ZIP, and with `file` (added by path) the two have landed the other way round on CI.
+      archive.append(await readFile(path.join(fixtures, 'Records.json')), {
+        name: 'Takeout/Location History (Timeline)/Records.json',
+      });
+      archive.append(await readFile(path.join(fixtures, '2019_JULY.json')), {
         name: 'Takeout/Location History (Timeline)/Semantic Location History/2019/2019_JULY.json',
       });
       archive.append('{"cell": false}', { name: 'Takeout/Location History (Timeline)/Settings.json' });
