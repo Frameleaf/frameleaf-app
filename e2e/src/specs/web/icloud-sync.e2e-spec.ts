@@ -472,4 +472,45 @@ test.describe('iCloud Photos sync with a fake bridge (FL-68, FL-144)', () => {
     const { served } = await fixture.account(ACCOUNTS.frank.appleId);
     expect(served).toEqual(Object.fromEntries(items.map(({ name }) => [name, 1])));
   });
+
+  test('identity reuse consent saves, through the PIN for Locked items, and stays after a reload', async ({
+    context,
+    page,
+  }) => {
+    const user = await newUser(admin, 'weekly');
+    await setupPinCode({ pinCodeSetupDto: { pinCode: PIN } }, { headers: asBearerAuth(user.accessToken) });
+    await utils.setAuthCookies(context, user.accessToken);
+    await openICloud(page);
+    await connect(page, ACCOUNTS.carol);
+    await expect(badge(page)).toHaveText('Completed', { timeout: RUN_TIMEOUT });
+
+    const consent = page.getByRole('checkbox', { name: 'Allow identity reuse with weekly integrity verification' });
+    const locked = page.getByRole('checkbox', {
+      name: 'Include Locked and suppressed media in background verification',
+    });
+    const save = page.getByRole('button', { name: 'Save verification consent' });
+    await consent.check();
+    await locked.check();
+    // Locked items need the PIN; consent is chosen again once it is entered
+    await save.click();
+    await page.waitForURL(/pin-prompt/);
+    await page.locator('input.pin-input').fill(PIN);
+    await page.waitForURL(/section=icloud/);
+    await consent.check();
+    await locked.check();
+    await save.click();
+    await expect
+      .poll(async () => {
+        const { identityReuseAuthority } = await onlyConnection(user);
+        return identityReuseAuthority;
+      })
+      .toMatchObject({
+        enabled: true,
+        includeProtected: true,
+      });
+
+    await page.reload();
+    await expect(consent).toBeChecked();
+    await expect(locked).toBeChecked();
+  });
 });

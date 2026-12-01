@@ -315,6 +315,55 @@ describe(ICloudSyncService.name, () => {
     expect(repository.materialize).not.toHaveBeenCalled();
   });
 
+  it('asks the bridge for a listing page without holding the session lock, and drops an answer that went stale', async () => {
+    const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
+    repository.inventory.mockResolvedValue({ libraries: [{ id: 'lib', fields: library }], albums: [] });
+    let cursor = 'first';
+    repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+      Promise.resolve(scope === 'assets:lib' ? { complete: false, cursor } : { complete: true }),
+    );
+    let locked = false;
+    repository.withSession.mockImplementation(async (_id, _owner, callback) => {
+      locked = true;
+      try {
+        return (await callback(connection)).value;
+      } finally {
+        locked = false;
+      }
+    });
+    transport.inventory.mockImplementation(() => {
+      expect(locked).toBe(false);
+      return Promise.resolve({ session: {}, records: [], nextCursor: 'next', complete: false });
+    });
+    const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
+
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).toHaveBeenCalledTimes(1);
+    expect(repository.savePage).toHaveBeenCalledWith(connection.id, 'assets:lib', 'lib', [], 'next', false, undefined);
+
+    // another step moved the cursor while this one waited on the bridge: its answer is asked for again, never saved
+    vi.clearAllMocks();
+    transport.inventory.mockImplementationOnce(() => {
+      cursor = 'moved';
+      return Promise.resolve({ session: {}, records: [], nextCursor: 'stale', complete: false });
+    });
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).toHaveBeenCalledTimes(1);
+    expect(repository.savePage).not.toHaveBeenCalled();
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).toHaveBeenCalledTimes(2);
+    expect(repository.savePage).not.toHaveBeenCalledWith(
+      connection.id,
+      'assets:lib',
+      'lib',
+      [],
+      'stale',
+      false,
+      undefined,
+    );
+    expect(repository.savePage).toHaveBeenCalledWith(connection.id, 'assets:lib', 'lib', [], 'next', false, undefined);
+  });
+
   it('queues nothing early from a smart album page (FL-1685)', async () => {
     const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
     repository.inventory.mockResolvedValue({ libraries: [{ id: 'lib', fields: library }], albums: [] });
