@@ -14,9 +14,10 @@ import { BootstrapEventPriority, FrameleafWorker, JobName, JobStatus, QueueName 
 import { deferJobAdoption, publishJobResult, queueExecution } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { BaseService } from 'src/services/base.service.js';
+import { looksLikeDocument } from 'src/utils/documents.js';
 import { dot, l2Normalize, parseEmbedding } from 'src/utils/embedding.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
-import { isSmartSearchEnabled } from 'src/utils/misc.js';
+import { isOcrEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
 
 type BuiltInKind = keyof SystemConfig['smartAlbums']['builtIn'];
 
@@ -202,6 +203,17 @@ export class SmartAlbumService extends BaseService {
               getAssetVector,
             )
           : false;
+
+      // A word in a photo is not a document: once text reading is on, the photo must read as a page.
+      // One whose text is not read yet joins when it is (the text job asks for this kind again).
+      if (
+        kind === 'documents' &&
+        (hasTagMatch || hasClipMatch) &&
+        isOcrEnabled(machineLearning) &&
+        !looksLikeDocument(await this.ocrRepository.getByAssetId(assetId))
+      ) {
+        continue;
+      }
 
       if (hasTagMatch || hasClipMatch) {
         matchedKinds.add(kind);

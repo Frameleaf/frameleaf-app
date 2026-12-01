@@ -210,6 +210,27 @@ export const isRegionInsideCrop = (
   return boundingBoxOverlap(box, crop) >= 0.5;
 };
 
+/**
+ * A read "line" with no letter or digit is a shape mistaken for a mark (a hand or a box read as a
+ * hyphen). It is never text, so it is neither stored nor counted.
+ */
+export const hasReadableText = (text: string) => /[\p{L}\p{N}]/u.test(text);
+
+export const DOCUMENT_MIN_LINES = 6;
+export const DOCUMENT_MIN_CHARACTERS = 60;
+
+/**
+ * A page of text rather than a photo with a word in it: a can, a sign or a shirt reads as a line or
+ * two, a receipt, letter or ID card as many.
+ * ponytail: counts only, so a shelf of labels can still pass; add how much of the frame the text
+ * covers if that shows up.
+ */
+export const looksLikeDocument = (lines: Array<{ text: string }>) => {
+  const read = lines.filter((line) => hasReadableText(line.text));
+  const characters = read.reduce((total, line) => total + line.text.replaceAll(/\s/g, '').length, 0);
+  return read.length >= DOCUMENT_MIN_LINES && characters >= DOCUMENT_MIN_CHARACTERS;
+};
+
 export const lineConfidence = (line: Pick<DocumentOcrLine, 'boxScore' | 'textScore'>) =>
   Math.min(line.boxScore, line.textScore);
 

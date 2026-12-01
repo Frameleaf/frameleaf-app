@@ -9,7 +9,14 @@ import { OCR } from 'src/repositories/machine-learning.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getDimensions } from 'src/utils/asset.util.js';
 import { tokenizeForSearch } from 'src/utils/database.js';
-import { DocumentRegion, cropBoxOf, isRegionInsideCrop, printBackSearchText } from 'src/utils/documents.js';
+import {
+  DocumentRegion,
+  cropBoxOf,
+  hasReadableText,
+  isRegionInsideCrop,
+  looksLikeDocument,
+  printBackSearchText,
+} from 'src/utils/documents.js';
 import { isOcrEnabled } from 'src/utils/misc.js';
 
 @Injectable()
@@ -33,7 +40,7 @@ export class OcrService extends BaseService {
 
   @OnJob({ name: JobName.Ocr, queue: QueueName.Ocr })
   async handleOcr({ id }: JobOf<JobName.Ocr>): Promise<JobStatus> {
-    const { machineLearning } = await this.getConfig({ withCache: true });
+    const { machineLearning, smartAlbums } = await this.getConfig({ withCache: true });
     if (!isOcrEnabled(machineLearning)) {
       deferJobUntilDependency('workload-disabled');
       return JobStatus.Skipped;
@@ -62,6 +69,9 @@ export class OcrService extends BaseService {
       ownerId: await this.assetJobRepository.getOwnerId(id),
     });
     const ocrResults = await this.machineLearningRepository.ocr(selection, asset.previewFile, machineLearning.ocr);
+    // Decided before the publication, which a queue job defers past this handler. A crop is not
+    // weighed here: the album's own check reads the stored, visible lines.
+    const isDocument = looksLikeDocument(ocrResults.text.map((text) => ({ text })));
     await publishJobResult(async () => {
       const { ocrDataList, searchText } = this.parseOcrResults(id, ocrResults, await this.getCropVisibility(id));
       // FL-967: a back's text is filed under its front, with the owner's corrections, and never under the back
@@ -75,6 +85,13 @@ export class OcrService extends BaseService {
       }
       await this.assetRepository.upsertJobStatus({ assetId: id, ocrAt: new Date() });
     });
+    // The Documents album only takes a photo whose text was read as a page. One described before
+    // its text was read is looked at again now.
+    if (isDocument && smartAlbums.enabled && smartAlbums.builtIn.documents.enabled) {
+      await this.jobRepository.collectFollowups(() =>
+        this.jobRepository.queue({ name: JobName.SmartAlbumReevaluate, data: { id, kind: 'documents' } }),
+      );
+    }
 
     this.logger.debug(`Processed ${ocrResults.text.length} OCR result(s) for ${id}`);
     return JobStatus.Success;
@@ -104,6 +121,9 @@ export class OcrService extends BaseService {
     const searchTokens = [];
     for (let i = 0; i < text.length; i++) {
       const rawText = text[i];
+      if (!hasReadableText(rawText)) {
+        continue;
+      }
       const boxOffset = i * 8;
       const region = {
         x1: box[boxOffset],
