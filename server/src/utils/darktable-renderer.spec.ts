@@ -242,6 +242,28 @@ describe('pinned darktable adapter', () => {
     await expect(readFile(join(nativeDirectory!, 'developed.png'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('renders a preview on a scaled-down sensor, and a saved version at full resolution', async () => {
+    const sized = (call: number) => {
+      const args = mocks.exec.mock.calls[call][1] as string[];
+      return {
+        box: args.includes('--width') ? [args[args.indexOf('--width') + 1], args[args.indexOf('--height') + 1]] : null,
+        hq: args[args.indexOf('--hq') + 1],
+        // options after --core belong to the engine itself, not to the export
+        beforeCore: args.indexOf('--width') < args.indexOf('--core'),
+        threads: (mocks.exec.mock.calls[call][2].env as NodeJS.ProcessEnv).OMP_THREAD_LIMIT,
+      };
+    };
+    await renderDarktable(input, recipe, undefined, undefined, 1280);
+    for (const call of [1, 2]) {
+      expect(sized(call)).toEqual({ box: ['1280', '1280'], hq: 'false', beforeCore: true, threads: '4' });
+    }
+    mocks.exec.mockClear();
+    await renderDarktable(input, recipe);
+    for (const call of [1, 2]) {
+      expect(sized(call)).toMatchObject({ box: null, hq: 'true', threads: '1' });
+    }
+  });
+
   it.each([undefined, '8'])(
     'limits all three native children without changing the inherited parent limit %s',
     async (inheritedLimit) => {

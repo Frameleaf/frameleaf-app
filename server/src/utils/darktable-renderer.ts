@@ -34,6 +34,8 @@ export const DARKTABLE_RENDERER_VERSION =
   'frameleaf-darktable/2;darktable/5.6.2;20891f6c6fa7be995e5bf9dff9d1ee5062051773;lens-calibration/1;mask-geometry/1;omp-thread-limit/1';
 export const DARKTABLE_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 1024 ** 3;
+const PREVIEW_THREADS = 4;
+const MIN_PREVIEW_EDGE = 256;
 // ponytail: one native render per worker process; use shared admission if the deployment needs a global ceiling.
 let nativeRenderActive = false;
 export class NativeDevelopBusy extends ServiceUnavailableException {
@@ -46,14 +48,15 @@ export class NativeDevelopBusy extends ServiceUnavailableException {
 const literalExportPath = (path: string) => path.replaceAll(/[\\$]/g, String.raw`\$&`);
 
 /** An aborted execFile promise can reject before close; keep admission until the child is actually gone. */
-async function runDarktable(args: string[], signal: AbortSignal) {
+async function runDarktable(args: string[], signal: AbortSignal, threads = 1) {
   signal.throwIfAborted();
   const execution = execFile('darktable-cli', args, {
     signal,
     killSignal: 'SIGKILL',
     maxBuffer: 1024 * 1024,
     // Pin native OpenMP concurrency for repeatable pixels without changing the worker environment.
-    env: { ...process.env, OMP_THREAD_LIMIT: '1' },
+    // Previews are never stored, so they may use a few threads to answer a slider in seconds.
+    env: { ...process.env, OMP_THREAD_LIMIT: String(threads) },
   });
   trackQueueChild(execution.child);
   const closed = new Promise<void>((resolve) => execution.child.once('close', () => resolve()));
@@ -357,18 +360,29 @@ async function writeNativeMasks(
   return files;
 }
 
-/** Real native RAW processing. Both interactive and final output use this full-resolution sRGB pipeline. */
+/**
+ * Real native RAW processing: the same sRGB pipeline for interactive and final output. A saved version is
+ * rendered at full resolution. With `previewSize` (the longest edge in pixels) the engine scales the sensor
+ * down before the pipeline, as its own darkroom does: a full-resolution render per slider change took most
+ * of a minute, so the editor's preview never arrived.
+ */
 export async function renderDarktable(
   input: string,
   value: unknown,
   signal?: AbortSignal,
   bitmaps: ReadonlyMap<string, DevelopBitmap> = new Map(),
+  previewSize?: number,
 ): Promise<Buffer> {
-  return renderNative(input, { recipe: DarktableDevelopRecipeSchema.parse(value) }, signal, bitmaps);
+  return renderNative(input, { recipe: DarktableDevelopRecipeSchema.parse(value) }, signal, bitmaps, previewSize);
 }
 
-export async function renderDarktableHistory(input: string, history: unknown, signal?: AbortSignal): Promise<Buffer> {
-  return renderNative(input, { history: validateNativeHistory(history) }, signal);
+export async function renderDarktableHistory(
+  input: string,
+  history: unknown,
+  signal?: AbortSignal,
+  previewSize?: number,
+): Promise<Buffer> {
+  return renderNative(input, { history: validateNativeHistory(history) }, signal, undefined, previewSize);
 }
 
 async function renderNative(
@@ -376,6 +390,7 @@ async function renderNative(
   value: { recipe: DarktableDevelopRecipe } | { history: NativeHistory },
   signal?: AbortSignal,
   bitmaps: ReadonlyMap<string, DevelopBitmap> = new Map(),
+  previewSize?: number,
 ): Promise<Buffer> {
   signal?.throwIfAborted();
   if (nativeRenderActive) {
@@ -402,7 +417,12 @@ async function renderNative(
     await copyFile(input, source, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
     await chmod(source, 0o400);
     abort.throwIfAborted();
+    // ponytail: four threads for a preview; read the worker's processor share if previews ever queue up.
+    const threads = previewSize ? PREVIEW_THREADS : 1;
+    // A tiny bounding box truncates the shorter image edge to zero.
+    const box = previewSize ? String(Math.max(MIN_PREVIEW_EDGE, Math.round(previewSize))) : undefined;
     const common = [
+      ...(box ? ['--width', box, '--height', box] : []),
       '--library',
       library,
       '--apply-custom-presets',
@@ -412,7 +432,7 @@ async function renderNative(
       '--icc-intent',
       'RELATIVE_COLORIMETRIC',
       '--hq',
-      'true',
+      box ? 'false' : 'true',
       '--upscale',
       'false',
       '--core',
@@ -431,12 +451,12 @@ async function renderNative(
     if ('history' in value) {
       const sidecar = join(directory, 'history.xmp');
       await writeFile(sidecar, nativeHistoryXmp(value.history), { mode: 0o600, flag: 'wx' });
-      await runDarktable([source, sidecar, literalExportPath(output), ...common], abort);
+      await runDarktable([source, sidecar, literalExportPath(output), ...common], abort, threads);
     } else {
       const recipe = value.recipe;
-      // Native-size initialization avoids a tiny bounding box truncating the shorter image edge to zero.
+      // The engine writes its camera-specific history here; a preview's box is never tiny (MIN_PREVIEW_EDGE).
       const bootstrap = join(directory, 'bootstrap.png');
-      await runDarktable([source, literalExportPath(bootstrap), ...common], abort);
+      await runDarktable([source, literalExportPath(bootstrap), ...common], abort, threads);
       abort.throwIfAborted();
       if ((await stat(bootstrap)).size > MAX_OUTPUT_BYTES) {
         throw new Error('Invalid native bootstrap output size');
@@ -444,7 +464,7 @@ async function renderNative(
       await rm(bootstrap); // Only the native history is needed; do not retain two full-resolution PNGs.
       const masks = await writeNativeMasks(library, directory, recipe, bitmaps, abort);
       const { rotatedMasks } = prepareNativeHistory(library, recipe, masks);
-      const rendered = await runDarktable([source, literalExportPath(output), ...common], abort);
+      const rendered = await runDarktable([source, literalExportPath(output), ...common], abort, threads);
       if (
         recipe.lensCorrection &&
         !recipe.sensorCanvas &&

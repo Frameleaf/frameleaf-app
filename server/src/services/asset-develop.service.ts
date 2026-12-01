@@ -429,11 +429,11 @@ export class AssetDevelopService {
     const viewerId = lockedViewerOf(auth);
     const native =
       recipe.version === 2
-        ? await this.renderNativeRecipe(source, recipe, viewerId, undefined, signal)
+        ? await this.renderNativeRecipe(source, recipe, viewerId, undefined, signal, dto.size)
         : recipe.version === 1 && nativeHistoryForRecipe(recipe)
-          ? await this.renderImportedNative(source, recipe, viewerId, 0, undefined, signal)
+          ? await this.renderImportedNative(source, recipe, viewerId, 0, undefined, signal, dto.size)
           : undefined;
-    // Legacy recipes decode at preview scale; native previews share the full-resolution final pipeline.
+    // Both decode at preview scale; a native preview is the final pipeline on a scaled-down sensor.
     const keyframe = recipe.version === 1 ? recipe.keyFrame : undefined;
     const decoded =
       native ??
@@ -1782,6 +1782,7 @@ export class AssetDevelopService {
     viewerId: string | null | undefined,
     revisionId?: string,
     signal?: AbortSignal,
+    previewSize?: number,
   ) {
     if (!mimeTypes.isRaw(source.originalFileName)) {
       throw new BadRequestException('Native develop recipes require a RAW original');
@@ -1794,7 +1795,7 @@ export class AssetDevelopService {
         .filter((mask) => mask.enabled && mask.artifact)
         .map((mask) => mask.artifact!);
       const bitmaps = await this.loadArtifacts(source, artifacts, AssetDevelopArtifactKind.Mask, viewerId);
-      const buffer = await renderDarktable(source.originalPath, recipe, abort, bitmaps);
+      const buffer = await renderDarktable(source.originalPath, recipe, abort, bitmaps, previewSize);
       const { width, height } = await this.mediaRepository.getImageMetadata(buffer);
       abort.throwIfAborted();
       return {
@@ -1815,6 +1816,7 @@ export class AssetDevelopService {
     seed: number,
     revisionId?: string,
     signal?: AbortSignal,
+    previewSize?: number,
   ): Promise<{
     data: Buffer;
     nativeBuffer?: Buffer;
@@ -1826,7 +1828,10 @@ export class AssetDevelopService {
     if (!mimeTypes.isRaw(source.originalFileName))
       throw new BadRequestException('Native develop recipes require a RAW original');
     return this.withRenderCancellation(revisionId, signal, async (abort) => {
-      const buffer = await renderDarktableHistory(source.originalPath, history, abort);
+      // Quick edits on top (crop, detail) are applied here afterwards and need the full frame to work from.
+      // ponytail: those previews stay full resolution; scale the box by the crop if they prove too slow.
+      const size = isIdentityDevelop(recipe) ? previewSize : undefined;
+      const buffer = await renderDarktableHistory(source.originalPath, history, abort, size);
       if (isIdentityDevelop(recipe)) {
         const { width, height } = await this.mediaRepository.getImageMetadata(buffer);
         return {
