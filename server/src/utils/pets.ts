@@ -12,7 +12,7 @@ import { PetObservationState, PetSpecies } from 'src/enum.js';
 export const PET_NAME_MAX_LENGTH = 100;
 
 /** A durable decision, reduced to what the review rules need. */
-export interface DurableDecision {
+export interface DurableDecision extends StoredRegion {
   assetId: string;
   petId: string;
   state: PetObservationState;
@@ -57,16 +57,26 @@ const decisionKey = (assetId: string, petId: string) => `${assetId}:${petId}`;
  * reappearing in the queue. A photo the owner already confirmed a pet in is settled, so no
  * other pet is asked about it either; a second pet in the same photo is added from the viewer.
  */
-export const filterReviewedCandidates = <T extends ProposedCandidate>(
+export const filterReviewedCandidates = <T extends ProposedCandidate & StoredRegion>(
   candidates: T[],
   decisions: DurableDecision[],
 ): T[] => {
   const answered = new Set(decisions.map(({ assetId, petId }) => decisionKey(assetId, petId)));
-  const settled = new Set(
-    decisions.filter(({ state }) => state === PetObservationState.Confirmed).map(({ assetId }) => assetId),
+  const confirmed = Map.groupBy(
+    decisions.filter(({ state }) => state === PetObservationState.Confirmed),
+    ({ assetId }) => assetId,
   );
+  // A proposal for one placed animal stays open when another animal in the photo was named (FL-1880),
+  // and goes once that animal itself was. A whole-photo proposal cannot tell the animals apart, so a
+  // named photo settles it.
+  const settled = (candidate: T) => {
+    const named = confirmed.get(candidate.assetId) ?? [];
+    return placesAnimal(candidate)
+      ? named.some((decision) => placesAnimal(decision) && isSameAnimal(decision, candidate))
+      : named.length > 0;
+  };
   return candidates.filter(
-    (candidate) => !settled.has(candidate.assetId) && !answered.has(decisionKey(candidate.assetId, candidate.petId)),
+    (candidate) => !settled(candidate) && !answered.has(decisionKey(candidate.assetId, candidate.petId)),
   );
 };
 
@@ -155,15 +165,26 @@ export const detectionsToReplace = <T extends ModelRevision & { id: string }>(
 
 /**
  * The pinned revision of the matcher below. It is part of every detection's `modelRevision`, with
- * the CLIP model name, so changing either the rules here or the CLIP model makes every stored
- * detection stale and a rerun replaces them (`detectionsToReplace`). Bump it when a threshold,
- * prompt or scoring rule changes.
+ * the detector, identity and CLIP model names, so changing the rules here or any of the models makes
+ * every stored detection stale and a rerun replaces them (`detectionsToReplace`). Bump it when a
+ * threshold, prompt or scoring rule changes.
  */
-export const PET_MATCHER_REVISION = 'clip-knn-1';
+export const PET_MATCHER_REVISION = 'animal-knn-1';
+
+/** FL-1880: the models the worker serves for the `pet-recognition` task (huggingface.co/frameleaf/<name>). */
+export const PET_DETECTOR_MODEL = 'dfine-s-coco';
+/** The species that detector was taught. A photo that reads as any other keeps the whole-photo reading. */
+export const PET_DETECTOR_SPECIES: ReadonlySet<PetSpecies> = new Set([
+  PetSpecies.Cat,
+  PetSpecies.Dog,
+  PetSpecies.Bird,
+  PetSpecies.Horse,
+]);
+export const PET_IDENTITY_MODEL = 'dinov2-s-reg4';
 
 export const petRecognitionRun = (clipModelName: string): ModelRevision => ({
-  modelName: clipModelName,
-  modelRevision: `${PET_MATCHER_REVISION}:${clipModelName}`,
+  modelName: PET_IDENTITY_MODEL,
+  modelRevision: `${PET_MATCHER_REVISION}:${PET_DETECTOR_MODEL}:${PET_IDENTITY_MODEL}:${clipModelName}`,
 });
 
 /** Zero-shot prompts for the species the owner can pick. `Other` has no prompt of its own. */
@@ -203,6 +224,25 @@ export const PET_RECOGNITION_THRESHOLDS = {
   neighbours: 3,
   /** The most confirmed photos per pet the matcher compares against, newest first. */
   referencesPerPet: 50,
+} as const;
+
+/**
+ * Per animal (FL-1880). Similarities are between DINOv2 embeddings of animal crops, calibrated on 150
+ * cats and 592 dogs with three confirmed photos each in a five-pet household: at 0.7, 96% of a known
+ * cat's photos and 72% of a known dog's are proposed, and 20% of strange cats and 1% of strange dogs
+ * get a proposal. ponytail: one bar for every species; split it per species if review fills with strangers.
+ */
+export const PET_ANIMAL_THRESHOLDS = {
+  /** The detector must be at least this sure a box holds a pet. */
+  detectorScore: 0.4,
+  /**
+   * The detector looks at a photo whose animal prompts take at least this share, far below
+   * `animalProbability`, so a pet that is small in the scene is still found.
+   */
+  detectorGate: 0.1,
+  candidateSimilarity: 0.7,
+  confidentSimilarity: 0.8,
+  neighbours: 3,
 } as const;
 
 export interface SpeciesReading {
@@ -338,3 +378,162 @@ export const isStaleRegion = (
   observation.boundingBoxX1 !== null &&
   observation.sourceChecksum !== null &&
   !observation.sourceChecksum.equals(currentChecksum);
+
+/* -------------------------------------------------------------------------------------------- */
+/* Recognition per animal: a detector places each animal, an identity model embeds it           */
+/* -------------------------------------------------------------------------------------------- */
+
+/** A region in the pixel space of the image it was measured on. */
+export interface PetRegion {
+  boundingBoxX1: number;
+  boundingBoxY1: number;
+  boundingBoxX2: number;
+  boundingBoxY2: number;
+  imageWidth: number;
+  imageHeight: number;
+}
+
+/** A region as a row stores it: every part may be missing (a whole-photo answer, a rejection). */
+export type StoredRegion = { [K in keyof PetRegion]?: number | null };
+
+/** One animal the detector placed in a photo, with the identity model's unit embedding of its crop. */
+export interface DetectedAnimal extends PetRegion {
+  id: string;
+  species: PetSpecies | null;
+  embedding: Float32Array;
+}
+
+const REGION_THRESHOLDS = {
+  /** A region covering this share of the photo is a whole-photo answer: it places no animal. */
+  wholePhotoArea: 0.95,
+  /** A drawn or accepted region points at the detection it overlaps at least this much. */
+  sameAnimalOverlap: 0.3,
+} as const;
+
+/** Fractions of the image, so regions measured on a preview and on the original compare. */
+const asFractions = (region: PetRegion) => ({
+  x1: region.boundingBoxX1 / region.imageWidth,
+  y1: region.boundingBoxY1 / region.imageHeight,
+  x2: region.boundingBoxX2 / region.imageWidth,
+  y2: region.boundingBoxY2 / region.imageHeight,
+});
+
+const hasArea = (region: StoredRegion | null | undefined): region is PetRegion =>
+  !!region &&
+  [region.boundingBoxX1, region.boundingBoxY1, region.boundingBoxX2, region.boundingBoxY2].every(
+    (value) => typeof value === 'number',
+  ) &&
+  (region.imageWidth ?? 0) > 0 &&
+  (region.imageHeight ?? 0) > 0;
+
+/** Whether a region says where the animal is. Null, empty and whole-photo regions do not. */
+export const placesAnimal = (region: StoredRegion | null | undefined): region is PetRegion => {
+  if (!hasArea(region)) {
+    return false;
+  }
+  const { x1, y1, x2, y2 } = asFractions(region);
+  const area = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  return area > 0 && area < REGION_THRESHOLDS.wholePhotoArea;
+};
+
+/** Intersection over union of two regions, each relative to its own image. */
+export const regionOverlap = (a: PetRegion, b: PetRegion): number => {
+  const [p, q] = [asFractions(a), asFractions(b)];
+  const width = Math.min(p.x2, q.x2) - Math.max(p.x1, q.x1);
+  const height = Math.min(p.y2, q.y2) - Math.max(p.y1, q.y1);
+  if (width <= 0 || height <= 0) {
+    return 0;
+  }
+  const intersection = width * height;
+  const union = (p.x2 - p.x1) * (p.y2 - p.y1) + (q.x2 - q.x1) * (q.y2 - q.y1) - intersection;
+  return union > 0 ? intersection / union : 0;
+};
+
+/** Whether two regions of one photo are about the same animal. */
+export const isSameAnimal = (a: PetRegion, b: PetRegion): boolean =>
+  regionOverlap(a, b) >= REGION_THRESHOLDS.sameAnimalOverlap;
+
+/**
+ * Which detected animal a confirmed observation is about.
+ *
+ * A region that places the animal names the detection it overlaps most. A whole-photo
+ * confirmation ("this pet is in this photo") only names an animal when the photo has exactly one
+ * the pet could be; with two dogs in the frame it does not say which, so it teaches nothing.
+ * A region drawn on an original that was since replaced (`staleAt`) is read the same way: the pet is
+ * still in the photo, but the box is about the old picture.
+ * ponytail: ambiguous whole-photo confirmations are skipped; pick by agreement with the pet's
+ * other references if too many confirmations go unused.
+ */
+export const observedAnimal = <T extends DetectedAnimal>(
+  observation: StoredRegion & { staleAt?: Date | null },
+  petSpecies: PetSpecies,
+  detections: T[],
+): T | null => {
+  if (!observation.staleAt && placesAnimal(observation)) {
+    let best: { detection: T; overlap: number } | null = null;
+    for (const detection of detections) {
+      const overlap = regionOverlap(observation, detection);
+      if (overlap >= REGION_THRESHOLDS.sameAnimalOverlap && (!best || overlap > best.overlap)) {
+        best = { detection, overlap };
+      }
+    }
+    return best?.detection ?? null;
+  }
+  const compatible = detections.filter(({ species }) => isSpeciesCompatible(petSpecies, species));
+  return compatible.length === 1 ? compatible[0] : null;
+};
+
+export interface AnimalMatchThresholds {
+  /** A pet is proposed for an animal at or above this similarity to its confirmed animals. */
+  candidateSimilarity: number;
+  /** At or above this a proposal is a confident match. Still only a proposal. */
+  confidentSimilarity: number;
+  /** How many of a pet's closest confirmed animals the similarity averages. */
+  neighbours: number;
+}
+
+export interface AnimalMatch extends PetMatch {
+  detectionId: string;
+}
+
+/**
+ * Which pet to propose for which animal in one photo.
+ *
+ * Each animal is compared on its own, so two pets in one photo each get their proposal. A pet is
+ * one animal: it is proposed for the animal it matches best and no other. An animal the owner
+ * already named (`settledDetectionIds`) gets no proposal, and a pet the owner already answered
+ * for this photo, either way, is never proposed. Nothing here confirms anything.
+ */
+export const matchAnimals = (
+  detections: DetectedAnimal[],
+  references: PetReference[],
+  answeredPetIds: ReadonlySet<string>,
+  settledDetectionIds: ReadonlySet<string>,
+  thresholds: AnimalMatchThresholds,
+): AnimalMatch[] => {
+  const scored: AnimalMatch[] = [];
+  for (const detection of detections) {
+    if (settledDetectionIds.has(detection.id)) {
+      continue;
+    }
+    for (const pet of references) {
+      if (answeredPetIds.has(pet.petId) || !isSpeciesCompatible(pet.species, detection.species)) {
+        continue;
+      }
+      const score = neighbourSimilarity(detection.embedding, pet.embeddings, thresholds.neighbours);
+      if (score >= thresholds.candidateSimilarity) {
+        scored.push({
+          detectionId: detection.id,
+          petId: pet.petId,
+          score: Math.min(1, score),
+          confident: score >= thresholds.confidentSimilarity,
+        });
+      }
+    }
+  }
+  scored.sort(
+    (a, b) => b.score - a.score || a.petId.localeCompare(b.petId) || a.detectionId.localeCompare(b.detectionId),
+  );
+  const proposed = new Set<string>();
+  return scored.filter(({ petId }) => !proposed.has(petId) && !!proposed.add(petId));
+};

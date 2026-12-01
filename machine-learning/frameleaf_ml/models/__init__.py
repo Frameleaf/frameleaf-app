@@ -31,6 +31,10 @@ def get_model_class(model_name: str, model_type: ModelType, model_task: ModelTas
         from frameleaf_ml.models.scan_split import ScanSplitModel
 
         return ScanSplitModel
+    if model_task == ModelTask.PET_RECOGNITION and model_type in (ModelType.DETECTION, ModelType.RECOGNITION):
+        from frameleaf_ml.models.pet_recognition import PetDetector, PetEmbedder
+
+        return PetDetector if model_type == ModelType.DETECTION else PetEmbedder
     if model_task == ModelTask.TRANSCRIBE and model_type == ModelType.AUDIO:
         from frameleaf_ml.models.transcribe import TranscribeModel
 

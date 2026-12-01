@@ -125,6 +125,14 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 24: the server's own AI after pet recognition per animal (FL-1880)
+
+Epoch 24 appends nine processor profiles for runtime source `2317badd` (`2317baddc5be676dbdebbb93f988c09672fcfba2`, kept on branch `aj/fl-1880-runtime-source`): the image encoder and both text encoders of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli`. `model-spaces.json` epoch 13 gives each model's three a space. Nothing before them changes.
+
+Why: FL-1880 added `models/pet_recognition.py` and changed `models/__init__.py` and `schemas.py` (the `pet-recognition` task: an animal detector and an identity embedding per animal), so the preprocessing identity became `ac1d9754…`. None of them changes a search model's input or output.
+
+How: `machine-learning/scripts/recut_desktop_catalogue.py`. All nine reproduced their reference output (`ready-cpu`, macOS arm64, onnxruntime 1.31.0).
+
 ## Epoch 23: the server's own AI after the 1.3.0 worker fixes (FL-1862)
 
 Epoch 23 appends nine processor profiles for runtime source `6b841ea9` (`6b841ea98948d3da0f9a75f49406f615bc8c9280`, kept on branch `aj/fl-1862-runtime-source`): the image encoder and both text encoders of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli`. `model-spaces.json` epoch 12 gives each model's three a space. Nothing before them changes.

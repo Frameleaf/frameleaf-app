@@ -47,7 +47,13 @@ const run = (status: string, processedCount: number) => ({
 });
 
 const setup = async (context: BrowserContext, initial: Recognition) => {
-  const state = { recognition: initial, calls: [] as string[], searches: [] as unknown[], buckets: [] as URL[] };
+  const state = {
+    recognition: initial,
+    candidates: [] as Record<string, unknown>[],
+    calls: [] as string[],
+    searches: [] as unknown[],
+    buckets: [] as URL[],
+  };
   await context.routeWebSocket('**/socket.io/**', () => {
     // This UI fixture has no authenticated socket session.
   });
@@ -66,7 +72,7 @@ const setup = async (context: BrowserContext, initial: Recognition) => {
     if (pathname === '/api/pets/candidates') {
       return route.fulfill({
         json: {
-          candidates: [],
+          candidates: state.candidates,
           recognition: state.recognition,
           recognitionAvailable: state.recognition.available,
           recognitionUnavailableReason: state.recognition.detail,
@@ -115,6 +121,24 @@ const available = (destination: Destination): Recognition => ({
   detail: null,
   hasConfirmedPhotos: true,
   run: null,
+});
+
+/** FL-1880: a proposal about the region `box` of a 1536 x 1024 photo. */
+const candidate = (id: string, assetId: string, box: [number, number, number, number]) => ({
+  id,
+  petId,
+  assetId,
+  assetChecksum: 'c3Vt',
+  score: 0.86,
+  detectedSpecies: 'cat',
+  modelName: 'dinov2-s-reg4',
+  modelRevision: 'animal-knn-1',
+  boundingBoxX1: box[0],
+  boundingBoxY1: box[1],
+  boundingBoxX2: box[2],
+  boundingBoxY2: box[3],
+  imageWidth: 1536,
+  imageHeight: 1024,
 });
 
 test.describe('pet recognition', () => {
@@ -210,5 +234,38 @@ test.describe('pet recognition', () => {
     await expect.poll(() => state.buckets.length).toBeGreaterThan(0);
     expect(state.buckets[0].searchParams.get('petId')).toBe(petId);
     expect(state.buckets[0].searchParams.get('visibility')).toBe('timeline');
+  });
+
+  test('a suggestion shows each animal on its own, outlined on the photo it was found in (FL-1880)', async ({
+    context,
+    page,
+  }) => {
+    const state = await setup(context, available({ kind: 'local', name: 'This server' }));
+    const together = '00000000-0000-4000-8000-0000000000d1';
+    state.candidates = [
+      candidate('00000000-0000-4000-8000-0000000000e1', together, [100, 300, 700, 1000]),
+      candidate('00000000-0000-4000-8000-0000000000e2', together, [540, 300, 1100, 1024]),
+      // a whole-photo reading (a species the detector does not know): no outline, no crop
+      candidate('00000000-0000-4000-8000-0000000000e3', '00000000-0000-4000-8000-0000000000d2', [0, 0, 1536, 1024]),
+    ];
+    const pixel = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    await context.route('**/api/assets/*/thumbnail*', (route) =>
+      route.fulfill({ contentType: 'image/png', body: pixel }),
+    );
+    await page.goto('/pets');
+
+    const review = page.getByRole('region', { name: 'Suggestions' });
+    await expect(review.getByText('Is this Miso?')).toHaveCount(3);
+    const photos = review.locator('.group');
+    await expect(photos).toHaveCount(2);
+    await expect(photos.nth(0).locator('.source i')).toHaveCount(2);
+    await expect(photos.nth(0).locator('.crop')).toHaveCount(2);
+    await expect(photos.nth(0).locator('.source')).toHaveCSS('background-image', /size=preview/);
+    // the region is in the pixels of the unedited preview, so that is the picture asked for
+    await expect(photos.nth(0).locator('.source')).toHaveCSS('background-image', /edited=false/);
+    await expect(photos.nth(1).locator('.source, .crop')).toHaveCount(0);
   });
 });

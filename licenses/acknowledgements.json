@@ -692,6 +692,38 @@
     {
       "status": "looked-up",
       "notice": null,
+      "id": "pet-detection",
+      "group": "library-models",
+      "name": "D-FINE-S pet detection (ONNX)",
+      "author": "Yansong Peng and others, University of Science and Technology of China; ONNX export by Frameleaf",
+      "licence": "Apache-2.0",
+      "link": "https://github.com/Peterande/D-FINE",
+      "shipped": "downloaded",
+      "noticeFiles": [
+        "licenses/texts/apache-2.0.txt"
+      ],
+      "covers": [],
+      "source": "Hugging Face card ustc-community/dfine-small-coco (license: apache-2.0); the export is served from the Frameleaf organisation on Hugging Face (huggingface.co/frameleaf/dfine-s-coco)"
+    },
+    {
+      "status": "looked-up",
+      "notice": null,
+      "id": "pet-identity",
+      "group": "library-models",
+      "name": "DINOv2 ViT-S/14 with registers, pet identity (ONNX)",
+      "author": "Meta AI; ONNX export by Frameleaf",
+      "licence": "Apache-2.0",
+      "link": "https://github.com/facebookresearch/dinov2",
+      "shipped": "downloaded",
+      "noticeFiles": [
+        "licenses/texts/apache-2.0.txt"
+      ],
+      "covers": [],
+      "source": "Hugging Face card timm/vit_small_patch14_reg4_dinov2.lvd142m (license: apache-2.0); the export is served from the Frameleaf organisation on Hugging Face (huggingface.co/frameleaf/dinov2-s-reg4)"
+    },
+    {
+      "status": "looked-up",
+      "notice": null,
       "id": "nsfw-detection",
       "group": "library-models",
       "name": "NSFW image detection (ONNX)",

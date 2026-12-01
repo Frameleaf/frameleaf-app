@@ -10,12 +10,16 @@ import {
   isSpeciesCompatible,
   isStaleDetection,
   isStaleRegion,
+  matchAnimals,
   matchPets,
   neighbourSimilarity,
   normalizePetName,
+  observedAnimal,
   petRecognitionRun,
+  placesAnimal,
   planObservationMerge,
   readSpecies,
+  regionOverlap,
   sortCandidatesForReview,
 } from 'src/utils/pets.js';
 
@@ -79,6 +83,42 @@ describe('filterReviewedCandidates', () => {
     const candidates = [candidate('c1', 'asset-2', 'pet-1', 0.5)];
     const result = filterReviewedCandidates(candidates, [decision('asset-1', 'pet-1', PetObservationState.Confirmed)]);
     expect(result).toEqual(candidates);
+  });
+});
+
+describe('filterReviewedCandidates per animal', () => {
+  const placed = {
+    boundingBoxX1: 0,
+    boundingBoxY1: 0,
+    boundingBoxX2: 400,
+    boundingBoxY2: 600,
+    imageWidth: 800,
+    imageHeight: 600,
+  };
+
+  it('keeps a proposal for a placed animal in a photo another pet was named in', () => {
+    const candidates = [{ ...candidate('c1', 'asset-1', 'pet-2', 0.5), ...placed }];
+    const decisions = [decision('asset-1', 'pet-1', PetObservationState.Confirmed)];
+    expect(filterReviewedCandidates(candidates, decisions)).toEqual(candidates);
+    // the same proposal made on the whole photo cannot tell the animals apart
+    expect(filterReviewedCandidates([{ ...candidates[0], boundingBoxX2: 800 }], decisions)).toEqual([]);
+  });
+
+  it('drops a placed proposal once the owner named that very animal as another pet', () => {
+    const candidates = [{ ...candidate('c1', 'asset-1', 'pet-2', 0.5), ...placed }];
+    const named = { ...decision('asset-1', 'pet-1', PetObservationState.Confirmed), ...placed, boundingBoxX2: 380 };
+    expect(filterReviewedCandidates(candidates, [named])).toEqual([]);
+    // named on the other half of the photo: this animal is still open
+    expect(filterReviewedCandidates(candidates, [{ ...named, boundingBoxX1: 420, boundingBoxX2: 800 }])).toEqual(
+      candidates,
+    );
+  });
+
+  it('still drops a placed proposal for a pet the owner already answered in that photo', () => {
+    const candidates = [{ ...candidate('c1', 'asset-1', 'pet-1', 0.5), ...placed }];
+    expect(filterReviewedCandidates(candidates, [decision('asset-1', 'pet-1', PetObservationState.Rejected)])).toEqual(
+      [],
+    );
   });
 });
 
@@ -177,8 +217,8 @@ describe('pet recognition with CLIP (FL-58)', () => {
 
   it('pins the matcher revision to the CLIP model, so a model change replaces every detection', () => {
     expect(petRecognitionRun('ViT-B-32__openai')).toEqual({
-      modelName: 'ViT-B-32__openai',
-      modelRevision: `${PET_MATCHER_REVISION}:ViT-B-32__openai`,
+      modelName: 'dinov2-s-reg4',
+      modelRevision: `${PET_MATCHER_REVISION}:dfine-s-coco:dinov2-s-reg4:ViT-B-32__openai`,
     });
     expect(isStaleDetection(petRecognitionRun('a'), petRecognitionRun('b'))).toBe(true);
   });
@@ -229,5 +269,86 @@ describe('pet recognition with CLIP (FL-58)', () => {
     expect(isStaleRegion({ boundingBoxX1: 1, sourceChecksum: Buffer.from('new') }, current)).toBe(false);
     expect(isStaleRegion({ boundingBoxX1: null, sourceChecksum: Buffer.from('old') }, current)).toBe(false);
     expect(isStaleRegion({ boundingBoxX1: 1, sourceChecksum: null }, current)).toBe(false);
+  });
+});
+
+describe('pet recognition per animal', () => {
+  const unit = (...values: number[]) => {
+    const norm = Math.hypot(...values);
+    return Float32Array.from(values.map((value) => value / norm));
+  };
+  const region = (x1: number, y1: number, x2: number, y2: number, size = 1000) => ({
+    boundingBoxX1: x1,
+    boundingBoxY1: y1,
+    boundingBoxX2: x2,
+    boundingBoxY2: y2,
+    imageWidth: size,
+    imageHeight: size,
+  });
+  const animal = (id: string, species: PetSpecies, embedding: Float32Array, box = region(0, 0, 400, 400)) => ({
+    id,
+    species,
+    embedding,
+    ...box,
+  });
+  const thresholds = { candidateSimilarity: 0.6, confidentSimilarity: 0.8, neighbours: 3 };
+  const rex = { petId: 'rex', species: PetSpecies.Dog, embeddings: [unit(1, 0, 0)] };
+  const tom = { petId: 'tom', species: PetSpecies.Cat, embeddings: [unit(0, 1, 0)] };
+  const left = animal('left', PetSpecies.Dog, unit(1, 0.1, 0), region(0, 0, 400, 400));
+  const right = animal('right', PetSpecies.Cat, unit(0.1, 1, 0), region(600, 0, 1000, 400));
+
+  it('proposes each pet for its own animal when two pets share a photo', () => {
+    const matches = matchAnimals([left, right], [rex, tom], new Set(), new Set(), thresholds);
+    expect(new Set(matches.map(({ detectionId, petId }) => `${detectionId}:${petId}`))).toEqual(
+      new Set(['left:rex', 'right:tom']),
+    );
+  });
+
+  it('proposes a pet for one animal only, the closest', () => {
+    const lookalike = animal('lookalike', PetSpecies.Dog, unit(1, 0.6, 0));
+    const matches = matchAnimals([lookalike, left], [rex], new Set(), new Set(), thresholds);
+    expect(matches).toEqual([expect.objectContaining({ detectionId: 'left', petId: 'rex' })]);
+  });
+
+  it('leaves a named animal and an answered pet alone, and still proposes the other pet', () => {
+    expect(matchAnimals([left, right], [rex, tom], new Set(), new Set(['left']), thresholds)).toEqual([
+      expect.objectContaining({ detectionId: 'right', petId: 'tom' }),
+    ]);
+    expect(matchAnimals([left, right], [rex, tom], new Set(['tom']), new Set(), thresholds)).toEqual([
+      expect.objectContaining({ detectionId: 'left', petId: 'rex' }),
+    ]);
+  });
+
+  it('proposes nothing for a stranger or the wrong species', () => {
+    const stranger = animal('stranger', PetSpecies.Dog, unit(0, 0, 1));
+    const catLikeRex = animal('cat', PetSpecies.Cat, unit(1, 0, 0));
+    expect(matchAnimals([stranger, catLikeRex], [rex], new Set(), new Set(), thresholds)).toEqual([]);
+  });
+
+  it('reads a region measured on another image size as the same animal', () => {
+    expect(regionOverlap(region(0, 0, 400, 400), region(0, 0, 800, 800, 2000))).toBeCloseTo(1);
+    expect(regionOverlap(left, right)).toBe(0);
+  });
+
+  it('finds the animal a drawn region is about, and none for a region somewhere else', () => {
+    expect(observedAnimal(region(20, 10, 420, 380), PetSpecies.Dog, [left, right])).toBe(left);
+    expect(observedAnimal(region(450, 500, 560, 900), PetSpecies.Dog, [left, right])).toBeNull();
+  });
+
+  it('takes a whole-photo confirmation only when one animal could be the pet', () => {
+    const whole = region(0, 0, 1000, 1000);
+    expect(placesAnimal(whole)).toBe(false);
+    expect(observedAnimal(whole, PetSpecies.Dog, [left, right])).toBe(left);
+    expect(observedAnimal({}, PetSpecies.Cat, [left, right])).toBe(right);
+    const otherDog = animal('other', PetSpecies.Dog, unit(0, 0, 1), region(600, 500, 1000, 900));
+    expect(observedAnimal(whole, PetSpecies.Dog, [left, otherDog])).toBeNull();
+  });
+
+  it('reads a region drawn on a replaced original as a whole-photo confirmation', () => {
+    const stale = { ...region(20, 10, 420, 380), staleAt: new Date() };
+    const otherDog = animal('other', PetSpecies.Dog, unit(0, 0, 1), region(600, 500, 1000, 900));
+    // the box is about the old picture: two dogs, so it no longer says which
+    expect(observedAnimal(stale, PetSpecies.Dog, [left, otherDog])).toBeNull();
+    expect(observedAnimal(stale, PetSpecies.Dog, [left, right])).toBe(left);
   });
 });

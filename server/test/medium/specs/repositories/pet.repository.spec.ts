@@ -309,8 +309,8 @@ describe(PetRepository.name, () => {
       await expect(sut.getCandidates(user.id, 10)).resolves.toEqual([]);
       await expect(sut.getDecisionsForAsset(user.id, asset.id)).resolves.toEqual(
         expect.arrayContaining([
-          { petId: rex.id, state: PetObservationState.Rejected },
-          { petId: biscuit.id, state: PetObservationState.Confirmed },
+          expect.objectContaining({ petId: rex.id, state: PetObservationState.Rejected }),
+          expect.objectContaining({ petId: biscuit.id, state: PetObservationState.Confirmed }),
         ]),
       );
       await expect(sut.getObservationById(user.id, ignored.id)).resolves.toBeDefined();
@@ -361,6 +361,51 @@ describe(PetRepository.name, () => {
         [`${rejected.id}:${rex.id}`, `${open.id}:${biscuit.id}`, `${open.id}:${rex.id}`].sort(),
       );
     });
+  });
+
+  it('leaves a placed animal’s proposals out before the limit once that animal was named (FL-1880)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const biscuit = await sut.create({ ownerId: user.id, name: 'Biscuit' });
+    const rex = await sut.create({ ownerId: user.id, name: 'Rex' });
+    const box = (x1: number, x2: number) => ({
+      boundingBoxX1: x1,
+      boundingBoxY1: 100,
+      boundingBoxX2: x2,
+      boundingBoxY2: 700,
+      imageWidth: 1440,
+      imageHeight: 1080,
+    });
+    const [left, right] = await sut.replaceDetections(
+      asset.id,
+      [],
+      [
+        { modelName: 'pets', modelRevision: 'r', ...box(100, 600) },
+        { modelName: 'pets', modelRevision: 'r', ...box(800, 1400) },
+      ],
+    );
+    await sut.upsertCandidates([
+      { detectionId: left.id, petId: rex.id, score: 0.7 },
+      { detectionId: right.id, petId: rex.id, score: 0.8 },
+    ]);
+    // the owner drew the left animal as Biscuit, on a preview half the size
+    await sut.upsertObservation({
+      petId: biscuit.id,
+      assetId: asset.id,
+      state: PetObservationState.Confirmed,
+      source: PetObservationSource.Manual,
+      boundingBoxX1: 60,
+      boundingBoxY1: 50,
+      boundingBoxX2: 300,
+      boundingBoxY2: 350,
+      imageWidth: 720,
+      imageHeight: 540,
+    });
+
+    await expect(sut.getCandidates(user.id, 1)).resolves.toEqual([
+      expect.objectContaining({ detectionId: right.id, petId: rex.id }),
+    ]);
   });
 
   describe('recognition runs (FL-58)', () => {

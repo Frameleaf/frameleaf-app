@@ -9,7 +9,9 @@
     reviewEmptyState,
     speciesLabelKey,
   } from '$lib/frameleaf/pets';
-  import type { PetCandidateResponseDto, PetResponseDto } from '@frameleaf/sdk';
+  import { animalCrop, animalOutline, candidatePlacesAnimal } from '$lib/frameleaf/pet-review-region';
+  import { getAssetMediaUrl } from '$lib/utils';
+  import { AssetMediaSize, type PetCandidateResponseDto, type PetResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheck, mdiClose, mdiSwapHorizontal } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -57,6 +59,31 @@
   let reassigning = $state<string | null>(null);
   let reassignTarget = $state('');
 
+  /**
+   * FL-1880: the photo an animal was found on. The region is in the pixels of the unedited preview,
+   * so that is the picture the outline and the crop are drawn from.
+   */
+  const sourceUrl = (assetId: string) =>
+    seen.has(assetId)
+      ? `url("${getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Preview, edited: false })}")`
+      : undefined;
+
+  /** A preview is a large file and a review can hold a hundred photos: fetch each as it nears the screen. */
+  let seen = $state(new Set<string>());
+  const whenNear = (node: HTMLElement, assetId: string) => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          seen = new Set(seen).add(assetId);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '400px' },
+    );
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  };
+
   const petName = (id: string) => findPet(pets, id)?.name || $t('frameleaf_pets_unnamed');
 
   const startReassign = (candidate: PetCandidateResponseDto) => {
@@ -90,11 +117,41 @@
   {:else}
     <ul class="groups">
       {#each groups as group (group.assetId)}
-        <li class="group">
-          <PetThumbnail assetId={group.assetId} size={112} alt="" />
+        {@const placed = group.candidates.filter((candidate) => candidatePlacesAnimal(candidate))}
+        <li class="group" use:whenNear={group.assetId}>
+          {#if placed.length > 0}
+            <span
+              class="source"
+              aria-hidden="true"
+              style:background-image={sourceUrl(group.assetId)}
+              style:aspect-ratio="{placed[0].imageWidth} / {placed[0].imageHeight}"
+            >
+              {#each placed as candidate (candidate.id)}
+                {@const outline = animalOutline(candidate)}
+                <i
+                  style:left={outline.left}
+                  style:top={outline.top}
+                  style:width={outline.width}
+                  style:height={outline.height}
+                ></i>
+              {/each}
+            </span>
+          {:else}
+            <PetThumbnail assetId={group.assetId} size={112} alt="" />
+          {/if}
           <ul class="proposals">
             {#each group.candidates as candidate (candidate.id)}
               <li class="proposal">
+                {#if candidatePlacesAnimal(candidate)}
+                  {@const crop = animalCrop(candidate, 64, candidate.detectedSpecies)}
+                  <span
+                    class="crop"
+                    aria-hidden="true"
+                    style:background-image={sourceUrl(candidate.assetId)}
+                    style:background-size={crop.backgroundSize}
+                    style:background-position={crop.backgroundPosition}
+                  ></span>
+                {/if}
                 <div class="proposal-text">
                   <p class="headline">
                     {$t('frameleaf_pets_review_question', { values: { name: petName(candidate.petId) } })}
@@ -220,8 +277,8 @@
   }
   .group {
     display: flex;
-    gap: 0.75rem;
-    align-items: flex-start;
+    gap: 1rem;
+    align-items: center;
     padding: 0.75rem;
     background: var(--fl-raised);
     border-radius: var(--fl-radius-card);
@@ -233,9 +290,36 @@
   .proposal {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.75rem 1rem;
     align-items: center;
-    justify-content: space-between;
+  }
+  .proposal-text {
+    flex: 1;
+    min-width: 7.5rem;
+  }
+  /* The photo the animals were found on, each one outlined. */
+  .source {
+    position: relative;
+    flex: none;
+    width: 9rem;
+    overflow: hidden;
+    background-size: 100% 100%;
+    border-radius: 0.5rem;
+  }
+  .source i {
+    position: absolute;
+    border: 2px solid #fff;
+    border-radius: 0.375rem;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
+  }
+  /* One animal on its own, cut from that photo. */
+  .crop {
+    flex: none;
+    width: 64px;
+    height: 64px;
+    background-color: var(--fl-raised);
+    background-repeat: no-repeat;
+    border-radius: 18%;
   }
   .headline {
     margin: 0;
@@ -269,6 +353,20 @@
     .group {
       flex-direction: column;
       align-items: stretch;
+    }
+    .source {
+      width: 100%;
+    }
+    /* Three answers side by side on a phone: the words fit, the icons do not. */
+    .actions {
+      flex-basis: 100%;
+    }
+    .actions :global(button) {
+      flex: 1;
+      min-height: 44px;
+    }
+    .actions :global(svg) {
+      display: none;
     }
   }
 </style>

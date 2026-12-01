@@ -31,7 +31,7 @@ import { requireAccess } from 'src/utils/access.js';
 import { asDateString } from 'src/utils/date.js';
 import { getHiddenContentQueryOptions, isSuppressedWhileLocked } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
-import { filterReviewedCandidates, normalizePetName, sortCandidatesForReview } from 'src/utils/pets.js';
+import { filterReviewedCandidates, normalizePetName, placesAnimal, sortCandidatesForReview } from 'src/utils/pets.js';
 
 @Injectable()
 export class PetService {
@@ -340,7 +340,12 @@ export class PetService {
       imageHeight: candidate.imageHeight,
     });
 
-    await this.petRepository.deleteCandidates(candidate.detectionId, [...new Set([candidate.petId, petId])]);
+    // A whole-photo proposal says nothing about the other pets proposed for the photo. One for a placed
+    // animal (FL-1880) does: that animal now has its name, so its other proposals go.
+    const placed: boolean = placesAnimal(candidate);
+    await (placed
+      ? this.petRepository.deleteDetectionCandidates(candidate.detectionId)
+      : this.petRepository.deleteCandidates(candidate.detectionId, [...new Set([candidate.petId, petId])]));
     await this.useAsCoverIfMissing(auth, pet, candidate.assetId);
     await this.lookForPetAgain(petId, candidate.assetId);
 

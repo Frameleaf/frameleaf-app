@@ -41,6 +41,7 @@ class ModelTask(StrEnum):
     TRANSLATE = "translate"
     ASSISTANT_PLAN = "assistant-plan"
     SCAN_SPLIT = "scan-split"
+    PET_RECOGNITION = "pet-recognition"
 
 
 class ModelType(StrEnum):
@@ -120,6 +121,19 @@ class DetectedFace(TypedDict):
 
 
 FacialRecognitionOutput = list[DetectedFace]
+
+
+class PetDetectionOutput(TypedDict):
+    boxes: npt.NDArray[np.float32]
+    scores: npt.NDArray[np.float32]
+    species: list[str]
+
+
+class DetectedPet(TypedDict):
+    boundingBox: BoundingBox
+    species: str
+    score: float
+    embedding: str
 
 
 class PipelineEntry(TypedDict):
@@ -218,6 +232,12 @@ class OcrDetectionOptions(_ClosedOptions):
 
 class OcrRecognitionOptions(_ClosedOptions):
     """Options for the OCR recognition task."""
+
+    minScore: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class PetDetectionOptions(_ClosedOptions):
+    """Options for the pet detector (FL-1880)."""
 
     minScore: float | None = Field(default=None, ge=0.0, le=1.0)
 
@@ -363,6 +383,8 @@ OPTIONS_VALIDATORS: dict[tuple[ModelTask, ModelType], type[BaseModel]] = {
     (ModelTask.TRANSLATE, ModelType.TEXTUAL): TranslateOptions,
     (ModelTask.ASSISTANT_PLAN, ModelType.TEXTUAL): AssistantPlanOptions,
     (ModelTask.SCAN_SPLIT, ModelType.VISUAL): ScanSplitOptions,
+    (ModelTask.PET_RECOGNITION, ModelType.DETECTION): PetDetectionOptions,
+    (ModelTask.PET_RECOGNITION, ModelType.RECOGNITION): _ClosedOptions,
 }
 
 

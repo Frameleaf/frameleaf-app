@@ -4,11 +4,24 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { AssetVisibility } from 'src/enum.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
-import { JobName, LibraryScope, PetObservationState, PetRecognitionRunStatus, PetSpecies } from 'src/enum.js';
+import {
+  AssetFileType,
+  JobName,
+  LibraryScope,
+  PetObservationState,
+  PetRecognitionRunStatus,
+  PetSpecies,
+} from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
-import { PetCandidateTable, PetDetectionTable, PetObservationTable, PetTable } from 'src/schema/tables/pet.table.js';
+import {
+  PetCandidateTable,
+  PetDetectionEmbeddingTable,
+  PetDetectionTable,
+  PetObservationTable,
+  PetTable,
+} from 'src/schema/tables/pet.table.js';
 import {
   anyUuid,
   getHiddenContentFilter,
@@ -19,16 +32,48 @@ import {
   withHiddenContentFilter,
 } from 'src/utils/database.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
-import { planObservationMerge } from 'src/utils/pets.js';
+import { type ModelRevision, type PetRegion, planObservationMerge } from 'src/utils/pets.js';
 
 export type Pet = Selectable<PetTable>;
 export type PetObservation = Selectable<PetObservationTable>;
 export type PetDetection = Selectable<PetDetectionTable>;
+type Nullable<T> = { [K in keyof T]: T[K] | null };
+const OBSERVATION_REGION = [
+  'pet_observation.boundingBoxX1',
+  'pet_observation.boundingBoxY1',
+  'pet_observation.boundingBoxX2',
+  'pet_observation.boundingBoxY2',
+  'pet_observation.imageWidth',
+  'pet_observation.imageHeight',
+] as const;
+/** `placesAnimal` (utils/pets.ts) in SQL: a detection whose box is the photo, as every pre-FL-1880 one is. */
+const WHOLE_PHOTO_DETECTION = sql<boolean>`(pet_detection."boundingBoxX2" - pet_detection."boundingBoxX1")::float8 * (pet_detection."boundingBoxY2" - pet_detection."boundingBoxY1") >= 0.95 * pet_detection."imageWidth"::float8 * pet_detection."imageHeight"`;
+/**
+ * `isSameAnimal` (utils/pets.ts) in SQL: the observation draws a region that places an animal, and it
+ * overlaps this detection enough to be that animal. Each box is a fraction of its own image.
+ */
+const NAMED_THIS_ANIMAL = sql<boolean>`exists (
+  select 1
+  from (select
+      pet_observation."boundingBoxX1"::float8 / nullif(pet_observation."imageWidth", 0) as ox1,
+      pet_observation."boundingBoxY1"::float8 / nullif(pet_observation."imageHeight", 0) as oy1,
+      pet_observation."boundingBoxX2"::float8 / nullif(pet_observation."imageWidth", 0) as ox2,
+      pet_observation."boundingBoxY2"::float8 / nullif(pet_observation."imageHeight", 0) as oy2,
+      pet_detection."boundingBoxX1"::float8 / nullif(pet_detection."imageWidth", 0) as dx1,
+      pet_detection."boundingBoxY1"::float8 / nullif(pet_detection."imageHeight", 0) as dy1,
+      pet_detection."boundingBoxX2"::float8 / nullif(pet_detection."imageWidth", 0) as dx2,
+      pet_detection."boundingBoxY2"::float8 / nullif(pet_detection."imageHeight", 0) as dy2) box
+  cross join lateral (select
+      greatest(0, least(ox2, dx2) - greatest(ox1, dx1)) * greatest(0, least(oy2, dy2) - greatest(oy1, dy1)) as shared,
+      (ox2 - ox1) * (oy2 - oy1) as named,
+      (dx2 - dx1) * (dy2 - dy1) as found) area
+  where named > 0 and named < 0.95 and shared > 0 and shared >= 0.3 * (named + found - shared))`;
 export interface RecognitionAsset {
   id: string;
   ownerId: string;
   visibility: AssetVisibility;
   deletedAt: Date | null;
+  updatedAt: Date;
   width: number | null;
   height: number | null;
   exifImageWidth: number | null;
@@ -108,6 +153,14 @@ export class PetRepository {
   ) {
     this.db = publicationDatabase(db);
     this.logger.setContext(PetRepository.name);
+  }
+  /**
+   * The same database, typed with the embeddings table. That table stays out of `DB`, as the desktop
+   * worker's tables do: one more table there and checking a transaction against `Kysely<DB>` passes
+   * TypeScript's union limit (TS2590) in unrelated repositories.
+   */
+  private get embeddings() {
+    return this.db as unknown as Kysely<DB & { pet_detection_embedding: PetDetectionEmbeddingTable }>;
   }
   // ---------------------------------------------------------------- durable: identity
   /**
@@ -424,14 +477,9 @@ export class PetRepository {
     return Number(result.numDeletedRows ?? 0) > 0;
   }
   /** Every durable decision this owner has made, used to filter the review queue. */
-  getDecisions(ownerId: string): Promise<
-    Array<{
-      id: string;
-      assetId: string;
-      petId: string;
-      state: PetObservationState;
-    }>
-  > {
+  getDecisions(
+    ownerId: string,
+  ): Promise<Array<{ id: string; assetId: string; petId: string; state: PetObservationState } & Nullable<PetRegion>>> {
     return this.db
       .selectFrom('pet_observation')
       .innerJoin('pet', 'pet.id', 'pet_observation.petId')
@@ -441,6 +489,7 @@ export class PetRepository {
         'pet_observation.petId as petId',
         'pet_observation.state as state',
       ])
+      .select(OBSERVATION_REGION)
       .where('pet.ownerId', '=', ownerId)
       .execute();
   }
@@ -449,15 +498,20 @@ export class PetRepository {
     ownerId: string,
     assetId: string,
   ): Promise<
-    Array<{
-      petId: string;
-      state: PetObservationState;
-    }>
+    Array<
+      { petId: string; state: PetObservationState; species: PetSpecies; staleAt: Date | null } & Nullable<PetRegion>
+    >
   > {
     return this.db
       .selectFrom('pet_observation')
       .innerJoin('pet', 'pet.id', 'pet_observation.petId')
-      .select(['pet_observation.petId as petId', 'pet_observation.state as state'])
+      .select([
+        'pet_observation.petId as petId',
+        'pet_observation.state as state',
+        'pet.species as species',
+        'pet_observation.staleAt as staleAt',
+      ])
+      .select(OBSERVATION_REGION)
       .where('pet.ownerId', '=', ownerId)
       .where('pet_observation.assetId', '=', assetId)
       .execute();
@@ -537,8 +591,10 @@ export class PetRepository {
     limit: number,
     { lockedOwnerId }: LockedVisibilityOptions = {},
   ): Promise<PetReviewCandidate[]> {
-    // Answered pairs and photos with a confirmed pet are left out before the limit, so they never
-    // crowd out the proposals still waiting; `filterReviewedCandidates` states the same rule.
+    // Answered pairs, and whole-photo proposals for photos with a confirmed pet, are left out before the
+    // limit, so they never crowd out the proposals still waiting; `filterReviewedCandidates` states the
+    // same rule. A proposal for one placed animal stays when another animal in the photo was named, and
+    // goes once that animal itself was (FL-1880).
     return this.db
       .selectFrom('pet_candidate')
       .innerJoin('pet_detection', 'pet_detection.id', 'pet_candidate.detectionId')
@@ -576,7 +632,10 @@ export class PetRepository {
               .whereRef('pet_observation.assetId', '=', 'pet_detection.assetId')
               .where((eb) =>
                 eb.or([
-                  eb('pet_observation.state', '=', PetObservationState.Confirmed),
+                  eb.and([
+                    eb('pet_observation.state', '=', PetObservationState.Confirmed),
+                    eb.or([WHOLE_PHOTO_DETECTION, NAMED_THIS_ANIMAL]),
+                  ]),
                   eb('pet_observation.petId', '=', eb.ref('pet_candidate.petId')),
                 ]),
               ),
@@ -637,6 +696,10 @@ export class PetRepository {
       .where('petId', 'in', petIds)
       .execute();
   }
+  /** FL-1880: the owner named the one animal this detection places, so every other proposal for it is moot. */
+  async deleteDetectionCandidates(detectionId: string): Promise<void> {
+    await this.db.deleteFrom('pet_candidate').where('detectionId', '=', detectionId).execute();
+  }
   getDetectionsForAsset(assetId: string): Promise<PetDetection[]> {
     return this.db.selectFrom('pet_detection').selectAll().where('assetId', '=', assetId).execute();
   }
@@ -666,6 +729,60 @@ export class PetRepository {
         .execute();
     });
   }
+  /** FL-1880: the identity embedding of each animal just written by `replaceDetections`. */
+  async insertDetectionEmbeddings(embeddings: Array<{ detectionId: string; embedding: number[] }>): Promise<void> {
+    if (embeddings.length > 0) {
+      await this.embeddings.insertInto('pet_detection_embedding').values(embeddings).execute();
+    }
+  }
+  /**
+   * FL-1880: the animals this run's models already placed in these photos, with their embeddings. A photo
+   * with no row here has not been read by this run (or held nothing the detector knows).
+   */
+  getStoredAnimals(assetIds: string[], run: ModelRevision) {
+    if (assetIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.embeddings
+      .selectFrom('pet_detection')
+      .innerJoin('pet_detection_embedding', 'pet_detection_embedding.detectionId', 'pet_detection.id')
+      .select([
+        'pet_detection.id',
+        'pet_detection.assetId',
+        'pet_detection.species',
+        'pet_detection.score',
+        'pet_detection.createdAt',
+        'pet_detection.boundingBoxX1',
+        'pet_detection.boundingBoxY1',
+        'pet_detection.boundingBoxX2',
+        'pet_detection.boundingBoxY2',
+        'pet_detection.imageWidth',
+        'pet_detection.imageHeight',
+        'pet_detection_embedding.embedding',
+      ])
+      .where('pet_detection.assetId', '=', anyUuid(assetIds))
+      .where('pet_detection.modelName', '=', run.modelName)
+      .where('pet_detection.modelRevision', '=', run.modelRevision)
+      .execute();
+  }
+  /**
+   * FL-1880: the upright, unedited preview the detector reads, as face detection does. Locked media has
+   * none here: it is never sent for pet recognition.
+   */
+  async getAnimalPreviewPath(assetId: string): Promise<string | undefined> {
+    const row = await this.db
+      .selectFrom('asset_file')
+      .innerJoin('asset', 'asset.id', 'asset_file.assetId')
+      .select('asset_file.path')
+      .where('asset_file.assetId', '=', assetId)
+      .where('asset_file.type', '=', AssetFileType.Preview)
+      .where('asset_file.isEdited', '=', false)
+      .where('asset.deletedAt', 'is', null)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where((eb) => isNotLockedAsset(eb))
+      .executeTakeFirst();
+    return row?.path;
+  }
   async upsertCandidates(candidates: Array<Insertable<PetCandidateTable>>): Promise<void> {
     if (candidates.length === 0) {
       return;
@@ -694,6 +811,7 @@ export class PetRepository {
         'asset.ownerId',
         'asset.visibility',
         'asset.deletedAt',
+        'asset.updatedAt',
         'asset.width',
         'asset.height',
         'asset_exif.exifImageWidth',
@@ -713,11 +831,15 @@ export class PetRepository {
     excludeAssetId: string,
     perPet: number,
   ): Promise<
-    Array<{
-      petId: string;
-      species: PetSpecies;
-      embedding: string;
-    }>
+    Array<
+      {
+        petId: string;
+        species: PetSpecies;
+        embedding: string;
+        assetId: string;
+        staleAt: Date | null;
+      } & Nullable<PetRegion>
+    >
   > {
     const rows = await this.db
       .selectFrom((eb) =>
@@ -729,7 +851,12 @@ export class PetRepository {
           .select([
             'pet.id as petId',
             'pet.species as species',
+            'pet_observation.assetId as assetId',
+            'pet_observation.staleAt as staleAt',
             sql<string>`smart_search.embedding::text`.as('embedding'),
+          ])
+          .select(OBSERVATION_REGION)
+          .select([
             sql<number>`row_number() over (partition by pet.id order by pet_observation."updatedAt" desc)`.as('rank'),
           ])
           .where('pet.ownerId', '=', ownerId)
@@ -741,14 +868,18 @@ export class PetRepository {
           .where('asset.deletedAt', 'is', null)
           .as('ranked'),
       )
-      .select(['ranked.petId', 'ranked.species', 'ranked.embedding'])
+      .selectAll('ranked')
       .where('ranked.rank', '<=', perPet)
       .execute();
-    return rows as Array<{
-      petId: string;
-      species: PetSpecies;
-      embedding: string;
-    }>;
+    return rows as Array<
+      {
+        petId: string;
+        species: PetSpecies;
+        embedding: string;
+        assetId: string;
+        staleAt: Date | null;
+      } & Nullable<PetRegion>
+    >;
   }
   /** Whether this owner has confirmed any visible pet in any photo, which recognition needs to start. */
   async hasConfirmedObservations(ownerId: string): Promise<boolean> {

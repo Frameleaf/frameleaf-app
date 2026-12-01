@@ -47,6 +47,8 @@ const setup = () => {
   useRealJobPublication(defaultDatabase, ctx.getMock(JobRepository));
   const machineLearning = ctx.getMock(MachineLearningRepository);
   machineLearning.clipCacheKey.mockResolvedValue('legacy');
+  // This spec is about the whole-photo reading; per-animal detection (FL-1880) has its own unit tests.
+  machineLearning.canDetectPets.mockReturnValue(false);
   const destinations = ctx.getMock(MlDestinationRepository);
   const destination = {
     ...mlDestinationStub.local,
@@ -131,7 +133,10 @@ describe(PetRecognitionService.name, () => {
     await sut.handleRecognize({ id: candidate.id });
 
     const detections = await pets.getDetectionsForAsset(candidate.id);
-    expect(detections).toEqual([expect.objectContaining({ modelName: 'ViT-B-32__openai' })]);
+    // FL-1880: a run is named for the identity model; the CLIP model it also used is part of its revision
+    expect(detections).toEqual([
+      expect.objectContaining({ modelRevision: expect.stringContaining('ViT-B-32__openai') }),
+    ]);
     await expect(pets.getCandidates(user.id, 10)).resolves.toEqual([]);
     // durable data untouched: the manual confirmation, the pets and their names
     await expect(pets.getObservationById(user.id, manual.id)).resolves.toMatchObject({

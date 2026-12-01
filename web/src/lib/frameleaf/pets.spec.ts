@@ -36,6 +36,7 @@ import {
   speciesLabelKey,
 } from '$lib/frameleaf/pets';
 import en from '../../../../i18n/en.json';
+import { animalCrop, animalOutline, candidatePlacesAnimal } from './pet-review-region';
 
 const pet = (overrides: Partial<PetResponseDto> = {}): PetResponseDto =>
   ({
@@ -320,5 +321,48 @@ describe('petThumbnailFocus', () => {
   it('keeps the centre crop for other species and an unknown one', () => {
     expect(petThumbnailFocus(PetSpecies.Fish)).toBe('50% 50%');
     expect(petThumbnailFocus(null)).toBe('50% 50%');
+  });
+});
+
+describe('a proposal about one animal (FL-1880)', () => {
+  const region = { boundingBoxX1: 400, boundingBoxY1: 100, boundingBoxX2: 800, boundingBoxY2: 700 };
+  const dog = candidate({ ...region, imageWidth: 1200, imageHeight: 800 });
+  const whole = candidate({
+    boundingBoxX1: 0,
+    boundingBoxY1: 0,
+    boundingBoxX2: 1200,
+    boundingBoxY2: 800,
+    imageWidth: 1200,
+    imageHeight: 800,
+  });
+
+  it('tells an animal from a whole-photo reading', () => {
+    expect(candidatePlacesAnimal(dog)).toBe(true);
+    expect(candidatePlacesAnimal(whole)).toBe(false);
+    expect(candidatePlacesAnimal(candidate({ ...region, imageWidth: 0, imageHeight: 0 }))).toBe(false);
+    // the server's rule: a box over 95% of the photo is a whole-photo reading, and is answered as one
+    expect(
+      candidatePlacesAnimal(
+        candidate({
+          ...region,
+          boundingBoxX1: 0,
+          boundingBoxY1: 0,
+          boundingBoxX2: 1180,
+          boundingBoxY2: 800,
+          imageWidth: 1200,
+          imageHeight: 800,
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('outlines the animal on its photo', () => {
+    expect(animalOutline(dog)).toEqual({ left: '33.33%', top: '12.5%', width: '33.33%', height: '75%' });
+  });
+
+  it('cuts a square from the region, towards the head for a dog', () => {
+    // A 400 x 600 region in a 64 px tile: 400 px of photo across, so the photo is drawn at 0.16.
+    expect(animalCrop(dog, 64, 'dog')).toEqual({ backgroundSize: '192px 128px', backgroundPosition: '-64px -22.4px' });
+    expect(animalCrop(dog, 64, 'horse').backgroundPosition).toBe('-64px -32px');
   });
 });
