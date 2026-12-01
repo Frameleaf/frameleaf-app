@@ -149,6 +149,21 @@ const SIGN_IN_CODES = new Set([
 const TRANSIENT_AUTH_CODES = new Set(['rate_limited', 'icloud_transport_failed', 'icloud_transport_timeout']);
 
 type StepOutcome = 'more' | 'idle' | 'done';
+/** A listing page to ask the bridge for, with the cursor and session the walk found for it. */
+type ListingRequest = {
+  kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships';
+  scope: string;
+  library?: ICloudLibrary;
+  albumId?: string;
+  smartAlbum?: ICloudSmartAlbum;
+  cursor: unknown;
+  session: string;
+};
+type ListingFetch = ListingRequest & {
+  /** The decrypted session the page was asked with: a re-encrypted copy of the same session still matches. */
+  sessionContent?: string;
+  result: { response: ICloudPage; session: string } | { unsupported: true } | { error: unknown };
+};
 type Claim = { operation: MediaOperation; claimToken: string };
 
 const asObject = (value: unknown): Record<string, unknown> =>
@@ -1204,176 +1219,250 @@ export class ICloudSyncService {
     }
   }
 
-  /** One inventory page or one keyset materialization batch per step. */
+  /**
+   * One inventory page or one keyset materialization batch per step.
+   *
+   * The bridge is asked for the page without the connection's session lock: a page can take minutes, and holding
+   * the lock that long refused every save that needs it (consent, settings) while a sync listed. A first pass under
+   * the lock finds the page and its cursor; the answer is applied by a second pass only if that page, cursor and
+   * session are still the ones asked about, so a sign-in, settings change or another step in between discards it.
+   */
   private async enumerate(connection: ICloudConnection): Promise<boolean> {
-    return this.repository.withSession(connection.id, connection.ownerId, async (current, db) => {
-      if (current.state !== 'connected') {
-        return { value: false };
+    const request = await this.listingPass(connection, undefined);
+    if (typeof request === 'boolean') {
+      return request;
+    }
+    const fetched = { ...request, ...(await this.fetchListing(connection.id, request)) };
+    const outcome = await this.listingPass(connection, fetched);
+    // a page that went stale while the bridge answered is asked for again by the next step
+    return outcome === true;
+  }
+
+  private async fetchListing(
+    connectionId: string,
+    request: ListingRequest,
+  ): Promise<Pick<ListingFetch, 'sessionContent' | 'result'>> {
+    let sessionContent: string | undefined;
+    try {
+      // FL-1289: a bridge from before smart albums refuses the field, so it is asked what it supports first
+      if (request.smartAlbum && (await this.transport.capabilities()).smartAlbums !== true) {
+        return { result: { unsupported: true } };
       }
-      let encryptedSession = current.encryptedSession!;
-      const page = async (
-        kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships',
-        scope: string,
-        libraryKey: string,
-        library?: ICloudLibrary,
-        albumId?: string,
-        smartAlbum?: ICloudSmartAlbum,
-      ): Promise<boolean> => {
-        const checkpoint = await this.repository.checkpoint(current.id, scope, db);
-        if (checkpoint?.complete) {
-          return true;
+      const session = await this.transport.decodeSession(connectionId, request.session);
+      sessionContent = JSON.stringify(session);
+      const response = await this.transport.inventory({
+        session,
+        kind: request.kind,
+        library: request.library,
+        albumId: request.albumId,
+        smartAlbum: request.smartAlbum,
+        cursor: request.cursor,
+      });
+      return {
+        sessionContent,
+        result: { response, session: await this.transport.encodeSession(connectionId, response.session) },
+      };
+    } catch (error) {
+      return { sessionContent, result: { error } };
+    }
+  }
+
+  /** Walks the listing under the session lock: true once listed, false for a step done, or the page to fetch. */
+  private listingPass(connection: ICloudConnection, fetched: ListingFetch | undefined) {
+    return this.repository.withSession<boolean | ListingRequest>(
+      connection.id,
+      connection.ownerId,
+      async (current, db) => {
+        if (current.state !== 'connected') {
+          return { value: false };
         }
-        // FL-1289: a bridge from before smart albums refuses the field, so it is asked what it supports first
-        if (smartAlbum && (await this.transport.capabilities()).smartAlbums !== true) {
-          await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
-          return false;
-        }
-        let response: ICloudPage;
-        try {
-          response = await this.transport.inventory({
-            session: await this.transport.decodeSession(current.id, encryptedSession),
+        let encryptedSession = current.encryptedSession!;
+        let needed: ListingRequest | undefined;
+        const page = async (
+          kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships',
+          scope: string,
+          libraryKey: string,
+          library?: ICloudLibrary,
+          albumId?: string,
+          smartAlbum?: ICloudSmartAlbum,
+        ): Promise<boolean> => {
+          const checkpoint = await this.repository.checkpoint(current.id, scope, db);
+          if (checkpoint?.complete) {
+            return true;
+          }
+          const request: ListingRequest = {
             kind,
+            scope,
             library,
             albumId,
             smartAlbum,
             cursor: checkpoint?.cursor,
-          });
-        } catch (error) {
-          // ponytail: kinds are an extra, so Apple refusing a smart album (or the bridge failing on one)
-          // skips it for this run instead of failing the sync; the next run asks again.
-          // the bridge supports smart albums here, so invalid_request (session, cursor) stays visible
-          if (!smartAlbum || !(error instanceof ICloudTransportError && error.code === 'icloud_transport_failed')) {
-            throw error;
+            session: encryptedSession,
+          };
+          // The same page at the same cursor, asked with the session still stored (a sign-in replaces it; a
+          // download that only re-encrypted or kept it does not discard the page).
+          const answer =
+            fetched &&
+            fetched.scope === scope &&
+            JSON.stringify(fetched.cursor ?? null) === JSON.stringify(request.cursor ?? null) &&
+            (fetched.session === encryptedSession ||
+              (fetched.sessionContent !== undefined &&
+                fetched.sessionContent ===
+                  JSON.stringify(await this.transport.decodeSession(current.id, encryptedSession))))
+              ? fetched.result
+              : undefined;
+          fetched = undefined;
+          if (!answer) {
+            needed = request;
+            return false;
           }
-          await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
-          return false;
-        }
-        encryptedSession = await this.transport.encodeSession(current.id, response.session);
-        // Never use a smart album page from a bridge that doesn't say it lists them.
-        if (smartAlbum && response.capabilities?.smartAlbums !== true) {
-          await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
-          return false;
-        }
-        let records = response.records;
-        switch (smartAlbum ? 'memberships' : kind) {
-          case 'libraries': {
-            records = records.map((raw) => {
-              const zone = raw as unknown as ICloudLibrary;
-              if (!zone.zoneID?.zoneName || !['private', 'shared'].includes(zone.area)) {
-                throw new Error('icloud_library_invalid');
+          if ('unsupported' in answer) {
+            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            return false;
+          }
+          if ('error' in answer) {
+            const error = answer.error;
+            // ponytail: kinds are an extra, so Apple refusing a smart album (or the bridge failing on one)
+            // skips it for this run instead of failing the sync; the next run asks again.
+            // the bridge supports smart albums here, so invalid_request (session, cursor) stays visible
+            if (!smartAlbum || !(error instanceof ICloudTransportError && error.code === 'icloud_transport_failed')) {
+              throw error;
+            }
+            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            return false;
+          }
+          const response = answer.response;
+          encryptedSession = answer.session;
+          // Never use a smart album page from a bridge that doesn't say it lists them.
+          if (smartAlbum && response.capabilities?.smartAlbums !== true) {
+            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            return false;
+          }
+          let records = response.records;
+          switch (smartAlbum ? 'memberships' : kind) {
+            case 'libraries': {
+              records = records.map((raw) => {
+                const zone = raw as unknown as ICloudLibrary;
+                if (!zone.zoneID?.zoneName || !['private', 'shared'].includes(zone.area)) {
+                  throw new Error('icloud_library_invalid');
+                }
+                const id = createHash('sha256')
+                  .update(
+                    JSON.stringify([
+                      zone.area,
+                      zone.zoneID.zoneName,
+                      zone.zoneID.ownerRecordName ?? '',
+                      zone.zoneID.zoneType ?? '',
+                    ]),
+                  )
+                  .digest('hex');
+                return { recordName: id, recordType: 'Library', fields: zone as unknown as Record<string, unknown> };
+              });
+
+              break;
+            }
+            case 'albums': {
+              await this.repository.saveAlbums(current.id, libraryKey, records, db);
+
+              break;
+            }
+            case 'memberships': {
+              const snapshotId = checkpoint?.snapshotId ?? randomUUID();
+              // Initialize a stable snapshot before any page can mark memberships absent.
+              if (!checkpoint) {
+                await this.repository.initializeCheckpoint(current.id, scope, snapshotId, db);
               }
-              const id = createHash('sha256')
-                .update(
-                  JSON.stringify([
-                    zone.area,
-                    zone.zoneID.zoneName,
-                    zone.zoneID.ownerRecordName ?? '',
-                    zone.zoneID.zoneType ?? '',
-                  ]),
-                )
-                .digest('hex');
-              return { recordName: id, recordType: 'Library', fields: zone as unknown as Record<string, unknown> };
-            });
+              await this.repository.saveMembershipPage(
+                current.id,
+                libraryKey,
+                smartAlbum ? `smart:${smartAlbum}` : albumId!,
+                records,
+                snapshotId,
+                response.complete,
+                db,
+              );
+              // A smart album page carries full CPLAsset/CPLMaster records; only its memberships are kept,
+              // so it never overwrites the library inventory's own copies.
+              if (smartAlbum) {
+                records = [];
+              }
 
-            break;
-          }
-          case 'albums': {
-            await this.repository.saveAlbums(current.id, libraryKey, records, db);
-
-            break;
-          }
-          case 'memberships': {
-            const snapshotId = checkpoint?.snapshotId ?? randomUUID();
-            // Initialize a stable snapshot before any page can mark memberships absent.
-            if (!checkpoint) {
-              await this.repository.initializeCheckpoint(current.id, scope, snapshotId, db);
+              break;
             }
-            await this.repository.saveMembershipPage(
-              current.id,
-              libraryKey,
-              smartAlbum ? `smart:${smartAlbum}` : albumId!,
-              records,
-              snapshotId,
-              response.complete,
-              db,
-            );
-            // A smart album page carries full CPLAsset/CPLMaster records; only its memberships are kept,
-            // so it never overwrites the library inventory's own copies.
-            if (smartAlbum) {
-              records = [];
-            }
-
-            break;
+            // No default
           }
-          // No default
-        }
-        await this.repository.savePage(
-          current.id,
-          scope,
-          libraryKey,
-          records,
-          response.nextCursor,
-          response.complete,
-          db,
-        );
-        if ((kind === 'assets' || kind === 'changes') && !smartAlbum && library) {
-          // FL-1685: this page's photos go in line for download now, not after the whole library is listed
-          const assets = records.filter((record) => record.recordType === 'CPLAsset' && !record.deleted);
-          await this.repository.materializeEarly(
-            current,
+          await this.repository.savePage(
+            current.id,
+            scope,
             libraryKey,
-            library,
-            assets.map((record) => record.recordName),
+            records,
+            response.nextCursor,
+            response.complete,
             db,
           );
-        }
-        return false;
-      };
-      if (!(await page('libraries', 'libraries', ''))) {
-        return { value: false, encryptedSession };
-      }
-      const inventory = await this.repository.inventory(current.id, db);
-      for (const { id: libraryKey, fields: library } of inventory.libraries) {
-        if (current.config.libraries.length > 0 && !current.config.libraries.includes(libraryKey)) {
-          continue;
-        }
-        if (!(await page('albums', `albums:${libraryKey}`, libraryKey, library))) {
-          return { value: false, encryptedSession };
-        }
-        if (!(await page('assets', `assets:${libraryKey}`, libraryKey, library))) {
-          return { value: false, encryptedSession };
-        }
-        if (!(await page('changes', `changes:${libraryKey}`, libraryKey, library))) {
-          return { value: false, encryptedSession };
-        }
-        // FL-1289: iCloud's Media Types smart albums, recorded as memberships of a reserved `smart:` album
-        // (no icloud_album row, so album reconciliation never sees them) and added to the photo's kinds.
-        for (const smartAlbum of Object.keys(ICLOUD_SMART_ALBUM_KINDS) as ICloudSmartAlbum[]) {
-          if (
-            !(await page('assets', `smart:${libraryKey}:${smartAlbum}`, libraryKey, library, undefined, smartAlbum))
-          ) {
-            return { value: false, encryptedSession };
+          if ((kind === 'assets' || kind === 'changes') && !smartAlbum && library) {
+            // FL-1685: this page's photos go in line for download now, not after the whole library is listed
+            const assets = records.filter((record) => record.recordType === 'CPLAsset' && !record.deleted);
+            await this.repository.materializeEarly(
+              current,
+              libraryKey,
+              library,
+              assets.map((record) => record.recordName),
+              db,
+            );
           }
-        }
-        for (const album of inventory.albums) {
-          if (album.libraryId !== libraryKey) {
-            continue;
+          return false;
+        };
+        const walk = async (): Promise<boolean> => {
+          if (!(await page('libraries', 'libraries', ''))) {
+            return false;
           }
-          if (current.config.albums.length > 0 && !current.config.albums.includes(album.id)) {
-            continue;
+          const inventory = await this.repository.inventory(current.id, db);
+          for (const { id: libraryKey, fields: library } of inventory.libraries) {
+            if (current.config.libraries.length > 0 && !current.config.libraries.includes(libraryKey)) {
+              continue;
+            }
+            if (!(await page('albums', `albums:${libraryKey}`, libraryKey, library))) {
+              return false;
+            }
+            if (!(await page('assets', `assets:${libraryKey}`, libraryKey, library))) {
+              return false;
+            }
+            if (!(await page('changes', `changes:${libraryKey}`, libraryKey, library))) {
+              return false;
+            }
+            // FL-1289: iCloud's Media Types smart albums, recorded as memberships of a reserved `smart:` album
+            // (no icloud_album row, so album reconciliation never sees them) and added to the photo's kinds.
+            for (const smartAlbum of Object.keys(ICLOUD_SMART_ALBUM_KINDS) as ICloudSmartAlbum[]) {
+              if (
+                !(await page('assets', `smart:${libraryKey}:${smartAlbum}`, libraryKey, library, undefined, smartAlbum))
+              ) {
+                return false;
+              }
+            }
+            for (const album of inventory.albums) {
+              if (album.libraryId !== libraryKey) {
+                continue;
+              }
+              if (current.config.albums.length > 0 && !current.config.albums.includes(album.id)) {
+                continue;
+              }
+              const sourceId = album.id.slice(libraryKey.length + 1);
+              if (!(await page('memberships', `memberships:${album.id}`, libraryKey, library, sourceId))) {
+                return false;
+              }
+            }
+            if (!(await this.repository.materialize(current, libraryKey, library, db))) {
+              return false;
+            }
           }
-          const sourceId = album.id.slice(libraryKey.length + 1);
-          if (!(await page('memberships', `memberships:${album.id}`, libraryKey, library, sourceId))) {
-            return { value: false, encryptedSession };
-          }
-        }
-        if (!(await this.repository.materialize(current, libraryKey, library, db))) {
-          return { value: false, encryptedSession };
-        }
-      }
-      await this.repository.savePage(current.id, 'inventory-complete', '', [], null, true, db);
-      return { value: true, encryptedSession };
-    });
+          await this.repository.savePage(current.id, 'inventory-complete', '', [], null, true, db);
+          return true;
+        };
+        const listed = await walk();
+        return { value: needed ?? listed, encryptedSession };
+      },
+    );
   }
 
   private async finishResource(
