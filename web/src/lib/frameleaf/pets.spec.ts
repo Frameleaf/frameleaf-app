@@ -13,9 +13,6 @@ import {
 import type { MessageFormatter } from 'svelte-i18n';
 import { describe, expect, it } from 'vitest';
 import {
-  animalCrop,
-  animalOutline,
-  candidatePlacesAnimal,
   confidencePercent,
   confirmedObservations,
   isRecognitionRunActive,
@@ -39,6 +36,7 @@ import {
   speciesLabelKey,
 } from '$lib/frameleaf/pets';
 import en from '../../../../i18n/en.json';
+import { animalCrop, animalOutline, candidatePlacesAnimal } from './pet-review-region';
 
 const pet = (overrides: Partial<PetResponseDto> = {}): PetResponseDto =>
   ({

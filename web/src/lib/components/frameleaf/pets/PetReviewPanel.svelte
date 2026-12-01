@@ -3,15 +3,13 @@
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import PetThumbnail from '$lib/components/frameleaf/pets/PetThumbnail.svelte';
   import {
-    animalCrop,
-    animalOutline,
-    candidatePlacesAnimal,
     confidencePercent,
     findPet,
     groupCandidatesByAsset,
     reviewEmptyState,
     speciesLabelKey,
   } from '$lib/frameleaf/pets';
+  import { animalCrop, animalOutline, candidatePlacesAnimal } from '$lib/frameleaf/pet-review-region';
   import { getAssetMediaUrl } from '$lib/utils';
   import { AssetMediaSize, type PetCandidateResponseDto, type PetResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
