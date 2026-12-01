@@ -61669,6 +61669,60 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "pet_detection_embedding",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "detectionId",
+          "tableName": "pet_detection_embedding",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "real",
+          "primary": false,
+          "name": "embedding",
+          "tableName": "pet_detection_embedding",
+          "nullable": false,
+          "isArray": true,
+          "synchronize": true
+        }
+      ],
+      "indexes": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "pet_detection_embedding_pkey",
+          "definition": "PRIMARY KEY (\"detectionId\")",
+          "tableName": "pet_detection_embedding",
+          "columnNames": [
+            "detectionId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "pet_detection_embedding_detectionId_fkey",
+          "definition": "FOREIGN KEY (\"detectionId\") REFERENCES pet_detection(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "pet_detection_embedding",
+          "columnNames": [
+            "detectionId"
+          ],
+          "referenceTableName": "pet_detection",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [
