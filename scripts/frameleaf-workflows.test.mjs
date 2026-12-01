@@ -526,6 +526,7 @@ const assertScriptTestWiring = (job) => {
     "node --test --test-concurrency=1 e2e/src/harness-wait.test.mjs e2e/src/harness-reset.test.mjs e2e/src/harness-http.test.mjs",
     "pnpm --filter frameleaf-e2e exec vitest run --config vitest.harness.config.ts",
     "node --test scripts/frameleaf-branding.test.mjs",
+    "node --test scripts/frameleaf-route-inventory.test.mjs",
     "node --test scripts/frameleaf-legacy-names.test.mjs",
   ]) {
     const index = scripts.findIndex((step) => step.run === command);

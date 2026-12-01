@@ -102,6 +102,8 @@ jobs:
         run: pnpm --filter frameleaf-e2e exec vitest run --config vitest.harness.config.ts
       - name: Validate Frameleaf branding
         run: node --test scripts/frameleaf-branding.test.mjs
+      - name: Validate the Frameleaf route inventory
+        run: node --test scripts/frameleaf-route-inventory.test.mjs
       - name: Verify Frameleaf workspace packages
         run: node --test scripts/frameleaf-packages.test.mjs
       - name: Docker LAN discovery companion
