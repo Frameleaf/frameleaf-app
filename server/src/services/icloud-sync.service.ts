@@ -160,6 +160,8 @@ type ListingRequest = {
   session: string;
 };
 type ListingFetch = ListingRequest & {
+  /** The decrypted session the page was asked with: a re-encrypted copy of the same session still matches. */
+  sessionContent?: string;
   result: { response: ICloudPage; session: string } | { unsupported: true } | { error: unknown };
 };
 type Claim = { operation: MediaOperation; claimToken: string };
@@ -1230,29 +1232,38 @@ export class ICloudSyncService {
     if (typeof request === 'boolean') {
       return request;
     }
-    const fetched = { ...request, result: await this.fetchListing(connection.id, request) };
+    const fetched = { ...request, ...(await this.fetchListing(connection.id, request)) };
     const outcome = await this.listingPass(connection, fetched);
     // a page that went stale while the bridge answered is asked for again by the next step
     return outcome === true;
   }
 
-  private async fetchListing(connectionId: string, request: ListingRequest): Promise<ListingFetch['result']> {
+  private async fetchListing(
+    connectionId: string,
+    request: ListingRequest,
+  ): Promise<Pick<ListingFetch, 'sessionContent' | 'result'>> {
+    let sessionContent: string | undefined;
     try {
       // FL-1289: a bridge from before smart albums refuses the field, so it is asked what it supports first
       if (request.smartAlbum && (await this.transport.capabilities()).smartAlbums !== true) {
-        return { unsupported: true };
+        return { result: { unsupported: true } };
       }
+      const session = await this.transport.decodeSession(connectionId, request.session);
+      sessionContent = JSON.stringify(session);
       const response = await this.transport.inventory({
-        session: await this.transport.decodeSession(connectionId, request.session),
+        session,
         kind: request.kind,
         library: request.library,
         albumId: request.albumId,
         smartAlbum: request.smartAlbum,
         cursor: request.cursor,
       });
-      return { response, session: await this.transport.encodeSession(connectionId, response.session) };
+      return {
+        sessionContent,
+        result: { response, session: await this.transport.encodeSession(connectionId, response.session) },
+      };
     } catch (error) {
-      return { error };
+      return { sessionContent, result: { error } };
     }
   }
 
@@ -1288,11 +1299,16 @@ export class ICloudSyncService {
             cursor: checkpoint?.cursor,
             session: encryptedSession,
           };
+          // The same page at the same cursor, asked with the session still stored (a sign-in replaces it; a
+          // download that only re-encrypted or kept it does not discard the page).
           const answer =
             fetched &&
             fetched.scope === scope &&
             JSON.stringify(fetched.cursor ?? null) === JSON.stringify(request.cursor ?? null) &&
-            fetched.session === encryptedSession
+            (fetched.session === encryptedSession ||
+              (fetched.sessionContent !== undefined &&
+                fetched.sessionContent ===
+                  JSON.stringify(await this.transport.decodeSession(current.id, encryptedSession))))
               ? fetched.result
               : undefined;
           fetched = undefined;
