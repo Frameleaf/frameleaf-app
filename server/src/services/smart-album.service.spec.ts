@@ -113,6 +113,53 @@ describe(SmartAlbumService.name, () => {
       expect(mocks.smartAlbum.removeAssetFromSmartAlbum).not.toHaveBeenCalled();
     });
 
+    describe('documents', () => {
+      const documentsAlbumId = newUuid();
+      const lines = (...texts: string[]) => texts.map((text) => ({ text })) as never;
+      const receipt = ['CORNER MARKET', '12 Main Street', 'Milk 2L 4.99', 'Bread 3.49', 'Subtotal 8.48', 'Total 8.90'];
+
+      beforeEach(() => {
+        mocks.smartAlbum.getAllSmartAlbumIdsForOwner.mockResolvedValue(albumMap({ documents: documentsAlbumId }));
+      });
+
+      it('leaves out a photo that only has a word or two in it', async () => {
+        mocks.ocr.getByAssetId.mockResolvedValue(lines('COKE', '-', '-', '-', '-', '-', '-'));
+
+        await sut.evaluate({ assetId, ownerId, tags: ['document'] });
+
+        expect(mocks.smartAlbum.addAssetToSmartAlbum).not.toHaveBeenCalled();
+      });
+
+      it('takes a photo that reads as a page of text', async () => {
+        mocks.ocr.getByAssetId.mockResolvedValue(lines(...receipt));
+
+        await sut.evaluate({ assetId, ownerId, tags: ['receipt'] });
+
+        expect(mocks.smartAlbum.addAssetToSmartAlbum).toHaveBeenCalledWith(documentsAlbumId, assetId, 'tag');
+      });
+
+      it('removes a photo already in the album that is not a page of text', async () => {
+        mocks.smartAlbum.getMatchingKinds.mockResolvedValue(['documents']);
+        mocks.ocr.getByAssetId.mockResolvedValue(lines('COKE'));
+
+        await sut.evaluate({ assetId, ownerId, tags: ['document'] });
+
+        expect(mocks.smartAlbum.removeAssetFromSmartAlbum).toHaveBeenCalledWith(documentsAlbumId, assetId);
+      });
+
+      it('goes by tags and looks alone while text reading is off', async () => {
+        mocks.systemMetadata.get.mockResolvedValue({
+          smartAlbums: { enabled: true },
+          machineLearning: { ocr: { enabled: false } },
+        });
+
+        await sut.evaluate({ assetId, ownerId, tags: ['receipt'] });
+
+        expect(mocks.ocr.getByAssetId).not.toHaveBeenCalled();
+        expect(mocks.smartAlbum.addAssetToSmartAlbum).toHaveBeenCalledWith(documentsAlbumId, assetId, 'tag');
+      });
+    });
+
     it('should skip when exclusion exists for the asset in that smart album', async () => {
       mocks.smartAlbum.getAllSmartAlbumIdsForOwner.mockResolvedValue(albumMap({ travel: travelAlbumId }));
       mocks.smartAlbum.getExcludedSmartAlbumIds.mockResolvedValue(new Set([travelAlbumId]));

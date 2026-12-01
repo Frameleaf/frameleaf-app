@@ -12,7 +12,9 @@
    * The two numbers became a few choices. A number saved outside them (from another app or the API)
    * is shown as "Custom" and kept until another choice replaces it. Changes wait for the Save bar.
    *
-   * ACCOUNT-P4: beside the tools, "Your sidebar" says back what the switches make, as they change;
+   * ACCOUNT-P4: beside the tools, "Your sidebar" says back what the switches make, as they change. It
+   * is built by the rail's own `buildRailSections`, so its groups, order and names are the Library's (the
+   * albums, spaces and saved searches a person's own library adds are left out);
    * the Memories and People options are closed disclosures under their rows while the tool is on.
    */
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
@@ -32,25 +34,12 @@
     occasionRegionLabel,
     resolveOccasionRegion,
   } from '$lib/frameleaf/occasions';
+  import { buildRailSections, type RailDestinationId } from '$lib/frameleaf/navigation';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { getMemoryOccasions } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import {
-    mdiAccountOutline,
-    mdiClockOutline,
-    mdiDeleteOutline,
-    mdiFolderMultipleOutline,
-    mdiHeartOutline,
-    mdiHistory,
-    mdiImageAlbum,
-    mdiImageMultipleOutline,
-    mdiImageSearchOutline,
-    mdiLinkVariant,
-    mdiMapOutline,
-    mdiPawOutline,
-    mdiTagMultipleOutline,
-  } from '@mdi/js';
   import { onMount } from 'svelte';
   import { locale, t, type Translations } from 'svelte-i18n';
 
@@ -73,33 +62,21 @@
 
   /**
    * A tool, the switch that turns it on (none: always on), its sidebar switch (none: no sidebar
-   * item) and, for a sidebar item, the rail's icon for it (`$lib/frameleaf/navigation`).
+   * item) and, for a sidebar item, the rail entry it adds (`$lib/frameleaf/navigation`).
    */
-  type Tool = { id: string; use?: SwitchKey; sidebar?: SwitchKey; icon?: string };
+  type Tool = { id: string; use?: SwitchKey; sidebar?: SwitchKey; rail?: RailDestinationId };
   const TOOLS: Tool[] = [
-    { id: 'folders', use: 'folders.enabled', sidebar: 'folders.sidebarWeb', icon: mdiFolderMultipleOutline },
-    { id: 'memories', use: 'memories.enabled', sidebar: 'memories.sidebarWeb', icon: mdiHistory },
-    { id: 'people', use: 'people.enabled', sidebar: 'people.sidebarWeb', icon: mdiAccountOutline },
-    { id: 'pets', sidebar: 'pets.sidebarWeb', icon: mdiPawOutline },
-    { id: 'shared_links', use: 'sharedLinks.enabled', sidebar: 'sharedLinks.sidebarWeb', icon: mdiLinkVariant },
-    { id: 'tags', use: 'tags.enabled', sidebar: 'tags.sidebarWeb', icon: mdiTagMultipleOutline },
+    { id: 'folders', use: 'folders.enabled', sidebar: 'folders.sidebarWeb', rail: 'folders' },
+    { id: 'memories', use: 'memories.enabled', sidebar: 'memories.sidebarWeb', rail: 'memories' },
+    { id: 'people', use: 'people.enabled', sidebar: 'people.sidebarWeb', rail: 'people' },
+    { id: 'pets', sidebar: 'pets.sidebarWeb', rail: 'people' },
+    { id: 'shared_links', use: 'sharedLinks.enabled', sidebar: 'sharedLinks.sidebarWeb', rail: 'sharedLinks' },
+    { id: 'tags', use: 'tags.enabled', sidebar: 'tags.sidebarWeb', rail: 'tags' },
     { id: 'ratings', use: 'ratings.enabled' },
     { id: 'cast', use: 'cast.gCastEnabled' },
     // Opt-in: on, Clients joins the top bar beside Library, Boards and Studio.
     { id: 'clients', use: 'clients.enabled' },
-    { id: 'recent', sidebar: 'recentlyAdded.sidebarWeb', icon: mdiClockOutline },
-  ];
-
-  // ACCOUNT-P4: the items always in the sidebar, around the ones these switches add (the prototype's).
-  const FIXED_TOP: { icon: string; label: Translations }[] = [
-    { icon: mdiImageMultipleOutline, label: 'photos' },
-    { icon: mdiImageSearchOutline, label: 'explore' },
-    { icon: mdiMapOutline, label: 'map' },
-  ];
-  const FIXED_BOTTOM: { icon: string; label: Translations }[] = [
-    { icon: mdiHeartOutline, label: 'favorites' },
-    { icon: mdiImageAlbum, label: 'albums' },
-    { icon: mdiDeleteOutline, label: 'trash' },
+    { id: 'recent', sidebar: 'recentlyAdded.sidebarWeb', rail: 'recentlyAdded' },
   ];
 
   const keys: AccountPreferenceKey[] = [
@@ -146,6 +123,34 @@
   const shown = $derived(TOOLS.filter((tool) => tool.sidebar && draft[tool.sidebar] && (!tool.use || draft[tool.use])));
   const listFormat = $derived(new Intl.ListFormat($locale ?? 'en', { style: 'long', type: 'conjunction' }));
   const list = (names: string[]) => listFormat.format(names);
+
+  /** The rail as these switches make it: the same builder the Library's sidebar uses, so it cannot drift. */
+  const on = (id: string) => shown.some((tool) => tool.id === id);
+  const sections = $derived(
+    buildRailSections({
+      search: featureFlagsManager.value.search,
+      map: featureFlagsManager.value.map,
+      trash: featureFlagsManager.value.trash,
+      recentlyAdded: on('recent'),
+      people: on('people'),
+      pets: on('pets'),
+      memories: on('memories'),
+      tags: on('tags'),
+      folders: on('folders'),
+      sharedLinks: on('shared_links'),
+    })
+      .filter(({ destinations }) => destinations.length > 0)
+      // As the rail: a supporter is thanked instead of asked.
+      .map((section) => ({
+        ...section,
+        destinations: section.destinations.map((item) =>
+          item.id === 'support' && authManager.isPurchased
+            ? { ...item, labelKey: 'frameleaf_support_thanks' as Translations }
+            : item,
+        ),
+      })),
+  );
+  const added = $derived(new Set(shown.map((tool) => tool.rail)));
 
   /** A number as one of a few choices, with the saved number as "Custom" when it is none of them. */
   const choices = (values: number[], saved: number | null | undefined, word: Translations, custom: Translations) => [
@@ -287,19 +292,16 @@
       <!-- ACCOUNT-P4: the sidebar said back as the switches change (prototype `bk2-preview`). -->
       <aside class="preview fl-continuous-corners" aria-label={$t('frameleaf_prefs_tools_sidebar')}>
         <h2>{$t('frameleaf_prefs_tools_sidebar')}</h2>
-        <ul>
-          {#each FIXED_TOP as item (item.label)}
-            <li class="is-fixed"><Icon icon={item.icon} size="18" aria-hidden={true} />{$t(item.label)}</li>
-          {/each}
-          {#each shown as tool (tool.id)}
-            <li>
-              {#if tool.icon}<Icon icon={tool.icon} size="18" aria-hidden={true} />{/if}{toolName(tool)}
-            </li>
-          {/each}
-          {#each FIXED_BOTTOM as item (item.label)}
-            <li class="is-fixed"><Icon icon={item.icon} size="18" aria-hidden={true} />{$t(item.label)}</li>
-          {/each}
-        </ul>
+        {#each sections as section (section.id)}
+          {#if section.labelKey}<h3 id="preview-{section.id}">{$t(section.labelKey)}</h3>{/if}
+          <ul aria-labelledby={section.labelKey ? `preview-${section.id}` : undefined}>
+            {#each section.destinations as item (item.id)}
+              <li class:is-fixed={!added.has(item.id)}>
+                <Icon icon={item.icon} size="18" aria-hidden={true} />{$t(item.labelKey)}
+              </li>
+            {/each}
+          </ul>
+        {/each}
         <p>
           {shown.length > 0
             ? $t('frameleaf_prefs_tools_sidebar_added', {
@@ -373,6 +375,15 @@
   }
   .preview li.is-fixed :global(svg) {
     color: inherit;
+  }
+  .preview h3 {
+    margin: 0 0 calc(var(--fl-space-2) * -1);
+    padding: 0 var(--fl-space-3);
+    color: var(--fl-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
   }
   .preview p {
     margin: 0;

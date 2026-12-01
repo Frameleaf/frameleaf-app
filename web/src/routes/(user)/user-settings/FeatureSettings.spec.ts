@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildRailSections, defaultRailCapabilities } from '$lib/frameleaf/navigation';
 import en from '../../../../../i18n/en.json';
 import FeatureSettings from './FeatureSettings.svelte';
 
@@ -23,6 +24,9 @@ const occasions = vi.hoisted(() => ({ getMemoryOccasions: vi.fn() }));
 vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn(), beforeNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/frameleaf/own-preferences-draft', () => ({ createOwnPreferencesDraft: () => tools }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: { preferences: {}, user: {} } }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { search: true, map: true, trash: true } },
+}));
 // FL-522: "Your smart albums" reads the person's albums; none here.
 vi.mock('@frameleaf/sdk', async (original) => ({
   ...(await original<object>()),
@@ -51,6 +55,7 @@ const values = (overrides: Record<string, unknown> = {}) => ({
   'cast.gCastEnabled': false,
   'cast.adminDisabled': false,
   'recentlyAdded.sidebarWeb': false,
+  'pets.sidebarWeb': false,
   ...overrides,
 });
 
@@ -124,16 +129,43 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
     });
   });
 
-  it('says back the sidebar the switches make: tools in it and turned on, between the fixed items', () => {
+  it('says back the sidebar the Library shows: the rail itself, with the tools in it and turned on', () => {
     render(FeatureSettings);
 
     const preview = screen.getByRole('complementary', { name: 'Your sidebar' });
     const items = within(preview)
       .getAllByRole('listitem')
       .map((item) => item.textContent?.trim());
-    // People is in the sidebar but turned off, so it is not there
-    expect(items).toEqual(['Photos', 'Explore', 'Map', 'Folders', 'Tags', 'Favorites', 'Albums', 'Trash']);
+    // People is in the sidebar but turned off, and Pets is out of it, so People & pets is not there
+    const rail = buildRailSections({
+      ...defaultRailCapabilities(),
+      search: true,
+      map: true,
+      trash: true,
+      tags: true,
+      folders: true,
+    })
+      .filter(({ destinations }) => destinations.length > 0)
+      .flatMap(({ destinations }) => destinations.map((d) => (en as Record<string, string>)[d.labelKey]));
+    expect(items).toEqual(rail);
+    expect(items).not.toContain('People & pets');
+    // The explore group runs in the rail's order, not the switches'
+    expect(items.indexOf('Tags')).toBeLessThan(items.indexOf('Folders'));
     expect(within(preview).getByText('You added Folders and Tags. The grey ones are always there.')).toBeVisible();
+    // Only what the switches added stands out
+    const row = (name: string) => within(preview).getByText(name, { selector: 'li' });
+    expect(row('Folders')).not.toHaveClass('is-fixed');
+    expect(row('Tags')).not.toHaveClass('is-fixed');
+    expect(row('Favorites')).toHaveClass('is-fixed');
+    expect(row('Trash')).toHaveClass('is-fixed');
+  });
+
+  it('keeps People & pets in the sidebar, as added, while Pets alone is in it', () => {
+    tools.draft = values({ 'pets.sidebarWeb': true });
+    render(FeatureSettings);
+
+    const preview = screen.getByRole('complementary', { name: 'Your sidebar' });
+    expect(within(preview).getByText('People & pets', { selector: 'li' })).not.toHaveClass('is-fixed');
   });
 
   it('puts the Memories options under the Memories row while it is on, and none for People while it is off', async () => {
