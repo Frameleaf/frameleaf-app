@@ -264,6 +264,8 @@ test.describe('pet recognition', () => {
     await expect(photos.nth(0).locator('.source i')).toHaveCount(2);
     await expect(photos.nth(0).locator('.crop')).toHaveCount(2);
     await expect(photos.nth(0).locator('.source')).toHaveCSS('background-image', /size=preview/);
+    // the region is in the pixels of the unedited preview, so that is the picture asked for
+    await expect(photos.nth(0).locator('.source')).toHaveCSS('background-image', /edited=false/);
     await expect(photos.nth(1).locator('.source, .crop')).toHaveCount(0);
   });
 });

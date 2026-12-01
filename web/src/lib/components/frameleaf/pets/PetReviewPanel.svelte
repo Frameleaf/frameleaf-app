@@ -66,7 +66,25 @@
    * so that is the picture the outline and the crop are drawn from.
    */
   const sourceUrl = (assetId: string) =>
-    `url("${getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Preview, edited: false })}")`;
+    seen.has(assetId)
+      ? `url("${getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Preview, edited: false })}")`
+      : undefined;
+
+  /** A preview is a large file and a review can hold a hundred photos: fetch each as it nears the screen. */
+  let seen = $state(new Set<string>());
+  const whenNear = (node: HTMLElement, assetId: string) => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          seen = new Set(seen).add(assetId);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '400px' },
+    );
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  };
 
   const petName = (id: string) => findPet(pets, id)?.name || $t('frameleaf_pets_unnamed');
 
@@ -102,7 +120,7 @@
     <ul class="groups">
       {#each groups as group (group.assetId)}
         {@const placed = group.candidates.filter((candidate) => candidatePlacesAnimal(candidate))}
-        <li class="group">
+        <li class="group" use:whenNear={group.assetId}>
           {#if placed.length > 0}
             <span
               class="source"
