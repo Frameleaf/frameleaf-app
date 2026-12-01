@@ -1828,7 +1828,10 @@ export class AssetDevelopService {
     if (!mimeTypes.isRaw(source.originalFileName))
       throw new BadRequestException('Native develop recipes require a RAW original');
     return this.withRenderCancellation(revisionId, signal, async (abort) => {
-      const buffer = await renderDarktableHistory(source.originalPath, history, abort, previewSize);
+      // Quick edits on top (crop, detail) are applied here afterwards and need the full frame to work from.
+      // ponytail: those previews stay full resolution; scale the box by the crop if they prove too slow.
+      const size = isIdentityDevelop(recipe) ? previewSize : undefined;
+      const buffer = await renderDarktableHistory(source.originalPath, history, abort, size);
       if (isIdentityDevelop(recipe)) {
         const { width, height } = await this.mediaRepository.getImageMetadata(buffer);
         return {

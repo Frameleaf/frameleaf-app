@@ -454,7 +454,7 @@ async function renderNative(
       await runDarktable([source, sidecar, literalExportPath(output), ...common], abort, threads);
     } else {
       const recipe = value.recipe;
-      // Native-size initialization avoids a tiny bounding box truncating the shorter image edge to zero.
+      // The engine writes its camera-specific history here; a preview's box is never tiny (MIN_PREVIEW_EDGE).
       const bootstrap = join(directory, 'bootstrap.png');
       await runDarktable([source, literalExportPath(bootstrap), ...common], abort, threads);
       abort.throwIfAborted();

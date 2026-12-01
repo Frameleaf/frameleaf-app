@@ -1262,6 +1262,8 @@ describe(AssetDevelopService.name, () => {
       await expect(
         sut.preview(authStub.user1, asset.id, { recipe: revision.recipe, size: 256 }),
       ).resolves.toMatchObject({ buffer: Buffer.from('jpeg') });
+      // the saved version at full resolution, the preview at preview size
+      expect(vi.mocked(renderDarktableHistory).mock.calls.map((call) => call[3])).toEqual([undefined, 256]);
       expect(encodeNativeDevelopOutput).toHaveBeenCalledTimes(3);
       expect(
         vi.mocked(encodeNativeDevelopOutput).mock.calls.every((call) => call[0].toString() === 'native-imported-png'),
@@ -1290,6 +1292,8 @@ describe(AssetDevelopService.name, () => {
       vi.mocked(renderDarktableHistory).mockResolvedValue(Buffer.from('native-baseline'));
       await sut.preview(authStub.user1, asset.id, { recipe, size: 256 });
       await expect(sut.handleRender({ id: revision.id })).resolves.toBe(JobStatus.Success);
+      // the quick edit is applied to the engine's output afterwards, so even the preview needs the full frame
+      expect(vi.mocked(renderDarktableHistory).mock.calls.map((call) => call[3])).toEqual([undefined, undefined]);
       expect(mocks.media.decodeImage).toHaveBeenCalledTimes(2);
       expect(mocks.media.decodeImage).toHaveBeenCalledWith(
         Buffer.from('native-baseline'),
