@@ -248,7 +248,13 @@ import { PersonSummaryTable } from 'src/schema/tables/person-summary.table.js';
 import { PersonTable } from 'src/schema/tables/person.table.js';
 import { PetAuditTable } from 'src/schema/tables/pet-audit.table.js';
 import { PetObservationAuditTable } from 'src/schema/tables/pet-observation-audit.table.js';
-import { PetCandidateTable, PetDetectionTable, PetObservationTable, PetTable } from 'src/schema/tables/pet.table.js';
+import {
+  PetCandidateTable,
+  PetDetectionEmbeddingTable,
+  PetDetectionTable,
+  PetObservationTable,
+  PetTable,
+} from 'src/schema/tables/pet.table.js';
 import {
   AssetLocationInsightTable,
   PhotoLocationEstimateTable,
@@ -608,6 +614,7 @@ export class ImmichDatabase {
     PetObservationTable,
     PetDetectionTable,
     PetCandidateTable,
+    PetDetectionEmbeddingTable,
     PreservationPackageTable,
     PreservationItemTable,
     PreservationAlbumTable,
@@ -968,6 +975,7 @@ export interface DB extends QueueDatabase {
   pet_observation: PetObservationTable;
   pet_detection: PetDetectionTable;
   pet_candidate: PetCandidateTable;
+  pet_detection_embedding: PetDetectionEmbeddingTable;
 
   classification_match: ClassificationMatchTable;
   classification_rule: ClassificationRuleTable;

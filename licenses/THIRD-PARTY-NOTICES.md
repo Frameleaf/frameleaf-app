@@ -91,6 +91,10 @@ Frameleaf is built on Immich (AGPL-3.0; see `/licenses/LICENSE.txt`). The compon
 - **Florence-2 (base, large; -ft) and Phi-3 / Phi-3.5 vision (photo descriptions)** — Microsoft; native Florence conversions by florence-community; OpenVINO Phi conversions by OpenVINO. Licence: MIT. https://huggingface.co/microsoft/Florence-2-base
   The four built-in Florence-2 description variants use immutable native Transformers checkpoints from florence-community, served unchanged by the configured model source. Their model cards and Microsoft MIT notice are retained; repository Python and pickle weights are not loaded.
   Licence texts: licenses/texts/microsoft-mit.txt.
+- **D-FINE-S pet detection (ONNX)** — Yansong Peng and others, University of Science and Technology of China; ONNX export by Frameleaf. Licence: Apache-2.0. https://github.com/Peterande/D-FINE
+  Licence texts: licenses/texts/apache-2.0.txt.
+- **DINOv2 ViT-S/14 with registers, pet identity (ONNX)** — Meta AI; ONNX export by Frameleaf. Licence: Apache-2.0. https://github.com/facebookresearch/dinov2
+  Licence texts: licenses/texts/apache-2.0.txt.
 - **NSFW image detection (ONNX)** — Falconsai; ONNX conversion by onnx-community. Licence: Apache-2.0. https://huggingface.co/Falconsai/nsfw_image_detection
   Licence texts: licenses/texts/apache-2.0.txt.
 - **llama.cpp** — The ggml authors. Licence: MIT. https://github.com/ggml-org/llama.cpp

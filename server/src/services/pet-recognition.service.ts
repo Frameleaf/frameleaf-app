@@ -38,12 +38,20 @@ import {
   storedProbe,
 } from 'src/utils/ml-destination.js';
 import {
+  DetectedAnimal,
+  ModelRevision,
+  PET_ANIMAL_THRESHOLDS,
+  PET_DETECTOR_MODEL,
+  PET_IDENTITY_MODEL,
   PET_NEGATIVE_PROMPTS,
   PET_RECOGNITION_THRESHOLDS,
   PET_SPECIES_PROMPTS,
   PetReference,
+  asKnownSpecies,
   detectionsToReplace,
+  matchAnimals,
   matchPets,
+  observedAnimal,
   petRecognitionRun,
   readSpecies,
 } from 'src/utils/pets.js';
@@ -61,6 +69,20 @@ const PROMPT_CACHE = new Map<string, Promise<PromptEmbeddings>>();
 
 export const clearPetPromptCache = () => PROMPT_CACHE.clear();
 
+type ScoredAnimal = DetectedAnimal & { score: number };
+type ReferenceRows = Awaited<ReturnType<PetRepository['getRecognitionReferences']>>;
+
+/**
+ * FL-1880: the animals in photos a pet was confirmed in, for the photos this run's models have not
+ * stored yet (confirmed before the models changed, or holding nothing the detector knows), by run and
+ * photo. Without it every photo of a run would send those few photos to the worker again.
+ * ponytail: per process and emptied when full; a photo's own recognition stores its animals for good.
+ */
+const REFERENCE_ANIMALS = new Map<string, Promise<ScoredAnimal[]>>();
+const REFERENCE_ANIMALS_LIMIT = 2000;
+
+export const clearPetReferenceAnimals = () => REFERENCE_ANIMALS.clear();
+
 /** Where pet recognition stands for one owner, without contacting any worker. */
 export type PetRecognitionStatus = {
   available: boolean;
@@ -72,21 +94,26 @@ export type PetRecognitionStatus = {
 };
 
 /**
- * Pet recognition with the configured CLIP model (FL-58).
+ * Pet recognition (FL-58), per animal since FL-1880.
  *
- * No pet-specific model exists, so recognition is built from what every install already has: the
- * CLIP image embedding smart search stored for each photo, and CLIP text embeddings of a few
- * prompts, encoded on the destination the administrator routed `pet-recognition` to (FL-110). It
+ * Everything runs on the destination the administrator routed `pet-recognition` to (FL-110). It
  * never picks another destination: an unrouted, disabled, unconsented or unhealthy destination is
  * a refusal with a reason the Pets page shows.
  *
- * 1. Species gate: zero-shot CLIP ("a photo of a cat", "a photo of a dog", … against people,
- *    landscapes, food, documents). A photo that does not read as an animal gets no detection.
- * 2. Identity: nearest neighbours of the photo's embedding among the photos the owner confirmed
- *    each of their pets in, compatible species only.
+ * 1. Species gate: zero-shot CLIP on the embedding smart search stored ("a photo of a cat", "a photo
+ *    of a dog", … against people, landscapes, food, documents). A photo with no sign of an animal is
+ *    not looked at further.
+ * 2. Animals: the worker's detector places each cat, dog, bird and horse in the photo's preview and
+ *    its identity model embeds each crop. Every animal becomes its own `pet_detection`.
+ * 3. Identity: each animal against the animals the owner confirmed each of their pets as, compatible
+ *    species only. Two pets in one photo each get their own proposal.
  *
- * The result is a whole-photo `pet_detection` (CLIP cannot place a box) with scored `pet_candidate`
- * proposals. Only the replaceable side is written: `pet` and `pet_observation` are never touched,
+ * A photo whose animal the detector does not know (a rabbit, a fish), or whose destination takes no
+ * photos for this task (Frameleaf Cloud, a Frameleaf Desktop helper), keeps the reading FL-58 made:
+ * one whole-photo `pet_detection` matched by the photo's CLIP embedding against the photos each pet
+ * was confirmed in.
+ *
+ * Only the replaceable side is written: `pet` and `pet_observation` are never touched,
  * pairs the owner answered are never proposed again, and nothing is ever confirmed without the
  * owner, however confident the match.
  */
@@ -224,7 +251,12 @@ export class PetRecognitionService {
       return JobStatus.Skipped;
     }
 
-    const ids = await this.petRepository.getNearestAssetIds(asset.ownerId, assetId, PET_NEAREST_ASSET_LIMIT);
+    // The confirmed photo first: its own reading stores the animal the pet was just named as, and drops
+    // the proposals the answer settled.
+    const ids = [
+      assetId,
+      ...(await this.petRepository.getNearestAssetIds(asset.ownerId, assetId, PET_NEAREST_ASSET_LIMIT)),
+    ];
     const enqueue = () =>
       this.jobRepository.collectFollowups(() =>
         this.jobRepository.queueAll(ids.map((id) => ({ name: JobName.PetRecognition, data: { id } }))),
@@ -265,7 +297,8 @@ export class PetRecognitionService {
       return done(JobStatus.Skipped);
     }
 
-    const references = await this.getReferences(asset.ownerId, asset.id);
+    const referenceRows = await this.getReferenceRows(asset.ownerId, asset.id);
+    const references = clipReferences(referenceRows);
     const run = petRecognitionRun(machineLearning.clip.modelName);
     const publish = async (write: (allIds: string[]) => Promise<number>, status = JobStatus.Success) => {
       const result = done(status);
@@ -338,6 +371,51 @@ export class PetRecognitionService {
 
     const prompts = await this.getPromptEmbeddings(selection, machineLearning.clip.modelName);
     const reading = readSpecies(embedding, prompts.species, prompts.negatives);
+
+    // A photo the owner named a pet in is looked at whatever the gate reads: they said an animal is there.
+    const named = (await this.petRepository.getDecisionsForAsset(asset.ownerId, asset.id)).some(
+      ({ state }) => state === PetObservationState.Confirmed,
+    );
+    const animals =
+      this.machineLearningRepository.canDetectPets(selection) &&
+      (named || reading.animalProbability >= PET_ANIMAL_THRESHOLDS.detectorGate)
+        ? await this.detectAnimals(selection, asset.id)
+        : [];
+    if (animals.length > 0) {
+      const animalReferences = await this.getAnimalReferences(selection, run, referenceRows);
+      return publish(async (allIds) => {
+        const decisions = await this.petRepository.getDecisionsForAsset(asset.ownerId, asset.id);
+        const answered = new Set(decisions.map(({ petId }) => petId));
+        // An animal the owner already named is settled; the other animals in the photo stay open.
+        const settled = new Set<string>();
+        for (const decision of decisions) {
+          const animal =
+            decision.state === PetObservationState.Confirmed
+              ? observedAnimal(decision, decision.species, animals)
+              : null;
+          if (animal) settled.add(animal.id);
+        }
+        const matches = matchAnimals(animals, animalReferences, answered, settled, PET_ANIMAL_THRESHOLDS);
+        // `animals[n].id` is n, and the rows come back in the order they were given.
+        const stored = await this.petRepository.replaceDetections(
+          asset.id,
+          allIds,
+          animals.map(({ id: _, embedding: __, ...animal }) => ({ ...animal, ...run })),
+        );
+        await this.petRepository.insertDetectionEmbeddings(
+          stored.map(({ id }, index) => ({ detectionId: id, embedding: [...animals[index].embedding] })),
+        );
+        await this.petRepository.upsertCandidates(
+          matches.map(({ detectionId, petId, score }) => ({
+            detectionId: stored[Number(detectionId)].id,
+            petId,
+            score,
+          })),
+        );
+        return matches.length;
+      });
+    }
+
     return publish(async (allIds) => {
       if (reading.species === null) {
         await this.petRepository.replaceDetections(asset.id, allIds, []);
@@ -350,12 +428,12 @@ export class PetRecognitionService {
       const settled = decisions.some(({ state }) => state === PetObservationState.Confirmed);
       const matches = settled
         ? []
-        : matchPets(embedding, reading, await this.getReferences(asset.ownerId, asset.id), answered);
+        : matchPets(embedding, reading, clipReferences(await this.getReferenceRows(asset.ownerId, asset.id)), answered);
       const width = asset.width ?? asset.exifImageWidth ?? 0;
       const height = asset.height ?? asset.exifImageHeight ?? 0;
       const [detection] = await this.petRepository.replaceDetections(asset.id, allIds, [
         {
-          // CLIP reads the whole photo; it cannot place the animal (FL-145 carries per-region detection).
+          // CLIP reads the whole photo; it cannot place the animal.
           boundingBoxX1: 0,
           boundingBoxY1: 0,
           boundingBoxX2: width,
@@ -394,23 +472,90 @@ export class PetRecognitionService {
 
   // --------------------------------------------------------------------------- helpers
 
-  private async getReferences(ownerId: string, assetId: string): Promise<PetReference[]> {
-    const rows = await this.petRepository.getRecognitionReferences(
-      ownerId,
-      assetId,
-      PET_RECOGNITION_THRESHOLDS.referencesPerPet,
+  /** The photos each of the owner's pets was confirmed in, newest first, without the photo being read. */
+  private getReferenceRows(ownerId: string, assetId: string): Promise<ReferenceRows> {
+    return this.petRepository.getRecognitionReferences(ownerId, assetId, PET_RECOGNITION_THRESHOLDS.referencesPerPet);
+  }
+
+  /** Each animal the worker places in a photo's preview, most certain first; none for a photo it may not read. */
+  private async detectAnimals(selection: MlSelection, assetId: string): Promise<ScoredAnimal[]> {
+    const path = await this.petRepository.getAnimalPreviewPath(assetId);
+    if (!path) {
+      return [];
+    }
+    const { pets, imageWidth, imageHeight } = await this.machineLearningRepository.detectPets(selection, path, {
+      detectorModel: PET_DETECTOR_MODEL,
+      identityModel: PET_IDENTITY_MODEL,
+      minScore: PET_ANIMAL_THRESHOLDS.detectorScore,
+    });
+    const animals: ScoredAnimal[] = [];
+    for (const { boundingBox, species, score, embedding } of pets) {
+      const vector = parseEmbedding(embedding);
+      if (vector) {
+        animals.push({
+          id: String(animals.length),
+          boundingBoxX1: Math.round(boundingBox.x1),
+          boundingBoxY1: Math.round(boundingBox.y1),
+          boundingBoxX2: Math.round(boundingBox.x2),
+          boundingBoxY2: Math.round(boundingBox.y2),
+          imageWidth,
+          imageHeight,
+          species: asKnownSpecies(species),
+          score,
+          embedding: l2Normalize(vector),
+        });
+      }
+    }
+    return animals;
+  }
+
+  /**
+   * Each pet as the animals it was confirmed as: for every photo the owner confirmed it in, the animal
+   * that confirmation is about (`observedAnimal`). The photo's animals come from what this run stored,
+   * else from the worker, once per process.
+   */
+  private async getAnimalReferences(
+    selection: MlSelection,
+    run: ModelRevision,
+    rows: ReferenceRows,
+  ): Promise<PetReference[]> {
+    const stored = Map.groupBy(
+      await this.petRepository.getStoredAnimals([...new Set(rows.map(({ assetId }) => assetId))], run),
+      ({ assetId }) => assetId,
     );
     const byPet = new Map<string, PetReference>();
     for (const row of rows) {
-      const vector = parseEmbedding(row.embedding);
-      if (!vector) {
-        continue;
+      const animals =
+        stored.get(row.assetId)?.map((animal) => ({
+          ...animal,
+          species: asKnownSpecies(animal.species),
+          score: 0,
+          embedding: Float32Array.from(animal.embedding),
+        })) ?? (await this.referenceAnimals(selection, run, row.assetId));
+      const animal = observedAnimal(row, row.species, animals);
+      if (animal) {
+        const entry = byPet.get(row.petId) ?? { petId: row.petId, species: row.species, embeddings: [] };
+        entry.embeddings.push(animal.embedding);
+        byPet.set(row.petId, entry);
       }
-      const entry = byPet.get(row.petId) ?? { petId: row.petId, species: row.species, embeddings: [] };
-      entry.embeddings.push(l2Normalize(vector));
-      byPet.set(row.petId, entry);
     }
     return byPet.values().toArray();
+  }
+
+  private referenceAnimals(selection: MlSelection, run: ModelRevision, assetId: string): Promise<ScoredAnimal[]> {
+    const key = `${run.modelRevision}/${assetId}`;
+    let animals = REFERENCE_ANIMALS.get(key);
+    if (!animals) {
+      if (REFERENCE_ANIMALS.size >= REFERENCE_ANIMALS_LIMIT) {
+        REFERENCE_ANIMALS.clear();
+      }
+      animals = this.detectAnimals(selection, assetId).catch((error) => {
+        REFERENCE_ANIMALS.delete(key);
+        throw error;
+      });
+      REFERENCE_ANIMALS.set(key, animals);
+    }
+    return animals;
   }
 
   private async getPromptEmbeddings(selection: MlSelection, modelName: string): Promise<PromptEmbeddings> {
@@ -454,6 +599,21 @@ export class PetRecognitionService {
     );
   }
 }
+
+/** Each pet as the CLIP embeddings of the photos it was confirmed in: the whole-photo reading's references. */
+const clipReferences = (rows: ReferenceRows): PetReference[] => {
+  const byPet = new Map<string, PetReference>();
+  for (const row of rows) {
+    const vector = parseEmbedding(row.embedding);
+    if (!vector) {
+      continue;
+    }
+    const entry = byPet.get(row.petId) ?? { petId: row.petId, species: row.species, embeddings: [] };
+    entry.embeddings.push(l2Normalize(vector));
+    byPet.set(row.petId, entry);
+  }
+  return byPet.values().toArray();
+};
 
 /** FL-110 refusals are pet recognition's destination reasons, value for value. */
 export const asUnavailableReason = (refusal: MlAdmissionRefusal): PetRecognitionUnavailableReason =>

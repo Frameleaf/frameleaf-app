@@ -136,6 +136,7 @@ describe(PetService.name, () => {
       getCandidates: vi.fn().mockResolvedValue([]),
       getCandidateById: vi.fn().mockResolvedValue(reviewCandidate()),
       deleteCandidates: vi.fn(),
+      deleteDetectionCandidates: vi.fn(),
       getDetectionsForAsset: vi.fn().mockResolvedValue([]),
       replaceDetections: vi.fn(),
       upsertCandidates: vi.fn(),
@@ -588,10 +589,16 @@ describe(PetService.name, () => {
         imageWidth: 800,
         imageHeight: 600,
       });
-      expect(petRepository.deleteCandidates).toHaveBeenCalledWith(detectionId, [petId]);
+      // the proposal placed one animal, which now has its name: no other pet is asked about it
+      expect(petRepository.deleteDetectionCandidates).toHaveBeenCalledWith(detectionId);
+      expect(petRepository.deleteCandidates).not.toHaveBeenCalled();
     });
 
-    it('never answers for other pets proposed for the same photo', async () => {
+    it('never answers for other pets proposed for the same whole photo', async () => {
+      (petRepository.getCandidateById as AnyMock).mockResolvedValue(
+        reviewCandidate({ boundingBoxX1: 0, boundingBoxY1: 0, boundingBoxX2: 800, boundingBoxY2: 600 }),
+      );
+
       await sut.acceptCandidate(authStub.user1, candidateId, { petId: otherPetId });
 
       expect(petRepository.deleteCandidates).toHaveBeenCalledWith(detectionId, [petId, otherPetId]);

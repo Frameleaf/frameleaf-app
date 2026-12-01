@@ -87,6 +87,7 @@ export enum ModelTask {
   OCR = 'ocr',
   IMAGE_DESCRIPTION = 'image-description-tagging',
   NSFW_DETECTION = 'nsfw-detection',
+  PET_RECOGNITION = 'pet-recognition',
 }
 
 export enum ModelType {
@@ -226,7 +227,23 @@ export interface Face {
 
 export type FacialRecognitionResponse = { [ModelTask.FACIAL_RECOGNITION]: Face[] } & VisualResponse;
 
+export type PetRecognitionRequest = {
+  [ModelTask.PET_RECOGNITION]: {
+    [ModelType.DETECTION]: ModelOptions & { options: { minScore: number } };
+    [ModelType.RECOGNITION]: ModelOptions;
+  };
+};
+
+/** FL-1880: one animal the worker placed in a photo, with the identity embedding of its crop. */
+export interface DetectedPet {
+  boundingBox: BoundingBox;
+  species: string;
+  score: number;
+  embedding: string;
+}
+
 export type MachineLearningRequest =
+  | PetRecognitionRequest
   | ClipVisualRequest
   | ClipTextualRequest
   | FacialRecognitionRequest
@@ -2682,6 +2699,61 @@ export class MachineLearningRepository implements RestorationInference {
       throw transportError;
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  }
+
+  /**
+   * FL-1880: whether this destination can be sent a photo for the `pet-recognition` task. Frameleaf Cloud
+   * and Frameleaf Desktop helpers take named, catalogued work only; pet recognition keeps its whole-photo
+   * reading there.
+   */
+  canDetectPets(selection: MlSelection): boolean {
+    return !(
+      selection.endpoint.cloud ||
+      selection.desktopClip ||
+      selection.desktopOcr ||
+      selection.desktopFace ||
+      selection.desktopDescription
+    );
+  }
+
+  /**
+   * FL-1880: each pet in one image, most certain first, with a box in that image's pixels and the identity
+   * embedding of its crop. The worker answers `{ "pet-recognition": [{ boundingBox, species, score,
+   * embedding }], imageWidth, imageHeight }`; a photo with no cat, dog, bird or horse answers an empty list.
+   */
+  async detectPets(
+    selection: MlSelection,
+    imagePath: string,
+    { detectorModel, identityModel, minScore }: { detectorModel: string; identityModel: string; minScore: number },
+  ): Promise<{ pets: DetectedPet[]; imageWidth: number; imageHeight: number }> {
+    const request: PetRecognitionRequest = {
+      [ModelTask.PET_RECOGNITION]: {
+        [ModelType.DETECTION]: { modelName: detectorModel, options: { minScore } },
+        [ModelType.RECOGNITION]: { modelName: identityModel },
+      },
+    };
+    const coordinate = z.number().min(0).max(100_000);
+    const response = z
+      .object({
+        [ModelTask.PET_RECOGNITION]: z
+          .array(
+            z.object({
+              boundingBox: z.object({ x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }),
+              species: z.string().max(32),
+              score: z.number().min(0).max(1),
+              embedding: z.string().max(64 * 1024),
+            }),
+          )
+          .max(32),
+        imageWidth: z.int().min(1),
+        imageHeight: z.int().min(1),
+      })
+      .parse(await this.predictOrWait<unknown>(selection, { imagePath }, request));
+    return {
+      pets: response[ModelTask.PET_RECOGNITION],
+      imageWidth: response.imageWidth,
+      imageHeight: response.imageHeight,
+    };
   }
 
   async detectNsfw(selection: MlSelection, imagePath: string, { modelName, threshold, device }: NsfwDetectionOptions) {

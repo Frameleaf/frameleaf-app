@@ -19,6 +19,7 @@ import {
   PetRecognitionService,
   asUnavailableReason,
   clearPetPromptCache,
+  clearPetReferenceAnimals,
 } from 'src/services/pet-recognition.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { PET_NEGATIVE_PROMPTS, PET_SPECIES_PROMPTS, petRecognitionRun } from 'src/utils/pets.js';
@@ -81,6 +82,7 @@ describe(PetRecognitionService.name, () => {
   beforeEach(() => {
     clearConfigCache();
     clearPetPromptCache();
+    clearPetReferenceAnimals();
     mocks = getMocks();
     mocks.job.prepareCheckpoint.mockImplementation(async (_key, prepare) => prepare());
     mocks.job.collectFollowups.mockImplementation(async (collect) => {
@@ -104,9 +106,12 @@ describe(PetRecognitionService.name, () => {
       hasConfirmedObservations: vi.fn().mockResolvedValue(true),
       getRecognitionAsset: vi.fn().mockResolvedValue(recognitionAsset()),
       getRecognitionReferences: vi.fn().mockResolvedValue([
-        { petId: catId, species: PetSpecies.Cat, embedding: catPhoto },
-        { petId: dogId, species: PetSpecies.Dog, embedding: catPhoto },
+        { petId: catId, species: PetSpecies.Cat, embedding: catPhoto, assetId: 'cat-reference' },
+        { petId: dogId, species: PetSpecies.Dog, embedding: catPhoto, assetId: 'dog-reference' },
       ]),
+      getAnimalPreviewPath: vi.fn().mockImplementation((id: string) => Promise.resolve(`/previews/${id}.jpg`)),
+      getStoredAnimals: vi.fn().mockResolvedValue([]),
+      insertDetectionEmbeddings: vi.fn(),
       getDetectionsForAsset: vi.fn().mockResolvedValue([]),
       replaceDetections: vi
         .fn()
@@ -331,6 +336,161 @@ describe(PetRecognitionService.name, () => {
       expect(pets.upsertCandidates).not.toHaveBeenCalled();
     });
 
+    describe('per animal (FL-1880)', () => {
+      /** A fake identity space: axis 0 is the owner's cat, axis 1 their dog, axis 2 an animal nobody named. */
+      const animal = (species: string, identity: number, x1: number, x2: number) => ({
+        boundingBox: { x1, y1: 100, x2, y2: 700 },
+        species,
+        score: 0.9,
+        embedding: asText(axis(identity)),
+      });
+      const stored = (asset: string, species: string, identity: number) => ({
+        id: `${asset}-animal`,
+        assetId: asset,
+        species,
+        boundingBoxX1: 100,
+        boundingBoxY1: 100,
+        boundingBoxX2: 700,
+        boundingBoxY2: 700,
+        imageWidth: 1440,
+        imageHeight: 1080,
+        embedding: axis(identity),
+      });
+      const seen = (...pets: unknown[]) => ({ pets, imageWidth: 1440, imageHeight: 1080 });
+
+      beforeEach(() => {
+        mocks.machineLearning.canDetectPets.mockReturnValue(true);
+        pets.getStoredAnimals.mockResolvedValue([stored('cat-reference', 'cat', 0), stored('dog-reference', 'dog', 1)]);
+        mocks.machineLearning.detectPets.mockResolvedValue(
+          seen(animal('cat', 0, 100, 600), animal('dog', 1, 800, 1400)),
+        );
+      });
+
+      it('proposes each pet for its own animal when two share a photo', async () => {
+        await expect(sut.handleRecognize({ id: assetId })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.machineLearning.detectPets).toHaveBeenCalledWith(
+          expect.objectContaining({ destinationId: localWithPets.id }),
+          `/previews/${assetId}.jpg`,
+          { detectorModel: 'dfine-s-coco', identityModel: 'dinov2-s-reg4', minScore: 0.4 },
+        );
+        expect(pets.replaceDetections).toHaveBeenCalledWith(
+          assetId,
+          [],
+          [
+            {
+              boundingBoxX1: 100,
+              boundingBoxY1: 100,
+              boundingBoxX2: 600,
+              boundingBoxY2: 700,
+              imageWidth: 1440,
+              imageHeight: 1080,
+              species: PetSpecies.Cat,
+              score: 0.9,
+              ...petRecognitionRun(clipModel),
+            },
+            expect.objectContaining({ boundingBoxX1: 800, species: PetSpecies.Dog }),
+          ],
+        );
+        expect(pets.insertDetectionEmbeddings).toHaveBeenCalledWith([
+          { detectionId: 'detection-0', embedding: axis(0) },
+          { detectionId: 'detection-1', embedding: axis(1) },
+        ]);
+        expect(pets.upsertCandidates).toHaveBeenCalledWith([
+          { detectionId: 'detection-0', petId: catId, score: expect.closeTo(1, 5) },
+          { detectionId: 'detection-1', petId: dogId, score: expect.closeTo(1, 5) },
+        ]);
+        expect(pets.upsertObservation).not.toHaveBeenCalled();
+      });
+
+      it('still asks about the second animal in a photo the owner named one pet in', async () => {
+        // the cat was named by accepting its proposal, so the confirmation carries the cat's box
+        pets.getDecisionsForAsset.mockResolvedValue([
+          {
+            petId: catId,
+            state: 'confirmed',
+            species: PetSpecies.Cat,
+            boundingBoxX1: 100,
+            boundingBoxY1: 100,
+            boundingBoxX2: 600,
+            boundingBoxY2: 700,
+            imageWidth: 1440,
+            imageHeight: 1080,
+          },
+        ]);
+
+        await sut.handleRecognize({ id: assetId });
+
+        expect(pets.upsertCandidates).toHaveBeenCalledWith([
+          { detectionId: 'detection-1', petId: dogId, score: expect.closeTo(1, 5) },
+        ]);
+      });
+
+      it('proposes nobody for an animal that is none of the owner’s pets', async () => {
+        mocks.machineLearning.detectPets.mockResolvedValue(seen(animal('cat', 2, 100, 600)));
+
+        await sut.handleRecognize({ id: assetId });
+
+        expect(pets.replaceDetections).toHaveBeenCalledWith(assetId, [], [expect.objectContaining({ species: 'cat' })]);
+        expect(pets.upsertCandidates).toHaveBeenCalledWith([]);
+      });
+
+      it('reads a confirmed photo this run has not stored yet once, not once per photo', async () => {
+        pets.getStoredAnimals.mockResolvedValue([stored('dog-reference', 'dog', 1)]);
+        mocks.machineLearning.detectPets.mockImplementation((_selection, path: string) =>
+          Promise.resolve(
+            path.includes('cat-reference') ? seen(animal('cat', 0, 0, 900)) : seen(animal('cat', 0, 100, 600)),
+          ),
+        );
+
+        await sut.handleRecognize({ id: assetId });
+        await sut.handleRecognize({ id: assetId });
+
+        expect(pets.upsertCandidates).toHaveBeenLastCalledWith([
+          { detectionId: 'detection-0', petId: catId, score: expect.closeTo(1, 5) },
+        ]);
+        const paths = mocks.machineLearning.detectPets.mock.calls.map(([, path]) => path);
+        expect(paths.filter((path) => path.includes('cat-reference'))).toHaveLength(1);
+      });
+
+      it('keeps the whole-photo reading for an animal the detector does not know', async () => {
+        mocks.machineLearning.detectPets.mockResolvedValue(seen());
+
+        await sut.handleRecognize({ id: assetId });
+
+        expect(pets.replaceDetections).toHaveBeenCalledWith(
+          assetId,
+          [],
+          [expect.objectContaining({ boundingBoxX1: 0, boundingBoxX2: 4000, species: PetSpecies.Cat })],
+        );
+        expect(pets.insertDetectionEmbeddings).not.toHaveBeenCalled();
+        expect(pets.upsertCandidates).toHaveBeenCalledWith([
+          { detectionId: 'detection-0', petId: catId, score: expect.closeTo(1, 5) },
+        ]);
+      });
+
+      it('sends no photo to a destination that takes none for this task', async () => {
+        mocks.machineLearning.canDetectPets.mockReturnValue(false);
+
+        await sut.handleRecognize({ id: assetId });
+
+        expect(mocks.machineLearning.detectPets).not.toHaveBeenCalled();
+        expect(pets.replaceDetections).toHaveBeenCalledWith(
+          assetId,
+          [],
+          [expect.objectContaining({ boundingBoxX1: 0 })],
+        );
+      });
+
+      it('does not look for animals in a photo with no sign of one', async () => {
+        pets.getRecognitionAsset.mockResolvedValue(recognitionAsset({ embedding: landscapePhoto }));
+
+        await sut.handleRecognize({ id: assetId });
+
+        expect(mocks.machineLearning.detectPets).not.toHaveBeenCalled();
+      });
+    });
+
     it('sends nothing anywhere while no pet is confirmed in any photo', async () => {
       pets.getRecognitionReferences.mockResolvedValue([]);
 
@@ -449,7 +609,9 @@ describe(PetRecognitionService.name, () => {
       await sut.handleNearest({ petId: catId, assetId });
 
       expect(pets.getNearestAssetIds).toHaveBeenCalledWith(ownerId, assetId, 200);
+      // the confirmed photo itself is read again first: that stores the animal the pet was named as
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.PetRecognition, data: { id: assetId } },
         { name: JobName.PetRecognition, data: { id: 'near-1' } },
         { name: JobName.PetRecognition, data: { id: 'near-2' } },
       ]);

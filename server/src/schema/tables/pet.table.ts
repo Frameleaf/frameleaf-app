@@ -232,3 +232,17 @@ export class PetCandidateTable {
   @CreateDateColumn()
   createdAt!: Generated<Timestamp>;
 }
+
+/**
+ * FL-1880: what the identity model made of one detected animal, a unit-length embedding of its crop.
+ * Replaceable with its detection: it is deleted with the row and written again by the next run.
+ * Compared in the server against a pet's few confirmed animals, so it carries no index.
+ */
+@Table('pet_detection_embedding')
+export class PetDetectionEmbeddingTable {
+  @ForeignKeyColumn(() => PetDetectionTable, { onDelete: 'CASCADE', primary: true })
+  detectionId!: string;
+
+  @Column({ type: 'real', array: true })
+  embedding!: number[];
+}
