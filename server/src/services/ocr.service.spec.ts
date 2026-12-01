@@ -208,6 +208,34 @@ describe(OcrService.name, () => {
       );
     });
 
+    it('drops a shape read as a mark: a line with no letter or digit is not text', async () => {
+      const asset = AssetFactory.create();
+      mockOcrResult('-', 'COKE', '—', '.', '日本');
+
+      expect(await sut.handleOcr({ id: asset.id })).toEqual(JobStatus.Success);
+
+      expect(mocks.ocr.upsert).toHaveBeenCalledWith(
+        asset.id,
+        [expect.objectContaining({ text: 'COKE', x1: 10 }), expect.objectContaining({ text: '日本', x1: 40 })],
+        expect.stringContaining('COKE'),
+      );
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('asks the Documents album to look again at a photo that reads as a page', async () => {
+      const asset = AssetFactory.create();
+      mockOcrResult('CORNER MARKET', '12 Main Street', 'Milk 2L 4.99', 'Bread 3.49', 'Subtotal 8.48', 'Total 8.90');
+      mocks.systemMetadata.get.mockResolvedValue({ smartAlbums: { enabled: true } });
+      mocks.job.collectFollowups.mockImplementation((action) => action());
+
+      expect(await sut.handleOcr({ id: asset.id })).toEqual(JobStatus.Success);
+
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.SmartAlbumReevaluate,
+        data: { id: asset.id, kind: 'documents' },
+      });
+    });
+
     it('keeps text a crop removed hidden and out of search when the photo is read again', async () => {
       const asset = AssetFactory.create();
       mocks.asset.getForOcr.mockResolvedValue({
