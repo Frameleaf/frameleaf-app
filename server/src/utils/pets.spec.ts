@@ -104,6 +104,12 @@ describe('filterReviewedCandidates per animal', () => {
     expect(filterReviewedCandidates([{ ...candidates[0], boundingBoxX2: 800 }], decisions)).toEqual([]);
   });
 
+  it('keeps a placed proposal when the region naming that spot was drawn on a replaced original', () => {
+    const candidates = [{ ...candidate('c1', 'asset-1', 'pet-2', 0.5), ...placed }];
+    const stale = { ...decision('asset-1', 'pet-1', PetObservationState.Confirmed), ...placed, staleAt: new Date() };
+    expect(filterReviewedCandidates(candidates, [stale])).toEqual(candidates);
+  });
+
   it('drops a placed proposal once the owner named that very animal as another pet', () => {
     const candidates = [{ ...candidate('c1', 'asset-1', 'pet-2', 0.5), ...placed }];
     const named = { ...decision('asset-1', 'pet-1', PetObservationState.Confirmed), ...placed, boundingBoxX2: 380 };

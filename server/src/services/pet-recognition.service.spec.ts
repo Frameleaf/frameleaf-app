@@ -107,8 +107,20 @@ describe(PetRecognitionService.name, () => {
       hasConfirmedObservations: vi.fn().mockResolvedValue(true),
       getRecognitionAsset: vi.fn().mockResolvedValue(recognitionAsset()),
       getRecognitionReferences: vi.fn().mockResolvedValue([
-        { petId: catId, species: PetSpecies.Cat, embedding: catPhoto, assetId: 'cat-reference' },
-        { petId: dogId, species: PetSpecies.Dog, embedding: catPhoto, assetId: 'dog-reference' },
+        {
+          petId: catId,
+          species: PetSpecies.Cat,
+          embedding: catPhoto,
+          assetId: 'cat-reference',
+          assetUpdatedAt: new Date(0),
+        },
+        {
+          petId: dogId,
+          species: PetSpecies.Dog,
+          embedding: catPhoto,
+          assetId: 'dog-reference',
+          assetUpdatedAt: new Date(0),
+        },
       ]),
       getAnimalPreviewPath: vi.fn().mockImplementation((id: string) => Promise.resolve(`/previews/${id}.jpg`)),
       getStoredAnimals: vi.fn().mockResolvedValue([]),
@@ -416,9 +428,27 @@ describe(PetRecognitionService.name, () => {
         // a second cat that looks just like the first: only the name already given keeps it off that animal
         const lookalike = 'pet-cat-2';
         pets.getRecognitionReferences.mockResolvedValue([
-          { petId: catId, species: PetSpecies.Cat, embedding: catPhoto, assetId: 'cat-reference' },
-          { petId: dogId, species: PetSpecies.Dog, embedding: catPhoto, assetId: 'dog-reference' },
-          { petId: lookalike, species: PetSpecies.Cat, embedding: catPhoto, assetId: 'cat-reference' },
+          {
+            petId: catId,
+            species: PetSpecies.Cat,
+            embedding: catPhoto,
+            assetId: 'cat-reference',
+            assetUpdatedAt: new Date(0),
+          },
+          {
+            petId: dogId,
+            species: PetSpecies.Dog,
+            embedding: catPhoto,
+            assetId: 'dog-reference',
+            assetUpdatedAt: new Date(0),
+          },
+          {
+            petId: lookalike,
+            species: PetSpecies.Cat,
+            embedding: catPhoto,
+            assetId: 'cat-reference',
+            assetUpdatedAt: new Date(0),
+          },
         ]);
         // the cat was named by accepting its proposal, so the confirmation carries the cat's box
         pets.getDecisionsForAsset.mockResolvedValue([

@@ -588,7 +588,7 @@ export class PetRecognitionService {
     for (const row of rows) {
       const animals =
         stored.get(row.assetId)?.map((animal, index) => asAnimal(animal, index)) ??
-        (await this.referenceAnimals(selection, run, row.assetId));
+        (await this.referenceAnimals(selection, run, row.assetId, row.assetUpdatedAt));
       const animal = observedAnimal(row, row.species, animals);
       if (animal) {
         const entry = byPet.get(row.petId) ?? { petId: row.petId, species: row.species, embeddings: [] };
@@ -599,8 +599,14 @@ export class PetRecognitionService {
     return byPet.values().toArray();
   }
 
-  private referenceAnimals(selection: MlSelection, run: ModelRevision, assetId: string): Promise<ScoredAnimal[]> {
-    const key = `${run.modelRevision}/${assetId}`;
+  private referenceAnimals(
+    selection: MlSelection,
+    run: ModelRevision,
+    assetId: string,
+    updatedAt: Date,
+  ): Promise<ScoredAnimal[]> {
+    // The photo's last change is part of the key: a replaced original is another picture.
+    const key = `${run.modelRevision}/${assetId}/${updatedAt.getTime()}`;
     let animals = REFERENCE_ANIMALS.get(key);
     if (!animals) {
       if (REFERENCE_ANIMALS.size >= REFERENCE_ANIMALS_LIMIT) {
