@@ -146,7 +146,7 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
       folders: true,
     })
       .filter(({ destinations }) => destinations.length > 0)
-      .flatMap(({ destinations }) => destinations.map((d) => (en as Record<string, string>)[d.labelKey]));
+      .flatMap(({ destinations }) => destinations.map((d) => (en as unknown as Record<string, string>)[d.labelKey]));
     expect(items).toEqual(rail);
     expect(items).not.toContain('People & pets');
     // The explore group runs in the rail's order, not the switches'

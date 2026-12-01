@@ -99,6 +99,8 @@ const asAnimal = (animal: StoredAnimal, index: number): ScoredAnimal => ({
  */
 const REFERENCE_ANIMALS = new Map<string, Promise<ScoredAnimal[]>>();
 const REFERENCE_ANIMALS_LIMIT = 2000;
+/** How long a photo nobody could look at (no preview yet, a worker that failed) waits before it is tried again. */
+const REFERENCE_ANIMALS_RETRY_MS = 5 * 60_000;
 
 export const clearPetReferenceAnimals = () => REFERENCE_ANIMALS.clear();
 
@@ -515,18 +517,18 @@ export class PetRecognitionService {
     const stored = await this.petRepository.getStoredAnimals([asset.id], run);
     return stored.length > 0 && stored.every(({ createdAt }) => createdAt > asset.updatedAt)
       ? stored.map((animal, index) => asAnimal(animal, index))
-      : this.detectAnimals(selection, asset.id);
+      : ((await this.detectAnimals(selection, asset.id)) ?? []);
   }
 
   /**
-   * Each animal the worker places in a photo's preview, most certain first. None for a photo it may not
-   * read, or when the worker cannot do the task (an older worker, models it cannot fetch): the photo
-   * then keeps its whole-photo reading, as before FL-1880.
+   * Each animal the worker places in a photo's preview, most certain first. Undefined when nobody looked:
+   * a photo it may not read, a worker that cannot do the task (an older worker, models it cannot fetch)
+   * or an answer it cannot use. The photo then keeps its whole-photo reading, as before FL-1880.
    */
-  private async detectAnimals(selection: MlSelection, assetId: string): Promise<ScoredAnimal[]> {
+  private async detectAnimals(selection: MlSelection, assetId: string): Promise<ScoredAnimal[] | undefined> {
     const path = await this.petRepository.getAnimalPreviewPath(assetId);
     if (!path) {
-      return [];
+      return;
     }
     let found: Awaited<ReturnType<MachineLearningRepository['detectPets']>>;
     try {
@@ -541,26 +543,29 @@ export class PetRecognitionService {
         throw error;
       }
       this.logger.warn(`Pets could not be looked for in ${assetId}: ${error instanceof Error ? error.message : error}`);
-      return [];
+      return;
     }
     const { pets, imageWidth, imageHeight } = found;
     const animals: ScoredAnimal[] = [];
     for (const { boundingBox, species, score, embedding } of pets) {
       const vector = parseEmbedding(embedding);
-      if (vector) {
-        animals.push({
-          id: String(animals.length),
-          boundingBoxX1: Math.round(boundingBox.x1),
-          boundingBoxY1: Math.round(boundingBox.y1),
-          boundingBoxX2: Math.round(boundingBox.x2),
-          boundingBoxY2: Math.round(boundingBox.y2),
-          imageWidth,
-          imageHeight,
-          species: asKnownSpecies(species),
-          score,
-          embedding: l2Normalize(vector),
-        });
+      if (!vector) {
+        // Half a photo's animals would make "the only dog here" true of the wrong dog.
+        this.logger.warn(`Pets in ${assetId} came back with an embedding that cannot be read`);
+        return;
       }
+      animals.push({
+        id: String(animals.length),
+        boundingBoxX1: Math.round(boundingBox.x1),
+        boundingBoxY1: Math.round(boundingBox.y1),
+        boundingBoxX2: Math.round(boundingBox.x2),
+        boundingBoxY2: Math.round(boundingBox.y2),
+        imageWidth,
+        imageHeight,
+        species: asKnownSpecies(species),
+        score,
+        embedding: l2Normalize(vector),
+      });
     }
     return animals;
   }
@@ -601,10 +606,18 @@ export class PetRecognitionService {
       if (REFERENCE_ANIMALS.size >= REFERENCE_ANIMALS_LIMIT) {
         REFERENCE_ANIMALS.clear();
       }
-      animals = this.detectAnimals(selection, assetId).catch((error) => {
-        REFERENCE_ANIMALS.delete(key);
-        throw error;
-      });
+      animals = this.detectAnimals(selection, assetId)
+        .then((found) => {
+          if (!found) {
+            // Nobody looked: ask again later rather than remember "no animals" for the life of the process.
+            setTimeout(() => REFERENCE_ANIMALS.delete(key), REFERENCE_ANIMALS_RETRY_MS).unref();
+          }
+          return found ?? [];
+        })
+        .catch((error) => {
+          REFERENCE_ANIMALS.delete(key);
+          throw error;
+        });
       REFERENCE_ANIMALS.set(key, animals);
     }
     return animals;

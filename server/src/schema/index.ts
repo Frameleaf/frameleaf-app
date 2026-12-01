@@ -975,7 +975,6 @@ export interface DB extends QueueDatabase {
   pet_observation: PetObservationTable;
   pet_detection: PetDetectionTable;
   pet_candidate: PetCandidateTable;
-  pet_detection_embedding: PetDetectionEmbeddingTable;
 
   classification_match: ClassificationMatchTable;
   classification_rule: ClassificationRuleTable;

@@ -459,15 +459,17 @@ export const isSameAnimal = (a: PetRegion, b: PetRegion): boolean =>
  * A region that places the animal names the detection it overlaps most. A whole-photo
  * confirmation ("this pet is in this photo") only names an animal when the photo has exactly one
  * the pet could be; with two dogs in the frame it does not say which, so it teaches nothing.
+ * A region drawn on an original that was since replaced (`staleAt`) is read the same way: the pet is
+ * still in the photo, but the box is about the old picture.
  * ponytail: ambiguous whole-photo confirmations are skipped; pick by agreement with the pet's
  * other references if too many confirmations go unused.
  */
 export const observedAnimal = <T extends DetectedAnimal>(
-  observation: StoredRegion,
+  observation: StoredRegion & { staleAt?: Date | null },
   petSpecies: PetSpecies,
   detections: T[],
 ): T | null => {
-  if (placesAnimal(observation)) {
+  if (!observation.staleAt && placesAnimal(observation)) {
     let best: { detection: T; overlap: number } | null = null;
     for (const detection of detections) {
       const overlap = regionOverlap(observation, detection);

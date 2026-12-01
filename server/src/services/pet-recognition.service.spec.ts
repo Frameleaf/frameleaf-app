@@ -359,7 +359,7 @@ describe(PetRecognitionService.name, () => {
         createdAt: new Date('2026-11-02'),
         embedding: axis(identity),
       });
-      const seen = (...pets: unknown[]) => ({ pets, imageWidth: 1440, imageHeight: 1080 });
+      const seen = (...pets: ReturnType<typeof animal>[]) => ({ pets, imageWidth: 1440, imageHeight: 1080 });
 
       beforeEach(() => {
         mocks.machineLearning.canDetectPets.mockReturnValue(true);
@@ -469,6 +469,50 @@ describe(PetRecognitionService.name, () => {
         ]);
         const paths = mocks.machineLearning.detectPets.mock.calls.map(([, path]) => path);
         expect(paths.filter((path) => path.includes('cat-reference'))).toHaveLength(1);
+      });
+
+      it('asks again later about a confirmed photo nobody could look at', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout'] });
+        pets.getStoredAnimals.mockImplementation((ids: string[]) =>
+          Promise.resolve(ids.includes('dog-reference') ? [stored('dog-reference', 'dog', 1)] : []),
+        );
+        const references = () =>
+          mocks.machineLearning.detectPets.mock.calls.filter(([, path]) => path.includes('cat-reference')).length;
+        mocks.machineLearning.detectPets.mockImplementation((_selection, path: string) =>
+          path.includes('cat-reference')
+            ? Promise.reject(new Error('the models are still downloading'))
+            : Promise.resolve(seen(animal('cat', 0, 100, 600))),
+        );
+
+        await sut.handleRecognize({ id: assetId });
+        await sut.handleRecognize({ id: assetId });
+        expect(references()).toBe(1);
+        expect(pets.upsertCandidates).toHaveBeenLastCalledWith([]);
+
+        mocks.machineLearning.detectPets.mockImplementation(() => Promise.resolve(seen(animal('cat', 0, 100, 600))));
+        vi.advanceTimersByTime(5 * 60_000);
+        vi.useRealTimers();
+        await sut.handleRecognize({ id: assetId });
+
+        expect(references()).toBe(2);
+        expect(pets.upsertCandidates).toHaveBeenLastCalledWith([
+          { detectionId: 'detection-0', petId: catId, score: expect.closeTo(1, 5) },
+        ]);
+      });
+
+      it('keeps the whole-photo reading when one of a photo’s animals comes back unreadable', async () => {
+        mocks.machineLearning.detectPets.mockResolvedValue(
+          seen(animal('cat', 0, 100, 600), { ...animal('cat', 0, 800, 1400), embedding: '[null]' }),
+        );
+
+        await sut.handleRecognize({ id: assetId });
+
+        expect(pets.replaceDetections).toHaveBeenCalledWith(
+          assetId,
+          [],
+          [expect.objectContaining({ boundingBoxX1: 0, boundingBoxX2: 4000 })],
+        );
+        expect(pets.insertDetectionEmbeddings).not.toHaveBeenCalled();
       });
 
       it('keeps the whole-photo reading for an animal the detector does not know', async () => {

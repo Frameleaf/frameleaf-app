@@ -157,7 +157,7 @@ export const candidatePlacesAnimal = (c: CandidateRegion): boolean =>
   c.imageHeight > 0 &&
   c.boundingBoxX2 > c.boundingBoxX1 &&
   c.boundingBoxY2 > c.boundingBoxY1 &&
-  (c.boundingBoxX1 > 0 || c.boundingBoxY1 > 0 || c.boundingBoxX2 < c.imageWidth || c.boundingBoxY2 < c.imageHeight);
+  (c.boundingBoxX2 - c.boundingBoxX1) * (c.boundingBoxY2 - c.boundingBoxY1) < 0.95 * c.imageWidth * c.imageHeight;
 
 const percent = (value: number) => `${Math.round(value * 10_000) / 100}%`;
 

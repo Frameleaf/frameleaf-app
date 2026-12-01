@@ -343,4 +343,12 @@ describe('pet recognition per animal', () => {
     const otherDog = animal('other', PetSpecies.Dog, unit(0, 0, 1), region(600, 500, 1000, 900));
     expect(observedAnimal(whole, PetSpecies.Dog, [left, otherDog])).toBeNull();
   });
+
+  it('reads a region drawn on a replaced original as a whole-photo confirmation', () => {
+    const stale = { ...region(20, 10, 420, 380), staleAt: new Date() };
+    const otherDog = animal('other', PetSpecies.Dog, unit(0, 0, 1), region(600, 500, 1000, 900));
+    // the box is about the old picture: two dogs, so it no longer says which
+    expect(observedAnimal(stale, PetSpecies.Dog, [left, otherDog])).toBeNull();
+    expect(observedAnimal(stale, PetSpecies.Dog, [left, right])).toBe(left);
+  });
 });

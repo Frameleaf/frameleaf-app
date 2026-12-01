@@ -15,7 +15,13 @@ import {
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
-import { PetCandidateTable, PetDetectionTable, PetObservationTable, PetTable } from 'src/schema/tables/pet.table.js';
+import {
+  PetCandidateTable,
+  PetDetectionEmbeddingTable,
+  PetDetectionTable,
+  PetObservationTable,
+  PetTable,
+} from 'src/schema/tables/pet.table.js';
 import {
   anyUuid,
   getHiddenContentFilter,
@@ -42,6 +48,26 @@ const OBSERVATION_REGION = [
 ] as const;
 /** `placesAnimal` (utils/pets.ts) in SQL: a detection whose box is the photo, as every pre-FL-1880 one is. */
 const WHOLE_PHOTO_DETECTION = sql<boolean>`(pet_detection."boundingBoxX2" - pet_detection."boundingBoxX1")::float8 * (pet_detection."boundingBoxY2" - pet_detection."boundingBoxY1") >= 0.95 * pet_detection."imageWidth"::float8 * pet_detection."imageHeight"`;
+/**
+ * `isSameAnimal` (utils/pets.ts) in SQL: the observation draws a region that places an animal, and it
+ * overlaps this detection enough to be that animal. Each box is a fraction of its own image.
+ */
+const NAMED_THIS_ANIMAL = sql<boolean>`exists (
+  select 1
+  from (select
+      pet_observation."boundingBoxX1"::float8 / nullif(pet_observation."imageWidth", 0) as ox1,
+      pet_observation."boundingBoxY1"::float8 / nullif(pet_observation."imageHeight", 0) as oy1,
+      pet_observation."boundingBoxX2"::float8 / nullif(pet_observation."imageWidth", 0) as ox2,
+      pet_observation."boundingBoxY2"::float8 / nullif(pet_observation."imageHeight", 0) as oy2,
+      pet_detection."boundingBoxX1"::float8 / nullif(pet_detection."imageWidth", 0) as dx1,
+      pet_detection."boundingBoxY1"::float8 / nullif(pet_detection."imageHeight", 0) as dy1,
+      pet_detection."boundingBoxX2"::float8 / nullif(pet_detection."imageWidth", 0) as dx2,
+      pet_detection."boundingBoxY2"::float8 / nullif(pet_detection."imageHeight", 0) as dy2) box
+  cross join lateral (select
+      greatest(0, least(ox2, dx2) - greatest(ox1, dx1)) * greatest(0, least(oy2, dy2) - greatest(oy1, dy1)) as shared,
+      (ox2 - ox1) * (oy2 - oy1) as named,
+      (dx2 - dx1) * (dy2 - dy1) as found) area
+  where named > 0 and named < 0.95 and shared > 0 and shared >= 0.3 * (named + found - shared))`;
 export interface RecognitionAsset {
   id: string;
   ownerId: string;
@@ -127,6 +153,14 @@ export class PetRepository {
   ) {
     this.db = publicationDatabase(db);
     this.logger.setContext(PetRepository.name);
+  }
+  /**
+   * The same database, typed with the embeddings table. That table stays out of `DB`, as the desktop
+   * worker's tables do: one more table there and checking a transaction against `Kysely<DB>` passes
+   * TypeScript's union limit (TS2590) in unrelated repositories.
+   */
+  private get embeddings() {
+    return this.db as unknown as Kysely<DB & { pet_detection_embedding: PetDetectionEmbeddingTable }>;
   }
   // ---------------------------------------------------------------- durable: identity
   /**
@@ -463,11 +497,20 @@ export class PetRepository {
   getDecisionsForAsset(
     ownerId: string,
     assetId: string,
-  ): Promise<Array<{ petId: string; state: PetObservationState; species: PetSpecies } & Nullable<PetRegion>>> {
+  ): Promise<
+    Array<
+      { petId: string; state: PetObservationState; species: PetSpecies; staleAt: Date | null } & Nullable<PetRegion>
+    >
+  > {
     return this.db
       .selectFrom('pet_observation')
       .innerJoin('pet', 'pet.id', 'pet_observation.petId')
-      .select(['pet_observation.petId as petId', 'pet_observation.state as state', 'pet.species as species'])
+      .select([
+        'pet_observation.petId as petId',
+        'pet_observation.state as state',
+        'pet.species as species',
+        'pet_observation.staleAt as staleAt',
+      ])
       .select(OBSERVATION_REGION)
       .where('pet.ownerId', '=', ownerId)
       .where('pet_observation.assetId', '=', assetId)
@@ -550,7 +593,8 @@ export class PetRepository {
   ): Promise<PetReviewCandidate[]> {
     // Answered pairs, and whole-photo proposals for photos with a confirmed pet, are left out before the
     // limit, so they never crowd out the proposals still waiting; `filterReviewedCandidates` states the
-    // same rule. A proposal for one placed animal stays when another animal in the photo was named (FL-1880).
+    // same rule. A proposal for one placed animal stays when another animal in the photo was named, and
+    // goes once that animal itself was (FL-1880).
     return this.db
       .selectFrom('pet_candidate')
       .innerJoin('pet_detection', 'pet_detection.id', 'pet_candidate.detectionId')
@@ -588,7 +632,10 @@ export class PetRepository {
               .whereRef('pet_observation.assetId', '=', 'pet_detection.assetId')
               .where((eb) =>
                 eb.or([
-                  eb.and([eb('pet_observation.state', '=', PetObservationState.Confirmed), WHOLE_PHOTO_DETECTION]),
+                  eb.and([
+                    eb('pet_observation.state', '=', PetObservationState.Confirmed),
+                    eb.or([WHOLE_PHOTO_DETECTION, NAMED_THIS_ANIMAL]),
+                  ]),
                   eb('pet_observation.petId', '=', eb.ref('pet_candidate.petId')),
                 ]),
               ),
@@ -685,7 +732,7 @@ export class PetRepository {
   /** FL-1880: the identity embedding of each animal just written by `replaceDetections`. */
   async insertDetectionEmbeddings(embeddings: Array<{ detectionId: string; embedding: number[] }>): Promise<void> {
     if (embeddings.length > 0) {
-      await this.db.insertInto('pet_detection_embedding').values(embeddings).execute();
+      await this.embeddings.insertInto('pet_detection_embedding').values(embeddings).execute();
     }
   }
   /**
@@ -696,7 +743,7 @@ export class PetRepository {
     if (assetIds.length === 0) {
       return Promise.resolve([]);
     }
-    return this.db
+    return this.embeddings
       .selectFrom('pet_detection')
       .innerJoin('pet_detection_embedding', 'pet_detection_embedding.detectionId', 'pet_detection.id')
       .select([
@@ -783,7 +830,17 @@ export class PetRepository {
     ownerId: string,
     excludeAssetId: string,
     perPet: number,
-  ): Promise<Array<{ petId: string; species: PetSpecies; embedding: string; assetId: string } & Nullable<PetRegion>>> {
+  ): Promise<
+    Array<
+      {
+        petId: string;
+        species: PetSpecies;
+        embedding: string;
+        assetId: string;
+        staleAt: Date | null;
+      } & Nullable<PetRegion>
+    >
+  > {
     const rows = await this.db
       .selectFrom((eb) =>
         eb
@@ -795,6 +852,7 @@ export class PetRepository {
             'pet.id as petId',
             'pet.species as species',
             'pet_observation.assetId as assetId',
+            'pet_observation.staleAt as staleAt',
             sql<string>`smart_search.embedding::text`.as('embedding'),
           ])
           .select(OBSERVATION_REGION)
@@ -814,7 +872,13 @@ export class PetRepository {
       .where('ranked.rank', '<=', perPet)
       .execute();
     return rows as Array<
-      { petId: string; species: PetSpecies; embedding: string; assetId: string } & Nullable<PetRegion>
+      {
+        petId: string;
+        species: PetSpecies;
+        embedding: string;
+        assetId: string;
+        staleAt: Date | null;
+      } & Nullable<PetRegion>
     >;
   }
   /** Whether this owner has confirmed any visible pet in any photo, which recognition needs to start. */

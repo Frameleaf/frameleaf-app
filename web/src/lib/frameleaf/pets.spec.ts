@@ -342,6 +342,20 @@ describe('a proposal about one animal (FL-1880)', () => {
     expect(candidatePlacesAnimal(dog)).toBe(true);
     expect(candidatePlacesAnimal(whole)).toBe(false);
     expect(candidatePlacesAnimal(candidate({ ...region, imageWidth: 0, imageHeight: 0 }))).toBe(false);
+    // the server's rule: a box over 95% of the photo is a whole-photo reading, and is answered as one
+    expect(
+      candidatePlacesAnimal(
+        candidate({
+          ...region,
+          boundingBoxX1: 0,
+          boundingBoxY1: 0,
+          boundingBoxX2: 1180,
+          boundingBoxY2: 800,
+          imageWidth: 1200,
+          imageHeight: 800,
+        }),
+      ),
+    ).toBe(false);
   });
 
   it('outlines the animal on its photo', () => {
