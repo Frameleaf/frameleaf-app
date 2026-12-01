@@ -20,7 +20,11 @@ import { publicationTransaction } from 'src/queue/transaction.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { MachineLearningRepository, MlSelection } from 'src/repositories/machine-learning.repository.js';
+import {
+  MachineLearningRepository,
+  MachineLearningTransportError,
+  MlSelection,
+} from 'src/repositories/machine-learning.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { PetRecognitionRun, PetRepository } from 'src/repositories/pet.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
@@ -42,6 +46,7 @@ import {
   ModelRevision,
   PET_ANIMAL_THRESHOLDS,
   PET_DETECTOR_MODEL,
+  PET_DETECTOR_SPECIES,
   PET_IDENTITY_MODEL,
   PET_NEGATIVE_PROMPTS,
   PET_RECOGNITION_THRESHOLDS,
@@ -71,6 +76,20 @@ export const clearPetPromptCache = () => PROMPT_CACHE.clear();
 
 type ScoredAnimal = DetectedAnimal & { score: number };
 type ReferenceRows = Awaited<ReturnType<PetRepository['getRecognitionReferences']>>;
+type StoredAnimal = Awaited<ReturnType<PetRepository['getStoredAnimals']>>[number];
+
+const asAnimal = (animal: StoredAnimal, index: number): ScoredAnimal => ({
+  id: String(index),
+  boundingBoxX1: animal.boundingBoxX1,
+  boundingBoxY1: animal.boundingBoxY1,
+  boundingBoxX2: animal.boundingBoxX2,
+  boundingBoxY2: animal.boundingBoxY2,
+  imageWidth: animal.imageWidth,
+  imageHeight: animal.imageHeight,
+  species: asKnownSpecies(animal.species),
+  score: Number(animal.score),
+  embedding: Float32Array.from(animal.embedding),
+});
 
 /**
  * FL-1880: the animals in photos a pet was confirmed in, for the photos this run's models have not
@@ -376,14 +395,20 @@ export class PetRecognitionService {
     const named = (await this.petRepository.getDecisionsForAsset(asset.ownerId, asset.id)).some(
       ({ state }) => state === PetObservationState.Confirmed,
     );
+    // The detector knows four species. A photo that reads as another (a rabbit, a fish) keeps the
+    // whole-photo reading: the detector would at best call the rabbit a cat.
     const animals =
       this.machineLearningRepository.canDetectPets(selection) &&
+      (reading.species === null || PET_DETECTOR_SPECIES.has(reading.species)) &&
       (named || reading.animalProbability >= PET_ANIMAL_THRESHOLDS.detectorGate)
-        ? await this.detectAnimals(selection, asset.id)
+        ? await this.animalsOf(selection, run, asset)
         : [];
     if (animals.length > 0) {
       const animalReferences = await this.getAnimalReferences(selection, run, referenceRows);
       return publish(async (allIds) => {
+        // A pet deleted, hidden or un-confirmed while the worker was looking is not proposed.
+        const current = new Set((await this.getReferenceRows(asset.ownerId, asset.id)).map(({ petId }) => petId));
+        const references = animalReferences.filter(({ petId }) => current.has(petId));
         const decisions = await this.petRepository.getDecisionsForAsset(asset.ownerId, asset.id);
         const answered = new Set(decisions.map(({ petId }) => petId));
         // An animal the owner already named is settled; the other animals in the photo stay open.
@@ -395,7 +420,7 @@ export class PetRecognitionService {
               : null;
           if (animal) settled.add(animal.id);
         }
-        const matches = matchAnimals(animals, animalReferences, answered, settled, PET_ANIMAL_THRESHOLDS);
+        const matches = matchAnimals(animals, references, answered, settled, PET_ANIMAL_THRESHOLDS);
         // `animals[n].id` is n, and the rows come back in the order they were given.
         const stored = await this.petRepository.replaceDetections(
           asset.id,
@@ -477,17 +502,48 @@ export class PetRecognitionService {
     return this.petRepository.getRecognitionReferences(ownerId, assetId, PET_RECOGNITION_THRESHOLDS.referencesPerPet);
   }
 
-  /** Each animal the worker places in a photo's preview, most certain first; none for a photo it may not read. */
+  /**
+   * The animals in the photo being read. Those this run already stored are used again while the photo
+   * has not changed since (answering one proposal sends hundreds of photos back through here); else
+   * the worker looks.
+   */
+  private async animalsOf(
+    selection: MlSelection,
+    run: ModelRevision,
+    asset: { id: string; updatedAt: Date },
+  ): Promise<ScoredAnimal[]> {
+    const stored = await this.petRepository.getStoredAnimals([asset.id], run);
+    return stored.length > 0 && stored.every(({ createdAt }) => createdAt > asset.updatedAt)
+      ? stored.map((animal, index) => asAnimal(animal, index))
+      : this.detectAnimals(selection, asset.id);
+  }
+
+  /**
+   * Each animal the worker places in a photo's preview, most certain first. None for a photo it may not
+   * read, or when the worker cannot do the task (an older worker, models it cannot fetch): the photo
+   * then keeps its whole-photo reading, as before FL-1880.
+   */
   private async detectAnimals(selection: MlSelection, assetId: string): Promise<ScoredAnimal[]> {
     const path = await this.petRepository.getAnimalPreviewPath(assetId);
     if (!path) {
       return [];
     }
-    const { pets, imageWidth, imageHeight } = await this.machineLearningRepository.detectPets(selection, path, {
-      detectorModel: PET_DETECTOR_MODEL,
-      identityModel: PET_IDENTITY_MODEL,
-      minScore: PET_ANIMAL_THRESHOLDS.detectorScore,
-    });
+    let found: Awaited<ReturnType<MachineLearningRepository['detectPets']>>;
+    try {
+      found = await this.machineLearningRepository.detectPets(selection, path, {
+        detectorModel: PET_DETECTOR_MODEL,
+        identityModel: PET_IDENTITY_MODEL,
+        minScore: PET_ANIMAL_THRESHOLDS.detectorScore,
+      });
+    } catch (error) {
+      // A lost connection waits and tries again with the job; anything else is a worker that cannot look.
+      if (error instanceof MachineLearningTransportError) {
+        throw error;
+      }
+      this.logger.warn(`Pets could not be looked for in ${assetId}: ${error instanceof Error ? error.message : error}`);
+      return [];
+    }
+    const { pets, imageWidth, imageHeight } = found;
     const animals: ScoredAnimal[] = [];
     for (const { boundingBox, species, score, embedding } of pets) {
       const vector = parseEmbedding(embedding);
@@ -526,12 +582,8 @@ export class PetRecognitionService {
     const byPet = new Map<string, PetReference>();
     for (const row of rows) {
       const animals =
-        stored.get(row.assetId)?.map((animal) => ({
-          ...animal,
-          species: asKnownSpecies(animal.species),
-          score: 0,
-          embedding: Float32Array.from(animal.embedding),
-        })) ?? (await this.referenceAnimals(selection, run, row.assetId));
+        stored.get(row.assetId)?.map((animal, index) => asAnimal(animal, index)) ??
+        (await this.referenceAnimals(selection, run, row.assetId));
       const animal = observedAnimal(row, row.species, animals);
       if (animal) {
         const entry = byPet.get(row.petId) ?? { petId: row.petId, species: row.species, embeddings: [] };

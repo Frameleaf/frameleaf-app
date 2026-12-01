@@ -12,7 +12,7 @@ import { PetObservationState, PetSpecies } from 'src/enum.js';
 export const PET_NAME_MAX_LENGTH = 100;
 
 /** A durable decision, reduced to what the review rules need. */
-export interface DurableDecision {
+export interface DurableDecision extends StoredRegion {
   assetId: string;
   petId: string;
   state: PetObservationState;
@@ -62,15 +62,21 @@ export const filterReviewedCandidates = <T extends ProposedCandidate & StoredReg
   decisions: DurableDecision[],
 ): T[] => {
   const answered = new Set(decisions.map(({ assetId, petId }) => decisionKey(assetId, petId)));
-  const settled = new Set(
-    decisions.filter(({ state }) => state === PetObservationState.Confirmed).map(({ assetId }) => assetId),
+  const confirmed = Map.groupBy(
+    decisions.filter(({ state }) => state === PetObservationState.Confirmed),
+    ({ assetId }) => assetId,
   );
-  // A proposal for one placed animal stays open when another animal in the photo was named (FL-1880);
-  // a whole-photo proposal cannot tell the animals apart, so a named photo settles it.
+  // A proposal for one placed animal stays open when another animal in the photo was named (FL-1880),
+  // and goes once that animal itself was. A whole-photo proposal cannot tell the animals apart, so a
+  // named photo settles it.
+  const settled = (candidate: T) => {
+    const named = confirmed.get(candidate.assetId) ?? [];
+    return placesAnimal(candidate)
+      ? named.some((decision) => placesAnimal(decision) && isSameAnimal(decision, candidate))
+      : named.length > 0;
+  };
   return candidates.filter(
-    (candidate) =>
-      (placesAnimal(candidate) || !settled.has(candidate.assetId)) &&
-      !answered.has(decisionKey(candidate.assetId, candidate.petId)),
+    (candidate) => !settled(candidate) && !answered.has(decisionKey(candidate.assetId, candidate.petId)),
   );
 };
 
@@ -167,6 +173,13 @@ export const PET_MATCHER_REVISION = 'animal-knn-1';
 
 /** FL-1880: the models the worker serves for the `pet-recognition` task (huggingface.co/frameleaf/<name>). */
 export const PET_DETECTOR_MODEL = 'dfine-s-coco';
+/** The species that detector was taught. A photo that reads as any other keeps the whole-photo reading. */
+export const PET_DETECTOR_SPECIES: ReadonlySet<PetSpecies> = new Set([
+  PetSpecies.Cat,
+  PetSpecies.Dog,
+  PetSpecies.Bird,
+  PetSpecies.Horse,
+]);
 export const PET_IDENTITY_MODEL = 'dinov2-s-reg4';
 
 export const petRecognitionRun = (clipModelName: string): ModelRevision => ({
@@ -435,6 +448,10 @@ export const regionOverlap = (a: PetRegion, b: PetRegion): number => {
   const union = (p.x2 - p.x1) * (p.y2 - p.y1) + (q.x2 - q.x1) * (q.y2 - q.y1) - intersection;
   return union > 0 ? intersection / union : 0;
 };
+
+/** Whether two regions of one photo are about the same animal. */
+export const isSameAnimal = (a: PetRegion, b: PetRegion): boolean =>
+  regionOverlap(a, b) >= REGION_THRESHOLDS.sameAnimalOverlap;
 
 /**
  * Which detected animal a confirmed observation is about.

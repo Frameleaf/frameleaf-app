@@ -64,23 +64,22 @@ class PetDetector(_OnnxOnly):
         blob = _pixels(image, DETECTOR_SIZE).transpose(2, 0, 1)[None]
         logits, centres = self.session.run(None, {self.session.get_inputs()[0].name: blob})[:2]
 
-        classes = list(SPECIES)
-        scores = 1 / (1 + np.exp(-logits[0][:, classes].astype(np.float32)))
-        species = scores.argmax(axis=1)
-        scores = scores.max(axis=1)
+        # A box counts only when a pet is the detector's first reading of it: a sheep that might be a dog is a sheep.
+        best = logits[0].argmax(axis=1)
+        scores = 1 / (1 + np.exp(-logits[0].max(axis=1).astype(np.float32)))
         # (centre x, centre y, width, height) as fractions of the image -> corner pixels of the image sent.
         cx, cy, w, h = centres[0].astype(np.float32).T
         boxes = np.stack([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], axis=1)
         boxes = (boxes.clip(0, 1) * [image.width, image.height, image.width, image.height]).round().astype(np.float32)
 
         sides = np.minimum(boxes[:, 2] - boxes[:, 0], boxes[:, 3] - boxes[:, 1])
-        candidates = np.flatnonzero((scores >= minScore) & (sides >= MIN_SIDE))
+        candidates = np.flatnonzero(np.isin(best, list(SPECIES)) & (scores >= minScore) & (sides >= MIN_SIDE))
         keep = candidates[nms(boxes[candidates], scores[candidates], SAME_ANIMAL_OVERLAP)]
         keep = keep[np.argsort(-scores[keep], kind="stable")][:MAX_ANIMALS]
         return {
             "boxes": boxes[keep],
             "scores": scores[keep],
-            "species": [SPECIES[classes[index]] for index in species[keep]],
+            "species": [SPECIES[int(index)] for index in best[keep]],
         }
 
 

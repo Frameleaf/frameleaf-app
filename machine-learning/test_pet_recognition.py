@@ -11,7 +11,7 @@ from frameleaf_ml.models import get_model_class, get_model_deps
 from frameleaf_ml.models.pet_recognition import PetDetector, PetEmbedder
 from frameleaf_ml.schemas import ModelTask, ModelType, validate_options
 
-CAT, DOG, PERSON = 15, 16, 0
+CAT, DOG, SHEEP, PERSON = 15, 16, 18, 0
 
 
 def detector_outputs(*queries: tuple[int, float, tuple[float, float, float, float]]) -> list[np.ndarray]:
@@ -32,7 +32,9 @@ def test_detector_answers_each_pet_in_image_pixels(stub_session: Callable[..., m
         (CAT, 0.2, (0.5, 0.2, 0.3, 0.3)),  # too uncertain
         (DOG, 0.8, (0.5, 0.5, 0.01, 0.01)),  # too small to tell apart
         (DOG, 0.5, (0.26, 0.5, 0.5, 0.5)),  # the cat again, read as a dog
+        (SHEEP, 0.8, (0.5, 0.8, 0.3, 0.3)),  # a sheep that might be a dog is a sheep
     )
+    outputs[0][0, 6, DOG] = 0.0  # probability 0.5, above the bar but not the first reading
     detector = PetDetector("dfine-s-coco", session=stub_session((1, 3, 640, 640), outputs=outputs))
 
     found = detector.predict(Image.new("RGB", (800, 400)), minScore=0.4)

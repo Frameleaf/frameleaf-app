@@ -342,7 +342,8 @@ export class PetService {
 
     // A whole-photo proposal says nothing about the other pets proposed for the photo. One for a placed
     // animal (FL-1880) does: that animal now has its name, so its other proposals go.
-    await (placesAnimal(candidate)
+    const placed: boolean = placesAnimal(candidate);
+    await (placed
       ? this.petRepository.deleteDetectionCandidates(candidate.detectionId)
       : this.petRepository.deleteCandidates(candidate.detectionId, [...new Set([candidate.petId, petId])]));
     await this.useAsCoverIfMissing(auth, pet, candidate.assetId);

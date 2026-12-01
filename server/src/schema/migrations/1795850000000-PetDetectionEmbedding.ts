@@ -9,7 +9,7 @@ export async function up(db: Kysely<any>): Promise<void> {
     "detectionId" uuid NOT NULL,
     embedding real[] NOT NULL,
     CONSTRAINT pet_detection_embedding_pkey PRIMARY KEY ("detectionId"),
-    CONSTRAINT "pet_detection_embedding_detectionId_fkey" FOREIGN KEY ("detectionId") REFERENCES pet_detection (id) ON UPDATE NO ACTION ON DELETE CASCADE
+    CONSTRAINT "pet_detection_embedding_detectionId_fkey" FOREIGN KEY ("detectionId") REFERENCES pet_detection (id) ON UPDATE CASCADE ON DELETE CASCADE
   )`.execute(db);
 }
 

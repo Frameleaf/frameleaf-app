@@ -240,7 +240,7 @@ export class PetCandidateTable {
  */
 @Table('pet_detection_embedding')
 export class PetDetectionEmbeddingTable {
-  @ForeignKeyColumn(() => PetDetectionTable, { onDelete: 'CASCADE', primary: true })
+  @ForeignKeyColumn(() => PetDetectionTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', primary: true, index: false })
   detectionId!: string;
 
   @Column({ type: 'real', array: true })

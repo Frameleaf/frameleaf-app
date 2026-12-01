@@ -104,6 +104,16 @@ describe('filterReviewedCandidates per animal', () => {
     expect(filterReviewedCandidates([{ ...candidates[0], boundingBoxX2: 800 }], decisions)).toEqual([]);
   });
 
+  it('drops a placed proposal once the owner named that very animal as another pet', () => {
+    const candidates = [{ ...candidate('c1', 'asset-1', 'pet-2', 0.5), ...placed }];
+    const named = { ...decision('asset-1', 'pet-1', PetObservationState.Confirmed), ...placed, boundingBoxX2: 380 };
+    expect(filterReviewedCandidates(candidates, [named])).toEqual([]);
+    // named on the other half of the photo: this animal is still open
+    expect(filterReviewedCandidates(candidates, [{ ...named, boundingBoxX1: 420, boundingBoxX2: 800 }])).toEqual(
+      candidates,
+    );
+  });
+
   it('still drops a placed proposal for a pet the owner already answered in that photo', () => {
     const candidates = [{ ...candidate('c1', 'asset-1', 'pet-1', 0.5), ...placed }];
     expect(filterReviewedCandidates(candidates, [decision('asset-1', 'pet-1', PetObservationState.Rejected)])).toEqual(

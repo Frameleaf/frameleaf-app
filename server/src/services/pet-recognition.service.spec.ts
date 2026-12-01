@@ -71,6 +71,7 @@ const recognitionAsset = (overrides: Record<string, unknown> = {}) => ({
   exifImageWidth: null,
   exifImageHeight: null,
   embedding: catPhoto,
+  updatedAt: new Date('2026-11-01'),
   ...overrides,
 });
 
@@ -354,13 +355,21 @@ describe(PetRecognitionService.name, () => {
         boundingBoxY2: 700,
         imageWidth: 1440,
         imageHeight: 1080,
+        score: 0.9,
+        createdAt: new Date('2026-11-02'),
         embedding: axis(identity),
       });
       const seen = (...pets: unknown[]) => ({ pets, imageWidth: 1440, imageHeight: 1080 });
 
       beforeEach(() => {
         mocks.machineLearning.canDetectPets.mockReturnValue(true);
-        pets.getStoredAnimals.mockResolvedValue([stored('cat-reference', 'cat', 0), stored('dog-reference', 'dog', 1)]);
+        pets.getStoredAnimals.mockImplementation((ids: string[]) =>
+          Promise.resolve(
+            [stored('cat-reference', 'cat', 0), stored('dog-reference', 'dog', 1)].filter((row) =>
+              ids.includes(row.assetId),
+            ),
+          ),
+        );
         mocks.machineLearning.detectPets.mockResolvedValue(
           seen(animal('cat', 0, 100, 600), animal('dog', 1, 800, 1400)),
         );
@@ -404,6 +413,13 @@ describe(PetRecognitionService.name, () => {
       });
 
       it('still asks about the second animal in a photo the owner named one pet in', async () => {
+        // a second cat that looks just like the first: only the name already given keeps it off that animal
+        const lookalike = 'pet-cat-2';
+        pets.getRecognitionReferences.mockResolvedValue([
+          { petId: catId, species: PetSpecies.Cat, embedding: catPhoto, assetId: 'cat-reference' },
+          { petId: dogId, species: PetSpecies.Dog, embedding: catPhoto, assetId: 'dog-reference' },
+          { petId: lookalike, species: PetSpecies.Cat, embedding: catPhoto, assetId: 'cat-reference' },
+        ]);
         // the cat was named by accepting its proposal, so the confirmation carries the cat's box
         pets.getDecisionsForAsset.mockResolvedValue([
           {
@@ -436,7 +452,9 @@ describe(PetRecognitionService.name, () => {
       });
 
       it('reads a confirmed photo this run has not stored yet once, not once per photo', async () => {
-        pets.getStoredAnimals.mockResolvedValue([stored('dog-reference', 'dog', 1)]);
+        pets.getStoredAnimals.mockImplementation((ids: string[]) =>
+          Promise.resolve(ids.includes('dog-reference') ? [stored('dog-reference', 'dog', 1)] : []),
+        );
         mocks.machineLearning.detectPets.mockImplementation((_selection, path: string) =>
           Promise.resolve(
             path.includes('cat-reference') ? seen(animal('cat', 0, 0, 900)) : seen(animal('cat', 0, 100, 600)),
@@ -467,6 +485,40 @@ describe(PetRecognitionService.name, () => {
         expect(pets.upsertCandidates).toHaveBeenCalledWith([
           { detectionId: 'detection-0', petId: catId, score: expect.closeTo(1, 5) },
         ]);
+      });
+
+      it('uses the animals this run already stored for an unchanged photo instead of asking the worker again', async () => {
+        pets.getStoredAnimals.mockImplementation((ids: string[]) =>
+          Promise.resolve(
+            [stored(assetId, 'cat', 0), stored('cat-reference', 'cat', 0), stored('dog-reference', 'dog', 1)].filter(
+              (row) => ids.includes(row.assetId),
+            ),
+          ),
+        );
+
+        await sut.handleRecognize({ id: assetId });
+
+        expect(mocks.machineLearning.detectPets).not.toHaveBeenCalled();
+        expect(pets.upsertCandidates).toHaveBeenCalledWith([
+          { detectionId: 'detection-0', petId: catId, score: expect.closeTo(1, 5) },
+        ]);
+
+        // the original was replaced after that reading: the worker looks again
+        pets.getRecognitionAsset.mockResolvedValue(recognitionAsset({ updatedAt: new Date('2026-11-03') }));
+        await sut.handleRecognize({ id: assetId });
+        expect(mocks.machineLearning.detectPets).toHaveBeenCalledOnce();
+      });
+
+      it('keeps the whole-photo reading when the worker cannot do the task', async () => {
+        mocks.machineLearning.detectPets.mockRejectedValue(new Error('failed with status 422'));
+
+        await expect(sut.handleRecognize({ id: assetId })).resolves.toBe(JobStatus.Success);
+
+        expect(pets.replaceDetections).toHaveBeenCalledWith(
+          assetId,
+          [],
+          [expect.objectContaining({ boundingBoxX1: 0 })],
+        );
       });
 
       it('sends no photo to a destination that takes none for this task', async () => {

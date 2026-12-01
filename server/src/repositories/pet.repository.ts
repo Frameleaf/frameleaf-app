@@ -47,6 +47,7 @@ export interface RecognitionAsset {
   ownerId: string;
   visibility: AssetVisibility;
   deletedAt: Date | null;
+  updatedAt: Date;
   width: number | null;
   height: number | null;
   exifImageWidth: number | null;
@@ -442,14 +443,9 @@ export class PetRepository {
     return Number(result.numDeletedRows ?? 0) > 0;
   }
   /** Every durable decision this owner has made, used to filter the review queue. */
-  getDecisions(ownerId: string): Promise<
-    Array<{
-      id: string;
-      assetId: string;
-      petId: string;
-      state: PetObservationState;
-    }>
-  > {
+  getDecisions(
+    ownerId: string,
+  ): Promise<Array<{ id: string; assetId: string; petId: string; state: PetObservationState } & Nullable<PetRegion>>> {
     return this.db
       .selectFrom('pet_observation')
       .innerJoin('pet', 'pet.id', 'pet_observation.petId')
@@ -459,6 +455,7 @@ export class PetRepository {
         'pet_observation.petId as petId',
         'pet_observation.state as state',
       ])
+      .select(OBSERVATION_REGION)
       .where('pet.ownerId', '=', ownerId)
       .execute();
   }
@@ -706,6 +703,8 @@ export class PetRepository {
         'pet_detection.id',
         'pet_detection.assetId',
         'pet_detection.species',
+        'pet_detection.score',
+        'pet_detection.createdAt',
         'pet_detection.boundingBoxX1',
         'pet_detection.boundingBoxY1',
         'pet_detection.boundingBoxX2',
@@ -765,6 +764,7 @@ export class PetRepository {
         'asset.ownerId',
         'asset.visibility',
         'asset.deletedAt',
+        'asset.updatedAt',
         'asset.width',
         'asset.height',
         'asset_exif.exifImageWidth',
