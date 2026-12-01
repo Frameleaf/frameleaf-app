@@ -7,8 +7,18 @@ import { Kysely, sql } from 'kysely';
  * rule in `looksLikeDocument`). Photos whose text was never read are left alone.
  */
 export async function up(db: Kysely<any>): Promise<void> {
-  // ASCII marks only, whatever the collation: a line in any script is never matched.
-  await sql`DELETE FROM "asset_ocr" WHERE "text" ~ '^[[:punct:][:space:]]*$'`.execute(db);
+  // ASCII marks and the common dashes and bullets only, whatever the collation: a line in any
+  // script is never matched.
+  const marksOnly = sql`"text" ~ '^[[:punct:][:space:]–—―•·]*$'`;
+  await sql`CREATE TEMP TABLE "ocr_marks_asset" AS SELECT DISTINCT "assetId" FROM "asset_ocr" WHERE ${marksOnly}`.execute(
+    db,
+  );
+  await sql`DELETE FROM "asset_ocr" WHERE ${marksOnly}`.execute(db);
+  // A deleted line tells a synced device to drop all of that photo's text; send the kept lines again.
+  await sql`UPDATE "asset_ocr" SET "updatedAt" = clock_timestamp() WHERE "assetId" IN (SELECT "assetId" FROM "ocr_marks_asset")`.execute(
+    db,
+  );
+  await sql`DROP TABLE "ocr_marks_asset"`.execute(db);
   await sql`
     DELETE FROM "smart_album_asset" AS member
     USING "smart_album" AS album, "asset_job_status" AS status

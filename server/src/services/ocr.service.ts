@@ -68,8 +68,10 @@ export class OcrService extends BaseService {
       // FL-1484: the photo's owner may keep their photos at home
       ownerId: await this.assetJobRepository.getOwnerId(id),
     });
-    let isDocument = false;
     const ocrResults = await this.machineLearningRepository.ocr(selection, asset.previewFile, machineLearning.ocr);
+    // Decided before the publication, which a queue job defers past this handler. A crop is not
+    // weighed here: the album's own check reads the stored, visible lines.
+    const isDocument = looksLikeDocument(ocrResults.text.map((text) => ({ text })));
     await publishJobResult(async () => {
       const { ocrDataList, searchText } = this.parseOcrResults(id, ocrResults, await this.getCropVisibility(id));
       // FL-967: a back's text is filed under its front, with the owner's corrections, and never under the back
@@ -82,7 +84,6 @@ export class OcrService extends BaseService {
         await this.ocrRepository.setPrintBackSearchText(id, printBackSearchText(lines, edits));
       }
       await this.assetRepository.upsertJobStatus({ assetId: id, ocrAt: new Date() });
-      isDocument = looksLikeDocument(ocrDataList.filter((line) => line.isVisible !== false));
     });
     // The Documents album only takes a photo whose text was read as a page. One described before
     // its text was read is looked at again now.
