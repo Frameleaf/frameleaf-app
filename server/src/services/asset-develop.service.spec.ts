@@ -909,7 +909,7 @@ describe(AssetDevelopService.name, () => {
       },
     );
 
-    it('uses the full native sRGB pipeline for an explicit version 2 RAW recipe', async () => {
+    it('previews an explicit version 2 RAW recipe through the native sRGB pipeline at preview size', async () => {
       const raw = { ...getForGenerateThumbnail(asset), originalFileName: 'image.CR2' };
       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(raw);
       const native = Buffer.from('mock-native-png');
@@ -917,7 +917,13 @@ describe(AssetDevelopService.name, () => {
       mocks.media.encodeDevelopOutput.mockResolvedValue(Buffer.from('jpeg'));
       const recipe = { version: 2, renderer: 'darktable/5.6.1', exposureEV: 1 };
       await sut.preview(authStub.user1, asset.id, { recipe, size: 640 });
-      expect(renderDarktable).toHaveBeenCalledWith(raw.originalPath, recipe, expect.any(AbortSignal), expect.any(Map));
+      expect(renderDarktable).toHaveBeenCalledWith(
+        raw.originalPath,
+        recipe,
+        expect.any(AbortSignal),
+        expect.any(Map),
+        640,
+      );
       expect(mocks.media.extract).not.toHaveBeenCalled();
       expect(mocks.media.decodeImage).not.toHaveBeenCalled();
       expect(encodeNativeDevelopOutput).toHaveBeenCalledWith(native, expect.objectContaining({ size: 640 }));
