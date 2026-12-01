@@ -909,7 +909,7 @@ describe(AssetDevelopService.name, () => {
       },
     );
 
-    it('uses the full native sRGB pipeline for an explicit version 2 RAW recipe', async () => {
+    it('previews an explicit version 2 RAW recipe through the native sRGB pipeline at preview size', async () => {
       const raw = { ...getForGenerateThumbnail(asset), originalFileName: 'image.CR2' };
       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(raw);
       const native = Buffer.from('mock-native-png');
@@ -917,7 +917,13 @@ describe(AssetDevelopService.name, () => {
       mocks.media.encodeDevelopOutput.mockResolvedValue(Buffer.from('jpeg'));
       const recipe = { version: 2, renderer: 'darktable/5.6.1', exposureEV: 1 };
       await sut.preview(authStub.user1, asset.id, { recipe, size: 640 });
-      expect(renderDarktable).toHaveBeenCalledWith(raw.originalPath, recipe, expect.any(AbortSignal), expect.any(Map));
+      expect(renderDarktable).toHaveBeenCalledWith(
+        raw.originalPath,
+        recipe,
+        expect.any(AbortSignal),
+        expect.any(Map),
+        640,
+      );
       expect(mocks.media.extract).not.toHaveBeenCalled();
       expect(mocks.media.decodeImage).not.toHaveBeenCalled();
       expect(encodeNativeDevelopOutput).toHaveBeenCalledWith(native, expect.objectContaining({ size: 640 }));
@@ -1256,6 +1262,8 @@ describe(AssetDevelopService.name, () => {
       await expect(
         sut.preview(authStub.user1, asset.id, { recipe: revision.recipe, size: 256 }),
       ).resolves.toMatchObject({ buffer: Buffer.from('jpeg') });
+      // the saved version at full resolution, the preview at preview size
+      expect(vi.mocked(renderDarktableHistory).mock.calls.map((call) => call[3])).toEqual([undefined, 256]);
       expect(encodeNativeDevelopOutput).toHaveBeenCalledTimes(3);
       expect(
         vi.mocked(encodeNativeDevelopOutput).mock.calls.every((call) => call[0].toString() === 'native-imported-png'),
@@ -1284,6 +1292,8 @@ describe(AssetDevelopService.name, () => {
       vi.mocked(renderDarktableHistory).mockResolvedValue(Buffer.from('native-baseline'));
       await sut.preview(authStub.user1, asset.id, { recipe, size: 256 });
       await expect(sut.handleRender({ id: revision.id })).resolves.toBe(JobStatus.Success);
+      // the quick edit is applied to the engine's output afterwards, so even the preview needs the full frame
+      expect(vi.mocked(renderDarktableHistory).mock.calls.map((call) => call[3])).toEqual([undefined, undefined]);
       expect(mocks.media.decodeImage).toHaveBeenCalledTimes(2);
       expect(mocks.media.decodeImage).toHaveBeenCalledWith(
         Buffer.from('native-baseline'),
