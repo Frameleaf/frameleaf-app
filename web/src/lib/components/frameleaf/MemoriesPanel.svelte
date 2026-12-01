@@ -500,7 +500,7 @@
           : $t('frameleaf_memories_quiet_description')}
     />
   {:else}
-    <section class="fm-section" aria-label={$t('frameleaf_memories_today')}>
+    <section class="fm-section fm-today" aria-label={$t('frameleaf_memories_today')}>
       <div class="fm-section-heading">
         <h2>{$t('frameleaf_memories_today')}</h2>
         {#if sections.today.length > 0}
@@ -867,7 +867,12 @@
     grid-template-columns: repeat(auto-fill, minmax(14.375rem, 1fr));
     gap: 0.875rem;
   }
-  @media (max-width: 40rem) {
+  /* One column once the section (not the window: the library rail takes width) can't hold the
+     lead column's 20rem plus one 12.5rem card and the gap. */
+  .fm-today {
+    container-type: inline-size;
+  }
+  @container (width < 33.375rem) {
     .fm-hero {
       grid-template-columns: minmax(0, 1fr);
     }
