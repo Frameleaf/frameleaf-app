@@ -13,6 +13,8 @@ export const PET_NAME_MAX_LENGTH = 100;
 
 /** A durable decision, reduced to what the review rules need. */
 export interface DurableDecision extends StoredRegion {
+  /** Set when the region was drawn on an original that was since replaced: it no longer says where. */
+  staleAt?: Date | null;
   assetId: string;
   petId: string;
   state: PetObservationState;
@@ -72,7 +74,7 @@ export const filterReviewedCandidates = <T extends ProposedCandidate & StoredReg
   const settled = (candidate: T) => {
     const named = confirmed.get(candidate.assetId) ?? [];
     return placesAnimal(candidate)
-      ? named.some((decision) => placesAnimal(decision) && isSameAnimal(decision, candidate))
+      ? named.some((decision) => !decision.staleAt && placesAnimal(decision) && isSameAnimal(decision, candidate))
       : named.length > 0;
   };
   return candidates.filter(

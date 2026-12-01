@@ -50,9 +50,10 @@ const OBSERVATION_REGION = [
 const WHOLE_PHOTO_DETECTION = sql<boolean>`(pet_detection."boundingBoxX2" - pet_detection."boundingBoxX1")::float8 * (pet_detection."boundingBoxY2" - pet_detection."boundingBoxY1") >= 0.95 * pet_detection."imageWidth"::float8 * pet_detection."imageHeight"`;
 /**
  * `isSameAnimal` (utils/pets.ts) in SQL: the observation draws a region that places an animal, and it
- * overlaps this detection enough to be that animal. Each box is a fraction of its own image.
+ * overlaps this detection enough to be that animal. Each box is a fraction of its own image. A region
+ * drawn on an original that was since replaced (`staleAt`) is about the old picture and names no animal.
  */
-const NAMED_THIS_ANIMAL = sql<boolean>`exists (
+const NAMED_THIS_ANIMAL = sql<boolean>`pet_observation."staleAt" is null and exists (
   select 1
   from (select
       pet_observation."boundingBoxX1"::float8 / nullif(pet_observation."imageWidth", 0) as ox1,
@@ -477,9 +478,17 @@ export class PetRepository {
     return Number(result.numDeletedRows ?? 0) > 0;
   }
   /** Every durable decision this owner has made, used to filter the review queue. */
-  getDecisions(
-    ownerId: string,
-  ): Promise<Array<{ id: string; assetId: string; petId: string; state: PetObservationState } & Nullable<PetRegion>>> {
+  getDecisions(ownerId: string): Promise<
+    Array<
+      {
+        id: string;
+        assetId: string;
+        petId: string;
+        state: PetObservationState;
+        staleAt: Date | null;
+      } & Nullable<PetRegion>
+    >
+  > {
     return this.db
       .selectFrom('pet_observation')
       .innerJoin('pet', 'pet.id', 'pet_observation.petId')
@@ -488,6 +497,7 @@ export class PetRepository {
         'pet_observation.assetId as assetId',
         'pet_observation.petId as petId',
         'pet_observation.state as state',
+        'pet_observation.staleAt as staleAt',
       ])
       .select(OBSERVATION_REGION)
       .where('pet.ownerId', '=', ownerId)
@@ -737,33 +747,38 @@ export class PetRepository {
   }
   /**
    * FL-1880: the animals this run's models already placed in these photos, with their embeddings. A photo
-   * with no row here has not been read by this run (or held nothing the detector knows).
+   * with no row here has not been read by this run since it last changed (or held nothing the detector knows).
    */
   getStoredAnimals(assetIds: string[], run: ModelRevision) {
     if (assetIds.length === 0) {
       return Promise.resolve([]);
     }
-    return this.embeddings
-      .selectFrom('pet_detection')
-      .innerJoin('pet_detection_embedding', 'pet_detection_embedding.detectionId', 'pet_detection.id')
-      .select([
-        'pet_detection.id',
-        'pet_detection.assetId',
-        'pet_detection.species',
-        'pet_detection.score',
-        'pet_detection.createdAt',
-        'pet_detection.boundingBoxX1',
-        'pet_detection.boundingBoxY1',
-        'pet_detection.boundingBoxX2',
-        'pet_detection.boundingBoxY2',
-        'pet_detection.imageWidth',
-        'pet_detection.imageHeight',
-        'pet_detection_embedding.embedding',
-      ])
-      .where('pet_detection.assetId', '=', anyUuid(assetIds))
-      .where('pet_detection.modelName', '=', run.modelName)
-      .where('pet_detection.modelRevision', '=', run.modelRevision)
-      .execute();
+    return (
+      this.embeddings
+        .selectFrom('pet_detection')
+        .innerJoin('pet_detection_embedding', 'pet_detection_embedding.detectionId', 'pet_detection.id')
+        .select([
+          'pet_detection.id',
+          'pet_detection.assetId',
+          'pet_detection.species',
+          'pet_detection.score',
+          'pet_detection.createdAt',
+          'pet_detection.boundingBoxX1',
+          'pet_detection.boundingBoxY1',
+          'pet_detection.boundingBoxX2',
+          'pet_detection.boundingBoxY2',
+          'pet_detection.imageWidth',
+          'pet_detection.imageHeight',
+          'pet_detection_embedding.embedding',
+        ])
+        .innerJoin('asset', 'asset.id', 'pet_detection.assetId')
+        // An original replaced since (FL-58) is another picture: its animals are looked for again.
+        .whereRef('pet_detection.createdAt', '>', 'asset.updatedAt')
+        .where('pet_detection.assetId', '=', anyUuid(assetIds))
+        .where('pet_detection.modelName', '=', run.modelName)
+        .where('pet_detection.modelRevision', '=', run.modelRevision)
+        .execute()
+    );
   }
   /**
    * FL-1880: the upright, unedited preview the detector reads, as face detection does. Locked media has
@@ -838,6 +853,7 @@ export class PetRepository {
         embedding: string;
         assetId: string;
         staleAt: Date | null;
+        assetUpdatedAt: Date;
       } & Nullable<PetRegion>
     >
   > {
@@ -853,6 +869,7 @@ export class PetRepository {
             'pet.species as species',
             'pet_observation.assetId as assetId',
             'pet_observation.staleAt as staleAt',
+            'asset.updatedAt as assetUpdatedAt',
             sql<string>`smart_search.embedding::text`.as('embedding'),
           ])
           .select(OBSERVATION_REGION)
@@ -878,6 +895,7 @@ export class PetRepository {
         embedding: string;
         assetId: string;
         staleAt: Date | null;
+        assetUpdatedAt: Date;
       } & Nullable<PetRegion>
     >;
   }
