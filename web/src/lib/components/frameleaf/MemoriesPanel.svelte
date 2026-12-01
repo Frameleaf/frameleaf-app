@@ -819,7 +819,9 @@
   /* discovery.css:887-1003 */
   .fm-hero {
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) repeat(auto-fit, minmax(12.5rem, 1fr));
+    /* The lead column needs a real minimum: with 0, auto-fit fills the row with 12.5rem columns on a
+       day with many memories and the hero (and every card wrapping under it) gets the leftover sliver. */
+    grid-template-columns: minmax(min(100%, 20rem), 1.6fr) repeat(auto-fit, minmax(12.5rem, 1fr));
     gap: 0.875rem;
   }
   .fm-row {
