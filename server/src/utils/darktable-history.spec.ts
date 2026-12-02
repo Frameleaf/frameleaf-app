@@ -24,6 +24,7 @@ function fixture() {
   put(0, 'exposure', 7, Buffer.alloc(28));
   const wb = Buffer.alloc(20);
   for (const [index, value] of [2, 1, 1.5, 0].entries()) wb.writeFloatLE(value, index * 4);
+  wb.writeInt32LE(4, 16); // the engine's own preset: as shot, corrected to the camera reference later
   put(1, 'temperature', 4, wb);
   const orientation = Buffer.alloc(4);
   orientation.writeInt32LE(-1);
@@ -68,7 +69,7 @@ it('inserts full native history, camera-relative white balance, geometry and ras
   const wb = Buffer.from(rows.find((row) => row.operation === 'temperature')!.op_params as Uint8Array);
   expect(wb.readFloatLE(0)).toBe(2.5);
   expect(wb.readFloatLE(8)).toBeCloseTo(1.2);
-  expect(wb.readInt32LE(16)).toBe(2);
+  expect(wb.readInt32LE(16)).toBe(4); // left as the engine wrote it (FL-1891)
   expect(Buffer.from(rows.find((row) => row.operation === 'flip')!.op_params as Uint8Array).readInt32LE(0)).toBe(5);
   const local = rows.find((row) => row.operation === 'exposure' && row.multi_priority === 1)!;
   expect(Buffer.from(local.blendop_params as Uint8Array).readInt32LE(408)).toBe(1);
