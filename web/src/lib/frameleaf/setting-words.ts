@@ -66,6 +66,7 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'sharedLinks.defaultExpiryDays': { label: 'frameleaf_link_expiry_label' },
   // Server & updates › Server name & welcome
   'server.name': { label: 'frameleaf_server_identity_name' },
+  'server.logo': { label: 'frameleaf_server_identity_logo' },
   'server.loginPageMessage': { label: 'frameleaf_server_identity_welcome' },
   'server.loginPageMessageFormat': {
     label: 'frameleaf_server_identity_format',
@@ -192,6 +193,7 @@ const TOOLS: Record<string, string> = {
   ratings: 'ratings',
   recentlyAdded: 'recent',
   pets: 'pets',
+  bestPhotos: 'best',
 };
 const toolWords = Object.fromEntries(
   Object.entries(TOOLS).flatMap(([path, id]) => [

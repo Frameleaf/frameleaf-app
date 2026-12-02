@@ -7,6 +7,7 @@ import {
   ClassificationMediaType,
   LibraryScope,
   PetObservationState,
+  UserMetadataKey,
 } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
@@ -262,6 +263,23 @@ describe('library scope persistence and personal defaults', () => {
       sorted([ready, noSearch, noFaces, video]),
     );
     // Recalculate: every photo, the scored one too
+    expect(sorted(await pick({ force: true }))).toEqual(sorted([...mine]));
+    // FL-1886: a person who turned Best Photos off has none of their photos picked, Recalculate included
+    const { user: optedOut } = await ctx.newUser();
+    const { asset: theirs } = await ctx.newAsset({ ownerId: optedOut.id });
+    await ctx.newAssetFile({ assetId: theirs.id, type: AssetFileType.Preview, path: `${theirs.id}.jpg` });
+    const picksTheirs = async () =>
+      (await jobs.selectionForBestPhotosScoring({ force: true }).execute()).some(({ id }) => id === theirs.id);
+    expect(await picksTheirs()).toBe(true);
+    await db
+      .insertInto('user_metadata')
+      .values({
+        userId: optedOut.id,
+        key: UserMetadataKey.Preferences,
+        value: { bestPhotos: { enabled: false } } as never,
+      })
+      .execute();
+    expect(await picksTheirs()).toBe(false);
     expect(sorted(await pick({ force: true }))).toEqual(sorted([...mine]));
     // a photo whose search never arrives is scored without it after a week
     await db

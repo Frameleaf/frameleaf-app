@@ -86,6 +86,26 @@ export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
   pets: {
     sidebarWeb: true,
   },
+  bestPhotos: {
+    enabled: true,
+    sidebarWeb: true,
+  },
+  sidebar: {
+    favorites: true,
+    archive: true,
+    locked: true,
+    explore: true,
+    places: true,
+    documents: true,
+    libraryCare: true,
+    trash: true,
+    support: true,
+    allAlbums: true,
+    allShared: true,
+    sharedSpaces: true,
+    recentAlbums: true,
+    recentAlbumsCount: 5,
+  },
   revision: 'revision-1',
   lockedRulesRevealed: true,
 });

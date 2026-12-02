@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildRailSections, defaultRailCapabilities } from '$lib/frameleaf/navigation';
+import { buildRailSections, defaultRailCapabilities, SIDEBAR_PLACES } from '$lib/frameleaf/navigation';
 import en from '../../../../../i18n/en.json';
 import FeatureSettings from './FeatureSettings.svelte';
 
@@ -56,6 +56,12 @@ const values = (overrides: Record<string, unknown> = {}) => ({
   'cast.adminDisabled': false,
   'recentlyAdded.sidebarWeb': false,
   'pets.sidebarWeb': false,
+  'bestPhotos.enabled': true,
+  'bestPhotos.sidebarWeb': true,
+  ...Object.fromEntries(
+    [...SIDEBAR_PLACES, 'allAlbums', 'allShared', 'sharedSpaces', 'recentAlbums'].map((id) => [`sidebar.${id}`, true]),
+  ),
+  'sidebar.recentAlbumsCount': 5,
   ...overrides,
 });
 
@@ -147,17 +153,59 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
     })
       .filter(({ destinations }) => destinations.length > 0)
       .flatMap(({ destinations }) => destinations.map((d) => (en as unknown as Record<string, string>)[d.labelKey]));
-    expect(items).toEqual(rail);
+    // One line stands for the person's pinned albums, recent albums and shared spaces (FL-1886)
+    const own = ['Pinned albums', 'Recent albums', 'Shared spaces'];
+    expect(items.filter((item) => !own.includes(item!))).toEqual(rail);
+    expect(items).toEqual(expect.arrayContaining(own));
     expect(items).not.toContain('People & pets');
+    expect(items).not.toContain('Import');
     // The explore group runs in the rail's order, not the switches'
     expect(items.indexOf('Tags')).toBeLessThan(items.indexOf('Folders'));
-    expect(within(preview).getByText('You added Folders and Tags. The grey ones are always there.')).toBeVisible();
-    // Only what the switches added stands out
+    expect(within(preview).getByText(`${items.length} items. Library and Settings are always there.`)).toBeVisible();
+    // Only Library and Settings are marked as always there
     const row = (name: string) => within(preview).getByText(name, { selector: 'li' });
-    expect(row('Folders')).not.toHaveClass('is-fixed');
-    expect(row('Tags')).not.toHaveClass('is-fixed');
-    expect(row('Favorites')).toHaveClass('is-fixed');
-    expect(row('Trash')).toHaveClass('is-fixed');
+    expect(row('Library')).toHaveClass('is-fixed');
+    expect(row('Settings')).toHaveClass('is-fixed');
+    expect(row('Favorites')).not.toHaveClass('is-fixed');
+  });
+
+  it('takes a place, Best Photos and the album entries out of the sidebar, and puts the usual sidebar back (FL-1886)', async () => {
+    tools.draft = values({
+      'sidebar.favorites': false,
+      'sidebar.support': false,
+      'sidebar.recentAlbums': false,
+      'sidebar.allAlbums': false,
+      'sidebar.sharedSpaces': false,
+      'bestPhotos.enabled': false,
+    });
+    render(FeatureSettings);
+
+    const preview = screen.getByRole('complementary', { name: 'Your sidebar' });
+    const items = within(preview)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent?.trim());
+    for (const gone of [
+      'Favorites',
+      'Best Photos',
+      'Support Frameleaf',
+      'Recent albums',
+      'All albums',
+      'Shared spaces',
+    ]) {
+      expect(items).not.toContain(gone);
+    }
+    expect(items).toEqual(expect.arrayContaining(['Library', 'Archive', 'Pinned albums', 'All shared', 'Settings']));
+    // Best Photos is off, so its sidebar switch is held; the count choice goes with Recent albums
+    expect(screen.getByRole('switch', { name: 'Show Best Photos in sidebar' })).toBeDisabled();
+    expect(screen.queryByRole('group', { name: 'How many recent albums' })).toBeNull();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to the usual sidebar' }));
+    for (const key of ['sidebar.favorites', 'sidebar.support', 'sidebar.recentAlbums', 'sidebar.allAlbums']) {
+      expect(tools.set).toHaveBeenCalledWith(key, true);
+    }
+    expect(tools.set).toHaveBeenCalledWith('sidebar.recentAlbumsCount', 5);
+    // The tools are not part of the usual sidebar's switches
+    expect(tools.set).not.toHaveBeenCalledWith('bestPhotos.enabled', expect.anything());
   });
 
   it('keeps People & pets in the sidebar, as added, while Pets alone is in it', () => {
@@ -165,7 +213,7 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
     render(FeatureSettings);
 
     const preview = screen.getByRole('complementary', { name: 'Your sidebar' });
-    expect(within(preview).getByText('People & pets', { selector: 'li' })).not.toHaveClass('is-fixed');
+    expect(within(preview).getByText('People & pets', { selector: 'li' })).toBeVisible();
   });
 
   it('puts the Memories options under the Memories row while it is on, and none for People while it is off', async () => {

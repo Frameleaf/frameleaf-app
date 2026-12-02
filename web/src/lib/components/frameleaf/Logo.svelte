@@ -33,6 +33,10 @@
    * `arrive` fades the mark in once as it appears, for the moments Frameleaf introduces itself:
    * sign-in and first run. Never in the top bar, never on an error.
    *
+   * `custom` (FL-1886): the server's own logo, an image an administrator chose in place of Frameleaf's. It
+   * is drawn for either variant at the same height and at most five times as wide; `customName` is its
+   * accessible name. Only the top bar and the sign-in page pass it: Frameleaf's own pages keep the mark.
+   *
    * `decorative` marks the mark `aria-hidden`/`alt=""` for callers (e.g. `TopBar`) that already
    * wrap it in an element carrying its own accessible name, so the name is never announced twice.
    */
@@ -70,6 +74,9 @@
     /** Fade the mark in once as it appears (sign-in, first run). */
     arrive?: boolean;
     decorative?: boolean;
+    /** The server's own logo (an image URL); empty draws the Frameleaf mark. */
+    custom?: string;
+    customName?: string;
     class?: string;
   };
 
@@ -82,6 +89,8 @@
     clearSpace = false,
     arrive = false,
     decorative = false,
+    custom = '',
+    customName = '',
     class: className = '',
   }: Props = $props();
 
@@ -97,7 +106,16 @@
   const padding = $derived(clearSpace ? `${sizeHeights[size ?? 'tiny'] * LOGO_CLEAR_SPACE}px` : undefined);
 </script>
 
-{#if symbolOnly}
+{#if custom}
+  <!-- An <img> never runs an SVG's scripts, so an uploaded SVG is safe here. -->
+  <img
+    src={custom}
+    alt={decorative ? '' : customName}
+    aria-hidden={decorative || undefined}
+    class="fl-logo-custom {sizedClass}"
+    class:fl-logo-arrive={arrive}
+  />
+{:else if symbolOnly}
   <img
     src={white ? symbolWhiteUrl : symbolUrl}
     alt={decorative ? '' : name}
@@ -126,6 +144,12 @@
   .fl-logo-lockup {
     width: auto;
     max-width: 100%;
+  }
+  /* The server's own logo keeps its shape inside the mark's height. */
+  .fl-logo-custom {
+    width: auto;
+    max-width: min(100%, 10rem);
+    object-fit: contain;
   }
   /* Clear space is padding outside the drawn height (a quarter of it, set inline). */
   .fl-logo-clear {

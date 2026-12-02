@@ -1555,6 +1555,13 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'draft.server.lanDiscovery = ',
   },
   {
+    // FL-1886: the server's own logo, on Server name & welcome.
+    pattern: 'server.logo',
+    kind: 'control',
+    file: 'src/routes/admin/system-settings/ServerSettings.svelte',
+    evidence: 'draft.server.logo = ',
+  },
+  {
     pattern: 'server.loginPageMessage',
     kind: 'control',
     file: 'src/routes/admin/system-settings/ServerSettings.svelte',
@@ -2124,6 +2131,25 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     kind: 'control',
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
     evidence: 'pets.sidebarWeb',
+  },
+  {
+    pattern: 'bestPhotos.enabled',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'bestPhotos.enabled',
+  },
+  {
+    pattern: 'bestPhotos.sidebarWeb',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'bestPhotos.sidebarWeb',
+  },
+  {
+    // FL-1886: a switch for each other sidebar entry, and how many recent albums it lists.
+    pattern: 'sidebar.*',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'sidebar.${id}',
   },
   {
     pattern: 'savedSearches',

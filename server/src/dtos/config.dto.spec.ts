@@ -24,6 +24,8 @@ const PUBLIC_PROPERTIES = [
   'server.loginPageMessage',
   // FL-426: the sign-in page shows the welcome message as typed or as cleaned web formatting.
   'server.loginPageMessageFormat',
+  // FL-1886: the server's own logo is shown on the sign-in page.
+  'server.logo',
   // FL-71 (CC-4): the server name is shown on the sign-in screen and in the Command Center.
   'server.name',
   'theme.customCss',
@@ -218,5 +220,36 @@ describe('shared link default expiry (FL-922)', () => {
 
   it.each([0, -1, 1.5, 3651, '7'])('rejects %j days', (defaultExpiryDays) => {
     expect(AdminConfigSchema.safeParse({ ...defaults, sharedLinks: { defaultExpiryDays } }).success).toBe(false);
+  });
+});
+
+describe("the server's own logo (FL-1886)", () => {
+  const withLogo = (logo: unknown) =>
+    AdminConfigSchema.safeParse({ ...defaults, server: { ...defaults.server, logo } });
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+
+  it('is empty by default, also for a stored configuration that does not name it', () => {
+    const { logo: _logo, ...server } = defaults.server;
+    expect(defaults.server.logo).toBe('');
+    expect(AdminConfigSchema.safeParse({ ...defaults, server }).data?.server.logo).toBe('');
+  });
+
+  it.each([
+    png,
+    'data:image/svg+xml;base64,PHN2Zy8+',
+    'data:image/jpeg;base64,AAAA',
+    'data:image/webp;base64,AAAA',
+    '',
+  ])('accepts %j', (logo) => {
+    expect(withLogo(logo).success).toBe(true);
+  });
+
+  it.each([
+    'https://example.com/logo.png',
+    'data:text/html;base64,PHNjcmlwdD4=',
+    'data:image/png;base64,not base64!',
+    `data:image/png;base64,${'A'.repeat(200_000)}`,
+  ])('rejects a link, another kind of file, bad data and an image that is too large', (logo) => {
+    expect(withLogo(logo).success).toBe(false);
   });
 });

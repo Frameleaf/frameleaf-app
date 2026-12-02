@@ -66,8 +66,9 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
     const destinations = links.filter(({ name }) => !['New album', 'New shared space'].includes(name));
     const names = destinations.map(({ name }) => name);
     expect(new Set(names).size, 'no destination is listed twice').toBe(names.length);
-    // FL-1806 (approved 2026-11-26): Library, Explore, Albums, Shared spaces, then Import, Library care,
-    // Trash, Settings and Support. No Tools section: Clients is in the top bar, Workflows in Library care.
+    // FL-1806 (approved 2026-11-26): Library, Explore, Albums, Shared spaces, then Library care, Trash,
+    // Settings and Support. No Tools section: Clients is in the top bar, Workflows in Library care.
+    // FL-1886: Import is in Settings, not on the rail.
     expect(names).toEqual([
       'Library',
       'Favorites',
@@ -85,7 +86,6 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'All albums',
       'All shared',
       'Shared links',
-      'Import',
       'Library care',
       'Trash',
       'Settings',
@@ -107,7 +107,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
           await expect(page.getByTestId('library-locked-gate')).toBeVisible();
         } else if (name === 'Settings' || name === 'Support Frameleaf') {
           // Settings brings its own navigation in place of the library rail; Back returns to the rail.
-          // Import, Library care and Trash are places: they keep the rail and are current in it.
+          // Library care and Trash are places: they keep the rail and are current in it.
           await expect(page.getByRole('navigation', { name: 'Settings navigation' })).toBeVisible();
           await page.goBack();
           await page.waitForURL(at(previous));

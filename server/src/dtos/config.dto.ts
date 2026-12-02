@@ -84,6 +84,17 @@ const emptyOrUrl = (error: string) =>
   z.string().refine((url) => url.length === 0 || z.url().safeParse(url).success, { error });
 
 /**
+ * FL-1886: the server's own logo, shown in place of Frameleaf's. Kept in the configuration as an image data URL,
+ * so it needs no storage of its own and a configuration file can carry it. Clients show it in an `<img>` only,
+ * where an SVG cannot run scripts.
+ * ponytail: every client reads it with the public server config, hence the small cap; give it a file and an
+ * endpoint of its own if logos ever need to be larger.
+ */
+export const SERVER_LOGO_MAX_LENGTH = 200_000;
+export const isServerLogo = (value: string) =>
+  value === '' || /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/.test(value);
+
+/**
  * FL-426: how the sign-in page shows the welcome message (`server.loginPageMessage`). Kept beside the
  * setting rather than in enum.ts, whose digest the schema catalog records: it names no database type.
  */
@@ -1538,6 +1549,13 @@ const AdminConfigSchemaWithVisibility = z
         externalDomain: emptyOrUrl('External domain must be an empty string or a valid URL')
           .describe('External domain')
           .meta({ visibility: User }),
+        logo: z
+          .string()
+          .max(SERVER_LOGO_MAX_LENGTH, 'The logo must be smaller than 150 KB')
+          .refine(isServerLogo, 'The logo must be a PNG, JPEG, WebP or SVG image')
+          .default('')
+          .describe("The server's own logo as an image data URL; empty shows the Frameleaf logo")
+          .meta({ visibility: Public }),
         loginPageMessage: z.string().describe('Login page message').meta({ visibility: Public }),
         // FL-426: plain text unless web formatting is chosen; formatted text is cleaned where it is shown.
         // Defaulted (like timeZone), so a stored configuration or an older client that does not name it
@@ -2135,6 +2153,7 @@ export const defaults = Object.freeze<SystemConfig>({
   server: {
     name: '',
     externalDomain: '',
+    logo: '',
     loginPageMessage: '',
     loginPageMessageFormat: LoginPageMessageFormat.Plain,
     timeZone: '',

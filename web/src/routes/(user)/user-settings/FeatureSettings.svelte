@@ -34,14 +34,22 @@
     occasionRegionLabel,
     resolveOccasionRegion,
   } from '$lib/frameleaf/occasions';
-  import { buildRailSections, type RailDestinationId } from '$lib/frameleaf/navigation';
+  import Button from '$lib/components/frameleaf/Button.svelte';
+  import {
+    buildRailSections,
+    defaultRailCapabilities,
+    hiddenRailDestinations,
+    SIDEBAR_PLACES,
+    type RailDestinationId,
+  } from '$lib/frameleaf/navigation';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { getMemoryOccasions } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
+  import { mdiAccountGroupOutline, mdiHistory, mdiPinOutline, mdiRestore } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   type SwitchKey =
     | 'clients.enabled'
@@ -58,7 +66,9 @@
     | 'tags.sidebarWeb'
     | 'cast.gCastEnabled'
     | 'recentlyAdded.sidebarWeb'
-    | 'pets.sidebarWeb';
+    | 'pets.sidebarWeb'
+    | 'bestPhotos.enabled'
+    | 'bestPhotos.sidebarWeb';
 
   /**
    * A tool, the switch that turns it on (none: always on), its sidebar switch (none: no sidebar
@@ -77,7 +87,19 @@
     // Opt-in: on, Clients joins the top bar beside Library, Boards and Studio.
     { id: 'clients', use: 'clients.enabled' },
     { id: 'recent', sidebar: 'recentlyAdded.sidebarWeb', rail: 'recentlyAdded' },
+    // FL-1886: off, Best Photos leaves the sidebar and Explore, and the account's photos are not scored.
+    { id: 'best', use: 'bestPhotos.enabled', sidebar: 'bestPhotos.sidebarWeb', rail: 'bestPhotos' },
   ];
+
+  /** FL-1886: the sidebar's other entries, each with its own switch. Library and Settings always stay. */
+  const PLACE_KEYS = SIDEBAR_PLACES.map((id) => `sidebar.${id}` as const);
+  const ALBUM_KEYS = [
+    'sidebar.recentAlbums',
+    'sidebar.allAlbums',
+    'sidebar.allShared',
+    'sidebar.sharedSpaces',
+  ] as const;
+  const RECENT_ALBUM_COUNTS = [3, 5, 10];
 
   const keys: AccountPreferenceKey[] = [
     'clients.enabled',
@@ -100,6 +122,11 @@
     'cast.gCastEnabled',
     'recentlyAdded.sidebarWeb',
     'pets.sidebarWeb',
+    'bestPhotos.enabled',
+    'bestPhotos.sidebarWeb',
+    ...PLACE_KEYS,
+    ...ALBUM_KEYS,
+    'sidebar.recentAlbumsCount',
   ];
 
   const store = createOwnPreferencesDraft(keys);
@@ -121,36 +148,91 @@
 
   /** The tools the sidebar shows with the switches as they are now: in it, and turned on. */
   const shown = $derived(TOOLS.filter((tool) => tool.sidebar && draft[tool.sidebar] && (!tool.use || draft[tool.use])));
-  const listFormat = $derived(new Intl.ListFormat($locale ?? 'en', { style: 'long', type: 'conjunction' }));
-  const list = (names: string[]) => listFormat.format(names);
 
   /** The rail as these switches make it: the same builder the Library's sidebar uses, so it cannot drift. */
   const on = (id: string) => shown.some((tool) => tool.id === id);
+  const hidden = $derived(
+    hiddenRailDestinations(
+      Object.fromEntries(
+        [...SIDEBAR_PLACES, 'allAlbums' as const, 'allShared' as const].map((id) => [id, draft[`sidebar.${id}`]]),
+      ),
+      on('best'),
+    ),
+  );
+  const railSections = $derived(
+    buildRailSections(
+      {
+        search: featureFlagsManager.value.search,
+        map: featureFlagsManager.value.map,
+        trash: featureFlagsManager.value.trash,
+        recentlyAdded: on('recent'),
+        people: on('people'),
+        pets: on('pets'),
+        memories: on('memories'),
+        tags: on('tags'),
+        folders: on('folders'),
+        sharedLinks: on('shared_links'),
+      },
+      hidden,
+    ),
+  );
+  /** A person's own albums and spaces cannot be listed here, so one line stands for each kind the sidebar shows. */
+  type PreviewItem = { id: string; icon: string; label: string; fixed?: boolean };
   const sections = $derived(
-    buildRailSections({
-      search: featureFlagsManager.value.search,
+    (['library', 'explore', 'albums', 'spaces', 'footer'] as const)
+      .map((id) => {
+        const section = railSections.find((item) => item.id === id);
+        const items: PreviewItem[] = (section?.destinations ?? []).map((item) => ({
+          id: item.id,
+          icon: item.icon,
+          // As the rail: a supporter is thanked instead of asked.
+          label: $t(item.id === 'support' && authManager.isPurchased ? 'frameleaf_support_thanks' : item.labelKey),
+          fixed: item.id === 'library' || item.id === 'settings',
+        }));
+        if (id === 'albums') {
+          items.unshift(
+            { id: 'pinned', icon: mdiPinOutline, label: $t('frameleaf_prefs_sidebar_pinned') },
+            ...(draft['sidebar.recentAlbums']
+              ? [{ id: 'recent', icon: mdiHistory, label: $t('frameleaf_prefs_sidebar_recent') }]
+              : []),
+          );
+        }
+        if (id === 'spaces' && draft['sidebar.sharedSpaces']) {
+          items.push({ id: 'spaces', icon: mdiAccountGroupOutline, label: $t('frameleaf_shared_spaces') });
+        }
+        return { id, labelKey: id === 'albums' ? ('albums' as Translations) : section?.labelKey, items };
+      })
+      .filter(({ items }) => items.length > 0),
+  );
+  const railCount = $derived(sections.reduce((total, { items }) => total + items.length, 0));
+
+  /** Every place the server offers, with the rail's own icon and name. */
+  const placeRows = $derived.by(() => {
+    const all = buildRailSections({
+      ...defaultRailCapabilities(),
+      search: true,
       map: featureFlagsManager.value.map,
       trash: featureFlagsManager.value.trash,
-      recentlyAdded: on('recent'),
-      people: on('people'),
-      pets: on('pets'),
-      memories: on('memories'),
-      tags: on('tags'),
-      folders: on('folders'),
-      sharedLinks: on('shared_links'),
-    })
-      .filter(({ destinations }) => destinations.length > 0)
-      // As the rail: a supporter is thanked instead of asked.
-      .map((section) => ({
-        ...section,
-        destinations: section.destinations.map((item) =>
-          item.id === 'support' && authManager.isPurchased
-            ? { ...item, labelKey: 'frameleaf_support_thanks' as Translations }
-            : item,
-        ),
-      })),
+    }).flatMap(({ destinations }) => destinations);
+    return SIDEBAR_PLACES.flatMap((id) => {
+      const item = all.find((destination) => destination.id === id);
+      return item ? [{ id, key: `sidebar.${id}` as const, icon: item.icon, label: $t(item.labelKey) }] : [];
+    });
+  });
+  const usual = $derived(
+    [...PLACE_KEYS, ...ALBUM_KEYS].every((key) => draft[key]) && draft['sidebar.recentAlbumsCount'] === 5,
   );
-  const added = $derived(new Set(shown.map((tool) => tool.rail)));
+  const backToUsual = () => {
+    for (const key of [...PLACE_KEYS, ...ALBUM_KEYS]) {
+      store.set(key, true);
+    }
+    store.set('sidebar.recentAlbumsCount', 5);
+  };
+  const recentCounts = $derived(
+    [...new Set([...RECENT_ALBUM_COUNTS, store.baseline['sidebar.recentAlbumsCount']])]
+      .sort((a, b) => a - b)
+      .map((value) => ({ value: String(value), label: String(value) })),
+  );
 
   /** A number as one of a few choices, with the saved number as "Custom" when it is none of them. */
   const choices = (values: number[], saved: number | null | undefined, word: Translations, custom: Translations) => [
@@ -178,137 +260,204 @@
 <OwnPreferencesForm {store}>
   <KitPage>
     <div class="columns">
-      <Section title={$t('frameleaf_prefs_tools_yours')} description={$t('frameleaf_prefs_tools_yours_description')}>
-        <Tell
-          heading={$t('frameleaf_prefs_tools_heading')}
-          columns={[$t('frameleaf_prefs_tools_column_use'), $t('frameleaf_prefs_tools_column_sidebar')]}
-          {rows}
-        >
-          {#snippet detail(row)}
-            <!-- ACCOUNT-P4: a tool's options sit under its row, closed, while the tool is on. -->
-            {#if row.id === 'memories' && draft['memories.enabled']}
-              <details class="options">
-                <summary>{$t('frameleaf_prefs_tools_memories_options')}</summary>
-                <Row
-                  label={$t('frameleaf_prefs_tools_memories_duration')}
-                  help={$t('frameleaf_prefs_tools_memories_duration_help')}
-                >
-                  <SegmentedControl
-                    label={$t('frameleaf_prefs_tools_memories_duration')}
-                    options={choices(
-                      SECONDS,
-                      store.baseline['memories.duration'],
-                      'frameleaf_prefs_tools_seconds',
-                      'frameleaf_prefs_tools_custom_seconds',
-                    )}
-                    value={String(draft['memories.duration'])}
-                    onChange={(value) => store.set('memories.duration', Number(value))}
-                  />
-                </Row>
-                <Row
-                  label={$t('frameleaf_prefs_tools_memories_occasions')}
-                  help={hasParent
-                    ? $t('frameleaf_prefs_tools_memories_occasions_help')
-                    : $t('frameleaf_prefs_tools_memories_occasions_needs_family')}
-                >
-                  <Switch
-                    label={$t('frameleaf_prefs_tools_memories_occasions')}
-                    checked={hasParent && draft['memories.occasions']}
-                    held={!hasParent}
-                    onChange={(value) => store.set('memories.occasions', value)}
-                  />
-                </Row>
-                {#if hasParent && draft['memories.occasions']}
+      <div class="stack">
+        <Section title={$t('frameleaf_prefs_tools_yours')} description={$t('frameleaf_prefs_tools_yours_description')}>
+          <Tell
+            heading={$t('frameleaf_prefs_tools_heading')}
+            columns={[$t('frameleaf_prefs_tools_column_use'), $t('frameleaf_prefs_tools_column_sidebar')]}
+            {rows}
+          >
+            {#snippet detail(row)}
+              <!-- ACCOUNT-P4: a tool's options sit under its row, closed, while the tool is on. -->
+              {#if row.id === 'memories' && draft['memories.enabled']}
+                <details class="options">
+                  <summary>{$t('frameleaf_prefs_tools_memories_options')}</summary>
                   <Row
-                    label={$t('frameleaf_prefs_tools_memories_occasion_region')}
-                    help={$t(occasionRegionHelp(occasionRegion))}
+                    label={$t('frameleaf_prefs_tools_memories_duration')}
+                    help={$t('frameleaf_prefs_tools_memories_duration_help')}
                   >
-                    <Select
-                      label={$t('frameleaf_prefs_tools_memories_occasion_region_label')}
-                      value={occasionRegion}
-                      options={OCCASION_REGIONS.map((region) => ({
-                        value: region,
-                        label: $t(occasionRegionLabel(region)),
-                      }))}
-                      onChange={(value) => store.set('memories.occasionRegion', value)}
+                    <SegmentedControl
+                      label={$t('frameleaf_prefs_tools_memories_duration')}
+                      options={choices(
+                        SECONDS,
+                        store.baseline['memories.duration'],
+                        'frameleaf_prefs_tools_seconds',
+                        'frameleaf_prefs_tools_custom_seconds',
+                      )}
+                      value={String(draft['memories.duration'])}
+                      onChange={(value) => store.set('memories.duration', Number(value))}
                     />
                   </Row>
-                {/if}
-              </details>
-            {:else if row.id === 'people' && draft['people.enabled']}
-              <details class="options">
-                <summary>{$t('frameleaf_prefs_tools_people_options')}</summary>
-                <!-- FL-795: off by default, People shows only photos on the timeline -->
-                <Row
-                  label={$t('frameleaf_prefs_tools_people_archived')}
-                  help={$t('frameleaf_prefs_tools_people_archived_help')}
-                >
-                  <Switch
+                  <Row
+                    label={$t('frameleaf_prefs_tools_memories_occasions')}
+                    help={hasParent
+                      ? $t('frameleaf_prefs_tools_memories_occasions_help')
+                      : $t('frameleaf_prefs_tools_memories_occasions_needs_family')}
+                  >
+                    <Switch
+                      label={$t('frameleaf_prefs_tools_memories_occasions')}
+                      checked={hasParent && draft['memories.occasions']}
+                      held={!hasParent}
+                      onChange={(value) => store.set('memories.occasions', value)}
+                    />
+                  </Row>
+                  {#if hasParent && draft['memories.occasions']}
+                    <Row
+                      label={$t('frameleaf_prefs_tools_memories_occasion_region')}
+                      help={$t(occasionRegionHelp(occasionRegion))}
+                    >
+                      <Select
+                        label={$t('frameleaf_prefs_tools_memories_occasion_region_label')}
+                        value={occasionRegion}
+                        options={OCCASION_REGIONS.map((region) => ({
+                          value: region,
+                          label: $t(occasionRegionLabel(region)),
+                        }))}
+                        onChange={(value) => store.set('memories.occasionRegion', value)}
+                      />
+                    </Row>
+                  {/if}
+                </details>
+              {:else if row.id === 'people' && draft['people.enabled']}
+                <details class="options">
+                  <summary>{$t('frameleaf_prefs_tools_people_options')}</summary>
+                  <!-- FL-795: off by default, People shows only photos on the timeline -->
+                  <Row
                     label={$t('frameleaf_prefs_tools_people_archived')}
-                    checked={draft['people.includeArchived']}
-                    onChange={(value) => store.set('people.includeArchived', value)}
-                  />
-                </Row>
-                <Row
-                  label={$t('frameleaf_prefs_tools_people_minimum')}
-                  help={$t('frameleaf_prefs_tools_people_minimum_help')}
-                >
-                  <SegmentedControl
+                    help={$t('frameleaf_prefs_tools_people_archived_help')}
+                  >
+                    <Switch
+                      label={$t('frameleaf_prefs_tools_people_archived')}
+                      checked={draft['people.includeArchived']}
+                      onChange={(value) => store.set('people.includeArchived', value)}
+                    />
+                  </Row>
+                  <Row
                     label={$t('frameleaf_prefs_tools_people_minimum')}
-                    options={choices(
-                      PHOTOS,
-                      store.baseline['people.minimumFaces'],
-                      'frameleaf_prefs_tools_photos',
-                      'frameleaf_prefs_tools_custom_photos',
-                    )}
-                    value={String(draft['people.minimumFaces'])}
-                    onChange={(value) => store.set('people.minimumFaces', Number(value))}
-                  />
-                </Row>
-              </details>
-            {/if}
-          {/snippet}
-          {#snippet cell(row, column)}
-            {@const tool = toolOf(row)}
-            {@const key = column === 0 ? tool.use : tool.sidebar}
-            {#if key}
-              <Switch
-                label={$t(column === 0 ? 'frameleaf_prefs_tools_use' : 'frameleaf_prefs_tools_show', {
-                  values: { tool: row.label },
-                })}
-                checked={draft[key]}
-                held={column === 0
-                  ? tool.id === 'cast' && castDisabledByAdmin
-                  : tool.use !== undefined && !draft[tool.use]}
-                onChange={(value) => store.set(key, value)}
-              />
-            {:else}
-              {column === 0 ? $t('frameleaf_prefs_tools_always') : $t('frameleaf_prefs_tools_no_sidebar')}
-            {/if}
-          {/snippet}
-        </Tell>
-      </Section>
+                    help={$t('frameleaf_prefs_tools_people_minimum_help')}
+                  >
+                    <SegmentedControl
+                      label={$t('frameleaf_prefs_tools_people_minimum')}
+                      options={choices(
+                        PHOTOS,
+                        store.baseline['people.minimumFaces'],
+                        'frameleaf_prefs_tools_photos',
+                        'frameleaf_prefs_tools_custom_photos',
+                      )}
+                      value={String(draft['people.minimumFaces'])}
+                      onChange={(value) => store.set('people.minimumFaces', Number(value))}
+                    />
+                  </Row>
+                </details>
+              {/if}
+            {/snippet}
+            {#snippet cell(row, column)}
+              {@const tool = toolOf(row)}
+              {@const key = column === 0 ? tool.use : tool.sidebar}
+              {#if key}
+                <Switch
+                  label={$t(column === 0 ? 'frameleaf_prefs_tools_use' : 'frameleaf_prefs_tools_show', {
+                    values: { tool: row.label },
+                  })}
+                  checked={draft[key]}
+                  held={column === 0
+                    ? tool.id === 'cast' && castDisabledByAdmin
+                    : tool.use !== undefined && !draft[tool.use]}
+                  onChange={(value) => store.set(key, value)}
+                />
+              {:else}
+                {column === 0 ? $t('frameleaf_prefs_tools_always') : $t('frameleaf_prefs_tools_no_sidebar')}
+              {/if}
+            {/snippet}
+          </Tell>
+        </Section>
 
-      <!-- ACCOUNT-P4: the sidebar said back as the switches change (prototype `bk2-preview`). -->
+        <!-- FL-1886: every other place in the sidebar has a switch; Library and Settings stay. -->
+        <Section
+          title={$t('frameleaf_prefs_sidebar_places')}
+          description={$t('frameleaf_prefs_sidebar_places_description')}
+        >
+          {#snippet action()}
+            {#if !usual}
+              <Button onclick={backToUsual}>
+                <Icon icon={mdiRestore} size="18" aria-hidden={true} />
+                {$t('frameleaf_prefs_sidebar_usual')}
+              </Button>
+            {/if}
+          {/snippet}
+          <div class="places">
+            {#each placeRows as place (place.id)}
+              <div class="place">
+                <Icon icon={place.icon} size="18" aria-hidden={true} />
+                <span>{place.label}</span>
+                <Switch
+                  label={$t('frameleaf_prefs_tools_show', { values: { tool: place.label } })}
+                  checked={draft[place.key]}
+                  onChange={(value) => store.set(place.key, value)}
+                />
+              </div>
+            {/each}
+          </div>
+        </Section>
+        <Section
+          title={$t('frameleaf_prefs_sidebar_albums')}
+          description={$t('frameleaf_prefs_sidebar_albums_description')}
+        >
+          <Row label={$t('frameleaf_prefs_sidebar_recent')} help={$t('frameleaf_prefs_sidebar_recent_help')}>
+            <div class="inline">
+              {#if draft['sidebar.recentAlbums']}
+                <SegmentedControl
+                  label={$t('frameleaf_prefs_sidebar_recent_count')}
+                  options={recentCounts}
+                  value={String(draft['sidebar.recentAlbumsCount'])}
+                  onChange={(value) => store.set('sidebar.recentAlbumsCount', Number(value))}
+                />
+              {/if}
+              <Switch
+                label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_prefs_sidebar_recent') } })}
+                checked={draft['sidebar.recentAlbums']}
+                onChange={(value) => store.set('sidebar.recentAlbums', value)}
+              />
+            </div>
+          </Row>
+          <Row label={$t('all_albums')} help={$t('frameleaf_prefs_sidebar_all_albums_help')}>
+            <Switch
+              label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('all_albums') } })}
+              checked={draft['sidebar.allAlbums']}
+              onChange={(value) => store.set('sidebar.allAlbums', value)}
+            />
+          </Row>
+          <Row label={$t('frameleaf_rail_all_shared')} help={$t('frameleaf_prefs_sidebar_all_shared_help')}>
+            <Switch
+              label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_rail_all_shared') } })}
+              checked={draft['sidebar.allShared']}
+              onChange={(value) => store.set('sidebar.allShared', value)}
+            />
+          </Row>
+          <Row label={$t('frameleaf_shared_spaces')} help={$t('frameleaf_prefs_sidebar_spaces_help')}>
+            <Switch
+              label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_shared_spaces') } })}
+              checked={draft['sidebar.sharedSpaces']}
+              onChange={(value) => store.set('sidebar.sharedSpaces', value)}
+            />
+          </Row>
+        </Section>
+      </div>
+
+      <!-- ACCOUNT-P4, FL-1886: the whole sidebar said back as the switches change. -->
       <aside class="preview fl-continuous-corners" aria-label={$t('frameleaf_prefs_tools_sidebar')}>
         <h2>{$t('frameleaf_prefs_tools_sidebar')}</h2>
         {#each sections as section (section.id)}
           {#if section.labelKey}<h3 id="preview-{section.id}">{$t(section.labelKey)}</h3>{/if}
           <ul aria-labelledby={section.labelKey ? `preview-${section.id}` : undefined}>
-            {#each section.destinations as item (item.id)}
-              <li class:is-fixed={!added.has(item.id)}>
-                <Icon icon={item.icon} size="18" aria-hidden={true} />{$t(item.labelKey)}
+            {#each section.items as item (item.id)}
+              <li class:is-fixed={item.fixed}>
+                <Icon icon={item.icon} size="18" aria-hidden={true} />{item.label}
               </li>
             {/each}
           </ul>
         {/each}
-        <p>
-          {shown.length > 0
-            ? $t('frameleaf_prefs_tools_sidebar_added', {
-                values: { tools: list(shown.map((tool) => toolName(tool))) },
-              })
-            : $t('frameleaf_prefs_tools_sidebar_none')}
-        </p>
+        <p>{$t('frameleaf_prefs_sidebar_count', { values: { count: railCount } })}</p>
       </aside>
     </div>
     <!-- FL-522: each person can hide a smart album from their own library. -->
@@ -330,8 +479,42 @@
       grid-template-columns: 1fr;
     }
   }
+  .stack {
+    display: grid;
+    gap: var(--fl-space-6);
+    min-width: 0;
+  }
+  /* server.css `.srv-places`: a switch for each place, two to a row where there is room. */
+  .places {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: var(--fl-space-2) var(--fl-space-6);
+    padding-bottom: var(--fl-space-4);
+  }
+  .place {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3);
+    min-height: 44px;
+  }
+  .place > span {
+    flex: 1;
+    font-weight: 600;
+  }
+  .place > :global(svg) {
+    color: var(--fl-muted);
+  }
+  .inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--fl-space-3);
+  }
   /* backup-v2.css `.bk2-preview` with server.css `.srv-sidebar`. */
   .preview {
+    position: sticky;
+    top: var(--fl-space-6);
     display: grid;
     gap: var(--fl-space-4);
     padding: var(--fl-space-6);
@@ -362,19 +545,13 @@
     padding: 0 var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     font-size: 13px;
-    font-weight: 600;
-    background: var(--fl-raised);
   }
   .preview li :global(svg) {
-    color: var(--fl-accent);
+    color: var(--fl-muted);
   }
+  /* Library and Settings: always there. */
   .preview li.is-fixed {
     color: var(--fl-muted);
-    font-weight: 400;
-    background: none;
-  }
-  .preview li.is-fixed :global(svg) {
-    color: inherit;
   }
   .preview h3 {
     margin: 0 0 calc(var(--fl-space-2) * -1);

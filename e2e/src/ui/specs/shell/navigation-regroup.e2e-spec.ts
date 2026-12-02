@@ -4,9 +4,12 @@ import { setupBaseMockApiRoutes } from 'src/ui/mock-network/base-network.js';
 
 /**
  * FL-1806 (approved 2026-11-26): the rail has no Tools section; Explore shows People & pets and
- * Places & map; All shared sits under Albums; the footer reads Import, Library care, Trash,
- * Settings, Support. Settings lists preferences only, grouped You, Library, Server, and Import,
- * Library care and Trash open beside the library rail. Clients is always in the top bar.
+ * Places & map; All shared sits under Albums; the footer reads Library care, Trash, Settings,
+ * Support. Settings lists preferences only, grouped You, Library, Server, and Library care and
+ * Trash open beside the library rail. Clients is always in the top bar.
+ *
+ * FL-1886 (owner, 2026-12-01): Import is seldom used, so it is in Settings again and off the rail,
+ * and an account can take any entry but Library and Settings out of its own sidebar.
  */
 
 const json = (body: unknown) => (route: Route) => route.fulfill({ json: body });
@@ -41,15 +44,15 @@ test.describe('Navigation and Settings regroup (FL-1806)', () => {
     for (const name of ['Pets', 'Map', 'Workflows', 'RAW support', 'Clients']) {
       await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
     }
-    for (const name of ['Import', 'Library care', 'Trash', 'Settings']) {
+    for (const name of ['Library care', 'Trash', 'Settings']) {
       await expect(railLink(page, name)).toBeVisible();
     }
+    await expect(railLink(page, 'Import')).toHaveCount(0);
     await expect(railLink(page, 'Library care')).toHaveAttribute('aria-current', 'page');
   });
 
-  test('Import, Library care and Trash open beside the rail, without the Settings list', async ({ page }) => {
+  test('Library care and Trash open beside the rail, without the Settings list', async ({ page }) => {
     for (const [address, current] of [
-      ['/user-settings?area=backup', 'Import'],
       ['/user-settings?area=care', 'Library care'],
       ['/user-settings?area=trash&section=contents', 'Trash'],
     ]) {
@@ -66,9 +69,17 @@ test.describe('Navigation and Settings regroup (FL-1806)', () => {
 
     await expect(settings).toBeVisible();
     await expect(settings.locator('.cc-nav-group > p')).toHaveText(['Settings', 'You', 'Library', 'Server']);
-    for (const name of ['Import', 'Library care', 'Tools', 'Trash']) {
+    for (const name of ['Library care', 'Tools', 'Trash']) {
       await expect(settings.getByRole('button', { name, exact: true })).toHaveCount(0);
     }
+    await expect(rail(page)).toHaveCount(0);
+  });
+
+  test('Import opens inside Settings, under Library (FL-1886)', async ({ page }) => {
+    await page.goto('/user-settings?area=backup');
+    const settings = page.getByRole('navigation', { name: 'Settings navigation' });
+
+    await expect(settings.getByRole('button', { name: 'Import', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(rail(page)).toHaveCount(0);
   });
 
@@ -79,7 +90,11 @@ test.describe('Navigation and Settings regroup (FL-1806)', () => {
 
     await page.goto('/takeout');
     await expect(page).toHaveURL(/area=backup&section=takeout/);
-    await expect(railLink(page, 'Import')).toHaveAttribute('aria-current', 'page');
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Settings navigation' })
+        .getByRole('button', { name: 'Import', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
 
     await page.goto('/workflows');
     await expect(page).toHaveURL(/area=utilities&section=workflows/);
@@ -136,6 +151,10 @@ test.describe('One Import page (FL-1808)', () => {
 
     await ways.getByRole('link', { name: /iCloud Photos/ }).click();
     await expect(page).toHaveURL(/area=utilities&section=icloud/);
-    await expect(railLink(page, 'Import')).toHaveAttribute('aria-current', 'page');
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Settings navigation' })
+        .getByRole('button', { name: 'Import', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
   });
 });

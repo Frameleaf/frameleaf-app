@@ -191,6 +191,7 @@
     {memories}
     albums={data.albums}
     bestPhotos={data.bestPhotosPreview}
+    showBestPhotos={authManager.preferences.bestPhotos?.enabled ?? true}
     shortcutCounts={{ ...data.shortcutCounts, withoutPeople: facetSection?.withoutPeople ?? null }}
     failed={{
       ...data.failed,

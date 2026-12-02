@@ -16,6 +16,7 @@ import {
   LibraryScope,
   MediaHealthCategory,
   QueueName,
+  UserMetadataKey,
 } from 'src/enum.js';
 import { NO_PICTURE_STEP, RAW_RUNG_STEP, processingFailureSteps } from 'src/queue/processing-failure.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
@@ -836,6 +837,15 @@ export class AssetJobRepository {
               .whereRef('asset_file.assetId', '=', 'asset.id')
               .where('asset_file.type', '=', sql.lit(AssetFileType.Preview)),
           ),
+        )
+        // FL-1886: a person who turned Best Photos off has none of their photos scored, Recalculate included
+        .where(
+          sql<boolean>`not exists (
+            select from user_metadata
+            where user_metadata."userId" = asset."ownerId"
+              and user_metadata.key = ${sql.lit(UserMetadataKey.Preferences)}
+              and user_metadata.value -> 'bestPhotos' ->> 'enabled' = 'false'
+          )`,
         )
         .$if(!options.force, (qb) =>
           qb.where((eb) =>

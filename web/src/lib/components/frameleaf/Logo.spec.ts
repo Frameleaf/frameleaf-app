@@ -9,6 +9,20 @@ import Logo from './Logo.svelte';
 // URL its own import resolves to rather than by file name.
 
 describe('Frameleaf Logo (FL-135)', () => {
+  it("draws the server's own logo in place of the mark, for either variant, under its own name (FL-1886)", () => {
+    const custom = 'data:image/png;base64,iVBORw0KGgo=';
+    for (const variant of ['icon', 'inline'] as const) {
+      const { container, unmount } = render(Logo, { variant, custom, customName: 'Rivera Photo Co.' });
+      const images = [...container.querySelectorAll('img')];
+      expect(images.map((img) => img.getAttribute('src'))).toEqual([custom]);
+      expect(images[0].getAttribute('alt')).toBe('Rivera Photo Co.');
+      unmount();
+    }
+    // An empty logo is no logo: the Frameleaf mark stays.
+    const { container } = render(Logo, { variant: 'icon', custom: '' });
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(symbolUrl);
+  });
+
   it('renders the compact symbol with an accessible name by default', () => {
     const { container } = render(Logo, { variant: 'icon' });
     const img = container.querySelector('img');

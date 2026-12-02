@@ -7,6 +7,7 @@
  */
 import type { Component } from 'svelte';
 import type { Translations } from 'svelte-i18n';
+import { isImportTool } from '$lib/frameleaf/utilities';
 
 export type SettingsGroupId = 'command' | 'library' | 'server' | 'personal';
 
@@ -267,11 +268,15 @@ export const SETTINGS_GROUP_ORDER: readonly SettingsGroupId[] = Object.freeze([
 
 /**
  * FL-1806 (approved 2026-11-26): areas that are places, not preferences. They keep their Command
- * Center addresses but open beside the library rail, which has an entry for each (Import, Library
- * care, Trash), and the Settings list leaves them out. Utilities is Library care's tools.
+ * Center addresses but open beside the library rail, which has an entry for each (Library care,
+ * Trash), and the Settings list leaves them out. Utilities is Library care's tools.
+ *
+ * FL-1886 (owner, 2026-12-01): Import is seldom used, so it is back in Settings and off the rail.
+ * Its tools kept under Utilities (iCloud Photos, the phone apps) go with it.
  */
-export const PLACE_AREAS: readonly SettingsAreaId[] = Object.freeze(['backup', 'care', 'utilities', 'trash']);
-export const isPlaceArea = (area: string | null | undefined): boolean => PLACE_AREAS.includes(area as SettingsAreaId);
+export const PLACE_AREAS: readonly SettingsAreaId[] = Object.freeze(['care', 'utilities', 'trash']);
+export const isPlaceArea = (area: string | null | undefined, section?: string | null): boolean =>
+  PLACE_AREAS.includes(area as SettingsAreaId) && !(area === 'utilities' && isImportTool(section));
 
 /** Where the Command Center opens without an area: the first area the account can use. */
 export const defaultSettingsArea = (isAdmin: boolean): SettingsAreaId => (isAdmin ? 'overview' : 'preferences');

@@ -86955,6 +86955,12 @@
             "$ref": "#/components/schemas/LoginPageMessageFormat",
             "default": "plain"
           },
+          "logo": {
+            "default": "",
+            "description": "The server's own logo as an image data URL; empty shows the Frameleaf logo",
+            "maxLength": 200000,
+            "type": "string"
+          },
           "name": {
             "description": "Server name shown in settings; empty uses the host name",
             "maxLength": 100,
@@ -101737,6 +101743,23 @@
         },
         "type": "object"
       },
+      "BestPhotosResponse": {
+        "properties": {
+          "enabled": {
+            "description": "Whether Best Photos is used; off, the account's photos are not scored",
+            "type": "boolean"
+          },
+          "sidebarWeb": {
+            "description": "Whether Best Photos appears in web sidebar",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "sidebarWeb"
+        ],
+        "type": "object"
+      },
       "BestPhotosResponseDto": {
         "properties": {
           "count": {
@@ -101766,6 +101789,19 @@
           "nextPage",
           "total"
         ],
+        "type": "object"
+      },
+      "BestPhotosUpdate": {
+        "properties": {
+          "enabled": {
+            "description": "Whether Best Photos is used; off, the account's photos are not scored",
+            "type": "boolean"
+          },
+          "sidebarWeb": {
+            "description": "Whether Best Photos appears in web sidebar",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "BirthdayMemoryDto": {
@@ -166271,6 +166307,12 @@
             "$ref": "#/components/schemas/LoginPageMessageFormat",
             "default": "plain"
           },
+          "logo": {
+            "default": "",
+            "description": "The server's own logo as an image data URL; empty shows the Frameleaf logo",
+            "maxLength": 200000,
+            "type": "string"
+          },
           "name": {
             "description": "Server name shown in settings; empty uses the host name",
             "maxLength": 100,
@@ -175304,6 +175346,10 @@
             "description": "Whether public user registration is enabled",
             "type": "boolean"
           },
+          "serverLogo": {
+            "description": "The server's own logo as an image data URL, shown in place of the Frameleaf logo; empty when none is set",
+            "type": "string"
+          },
           "serverName": {
             "description": "Server name set by an administrator; empty when none is set",
             "type": "string"
@@ -177228,6 +177274,148 @@
           "previewAssetIds",
           "role"
         ],
+        "type": "object"
+      },
+      "SidebarResponse": {
+        "properties": {
+          "allAlbums": {
+            "description": "Whether the web sidebar shows All albums",
+            "type": "boolean"
+          },
+          "allShared": {
+            "description": "Whether the web sidebar shows All shared",
+            "type": "boolean"
+          },
+          "archive": {
+            "description": "Whether the web sidebar shows Archive",
+            "type": "boolean"
+          },
+          "documents": {
+            "description": "Whether the web sidebar shows Documents",
+            "type": "boolean"
+          },
+          "explore": {
+            "description": "Whether the web sidebar shows Explore",
+            "type": "boolean"
+          },
+          "favorites": {
+            "description": "Whether the web sidebar shows Favorites",
+            "type": "boolean"
+          },
+          "libraryCare": {
+            "description": "Whether the web sidebar shows Library care",
+            "type": "boolean"
+          },
+          "locked": {
+            "description": "Whether the web sidebar shows Locked",
+            "type": "boolean"
+          },
+          "places": {
+            "description": "Whether the web sidebar shows Places",
+            "type": "boolean"
+          },
+          "recentAlbums": {
+            "description": "Whether the web sidebar shows recently opened albums",
+            "type": "boolean"
+          },
+          "recentAlbumsCount": {
+            "description": "How many recently opened albums the web sidebar lists",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "sharedSpaces": {
+            "description": "Whether the web sidebar shows shared spaces and partner libraries",
+            "type": "boolean"
+          },
+          "support": {
+            "description": "Whether the web sidebar shows the support entry",
+            "type": "boolean"
+          },
+          "trash": {
+            "description": "Whether the web sidebar shows Trash",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allAlbums",
+          "allShared",
+          "archive",
+          "documents",
+          "explore",
+          "favorites",
+          "libraryCare",
+          "locked",
+          "places",
+          "recentAlbums",
+          "recentAlbumsCount",
+          "sharedSpaces",
+          "support",
+          "trash"
+        ],
+        "type": "object"
+      },
+      "SidebarUpdate": {
+        "properties": {
+          "allAlbums": {
+            "description": "Whether the web sidebar shows All albums",
+            "type": "boolean"
+          },
+          "allShared": {
+            "description": "Whether the web sidebar shows All shared",
+            "type": "boolean"
+          },
+          "archive": {
+            "description": "Whether the web sidebar shows Archive",
+            "type": "boolean"
+          },
+          "documents": {
+            "description": "Whether the web sidebar shows Documents",
+            "type": "boolean"
+          },
+          "explore": {
+            "description": "Whether the web sidebar shows Explore",
+            "type": "boolean"
+          },
+          "favorites": {
+            "description": "Whether the web sidebar shows Favorites",
+            "type": "boolean"
+          },
+          "libraryCare": {
+            "description": "Whether the web sidebar shows Library care",
+            "type": "boolean"
+          },
+          "locked": {
+            "description": "Whether the web sidebar shows Locked",
+            "type": "boolean"
+          },
+          "places": {
+            "description": "Whether the web sidebar shows Places",
+            "type": "boolean"
+          },
+          "recentAlbums": {
+            "description": "Whether the web sidebar shows recently opened albums",
+            "type": "boolean"
+          },
+          "recentAlbumsCount": {
+            "description": "How many recently opened albums the web sidebar lists",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sharedSpaces": {
+            "description": "Whether the web sidebar shows shared spaces and partner libraries",
+            "type": "boolean"
+          },
+          "support": {
+            "description": "Whether the web sidebar shows the support entry",
+            "type": "boolean"
+          },
+          "trash": {
+            "description": "Whether the web sidebar shows Trash",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "SignInRequirement": {
@@ -194557,6 +194745,12 @@
             "$ref": "#/components/schemas/LoginPageMessageFormat",
             "default": "plain"
           },
+          "logo": {
+            "default": "",
+            "description": "The server's own logo as an image data URL; empty shows the Frameleaf logo",
+            "maxLength": 200000,
+            "type": "string"
+          },
           "name": {
             "description": "Server name shown in settings; empty uses the host name",
             "maxLength": 100,
@@ -195054,6 +195248,9 @@
           "backup": {
             "$ref": "#/components/schemas/BackupPreferencesResponse"
           },
+          "bestPhotos": {
+            "$ref": "#/components/schemas/BestPhotosResponse"
+          },
           "cast": {
             "$ref": "#/components/schemas/CastResponse"
           },
@@ -195180,6 +195377,9 @@
           "sharedLinks": {
             "$ref": "#/components/schemas/SharedLinksResponse"
           },
+          "sidebar": {
+            "$ref": "#/components/schemas/SidebarResponse"
+          },
           "tags": {
             "$ref": "#/components/schemas/TagsResponse"
           },
@@ -195218,6 +195418,9 @@
           },
           "backup": {
             "$ref": "#/components/schemas/BackupPreferencesUpdate"
+          },
+          "bestPhotos": {
+            "$ref": "#/components/schemas/BestPhotosUpdate"
           },
           "cast": {
             "$ref": "#/components/schemas/CastUpdate"
@@ -195339,6 +195542,9 @@
           },
           "sharedLinks": {
             "$ref": "#/components/schemas/SharedLinksUpdate"
+          },
+          "sidebar": {
+            "$ref": "#/components/schemas/SidebarUpdate"
           },
           "tags": {
             "$ref": "#/components/schemas/TagsUpdate"

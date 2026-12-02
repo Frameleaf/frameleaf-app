@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { serverLogo, serverLogoName } from '$lib/frameleaf/server-logo';
   import Brand from '$lib/components/frameleaf/Brand.svelte';
   import summit from '$lib/assets/frameleaf/auth-summit.webp';
   import cabin from '$lib/assets/frameleaf/auth-cabin.webp';
@@ -65,7 +66,15 @@
 >
   <div class="auth-pane">
     <div class="auth-pane-top">
-      <span class="auth-brand"><Brand surface={appTheme} size="tiny" {arrive} /></span>
+      <span class="auth-brand"
+        ><Brand
+          surface={appTheme}
+          size="tiny"
+          {arrive}
+          custom={serverLogo()}
+          customName={serverLogoName() || $t('frameleaf_server_identity_logo')}
+        /></span
+      >
       <button
         type="button"
         class="button auth-theme-toggle"
