@@ -166,8 +166,8 @@ export const behindAfterDays = (cronExpression: string): number => {
 
 /**
  * A backup is missed when a place that is set up has not finished one for longer than the schedule
- * allows, or its last attempt did not finish. With neither Cloud Backup nor Buddy Backup set up,
- * nothing keeps a copy away from home: the library is not backed up, which needs the person now.
+ * allows, or its last attempt did not finish. With neither Cloud Backup nor Buddy Backup turned on,
+ * the check is off: backing up away from home is the person's choice, and they are not reminded of it.
  * A place whose backup is being made is left alone until that one ends.
  */
 export const backupSignal = (
@@ -176,17 +176,6 @@ export const backupSignal = (
   now: Date,
 ): SignalResult => {
   const items: AttentionItem[] = [];
-  if (!places.cloud.on && !places.buddy.on) {
-    items.push(
-      item({
-        id: 'backup:none',
-        kind: 'backup',
-        reason: 'not-backed-up',
-        level: 'now',
-        backup: { place: null, lastSuccessAt: null, days: null },
-      }),
-    );
-  }
   const behindMs = behindAfterDays(cronExpression) * DAY_MS;
   for (const place of ATTENTION_BACKUP_PLACES) {
     const facts = places[place];
@@ -230,6 +219,9 @@ export const backupSignal = (
         backup: { ...backup, days: age },
       }),
     );
+  }
+  if (items.length === 0 && !places.cloud.on && !places.buddy.on) {
+    return { state: 'off', items: [] };
   }
   return outcome(items);
 };

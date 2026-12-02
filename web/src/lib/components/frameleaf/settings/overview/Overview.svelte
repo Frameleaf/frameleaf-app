@@ -198,6 +198,11 @@
   const studioReady = $derived(compatibility ? gpuStudioState(compatibility) : null);
   const studioNeedsComputer = $derived(!!compatibility && compatibility.unavailable.length > 0);
   const checkOf = (kind: string) => attention?.checks.find((check) => check.kind === kind)?.state;
+  /**
+   * Neither Cloud Backup nor Buddy Backup is turned on. That is the person's choice, so the Overview
+   * does not remind them: it speaks up about backups only once one is on and is behind or has failed.
+   */
+  const backupOff = $derived(checkOf('backup') === 'off');
   const itemOf = (kind: string) => attention?.items.find((item) => item.kind === kind);
 
   // FL-1338: what Frameleaf did to damaged and missing files, and what is left for the person.
@@ -375,20 +380,16 @@
     }
     const phrases: { wrong: boolean; text: string }[] = [];
     const backup = itemOf('backup');
-    phrases.push(
-      backup
-        ? {
-            wrong: true,
-            text: $t(
-              backup.reason === 'not-backed-up'
-                ? 'frameleaf_overview_says_not_backed_up'
-                : 'frameleaf_overview_says_backup_behind',
-            ),
-          }
-        : checkOf('backup') === 'ok'
-          ? { wrong: false, text: $t('frameleaf_overview_says_backed_up') }
-          : { wrong: true, text: $t('frameleaf_overview_says_not_backed_up') },
-    );
+    // With no backup turned on, the sentence says nothing about backups either way.
+    if (!backupOff) {
+      phrases.push(
+        backup
+          ? { wrong: true, text: $t('frameleaf_overview_says_backup_behind') }
+          : checkOf('backup') === 'ok'
+            ? { wrong: false, text: $t('frameleaf_overview_says_backed_up') }
+            : { wrong: true, text: $t('frameleaf_overview_says_not_backed_up') },
+      );
+    }
     const disk = itemOf('storage');
     phrases.push(
       disk
@@ -483,15 +484,16 @@
         detail: $t('frameleaf_overview_check_backup_detail'),
         tone: backupItem ? (backupItem.level === 'now' ? 'bad' : 'warn') : checkOf('backup') === 'ok' ? 'good' : 'off',
         status: backupItem
-          ? $t(
-              backupItem.reason === 'not-backed-up'
-                ? 'frameleaf_overview_not_backed_up'
-                : 'frameleaf_overview_backup_behind',
-            )
+          ? $t('frameleaf_overview_backup_behind')
           : checkOf('backup') === 'ok'
             ? $t('frameleaf_overview_backed_up')
-            : unread,
-        note: restore && !restore.metadataVerifiedAt && !backupItem ? $t('frameleaf_overview_never_tested') : undefined,
+            : backupOff
+              ? $t('frameleaf_overview_not_backed_up')
+              : unread,
+        note:
+          restore && !restore.metadataVerifiedAt && !backupItem && !backupOff
+            ? $t('frameleaf_overview_never_tested')
+            : undefined,
         href: commandCenterUrl('backups'),
       },
       {

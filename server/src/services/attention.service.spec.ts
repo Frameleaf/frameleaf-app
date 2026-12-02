@@ -483,7 +483,7 @@ describe(AttentionService.name, () => {
     });
 
     const { items } = await sut.getAttention(admin);
-    expect(items.map((item) => item.id)).toEqual(['backup:none']);
+    expect(items).toEqual([]);
   });
 
   it('says nothing about a library data copy that is missing while there is no backups folder yet', async () => {
@@ -605,6 +605,6 @@ describe(AttentionService.name, () => {
     mocks.storage.checkDiskUsage.mockResolvedValue({ available: 5 * GB, free: 5 * GB, total: 500 * GB });
     metadata[SystemMetadataKey.FrameleafCloudBackup] = undefined;
 
-    expect((await sut.getAttention(admin)).items.map((item) => item.id)).toEqual(['backup:none', 'storage', 'version']);
+    expect((await sut.getAttention(admin)).items.map((item) => item.id)).toEqual(['storage', 'version']);
   });
 });
