@@ -635,6 +635,7 @@
             : $t('frameleaf_develop_photo_developed', { values: { name: photo.fileName } })
           : ''}
         busy={loader.busy || record.status === 'loading'}
+        quick={tools.compare ? null : loader.quick}
         {mode}
         crop={recipe.crop}
         masks={recipe.masks ?? []}

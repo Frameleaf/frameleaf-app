@@ -48,6 +48,28 @@ export const contrastValue = (slider: number) =>
 export const saturationSlider = (value: number | undefined) => Math.round(((value ?? 1) - 1) * 100);
 export const saturationValue = (slider: number) => (slider === 0 ? undefined : round(clamp(1 + slider / 100, 0, 2)));
 
+/* Quick preview ---------------------------------------------------------- */
+
+export type QuickPreview = { gain: number; saturation: number };
+
+/**
+ * What the browser can do to the preview on screen so a slider answers at once, while the server develops
+ * the exact one (FL-1890): a linear-light gain for Exposure and a saturation factor. Whatever else changed
+ * waits for the server, and keeps this much meanwhile: a second edit never takes the first one back.
+ * Null when neither differs.
+ * ponytail: Exposure and Saturation only. Contrast and white balance measured worse than waiting with a
+ * simple model; add each once a model fitted to the engine beats the stale picture.
+ */
+export function quickPreview(shown: NativeRecipe, wanted: NativeRecipe): QuickPreview | null {
+  const from = shown.saturation ?? 1;
+  if (from <= 0) {
+    return null;
+  }
+  const gain = 2 ** (wanted.exposureEV - shown.exposureEV);
+  const saturation = (wanted.saturation ?? 1) / from;
+  return gain === 1 && saturation === 1 ? null : { gain, saturation };
+}
+
 /* White balance ---------------------------------------------------------- */
 
 /**

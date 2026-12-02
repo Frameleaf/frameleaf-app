@@ -20,6 +20,7 @@
     normalizeCrop,
     type CropRect,
     type Histogram,
+    type QuickPreview,
   } from '$lib/frameleaf/raw-develop';
   import type { DevelopTools } from '$lib/frameleaf/raw-develop-session.svelte';
 
@@ -34,6 +35,7 @@
     placeholder,
     alt,
     busy,
+    quick = null,
     mode,
     crop,
     masks,
@@ -46,6 +48,8 @@
     placeholder: string;
     alt: string;
     busy: boolean;
+    /** Stands in for the exact preview while it renders (FL-1890). */
+    quick?: QuickPreview | null;
     mode: 'develop' | 'masks' | 'crop';
     crop: CropRect | undefined;
     masks: NativeMask[];
@@ -63,6 +67,19 @@
   let pointerId: number | null = null;
 
   const shown = $derived(src ?? placeholder);
+  /**
+   * The quick adjustment belongs to the picture on screen. A new preview takes a moment to decode, so the
+   * adjustment stays until that picture has loaded: the old one never flashes back unadjusted.
+   */
+  let loadedSrc = $state<string | null>(null);
+  let held = $state.raw<QuickPreview | null>(null);
+  $effect(() => {
+    if (loadedSrc === shown) {
+      held = quick;
+    }
+  });
+  // A new id for new values: WebKit does not always repaint a picture when only its filter's numbers change.
+  const quickId = $derived(held ? `${uid}-quick-${held.gain}-${held.saturation}` : undefined);
   /** The address that failed to load: no broken-image icon and alt text, a quiet note instead. */
   let broken = $state<string | null>(null);
   const active = $derived(
@@ -192,6 +209,8 @@
 
   function loaded(event: Event) {
     const image = event.currentTarget as HTMLImageElement;
+    // the picture that loaded, which a quick undo and redo can leave one behind the newest address
+    loadedSrc = image.getAttribute('src');
     if (image.naturalWidth && image.naturalHeight) {
       natural = { width: image.naturalWidth, height: image.naturalHeight };
     }
@@ -223,9 +242,22 @@
         {alt}
         draggable="false"
         onload={loaded}
-        onerror={() => (broken = shown)}
+        onerror={() => {
+          broken = shown;
+          loadedSrc = shown;
+        }}
         class:is-broken={broken === shown}
-      />{#if broken === shown && !busy}<p class="rde-frame-empty" role="status">
+        style:filter={quickId ? `url(#${quickId})` : undefined}
+      />{#if held}<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+          <filter id={quickId} color-interpolation-filters="linearRGB">
+            <feComponentTransfer>
+              <feFuncR type="linear" slope={held.gain} />
+              <feFuncG type="linear" slope={held.gain} />
+              <feFuncB type="linear" slope={held.gain} />
+            </feComponentTransfer>
+            <feColorMatrix type="saturate" values={String(held.saturation)} />
+          </filter>
+        </svg>{/if}{#if broken === shown && !busy}<p class="rde-frame-empty" role="status">
           {$t('frameleaf_photography_preview_unavailable')}
         </p>{/if}
       <svg
