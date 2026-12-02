@@ -651,6 +651,7 @@ describe('the Command Center (FL-71)', () => {
       const { unmount } = render(SettingsHost, { sections });
       expect(screen.getByRole('navigation', { name: 'Settings navigation' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Import' })).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByRole('button', { name: 'Import' })).toHaveClass('selected');
       unmount();
     }
   });

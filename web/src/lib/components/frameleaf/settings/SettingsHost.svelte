@@ -870,7 +870,7 @@
               <button
                 type="button"
                 class="area"
-                class:selected={item.id === area}
+                class:selected={item.id === navArea}
                 aria-label={areaCopy[item.id].title}
                 title={areaCopy[item.id].title}
                 aria-current={item.id === navArea ? 'page' : undefined}

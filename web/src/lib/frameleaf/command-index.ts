@@ -166,6 +166,8 @@ export const buildPageCommands = ($t: MessageFormatter, context: CommandIndexCon
       href: Route.livePhotosUtility(),
     },
     { id: 'geolocation', title: $t('manage_geolocation'), icon: mdiMapMarkerOutline, href: Route.geolocationUtility() },
+    // FL-1886: Import is in Settings, not on the rail, and still a page the palette opens.
+    { id: 'import', title: $t('frameleaf_settings_area_backup'), icon: mdiImport, href: Route.importPlace() },
     { id: 'takeout', title: $t('frameleaf_takeout_title'), icon: mdiImport, href: Route.takeout() },
     // FL-1338: Library care's Damaged and missing files, every account's own list.
     {

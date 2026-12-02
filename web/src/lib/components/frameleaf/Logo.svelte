@@ -95,6 +95,8 @@
   }: Props = $props();
 
   const name = 'Frameleaf';
+  /** The custom logo that would not draw; the Frameleaf mark stands in until another is chosen. */
+  let failed = $state('');
   const sizedClass = $derived([size ? sizeClasses[size] : '', className].filter(Boolean).join(' '));
   const symbolOnly = $derived(variant === 'symbol' || variant === 'icon');
   const onDark = $derived.by(() => {
@@ -106,13 +108,14 @@
   const padding = $derived(clearSpace ? `${sizeHeights[size ?? 'tiny'] * LOGO_CLEAR_SPACE}px` : undefined);
 </script>
 
-{#if custom}
+{#if custom && custom !== failed}
   <!-- An <img> never runs an SVG's scripts, so an uploaded SVG is safe here. -->
   <img
     src={custom}
     alt={decorative ? '' : customName}
     aria-hidden={decorative || undefined}
     class="fl-logo-custom {sizedClass}"
+    onerror={() => (failed = custom)}
     class:fl-logo-arrive={arrive}
   />
 {:else if symbolOnly}
