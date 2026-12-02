@@ -111,6 +111,38 @@ describe('pinned darktable adapter', () => {
     mocks.tempRoot = undefined;
     await rm(directory, { recursive: true, force: true });
   });
+  it("multiplies the camera's white balance and leaves the engine's own preset in place", () => {
+    const file = join(directory, 'white-balance.db');
+    historyDouble(file);
+    const db = new DatabaseSync(file);
+    const params = Buffer.alloc(20);
+    for (const [index, coefficient] of [2.5, 1, 1.75, 0].entries()) {
+      params.writeFloatLE(coefficient, index * 4);
+    }
+    params.writeInt32LE(4, 16); // as shot, corrected to the camera reference later
+    db.prepare('INSERT INTO history VALUES(1, 1, ?, 4, ?, 1, 0)').run('temperature', params);
+    db.exec('UPDATE images SET history_end = 2');
+    db.exec('CREATE TABLE module_order(imgid INTEGER, version INTEGER, iop_list TEXT)');
+    db.exec("INSERT INTO module_order VALUES(1, 4, '')");
+    db.close();
+
+    prepareNativeHistory(file, { ...recipe, whiteBalance: { red: 1.2, green: 1, blue: 0.8 } } as never);
+
+    const after = new DatabaseSync(file, { readOnly: true });
+    const written = Buffer.from(
+      after.prepare("SELECT op_params FROM history WHERE operation = 'temperature'").get()!.op_params as Uint8Array,
+    );
+    after.close();
+    expect([0, 4, 8, 12].map((offset) => written.readFloatLE(offset))).toEqual([
+      Math.fround(2.5 * 1.2),
+      1,
+      Math.fround(1.75 * 0.8),
+      0,
+    ]);
+    // "user" here made the engine treat as-shot coefficients as the reference: the photo turned blue
+    expect(written.readInt32LE(16)).toBe(4);
+  });
+
   it('passes only a validated private sidecar to the same pinned native pipeline', async () => {
     const history = readNativeHistory(
       readDevelopXmp(readFileSync('test/fixtures/develop-import/darktable-native-canon.xmp')),

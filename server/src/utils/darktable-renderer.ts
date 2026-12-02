@@ -31,7 +31,7 @@ const execFile = promisify(execFileCallback);
 // Recipe darktable/5.6.1 retains its byte-identical control/history ABI; runtime/cache identity follows 5.6.2.
 // The deployment image must pin this source and its dependencies; --version verifies the release, not build provenance.
 export const DARKTABLE_RENDERER_VERSION =
-  'frameleaf-darktable/2;darktable/5.6.2;20891f6c6fa7be995e5bf9dff9d1ee5062051773;lens-calibration/1;mask-geometry/1;omp-thread-limit/1';
+  'frameleaf-darktable/2;darktable/5.6.2;20891f6c6fa7be995e5bf9dff9d1ee5062051773;lens-calibration/1;mask-geometry/1;omp-thread-limit/1;white-balance/2';
 export const DARKTABLE_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 1024 ** 3;
 const PREVIEW_THREADS = 4;
@@ -230,7 +230,10 @@ export function prepareNativeHistory(
           throw new Error('Native white balance coefficient out of range');
         params.writeFloatLE(coefficient, index * 4);
       }
-      params.writeInt32LE(2, 16); // native USER preset; preserve 4th camera channel.
+      // The preset at offset 16 stays as the engine wrote it. Its usual value corrects these as-shot
+      // coefficients to the camera reference later, in colour calibration; calling them a user's own
+      // switches that off, and any change at all then turned the photo blue (FL-1891). The 4th camera
+      // channel is kept too.
       put('temperature', 4, params, true, 0);
     }
     const globals = nativeModuleParams(
