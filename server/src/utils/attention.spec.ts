@@ -100,17 +100,8 @@ describe('attention: a missed backup', () => {
     expect(backupSignal(places(), DAILY, NOW)).toEqual({ state: 'ok', items: [] });
   });
 
-  it('says the library is not backed up, now, when nothing keeps a copy away from home', () => {
-    const { state, items } = backupSignal(places({ cloud: { on: false } }), DAILY, NOW);
-    expect(state).toBe('attention');
-    expect(items).toEqual([
-      expect.objectContaining({
-        id: 'backup:none',
-        reason: 'not-backed-up',
-        level: 'now',
-        backup: { place: null, lastSuccessAt: null, days: null },
-      }),
-    ]);
+  it('does not remind about backups while neither Cloud Backup nor Buddy Backup is turned on', () => {
+    expect(backupSignal(places({ cloud: { on: false } }), DAILY, NOW)).toEqual({ state: 'off', items: [] });
   });
 
   it('says a place is behind after three days without a finished backup', () => {
@@ -165,7 +156,7 @@ describe('attention: a missed backup', () => {
 
   it('counts the copy of the library data on this server as a place, but not as one away from home', () => {
     const { items } = backupSignal(places({ cloud: { on: false }, local: { lastSuccessAt: daysAgo(6) } }), DAILY, NOW);
-    expect(items.map((item) => item.id)).toEqual(['backup:none', 'backup:local']);
+    expect(items.map((item) => item.id)).toEqual(['backup:local']);
   });
 
   it('gives a schedule that skips days the longest gap plus two before a backup is behind', () => {

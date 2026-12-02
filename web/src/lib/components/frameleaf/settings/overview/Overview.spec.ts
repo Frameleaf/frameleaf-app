@@ -142,6 +142,20 @@ describe('Overview (FL-363)', () => {
     expect(screen.getByText('40 GB free')).toBeInTheDocument();
   });
 
+  it('does not remind about backups while neither Cloud Backup nor Buddy Backup is turned on', async () => {
+    sdk.getAttention.mockResolvedValue({
+      ...healthy,
+      checks: healthy.checks.map((check) => (check.kind === 'backup' ? { ...check, state: 'off' } : check)),
+    });
+    render(Overview);
+    expect(await screen.findByRole('heading', { name: 'Everything is working' })).toBeInTheDocument();
+    expect(screen.queryByText('Your library is not backed up yet')).not.toBeInTheDocument();
+    expect(screen.queryByText(/not backed up yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Needs your attention' })).not.toBeInTheDocument();
+    // The check row still says how things stand, without a warning.
+    expect(screen.getByText('Not backed up')).toBeInTheDocument();
+  });
+
   it('says something needs the person now, most urgent first', async () => {
     sdk.getAttention.mockResolvedValue({
       ...healthy,
