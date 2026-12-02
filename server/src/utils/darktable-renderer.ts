@@ -23,7 +23,7 @@ import {
   validateNativeHistory,
 } from 'src/utils/develop-import/native-history.js';
 import { maskWeight, originalMaskWeight } from 'src/utils/develop-recipe.js';
-import { makeWorkDirFor } from 'src/utils/locked-read.js';
+import { isPlainCopyPath, makeWorkDirFor } from 'src/utils/locked-read.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -38,6 +38,12 @@ const PREVIEW_THREADS = 4;
 const MIN_PREVIEW_EDGE = 256;
 // ponytail: one native render per worker process; use shared admission if the deployment needs a global ceiling.
 let nativeRenderActive = false;
+/**
+ * The engine's own starting history for the photo being edited. It is the same on every slider change, so
+ * only the first preview of a photo pays for the engine run that writes it; the rest are one run each.
+ * ponytail: the last photo previewed, per worker; make it a small map if several editors share a worker.
+ */
+let previewHistory: { key: string; directory: string; library: Buffer } | undefined;
 export class NativeDevelopBusy extends ServiceUnavailableException {
   constructor() {
     super('Native development is busy; try again shortly');
@@ -454,17 +460,47 @@ async function renderNative(
       await runDarktable([source, sidecar, literalExportPath(output), ...common], abort, threads);
     } else {
       const recipe = value.recipe;
-      // The engine writes its camera-specific history here; a preview's box is never tiny (MIN_PREVIEW_EDGE).
-      const bootstrap = join(directory, 'bootstrap.png');
-      await runDarktable([source, literalExportPath(bootstrap), ...common], abort, threads);
-      abort.throwIfAborted();
-      if ((await stat(bootstrap)).size > MAX_OUTPUT_BYTES) {
-        throw new Error('Invalid native bootstrap output size');
+      // Never kept for a Locked photo: nothing of it outlives the request.
+      const original = previewSize && !isPlainCopyPath(input) ? await stat(input) : undefined;
+      const key = original && `${input}:${original.size}:${original.mtimeMs}`;
+      const known = key && previewHistory?.key === key ? previewHistory : undefined;
+      if (known) {
+        await writeFile(library, known.library, { mode: 0o600, flag: 'wx' });
+        // The library names the photo by its folder, and every render has a private folder of its own.
+        const db = new DatabaseSync(library);
+        try {
+          db.prepare('UPDATE film_rolls SET folder = replace(folder, ?, ?)').run(known.directory, directory);
+        } finally {
+          db.close();
+        }
+      } else {
+        // The engine writes its camera-specific history here; a preview's box is never tiny (MIN_PREVIEW_EDGE).
+        const bootstrap = join(directory, 'bootstrap.png');
+        await runDarktable([source, literalExportPath(bootstrap), ...common], abort, threads);
+        abort.throwIfAborted();
+        if ((await stat(bootstrap)).size > MAX_OUTPUT_BYTES) {
+          throw new Error('Invalid native bootstrap output size');
+        }
+        await rm(bootstrap); // Only the native history is needed; do not retain two full-resolution PNGs.
+        if (key) {
+          previewHistory = { key, directory, library: await readFile(library) };
+        }
       }
-      await rm(bootstrap); // Only the native history is needed; do not retain two full-resolution PNGs.
       const masks = await writeNativeMasks(library, directory, recipe, bitmaps, abort);
       const { rotatedMasks } = prepareNativeHistory(library, recipe, masks);
       const rendered = await runDarktable([source, literalExportPath(output), ...common], abort, threads);
+      if (known) {
+        // Had the engine not recognised the photo, it would have developed its defaults, not this recipe.
+        const db = new DatabaseSync(library, { readOnly: true });
+        try {
+          if (db.prepare('SELECT id FROM images').all().length !== 1) {
+            previewHistory = undefined;
+            throw new Error('Native development did not reuse the photo history');
+          }
+        } finally {
+          db.close();
+        }
+      }
       if (
         recipe.lensCorrection &&
         !recipe.sensorCanvas &&

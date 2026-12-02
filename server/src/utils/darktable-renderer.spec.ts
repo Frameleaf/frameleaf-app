@@ -66,6 +66,8 @@ function historyDouble(file: string) {
     'CREATE TABLE history(imgid INTEGER, num INTEGER, operation TEXT, module INTEGER, op_params BLOB, enabled INTEGER, multi_priority INTEGER)',
   );
   db.prepare('INSERT INTO history VALUES(1, 0, ?, 7, ?, 1, 0)').run('exposure', Buffer.alloc(28));
+  db.exec('CREATE TABLE film_rolls(id INTEGER, folder TEXT)');
+  db.prepare('INSERT INTO film_rolls VALUES(1, ?)').run(dirname(file));
   db.close();
 }
 
@@ -240,6 +242,36 @@ describe('pinned darktable adapter', () => {
     );
     expect(mocks.stats).toHaveBeenCalledOnce();
     await expect(readFile(join(nativeDirectory!, 'developed.png'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('develops the next preview of the same photo in one engine run', async () => {
+    await renderDarktable(input, recipe, undefined, undefined, 1280);
+    expect(mocks.exec).toHaveBeenCalledTimes(3); // version, the engine's starting history, the preview
+    const execute = mocks.exec.getMockImplementation()!;
+    let folder: unknown;
+    mocks.exec.mockImplementation((...args) => {
+      const argv = args[1] as string[];
+      if (argv[1]?.endsWith('developed.png')) {
+        const db = new DatabaseSync(argv[argv.indexOf('--library') + 1], { readOnly: true });
+        folder = db.prepare('SELECT folder FROM film_rolls').get()!.folder;
+        db.close();
+      }
+      return execute(...args);
+    });
+    mocks.exec.mockClear();
+    await renderDarktable(input, { ...recipe, exposureEV: 2 }, undefined, undefined, 1280);
+    expect(mocks.exec).toHaveBeenCalledTimes(2); // version, the preview
+    expect(mocks.exec.mock.calls[1][1][1]).toMatch(/developed\.png$/);
+    expect(folder).toBe(nativeDirectory); // the engine finds the photo in this render's own folder
+
+    mocks.exec.mockClear();
+    await renderDarktable(input, recipe); // a saved version starts from the engine every time
+    expect(mocks.exec).toHaveBeenCalledTimes(3);
+
+    await writeFile(input, 'a replaced original');
+    mocks.exec.mockClear();
+    await renderDarktable(input, recipe, undefined, undefined, 1280);
+    expect(mocks.exec).toHaveBeenCalledTimes(3);
   });
 
   it('renders a preview on a scaled-down sensor, and a saved version at full resolution', async () => {
