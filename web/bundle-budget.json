@@ -40,7 +40,7 @@
     "/(user)/sharing": 734103,
     "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 835554,
     "/(user)/sharing/sharedlinks": 654961,
-    "/(user)/studio": 789884,
+    "/(user)/studio": 806715,
     "/(user)/studio/projects": 688950,
     "/(user)/suppressed/[[photos=photos]]/[[assetId=id]]": 878056,
     "/(user)/suppressed/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 868529,
@@ -231,6 +231,17 @@
       "routes": {
         "/(user)/user-settings": 22151,
         "messages/core": 6230
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 16831,
+      "date": "2026-12-02",
+      "raised": 1,
+      "reason": "FL-1886: the shell reads each account's sidebar choices and can draw the server's own logo",
+      "removed": 0,
+      "routes": {
+        "/(user)/studio": 16831
       }
     }
   ]
