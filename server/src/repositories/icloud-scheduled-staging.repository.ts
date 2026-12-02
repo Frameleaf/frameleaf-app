@@ -887,10 +887,8 @@ export class ICloudScheduledStagingRepository {
         const owned = payload.directoryIdentity!;
         if (
           parent.isDirectory() &&
-          (parent.mode & 0o077) === 0 &&
           parent.dev === owned.dev &&
           parent.ino === owned.ino &&
-          parent.uid === owned.uid &&
           (await realpath(payload.directoryPath)) === payload.directoryPath
         )
           await rmdir(payload.directoryPath);

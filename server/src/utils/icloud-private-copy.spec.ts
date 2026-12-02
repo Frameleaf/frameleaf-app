@@ -440,59 +440,51 @@ describe('owned validation input disposal', () => {
     await rmdir(input.directoryPath);
     await expect(unlinkOwnedValidationInput(input)).rejects.toThrow();
   });
-  it.each([
-    'file-mode',
-    'parent-mode',
-    'file-inode',
-    'file-size',
-    'file-symlink',
-    'parent-symlink',
-    'identity',
-    'pending',
-  ] as const)('retains custody on %s mutation', async (kind) => {
+  it('disposes of an input whose file and folder were opened up (FL-1888)', async () => {
     const input = await ownedInput();
-    switch (kind) {
-      case 'file-mode': {
-        await chmod(input.inputPath, 0o644);
-        break;
-      }
-      case 'parent-mode': {
-        await chmod(input.directoryPath, 0o755);
-        break;
-      }
-      case 'file-inode': {
-        await rename(input.inputPath, join(input.stagingDirectory, 'old'));
-        await writeFile(input.inputPath, Buffer.alloc(10), { mode: 0o600 });
-
-        break;
-      }
-      case 'file-size': {
-        await writeFile(input.inputPath, Buffer.alloc(9));
-        break;
-      }
-      case 'file-symlink': {
-        await rename(input.inputPath, join(input.stagingDirectory, 'old'));
-        await symlink(join(input.stagingDirectory, 'old'), input.inputPath);
-
-        break;
-      }
-      case 'parent-symlink': {
-        await rename(input.directoryPath, `${input.directoryPath}-old`);
-        await symlink(`${input.directoryPath}-old`, input.directoryPath);
-
-        break;
-      }
-      case 'identity': {
-        input.directoryIdentity = null;
-        break;
-      }
-      case 'pending': {
-        input.pending = [randomUUID()];
-        // No default
-        break;
-      }
-    }
-    await expect(unlinkOwnedValidationInput(input)).rejects.toThrow();
-    expect(await lstat(input.inputPath)).toBeDefined();
+    await chmod(input.inputPath, 0o666);
+    await chmod(input.directoryPath, 0o777);
+    await expect(unlinkOwnedValidationInput(input)).resolves.toBeUndefined();
   });
+  it.each(['file-inode', 'file-size', 'file-symlink', 'parent-symlink', 'identity', 'pending'] as const)(
+    'retains custody on %s mutation',
+    async (kind) => {
+      const input = await ownedInput();
+      switch (kind) {
+        case 'file-inode': {
+          await rename(input.inputPath, join(input.stagingDirectory, 'old'));
+          await writeFile(input.inputPath, Buffer.alloc(10), { mode: 0o600 });
+
+          break;
+        }
+        case 'file-size': {
+          await writeFile(input.inputPath, Buffer.alloc(9));
+          break;
+        }
+        case 'file-symlink': {
+          await rename(input.inputPath, join(input.stagingDirectory, 'old'));
+          await symlink(join(input.stagingDirectory, 'old'), input.inputPath);
+
+          break;
+        }
+        case 'parent-symlink': {
+          await rename(input.directoryPath, `${input.directoryPath}-old`);
+          await symlink(`${input.directoryPath}-old`, input.directoryPath);
+
+          break;
+        }
+        case 'identity': {
+          input.directoryIdentity = null;
+          break;
+        }
+        case 'pending': {
+          input.pending = [randomUUID()];
+          // No default
+          break;
+        }
+      }
+      await expect(unlinkOwnedValidationInput(input)).rejects.toThrow();
+      expect(await lstat(input.inputPath)).toBeDefined();
+    },
+  );
 });

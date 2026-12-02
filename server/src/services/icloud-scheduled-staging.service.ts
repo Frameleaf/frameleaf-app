@@ -69,8 +69,8 @@ const fileIdentity = (stat: MediaIntegrityIdentity): MediaIntegrityIdentity => (
 });
 const sameFile = (a: MediaIntegrityIdentity, b: MediaIntegrityIdentity) =>
   canonicalJson(fileIdentity(a)) === canonicalJson(fileIdentity(b));
-const ownedFile = (stat: Stats) =>
-  stat.isFile() && (stat.mode & 0o077) === 0 && (!process.getuid || stat.uid === process.getuid());
+// FL-1888: staged files need only be regular files the server can use; their mode and owner are not checked
+const ownedFile = (stat: Stats) => stat.isFile();
 const boundHashes = (maximum: number) => {
   let sizeInBytes = 0;
   const sha1 = createHash('sha1');
@@ -840,10 +840,8 @@ export class ICloudScheduledStagingService {
           const empty = await copy.stat();
           if (
             !parent.isDirectory() ||
-            (parent.mode & 0o077) !== 0 ||
             !ownedFile(empty) ||
-            (await realpath(payload.directoryPath)) !== payload.directoryPath ||
-            (process.getuid && parent.uid !== process.getuid())
+            (await realpath(payload.directoryPath)) !== payload.directoryPath
           )
             throw new Error('scheduled_audit_input_unowned');
           await persist({
