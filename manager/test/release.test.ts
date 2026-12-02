@@ -129,6 +129,20 @@ test('Manager acquires exactly the v3 release assets and uses the authenticated 
     seen.length = 0;
     assert.deepEqual((await verifyForInstall(notYet, tag, { run: recorded, request })).nas.images, nas.images);
     assert.equal(seen.every((reference) => reference.startsWith('ghcr.io/frameleaf/')), true);
+    // Only the database copy missing on Docker Hub: the whole release comes from GHCR.
+    const noDatabase = (binary: string, args: string[]) => {
+      if (args.at(-1)!.startsWith('docker.io/frameleaf/frameleaf-postgres@')) throw new Error('manifest unknown');
+      return run(binary, args);
+    };
+    assert.deepEqual((await verifyForInstall(await copy('no-database'), tag, { run: noDatabase, request })).nas.images, nas.images);
+    // An installation already on GHCR keeps GHCR for its own release although Docker Hub now has it; junk is ignored.
+    const installed = await copy('installed');
+    await writeFile(join(installed, 'registry'), 'ghcr.io');
+    assert.deepEqual((await verifyForInstall(installed, tag, { run, request })).nas.images, nas.images);
+    const junk = await copy('junk');
+    await writeFile(join(junk, 'registry'), 'evil.example\n');
+    assert.deepEqual((await verifyForInstall(junk, tag, { run, request })).nas.images, viaHub.nas.images);
+    assert.equal(await readFile(join(junk, 'registry'), 'utf8'), 'docker.io');
     // On neither registry: refused.
     await assert.rejects(
       verifyForInstall(await copy('nowhere'), tag, {

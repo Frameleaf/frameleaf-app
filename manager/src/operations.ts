@@ -2341,11 +2341,18 @@ export class Operations {
   private mountRoots(): string[] {
     return [...this.savedMountRoots(), ...externalRoots()];
   }
+  /** FL-1885: the registry the running stack's images are named on, so the installed release is rendered on it again. */
+  private async installedRegistry(): Promise<'docker.io' | 'ghcr.io' | undefined> {
+    const compose = await readFile(join(this.directory(), 'compose.json'), 'utf8').then(JSON.parse, () => null);
+    const image: unknown = compose?.services?.['frameleaf-server']?.image;
+    if (typeof image !== 'string') return undefined;
+    return image.startsWith('docker.io/frameleaf/') ? 'docker.io' : image.startsWith('ghcr.io/frameleaf/') ? 'ghcr.io' : undefined;
+  }
   private async renderServices(installation: Installation, services: ServiceOverrides): Promise<void> {
     checkServiceOverrides(installation.mounts.map(({ target }) => target), services, this.mountRoots());
     this.checkExternalFolders(services, [...installation.mounts.filter((m) => m.type === 'bind').map((m) => m.source), installation.databaseRoot]);
     const application = ApplicationConfig.parse({ ...this.application(), services });
-    const release = await this.releases.acquire(installation.release);
+    const release = await this.releases.acquire(installation.release, await this.installedRegistry());
     await renderCompose(release, installation, this.store.get<string>('database-password')!, this.directory(), application);
     this.store.set('application-config', application);
   }
@@ -2823,7 +2830,7 @@ export class Operations {
     if (retained.some((folder) => inside(databaseRoot, folder))) throw new Refusal('chosen_folders_overlap');
     this.checkExternalFolders(this.application().services ?? {}, [...binds, databaseRoot]);
     if (broadRoots(this.roots)) await ensureChosenFolder(databaseRoot);
-    const release = await this.releases.acquire(current.release);
+    const release = await this.releases.acquire(current.release, await this.installedRegistry());
     const image: string = JSON.parse(await readFile(join(this.directory(), 'compose.json'), 'utf8')).services.database.image;
     // The move keeps the engine: an installed image the release no longer names is an update's job.
     if (!sameImage(image, release.nas.images.postgres)) throw new Refusal('database_image_changed');

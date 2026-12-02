@@ -371,7 +371,8 @@ async function verifyForInstall(directory, tag, options = {}) {
     authenticate: true,
   });
   const registry = kept ?? (onMirror ? "docker.io" : "ghcr.io");
-  if (!kept) await fs.writeFile(marker, registry, { mode: 0o600 });
+  // Best effort: without it the next check of this download simply chooses again.
+  if (!kept) await fs.writeFile(marker, registry, { mode: 0o600 }).catch(() => {});
   const nas = JSON.parse(
     await fs.readFile(path.join(directory, "nas-manifest.json"), "utf8"),
   );
