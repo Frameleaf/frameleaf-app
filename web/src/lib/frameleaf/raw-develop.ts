@@ -54,19 +54,19 @@ export type QuickPreview = { gain: number; saturation: number };
 
 /**
  * What the browser can do to the preview on screen so a slider answers at once, while the server develops
- * the exact one (FL-1890): a linear-light gain for Exposure and a saturation factor. Null when the two
- * recipes are the same, or differ in anything the browser cannot imitate well; the old preview then waits.
+ * the exact one (FL-1890): a linear-light gain for Exposure and a saturation factor. Whatever else changed
+ * waits for the server, and keeps this much meanwhile: a second edit never takes the first one back.
+ * Null when neither differs.
  * ponytail: Exposure and Saturation only. Contrast and white balance measured worse than waiting with a
  * simple model; add each once a model fitted to the engine beats the stale picture.
  */
 export function quickPreview(shown: NativeRecipe, wanted: NativeRecipe): QuickPreview | null {
-  const { exposureEV: shownEV, saturation: shownSaturation = 1, ...shownRest } = shown;
-  const { exposureEV: wantedEV, saturation: wantedSaturation = 1, ...wantedRest } = wanted;
-  if (shownSaturation <= 0 || JSON.stringify(shownRest) !== JSON.stringify(wantedRest)) {
+  const from = shown.saturation ?? 1;
+  if (from <= 0) {
     return null;
   }
-  const gain = 2 ** (wantedEV - shownEV);
-  const saturation = wantedSaturation / shownSaturation;
+  const gain = 2 ** (wanted.exposureEV - shown.exposureEV);
+  const saturation = (wanted.saturation ?? 1) / from;
   return gain === 1 && saturation === 1 ? null : { gain, saturation };
 }
 

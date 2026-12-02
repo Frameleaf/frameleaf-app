@@ -78,6 +78,8 @@
       held = quick;
     }
   });
+  // A new id for new values: WebKit does not always repaint a picture when only its filter's numbers change.
+  const quickId = $derived(held ? `${uid}-quick-${held.gain}-${held.saturation}` : undefined);
   /** The address that failed to load: no broken-image icon and alt text, a quiet note instead. */
   let broken = $state<string | null>(null);
   const active = $derived(
@@ -207,7 +209,8 @@
 
   function loaded(event: Event) {
     const image = event.currentTarget as HTMLImageElement;
-    loadedSrc = shown;
+    // the picture that loaded, which a quick undo and redo can leave one behind the newest address
+    loadedSrc = image.getAttribute('src');
     if (image.naturalWidth && image.naturalHeight) {
       natural = { width: image.naturalWidth, height: image.naturalHeight };
     }
@@ -239,11 +242,14 @@
         {alt}
         draggable="false"
         onload={loaded}
-        onerror={() => (broken = shown)}
+        onerror={() => {
+          broken = shown;
+          loadedSrc = shown;
+        }}
         class:is-broken={broken === shown}
-        style:filter={held ? `url(#${uid}-quick)` : undefined}
+        style:filter={quickId ? `url(#${quickId})` : undefined}
       />{#if held}<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-          <filter id="{uid}-quick" color-interpolation-filters="linearRGB">
+          <filter id={quickId} color-interpolation-filters="linearRGB">
             <feComponentTransfer>
               <feFuncR type="linear" slope={held.gain} />
               <feFuncG type="linear" slope={held.gain} />

@@ -41,4 +41,20 @@ describe('DevelopPreviewLoader', () => {
     expect(loader.quick).toBeNull();
     loader.dispose();
   });
+
+  it('stops standing in when the exact preview fails', async () => {
+    const loader = new DevelopPreviewLoader();
+    const recipe = initialNativeRecipe();
+    api.request.mockResolvedValueOnce({ url: 'blob:first', revoke: () => {} });
+    loader.request('a', recipe, 1280);
+    await vi.advanceTimersByTimeAsync(350);
+
+    api.request.mockRejectedValueOnce(new Error('render failed'));
+    loader.request('a', { ...recipe, exposureEV: recipe.exposureEV + 1 }, 1280);
+    expect(loader.quick).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(loader.error).toBeInstanceOf(Error);
+    expect(loader.quick).toBeNull();
+    loader.dispose();
+  });
 });

@@ -139,14 +139,14 @@ describe('raw-develop', () => {
     expect(source.masks?.map((mask) => mask.kind)).toEqual(['radial']);
   });
 
-  it('stands in for a render only when Exposure or Saturation is all that changed', () => {
+  it('stands in for a render with the Exposure and Saturation part of a change', () => {
     const shown: NativeRecipe = { ...initialNativeRecipe(), exposureEV: 0.5, saturation: 0.5, contrast: 1.2 };
     expect(quickPreview(shown, { ...shown, exposureEV: 1.5 })).toEqual({ gain: 2, saturation: 1 });
     expect(quickPreview(shown, { ...shown, saturation: undefined })).toEqual({ gain: 1, saturation: 2 });
     expect(quickPreview(shown, { ...shown })).toBeNull();
-    // the browser cannot imitate these well enough: the old preview waits for the server
-    expect(quickPreview(shown, { ...shown, exposureEV: 1.5, contrast: 1.3 })).toBeNull();
-    expect(quickPreview(shown, { ...shown, exposureEV: 1.5, crop: { x: 0, y: 0, w: 0.5, h: 0.5 } })).toBeNull();
+    // a second edit the browser cannot imitate keeps the first on screen while both render
+    expect(quickPreview(shown, { ...shown, exposureEV: 1.5, contrast: 1.3 })).toEqual({ gain: 2, saturation: 1 });
+    expect(quickPreview(shown, { ...shown, contrast: 1.3 })).toBeNull();
     // nothing to scale a colourless preview back up from
     expect(quickPreview({ ...shown, saturation: 0 }, { ...shown, saturation: 1 })).toBeNull();
   });

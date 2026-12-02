@@ -24,7 +24,7 @@ describe('DevelopStage', () => {
 
     // the slider moved: adjusted at once
     await rerender({ ...props, busy: true, quick: { gain: 2, saturation: 1 } });
-    expect(image.style.filter).toMatch(/^url\(.+-quick"?\)$/);
+    expect(image.style.filter).toMatch(/^url\(.+-quick-2-1"?\)$/);
     expect(container.querySelector('feFuncR')?.getAttribute('slope')).toBe('2');
 
     // the exact preview arrived but is still decoding: the old picture stays adjusted
