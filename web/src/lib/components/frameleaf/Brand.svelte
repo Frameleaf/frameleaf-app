@@ -15,16 +15,21 @@
     mono = false,
     size = 'tiny',
     arrive = false,
+    custom = '',
+    customName = '',
   }: {
     surface?: 'light' | 'dark' | 'auto';
     mono?: boolean;
     size?: 'tiny' | 'small' | 'medium';
     /** Fade the lockup in once as it appears (sign-in, first run). */
     arrive?: boolean;
+    /** FL-1886: the server's own logo, in place of the Frameleaf lockup. */
+    custom?: string;
+    customName?: string;
   } = $props();
 </script>
 
-<span class="brand"><Logo variant="lockup" {surface} {mono} {size} {arrive} clearSpace /></span>
+<span class="brand"><Logo variant="lockup" {surface} {mono} {size} {arrive} {custom} {customName} clearSpace /></span>
 
 <style>
   .brand {

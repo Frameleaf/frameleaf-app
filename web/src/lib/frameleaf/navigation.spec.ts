@@ -6,6 +6,7 @@ import {
   currentPrimaryDestination,
   currentTab,
   defaultRailCapabilities,
+  hiddenRailDestinations,
   isClientsEnabled,
   isDestinationCurrent,
   isSettingsRoute,
@@ -74,12 +75,31 @@ describe('Frameleaf rail destinations', () => {
     );
   });
 
-  it('ends with Import, Library care, Trash, Settings and Support in the footer', () => {
+  it('ends with Library care, Trash, Settings and Support in the footer; Import is in Settings', () => {
     const footer = buildRailSections(allCapabilities()).find((section) => section.id === 'footer');
 
-    expect(footer?.destinations.map(({ id }) => id)).toEqual(['import', 'libraryCare', 'trash', 'settings', 'support']);
-    expect(find(allCapabilities(), 'import')?.href).toBe(Route.importPlace());
+    expect(footer?.destinations.map(({ id }) => id)).toEqual(['libraryCare', 'trash', 'settings', 'support']);
     expect(find({ ...allCapabilities(), trash: false }, 'trash')).toBeUndefined();
+  });
+
+  it('leaves out the entries an account took out of its sidebar, and a section left with nothing (FL-1886)', () => {
+    const hidden = hiddenRailDestinations(
+      { favorites: false, support: false, allAlbums: false, allShared: false, archive: true },
+      false,
+    );
+    expect(hidden).toEqual(new Set(['allAlbums', 'allShared', 'bestPhotos', 'favorites', 'support']));
+    expect(hiddenRailDestinations(undefined).size).toBe(0);
+
+    const sections = buildRailSections({ ...allCapabilities(), sharedLinks: false }, hidden);
+    const ids = sections.flatMap(({ destinations }) => destinations.map(({ id }) => id));
+    expect(ids).toContain('archive');
+    expect(ids).not.toContain('favorites');
+    expect(ids).not.toContain('bestPhotos');
+    expect(ids).not.toContain('support');
+    // Albums had only All albums and All shared left, so its heading goes; Shared spaces stays for the rail to fill.
+    expect(sections.map(({ id }) => id)).toEqual(['library', 'explore', 'spaces', 'footer']);
+    // Library and Settings cannot be hidden.
+    expect(ids).toEqual(expect.arrayContaining(['library', 'settings']));
   });
 
   it('opens with Library, Favorites, Recently added, Best Photos, Archive and Locked', () => {
@@ -160,7 +180,6 @@ describe('Frameleaf rail destinations', () => {
       'documents',
       'allAlbums',
       'allShared',
-      'import',
       'libraryCare',
       'settings',
       'support',
@@ -200,9 +219,9 @@ describe('Frameleaf rail destinations', () => {
     expect(active('/searching')).toEqual([]);
   });
 
-  it('tells the places (Import, Library care, Trash) from Settings on their shared pathname', () => {
+  it('tells the places (Library care, Trash) from Settings on their shared pathname', () => {
     const destinations = flatten(allCapabilities()).filter(({ id }) =>
-      ['import', 'libraryCare', 'trash', 'settings'].includes(id),
+      ['libraryCare', 'trash', 'settings'].includes(id),
     );
     const active = (url: string) =>
       destinations.filter((item) => isDestinationCurrent(url, item)).map((item) => item.id);
@@ -211,11 +230,11 @@ describe('Frameleaf rail destinations', () => {
     expect(active(Route.libraryCare())).toEqual(['libraryCare']);
     expect(active(commandCenterUrl('care', 'repair'))).toEqual(['libraryCare']);
     expect(active(Route.workflows())).toEqual(['libraryCare']);
-    expect(active(Route.importPlace())).toEqual(['import']);
-    // FL-1808: iCloud Photos and the phone apps are ways photos come in.
-    expect(active(Route.icloudSyncUtility())).toEqual(['import']);
-    expect(active(Route.downloadsUtility())).toEqual(['import']);
-    expect(active(Route.takeout())).toEqual(['import']);
+    // FL-1886: Import is part of Settings again, with iCloud Photos and the phone apps (FL-1808).
+    expect(active(Route.importPlace())).toEqual(['settings']);
+    expect(active(Route.icloudSyncUtility())).toEqual(['settings']);
+    expect(active(Route.downloadsUtility())).toEqual(['settings']);
+    expect(active(Route.takeout())).toEqual(['settings']);
     expect(active(Route.trash())).toEqual(['trash']);
     expect(active(Route.userSettings())).toEqual(['settings']);
     expect(active(commandCenterUrl('preferences'))).toEqual(['settings']);

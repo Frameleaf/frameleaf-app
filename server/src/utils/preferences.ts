@@ -251,6 +251,27 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     pets: {
       sidebarWeb: true,
     },
+    bestPhotos: {
+      enabled: true,
+      sidebarWeb: true,
+    },
+    // FL-1886: the usual sidebar shows everything
+    sidebar: {
+      favorites: true,
+      archive: true,
+      locked: true,
+      explore: true,
+      places: true,
+      documents: true,
+      libraryCare: true,
+      trash: true,
+      support: true,
+      allAlbums: true,
+      allShared: true,
+      sharedSpaces: true,
+      recentAlbums: true,
+      recentAlbumsCount: 5,
+    },
     lockedPin: {
       relockMinutes: LOCKED_RELOCK_MINUTES_DEFAULT,
     },

@@ -2338,6 +2338,8 @@ export type AdminConfigServerDto = {
     /** Login page message */
     loginPageMessage: string;
     loginPageMessageFormat?: LoginPageMessageFormat;
+    /** The server's own logo as an image data URL; empty shows the Frameleaf logo */
+    logo?: string;
     /** Server name shown in settings; empty uses the host name */
     name: string;
     /** Public users */
@@ -4522,6 +4524,12 @@ export type BackupSkipDeletedResponse = {
 export type BackupPreferencesResponse = {
     skipDeleted: BackupSkipDeletedResponse;
 };
+export type BestPhotosResponse = {
+    /** Whether Best Photos is used; off, the account's photos are not scored */
+    enabled: boolean;
+    /** Whether Best Photos appears in web sidebar */
+    sidebarWeb: boolean;
+};
 export type CastResponse = {
     /** Whether an administrator has turned casting off for this user */
     adminDisabled: boolean;
@@ -4683,6 +4691,36 @@ export type SharedLinksResponse = {
     /** Whether shared links appear in web sidebar */
     sidebarWeb: boolean;
 };
+export type SidebarResponse = {
+    /** Whether the web sidebar shows All albums */
+    allAlbums: boolean;
+    /** Whether the web sidebar shows All shared */
+    allShared: boolean;
+    /** Whether the web sidebar shows Archive */
+    archive: boolean;
+    /** Whether the web sidebar shows Documents */
+    documents: boolean;
+    /** Whether the web sidebar shows Explore */
+    explore: boolean;
+    /** Whether the web sidebar shows Favorites */
+    favorites: boolean;
+    /** Whether the web sidebar shows Library care */
+    libraryCare: boolean;
+    /** Whether the web sidebar shows Locked */
+    locked: boolean;
+    /** Whether the web sidebar shows Places */
+    places: boolean;
+    /** Whether the web sidebar shows recently opened albums */
+    recentAlbums: boolean;
+    /** How many recently opened albums the web sidebar lists */
+    recentAlbumsCount: number;
+    /** Whether the web sidebar shows shared spaces and partner libraries */
+    sharedSpaces: boolean;
+    /** Whether the web sidebar shows the support entry */
+    support: boolean;
+    /** Whether the web sidebar shows Trash */
+    trash: boolean;
+};
 export type TagsResponse = {
     /** Whether tags are enabled */
     enabled: boolean;
@@ -4696,6 +4734,7 @@ export type TrashPreferencesResponse = {
 export type UserPreferencesResponseDto = {
     albums: AlbumsResponse;
     backup?: BackupPreferencesResponse;
+    bestPhotos?: BestPhotosResponse;
     cast: CastResponse;
     clients?: ClientsResponse;
     cloudProcessing?: CloudProcessingResponse;
@@ -4731,6 +4770,7 @@ export type UserPreferencesResponseDto = {
     savedSearches?: SavedSearch[];
     search: SearchPreferencesResponse;
     sharedLinks: SharedLinksResponse;
+    sidebar?: SidebarResponse;
     tags: TagsResponse;
     trash: TrashPreferencesResponse;
 };
@@ -4754,6 +4794,12 @@ export type BackupSkipDeletedUpdate = {
 };
 export type BackupPreferencesUpdate = {
     skipDeleted?: BackupSkipDeletedUpdate;
+};
+export type BestPhotosUpdate = {
+    /** Whether Best Photos is used; off, the account's photos are not scored */
+    enabled?: boolean;
+    /** Whether Best Photos appears in web sidebar */
+    sidebarWeb?: boolean;
 };
 export type CastUpdate = {
     /** Administrator only: turn casting off for this user. Accepted only by the admin user preferences endpoint; ignored when a user updates their own preferences */
@@ -4908,6 +4954,36 @@ export type SharedLinksUpdate = {
     /** Whether shared links appear in web sidebar */
     sidebarWeb?: boolean;
 };
+export type SidebarUpdate = {
+    /** Whether the web sidebar shows All albums */
+    allAlbums?: boolean;
+    /** Whether the web sidebar shows All shared */
+    allShared?: boolean;
+    /** Whether the web sidebar shows Archive */
+    archive?: boolean;
+    /** Whether the web sidebar shows Documents */
+    documents?: boolean;
+    /** Whether the web sidebar shows Explore */
+    explore?: boolean;
+    /** Whether the web sidebar shows Favorites */
+    favorites?: boolean;
+    /** Whether the web sidebar shows Library care */
+    libraryCare?: boolean;
+    /** Whether the web sidebar shows Locked */
+    locked?: boolean;
+    /** Whether the web sidebar shows Places */
+    places?: boolean;
+    /** Whether the web sidebar shows recently opened albums */
+    recentAlbums?: boolean;
+    /** How many recently opened albums the web sidebar lists */
+    recentAlbumsCount?: number;
+    /** Whether the web sidebar shows shared spaces and partner libraries */
+    sharedSpaces?: boolean;
+    /** Whether the web sidebar shows the support entry */
+    support?: boolean;
+    /** Whether the web sidebar shows Trash */
+    trash?: boolean;
+};
 export type TagsUpdate = {
     /** Whether tags are enabled */
     enabled?: boolean;
@@ -4922,6 +4998,7 @@ export type UserPreferencesUpdateDto = {
     albums?: AlbumsUpdate;
     avatar?: AvatarUpdate;
     backup?: BackupPreferencesUpdate;
+    bestPhotos?: BestPhotosUpdate;
     cast?: CastUpdate;
     clients?: ClientsUpdate;
     cloudProcessing?: CloudProcessingUpdate;
@@ -4956,6 +5033,7 @@ export type UserPreferencesUpdateDto = {
     savedSearches?: SavedSearch[];
     search?: SearchPreferencesUpdate;
     sharedLinks?: SharedLinksUpdate;
+    sidebar?: SidebarUpdate;
     tags?: TagsUpdate;
     trash?: TrashPreferencesUpdate;
 };
@@ -9842,6 +9920,8 @@ export type UserConfigServerDto = {
     /** Login page message */
     loginPageMessage: string;
     loginPageMessageFormat?: LoginPageMessageFormat;
+    /** The server's own logo as an image data URL; empty shows the Frameleaf logo */
+    logo?: string;
     /** Server name shown in settings; empty uses the host name */
     name: string;
     /** Public users */
@@ -18684,6 +18764,8 @@ export type PublicConfigServerDto = {
     /** Login page message */
     loginPageMessage: string;
     loginPageMessageFormat?: LoginPageMessageFormat;
+    /** The server's own logo as an image data URL; empty shows the Frameleaf logo */
+    logo?: string;
     /** Server name shown in settings; empty uses the host name */
     name: string;
 };
@@ -19980,6 +20062,8 @@ export type ServerConfigDto = {
     placesRestoring: boolean;
     /** Whether public user registration is enabled */
     publicUsers: boolean;
+    /** The server's own logo as an image data URL, shown in place of the Frameleaf logo; empty when none is set */
+    serverLogo?: string;
     /** Server name set by an administrator; empty when none is set */
     serverName: string;
     /** Days a new shared link lasts by default on this server, unless the person sharing set their own; null: links never expire */

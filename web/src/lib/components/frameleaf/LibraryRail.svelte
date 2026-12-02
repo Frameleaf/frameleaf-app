@@ -47,6 +47,7 @@
   import {
     buildPhoneMenuDestinations,
     buildRailSections,
+    hiddenRailDestinations,
     currentPrimaryDestination,
     FOLDABLE_RAIL_SECTIONS,
     isDestinationCurrent,
@@ -546,7 +547,13 @@
    * order is kept, and Sort A to Z goes back. Pins and recents whose album this rail cannot see
    * (gone, out of reach, another workspace) are left out.
    */
-  const RAIL_RECENT_ALBUMS = 5;
+  // FL-1886: the account's own sidebar choices. Missing (an older server) reads as the usual sidebar.
+  const sidebarChoices = $derived(preferences?.sidebar);
+  const recentAlbumLimit = $derived(
+    sidebarChoices?.recentAlbums === false ? 0 : (sidebarChoices?.recentAlbumsCount ?? 5),
+  );
+  /** All albums heads the list of every album; off, both go and the pinned and recent albums stay. */
+  const showAllAlbums = $derived(sidebarChoices?.allAlbums !== false);
   const albumNodes = $derived(new Map(flattenAlbumTree(tree).map((node) => [node.id, node])));
   const findAlbumNode = (id: string) => albumNodes.get(id);
   // The pins as they will be once any save in flight lands, so a reorder never drops a pin made a moment ago.
@@ -566,7 +573,7 @@
       .filter((id) => !pinned.has(id))
       .map((id) => albumNodes.get(id))
       .filter((node): node is FrameleafAlbumNode => !!node)
-      .slice(0, RAIL_RECENT_ALBUMS);
+      .slice(0, recentAlbumLimit);
   });
   const savePinOrder = async (shown: string[], focusId?: string) => {
     // Pins this rail cannot see keep their place at the end.
@@ -642,21 +649,33 @@
   const isShortcutCurrent = (node: FrameleafAlbumNode) =>
     node.kind === 'space' ? isSpaceCurrent(node) : isAlbumCurrent(node);
 
+  const hiddenDestinations = $derived.by(() => {
+    const hidden = hiddenRailDestinations(
+      sidebarChoices,
+      (preferences?.bestPhotos?.enabled ?? true) && (preferences?.bestPhotos?.sidebarWeb ?? true),
+    );
+    // All albums stays in the list as the place the pinned and recent albums hang from (`showAllAlbums`).
+    hidden.delete('allAlbums');
+    return hidden;
+  });
   const sections = $derived(
-    buildRailSections({
-      search: featureFlagsManager.value.search || workspaceScope === LibraryViewScope.Design,
-      map: featureFlagsManager.value.map,
-      trash: featureFlagsManager.value.trash,
-      // Feature preferences are the account's own display choices, never permissions:
-      // hiding a destination here does not revoke data or API access.
-      recentlyAdded: !!preferences?.recentlyAdded.sidebarWeb,
-      people: !!preferences?.people.enabled && preferences.people.sidebarWeb,
-      pets: preferences?.pets?.sidebarWeb ?? true,
-      memories: !!preferences?.memories.enabled && preferences.memories.sidebarWeb,
-      tags: !!preferences?.tags.enabled && preferences.tags.sidebarWeb,
-      folders: !!preferences?.folders.enabled && preferences.folders.sidebarWeb,
-      sharedLinks: !!preferences?.sharedLinks.enabled && preferences.sharedLinks.sidebarWeb,
-    }),
+    buildRailSections(
+      {
+        search: featureFlagsManager.value.search || workspaceScope === LibraryViewScope.Design,
+        map: featureFlagsManager.value.map,
+        trash: featureFlagsManager.value.trash,
+        // Feature preferences are the account's own display choices, never permissions:
+        // hiding a destination here does not revoke data or API access.
+        recentlyAdded: !!preferences?.recentlyAdded.sidebarWeb,
+        people: !!preferences?.people.enabled && preferences.people.sidebarWeb,
+        pets: preferences?.pets?.sidebarWeb ?? true,
+        memories: !!preferences?.memories.enabled && preferences.memories.sidebarWeb,
+        tags: !!preferences?.tags.enabled && preferences.tags.sidebarWeb,
+        folders: !!preferences?.folders.enabled && preferences.folders.sidebarWeb,
+        sharedLinks: !!preferences?.sharedLinks.enabled && preferences.sharedLinks.sidebarWeb,
+      },
+      hiddenDestinations,
+    ).filter(({ id }) => id !== 'spaces' || sidebarChoices?.sharedSpaces !== false),
   );
 
   /** The list scrolls; the footer's entries stay at the foot of the rail (`sidebar-bottom`). */
@@ -1670,7 +1689,7 @@
           >
             {#each section.destinations as destination (destination.id)}
               <!-- With the rail open, All albums heads the album tree, below the shortcuts. -->
-              {#if destination.id !== 'allAlbums' || iconOnly}
+              {#if destination.id !== 'allAlbums' || (iconOnly && showAllAlbums)}
                 {@render destinationLink(destination)}
               {/if}
 
@@ -1711,7 +1730,7 @@
                   Every album, nested as it is on the Albums page: the place to move albums by dragging and
                   to drop photos on any of them. Pinned and Recent are shortcuts into it, not a replacement.
                 -->
-                {#if !iconOnly}
+                {#if !iconOnly && showAllAlbums}
                   {@render destinationLink(destination)}
                   {#if albumRoots.length > 0}
                     <div class="fl-tree fl-album-rows" role="group" aria-label={$t(destination.labelKey)}>

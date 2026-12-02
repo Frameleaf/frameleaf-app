@@ -28,6 +28,7 @@
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import TextArea from '$lib/components/frameleaf/settings/kit/TextArea.svelte';
   import SettingActions from '$lib/components/frameleaf/settings/SettingActions.svelte';
+  import Logo from '$lib/components/frameleaf/Logo.svelte';
   import WelcomeMessage from '$lib/components/frameleaf/WelcomeMessage.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -36,7 +37,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import { getAboutInfo, LoginPageMessageFormat } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiServerOutline } from '@mdi/js';
+  import { mdiImageOutline, mdiServerOutline } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -50,6 +51,34 @@
 
   /** The zone of the computer Frameleaf runs on, which "Same as this computer" means. */
   let computerZone = $state<string>();
+
+  // FL-1886: the server's own logo, kept in the settings as an image data URL (`server.logo`). The limits are the
+  // server's (`SERVER_LOGO_MAX_LENGTH`, `isServerLogo`), checked here so the reason is said beside the button.
+  const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
+  const LOGO_MAX_LENGTH = 200_000;
+  let logoInput = $state<HTMLInputElement>();
+  let logoError = $state('');
+  const chooseLogo = async (file: File | undefined) => {
+    if (!file) {
+      return;
+    }
+    if (!LOGO_TYPES.includes(file.type)) {
+      logoError = $t('frameleaf_server_identity_logo_wrong_type');
+      return;
+    }
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.addEventListener('load', () => resolve(String(reader.result)));
+      reader.addEventListener('error', () => reject(reader.error));
+      reader.readAsDataURL(file);
+    }).catch(() => '');
+    if (!url || url.length > LOGO_MAX_LENGTH) {
+      logoError = $t('frameleaf_server_identity_logo_too_large');
+      return;
+    }
+    logoError = '';
+    settingsDraft.draft.server.logo = url;
+  };
   onMount(() => {
     void getAboutInfo()
       .then((about) => (computerZone = about.systemTimeZone))
@@ -104,6 +133,49 @@
             {disabled}
             onChange={(value) => (settingsDraft.draft.server.name = value)}
           />
+        </Row>
+        <!-- FL-1886: the server's own logo in place of Frameleaf's, for everyone who uses this server. -->
+        <Row
+          label={$t('frameleaf_server_identity_logo')}
+          help={logoError ||
+            $t(server.logo ? 'frameleaf_server_identity_logo_own_help' : 'frameleaf_server_identity_logo_help')}
+        >
+          <div class="logo">
+            <span class="logo-preview">
+              <Logo
+                variant="lockup"
+                surface="auto"
+                custom={server.logo}
+                customName={$t('frameleaf_server_identity_logo')}
+                class="h-6"
+              />
+            </span>
+            <input
+              bind:this={logoInput}
+              type="file"
+              accept={LOGO_TYPES.join(',')}
+              hidden
+              onchange={(event) => {
+                void chooseLogo(event.currentTarget.files?.[0]);
+                event.currentTarget.value = '';
+              }}
+            />
+            <Button {disabled} onclick={() => logoInput?.click()}>
+              <Icon icon={mdiImageOutline} size="18" aria-hidden />
+              {$t(server.logo ? 'frameleaf_server_identity_logo_another' : 'frameleaf_server_identity_logo_choose')}
+            </Button>
+            {#if server.logo}
+              <Button
+                {disabled}
+                onclick={() => {
+                  logoError = '';
+                  settingsDraft.draft.server.logo = '';
+                }}
+              >
+                {$t('frameleaf_server_identity_logo_frameleaf')}
+              </Button>
+            {/if}
+          </div>
         </Row>
         <Row label={$t('frameleaf_server_identity_welcome')} help={$t('frameleaf_server_identity_welcome_help')}>
           <div class="area">
@@ -255,6 +327,23 @@
     display: grid;
     gap: var(--fl-space-6);
     min-width: 0;
+  }
+  .logo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--fl-space-3);
+  }
+  /* The logo as the top bar shows it. */
+  .logo-preview {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 var(--fl-space-4);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-canvas, transparent);
   }
   .area {
     width: 380px;

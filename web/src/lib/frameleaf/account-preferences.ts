@@ -55,6 +55,25 @@ export type AccountPreferencesDraft = {
   'cast.adminDisabled': boolean;
   'recentlyAdded.sidebarWeb': boolean;
   'pets.sidebarWeb': boolean;
+  /** FL-1886: off, Best Photos leaves the sidebar and Explore and the account's photos are not scored. */
+  'bestPhotos.enabled': boolean;
+  'bestPhotos.sidebarWeb': boolean;
+  /** FL-1886: the sidebar's other entries, each shown or hidden. */
+  'sidebar.favorites': boolean;
+  'sidebar.archive': boolean;
+  'sidebar.locked': boolean;
+  'sidebar.explore': boolean;
+  'sidebar.places': boolean;
+  'sidebar.documents': boolean;
+  'sidebar.libraryCare': boolean;
+  'sidebar.trash': boolean;
+  'sidebar.support': boolean;
+  'sidebar.allAlbums': boolean;
+  'sidebar.allShared': boolean;
+  'sidebar.sharedSpaces': boolean;
+  'sidebar.recentAlbums': boolean;
+  /** How many recently opened albums the sidebar lists: 3, 5 or 10. */
+  'sidebar.recentAlbumsCount': number;
   'emailNotifications.enabled': boolean;
   'emailNotifications.albumInvite': boolean;
   'emailNotifications.albumUpdate': boolean;
@@ -191,6 +210,22 @@ export const createDefaultDraft = (): AccountPreferencesDraft => ({
   'cast.adminDisabled': false,
   'recentlyAdded.sidebarWeb': true,
   'pets.sidebarWeb': true,
+  'bestPhotos.enabled': true,
+  'bestPhotos.sidebarWeb': true,
+  'sidebar.favorites': true,
+  'sidebar.archive': true,
+  'sidebar.locked': true,
+  'sidebar.explore': true,
+  'sidebar.places': true,
+  'sidebar.documents': true,
+  'sidebar.libraryCare': true,
+  'sidebar.trash': true,
+  'sidebar.support': true,
+  'sidebar.allAlbums': true,
+  'sidebar.allShared': true,
+  'sidebar.sharedSpaces': true,
+  'sidebar.recentAlbums': true,
+  'sidebar.recentAlbumsCount': 5,
   'emailNotifications.enabled': true,
   'emailNotifications.albumInvite': true,
   'emailNotifications.albumUpdate': true,
@@ -236,6 +271,22 @@ export const draftFromPreferences = (preferences: UserPreferencesResponseDto): A
   'cast.adminDisabled': preferences.cast.adminDisabled,
   'recentlyAdded.sidebarWeb': preferences.recentlyAdded.sidebarWeb,
   'pets.sidebarWeb': preferences.pets?.sidebarWeb ?? true,
+  'bestPhotos.enabled': preferences.bestPhotos?.enabled ?? true,
+  'bestPhotos.sidebarWeb': preferences.bestPhotos?.sidebarWeb ?? true,
+  'sidebar.favorites': preferences.sidebar?.favorites ?? true,
+  'sidebar.archive': preferences.sidebar?.archive ?? true,
+  'sidebar.locked': preferences.sidebar?.locked ?? true,
+  'sidebar.explore': preferences.sidebar?.explore ?? true,
+  'sidebar.places': preferences.sidebar?.places ?? true,
+  'sidebar.documents': preferences.sidebar?.documents ?? true,
+  'sidebar.libraryCare': preferences.sidebar?.libraryCare ?? true,
+  'sidebar.trash': preferences.sidebar?.trash ?? true,
+  'sidebar.support': preferences.sidebar?.support ?? true,
+  'sidebar.allAlbums': preferences.sidebar?.allAlbums ?? true,
+  'sidebar.allShared': preferences.sidebar?.allShared ?? true,
+  'sidebar.sharedSpaces': preferences.sidebar?.sharedSpaces ?? true,
+  'sidebar.recentAlbums': preferences.sidebar?.recentAlbums ?? true,
+  'sidebar.recentAlbumsCount': preferences.sidebar?.recentAlbumsCount ?? 5,
   'emailNotifications.enabled': preferences.emailNotifications.enabled,
   'emailNotifications.albumInvite': preferences.emailNotifications.albumInvite,
   'emailNotifications.albumUpdate': preferences.emailNotifications.albumUpdate,

@@ -2005,6 +2005,28 @@ export type UserPreferences = {
   pets: {
     sidebarWeb: boolean;
   };
+  /** FL-1886: off, the person's photos are not scored and Best Photos leaves their sidebar. */
+  bestPhotos: {
+    enabled: boolean;
+    sidebarWeb: boolean;
+  };
+  /** FL-1886: the Library sidebar's other entries, each shown or hidden. Display choices only, never permissions. */
+  sidebar: {
+    favorites: boolean;
+    archive: boolean;
+    locked: boolean;
+    explore: boolean;
+    places: boolean;
+    documents: boolean;
+    libraryCare: boolean;
+    trash: boolean;
+    support: boolean;
+    allAlbums: boolean;
+    allShared: boolean;
+    sharedSpaces: boolean;
+    recentAlbums: boolean;
+    recentAlbumsCount: number;
+  };
   /** FL-517: how long Locked photos stay open after the PIN unlocks them (5, 15 or 60 minutes). */
   lockedPin: {
     relockMinutes: number;

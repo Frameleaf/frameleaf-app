@@ -262,6 +262,13 @@ const ServerConfigSchema = z
     // FL-426: an app shows a plain message as typed, and cleans formatted text before showing it
     loginPageMessageFormat: LoginPageMessageFormatSchema,
     serverName: z.string().describe('Server name set by an administrator; empty when none is set'),
+    // always sent; optional in the schema so clients built before FL-1886 keep compiling
+    serverLogo: z
+      .string()
+      .optional()
+      .describe(
+        "The server's own logo as an image data URL, shown in place of the Frameleaf logo; empty when none is set",
+      ),
     trashDays: z.int().describe('Number of days before trashed assets are permanently deleted'),
     // FL-922: so the link form and each person's preferences can show what the administrator set
     sharedLinkDefaultExpiryDays: z

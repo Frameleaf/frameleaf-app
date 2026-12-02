@@ -395,6 +395,7 @@ export const adminConfigDefaults = {
   server: {
     name: '',
     externalDomain: '',
+    logo: '',
     loginPageMessage: '',
     loginPageMessageFormat: 'plain',
     timeZone: '',

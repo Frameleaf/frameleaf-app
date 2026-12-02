@@ -241,6 +241,8 @@ describe('config controllers', () => {
       // FL-426: and how the sign-in page shows that message.
       expect(body.server).toEqual({
         name: defaults.server.name,
+        // FL-1886: the server's own logo is on the sign-in page too
+        logo: defaults.server.logo,
         loginPageMessage: defaults.server.loginPageMessage,
         loginPageMessageFormat: defaults.server.loginPageMessageFormat,
       });

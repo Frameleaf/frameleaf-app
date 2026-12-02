@@ -1235,6 +1235,12 @@
   "preferences.backup.skipDeleted.enabled": {
     "type": "boolean"
   },
+  "preferences.bestPhotos.enabled": {
+    "type": "boolean"
+  },
+  "preferences.bestPhotos.sidebarWeb": {
+    "type": "boolean"
+  },
   "preferences.cast.adminDisabled": {
     "type": "boolean"
   },
@@ -1475,6 +1481,50 @@
   "preferences.sharedLinks.sidebarWeb": {
     "type": "boolean"
   },
+  "preferences.sidebar.allAlbums": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.allShared": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.archive": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.documents": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.explore": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.favorites": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.libraryCare": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.locked": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.places": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.recentAlbums": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.recentAlbumsCount": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 10
+  },
+  "preferences.sidebar.sharedSpaces": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.support": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.trash": {
+    "type": "boolean"
+  },
   "preferences.tags.enabled": {
     "type": "boolean"
   },
@@ -1505,6 +1555,9 @@
       "plain",
       "html"
     ]
+  },
+  "server.logo": {
+    "type": "string"
   },
   "server.name": {
     "type": "string"

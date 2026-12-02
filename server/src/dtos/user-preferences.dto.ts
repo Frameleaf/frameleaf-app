@@ -338,6 +338,37 @@ const PetsUpdateSchema = z
   })
   .optional()
   .meta({ id: 'PetsUpdate' });
+const BestPhotosUpdateSchema = z
+  .object({
+    enabled: z.boolean().optional().describe("Whether Best Photos is used; off, the account's photos are not scored"),
+    sidebarWeb: z.boolean().optional().describe('Whether Best Photos appears in web sidebar'),
+  })
+  .optional()
+  .meta({ id: 'BestPhotosUpdate' });
+const SidebarUpdateSchema = z
+  .object({
+    favorites: z.boolean().optional().describe('Whether the web sidebar shows Favorites'),
+    archive: z.boolean().optional().describe('Whether the web sidebar shows Archive'),
+    locked: z.boolean().optional().describe('Whether the web sidebar shows Locked'),
+    explore: z.boolean().optional().describe('Whether the web sidebar shows Explore'),
+    places: z.boolean().optional().describe('Whether the web sidebar shows Places'),
+    documents: z.boolean().optional().describe('Whether the web sidebar shows Documents'),
+    libraryCare: z.boolean().optional().describe('Whether the web sidebar shows Library care'),
+    trash: z.boolean().optional().describe('Whether the web sidebar shows Trash'),
+    support: z.boolean().optional().describe('Whether the web sidebar shows the support entry'),
+    allAlbums: z.boolean().optional().describe('Whether the web sidebar shows All albums'),
+    allShared: z.boolean().optional().describe('Whether the web sidebar shows All shared'),
+    sharedSpaces: z.boolean().optional().describe('Whether the web sidebar shows shared spaces and partner libraries'),
+    recentAlbums: z.boolean().optional().describe('Whether the web sidebar shows recently opened albums'),
+    recentAlbumsCount: z
+      .int()
+      .min(1)
+      .max(10)
+      .optional()
+      .describe('How many recently opened albums the web sidebar lists'),
+  })
+  .optional()
+  .meta({ id: 'SidebarUpdate' });
 
 const LIBRARY_VIEW_GROUPS = new Set(['none', 'day', 'month', 'year']);
 
@@ -431,6 +462,8 @@ const UserPreferencesUpdateSchema = z
     recentlyAdded: RecentlyAddedUpdateSchema,
     libraryView: LibraryViewUpdateSchema.meta(new HistoryBuilder().added('v3.5.0').getExtensions()),
     pets: PetsUpdateSchema,
+    bestPhotos: BestPhotosUpdateSchema,
+    sidebar: SidebarUpdateSchema,
     lockedPin: LockedPinUpdateSchema,
     savedSearches: SavedSearchesUpdateSchema.meta(new HistoryBuilder().added('v3.2.0').getExtensions()),
     duplicates: DuplicatesUpdateSchema,
@@ -656,6 +689,30 @@ const PetsResponseSchema = z
     sidebarWeb: z.boolean().describe('Whether pets appear in web sidebar'),
   })
   .meta({ id: 'PetsResponse' });
+const BestPhotosResponseSchema = z
+  .object({
+    enabled: z.boolean().describe("Whether Best Photos is used; off, the account's photos are not scored"),
+    sidebarWeb: z.boolean().describe('Whether Best Photos appears in web sidebar'),
+  })
+  .meta({ id: 'BestPhotosResponse' });
+const SidebarResponseSchema = z
+  .object({
+    favorites: z.boolean().describe('Whether the web sidebar shows Favorites'),
+    archive: z.boolean().describe('Whether the web sidebar shows Archive'),
+    locked: z.boolean().describe('Whether the web sidebar shows Locked'),
+    explore: z.boolean().describe('Whether the web sidebar shows Explore'),
+    places: z.boolean().describe('Whether the web sidebar shows Places'),
+    documents: z.boolean().describe('Whether the web sidebar shows Documents'),
+    libraryCare: z.boolean().describe('Whether the web sidebar shows Library care'),
+    trash: z.boolean().describe('Whether the web sidebar shows Trash'),
+    support: z.boolean().describe('Whether the web sidebar shows the support entry'),
+    allAlbums: z.boolean().describe('Whether the web sidebar shows All albums'),
+    allShared: z.boolean().describe('Whether the web sidebar shows All shared'),
+    sharedSpaces: z.boolean().describe('Whether the web sidebar shows shared spaces and partner libraries'),
+    recentAlbums: z.boolean().describe('Whether the web sidebar shows recently opened albums'),
+    recentAlbumsCount: z.int().describe('How many recently opened albums the web sidebar lists'),
+  })
+  .meta({ id: 'SidebarResponse' });
 
 const LibraryViewResponseSchema = z
   .object({
@@ -718,6 +775,9 @@ const UserPreferencesResponseSchema = z
     libraryView: LibraryViewResponseSchema.optional().meta(new HistoryBuilder().added('v3.5.0').getExtensions()),
     // always sent; optional in the schema so clients built before it existed keep compiling
     pets: PetsResponseSchema.optional(),
+    // always sent; optional in the schema so clients built before FL-1886 keep compiling
+    bestPhotos: BestPhotosResponseSchema.optional(),
+    sidebar: SidebarResponseSchema.optional(),
     // always sent; optional in the schema so older clients keep compiling (FL-517)
     lockedPin: LockedPinResponseSchema.optional(),
     // always sent; optional in the schema so clients built before FL-49 keep compiling

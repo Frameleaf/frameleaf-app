@@ -922,6 +922,15 @@ where
   and not exists (
     select
     from
+      user_metadata
+    where
+      user_metadata."userId" = asset."ownerId"
+      and user_metadata.key = 'preferences'
+      and user_metadata.value -> 'bestPhotos' ->> 'enabled' = 'false'
+  )
+  and not exists (
+    select
+    from
       "asset_best_photo_score"
     where
       "asset_best_photo_score"."assetId" = "asset"."id"

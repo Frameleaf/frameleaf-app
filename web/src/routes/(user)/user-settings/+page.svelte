@@ -46,7 +46,9 @@
       isAdmin: authManager.user.isAdmin,
     });
     // A member never sees a backup section, so the host keeps such an address in its place too.
-    return isPlaceArea(presentedArea(area, section)) || (!authManager.user.isAdmin && isPlaceArea(area));
+    return (
+      isPlaceArea(presentedArea(area, section), section) || (!authManager.user.isAdmin && isPlaceArea(area, section))
+    );
   });
 
   // Made here, above both frames, so crossing between them keeps the saved values and the draft.

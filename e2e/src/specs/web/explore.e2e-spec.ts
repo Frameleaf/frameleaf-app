@@ -165,10 +165,18 @@ test.describe('Explore', () => {
     // scores. Give one item five stars, let its jobs finish, and clear any score all the same: a rated
     // library with nothing scored.
     // FL-1870: each queue may take its full wait on a busy runner, so the test's own limit covers them all.
-    test.setTimeout(uploadQueues.length * 60_000 + 60_000);
+    // FL-1886: the faces made in beforeAll ask for merge suggestions a minute later (FL-1790,
+    // `MERGE_CANDIDATES_DELAY_MS`), on the background queue. Waiting only the usual minute for it raced that
+    // delay, and lost it every time on a retry, which starts straight after beforeAll.
+    const mergeSuggestionsDelay = 60_000;
+    test.setTimeout(uploadQueues.length * 60_000 + mergeSuggestionsDelay + 60_000);
     await updateAsset({ id: first.id, updateAssetDto: { rating: 5 } }, { headers: asBearerAuth(admin.accessToken) });
     for (const queue of uploadQueues) {
-      await utils.waitForQueueFinish(admin.accessToken, queue);
+      await utils.waitForQueueFinish(
+        admin.accessToken,
+        queue,
+        queue === 'backgroundTask' ? mergeSuggestionsDelay + 60_000 : undefined,
+      );
     }
     const client = await utils.connectDatabase();
     await client.query('DELETE FROM public.asset_best_photo_score');

@@ -176,16 +176,17 @@ describe('the Command Center (FL-71)', () => {
     expect(screen.getByRole('button', { name: 'Collapse settings navigation' })).toBeInTheDocument();
     expect(screen.getByText('Administrator')).toBeInTheDocument();
     const names = areaNames();
-    // FL-1806: the Overview, then You, Library and Server; the places (Import, Library care, Tools,
-    // Trash) are on the library rail instead.
+    // FL-1806: the Overview, then You, Library and Server; the places (Library care, Tools, Trash) are
+    // on the library rail instead. FL-1886: Import is back in the list, after Storage & originals.
     expect(groupNames()).toEqual(['Settings', 'You', 'Library', 'Server']);
     expect(names.slice(0, 4)).toEqual(['Overview', 'Your preferences', 'Your sign-in & privacy', 'Change history']);
     expect(names[4]).toBe('Library analytics');
     expect(names).toContain('Backup');
     expect(names.indexOf('Notifications')).toBeGreaterThan(names.indexOf('Backup'));
-    for (const place of ['Import', 'Library care', 'Tools', 'Trash']) {
+    for (const place of ['Library care', 'Tools', 'Trash']) {
       expect(names).not.toContain(place);
     }
+    expect(names.indexOf('Import')).toBe(names.indexOf('Storage & originals') + 1);
     expect(screen.getByRole('button', { name: 'Storage & originals' })).toHaveAttribute('aria-current', 'page');
   });
 
@@ -431,6 +432,7 @@ describe('the Command Center (FL-71)', () => {
       'Your preferences',
       'Your sign-in & privacy',
       'Change history',
+      'Import',
       'People & sharing',
       'Notifications',
     ]);
@@ -643,9 +645,19 @@ describe('the Command Center (FL-71)', () => {
     });
   });
 
-  it('opens Import, Library care, its tools and Trash as places, without the Settings list (FL-1806)', () => {
+  it('opens Import inside Settings, with its tools kept under Utilities (FL-1886)', () => {
+    for (const address of ['/user-settings?area=backup', '/user-settings?area=utilities&section=icloud']) {
+      open(address);
+      const { unmount } = render(SettingsHost, { sections });
+      expect(screen.getByRole('navigation', { name: 'Settings navigation' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Import' })).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByRole('button', { name: 'Import' })).toHaveClass('selected');
+      unmount();
+    }
+  });
+
+  it('opens Library care, its tools and Trash as places, without the Settings list (FL-1806)', () => {
     for (const [address, name] of [
-      ['/user-settings?area=backup', 'Import'],
       ['/user-settings?area=care', 'Library care'],
       ['/user-settings?area=utilities&section=duplicates&from=care', 'Library care'],
       ['/user-settings?area=trash', 'Trash'],

@@ -355,8 +355,12 @@
    * of Backup (design review finding 66) and a repair tool opened from Library care stays there.
    */
   const area = $derived(careTool ? 'care' : presentedArea(addressArea, selected?.key));
-  /** FL-1806: Import, Library care and Trash are places beside the library rail, not Settings. */
-  const place = $derived(isPlaceArea(area));
+  /** FL-1806: Library care and Trash are places beside the library rail, not Settings. */
+  const place = $derived(isPlaceArea(area, page.url.searchParams.get('section')));
+  /** FL-1886: Import's tools kept under Utilities (iCloud Photos, the phone apps) show as part of Import. */
+  const navArea = $derived(
+    area === 'utilities' && isImportTool(page.url.searchParams.get('section')) ? 'backup' : area,
+  );
   /** FL-1808: iCloud Photos and the phone apps belong to Import; the other tools to Library care. */
   const placeTitle = $derived(
     area === 'utilities' && isImportTool(page.url.searchParams.get('section'))
@@ -866,10 +870,10 @@
               <button
                 type="button"
                 class="area"
-                class:selected={item.id === area}
+                class:selected={item.id === navArea}
                 aria-label={areaCopy[item.id].title}
                 title={areaCopy[item.id].title}
-                aria-current={item.id === area ? 'page' : undefined}
+                aria-current={item.id === navArea ? 'page' : undefined}
                 onclick={() => navigate(item.id)}
               >
                 <!-- UI review 2026-10-30 P3: a plain icon, as in the main rail (green when selected or hovered). -->

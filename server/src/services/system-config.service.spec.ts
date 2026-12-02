@@ -337,6 +337,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
   server: {
     name: '',
     externalDomain: '',
+    logo: '',
     loginPageMessage: '',
     loginPageMessageFormat: LoginPageMessageFormat.Plain,
     timeZone: '',

@@ -77,6 +77,8 @@
     memories: ExploreMemoryCard[];
     albums: AlbumResponseDto[];
     bestPhotos: ExploreBestPhotosPreview;
+    /** FL-1886: false when the account turned Best Photos off; its card goes and the shortcuts take the row. */
+    showBestPhotos?: boolean;
     shortcutCounts: ExploreShortcutCounts;
     /** Items the account can see in the library, when known; 0 shows the empty state. */
     libraryTotal?: number | null;
@@ -99,6 +101,7 @@
     memories,
     albums,
     bestPhotos,
+    showBestPhotos = true,
     shortcutCounts,
     libraryTotal = null,
     failed = {},
@@ -225,30 +228,32 @@
     {/if}
 
     <section class="el-section el-rise" style="--i: 1" aria-label={$t('frameleaf_explore_highlights_label')}>
-      <div class="el-highlights">
-        <a class="el-best fl-continuous-corners" href={Route.bestPhotos()}>
-          <!-- The one wide card: a thumbnail stretched across it would be soft. -->
-          {@render cover(bestPhotos.cover?.id, AssetMediaSize.Preview)}
-          <span class="el-cover-shade"></span>
-          <span class="el-best-copy">
-            <span class="el-overline"
-              ><Icon icon={mdiStarOutline} size="16" aria-hidden="true" /> {$t('best_photos')}</span
-            >
-            <strong>{$t('frameleaf_explore_highlight_copy')}</strong>
-            <!--
+      <div class="el-highlights" class:is-plain={!showBestPhotos}>
+        {#if showBestPhotos}
+          <a class="el-best fl-continuous-corners" href={Route.bestPhotos()}>
+            <!-- The one wide card: a thumbnail stretched across it would be soft. -->
+            {@render cover(bestPhotos.cover?.id, AssetMediaSize.Preview)}
+            <span class="el-cover-shade"></span>
+            <span class="el-best-copy">
+              <span class="el-overline"
+                ><Icon icon={mdiStarOutline} size="16" aria-hidden="true" /> {$t('best_photos')}</span
+              >
+              <strong>{$t('frameleaf_explore_highlight_copy')}</strong>
+              <!--
               The page's data has arrived by the time this renders, so a missing total is a count
               that could not be read, never one still loading: the card keeps its invitation.
             -->
-            <small>
-              {#if bestPhotos.total !== null && bestPhotos.total > 0}
-                {$t('frameleaf_explore_highlight_ready', { values: { count: bestPhotos.total } })}
-              {:else}
-                {$t('frameleaf_explore_highlight_empty')}
-              {/if}
-            </small>
-          </span>
-          <span class="el-cover-arrow"><Icon icon={mdiChevronRight} aria-hidden="true" /></span>
-        </a>
+              <small>
+                {#if bestPhotos.total !== null && bestPhotos.total > 0}
+                  {$t('frameleaf_explore_highlight_ready', { values: { count: bestPhotos.total } })}
+                {:else}
+                  {$t('frameleaf_explore_highlight_empty')}
+                {/if}
+              </small>
+            </span>
+            <span class="el-cover-arrow"><Icon icon={mdiChevronRight} aria-hidden="true" /></span>
+          </a>
+        {/if}
         <div class="el-shortcuts">
           {#each shortcuts as shortcut (shortcut.id)}
             <a class="el-shortcut" href={shortcut.href}>
@@ -608,6 +613,12 @@
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr);
     gap: 18px;
+  }
+  .el-highlights.is-plain {
+    grid-template-columns: 1fr;
+  }
+  .el-highlights.is-plain .el-shortcuts {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   }
   .el-best {
     position: relative;

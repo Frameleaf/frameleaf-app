@@ -21,6 +21,7 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { serverLogo } from '$lib/frameleaf/server-logo';
   import { Route } from '$lib/route';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import { notificationManager } from '$lib/stores/notification-manager.svelte';
@@ -296,6 +297,7 @@
             variant={mediaQueryManager.isFullSidebar && !phone.current ? 'inline' : 'icon'}
             theme={appTheme}
             decorative
+            custom={serverLogo()}
             class="h-8"
           />
         </a>

@@ -22,7 +22,6 @@ import {
   mdiStarOutline,
   mdiTagMultipleOutline,
   mdiTextBoxSearchOutline,
-  mdiTrayArrowDown,
   mdiViewDashboardOutline,
 } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
@@ -190,12 +189,13 @@ export const currentPrimaryDestination = (pathname: string, proContext = false):
  *   Explore: Explore, People & pets, Places & map, Memories, Documents, Tags, Folders
  *   Albums (+ New album): All albums, each collection with its albums, All shared, Shared links
  *   Shared spaces (+ New shared space)
- *   Import, Library care, Trash, Settings, Support
+ *   Library care, Trash, Settings, Support
  *
  * FL-1806 (approved 2026-11-26): the rail has no Tools section. Clients is always in the top bar
  * and RAW support opens from Clients; Workflows is part of Library care. "People & pets" opens
- * People and "Places & map" opens Places (Pets and the Map are one click from each). Import,
- * Library care and Trash are places: they open beside this rail, not inside Settings.
+ * People and "Places & map" opens Places (Pets and the Map are one click from each). Library
+ * care and Trash are places: they open beside this rail, not inside Settings. Import is back in
+ * Settings (FL-1886), and an account can take any entry but Library and Settings out of its rail.
  *
  * Each labelled section folds away from its heading, remembered per device
  * (`RAIL_CLOSED_SECTIONS_KEY`); the icon-only rail always shows everything.
@@ -230,7 +230,6 @@ export type RailDestinationId =
   | 'folders'
   | 'documents'
   | 'allShared'
-  | 'import'
   | 'trash'
   | 'libraryCare'
   | 'settings'
@@ -298,10 +297,45 @@ const destination = (
   options: { exact?: boolean } = {},
 ): RailDestination => ({ id, labelKey, icon, href, ...options });
 
-export const buildRailSections = (capabilities: RailCapabilities): RailSection[] => {
+/**
+ * FL-1886: the entries an account can take out of its own sidebar besides the tools (`*.sidebarWeb`). Each is a
+ * field of the `sidebar` preference named after its rail entry. Library and Settings always stay.
+ */
+export const SIDEBAR_PLACES = Object.freeze([
+  'favorites',
+  'archive',
+  'locked',
+  'explore',
+  'places',
+  'documents',
+  'libraryCare',
+  'trash',
+  'support',
+] as const satisfies readonly RailDestinationId[]);
+const SIDEBAR_SWITCHES = [...SIDEBAR_PLACES, 'allAlbums', 'allShared'] as const;
+
+/** The rail entries an account's sidebar choices hide. Display choices only: every page still opens by its address. */
+export const hiddenRailDestinations = (
+  sidebar: Partial<Record<(typeof SIDEBAR_SWITCHES)[number], boolean>> | undefined,
+  bestPhotos = true,
+): Set<RailDestinationId> =>
+  new Set<RailDestinationId>([
+    ...SIDEBAR_SWITCHES.filter((id) => sidebar?.[id] === false),
+    ...(bestPhotos ? [] : (['bestPhotos'] as const)),
+  ]);
+
+/**
+ * `hidden`: entries the account took out of its own sidebar (`hiddenRailDestinations`). The command palette
+ * passes none, so a hidden page is still found by searching. A labelled section left with nothing is dropped,
+ * except Shared spaces, whose entries the rail adds itself.
+ */
+export const buildRailSections = (
+  capabilities: RailCapabilities,
+  hidden: ReadonlySet<RailDestinationId> = new Set(),
+): RailSection[] => {
   const keep = (available: boolean, value: RailDestination) => (available ? [value] : []);
 
-  return [
+  const sections: RailSection[] = [
     {
       id: 'library',
       destinations: [
@@ -374,7 +408,6 @@ export const buildRailSections = (capabilities: RailCapabilities): RailSection[]
     {
       id: 'footer',
       destinations: [
-        destination('import', 'frameleaf_settings_area_backup', mdiTrayArrowDown, Route.importPlace()),
         // One entry into Library care, the page that lists every repair and tidying tool.
         destination('libraryCare', 'frameleaf_library_care', mdiShieldCheckOutline, Route.libraryCare()),
         ...keep(capabilities.trash, destination('trash', 'trash', mdiDeleteOutline, Route.trash())),
@@ -383,6 +416,9 @@ export const buildRailSections = (capabilities: RailCapabilities): RailSection[]
       ],
     },
   ];
+  return sections
+    .map((section) => ({ ...section, destinations: section.destinations.filter(({ id }) => !hidden.has(id)) }))
+    .filter((section) => section.destinations.length > 0 || section.id === 'spaces');
 };
 
 const ALSO_CURRENT: Partial<Record<RailDestinationId, string[]>> = {
@@ -392,15 +428,14 @@ const ALSO_CURRENT: Partial<Record<RailDestinationId, string[]>> = {
 
 /** The rail entry a Command Center area belongs to when it is a place rather than a setting (FL-1806). */
 const PLACE_OF_AREA: Partial<Record<string, RailDestinationId>> = {
-  backup: 'import',
   care: 'libraryCare',
   utilities: 'libraryCare',
   trash: 'trash',
 };
 const placeOfArea = (area: string | null, section: string | null): RailDestinationId | undefined => {
-  // FL-1808: iCloud Photos and the phone apps are ways photos come in, so they belong to Import.
+  // FL-1808, FL-1886: iCloud Photos and the phone apps belong to Import, which is part of Settings.
   if (area === 'utilities' && isImportTool(section)) {
-    return 'import';
+    return undefined;
   }
   return area ? PLACE_OF_AREA[area] : undefined;
 };
@@ -415,13 +450,13 @@ export const isDestinationCurrent = (current: string | URL, destination: RailDes
   const url = new URL(current, 'https://frameleaf.local');
   const target = new URL(destination.href, url);
   if (url.pathname === '/user-settings') {
-    // FL-1806: Import, Library care and Trash are places with their own rail entries; Settings is
+    // FL-1806: Library care and Trash are places with their own rail entries; Settings is
     // current everywhere else in the Command Center.
     const place = placeOfArea(url.searchParams.get('area'), url.searchParams.get('section'));
     if (destination.id === 'settings') {
       return !place;
     }
-    if (['import', 'libraryCare', 'trash'].includes(destination.id)) {
+    if (['libraryCare', 'trash'].includes(destination.id)) {
       return place === destination.id;
     }
   }
