@@ -1073,7 +1073,7 @@ try {
       { id: 'room', status: 'problem', code: 'insufficient_docker_space', facts: { needed: 8 * 1024 ** 3, free: 3.1 * 1024 ** 3 } },
       { id: 'media', status: 'ok', facts: { free: 3 * 1024 ** 4 } },
       { id: 'port', status: 'ok', facts: { port: 2287 } },
-      { id: 'downloads', status: 'problem', code: 'download_host_unreachable', detail: 'ghcr.io' },
+      { id: 'downloads', status: 'problem', code: 'download_host_unreachable', detail: 'docker.io' },
       { id: 'memory', status: 'warning', code: 'low_memory', facts: { bytes: 4 * 1024 ** 3, ml: true } },
       { id: 'unraid', status: 'warning', code: 'dockerman_templates_unmapped' },
     ];

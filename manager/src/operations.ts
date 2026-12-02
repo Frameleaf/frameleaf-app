@@ -37,6 +37,7 @@ import {
   Refusal,
   containerId,
   databaseImageChangeAllowed,
+  sameImage,
   databaseImageMove,
   digest,
   postgresMajor,
@@ -1369,7 +1370,9 @@ export class Operations {
   private async downloadsCheck(checks: ServerCheck): Promise<void> {
     await checks.run('downloads', async () => {
       const answered = await Promise.all(DOWNLOAD_HOSTS.map((host) => this.probes.reaches(downloadUrl(host)).catch(() => false)));
-      const silent = DOWNLOAD_HOSTS.find((_, index) => !answered[index]);
+      const reached = (host: (typeof DOWNLOAD_HOSTS)[number]) => answered[DOWNLOAD_HOSTS.indexOf(host)];
+      // FL-1885: the images come from Docker Hub, or from GHCR when Docker Hub does not have them: one is enough.
+      const silent = !reached('github.com') ? 'github.com' : !reached('docker.io') && !reached('ghcr.io') ? 'docker.io' : undefined;
       if (silent) throw new Refusal('download_host_unreachable', 503, silent);
     });
   }
@@ -2500,7 +2503,7 @@ export class Operations {
     const moving = operation.receipts['database-move-intent'] as DatabaseMoveIntent | undefined;
     const postgres = moving?.from.image ?? JSON.parse(await readFile(join(this.directory(), 'compose.json'), 'utf8')).services.database.image;
     const databaseAllowed = (nas: VerifiedRelease['nas']) =>
-      moving ? nas.images.postgres === moving.to.image : databaseImageChangeAllowed(postgres, nas) || databaseImageMove(postgres, nas);
+      moving ? sameImage(nas.images.postgres, moving.to.image) : databaseImageChangeAllowed(postgres, nas) || databaseImageMove(postgres, nas);
     let release: VerifiedRelease | undefined;
     const newer = (await this.releases.available())
       .map(({ tag }) => tag)
@@ -2708,7 +2711,7 @@ export class Operations {
       const previousImage: string = oldCompose.services.database.image;
       if (!databaseImageChangeAllowed(previousImage, review.release.nas))
         throw new Refusal('database_image_change_unsupported');
-      if (previousImage !== review.release.nas.images.postgres) {
+      if (!sameImage(previousImage, review.release.nas.images.postgres)) {
         if (!operation.completed.includes('database-checkpoint')) throw new Refusal('database_checkpoint_required');
         operation.receipts['database-image-change'] = { from: previousImage, to: review.release.nas.images.postgres };
         console.error(`manager: ${review.release.nas.tag} replaces the database image in place (${previousImage} -> ${review.release.nas.images.postgres}); checkpoint ${String(operation.receipts['database-checkpoint'])} precedes it`);
@@ -2772,7 +2775,7 @@ export class Operations {
         if (operation.receipts['release-start-state'] === undefined) operation.receipts['release-start-state'] = 'prepared';
         this.store.save(operation);
       }
-      if (intent.to.image !== move.release.nas.images.postgres) throw new Refusal('database_move_target_changed');
+      if (!sameImage(intent.to.image, move.release.nas.images.postgres)) throw new Refusal('database_move_target_changed');
       // Every attempt restores into a folder of its own: an interrupted one may have left a partial restore.
       const databasePath = await this.databaseStorage.allocate(move.databaseRoot, move.current.id, intent.bytes);
       intent.attempts.push(databasePath);
@@ -2823,7 +2826,7 @@ export class Operations {
     const release = await this.releases.acquire(current.release);
     const image: string = JSON.parse(await readFile(join(this.directory(), 'compose.json'), 'utf8')).services.database.image;
     // The move keeps the engine: an installed image the release no longer names is an update's job.
-    if (image !== release.nas.images.postgres) throw new Refusal('database_image_changed');
+    if (!sameImage(image, release.nas.images.postgres)) throw new Refusal('database_image_changed');
     const bytes = await this.databaseMoveBytes(await this.targetDatabase(current));
     const requiredBytes = 2 * bytes;
     const { filesystem } = await this.databaseStorage.validate(databaseRoot, requiredBytes, current.id);
@@ -2889,7 +2892,7 @@ export class Operations {
         return this.backups.snapshot(await this.checkpoint(operation), operation.id);
       });
       const image: string = JSON.parse(await readFile(join(this.directory(), 'compose.json'), 'utf8')).services.database.image;
-      if (!operation.receipts['database-move-intent'] && image !== review.release.nas.images.postgres)
+      if (!operation.receipts['database-move-intent'] && !sameImage(image, review.release.nas.images.postgres))
         throw new Refusal('database_image_changed');
       moved = await this.moveDatabase(operation, review);
     } catch (error) {
@@ -3092,7 +3095,7 @@ export class Operations {
         c.Config.Labels?.['com.docker.compose.service'] === 'frameleaf-server',
     );
     // No container of the target's image means the target server never ran.
-    if (!server || server.Config.Image !== review.release.nas.images.server) return false;
+    if (!server || !sameImage(server.Config.Image, review.release.nas.images.server)) return false;
     const health = server.State.Health;
     if (!health) return server.State.Running;
     return health.Status === 'healthy' || !!health.Log?.some((probe) => probe.ExitCode === 0);

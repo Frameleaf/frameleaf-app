@@ -77,6 +77,27 @@ test('starting pulls only the pinned images this host is missing, so a resumed s
   }
 });
 
+test('a Docker Hub image already on the host is not pulled again', async () => {
+  // FL-1885: `docker image ls` lists docker.io/frameleaf/… as frameleaf/…; starting must not need the registry.
+  const digest = `sha256:${'e'.repeat(64)}`;
+  const directory = await stack({
+    database: { image: `docker.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7@${digest}` },
+    'frameleaf-server': { image: `docker.io/frameleaf/frameleaf-server@${digest}` },
+    'frameleaf-machine-learning': { image: `docker.io/frameleaf/frameleaf-machine-learning@${digest}` },
+  });
+  const calls: string[][] = [];
+  const docker = new Docker((_binary, args) => {
+    calls.push(args);
+    return Promise.resolve(args[1] === 'ls' ? `frameleaf/frameleaf-postgres@${digest}\nframeleaf/frameleaf-server@${digest}\n` : '');
+  });
+  try {
+    await docker.compose(directory, project, 'up');
+    assert.deepEqual(calls.filter((a) => a[0] === 'pull'), [['pull', `docker.io/frameleaf/frameleaf-machine-learning@${digest}`]]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('a tagged, digest-pinned image already on the host is not pulled again', async () => {
   const digest = `sha256:${'d'.repeat(64)}`;
   const directory = await stack({ database: { image: `ghcr.io/frameleaf/frameleaf-postgres:19beta4-pgvector0.8.7@${digest}` } });

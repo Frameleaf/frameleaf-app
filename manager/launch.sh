@@ -1,9 +1,9 @@
 #!/bin/sh
-# Usage: sh launch.sh ghcr.io/frameleaf/frameleaf-manager:latest MANAGER_ORIGIN [FOLDER_ROOT] [LAN_ADDRESS]
+# Usage: sh launch.sh frameleaf/frameleaf-manager:latest MANAGER_ORIGIN [FOLDER_ROOT] [LAN_ADDRESS]
 #   Folders are chosen and created in Manager, inside FOLDER_ROOT (default /srv/frameleaf).
 #   More drives: MANAGER_EXTRA_FOLDERS=/media/ssd/frameleaf:/media/disk2/frameleaf (colon separated, each existing and two levels deep).
 # Or name each folder yourself:
-#   sh launch.sh ghcr.io/frameleaf/frameleaf-manager:latest HOST_STATE_FOLDER HOST_MEDIA_FOLDER HOST_BACKUP_FOLDER MANAGER_ORIGIN [APPDATA_FOLDER|auto] [LAN_ADDRESS]
+#   sh launch.sh frameleaf/frameleaf-manager:latest HOST_STATE_FOLDER HOST_MEDIA_FOLDER HOST_BACKUP_FOLDER MANAGER_ORIGIN [APPDATA_FOLDER|auto] [LAN_ADDRESS]
 # Another installation on the same host: run again with MANAGER_NAME, MANAGER_PORT and its own FOLDER_ROOT, or its own state, media and backup folders.
 set -eu
 umask 077
@@ -72,7 +72,11 @@ test -d "$appdata" || { echo 'Create the selected appdata folder on the host dis
 # An Unraid exclusive share can resolve to a pool. Bind its real location, never guess a pool name.
 appdata=$(realpath "$appdata")
 # Never pin a release (owner 2026-10-18): Manager always follows :latest.
-test "$image" = ghcr.io/frameleaf/frameleaf-manager:latest || { echo 'Use ghcr.io/frameleaf/frameleaf-manager:latest' >&2; exit 2; }
+# FL-1885: Docker Hub is where Manager is downloaded from; the GHCR name holds the same signed image.
+case "$image" in
+  frameleaf/frameleaf-manager:latest|docker.io/frameleaf/frameleaf-manager:latest|ghcr.io/frameleaf/frameleaf-manager:latest) ;;
+  *) echo 'Use frameleaf/frameleaf-manager:latest' >&2; exit 2;;
+esac
 # Split only on the colons that join the extra drives; the paths themselves are never globbed.
 old_ifs=$IFS
 IFS=:

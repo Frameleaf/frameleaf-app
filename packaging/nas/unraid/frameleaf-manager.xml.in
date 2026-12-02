@@ -1,7 +1,7 @@
 <Container version="2">
   <Name>Frameleaf</Name>
-  <Repository>ghcr.io/frameleaf/frameleaf-manager:latest</Repository>
-  <Registry>https://github.com/orgs/Frameleaf/packages/container/package/frameleaf-manager</Registry>
+  <Repository>frameleaf/frameleaf-manager:latest</Repository>
+  <Registry>https://hub.docker.com/r/frameleaf/frameleaf-manager</Registry>
   <Shell>sh</Shell>
   <DefaultTagDescription>Latest published Frameleaf Manager</DefaultTagDescription>
   <Network>bridge</Network>

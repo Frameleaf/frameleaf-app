@@ -157,7 +157,7 @@ const dockerRoomSteps: Record<CheckHost, string[]> = {
   hexos: ['Free some space on the drive that holds your applications, or remove apps you no longer use.'],
   linux: ['Free some space on the drive that holds /var/lib/docker.', 'To clear images no container uses, run docker image prune -a.'],
 };
-const DOWNLOAD_STEPS = ['Check this server is connected to the internet.', 'If your network uses a VPN, DNS filter or ad blocker, allow ghcr.io and github.com.'];
+const DOWNLOAD_STEPS = ['Check this server is connected to the internet.', 'If your network uses a VPN, DNS filter or ad blocker, allow docker.io, ghcr.io and github.com.'];
 const DOCKERMAN_STEPS = [
   'In Unraid’s Docker tab, click Frameleaf and choose Edit.',
   'Choose Add another Path, Port, Variable, Label or Device, and set Config Type to Path.',
@@ -243,7 +243,7 @@ function problem(result: CheckResult, context: CheckContext): Words {
     case 'downloads':
       return {
         title: 'Manager can’t reach Frameleaf’s downloads',
-        detail: `This server couldn’t connect to ${result.detail === 'github.com' ? 'github.com' : 'ghcr.io'}, where Frameleaf is downloaded from.`,
+        detail: `This server couldn’t connect to ${result.detail === 'github.com' ? 'github.com' : 'Docker Hub (docker.io)'}, where Frameleaf is downloaded from.`,
         steps: DOWNLOAD_STEPS,
       };
     case 'thumbnails': {

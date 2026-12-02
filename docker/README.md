@@ -10,6 +10,8 @@ ML-specific environment settings now belong in the optional `.env.ml` beside `.e
 | Machine learning | `ghcr.io/frameleaf/frameleaf-machine-learning` |
 | Database         | `ghcr.io/frameleaf/frameleaf-postgres`         |
 
+Every image is also on Docker Hub under the same digest and signature, as `frameleaf/<name>` (for example `frameleaf/frameleaf-server`). Frameleaf Manager downloads from Docker Hub and uses GHCR only for a release Docker Hub does not have yet.
+
 Compose and release bundles use the `latest` tag, which follows stable releases; `edge` follows development builds. Exact release tags are `frameleaf-vX.Y.Z` (there is no plain `X.Y.Z` tag), and each bundle's `example.env` names its own, for example `# This release: FRAMELEAF_VERSION=frameleaf-v1.1.12`. Hardware variants append `-cuda`, `-openvino`, `-armnn`, `-rknn` or `-rocm` to the selected ML tag. For example, the stable CUDA image is `ghcr.io/frameleaf/frameleaf-machine-learning:latest-cuda`. Select the matching hardware configuration and platform; a tag does not prove a particular GPU or model is supported.
 
 The release includes `docker-compose.yml`, `docker-compose.rootless.yml`, `docker-compose.ml-isolated.yml`, `example.env`, `hwaccel.ml.yml` and `hwaccel.transcoding.yml`. Use the regular **or** rootless Compose file; `docker-compose.ml-isolated.yml` is an optional overlay. Copy `example.env` to `.env` only for a new installation. Read the [installation steps](../docs/docs/install/docker-compose.mdx) and review the release notes before starting or upgrading.

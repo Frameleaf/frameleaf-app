@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Releases } from '../src/releases.js';
 import { Refusal } from '../src/contracts.js';
 const require = createRequire(import.meta.url);
-const { verifyBundle, verifyNasManifest } = require('../../.github/verify-release-bundle.cjs');
+const { verifyBundle, verifyNasManifest, verifyForInstall, mirroredImages } = require('../../.github/verify-release-bundle.cjs');
 const {
   createBundle,
   INSTALL_FILES,
@@ -79,7 +79,8 @@ test('Manager acquires exactly the v3 release assets and uses the authenticated 
           JSON.stringify({
             predicateType: ATTESTATION_TYPE,
             predicate: attested,
-            subject: [{ name, digest: { sha256: digest.slice(7) } }],
+            // The attestation is signed on GHCR and copied unchanged, so its subject never names Docker Hub.
+            subject: [{ name: name.replace('docker.io/', 'ghcr.io/'), digest: { sha256: digest.slice(7) } }],
           }),
         ).toString('base64'),
       });
@@ -96,6 +97,48 @@ test('Manager acquires exactly the v3 release assets and uses the authenticated 
     assert.equal((await verifyBundle(bundle, tag, { authenticate: true, run, request })).tag, tag);
     assert.equal(authenticated.filter((x) => x === 'verify').length, VARIANTS.length);
     assert.equal(authenticated.filter((x) => x === 'verify-attestation').length, VARIANTS.length);
+    // FL-1885: a release whose images all verify on Docker Hub is installed from there, the database included.
+    const copy = async (name: string) => {
+      await cp(bundle, join(root, name), { recursive: true });
+      return join(root, name);
+    };
+    const seen: string[] = [];
+    const recorded = (binary: string, args: string[]) => {
+      seen.push(args.at(-1)!);
+      return run(binary, args);
+    };
+    const hubDown = (binary: string, args: string[]) => {
+      if (args.at(-1)!.startsWith('docker.io/')) throw new Error('toomanyrequests');
+      return run(binary, args);
+    };
+    const onHub = await copy('on-hub');
+    const viaHub = await verifyForInstall(onHub, tag, { run: recorded, request });
+    assert.equal(viaHub.release.tag, tag);
+    assert.equal(seen.length, 2 * VARIANTS.length + 1);
+    assert.equal(seen.every((reference) => reference.startsWith('docker.io/frameleaf/')), true);
+    assert.equal(seen.at(-1), `docker.io/frameleaf/frameleaf-postgres@${nas.images.postgres.split('@')[1]}`);
+    assert.deepEqual(viaHub.nas.images, mirroredImages(nas.images));
+    assert.equal(viaHub.nas.images.server, nas.images.server.replace('ghcr.io/', 'docker.io/'));
+    assert.equal(viaHub.nas.images.postgres, nas.images.postgres.replace('ghcr.io/', 'docker.io/'));
+    assert.deepEqual(viaHub.nas.images.machineLearningVariantPlatforms, nas.images.machineLearningVariantPlatforms);
+    // Checking the same download again names the same images, even while Docker Hub refuses.
+    assert.deepEqual((await verifyForInstall(onHub, tag, { run: hubDown, request })).nas.images, viaHub.nas.images);
+    // Not on Docker Hub (the mirror is still copying): GHCR, and it stays GHCR for this download.
+    const notYet = await copy('not-yet');
+    assert.deepEqual((await verifyForInstall(notYet, tag, { run: hubDown, request })).nas.images, nas.images);
+    seen.length = 0;
+    assert.deepEqual((await verifyForInstall(notYet, tag, { run: recorded, request })).nas.images, nas.images);
+    assert.equal(seen.every((reference) => reference.startsWith('ghcr.io/frameleaf/')), true);
+    // On neither registry: refused.
+    await assert.rejects(
+      verifyForInstall(await copy('nowhere'), tag, {
+        run: () => {
+          throw new Error('no signature');
+        },
+        request,
+      }),
+      /no signature/,
+    );
     await assert.rejects(
       verifyBundle(bundle, tag, {
         authenticate: true,

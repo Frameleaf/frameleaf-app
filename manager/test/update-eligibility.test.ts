@@ -8,7 +8,7 @@ import { Releases } from '../src/releases.js';
 import { compareReleases } from '../src/release-order.js';
 import { Store } from '../src/store.js';
 import { readable } from '../ui/src/presentation.js';
-import { Refusal, databaseImageChangeAllowed, databaseImageMove, postgresMajor, postgresVersion } from '../src/contracts.js';
+import { Refusal, databaseImageChangeAllowed, databaseImageMove, postgresMajor, postgresVersion, sameImage } from '../src/contracts.js';
 import { fileHash } from '../src/files.js';
 import {
   navSection,
@@ -326,6 +326,15 @@ test('a database image change is an in-place update only when the bundle declare
   };
   const release = (postgres: string, databaseImageChange?: any) => ({ images: { postgres } as any, databaseImageChange });
   assert.equal(databaseImageChangeAllowed(current, release(current)), true, 'same image');
+  // FL-1885: the Docker Hub copy is the same image, as the installed one or as the release's.
+  const hub = (reference: string) => reference.replace('ghcr.io/', 'docker.io/');
+  assert.equal(sameImage(current, hub(current)), true);
+  assert.equal(sameImage(current, hub(ga)), false);
+  assert.equal(sameImage('ghcr.io/other/frameleaf-postgres:19@sha256:' + 'a'.repeat(64), 'docker.io/other/frameleaf-postgres:19@sha256:' + 'a'.repeat(64)), false);
+  assert.equal(databaseImageChangeAllowed(current, release(hub(current))), true, 'same image on Docker Hub');
+  assert.equal(databaseImageMove(hub(current), release(current)), false, 'a registry change is no move');
+  assert.equal(databaseImageChangeAllowed(hub(current), release(hub(ga), declared)), true, 'declared change, both on Docker Hub');
+  assert.equal(databaseImageChangeAllowed(current, release(hub(ga))), false, 'undeclared change on Docker Hub');
   assert.equal(databaseImageChangeAllowed(current, release(ga)), false, 'undeclared beta to GA');
   assert.equal(databaseImageChangeAllowed(current, release(ga, declared)), true, 'declared beta to GA');
   assert.equal(databaseImageChangeAllowed(image('19beta3-pgvector0.8.7'), release(ga, declared)), false, 'not listed in from');

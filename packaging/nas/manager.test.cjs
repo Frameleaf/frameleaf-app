@@ -45,7 +45,7 @@ test('NAS Manager packages authenticate the component, both architectures and ex
     delete manifest.installers;
     await fs.writeFile(file, JSON.stringify(manifest));
     const xml = await fs.readFile(path.join(output, 'unraid/templates/frameleaf-manager.xml'), 'utf8');
-    assert(xml.includes('<Repository>ghcr.io/frameleaf/frameleaf-manager:latest</Repository>'));
+    assert(xml.includes('<Repository>frameleaf/frameleaf-manager:latest</Repository>'));
     assert(xml.includes('MANAGER_PLATFORM'));
     assert(xml.includes('Target="/run/frameleaf-host/templates-user"'));
     assert(xml.includes('design/frameleaf/mark.png'));
@@ -90,7 +90,7 @@ for template in templates:
     for field in ['Name', 'Repository', 'Overview', 'Project', 'Support', 'Icon', 'TemplateURL']:
         assert app.findtext(field, '').strip(), field
     assert app.findtext('TemplateURL') == 'https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/templates/' + template.name
-    assert app.findtext('Repository') == 'ghcr.io/frameleaf/frameleaf-manager:latest'
+    assert app.findtext('Repository') == 'frameleaf/frameleaf-manager:latest'
     assert app.findtext('Privileged') == 'false'
     # Community Apps lists Frameleaf by this name and leads with the product tour.
     assert app.findtext('Name') == 'Frameleaf'
@@ -101,7 +101,7 @@ for template in templates:
 `, path.join(output, 'unraid')]);
     const compose = load(await fs.readFile(path.join(output, 'truenas/frameleaf-manager.compose.yaml'), 'utf8'));
     assert.deepEqual(Object.keys(compose.services), ['manager']);
-    assert.equal(compose.services.manager.image, 'ghcr.io/frameleaf/frameleaf-manager:latest');
+    assert.equal(compose.services.manager.image, 'frameleaf/frameleaf-manager:latest');
     assert.equal(compose.services.manager.privileged, undefined);
     assert.deepEqual(compose.services.manager.cap_add, ['CHOWN', 'DAC_OVERRIDE', 'FOWNER']);
     assert.equal(compose.services.manager.environment.MANAGER_BIND_ADDRESS, '0.0.0.0');
@@ -217,6 +217,13 @@ test('launch.sh short form maps one folder; the long form still names each one',
     assert(!run.some(arg => arg.startsWith('MANAGER_FOLDER_ROOT=')));
 
     assert.equal(launch(['/not/an/origin', root]).status, 2);
+    // FL-1885: Docker Hub is the published name and GHCR still launches; a pinned or foreign image never does.
+    const named = image => spawnSync('sh', [path.join(__dirname, '../../manager/launch.sh'), image, 'https://nas.local:2282', root],
+      { env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8' }).status;
+    assert.equal(named('frameleaf/frameleaf-manager:latest'), 0);
+    assert.equal(named('docker.io/frameleaf/frameleaf-manager:latest'), 0);
+    assert.equal(named('frameleaf/frameleaf-manager:manager-v1.3.2'), 2);
+    assert.equal(named('example/frameleaf-manager:latest'), 2);
     assert.equal(launch(['https://nas.local:2282', '/frameleaf']).status, 2);
     assert.equal(launch(['https://nas.local:2282', '/frameleaf/']).status, 2);
     assert.equal(launch(['https://nas.local:2282', '//frameleaf']).status, 2);

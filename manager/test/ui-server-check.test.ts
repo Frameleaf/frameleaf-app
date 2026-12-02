@@ -105,11 +105,11 @@ test('Docker’s storage: what is needed and free, the fix for each host, and �
 test('downloads name the host that didn’t answer', () => {
   const [ok] = checkRows([{ id: 'downloads', status: 'ok' }], context('linux', []));
   assert.equal(ok.value, 'Frameleaf’s download server answered');
-  for (const host of ['ghcr.io', 'github.com']) {
+  for (const [host, named] of [['docker.io', 'Docker Hub (docker.io)'], ['github.com', 'github.com']]) {
     const [row] = checkRows([{ id: 'downloads', status: 'problem', code: 'download_host_unreachable', detail: host }], context('truenas', []));
     assert.equal(row.title, 'Manager can’t reach Frameleaf’s downloads');
-    assert.equal(row.detail, `This server couldn’t connect to ${host}, where Frameleaf is downloaded from.`);
-    assert.deepEqual(row.steps, ['Check this server is connected to the internet.', 'If your network uses a VPN, DNS filter or ad blocker, allow ghcr.io and github.com.']);
+    assert.equal(row.detail, `This server couldn’t connect to ${named}, where Frameleaf is downloaded from.`);
+    assert.deepEqual(row.steps, ['Check this server is connected to the internet.', 'If your network uses a VPN, DNS filter or ad blocker, allow docker.io, ghcr.io and github.com.']);
   }
 });
 

@@ -3,7 +3,7 @@
 # photos, the database and backups are chosen and created in Manager.
 services:
   manager:
-    image: ghcr.io/frameleaf/frameleaf-manager:latest
+    image: frameleaf/frameleaf-manager:latest
     restart: unless-stopped
     labels:
       app.frameleaf.manager.role: controller
