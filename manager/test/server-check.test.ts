@@ -341,14 +341,20 @@ test('Docker storage Manager can’t read is “couldn’t check” and never bl
 test('a download host that doesn’t answer is a problem named by host, found before the release is fetched', async () => {
   const f = await fixture();
   try {
-    for (const host of ['ghcr.io', 'github.com']) {
-      f.state.offline = [host];
+    // FL-1885: the images come from Docker Hub or GHCR, so only both registries silent is a problem.
+    for (const [offline, host] of [[['registry-1.docker.io', 'ghcr.io'], 'docker.io'], [['github.com'], 'github.com']] as const) {
+      f.state.offline = [...offline];
       const result = await f.operations.review(f.input);
       assert.equal(result.ready, false);
       assert.deepEqual(result.checks.find((check) => check.id === 'downloads'), { id: 'downloads', status: 'problem', code: 'download_host_unreachable', detail: host });
       assert.equal(result.checks.some((check) => check.id === 'release'), false);
     }
     assert.equal(f.state.acquired, 0);
+    for (const registry of ['registry-1.docker.io', 'ghcr.io']) {
+      f.state.offline = [registry];
+      const one = await f.operations.review(f.input);
+      assert.deepEqual(one.checks.find((check) => check.id === 'downloads'), { id: 'downloads', status: 'ok' });
+    }
     f.state.offline = [];
     const online = await f.operations.review(f.input);
     assert.deepEqual(online.checks.find((check) => check.id === 'downloads'), { id: 'downloads', status: 'ok' });

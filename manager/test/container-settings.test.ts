@@ -46,14 +46,15 @@ async function fixture() {
   const compose: unknown[][] = [];
   let fail = false;
   const docker = { compose: (...args: unknown[]) => { compose.push(args); return fail ? Promise.reject(new Error('down')) : Promise.resolve(); }, inventory: () => Promise.resolve([]) } as unknown as Docker;
-  const releases = { acquire: (tag: string) => Promise.resolve({ directory: bundle, tag, nas: { images: { server: image, machineLearning: image, postgres: image } } }) } as never;
+  const registries: unknown[] = [];
+  const releases = { acquire: (tag: string, registry?: string) => (registries.push(registry), Promise.resolve({ directory: bundle, tag, nas: { images: { server: image, machineLearning: image, postgres: image } } })) } as never;
   const operations = new Operations(store, docker, releases, {} as never, [], { verify: () => Promise.resolve() } as never);
   const rendered = async () => JSON.parse(await readFile(join(operations.directory(), 'compose.json'), 'utf8'));
-  return { directory, store, operations, compose, rendered, setFail: (value: boolean) => (fail = value) };
+  return { directory, store, operations, compose, rendered, registries, setFail: (value: boolean) => (fail = value) };
 }
 
 test('saving new settings journals them, re-renders the stack and brings it up', async () => {
-  const { directory, store, operations, compose, rendered } = await fixture();
+  const { directory, store, operations, compose, rendered, registries } = await fixture();
   try {
     assert.deepEqual(operations.containerSettings(), { services: { database: { environment: {}, mounts: [], cpus: 2 } } });
     const services = ServiceOverrides.parse({ 'frameleaf-server': { environment: { TZ: 'America/Toronto' }, mounts: [{ source: '/mnt/user/archive', target: '/archive', readOnly: true }] } });
@@ -71,6 +72,17 @@ test('saving new settings journals them, re-renders the stack and brings it up',
     assert.equal(stack.services['frameleaf-server'].environment.TZ, 'America/Toronto');
     assert.equal(stack.services.database.deploy, undefined);
     assert.deepEqual(compose, [[operations.directory(), installation.project, 'up']]);
+    // FL-1885: the installed release is asked for on the registry the stack already runs from, so a settings
+    // change never renames (and so never downloads or recreates) the images.
+    assert.deepEqual(registries, [undefined]);
+    for (const [registry, server] of [['ghcr.io', 'ghcr.io/frameleaf/frameleaf-server@sha256:' + 'a'.repeat(64)], ['docker.io', 'docker.io/frameleaf/frameleaf-server@sha256:' + 'a'.repeat(64)]]) {
+      const stackNow = await rendered();
+      stackNow.services['frameleaf-server'].image = server;
+      await writeFile(join(operations.directory(), 'compose.json'), JSON.stringify(stackNow));
+      operations.reconfigure(ServiceOverrides.parse({ 'frameleaf-server': { environment: { TZ: registry } } }), `key-${registry}`);
+      assert.equal((await settled(store)).state, 'complete');
+      assert.equal(registries.at(-1), registry);
+    }
   } finally {
     store.close();
     await rm(directory, { recursive: true, force: true });

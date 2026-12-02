@@ -23,11 +23,29 @@ const {
   FORGEJO_SOURCE,
 } = require("./frameleaf-release.cjs");
 const FORGEJO_RUN = new RegExp(`^${FORGEJO_SOURCE}/actions/runs/[0-9]+$`);
+// FL-1885: mirror-release-images.sh copies every published image to Docker Hub under the same digest and
+// signs the copy with the same key. Release files keep naming GHCR (the verifier in Managers already
+// installed requires it); Manager downloads from Docker Hub when a release's copies verify there.
+const mirrored = (reference) =>
+  reference.replace(/^ghcr\.io\/frameleaf\//, "docker.io/frameleaf/");
+function mirroredImages(images) {
+  return {
+    ...images,
+    server: mirrored(images.server),
+    machineLearning: mirrored(images.machineLearning),
+    machineLearningVariants: Object.fromEntries(
+      Object.entries(images.machineLearningVariants ?? {}).map(
+        ([name, image]) => [name, mirrored(image)],
+      ),
+    ),
+    postgres: mirrored(images.postgres),
+  };
+}
 
 async function verifyBundle(
   directory,
   expectedTag,
-  { authenticate = false, run, request = github } = {},
+  { authenticate = false, mirror = false, run, request = github } = {},
 ) {
   assert.match(expectedTag, /^frameleaf-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
   const names = MANAGER_ASSETS.filter((name) => name !== "SHA256SUMS");
@@ -126,10 +144,29 @@ async function verifyBundle(
   if (authenticate) {
     const key = path.resolve(__dirname, "..", COSIGN_PUBLIC_KEY);
     for (const image of manifest.images) {
-      const reference = `${image.image}@${image.digest}`;
+      const canonical = `${image.image}@${image.digest}`;
+      const reference = mirror ? mirrored(canonical) : canonical;
       cosign(["verify", "--key", key, reference], run);
-      verifyAttestedPredicate(reference, ATTESTATION_TYPE, manifest, run);
+      // The attestation is copied unchanged, so its subject is the GHCR name on either registry.
+      verifyAttestedPredicate(
+        reference,
+        ATTESTATION_TYPE,
+        manifest,
+        run,
+        image.image,
+      );
     }
+    // The database is pinned by digest in the attested NAS manifest; this proves the copy is there to pull.
+    if (mirror)
+      cosign(
+        [
+          "verify",
+          "--key",
+          key,
+          mirrored(nas.images.postgres).replace(/:[^/@]+(?=@)/, ""),
+        ],
+        run,
+      );
     const id = new RegExp(`^${SOURCE}/actions/runs/([0-9]+)$`).exec(
       manifest.buildRun,
     )?.[1];
@@ -152,8 +189,14 @@ async function verifyBundle(
   return manifest;
 }
 
-function verifyAttestedPredicate(reference, type, predicate, run) {
-  const [image, digest] = reference.split("@");
+function verifyAttestedPredicate(
+  reference,
+  type,
+  predicate,
+  run,
+  image = reference.split("@")[0],
+) {
+  const digest = reference.split("@")[1];
   const envelopes = cosign(
     [
       "verify-attestation",
@@ -294,8 +337,54 @@ function verifyDatabaseImageChange(change, postgres) {
     );
 }
 
+/**
+ * FL-1885: what Manager installs from. Docker Hub when every image of the release verifies there, GHCR
+ * otherwise (the mirror is still copying, the release predates it, or Docker Hub is unreachable or rate
+ * limiting). The choice is kept beside the downloaded bundle, so checking the same download again names
+ * the same images.
+ */
+async function verifyForInstall(directory, tag, options = {}) {
+  const marker = path.join(directory, "registry");
+  const read = await fs.readFile(marker, "utf8").catch(() => "");
+  const kept = ["docker.io", "ghcr.io"].find((name) => name === read);
+  let release;
+  let onMirror = false;
+  if (kept !== "ghcr.io")
+    try {
+      release = await verifyBundle(directory, tag, {
+        ...options,
+        authenticate: true,
+        mirror: true,
+      });
+      onMirror = true;
+    } catch (error) {
+      // The message can quote the unverified download: one line, no control characters.
+      const reason = String(error?.message ?? error)
+        .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+        .slice(0, 300);
+      console.error(
+        `Release ${tag}: not verified on Docker Hub, checking GHCR (${reason})`,
+      );
+    }
+  release ??= await verifyBundle(directory, tag, {
+    ...options,
+    authenticate: true,
+  });
+  const registry = kept ?? (onMirror ? "docker.io" : "ghcr.io");
+  // Best effort: without it the next check of this download simply chooses again.
+  if (!kept) await fs.writeFile(marker, registry, { mode: 0o600 }).catch(() => {});
+  const nas = JSON.parse(
+    await fs.readFile(path.join(directory, "nas-manifest.json"), "utf8"),
+  );
+  if (registry === "docker.io") nas.images = mirroredImages(nas.images);
+  return { release, nas };
+}
+
 module.exports = {
   verifyBundle,
+  verifyForInstall,
+  mirrored,
+  mirroredImages,
   verifyNasManifest,
   verifyAttestedPredicate,
   verifyDatabaseImageChange,

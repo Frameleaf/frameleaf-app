@@ -37,9 +37,13 @@ export const dockerRoomNeeded = (ml: boolean, acceleration: Acceleration = 'cpu'
  * machine sold as 8 GB is about 7.6 GB, so the line sits just under that.
  */
 export const LOW_MEMORY = 7.5 * GB;
-/** Where Frameleaf is downloaded from: the images (ghcr.io) and the signed release bundle (github.com). */
-export const DOWNLOAD_HOSTS = ['ghcr.io', 'github.com'] as const;
-const DOWNLOAD_URLS: Record<(typeof DOWNLOAD_HOSTS)[number], string> = { 'ghcr.io': 'https://ghcr.io/v2/', 'github.com': 'https://github.com/' };
+/** Where Frameleaf is downloaded from: the images (Docker Hub, or GHCR when Docker Hub lacks a release) and the signed release bundle (github.com). */
+export const DOWNLOAD_HOSTS = ['docker.io', 'ghcr.io', 'github.com'] as const;
+const DOWNLOAD_URLS: Record<(typeof DOWNLOAD_HOSTS)[number], string> = {
+  'docker.io': 'https://registry-1.docker.io/v2/',
+  'ghcr.io': 'https://ghcr.io/v2/',
+  'github.com': 'https://github.com/',
+};
 export const downloadUrl = (host: (typeof DOWNLOAD_HOSTS)[number]) => DOWNLOAD_URLS[host];
 
 /** Filesystems whose free space, seen from inside a container, is Docker's own storage. */

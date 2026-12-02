@@ -108,11 +108,18 @@ export class Releases {
       throw new Refusal('release_not_eligible');
     return release;
   }
-  async acquire(tag: string): Promise<VerifiedRelease> {
+  /**
+   * FL-1885: `registry` is where the installation already has this release's images. Asking for the installed
+   * release again then names the same images, so nothing is downloaded or recreated because the other registry
+   * answered this time.
+   */
+  async acquire(tag: string, registry?: 'docker.io' | 'ghcr.io'): Promise<VerifiedRelease> {
     const metadata = await this.eligible(tag);
     const directory = join(this.root, randomUUID());
     await mkdir(directory, { recursive: true, mode: 0o700 });
     try {
+      // verifyForInstall keeps the registry it finds written beside the bundle.
+      if (registry) await writeFile(join(directory, 'registry'), registry, { mode: 0o600, flag: 'wx' });
       for (const name of MANAGER_ASSETS) {
         const asset = metadata.assets?.find((a: any) => a.name === name);
         if (

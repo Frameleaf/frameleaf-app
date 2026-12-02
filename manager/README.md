@@ -12,19 +12,19 @@ The folder must be outside Docker's data root and backed by a supported disk fil
 
 ## Launcher
 
-Use `launch.sh`, `cosign.pub` and `ghcr.io/frameleaf/frameleaf-manager:latest`; the launcher verifies the pulled image's signature before starting it. The launcher requires Docker, Compose v2, Cosign, `findmnt` and `realpath` on a Linux host.
+Use `launch.sh`, `cosign.pub` and `frameleaf/frameleaf-manager:latest`; the launcher verifies the pulled image's signature before starting it. The launcher requires Docker, Compose v2, Cosign, `findmnt` and `realpath` on a Linux host.
 
 The shortest launch needs no folders made first. Give the address you will open Manager at, and optionally a parent folder (default `/srv/frameleaf`, at least two levels deep). Manager keeps its settings in `manager` inside it, and you choose and create the other folders during setup. If you mount a drive inside that folder later, restart Manager so it can see the drive:
 
 ```sh
-sh launch.sh ghcr.io/frameleaf/frameleaf-manager:latest "https://server.example:2282" "$FOLDER_ROOT" "$LAN_ADDRESS"
+sh launch.sh frameleaf/frameleaf-manager:latest "https://server.example:2282" "$FOLDER_ROOT" "$LAN_ADDRESS"
 ```
 
 To let Manager use more drives, for example the database or thumbnails on an SSD, list a folder on each one in `MANAGER_EXTRA_FOLDERS`, separated by colons. Each folder must already exist, be at least two levels deep, and not sit inside the parent folder or another extra folder. The launcher maps each one at its own path and never creates it, so a drive that isn't mounted stops the launch. In setup, the folder picker then starts with a list of these folders, and you choose and create folders inside any of them:
 
 ```sh
 MANAGER_EXTRA_FOLDERS=/media/ssd/frameleaf:/media/disk2/frameleaf \
-  sh launch.sh ghcr.io/frameleaf/frameleaf-manager:latest "https://server.example:2282" "$FOLDER_ROOT" "$LAN_ADDRESS"
+  sh launch.sh frameleaf/frameleaf-manager:latest "https://server.example:2282" "$FOLDER_ROOT" "$LAN_ADDRESS"
 ```
 
 Without `MANAGER_EXTRA_FOLDERS`, the launch maps only the parent folder, as before. Extra drives work only with this short form; the long form below names every folder itself.
@@ -34,7 +34,7 @@ Without `$LAN_ADDRESS`, Manager listens only on this machine (`127.0.0.1`). Give
 To name every folder yourself, use the long form, and create the state, library, backup and appdata folders on the intended storage first. It is also what an existing launch keeps using:
 
 ```sh
-sh launch.sh ghcr.io/frameleaf/frameleaf-manager:latest "$STATE_FOLDER" "$LIBRARY_FOLDER" \
+sh launch.sh frameleaf/frameleaf-manager:latest "$STATE_FOLDER" "$LIBRARY_FOLDER" \
   "$DATABASE_BACKUP_FOLDER" "https://server.example:2282" auto "$LAN_ADDRESS"
 ```
 
@@ -49,7 +49,7 @@ When machine learning is on, Manager picks the hardware variant on amd64 hosts: 
 Each Frameleaf installation has its own Manager. To add another, run the launcher again with a different container name and Manager port, and with its own state, media and backup folders. The appdata folder can be shared, because each installation gets its own PostgreSQL directory inside it.
 
 ```sh
-MANAGER_NAME=frameleaf-manager-family MANAGER_PORT=2284 sh launch.sh ghcr.io/frameleaf/frameleaf-manager:latest \
+MANAGER_NAME=frameleaf-manager-family MANAGER_PORT=2284 sh launch.sh frameleaf/frameleaf-manager:latest \
   "$STATE_FOLDER_2" "$LIBRARY_FOLDER_2" "$DATABASE_BACKUP_FOLDER_2" "https://server.example:2284" auto "$LAN_ADDRESS"
 ```
 

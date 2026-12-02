@@ -185,6 +185,12 @@ export type DatabaseImageChange = {
   requiresBackup: true;
   notes?: string;
 };
+/**
+ * FL-1885: Docker Hub holds Frameleaf's images under the digests GHCR has, so the registry is not part of
+ * which image it is. An installation on one registry and a release named on the other run the same image.
+ */
+const canonicalImage = (image: string) => image.replace(/^docker\.io\/frameleaf\//, 'ghcr.io/frameleaf/');
+export const sameImage = (a: string, b: string) => canonicalImage(a) === canonicalImage(b);
 /** PostgreSQL major of a frameleaf-postgres image reference, e.g. 19 for `…/frameleaf-postgres:19rc1-pgvector0.8.7@sha256:…`. */
 export function postgresMajor(image: string): number | null {
   const match = /frameleaf-postgres:(\d+)(?:[^@]*)?(?:@sha256:[a-f0-9]{64})?$/.exec(image);
@@ -202,12 +208,13 @@ export function postgresVersion(image: string): string | null {
  */
 export function databaseImageChangeAllowed(current: string, release: Pick<NasManifest, 'images' | 'databaseImageChange'>): boolean {
   const target = release.images.postgres;
-  if (current === target) return true;
+  if (sameImage(current, target)) return true;
   const change = release.databaseImageChange;
   const from = postgresMajor(current),
     to = postgresMajor(target);
   if (!change || from === null || to === null || from !== to) return false;
-  const reference = (image: string) => image.split('@')[0];
+  // The signed declaration names GHCR; the installed or target image may be its Docker Hub copy.
+  const reference = (image: string) => canonicalImage(image).split('@')[0];
   return (
     change.strategy === 'in-place' &&
     change.requiresBackup === true &&
