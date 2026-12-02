@@ -472,7 +472,7 @@ const ERROR_KEYS: Record<string, string> = {
   icloud_secrets_not_configured: 'configuration',
   icloud_secrets_invalid: 'configuration',
   staging_not_configured: 'configuration',
-  staging_permissions_invalid: 'configuration',
+  staging_permissions_invalid: 'staging_permissions',
   staging_overlaps_library: 'configuration',
   staging_symlink: 'configuration',
   icloud_admin_limit_exceeded: 'admin_limit',

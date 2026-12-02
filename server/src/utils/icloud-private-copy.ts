@@ -145,7 +145,8 @@ export async function unlinkOwnedPrivateCopy(path: string, identity: PrivateCopy
     throw new Error('private_copy_parent_changed');
   }
   const directory = await lstat(parent);
-  if (!directory.isDirectory() || (directory.mode & 0o077) !== 0 || directory.uid !== identity.uid) {
+  // FL-1888: the file's identity (device, inode, size) proves it is ours; folder and file modes are not checked
+  if (!directory.isDirectory()) {
     throw new Error('private_copy_parent_unowned');
   }
   let handle;
@@ -161,15 +162,7 @@ export async function unlinkOwnedPrivateCopy(path: string, identity: PrivateCopy
     const opened = await handle.stat();
     const named = await lstat(path);
     for (const stat of [opened, named]) {
-      if (
-        !stat.isFile() ||
-        (stat.mode & 0o077) !== 0 ||
-        stat.dev !== identity.dev ||
-        stat.ino !== identity.ino ||
-        stat.uid !== identity.uid ||
-        stat.size !== identity.size ||
-        (process.getuid && stat.uid !== process.getuid())
-      ) {
+      if (!stat.isFile() || stat.dev !== identity.dev || stat.ino !== identity.ino || stat.size !== identity.size) {
         throw new Error('private_copy_inode_changed');
       }
     }
@@ -393,25 +386,14 @@ export async function unlinkOwnedValidationInput(input: ValidationInputPayload):
     if (
       (await realpath(input.directoryPath)) !== input.directoryPath ||
       !directory.isDirectory() ||
-      (directory.mode & 0o077) !== 0 ||
       directory.dev !== parent.dev ||
       directory.ino !== parent.ino ||
-      directory.uid !== parent.uid ||
-      (process.getuid && directory.uid !== process.getuid()) ||
       (await readdir(input.directoryPath)).some((entry) => entry !== 'input')
     )
       throw new Error('validation_input_parent_changed');
   };
   const checkInput = (stat: Stats) => {
-    if (
-      !stat.isFile() ||
-      (stat.mode & 0o077) !== 0 ||
-      stat.dev !== identity.dev ||
-      stat.ino !== identity.ino ||
-      stat.uid !== identity.uid ||
-      stat.size !== identity.size ||
-      (process.getuid && stat.uid !== process.getuid())
-    )
+    if (!stat.isFile() || stat.dev !== identity.dev || stat.ino !== identity.ino || stat.size !== identity.size)
       throw new Error('validation_input_inode_changed');
   };
   await checkParent();

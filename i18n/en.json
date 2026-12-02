@@ -10537,6 +10537,7 @@
   "frameleaf_icloud_error_run_active": "Wait for the current sync to finish, or cancel it, first.",
   "frameleaf_icloud_error_sign_in_required": "Connect the account before syncing.",
   "frameleaf_icloud_error_staging_full": "The staging budget is full. Raise it or free space on the server, then retry.",
+  "frameleaf_icloud_error_staging_permissions": "Frameleaf can’t write to the iCloud download folder (.frameleaf-icloud/staging in your media folder). Give the Frameleaf server write access to it, then retry.",
   "frameleaf_icloud_error_stalled": "The sync could not make progress for a day: items are waiting for staging space or keep failing. Raise the staging budget, then retry.",
   "frameleaf_icloud_error_two_factor_required": "Apple is waiting for a verification code. Open the connection to enter it.",
   "frameleaf_icloud_error_uploads_paused": "Your administrator paused new uploads for your account, so nothing new is imported. Photos already imported are unchanged.",

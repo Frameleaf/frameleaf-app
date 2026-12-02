@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { constants } from 'node:fs';
-import { link, lstat, mkdir, open, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
+import { access, link, lstat, mkdir, open, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -11,6 +11,15 @@ import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { getDiskUsageBigInt } from 'src/utils/disk-usage.js';
 import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { isWithinDirectory } from 'src/utils/icloud-sync.js';
+
+/**
+ * The server only needs to be able to write in a staging folder (owner decision, FL-1888). Its mode and owner are
+ * not checked: a copy, restore or NAS permission reset that opens the folder up no longer stops the sync.
+ */
+export const ensureWritableStagingFolder = (path: string) =>
+  access(path, constants.W_OK | constants.X_OK).catch(() => {
+    throw new Error('staging_permissions_invalid');
+  });
 
 @Injectable()
 export class ICloudStagingService {
@@ -70,10 +79,7 @@ export class ICloudStagingService {
     if ((await realpath(root)) !== root || !(await lstat(root).then((result) => result.isDirectory()))) {
       throw new Error('staging_symlink');
     }
-    const permissions = await lstat(root);
-    if ((permissions.mode & 0o077) !== 0 || (process.getuid && permissions.uid !== process.getuid())) {
-      throw new Error('staging_permissions_invalid');
-    }
+    await ensureWritableStagingFolder(root);
     const roots = [
       // The default root is a private, server-owned folder inside the media location by design.
       ...(configured ? [StorageCore.getMediaLocation()] : []),
@@ -115,10 +121,7 @@ export class ICloudStagingService {
     if ((await realpath(directory)) !== directory || !(await lstat(directory).then((result) => result.isDirectory()))) {
       throw new Error('staging_symlink');
     }
-    const permissions = await lstat(directory);
-    if ((permissions.mode & 0o077) !== 0 || (process.getuid && permissions.uid !== process.getuid())) {
-      throw new Error('staging_permissions_invalid');
-    }
+    await ensureWritableStagingFolder(directory);
     const target = join(directory, 'complete');
     if (resource.stagingPath && resource.stagingPath !== target) {
       throw new Error('staging_path_invalid');

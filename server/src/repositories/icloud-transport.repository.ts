@@ -7,7 +7,7 @@ import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { type IncomingMessage, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ICloudAuthDto } from 'src/dtos/icloud-sync.dto.js';
 import type { ICloudLibrary, ICloudRecord } from 'src/repositories/icloud-sync.repository.js';
@@ -202,6 +202,8 @@ export class ICloudTransportRepository {
         ICLOUD_BRIDGE_LISTEN: `127.0.0.1:${port}`,
         ICLOUD_BRIDGE_TOKEN_FILE: tokenPath,
         ICLOUD_BRIDGE_ALLOW_LOOPBACK_HTTP: 'true',
+        // rclone looks for a config folder under HOME and logs three errors at each start without one (FL-1888)
+        HOME: dirname(tokenPath),
       },
     });
     this.bundledChild = child;

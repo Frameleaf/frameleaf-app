@@ -175,10 +175,20 @@ describe(ICloudStagingService.name, () => {
     }
   });
 
-  it('rejects public staging permissions, exhausted disk and a revoked lease before transfer', async () => {
+  it('takes an open staging folder, and rejects an unwritable one, exhausted disk and a revoked lease before transfer', async () => {
     await sut.root();
-    await chmod(root, 0o755);
-    await expect(sut.download(connection, resource)).rejects.toThrow('staging_permissions_invalid');
+    // FL-1888: only write access matters; a folder others can read or write is used as it is
+    await chmod(root, 0o777);
+    await expect(sut.root()).resolves.toBe(root);
+    await mkdir(join(root, resource.id), { mode: 0o777 });
+    await chmod(join(root, resource.id), 0o777);
+    vi.stubEnv('FRAMELEAF_ICLOUD_FREE_SPACE_BYTES', '9223372036854775807');
+    await expect(sut.download(connection, resource)).rejects.toThrow('staging_disk_full');
+    // root writes anywhere, so the refusal is only seen as another user
+    if (process.getuid?.() !== 0) {
+      await chmod(root, 0o500);
+      await expect(sut.download(connection, resource)).rejects.toThrow('staging_permissions_invalid');
+    }
     await chmod(root, 0o700);
     vi.stubEnv('FRAMELEAF_ICLOUD_FREE_SPACE_BYTES', '9223372036854775807');
     await expect(sut.download(connection, resource)).rejects.toThrow('staging_disk_full');

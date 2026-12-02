@@ -18,7 +18,7 @@ import {
   scheduledFreshReceiptScope,
 } from 'src/repositories/icloud-scheduled-staging.repository.js';
 import { ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
-import { ICloudStagingService } from 'src/services/icloud-staging.service.js';
+import { ICloudStagingService, ensureWritableStagingFolder } from 'src/services/icloud-staging.service.js';
 import {
   MediaIntegrityIdentity,
   MediaIntegrityResult,
@@ -69,8 +69,8 @@ const fileIdentity = (stat: MediaIntegrityIdentity): MediaIntegrityIdentity => (
 });
 const sameFile = (a: MediaIntegrityIdentity, b: MediaIntegrityIdentity) =>
   canonicalJson(fileIdentity(a)) === canonicalJson(fileIdentity(b));
-const ownedFile = (stat: Stats) =>
-  stat.isFile() && (stat.mode & 0o077) === 0 && (!process.getuid || stat.uid === process.getuid());
+// FL-1888: staged files need only be regular files the server can use; their mode and owner are not checked
+const ownedFile = (stat: Stats) => stat.isFile();
 const boundHashes = (maximum: number) => {
   let sizeInBytes = 0;
   const sha1 = createHash('sha1');
@@ -367,14 +367,17 @@ export class ICloudScheduledStagingService {
     );
     const canonical = await this.step(input, () => realpath(directory), signal);
     const stat = await this.step(input, () => lstat(directory), signal);
-    if (
-      canonical !== directory ||
-      !stat.isDirectory() ||
-      (stat.mode & 0o077) !== 0 ||
-      (process.getuid && stat.uid !== process.getuid())
-    ) {
+    if (canonical !== directory || !stat.isDirectory()) {
       throw new Error('scheduled_audit_staging_invalid');
     }
+    await this.step(
+      input,
+      () =>
+        ensureWritableStagingFolder(directory).catch(() => {
+          throw new Error('scheduled_audit_staging_invalid');
+        }),
+      signal,
+    );
     const path = join(directory, 'complete');
     if (admission.resource.stagingPath && admission.resource.stagingPath !== path) {
       throw new Error('scheduled_audit_staging_invalid');
@@ -470,7 +473,8 @@ export class ICloudScheduledStagingService {
       observed.sha1 !== receipt.payload.sha1 ||
       observed.sha256 !== receipt.payload.sha256 ||
       observed.appleFingerprint !== receipt.payload.appleFingerprint ||
-      !sameFile(observed.identity, receipt.payload.identity)
+      // the hashes match, so a ctime from a later chmod or chown is no change to the file (FL-1888)
+      !sameFile({ ...observed.identity, ctimeMs: 0 }, { ...receipt.payload.identity, ctimeMs: 0 })
     ) {
       throw new Error('scheduled_audit_fresh_receipt_invalid');
     }
@@ -837,10 +841,8 @@ export class ICloudScheduledStagingService {
           const empty = await copy.stat();
           if (
             !parent.isDirectory() ||
-            (parent.mode & 0o077) !== 0 ||
             !ownedFile(empty) ||
-            (await realpath(payload.directoryPath)) !== payload.directoryPath ||
-            (process.getuid && parent.uid !== process.getuid())
+            (await realpath(payload.directoryPath)) !== payload.directoryPath
           )
             throw new Error('scheduled_audit_input_unowned');
           await persist({

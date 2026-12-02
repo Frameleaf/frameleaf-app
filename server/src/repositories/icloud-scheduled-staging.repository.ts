@@ -425,7 +425,6 @@ export class ICloudScheduledStagingRepository {
         (key) =>
           plan.sourceIdentity[key as keyof PrivateCopyIdentity] !== sourceIdentity[key as keyof typeof sourceIdentity],
       ) ||
-      (process.getuid && plan.sourceIdentity.uid !== process.getuid()) ||
       (plan.stage === 'recovery-destination' &&
         (!validPrivateCopy(copy) ||
           copy.payload.disposed ||
@@ -887,10 +886,8 @@ export class ICloudScheduledStagingRepository {
         const owned = payload.directoryIdentity!;
         if (
           parent.isDirectory() &&
-          (parent.mode & 0o077) === 0 &&
           parent.dev === owned.dev &&
           parent.ino === owned.ino &&
-          parent.uid === owned.uid &&
           (await realpath(payload.directoryPath)) === payload.directoryPath
         )
           await rmdir(payload.directoryPath);
