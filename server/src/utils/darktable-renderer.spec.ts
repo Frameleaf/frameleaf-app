@@ -274,6 +274,63 @@ describe('pinned darktable adapter', () => {
     expect(mocks.exec).toHaveBeenCalledTimes(3);
   });
 
+  it('starts from the engine again when a kept history cannot be used', async () => {
+    const execute = mocks.exec.getMockImplementation()!;
+    const preview = async () => {
+      mocks.exec.mockClear();
+      await renderDarktable(input, recipe, undefined, undefined, 1280);
+      return mocks.exec.mock.calls.length;
+    };
+    // the engine wrote the photo's folder another way (a linked temp folder): nothing to move
+    mocks.exec.mockImplementation(async (...args) => {
+      const result = await execute(...args);
+      const argv = args[1] as string[];
+      if (argv[1]?.endsWith('bootstrap.png')) {
+        const db = new DatabaseSync(argv[argv.indexOf('--library') + 1]);
+        db.exec("UPDATE film_rolls SET folder = '/elsewhere'");
+        db.close();
+      }
+      return result;
+    });
+    expect(await preview()).toBe(3);
+    expect(await preview()).toBe(3);
+
+    // a preview that fails from a kept history is not tried from it again
+    mocks.exec.mockImplementation(execute);
+    expect(await preview()).toBe(3);
+    mocks.exec.mockImplementation((...args) =>
+      (args[1] as string[])[1]?.endsWith('developed.png')
+        ? Promise.reject(new Error('engine failed'))
+        : execute(...args),
+    );
+    mocks.exec.mockClear();
+    await expect(renderDarktable(input, recipe, undefined, undefined, 1280)).rejects.toThrow('engine failed');
+    expect(mocks.exec).toHaveBeenCalledTimes(2);
+    mocks.exec.mockImplementation(execute);
+    expect(await preview()).toBe(3);
+    expect(await preview()).toBe(2);
+  });
+
+  it('never keeps the history of a sealed original between previews', async () => {
+    const lockedTmp = join(directory, 'shm');
+    vi.stubEnv('FRAMELEAF_LOCKED_TMP', lockedTmp);
+    vi.stubEnv('FRAMELEAF_LOCKED_TMP_ALLOW_DISK', 'true');
+    resetLockedTmpCheck();
+    try {
+      const copy = join(lockedTmp, `copy-${process.pid}-test`, 'source.CR2');
+      await mkdir(dirname(copy), { recursive: true });
+      await writeFile(copy, 'decrypted original');
+      for (let run = 0; run < 2; run++) {
+        mocks.exec.mockClear();
+        await renderDarktable(copy, recipe, undefined, undefined, 1280);
+        expect(mocks.exec).toHaveBeenCalledTimes(3);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      resetLockedTmpCheck();
+    }
+  });
+
   it('renders a preview on a scaled-down sensor, and a saved version at full resolution', async () => {
     const sized = (call: number) => {
       const args = mocks.exec.mock.calls[call][1] as string[];
