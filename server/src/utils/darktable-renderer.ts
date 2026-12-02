@@ -230,8 +230,8 @@ export function prepareNativeHistory(
           throw new Error('Native white balance coefficient out of range');
         params.writeFloatLE(coefficient, index * 4);
       }
-      // The preset at offset 16 stays as the engine wrote it. Its usual value corrects these as-shot
-      // coefficients to the camera reference later, in colour calibration; calling them a user's own
+      // The preset at offset 16 stays as the engine wrote it. Its usual value, 4, corrects these as-shot
+      // coefficients to the camera reference later, in colour calibration; writing 2 (the user's own)
       // switches that off, and any change at all then turned the photo blue (FL-1891). The 4th camera
       // channel is kept too.
       put('temperature', 4, params, true, 0);
