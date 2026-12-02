@@ -18,7 +18,7 @@ import {
   scheduledFreshReceiptScope,
 } from 'src/repositories/icloud-scheduled-staging.repository.js';
 import { ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
-import { ICloudStagingService } from 'src/services/icloud-staging.service.js';
+import { ICloudStagingService, ensureWritableStagingFolder } from 'src/services/icloud-staging.service.js';
 import {
   MediaIntegrityIdentity,
   MediaIntegrityResult,
@@ -367,14 +367,17 @@ export class ICloudScheduledStagingService {
     );
     const canonical = await this.step(input, () => realpath(directory), signal);
     const stat = await this.step(input, () => lstat(directory), signal);
-    if (
-      canonical !== directory ||
-      !stat.isDirectory() ||
-      (stat.mode & 0o077) !== 0 ||
-      (process.getuid && stat.uid !== process.getuid())
-    ) {
+    if (canonical !== directory || !stat.isDirectory()) {
       throw new Error('scheduled_audit_staging_invalid');
     }
+    await this.step(
+      input,
+      () =>
+        ensureWritableStagingFolder(directory).catch(() => {
+          throw new Error('scheduled_audit_staging_invalid');
+        }),
+      signal,
+    );
     const path = join(directory, 'complete');
     if (admission.resource.stagingPath && admission.resource.stagingPath !== path) {
       throw new Error('scheduled_audit_staging_invalid');
