@@ -473,7 +473,8 @@ export class ICloudScheduledStagingService {
       observed.sha1 !== receipt.payload.sha1 ||
       observed.sha256 !== receipt.payload.sha256 ||
       observed.appleFingerprint !== receipt.payload.appleFingerprint ||
-      !sameFile(observed.identity, receipt.payload.identity)
+      // the hashes match, so a ctime from a later chmod or chown is no change to the file (FL-1888)
+      !sameFile({ ...observed.identity, ctimeMs: 0 }, { ...receipt.payload.identity, ctimeMs: 0 })
     ) {
       throw new Error('scheduled_audit_fresh_receipt_invalid');
     }

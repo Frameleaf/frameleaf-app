@@ -425,7 +425,6 @@ export class ICloudScheduledStagingRepository {
         (key) =>
           plan.sourceIdentity[key as keyof PrivateCopyIdentity] !== sourceIdentity[key as keyof typeof sourceIdentity],
       ) ||
-      (process.getuid && plan.sourceIdentity.uid !== process.getuid()) ||
       (plan.stage === 'recovery-destination' &&
         (!validPrivateCopy(copy) ||
           copy.payload.disposed ||
