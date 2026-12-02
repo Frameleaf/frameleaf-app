@@ -337,6 +337,7 @@ describe('pinned darktable adapter', () => {
       return {
         box: args.includes('--width') ? [args[args.indexOf('--width') + 1], args[args.indexOf('--height') + 1]] : null,
         hq: args[args.indexOf('--hq') + 1],
+        uncompressed: args.includes('plugins/imageio/format/png/compression=0'),
         // options after --core belong to the engine itself, not to the export
         beforeCore: args.indexOf('--width') < args.indexOf('--core'),
         threads: (mocks.exec.mock.calls[call][2].env as NodeJS.ProcessEnv).OMP_THREAD_LIMIT,
@@ -344,12 +345,18 @@ describe('pinned darktable adapter', () => {
     };
     await renderDarktable(input, recipe, undefined, undefined, 1280);
     for (const call of [1, 2]) {
-      expect(sized(call)).toEqual({ box: ['1280', '1280'], hq: 'false', beforeCore: true, threads: '4' });
+      expect(sized(call)).toEqual({
+        box: ['1280', '1280'],
+        hq: 'false',
+        uncompressed: true,
+        beforeCore: true,
+        threads: '4',
+      });
     }
     mocks.exec.mockClear();
     await renderDarktable(input, recipe);
     for (const call of [1, 2]) {
-      expect(sized(call)).toMatchObject({ box: null, hq: 'true', threads: '1' });
+      expect(sized(call)).toMatchObject({ box: null, hq: 'true', uncompressed: false, threads: '1' });
     }
   });
 

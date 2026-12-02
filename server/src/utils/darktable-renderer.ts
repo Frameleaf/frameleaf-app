@@ -456,6 +456,8 @@ async function renderNative(
       'plugins/darkroom/workflow=scene-referred (sigmoid)',
       '--conf',
       'plugins/imageio/format/png/bpp=16',
+      // A preview's PNG is read straight back and thrown away: the same pixels, a third of a second sooner.
+      ...(box ? ['--conf', 'plugins/imageio/format/png/compression=0'] : []),
     ];
     if ('history' in value) {
       const sidecar = join(directory, 'history.xmp');
