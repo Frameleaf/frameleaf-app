@@ -18,10 +18,10 @@ wget -q -O pdfium.tgz \
 echo "$(jq -cr ".sha256.${pdfium_arch}" pdfium.json)  pdfium.tgz" | sha256sum -c -
 mkdir pdfium && tar -xzf pdfium.tgz -C pdfium
 install -m 644 pdfium/lib/libpdfium.so /usr/local/lib/
-cp -r pdfium/include/. /usr/local/include/
+cp -R pdfium/include/. /usr/local/include/
 # The licence texts travel with the library: /usr/local/lib is what the runtime image copies.
 mkdir -p /usr/local/lib/pdfium-licenses
-cp -r pdfium/LICENSE pdfium/licenses/. /usr/local/lib/pdfium-licenses/
+cp -R pdfium/LICENSE pdfium/licenses/. /usr/local/lib/pdfium-licenses/
 mkdir -p /usr/local/lib/pkgconfig
 cat >/usr/local/lib/pkgconfig/pdfium.pc <<PC
 prefix=/usr/local

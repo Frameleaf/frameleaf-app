@@ -9,7 +9,7 @@ if [[ -n "${NSC_CONTAINER_REGISTRY:-}" ]]; then
 fi
 
 # A self-hosted runner that already routes Docker Hub through the public mirror needs no daemon restart.
-if docker info --format '{{json .RegistryConfig.Mirrors}}' 2>/dev/null | grep -q 'https://mirror.gcr.io'; then
+if grep -q 'https://mirror.gcr.io' <<<"$(docker info --format '{{json .RegistryConfig.Mirrors}}' 2>/dev/null)"; then
   exit 0
 fi
 
