@@ -768,23 +768,24 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		if err = b.cloud(r.Context(), e, q.Library.Area, "records/lookup", lookup, &out); err != nil {
 			return err
 		}
-		if len(out.Records) != len(q.RecordIDs) {
-			return because("lookup_shape")
-		}
-		for i, raw := range out.Records {
+		// Answers are matched by name, never by position: an asked record Apple did not answer, or answered
+		// twice, is left out, and the caller keeps it as it was rather than the whole lookup failing.
+		for _, raw := range out.Records {
 			var record struct {
 				RecordName      string `json:"recordName"`
 				ServerErrorCode string `json:"serverErrorCode"`
 			}
-			if json.Unmarshal(raw, &record) != nil || record.RecordName != q.RecordIDs[i] {
-				return because("lookup_shape")
+			if json.Unmarshal(raw, &record) != nil || !seen[record.RecordName] {
+				continue
 			}
-			// Throttling backs the account off; any other answer about one record is the caller's to read.
-			if code := record.ServerErrorCode; code == "THROTTLED" || code == "TRY_AGAIN_LATER" {
+			// Apple's retryable codes back the account off; any other answer about one record is the caller's to read.
+			switch record.ServerErrorCode {
+			case "THROTTLED", "TRY_AGAIN_LATER", "ZONE_BUSY", "SERVICE_UNAVAILABLE":
 				return fault{status: 429, code: "rate_limited"}
 			}
+			seen[record.RecordName] = false
+			records = append(records, raw)
 		}
-		records = out.Records
 		complete = true
 	case "changes":
 		zone := map[string]any{"zoneID": q.Library.ZoneID}

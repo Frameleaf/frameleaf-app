@@ -652,15 +652,16 @@ func TestLookupAnswersWhichRecordsAreGone(t *testing.T) {
 			t.Fatalf("lookup must ask for isDeleted only: %v", body)
 		}
 		if calls == 2 {
-			return response(`{"records":[{"recordName":"a1","serverErrorCode":"THROTTLED"},{"recordName":"a2"}]}`), nil
+			return response(`{"records":[{"recordName":"a1","serverErrorCode":"ZONE_BUSY"},{"recordName":"a2"}]}`), nil
 		}
-		return response(`{"records":[{"recordName":"a1","recordType":"CPLAsset","fields":{"isDeleted":{"value":0}}},{"recordName":"a2","serverErrorCode":"NOT_FOUND"}]}`), nil
+		// out of order, one answered twice, one unknown and one with no name: matched by name, never by position
+		return response(`{"records":[{"recordName":"a2","serverErrorCode":"NOT_FOUND"},{"recordName":"zz"},{"serverErrorCode":"NOT_FOUND"},{"recordName":"a1","recordType":"CPLAsset","fields":{"isDeleted":{"value":0}}},{"recordName":"a2"}]}`), nil
 	})}
 	lib := &library{Area: "private", ZoneID: map[string]string{"zoneName": "PrimarySync"}}
 	q := request{Session: testSession(t), Kind: "lookup", Library: lib, RecordIDs: []string{"a1", "a2"}}
 	records, next, complete := inventoryPage(t, b, q)
-	if len(records) != 2 || next != "" || !complete {
-		t.Fatalf("lookup page: %d records, next %q, complete %v", len(records), next, complete)
+	if len(records) != 2 || next != "" || !complete || !strings.Contains(string(records[0]), "NOT_FOUND") || !strings.Contains(string(records[1]), `"a1"`) {
+		t.Fatalf("lookup page: %s, next %q, complete %v", records, next, complete)
 	}
 	if w := call(t, b, "/v1/inventory", q); w.Code != 429 {
 		t.Fatalf("a throttled record must back off: %d", w.Code)
