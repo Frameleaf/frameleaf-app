@@ -10628,6 +10628,7 @@
   "frameleaf_icloud_error_run_active": "Vent på, at den nuværende synkronisering bliver færdig, eller annullér den først.",
   "frameleaf_icloud_error_sign_in_required": "Forbind kontoen, før du synkroniserer.",
   "frameleaf_icloud_error_staging_full": "Mellemlagerbudgettet er fuldt. Hæv det, eller frigør plads på serveren, og prøv igen.",
+  "frameleaf_icloud_error_staging_permissions": "Frameleaf kan ikke skrive til downloadmappen for iCloud (.frameleaf-icloud/staging i din mediemappe). Giv Frameleaf-serveren skriveadgang til mappen, og prøv igen.",
   "frameleaf_icloud_error_stalled": "Synkroniseringen kunne ikke komme videre i et døgn: elementer venter på mellemlagerplads eller fejler igen og igen. Hæv mellemlagerbudgettet, og prøv igen.",
   "frameleaf_icloud_error_two_factor_required": "Apple venter på en bekræftelseskode. Åbn forbindelsen for at indtaste den.",
   "frameleaf_icloud_error_uploads_paused": "Din administrator har sat nye uploads på pause for din konto, så intet nyt importeres. Fotos, der allerede er importeret, er uændrede.",

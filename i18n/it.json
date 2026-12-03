@@ -10634,6 +10634,7 @@
   "frameleaf_icloud_error_run_active": "Attendi prima che la sincronizzazione in corso termini, oppure annullala.",
   "frameleaf_icloud_error_sign_in_required": "Connetti l’account prima di sincronizzare.",
   "frameleaf_icloud_error_staging_full": "Il budget di staging è esaurito. Aumentalo o libera spazio sul server, poi riprova.",
+  "frameleaf_icloud_error_staging_permissions": "Frameleaf non può scrivere nella cartella dei download di iCloud (.frameleaf-icloud/staging nella cartella dei contenuti multimediali). Concedi al server Frameleaf l’accesso in scrittura, poi riprova.",
   "frameleaf_icloud_error_stalled": "La sincronizzazione non ha fatto progressi per un giorno: gli elementi attendono spazio di staging o continuano a fallire. Aumenta il budget di staging, poi riprova.",
   "frameleaf_icloud_error_two_factor_required": "Apple è in attesa di un codice di verifica. Apri la connessione per inserirlo.",
   "frameleaf_icloud_error_uploads_paused": "Il tuo amministratore ha sospeso i nuovi caricamenti per il tuo account, quindi non viene importato nulla di nuovo. Le foto già importate restano invariate.",
