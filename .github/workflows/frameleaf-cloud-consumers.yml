@@ -1,8 +1,11 @@
 name: Frameleaf Cloud integration tests
 'on':
-  # FL-1683: Forgejo rejects `secrets:` under workflow_call; the caller still maps only
-  # PACKAGES_READ_TOKEN.
+  # FL-1896: GitHub needs every passed secret declared (Forgejo, which rejected this block, no
+  # longer runs CI here). Unused on GitHub, which reads the package with github.token.
   workflow_call:
+    secrets:
+      PACKAGES_READ_TOKEN:
+        required: false
 permissions: {}
 concurrency:
   group: cloud-consumers-${{ github.sha }}
