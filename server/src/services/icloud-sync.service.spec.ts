@@ -1030,26 +1030,39 @@ describe(ICloudSyncService.name, () => {
           .mockResolvedValueOnce(item('b'))
           .mockResolvedValueOnce(item('c'))
           .mockResolvedValue(undefined);
-        const started: string[] = [];
+        const events: string[] = [];
         let release!: () => void;
         const held = new Promise<void>((resolve) => (release = resolve));
         staging.download.mockImplementation(async (_connection: unknown, current: { id: string }) => {
-          started.push(current.id);
+          events.push(current.id);
           await held;
           return '/private/complete';
         });
-        // the listing step (here the checkpoint read that opens it) takes longer than a record interval
-        repository.checkpoint.mockImplementation((_id: string, scope: string) => {
-          if (scope === 'inventory-complete') {
-            vi.setSystemTime(Date.now() + ICLOUD_RECORD_INTERVAL_MS * 2);
-          }
-          return Promise.resolve({ complete: true });
+        // the library is still being listed, and Apple takes longer than a record interval to answer each page
+        const saved = new Set<string>();
+        repository.savePage.mockImplementation(
+          (_id: string, scope: string, _key: string, _records: unknown, _cursor: unknown, complete: boolean) => {
+            if (complete) {
+              saved.add(scope);
+            }
+            return Promise.resolve();
+          },
+        );
+        repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+          Promise.resolve(saved.has(scope) ? { complete: true } : undefined),
+        );
+        let pages = 0;
+        transport.inventory.mockImplementation(() => {
+          events.push('page');
+          vi.setSystemTime(Date.now() + ICLOUD_RECORD_INTERVAL_MS * 2);
+          pages++;
+          return Promise.resolve({ session: {}, records: [], nextCursor: `page-${pages}`, complete: pages >= 4 });
         });
 
         const done = sut.run(operation(), 'token');
         await vi.advanceTimersByTimeAsync(0);
-        // one step admitted the whole pool, not one download per slow step
-        expect(started).toEqual(['a', 'b', 'c']);
+        // the step after the first slow page admitted the whole pool, not one download per page
+        expect(events.slice(0, 4)).toEqual(['page', 'a', 'b', 'c']);
         release();
         await vi.runAllTimersAsync();
         await done;
