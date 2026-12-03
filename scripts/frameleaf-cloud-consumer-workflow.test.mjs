@@ -26,8 +26,10 @@ test("package credentials never reach repository checkout or consumer execution"
     retrieval.if,
     /github\.repository == 'Frameleaf\/frameleaf-app'/,
   );
-  // Forgejo rejects `secrets:` under workflow_call (FL-1683).
-  assert.equal(workflow.on.workflow_call, null);
+  // FL-1896: GitHub needs the one secret the caller passes declared, and nothing else.
+  assert.deepEqual(workflow.on.workflow_call, {
+    secrets: { PACKAGES_READ_TOKEN: { required: false } },
+  });
   assert.doesNotMatch(retrieval.if, /inputs\.|workflow_dispatch|github\.ref/);
   assert.ok(
     retrieval.steps.every((step) => !step.uses?.startsWith("actions/checkout")),
@@ -67,9 +69,16 @@ test("package credentials never reach repository checkout or consumer execution"
   );
   const call = entry.jobs["cloud-consumer-tests"];
   assert.match(call.if, /github\.repository == 'Frameleaf\/frameleaf-app'/);
-  assert.match(call.if, /inputs\.development_validation != true && inputs\.development_validation != 'true'/);
+  assert.match(
+    call.if,
+    /inputs\.development_validation != true && inputs\.development_validation != 'true'/,
+  );
   for (const repository of ["Frameleaf/frameleaf-app", "immich-app/immich"]) {
-    for (const event_name of ["pull_request", "schedule", "workflow_dispatch"]) {
+    for (const event_name of [
+      "pull_request",
+      "schedule",
+      "workflow_dispatch",
+    ]) {
       for (const development_validation of [false, true]) {
         assert.equal(
           runInNewContext(call.if.replace(/^\$\{\{\s*|\s*\}\}$/g, ""), {

@@ -97,11 +97,19 @@ for (const [id, job] of Object.entries(workflow.jobs)) {
         "production",
         `${id}: passes secrets only after production jobs`,
       );
-    assert.doesNotMatch(text, /COSIGN_/, `${id}: passes the signing key to a reusable workflow`);
+    assert.doesNotMatch(
+      text,
+      /COSIGN_/,
+      `${id}: passes the signing key to a reusable workflow`,
+    );
     if (job.uses === "./.github/workflows/mirror-images.yml")
       assert.equal(
-        load(fs.readFileSync(path.join(__dirname, "workflows/mirror-images.yml"), "utf8")).jobs.mirror
-          .environment,
+        load(
+          fs.readFileSync(
+            path.join(__dirname, "workflows/mirror-images.yml"),
+            "utf8",
+          ),
+        ).jobs.mirror.environment,
         "production",
         "mirror-images.yml: the mirror job signs from the production environment",
       );

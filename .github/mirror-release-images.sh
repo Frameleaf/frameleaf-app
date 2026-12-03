@@ -66,9 +66,10 @@ for ref in "$@"; do
   image=${ref%%:*} tag=${ref#*:}
   digest=$(oras resolve "ghcr.io/frameleaf/$image:$tag")
   [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::No digest for ghcr.io/frameleaf/$image:$tag"; exit 1; }
-  # ponytail: one destination since FL-1896 dropped the LAN Forgejo copy; the loop and the empty
-  # plain-HTTP arrays stay so another registry is one more word here.
-  for dest in "docker.io/$DOCKERHUB_USERNAME/$image"; do
+  # ponytail: one destination since FL-1896 dropped the LAN Forgejo copy; the list and the empty
+  # plain-HTTP arrays stay so another registry is one more entry here.
+  dests=("docker.io/$DOCKERHUB_USERNAME/$image")
+  for dest in "${dests[@]}"; do
     to=() plain=() cosign_http=()
     key="$dest@$digest"
     current=$(registry oras resolve "${plain[@]}" "$dest:$tag" 2>/dev/null || true)
