@@ -105,6 +105,8 @@ describe(ICloudSyncService.name, () => {
     materialize: vi.fn(),
     materializeEarly: vi.fn(),
     forgetListing: vi.fn(),
+    missingRecords: vi.fn().mockResolvedValue([]),
+    settleMissing: vi.fn(),
   };
   const transport = {
     setSwitchedOn: vi.fn(),
@@ -144,6 +146,7 @@ describe(ICloudSyncService.name, () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    repository.missingRecords.mockResolvedValue([]);
     repository.finish.mockImplementation(async (item, status, _error, cleanup) => {
       if (['needs-review', 'preserve-trashed', 'unsupported', 'failed'].includes(status)) await cleanup(item);
     });
@@ -293,6 +296,46 @@ describe(ICloudSyncService.name, () => {
     open.clear();
     await expect(enumerate(connection)).resolves.toBe(true);
     expect(repository.materialize).toHaveBeenCalled();
+  });
+
+  it('asks Apple about records a listing did not see before calling any deleted in iCloud (FL-1893)', async () => {
+    const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
+    repository.inventory.mockResolvedValue({ libraries: [{ id: 'lib', fields: library }], albums: [] });
+    repository.checkpoint.mockResolvedValue({ complete: true });
+    // both passes of a step read the same suspects; the second applies the answer only if they still match
+    repository.missingRecords.mockResolvedValue(['gone', 'here', 'trashed']);
+    transport.capabilities.mockResolvedValueOnce({ smartAlbums: true, lookup: true });
+    transport.inventory.mockResolvedValue({
+      session: {},
+      records: [
+        { recordName: 'gone', serverErrorCode: 'NOT_FOUND' },
+        { recordName: 'here', recordType: 'CPLAsset', fields: { isDeleted: { value: 0 } } },
+        { recordName: 'trashed', recordType: 'CPLAsset', fields: { isDeleted: { value: 1 } } },
+      ],
+      complete: true,
+    });
+    const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
+
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'lookup', library, recordIds: ['gone', 'here', 'trashed'] }),
+    );
+    expect(transport.inventory.mock.calls[0][0]).not.toHaveProperty('cursor');
+    expect(repository.settleMissing).toHaveBeenCalledWith(
+      'connection',
+      'lib',
+      ['gone', 'here', 'trashed'],
+      ['gone', 'trashed'],
+      undefined,
+    );
+    expect(repository.materialize).not.toHaveBeenCalled();
+
+    // a bridge that cannot ask Apple marks nothing gone
+    repository.missingRecords.mockResolvedValue(['gone']);
+    transport.inventory.mockClear();
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).not.toHaveBeenCalled();
+    expect(repository.settleMissing).toHaveBeenLastCalledWith('connection', 'lib', ['gone'], [], undefined);
   });
 
   it('queues the photos of a library page for download as the page lands (FL-1685)', async () => {

@@ -85,6 +85,47 @@ describe(ICloudSyncRepository.name, () => {
     },
   );
 
+  it('only marks a photo deleted in iCloud once Apple confirms a listing gap (FL-1893)', async () => {
+    await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+    await repository.materialize(connection, 'library', library);
+    // a later full listing that skipped both records, as a rank shift during the listing can
+    await repository.forgetListing(connection.id);
+    await repository.savePage(connection.id, 'assets:library', 'library', [], null, true);
+    const state = async () => ({
+      records: (
+        await sql<{ recordId: string; deleted: boolean; missing: boolean }>`SELECT "recordId", deleted,
+          fields ? '__icloudMissing' AS missing FROM public.icloud_record
+          WHERE "connectionId"=${connection.id}::uuid AND "recordType" IN ('CPLAsset','CPLMaster') ORDER BY "recordId"`.execute(
+          db,
+        )
+      ).rows,
+      disappeared: (
+        await sql<{ flag: string | null }>`SELECT source->>'sourceDisappeared' AS flag FROM public.icloud_resource
+          WHERE "connectionId"=${connection.id}::uuid`.execute(db)
+      ).rows.map(({ flag }) => flag),
+    });
+    expect(await state()).toEqual({
+      records: [
+        { recordId: 'asset', deleted: false, missing: true },
+        { recordId: 'master', deleted: false, missing: true },
+      ],
+      disappeared: [null],
+    });
+    const suspects = await repository.missingRecords(connection.id, 'library');
+    expect(suspects).toEqual(['asset', 'master']);
+
+    // Apple says the photo is gone and has no answer about its master: only the photo is marked
+    await repository.settleMissing(connection.id, 'library', suspects, ['asset']);
+    expect(await state()).toEqual({
+      records: [
+        { recordId: 'asset', deleted: true, missing: false },
+        { recordId: 'master', deleted: false, missing: false },
+      ],
+      disappeared: ['true'],
+    });
+    expect(await repository.missingRecords(connection.id, 'library')).toEqual([]);
+  });
+
   describe('photo review', () => {
     const held = async (reason: string) => {
       await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);

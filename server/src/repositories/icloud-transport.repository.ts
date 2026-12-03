@@ -389,12 +389,14 @@ export class ICloudTransportRepository {
 
   async inventory(input: {
     session: unknown;
-    kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships';
+    kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships' | 'lookup';
     library?: ICloudLibrary;
     albumId?: string;
     /** FL-1289: with kind `assets`, one of iCloud's Media Types smart albums instead of the library. */
     smartAlbum?: ICloudSmartAlbum;
     cursor?: unknown;
+    /** FL-1893: with kind `lookup`, the records to ask Apple about (at most 100). */
+    recordIds?: string[];
   }): Promise<ICloudPage> {
     const value = await this.readJson(
       await this.send('inventory', {

@@ -55,7 +55,7 @@ var openRetryDelay = time.Second
 var capabilities = map[string]any{
 	"protocolVersion": 1, "rcloneVersion": fs.VersionTag, "rcloneCommit": revision,
 	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
-	"sharedLibraries": true, "sharedAlbums": false, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": false, "cloudWrites": false,
+	"lookup": true, "sharedLibraries": true, "sharedAlbums": false, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": false, "cloudWrites": false,
 	"fingerprintAlgorithm": "sha256-descriptor-v1",
 }
 
@@ -84,6 +84,7 @@ type request struct {
 	RecordID            string          `json:"recordId,omitempty"`
 	ResourceKey         string          `json:"resourceKey,omitempty"`
 	ExpectedFingerprint string          `json:"expectedFingerprint,omitempty"`
+	RecordIDs           []string        `json:"recordIds,omitempty"`
 }
 type cursor struct {
 	Scope  string `json:"s"`
@@ -605,6 +606,9 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 	if q.Kind != "libraries" && !validLibrary(q.Library) {
 		return bad()
 	}
+	if q.Kind != "lookup" && len(q.RecordIDs) > 0 {
+		return bad()
+	}
 	if len(q.AlbumID) > 512 || (q.SmartAlbum != "" && (q.Kind != "assets" || !smartAlbums[q.SmartAlbum])) {
 		return bad()
 	}
@@ -741,6 +745,47 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		if !complete {
 			next = encodeCursor(c)
 		}
+	case "lookup":
+		// FL-1893: asks Apple about records a finished listing did not see. A rank listing is not a snapshot, so a
+		// record missing from one may still be there; only this answer says it is gone. Only isDeleted is asked
+		// for, so no signed address comes back.
+		if q.Cursor != "" || q.AlbumID != "" || len(q.RecordIDs) == 0 || len(q.RecordIDs) > 100 {
+			return bad()
+		}
+		asked := make([]any, 0, len(q.RecordIDs))
+		seen := map[string]bool{}
+		for _, id := range q.RecordIDs {
+			if id == "" || len(id) > 512 || seen[id] {
+				return bad()
+			}
+			seen[id] = true
+			asked = append(asked, map[string]string{"recordName": id})
+		}
+		var out struct {
+			Records []json.RawMessage `json:"records"`
+		}
+		lookup := map[string]any{"zoneID": q.Library.ZoneID, "records": asked, "desiredKeys": []string{"isDeleted"}}
+		if err = b.cloud(r.Context(), e, q.Library.Area, "records/lookup", lookup, &out); err != nil {
+			return err
+		}
+		if len(out.Records) != len(q.RecordIDs) {
+			return because("lookup_shape")
+		}
+		for i, raw := range out.Records {
+			var record struct {
+				RecordName      string `json:"recordName"`
+				ServerErrorCode string `json:"serverErrorCode"`
+			}
+			if json.Unmarshal(raw, &record) != nil || record.RecordName != q.RecordIDs[i] {
+				return because("lookup_shape")
+			}
+			// Throttling backs the account off; any other answer about one record is the caller's to read.
+			if code := record.ServerErrorCode; code == "THROTTLED" || code == "TRY_AGAIN_LATER" {
+				return fault{status: 429, code: "rate_limited"}
+			}
+		}
+		records = out.Records
+		complete = true
 	case "changes":
 		zone := map[string]any{"zoneID": q.Library.ZoneID}
 		if c.Token != "" {

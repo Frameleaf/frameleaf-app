@@ -693,20 +693,51 @@ export class ICloudSyncRepository {
           AND fields->>'__icloudSnapshot' IS DISTINCT FROM ${snapshotId}`.execute(db);
       }
       if (complete && scope.startsWith('assets:')) {
-        await sql`UPDATE public.icloud_record SET deleted=true WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${libraryKey}
-          AND "recordType" IN ('CPLAsset','CPLMaster') AND fields->>'__icloudSnapshot' IS DISTINCT FROM ${snapshotId}`.execute(
+        // FL-1893: a record this listing did not see is only a suspect. The listing walks by rank, so a photo
+        // removed ahead of the rank while it ran shifts the rest and one is skipped. `missingRecords` hands the
+        // suspects to a lookup, and only Apple's answer marks one gone (`settleMissing`).
+        await sql`UPDATE public.icloud_record SET fields=fields || '{"__icloudMissing":true}'::jsonb
+          WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${libraryKey} AND NOT deleted
+            AND "recordType" IN ('CPLAsset','CPLMaster') AND fields->>'__icloudSnapshot' IS DISTINCT FROM ${snapshotId}`.execute(
           db,
         );
-        await sql`UPDATE public.icloud_resource r SET source=r.source || '{"current":false,"sourceDisappeared":true}'::jsonb
-          WHERE r."connectionId"=${connectionId}::uuid AND r."libraryKey"=${libraryKey} AND r."auditRequestId" IS NULL
-            AND EXISTS (SELECT 1 FROM public.icloud_record a WHERE a."connectionId"=r."connectionId" AND a."libraryKey"=r."libraryKey"
-              AND a."recordId"=r."sourceAssetId" AND a.deleted)`.execute(db);
       }
       await sql`INSERT INTO public.icloud_checkpoint ("connectionId", scope, cursor, complete, "snapshotId")
         VALUES (${connectionId}::uuid, ${scope}, ${cursor ?? null}::jsonb, ${complete}, ${snapshotId}::uuid)
         ON CONFLICT ("connectionId", scope) DO UPDATE SET cursor = excluded.cursor, complete = excluded.complete, "updatedAt" = now()`.execute(
         db,
       );
+    }, transaction);
+  }
+  /** FL-1893: up to 100 records a finished listing did not see, still waiting for Apple's answer. */
+  async missingRecords(connectionId: string, libraryKey: string, transaction?: Kysely<DB>): Promise<string[]> {
+    const { rows } = await sql<{ recordId: string }>`SELECT "recordId" FROM public.icloud_record
+      WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${libraryKey} AND NOT deleted AND fields ? '__icloudMissing'
+      ORDER BY "recordId" LIMIT 100`.execute(transaction ?? this.db);
+    return rows.map(({ recordId }) => recordId);
+  }
+  /**
+   * FL-1893: settles the asked suspects. Those Apple says are gone (not found, or in Recently Deleted) are marked
+   * deleted and their items "deleted in iCloud"; every other answer keeps the record as it was.
+   */
+  async settleMissing(
+    connectionId: string,
+    libraryKey: string,
+    asked: string[],
+    gone: string[],
+    transaction?: Kysely<DB>,
+  ): Promise<void> {
+    await this.active(async (db) => {
+      await sql`UPDATE public.icloud_record SET fields=fields - '__icloudMissing',
+          deleted=deleted OR "recordId" = ANY(${gone}::text[]), "updatedAt"=now()
+        WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${libraryKey} AND "recordId" = ANY(${asked}::text[])`.execute(
+        db,
+      );
+      if (gone.length > 0) {
+        await sql`UPDATE public.icloud_resource SET source=source || '{"current":false,"sourceDisappeared":true}'::jsonb
+          WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${libraryKey} AND "auditRequestId" IS NULL
+            AND "sourceAssetId" = ANY(${gone}::text[])`.execute(db);
+      }
     }, transaction);
   }
   /** FL-1685: drop the listing's checkpoints, so the next run lists the library from the start. */

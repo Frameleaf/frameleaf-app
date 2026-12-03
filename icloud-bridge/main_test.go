@@ -638,6 +638,48 @@ func TestSmartAlbumAssetsAreOnePhase(t *testing.T) {
 	}
 }
 
+func TestLookupAnswersWhichRecordsAreGone(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	calls := 0
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if !strings.HasSuffix(r.URL.Path, "/records/lookup") {
+			t.Fatalf("lookup went to %s", r.URL.Path)
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if keys := body["desiredKeys"].([]any); len(keys) != 1 || keys[0] != "isDeleted" {
+			t.Fatalf("lookup must ask for isDeleted only: %v", body)
+		}
+		if calls == 2 {
+			return response(`{"records":[{"recordName":"a1","serverErrorCode":"THROTTLED"},{"recordName":"a2"}]}`), nil
+		}
+		return response(`{"records":[{"recordName":"a1","recordType":"CPLAsset","fields":{"isDeleted":{"value":0}}},{"recordName":"a2","serverErrorCode":"NOT_FOUND"}]}`), nil
+	})}
+	lib := &library{Area: "private", ZoneID: map[string]string{"zoneName": "PrimarySync"}}
+	q := request{Session: testSession(t), Kind: "lookup", Library: lib, RecordIDs: []string{"a1", "a2"}}
+	records, next, complete := inventoryPage(t, b, q)
+	if len(records) != 2 || next != "" || !complete {
+		t.Fatalf("lookup page: %d records, next %q, complete %v", len(records), next, complete)
+	}
+	if w := call(t, b, "/v1/inventory", q); w.Code != 429 {
+		t.Fatalf("a throttled record must back off: %d", w.Code)
+	}
+	for _, bad := range []request{
+		{Session: testSession(t), Kind: "lookup", Library: lib},
+		{Session: testSession(t), Kind: "lookup", Library: lib, RecordIDs: []string{"a1", "a1"}},
+		{Session: testSession(t), Kind: "lookup", Library: lib, RecordIDs: []string{""}},
+		{Session: testSession(t), Kind: "assets", Library: lib, RecordIDs: []string{"a1"}},
+	} {
+		if w := call(t, b, "/v1/inventory", bad); w.Code != 400 {
+			t.Fatalf("lookup request accepted: %+v → %d", bad.RecordIDs, w.Code)
+		}
+	}
+	if calls != 2 || capabilities["lookup"] != true {
+		t.Fatalf("rejected lookups reached Apple or capability missing: %d", calls)
+	}
+}
+
 func TestCursorIsBoundToItsScope(t *testing.T) {
 	b := newBridge([]byte(testToken))
 	calls := 0

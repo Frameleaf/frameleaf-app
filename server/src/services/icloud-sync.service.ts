@@ -151,7 +151,8 @@ const TRANSIENT_AUTH_CODES = new Set(['rate_limited', 'icloud_transport_failed',
 type StepOutcome = 'more' | 'idle' | 'done';
 /** A listing page to ask the bridge for, with the cursor and session the walk found for it. */
 type ListingRequest = {
-  kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships';
+  /** `lookup` (FL-1893) asks about the records in `cursor`, which a finished listing did not see. */
+  kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships' | 'lookup';
   scope: string;
   library?: ICloudLibrary;
   albumId?: string;
@@ -1248,6 +1249,10 @@ export class ICloudSyncService {
       if (request.smartAlbum && (await this.transport.capabilities()).smartAlbums !== true) {
         return { result: { unsupported: true } };
       }
+      const lookup = request.kind === 'lookup';
+      if (lookup && (await this.transport.capabilities()).lookup !== true) {
+        return { result: { unsupported: true } };
+      }
       const session = await this.transport.decodeSession(connectionId, request.session);
       sessionContent = JSON.stringify(session);
       const response = await this.transport.inventory({
@@ -1256,7 +1261,7 @@ export class ICloudSyncService {
         library: request.library,
         albumId: request.albumId,
         smartAlbum: request.smartAlbum,
-        cursor: request.cursor,
+        ...(lookup ? { recordIds: request.cursor as string[] } : { cursor: request.cursor }),
       });
       return {
         sessionContent,
@@ -1279,14 +1284,16 @@ export class ICloudSyncService {
         let encryptedSession = current.encryptedSession!;
         let needed: ListingRequest | undefined;
         const page = async (
-          kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships',
+          kind: ListingRequest['kind'],
           scope: string,
           libraryKey: string,
           library?: ICloudLibrary,
           albumId?: string,
           smartAlbum?: ICloudSmartAlbum,
+          recordIds?: string[],
         ): Promise<boolean> => {
-          const checkpoint = await this.repository.checkpoint(current.id, scope, db);
+          // a lookup has no checkpoint: the suspects it asks about are its cursor
+          const checkpoint = recordIds ? undefined : await this.repository.checkpoint(current.id, scope, db);
           if (checkpoint?.complete) {
             return true;
           }
@@ -1296,7 +1303,7 @@ export class ICloudSyncService {
             library,
             albumId,
             smartAlbum,
-            cursor: checkpoint?.cursor,
+            cursor: recordIds ?? checkpoint?.cursor,
             session: encryptedSession,
           };
           // The same page at the same cursor, asked with the session still stored (a sign-in replaces it; a
@@ -1314,6 +1321,11 @@ export class ICloudSyncService {
           fetched = undefined;
           if (!answer) {
             needed = request;
+            return false;
+          }
+          if ('unsupported' in answer && recordIds) {
+            // a bridge that cannot ask Apple leaves every suspect as it was: nothing is marked gone on a guess
+            await this.repository.settleMissing(current.id, libraryKey, recordIds, [], db);
             return false;
           }
           if ('unsupported' in answer) {
@@ -1336,6 +1348,23 @@ export class ICloudSyncService {
           // Never use a smart album page from a bridge that doesn't say it lists them.
           if (smartAlbum && response.capabilities?.smartAlbums !== true) {
             await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            return false;
+          }
+          if (recordIds) {
+            const gone = response.records.flatMap((record) => {
+              const { serverErrorCode, fields, recordName } = record as typeof record & { serverErrorCode?: string };
+              const trashed = (fields?.isDeleted as { value?: unknown } | undefined)?.value;
+              return serverErrorCode === 'NOT_FOUND' || (!serverErrorCode && (trashed === 1 || trashed === true))
+                ? [recordName]
+                : [];
+            });
+            await this.repository.settleMissing(
+              current.id,
+              libraryKey,
+              recordIds,
+              gone.filter((id) => recordIds.includes(id)),
+              db,
+            );
             return false;
           }
           let records = response.records;
@@ -1429,6 +1458,14 @@ export class ICloudSyncService {
               return false;
             }
             if (!(await page('changes', `changes:${libraryKey}`, libraryKey, library))) {
+              return false;
+            }
+            // FL-1893: Apple confirms what the listing did not see before anything is called deleted in iCloud
+            const missing = await this.repository.missingRecords(current.id, libraryKey, db);
+            if (
+              missing.length > 0 &&
+              !(await page('lookup', `lookup:${libraryKey}`, libraryKey, library, undefined, undefined, missing))
+            ) {
               return false;
             }
             // FL-1289: iCloud's Media Types smart albums, recorded as memberships of a reserved `smart:` album
