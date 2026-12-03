@@ -1019,6 +1019,58 @@ describe(ICloudSyncService.name, () => {
       expect(operations.complete).toHaveBeenCalled();
     });
 
+    it('fills every free slot after a listing page slower than the record interval', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, concurrency: 3 } });
+        const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+        repository.claim.mockReset();
+        repository.claim
+          .mockResolvedValueOnce(item('a'))
+          .mockResolvedValueOnce(item('b'))
+          .mockResolvedValueOnce(item('c'))
+          .mockResolvedValue(undefined);
+        const events: string[] = [];
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        staging.download.mockImplementation(async (_connection: unknown, current: { id: string }) => {
+          events.push(current.id);
+          await held;
+          return '/private/complete';
+        });
+        // the library is still being listed, and Apple takes longer than a record interval to answer each page
+        const saved = new Set<string>();
+        repository.savePage.mockImplementation(
+          (_id: string, scope: string, _key: string, _records: unknown, _cursor: unknown, complete: boolean) => {
+            if (complete) {
+              saved.add(scope);
+            }
+            return Promise.resolve();
+          },
+        );
+        repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+          Promise.resolve(saved.has(scope) ? { complete: true } : undefined),
+        );
+        let pages = 0;
+        transport.inventory.mockImplementation(() => {
+          events.push('page');
+          vi.setSystemTime(Date.now() + ICLOUD_RECORD_INTERVAL_MS * 2);
+          pages++;
+          return Promise.resolve({ session: {}, records: [], nextCursor: `page-${pages}`, complete: pages >= 4 });
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(0);
+        // the step after the first slow page admitted the whole pool, not one download per page
+        expect(events.slice(0, 4)).toEqual(['page', 'a', 'b', 'c']);
+        release();
+        await vi.runAllTimersAsync();
+        await done;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('carries on with the next item when a step only waited for a busy slot to free (FL-1870)', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       try {
