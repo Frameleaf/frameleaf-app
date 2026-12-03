@@ -10635,6 +10635,7 @@
   "frameleaf_icloud_error_run_active": "Najpierw poczekaj na zakończenie bieżącej synchronizacji lub ją anuluj.",
   "frameleaf_icloud_error_sign_in_required": "Połącz konto przed synchronizacją.",
   "frameleaf_icloud_error_staging_full": "Budżet przechowywania tymczasowego jest pełny. Zwiększ go lub zwolnij miejsce na serwerze, a potem ponów.",
+  "frameleaf_icloud_error_staging_permissions": "Frameleaf nie może zapisywać w folderze pobierania iCloud (.frameleaf-icloud/staging w folderze multimediów). Nadaj serwerowi Frameleaf prawo zapisu w tym folderze, a następnie spróbuj ponownie.",
   "frameleaf_icloud_error_stalled": "Synchronizacja nie mogła posunąć się naprzód przez dobę: elementy czekają na miejsce w przechowywaniu tymczasowym lub wciąż się nie udają. Zwiększ budżet przechowywania tymczasowego, a potem ponów.",
   "frameleaf_icloud_error_two_factor_required": "Apple czeka na kod weryfikacyjny. Otwórz połączenie, aby go wpisać.",
   "frameleaf_icloud_error_uploads_paused": "Administrator wstrzymał nowe przesyłanie dla Twojego konta, więc nic nowego nie jest importowane. Zdjęcia już zaimportowane pozostają bez zmian.",

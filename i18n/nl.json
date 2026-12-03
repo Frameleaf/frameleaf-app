@@ -10634,6 +10634,7 @@
   "frameleaf_icloud_error_run_active": "Wacht eerst tot de huidige synchronisatie klaar is, of annuleer die.",
   "frameleaf_icloud_error_sign_in_required": "Verbind het account voordat je synchroniseert.",
   "frameleaf_icloud_error_staging_full": "Het tussenopslagbudget is vol. Verhoog het of maak ruimte vrij op de server en probeer het opnieuw.",
+  "frameleaf_icloud_error_staging_permissions": "Frameleaf kan niet schrijven naar de iCloud-downloadmap (.frameleaf-icloud/staging in je mediamap). Geef de Frameleaf-server schrijftoegang tot die map en probeer het opnieuw.",
   "frameleaf_icloud_error_stalled": "De synchronisatie kon een dag lang geen vooruitgang boeken: items wachten op tussenopslagruimte of blijven mislukken. Verhoog het tussenopslagbudget en probeer het opnieuw.",
   "frameleaf_icloud_error_two_factor_required": "Apple wacht op een verificatiecode. Open de verbinding om die in te voeren.",
   "frameleaf_icloud_error_uploads_paused": "Je beheerder heeft nieuwe uploads voor je account gepauzeerd, dus er wordt niets nieuws geïmporteerd. Foto’s die al zijn geïmporteerd, blijven ongewijzigd.",

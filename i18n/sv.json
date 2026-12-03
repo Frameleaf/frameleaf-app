@@ -10630,6 +10630,7 @@
   "frameleaf_icloud_error_run_active": "Vänta tills den pågående synkroniseringen är klar, eller avbryt den, först.",
   "frameleaf_icloud_error_sign_in_required": "Anslut kontot innan du synkroniserar.",
   "frameleaf_icloud_error_staging_full": "Förvaringsbudgeten är full. Höj den eller frigör utrymme på servern och försök igen.",
+  "frameleaf_icloud_error_staging_permissions": "Frameleaf kan inte skriva till nedladdningsmappen för iCloud (.frameleaf-icloud/staging i din mediemapp). Ge Frameleaf-servern skrivbehörighet till mappen och försök sedan igen.",
   "frameleaf_icloud_error_stalled": "Synkroniseringen kunde inte göra framsteg på ett dygn: objekt väntar på förvaringsutrymme eller misslyckas hela tiden. Höj förvaringsbudgeten och försök igen.",
   "frameleaf_icloud_error_two_factor_required": "Apple väntar på en verifieringskod. Öppna anslutningen för att ange den.",
   "frameleaf_icloud_error_uploads_paused": "Din administratör har pausat nya uppladdningar för ditt konto, så inget nytt importeras. Bilder som redan importerats är oförändrade.",

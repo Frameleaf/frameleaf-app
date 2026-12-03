@@ -10634,6 +10634,7 @@
   "frameleaf_icloud_error_run_active": "Warte zuerst, bis die aktuelle Synchronisierung fertig ist, oder brich sie ab.",
   "frameleaf_icloud_error_sign_in_required": "Verbinde das Konto vor dem Synchronisieren.",
   "frameleaf_icloud_error_staging_full": "Das Zwischenspeicher-Budget ist voll. Erhöhe es oder gib Speicherplatz auf dem Server frei und wiederhole den Vorgang dann.",
+  "frameleaf_icloud_error_staging_permissions": "Frameleaf kann nicht in den iCloud-Downloadordner schreiben (.frameleaf-icloud/staging in deinem Medienordner). Gib dem Frameleaf-Server Schreibzugriff darauf und versuche es dann erneut.",
   "frameleaf_icloud_error_stalled": "Die Synchronisierung kam einen Tag lang nicht voran: Objekte warten auf Platz im Zwischenspeicher oder schlagen immer wieder fehl. Erhöhe das Zwischenspeicher-Budget und wiederhole den Vorgang dann.",
   "frameleaf_icloud_error_two_factor_required": "Apple wartet auf einen Bestätigungscode. Öffne die Verbindung, um ihn einzugeben.",
   "frameleaf_icloud_error_uploads_paused": "Dein Administrator hat neue Uploads für dein Konto pausiert, daher wird nichts Neues importiert. Bereits importierte Fotos bleiben unverändert.",
