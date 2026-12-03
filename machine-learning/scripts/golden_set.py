@@ -8,7 +8,9 @@ images listed in test-fixtures/golden-set/images.json, with the server defaults:
 
 Models come from the configured model source (the Frameleaf organisation on Hugging Face by default) at the
 revisions pinned in server/resources/desktop/model-catalogue.json, and each downloaded model file is
-checked against the byte sizes recorded there. Vectors are the raw model output rows, exactly as the
+checked against the byte sizes and SHA-256 recorded there. The catalogue revision is part of each model's
+identity; Frameleaf's Hugging Face repositories hold the same files under their own commits, so each pinned
+revision is fetched at its matching commit (the same table as frameleaf-desktop's HUGGING_FACE_REVISIONS). Vectors are the raw model output rows, exactly as the
 service returns them and the server stores them (not L2 normalised).
 
 Output: one <id>.json per image plus manifest.json in --output.
@@ -48,6 +50,12 @@ FACE_PREPROCESS = "frameleaf-face/3"
 CLIP_FILES = ["config.json", "visual/model.onnx", "visual/preprocess_cfg.json"]
 FACE_FILES = ["detection/model.onnx", "recognition/model.onnx"]
 IGNORED_FILES = {CLIP_MODEL: ["*.armnn", "*.rknn", "textual/*"], FACE_MODEL: ["*.armnn", "*.rknn"]}
+# (model, catalogue snapshot revision) -> commit of frameleaf/<model> holding the same files. A catalogue revision
+# missing here is refused, never fetched at a branch.
+HUGGING_FACE_COMMITS = {
+    (CLIP_MODEL, "77dda0dfc7afd494b918ec174cddca24854a73d1"): "b1f7280d66de57c4899fba12e04d4a53556cd863",
+    (FACE_MODEL, "d09715916a0778919a770c343533641e250b8699"): "86aefdd33aaca3b1620eb7a2689783a5c9b0e179",
+}
 LIBRARIES = ["pillow", "opencv-python-headless", "onnxruntime", "numpy"]
 
 
@@ -56,21 +64,31 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def pinned_profile(catalogue: dict[str, Any], model_name: str) -> tuple[str, dict[str, int]]:
-    """The single snapshot revision the release catalogue pins for a model, and its file sizes."""
+def pinned_profile(catalogue: dict[str, Any], model_name: str) -> tuple[str, dict[str, int], dict[str, str]]:
+    """The single snapshot revision the release catalogue pins for a model, and its file sizes and hashes."""
     profiles = [profile for profile in catalogue["profiles"] if profile["modelName"] == model_name]
     revisions = {profile["modelSnapshotRevision"] for profile in profiles}
     if len(revisions) != 1:
         raise SystemExit(f"Expected one pinned revision for {model_name} in {CATALOGUE}, found {sorted(revisions)}")
     artifact_bytes: dict[str, int] = profiles[0]["artifactBytes"]
-    return revisions.pop(), artifact_bytes
+    artifact_hashes: dict[str, str] = profiles[0]["spec"]["models"][0]["artifacts"]
+    return revisions.pop(), artifact_bytes, artifact_hashes
 
 
-def fetch(model: InferenceModel, revision: str, files: list[str], artifact_bytes: dict[str, int]) -> dict[str, str]:
+def fetch(
+    model: InferenceModel,
+    revision: str,
+    files: list[str],
+    artifact_bytes: dict[str, int],
+    artifact_hashes: dict[str, str],
+) -> dict[str, str]:
     """Download the pinned snapshot into the service cache layout and verify it against the catalogue."""
+    commit = HUGGING_FACE_COMMITS.get((model.model_name, revision))
+    if commit is None:
+        raise SystemExit(f"{model.model_name}: no Hugging Face commit is known for catalogue revision {revision}")
     if not all((model.cache_dir / name).is_file() for name in files):
         model._download_from_source(
-            clean_name(model.model_name), revision=revision, ignore_patterns=IGNORED_FILES[model.model_name]
+            clean_name(model.model_name), revision=commit, ignore_patterns=IGNORED_FILES[model.model_name]
         )
     hashes = {}
     for name in files:
@@ -85,6 +103,10 @@ def fetch(model: InferenceModel, revision: str, files: list[str], artifact_bytes
             )
         # Hashed before loading: loading the recognizer may rewrite its model file with a batch axis.
         hashes[name] = sha256(path)
+        if hashes[name] != artifact_hashes[name]:
+            raise SystemExit(
+                f"{model.model_name}: {name} has SHA-256 {hashes[name]}, the catalogue pins {artifact_hashes[name]}"
+            )
     return hashes
 
 
@@ -105,8 +127,8 @@ def main() -> None:
     args = parser.parse_args()
 
     catalogue = json.loads(CATALOGUE.read_text(encoding="utf-8"))
-    clip_revision, clip_bytes = pinned_profile(catalogue, CLIP_MODEL)
-    face_revision, face_bytes = pinned_profile(catalogue, FACE_MODEL)
+    clip_revision, clip_bytes, clip_pinned = pinned_profile(catalogue, CLIP_MODEL)
+    face_revision, face_bytes, face_pinned = pinned_profile(catalogue, FACE_MODEL)
 
     def model(name: str, model_type: ModelType, task: ModelTask) -> InferenceModel:
         cache_dir = args.cache_dir / task.value / clean_name(name)
@@ -115,8 +137,8 @@ def main() -> None:
     clip = model(CLIP_MODEL, ModelType.VISUAL, ModelTask.SEARCH)
     detector = model(FACE_MODEL, ModelType.DETECTION, ModelTask.FACIAL_RECOGNITION)
     recognizer = model(FACE_MODEL, ModelType.RECOGNITION, ModelTask.FACIAL_RECOGNITION)
-    clip_hashes = fetch(clip, clip_revision, CLIP_FILES, clip_bytes)
-    face_hashes = fetch(detector, face_revision, FACE_FILES, face_bytes)
+    clip_hashes = fetch(clip, clip_revision, CLIP_FILES, clip_bytes, clip_pinned)
+    face_hashes = fetch(detector, face_revision, FACE_FILES, face_bytes, face_pinned)
 
     fixtures = json.loads(FIXTURES.read_text(encoding="utf-8"))["images"]
     if len({fixture["id"] for fixture in fixtures}) != len(fixtures):
@@ -167,6 +189,7 @@ def main() -> None:
                 "modelName": CLIP_MODEL,
                 "modelType": ModelType.VISUAL.value,
                 "revision": clip_revision,
+                "commit": HUGGING_FACE_COMMITS[(CLIP_MODEL, clip_revision)],
                 "preprocess": CLIP_PREPROCESS,
                 "files": clip_hashes,
             },
@@ -174,6 +197,7 @@ def main() -> None:
                 "modelName": FACE_MODEL,
                 "minScore": FACE_MIN_SCORE,
                 "revision": face_revision,
+                "commit": HUGGING_FACE_COMMITS[(FACE_MODEL, face_revision)],
                 "preprocess": FACE_PREPROCESS,
                 "files": face_hashes,
             },
