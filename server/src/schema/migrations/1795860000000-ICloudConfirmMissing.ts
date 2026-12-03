@@ -12,8 +12,12 @@ export async function up(db: Kysely<any>): Promise<void> {
   if (!table?.name) {
     return;
   }
+  // Only rows that still hold the photo's own fields: a change-feed tombstone (empty fields) is Apple's own word
+  // that the record was deleted, and brought back it would read as an empty live photo until looked up.
   await sql`UPDATE public.icloud_record SET deleted=false, fields=fields || '{"__icloudMissing":true}'::jsonb
-    WHERE deleted AND "recordType" IN ('CPLAsset','CPLMaster')`.execute(db);
+    WHERE deleted AND (("recordType"='CPLAsset' AND fields ? 'masterRef') OR ("recordType"='CPLMaster' AND fields ? 'itemType'))`.execute(
+    db,
+  );
 }
 
 /** Nothing to undo: the next sync settles each suspect from Apple's answer. */
