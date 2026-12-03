@@ -152,13 +152,9 @@ if (autostartStat?.isDirectory()) console.error(`manager: ${autostart} is a dire
 if (autostartStat?.isFile()) process.env.MANAGER_UNRAID_AUTOSTART = autostart;
 else delete process.env.MANAGER_UNRAID_AUTOSTART;
 const databaseStorage = new PostgresStorage(docker, directory, defaults.roots, defaults.platform === 'unraid');
-// FL-1668: Server Backup stores to a folder until Manager can link to Frameleaf Cloud. The folder is named
-// only for testing before release; without it Server Backup reports nothing and its screens stay hidden.
-const serverBackupFolder = runtime === 'docker' ? process.env.MANAGER_SERVER_BACKUP_FOLDER : undefined;
-// FL-1672: backups go to Frameleaf Cloud. Before release this is shown only where Manager is started with
-// MANAGER_SERVER_BACKUP_CLOUD=1: the Cloud side is not deployed, and a product that cannot work is not shown.
+// FL-1672, FL-1895: Server Backup stores through Frameleaf Cloud on every Docker install.
 const serverBackupCloud =
-  runtime === 'docker' && process.env.MANAGER_SERVER_BACKUP_CLOUD === '1'
+  runtime === 'docker'
     ? new CloudBackup(store, new Cloud(process.env.FRAMELEAF_CLOUD_URL ?? 'https://api.frameleaf.cloud'), {
         version: JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version,
         platform: `manager/${process.platform}`,
@@ -175,7 +171,7 @@ const cloudly = async <T>(work: (cloud: CloudBackup) => Promise<T>): Promise<T> 
   }
 };
 const serverBackup = new ServerBackup(store, {
-  target: serverBackupFolder ? { kind: 'folder', path: serverBackupFolder } : null,
+  target: null,
   cloud: serverBackupCloud,
   inside: insideMappedFolders,
   always: [join(backupRoot, 'frameleaf-database')],
