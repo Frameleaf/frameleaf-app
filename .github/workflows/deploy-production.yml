@@ -267,10 +267,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN || github.token }}
         run: node .github/frameleaf-release.cjs release-flags
 
-  # FL-1678: copy the promoted images to Docker Hub and Forgejo (GHCR keeps them too).
+  # FL-1678: copy the promoted images to Docker Hub (GHCR keeps them too).
   mirror:
     needs: [release, flags]
-    if: ${{ !cancelled() && github.server_url != 'https://github.com' && inputs.dry-run != true && inputs.dry-run != 'true' && github.ref == 'refs/heads/main' && (needs.release.result == 'success' || needs.flags.result == 'success') }}
+    if: ${{ !cancelled() && inputs.dry-run != true && inputs.dry-run != 'true' && github.ref == 'refs/heads/main' && (needs.release.result == 'success' || needs.flags.result == 'success') }}
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/mirror-images.yml
     with:
       release-variants: true
@@ -278,6 +281,3 @@ jobs:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      REGISTRY_PUBLISH_TOKEN: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
-      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}

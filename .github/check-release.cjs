@@ -87,7 +87,8 @@ for (const [id, job] of Object.entries(workflow.jobs)) {
   const writes = Object.values(job.permissions ?? {}).includes("write");
   if (job.uses && text.includes("secrets.")) {
     // FL-1683: a job that calls a reusable workflow cannot name an environment, so it may pass secrets
-    // only after production-environment jobs, and only off GitHub (the Forgejo mirror).
+    // only after production-environment jobs. FL-1896: never the signing key; the called job reads
+    // that from its own production environment.
     const needs = [job.needs ?? []].flat();
     assert(needs.length > 0, `${id}: must follow verification`);
     for (const need of needs)
@@ -96,7 +97,22 @@ for (const [id, job] of Object.entries(workflow.jobs)) {
         "production",
         `${id}: passes secrets only after production jobs`,
       );
-    assert.match(job.if ?? "", /github\.server_url != 'https:\/\/github\.com'/);
+    assert.doesNotMatch(
+      text,
+      /COSIGN_/,
+      `${id}: passes the signing key to a reusable workflow`,
+    );
+    if (job.uses === "./.github/workflows/mirror-images.yml")
+      assert.equal(
+        load(
+          fs.readFileSync(
+            path.join(__dirname, "workflows/mirror-images.yml"),
+            "utf8",
+          ),
+        ).jobs.mirror.environment,
+        "production",
+        "mirror-images.yml: the mirror job signs from the production environment",
+      );
   } else if (text.includes("secrets.") || writes) {
     assert.equal(
       job.environment,
