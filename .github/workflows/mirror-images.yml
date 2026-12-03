@@ -1,8 +1,9 @@
-name: Mirror images to Docker Hub and Forgejo
+name: Mirror images to Docker Hub
 
-# FL-1678: Docker Hub is the public pull location and Forgejo the internal copy; GHCR keeps every
-# image until Manager installs move off it. Copies keep their digests and are signed with the key
-# in cosign.pub. Runs only on Forgejo, on the runner that reaches its registry over the LAN.
+# FL-1678: Docker Hub is the public pull location; GHCR keeps every image until Manager installs
+# move off it. Copies keep their digests and are signed with the key in cosign.pub.
+# FL-1896: runs on GitHub again (Forgejo CI is off for this repo). Callers pass the Docker Hub
+# secrets; the signing key comes from the production environment.
 on:
   workflow_call:
     inputs:
@@ -18,15 +19,9 @@ on:
       GH_PUBLISH_TOKEN:
         required: false
       DOCKERHUB_USERNAME:
-        required: false
+        required: true
       DOCKERHUB_TOKEN:
-        required: false
-      REGISTRY_PUBLISH_TOKEN:
-        required: false
-      COSIGN_PRIVATE_KEY:
-        required: false
-      COSIGN_PASSWORD:
-        required: false
+        required: true
   # FL-1765: finish a mirror a registry cut short. Safe to repeat: finished refs are skipped.
   workflow_dispatch:
     inputs:
@@ -43,13 +38,15 @@ permissions: {}
 
 jobs:
   mirror:
-    name: Mirror to Docker Hub and Forgejo
-    if: github.server_url != 'https://github.com' && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
-    runs-on: lan
+    name: Mirror to Docker Hub
+    if: github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    environment: production
     # Long enough to wait out several Docker Hub rate-limit windows.
     timeout-minutes: 240
     permissions:
       contents: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,14 +60,11 @@ jobs:
         env:
           REFS: ${{ inputs.refs }}
           RELEASE_VARIANTS: ${{ inputs.release-variants }}
-          GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
-          GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
-          GH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
+          GHCR_USERNAME: ${{ vars.GHCR_USERNAME || github.actor }}
+          GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN || github.token }}
+          GH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN || github.token }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          FORGEJO_REGISTRY: ${{ vars.LAN_REGISTRY }}
-          FORGEJO_USERNAME: ${{ vars.REGISTRY_PUBLISH_USERNAME }}
-          FORGEJO_TOKEN: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |

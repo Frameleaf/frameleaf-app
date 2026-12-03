@@ -55,9 +55,6 @@ const run = ({ root, bin }, refs) =>
       GH_PUBLISH_TOKEN: "t",
       DOCKERHUB_USERNAME: "hub",
       DOCKERHUB_TOKEN: "t",
-      FORGEJO_REGISTRY: "lan:3300",
-      FORGEJO_USERNAME: "u",
-      FORGEJO_TOKEN: "t",
       COSIGN_PRIVATE_KEY: "k",
       COSIGN_PASSWORD: "p",
       MIRROR_RATE_LIMIT_WAIT: "0",
@@ -75,14 +72,14 @@ const refs = [
   "frameleaf-server:latest",
 ];
 
-test("tags of one digest cost one copy and one signature per registry", () => {
+test("tags of one digest cost one copy and one signature", () => {
   const context = setup();
   const result = run(context, refs);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(calls(context, "oras cp"), 2);
-  assert.equal(calls(context, "oras tag"), 4);
-  assert.equal(calls(context, "cosign sign"), 2);
-  assert.equal((result.stdout.match(/\(signed\)/g) ?? []).length, 6);
+  assert.equal(calls(context, "oras cp"), 1);
+  assert.equal(calls(context, "oras tag"), 2);
+  assert.equal(calls(context, "cosign sign"), 1);
+  assert.equal((result.stdout.match(/\(signed\)/g) ?? []).length, 3);
 });
 
 test("a second run copies and signs nothing", () => {
@@ -102,5 +99,5 @@ test("a rate limit is waited out instead of failing the mirror", () => {
   const result = run(context, ["frameleaf-server:v1"]);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /rate limit/i);
-  assert.equal(calls(context, "oras cp"), 3);
+  assert.equal(calls(context, "oras cp"), 2);
 });
