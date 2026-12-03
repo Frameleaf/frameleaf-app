@@ -339,7 +339,7 @@ jobs:
           git diff --binary > "$RUNNER_TEMP/web-lint.patch"
       - name: Archive automatic lint fixes
         if: failure()
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-lint-autofix-${{ matrix.half }}
           path: ${{ runner.temp }}/web-lint.patch
@@ -395,7 +395,7 @@ jobs:
           fi
       - name: Archive automatic web formatting fixes
         if: failure()
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-format-autofix
           path: |
@@ -482,7 +482,7 @@ jobs:
           git diff --binary -- . > "$RUNNER_TEMP/e2e-format.patch"
       - name: Archive automatic E2E formatting fixes
         if: failure()
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-format-autofix
           path: ${{ runner.temp }}/e2e-format.patch
@@ -578,7 +578,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/medium-image"
           docker save frameleaf-medium:${{ github.sha }} -o "$RUNNER_TEMP/medium-image/medium.tar"
       - name: Hand the native image to the medium shards
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: medium-image
           path: ${{ runner.temp }}/medium-image/medium.tar
@@ -619,7 +619,7 @@ jobs:
         working-directory: .
         run: bash scripts/configure-dockerhub-mirror.sh
       - name: Fetch the medium runner image
-        uses: https://code.forgejo.org/forgejo/download-artifact@769f970437aa3291b13f35dc23fc87967d7fb19f # forgejo/download-artifact v7 (FL-1683)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: medium-image
           path: ${{ runner.temp }}/medium-image
@@ -691,7 +691,7 @@ jobs:
         working-directory: .
         run: bash scripts/configure-dockerhub-mirror.sh
       - name: Fetch the medium runner image
-        uses: https://code.forgejo.org/forgejo/download-artifact@769f970437aa3291b13f35dc23fc87967d7fb19f # forgejo/download-artifact v7 (FL-1683)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: medium-image
           path: ${{ runner.temp }}/medium-image
@@ -774,7 +774,7 @@ jobs:
           PYTHON
       - name: Upload medium scale diagnostics
         if: always()
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: medium-scale-diagnostics-${{ matrix.shard }}
           path: |
@@ -897,7 +897,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/e2e-image"
           docker save frameleaf-server:latest frameleaf-postgres:e2e frameleaf-e2e-auth:latest -o "$RUNNER_TEMP/e2e-image/server.tar"
       - name: Hand the server image to the end-to-end jobs
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-image-${{ matrix.runner }}
           path: ${{ runner.temp }}/e2e-image/server.tar
@@ -975,7 +975,7 @@ jobs:
           username: ${{ vars.GHCR_USERNAME || github.actor }}
           password: ${{ github.event_name != 'pull_request' && secrets.GH_PUBLISH_TOKEN || github.token }}
       - name: Fetch the server image built for this run
-        uses: https://code.forgejo.org/forgejo/download-artifact@769f970437aa3291b13f35dc23fc87967d7fb19f # forgejo/download-artifact v7 (FL-1683)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: e2e-image-${{ matrix.runner }}
           path: ${{ runner.temp }}/e2e-image
@@ -1221,7 +1221,7 @@ jobs:
         if: ${{ always() && matrix.suite == 'accounting' }}
         run: docker compose -f docker-compose.yml -f docker-compose.frameleaf-cloud-fixture.yml logs --no-color > docker-cloud-accounting-logs.txt
       - name: Archive Docker logs
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: e2e-server-docker-logs-${{ matrix.runner }}-${{ matrix.suite }}
@@ -1311,7 +1311,7 @@ jobs:
           username: ${{ vars.GHCR_USERNAME || github.actor }}
           password: ${{ github.event_name != 'pull_request' && secrets.GH_PUBLISH_TOKEN || github.token }}
       - name: Fetch the server image built for this run
-        uses: https://code.forgejo.org/forgejo/download-artifact@769f970437aa3291b13f35dc23fc87967d7fb19f # forgejo/download-artifact v7 (FL-1683)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: e2e-image-${{ matrix.runner }}
           path: ${{ runner.temp }}/e2e-image
@@ -1329,7 +1329,7 @@ jobs:
         run: pnpm test:web --shard=${{ matrix.shard }}/3
         if: ${{ !cancelled() && steps.docker.outcome == 'success' && (matrix.shard == 1 || matrix.shard == 2 || matrix.shard == 3) }}
       - name: Archive e2e test (web) results
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ (success() || failure()) && (matrix.shard == 1 || matrix.shard == 2 || matrix.shard == 3) }}
         with:
           name: e2e-web-test-results-${{ matrix.runner }}-${{ matrix.shard }}
@@ -1342,7 +1342,7 @@ jobs:
         run: pnpm test:web:ui
         if: ${{ !cancelled() && steps.docker.outcome == 'success' && startsWith(matrix.shard, 'ui-') }}
       - name: Archive ui test (web) results
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ (success() || failure()) && startsWith(matrix.shard, 'ui-') }}
         with:
           name: e2e-ui-test-results-${{ matrix.runner }}-${{ matrix.shard }}
@@ -1353,7 +1353,7 @@ jobs:
         run: pnpm test:web:maintenance
         if: ${{ !cancelled() && steps.docker.outcome == 'success' && matrix.shard == 'maintenance' }}
       - name: Archive maintenance tests (web) results
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ (success() || failure()) && matrix.shard == 'maintenance' }}
         with:
           name: e2e-maintenance-isolated-test-results-${{ matrix.runner }}-${{ matrix.shard }}
@@ -1363,7 +1363,7 @@ jobs:
         run: docker compose logs --no-color > docker-compose-logs.txt
         working-directory: ./e2e
       - name: Archive Docker logs
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: e2e-web-docker-logs-${{ matrix.runner }}-${{ matrix.shard }}
@@ -1380,7 +1380,7 @@ jobs:
         run: pnpm test:web:icloud
         if: ${{ !cancelled() && steps.icloud-fixture.outcome == 'success' }}
       - name: Archive e2e test (iCloud sync) results
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.icloud-fixture.outcome == 'success' }}
         with:
           name: e2e-icloud-test-results-${{ matrix.runner }}-${{ matrix.shard }}
@@ -1389,7 +1389,7 @@ jobs:
         if: ${{ always() && steps.icloud-fixture.outcome != 'skipped' }}
         run: docker compose -f docker-compose.yml -f docker-compose.icloud-bridge-fixture.yml logs --no-color > docker-icloud-logs.txt
       - name: Archive iCloud sync Docker logs
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && steps.icloud-fixture.outcome != 'skipped' }}
         with:
           name: e2e-icloud-docker-logs-${{ matrix.runner }}-${{ matrix.shard }}
@@ -1506,7 +1506,7 @@ jobs:
           git diff --binary -- frameleaf-release.test.cjs > "$RUNNER_TEMP/github-format.patch"
       - name: Upload formatter correction
         if: ${{ failure() && steps.github-format.outcome == 'failure' }}
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: github-format-correction
           path: ${{ runner.temp }}/github-format.patch
@@ -1575,7 +1575,7 @@ jobs:
           exit 1
       - name: Archive generated API files
         if: failure() && steps.verify-changed-files.outputs.files_changed == 'true'
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frameleaf-generated-api
           path: |
@@ -1678,7 +1678,7 @@ jobs:
         env:
           DB_URL: postgres://postgres:postgres@localhost:5432/frameleaf
       - name: Archive exact canonical catalog
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frameleaf-catalog-diagnostic
           path: /tmp/frameleaf-catalog.json
@@ -1704,7 +1704,7 @@ jobs:
           exit 1
       - name: Archive generated migration diagnostics
         if: failure() && steps.verify-changed-files.outputs.files_changed == 'true'
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sql-schema-migration-diagnostics
           path: |
@@ -1732,7 +1732,7 @@ jobs:
           exit 1
       - name: Archive generated SQL files
         if: failure() && steps.verify-changed-sql-files.outputs.files_changed == 'true'
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frameleaf-generated-sql
           path: server/src/queries

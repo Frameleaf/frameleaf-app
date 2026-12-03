@@ -1,8 +1,9 @@
 name: Frameleaf Cloud integration tests
 'on':
-  # FL-1683: Forgejo rejects `secrets:` under workflow_call; the caller still maps only
-  # PACKAGES_READ_TOKEN.
   workflow_call:
+    secrets:
+      PACKAGES_READ_TOKEN:
+        required: false
 permissions: {}
 concurrency:
   group: cloud-consumers-${{ github.sha }}
@@ -47,7 +48,7 @@ jobs:
           console.log(JSON.stringify({ package: '@frameleaf/cloud-contracts', version: '0.0.5', bytes: bytes.length, sha256, integrity }));
           NODE
       - name: Transfer verified archive
-        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # forgejo/upload-artifact v5 (FL-1683)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cloud-contracts-0.0.5
           path: ${{ runner.temp }}/cloud-contracts/frameleaf-cloud-contracts-0.0.5.tgz
@@ -86,7 +87,7 @@ jobs:
           cp server/test/lifecycle/dependencies/package.json server/test/lifecycle/dependencies/package-lock.json "$RUNNER_TEMP/cloud-test-dependencies/"
           npm ci --prefix "$RUNNER_TEMP/cloud-test-dependencies" --ignore-scripts --no-audit --no-fund
       - name: Receive verified archive
-        uses: https://code.forgejo.org/forgejo/download-artifact@769f970437aa3291b13f35dc23fc87967d7fb19f # forgejo/download-artifact v7 (FL-1683)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cloud-contracts-0.0.5
           path: ${{ runner.temp }}/cloud-contracts

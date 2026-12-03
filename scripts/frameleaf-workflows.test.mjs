@@ -245,7 +245,7 @@ test("Studio graph recovery preserves the failed gate and generates only genuine
   assert.equal(upload.with["if-no-files-found"], "error");
   assert.equal(
     upload.uses,
-    "https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245",
+    "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
   );
   assert.ok(
     steps.some((step) =>
@@ -278,7 +278,7 @@ test("Studio source recovery retains evidence without bypassing normal preparati
   assert.equal(upload.with["if-no-files-found"], "error");
   assert.equal(
     upload.uses,
-    "https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245",
+    "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
   );
   for (const step of steps.filter((step) =>
     /npm --prefix studio\/engine (?:ci|run build)/.test(step.run ?? ""),
@@ -2185,7 +2185,7 @@ test("all Docker publication routes require same-run Assistant qualification whe
   const evidence = qualification.steps.at(-1);
   assert.match(
     evidence.uses,
-    /^https:\/\/code\.forgejo\.org\/forgejo\/upload-artifact@[a-f0-9]{40}$/,
+    /^actions\/upload-artifact@[a-f0-9]{40}$/,
   );
   assert.equal(evidence.if, undefined);
   assert.equal(evidence["continue-on-error"], undefined);
