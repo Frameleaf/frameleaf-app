@@ -1019,6 +1019,45 @@ describe(ICloudSyncService.name, () => {
       expect(operations.complete).toHaveBeenCalled();
     });
 
+    it('fills every free slot after a listing page slower than the record interval', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, concurrency: 3 } });
+        const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+        repository.claim.mockReset();
+        repository.claim
+          .mockResolvedValueOnce(item('a'))
+          .mockResolvedValueOnce(item('b'))
+          .mockResolvedValueOnce(item('c'))
+          .mockResolvedValue(undefined);
+        const started: string[] = [];
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        staging.download.mockImplementation(async (_connection: unknown, current: { id: string }) => {
+          started.push(current.id);
+          await held;
+          return '/private/complete';
+        });
+        // the listing step (here the checkpoint read that opens it) takes longer than a record interval
+        repository.checkpoint.mockImplementation((_id: string, scope: string) => {
+          if (scope === 'inventory-complete') {
+            vi.setSystemTime(Date.now() + ICLOUD_RECORD_INTERVAL_MS * 2);
+          }
+          return Promise.resolve({ complete: true });
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(0);
+        // one step admitted the whole pool, not one download per slow step
+        expect(started).toEqual(['a', 'b', 'c']);
+        release();
+        await vi.runAllTimersAsync();
+        await done;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('carries on with the next item when a step only waited for a busy slot to free (FL-1870)', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       try {

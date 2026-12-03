@@ -1007,12 +1007,15 @@ export class ICloudSyncService {
     let claimed = 0;
     // At most one pool's worth of claims per step: transfers that settle faster than a claim must not keep the
     // step admitting forever, past pause, cancel and error checks. Claims are slow at 100 (each takes a shared
-    // lock), so admission also stops once the next record is due; the next step fills the free slots.
+    // lock), so admission stops after one record interval of claiming; the next step fills the free slots.
+    // That interval starts here, not at the last record: a listing page that took a minute must not leave
+    // the step room for one claim only, a download a page while the library is listed.
+    const admitUntil = Date.now() + ICLOUD_RECORD_INTERVAL_MS;
     while (
       !pool.error &&
       claimed < connection.config.concurrency &&
       pool.running.size < connection.config.concurrency &&
-      (claimed === 0 || Date.now() < pool.recordedAt + ICLOUD_RECORD_INTERVAL_MS)
+      (claimed === 0 || Date.now() < admitUntil)
     ) {
       const resource = await this.repository.claim(id, connection.config.stagingBytes);
       if (!resource) {
