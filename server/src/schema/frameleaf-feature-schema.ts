@@ -306,6 +306,7 @@ export const FRAMELEAF_FEATURE_SCHEMA_SQL: readonly string[] = [
   'CREATE INDEX icloud_membership_snapshot_idx ON public.icloud_membership USING btree ("connectionId", "libraryKey", "sourceAlbumId", "snapshotId") WHERE "sourcePresent"',
   'CREATE INDEX icloud_record_asset_name_idx ON public.icloud_record USING btree ("connectionId", upper("recordId")) WHERE (("recordType" = \'CPLAsset\'::text) AND (NOT deleted))',
   'CREATE INDEX icloud_record_master_idx ON public.icloud_record USING btree ("connectionId", "libraryKey", "masterId") WHERE ("masterId" IS NOT NULL)',
+  'CREATE INDEX icloud_record_missing_idx ON public.icloud_record USING btree ("connectionId", "libraryKey", "recordId") WHERE ((NOT deleted) AND (fields ? \'__icloudMissing\'::text))',
   'CREATE INDEX icloud_record_type_idx ON public.icloud_record USING btree ("connectionId", "libraryKey", "recordType", "recordId") WHERE (NOT deleted)',
   'CREATE INDEX icloud_resource_asset_idx ON public.icloud_resource USING btree ("assetId") WHERE ("assetId" IS NOT NULL)',
   'CREATE UNIQUE INDEX icloud_resource_audit_request_key ON public.icloud_resource USING btree ("auditRequestId") WHERE ("auditRequestId" IS NOT NULL)',

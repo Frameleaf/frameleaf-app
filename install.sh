@@ -94,7 +94,7 @@ manifest_names_downloads() {
       printf '%s' "$line" | base64 -d 2>/dev/null
       echo
     done)
-  grep -F "\"docker-compose.yml\":\"sha256:$compose\"" <<<"$payloads" | grep -qF "\"example.env\":\"sha256:$env\""
+  grep -qF "\"example.env\":\"sha256:$env\"" <<<"$(grep -F "\"docker-compose.yml\":\"sha256:$compose\"" <<<"$payloads")"
 }
 
 verify_signatures() {

@@ -47,7 +47,6 @@ on:
       build-contexts:
         type: string
         default: ''
-    # FL-1896: GitHub needs every passed secret declared; both fall back to github.token.
     secrets:
       GH_PUBLISH_TOKEN:
         required: false
