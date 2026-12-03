@@ -299,10 +299,13 @@ jobs:
           subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: true
 
-  # FL-1678: copy the published image to Docker Hub and Forgejo (GHCR keeps it too).
+  # FL-1678: copy the published image to Docker Hub (GHCR keeps it too).
   mirror:
     needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' && github.server_url != 'https://github.com' }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/mirror-images.yml
     with:
       refs: frameleaf-postgres:${{ needs.publish.outputs.tag }}
@@ -310,6 +313,3 @@ jobs:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      REGISTRY_PUBLISH_TOKEN: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
-      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
