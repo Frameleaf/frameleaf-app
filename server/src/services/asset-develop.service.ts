@@ -206,6 +206,8 @@ class DevelopRenderCancelled extends Error {
 
 /** The original or the imported file is no longer what the version was made from; retrying cannot help. */
 class DevelopSourceChanged extends Error {}
+/** FL-871: a newer attempt holds the version now; this one leaves the row to it. */
+class DevelopAttemptSuperseded extends Error {}
 
 /** FL-871: the `software` of a generative version, and the largest picture sent to the worker. */
 const GENERATIVE_SOFTWARE = 'Frameleaf Generate';
@@ -830,6 +832,11 @@ export class AssetDevelopService {
             name: JobName.AssetDevelopRender,
             data: { id, delay: MEDIA_OPERATION_AUTO_RETRY_DELAY_MS },
           });
+        return JobStatus.Skipped;
+      }
+      if (error instanceof DevelopAttemptSuperseded) {
+        // The attempt that holds the version settles it; this one changes nothing.
+        await run?.release(DEVELOP_RENDER_LEASE_MS);
         return JobStatus.Skipped;
       }
       if (error instanceof DevelopRenderCancelled || error instanceof BatchDevelopCancelled) {
@@ -1621,7 +1628,7 @@ export class AssetDevelopService {
       if (attached === 'stale') {
         // Lost the render or cancelled since the check above: the attempt that holds it decides.
         if (await this.assetDevelopRepository.isCancelRequested(revision.id)) throw new DevelopRenderCancelled();
-        throw new Error('Develop render lost its operation claim');
+        throw new DevelopAttemptSuperseded('A newer attempt holds this version');
       }
       if (attached === 'taken') {
         // An earlier attempt attached its master first: this one publishes that one.

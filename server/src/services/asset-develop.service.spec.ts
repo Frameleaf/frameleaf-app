@@ -2729,7 +2729,14 @@ describe(AssetDevelopService.name, () => {
         });
         developRepository.attachGenerativeMaster.mockResolvedValue('stale');
 
-        await sut.handleRender({ id: 'generated' });
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Skipped);
+
+        // The newer attempt settles the version: this one neither fails nor requeues it.
+        expect(developRepository.update).not.toHaveBeenCalledWith(
+          'generated',
+          expect.objectContaining({ status: expect.anything() }),
+        );
+        expect(mocks.job.queue).not.toHaveBeenCalled();
 
         const [master] = mocks.storage.createFile.mock.calls[0];
         expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
