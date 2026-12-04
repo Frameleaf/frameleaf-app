@@ -150,7 +150,7 @@ describe(AssetDevelopService.name, () => {
       getGenerativeEdit: vi.fn(),
       getGenerativeEditOfRevision: vi.fn(),
       getGenerativeEdits: vi.fn().mockResolvedValue([]),
-      attachGenerativeMaster: vi.fn().mockResolvedValue(true),
+      attachGenerativeMaster: vi.fn().mockResolvedValue('attached'),
       discardUnstartedRevision: vi.fn().mockResolvedValue(void 0),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
@@ -2599,6 +2599,7 @@ describe(AssetDevelopService.name, () => {
         expect(master).not.toBe(original);
         expect(developRepository.attachGenerativeMaster).toHaveBeenCalledWith({
           revisionId: 'generated',
+          attempt: 1,
           editId: editStub().id,
           masterPath: master,
           renditionChecksum: originalSha,
@@ -2718,6 +2719,24 @@ describe(AssetDevelopService.name, () => {
         expect(mocks.storage.unlink).not.toHaveBeenCalled();
       });
 
+      it('never attaches the master of an attempt that lost the render after its last check', async () => {
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(64, 48),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+        developRepository.attachGenerativeMaster.mockResolvedValue('stale');
+
+        await sut.handleRender({ id: 'generated' });
+
+        const [master] = mocks.storage.createFile.mock.calls[0];
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
+        expect(mocks.media.decodeImage).not.toHaveBeenCalled();
+        expect(developRepository.setCurrent).not.toHaveBeenCalled();
+      });
+
       it('publishes the master another attempt attached first, and removes its own', async () => {
         mocks.machineLearning.generativeEditLocal.mockResolvedValue({
           png: await png(64, 48),
@@ -2726,7 +2745,7 @@ describe(AssetDevelopService.name, () => {
           seed: 42,
           model: 'qwen-image-2.1',
         });
-        developRepository.attachGenerativeMaster.mockResolvedValue(false);
+        developRepository.attachGenerativeMaster.mockResolvedValue('taken');
         const queued = await developRepository.get('generated');
         developRepository.get
           .mockResolvedValueOnce(queued)

@@ -1603,7 +1603,7 @@ export class AssetDevelopService {
       `${revision.assetId}_develop_generative_${randomUUID()}.png`,
     );
     this.storageRepository.mkdirSync(path.dirname(masterPath));
-    let attached = false;
+    let attached: 'attached' | 'taken' | 'stale' | undefined;
     try {
       await this.storageRepository.createFile(masterPath, result.png);
       const renditionChecksum = await this.cryptoRepository.hashFile(masterPath, 'sha256');
@@ -1611,13 +1611,19 @@ export class AssetDevelopService {
       await this.progress(revision.id, 20);
       attached = await this.assetDevelopRepository.attachGenerativeMaster({
         revisionId: revision.id,
+        attempt: revision.attempts,
         editId: edit.id,
         masterPath,
         renditionChecksum,
         model: result.model,
         destination: 'local',
       });
-      if (!attached) {
+      if (attached === 'stale') {
+        // Lost the render or cancelled since the check above: the attempt that holds it decides.
+        if (await this.assetDevelopRepository.isCancelRequested(revision.id)) throw new DevelopRenderCancelled();
+        throw new Error('Develop render lost its operation claim');
+      }
+      if (attached === 'taken') {
         // An earlier attempt attached its master first: this one publishes that one.
         const current = await this.assetDevelopRepository.get(revision.id);
         if (!current?.masterPath) throw new Error('This version changed while it was made');
@@ -1628,7 +1634,7 @@ export class AssetDevelopService {
       return { ...revision, masterPath, renditionChecksum };
     } finally {
       // A file that never became the version's master is not kept.
-      if (!attached) await this.discard([masterPath]);
+      if (attached !== 'attached') await this.discard([masterPath]);
     }
   }
 

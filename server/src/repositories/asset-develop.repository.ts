@@ -195,28 +195,38 @@ export class AssetDevelopRepository {
     return rows;
   }
   /**
-   * FL-871: attach a generated master to its version and record what made it, together. Only the first attempt to
-   * finish attaches: `false` means another attempt already did, and this one's file is not the version's.
+   * FL-871: attach a generated master to its version and record what made it, together, in one statement that also
+   * checks the attempt still holds the render (`attempts` is its number; a newer attempt raises it) and the edit is
+   * not cancelled. `attached`: it is the version's master. `taken`: another attempt attached one first, while this one
+   * still holds the render. `stale`: this attempt lost the render or the edit was cancelled.
    */
   async attachGenerativeMaster(input: {
     revisionId: string;
+    attempt: number;
     editId: string;
     masterPath: string;
     renditionChecksum: Buffer;
     model: string;
     destination: string;
-  }): Promise<boolean> {
+  }): Promise<'attached' | 'taken' | 'stale'> {
     return this.db.transaction().execute(async (trx) => {
       const { rows } = await sql<{ id: string }>`
         UPDATE ${TABLE} SET "masterPath" = ${input.masterPath}, "renditionChecksum" = ${input.renditionChecksum},
           "updatedAt" = now()
-        WHERE id = ${input.revisionId}::uuid AND "masterPath" IS NULL
+        WHERE id = ${input.revisionId}::uuid AND "masterPath" IS NULL AND status = ${AssetDevelopRevisionStatus.Rendering}
+          AND attempts = ${input.attempt} AND NOT "cancelRequested"
         RETURNING id
       `.execute(trx);
-      if (rows.length === 0) return false;
+      if (rows.length === 0) {
+        const { rows: held } = await sql<{ id: string }>`
+          SELECT id FROM ${TABLE} WHERE id = ${input.revisionId}::uuid AND "masterPath" IS NOT NULL
+            AND status = ${AssetDevelopRevisionStatus.Rendering} AND attempts = ${input.attempt} AND NOT "cancelRequested"
+        `.execute(trx);
+        return held.length > 0 ? 'taken' : 'stale';
+      }
       await sql`UPDATE ${GENERATIVE} SET model = ${input.model}, destination = ${input.destination}
         WHERE id = ${input.editId}::uuid`.execute(trx);
-      return true;
+      return 'attached';
     });
   }
   /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
