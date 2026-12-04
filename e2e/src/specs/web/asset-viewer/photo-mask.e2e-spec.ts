@@ -59,7 +59,7 @@ test('renders a radial exposure mask selectively and preserves it across save, r
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const editor = page.getByRole('dialog', { name: /^Edit / });
   // Normal clicks also guard the shared desktop wrapper: every tool keeps a full inspector.
-  for (const tool of ['Crop', 'Presets', 'Enhance', 'Adjust']) {
+  for (const tool of ['Crop', 'Presets', 'Enhance', 'Generate', 'Adjust']) {
     await editor.getByRole('tab', { name: tool, exact: true }).click();
     const panel = editor.getByRole('tabpanel');
     await expect(panel).toBeVisible();
@@ -170,7 +170,7 @@ test('renders a radial exposure mask selectively and preserves it across save, r
   await testInfo.attach('desktop-rendition-comparison', { body: await page.screenshot(), contentType: 'image/png' });
   // The existing <=900px bottom sheet must still use flex, with reachable normal controls.
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const tool of ['Crop', 'Presets', 'Enhance', 'Adjust']) {
+  for (const tool of ['Crop', 'Presets', 'Enhance', 'Generate', 'Adjust']) {
     await editor.getByRole('tab', { name: tool, exact: true }).click();
     const panel = editor.getByRole('tabpanel');
     await expect(panel).toBeVisible();
