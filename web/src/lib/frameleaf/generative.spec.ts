@@ -13,6 +13,8 @@ describe('Generate tools (FL-945)', () => {
   it('reads a custom shape up to four times wider or taller', () => {
     expect(parseCustomAspect('3:2')).toEqual({ w: 3, h: 2 });
     expect(parseCustomAspect(' 16 x 9 ')).toEqual({ w: 16, h: 9 });
+    // a side too long for a number is refused, not taken as Infinity
+    expect(parseCustomAspect(`${'9'.repeat(309)}:${'9'.repeat(309)}`)).toBeNull();
     expect(parseCustomAspect('5:1')).toBeNull();
     expect(parseCustomAspect('wide')).toBeNull();
   });

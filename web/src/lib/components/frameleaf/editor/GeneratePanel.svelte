@@ -124,9 +124,22 @@
     }
   });
 
+  /** Where Enter cuts out from the keyboard: moved with the arrow keys, shown while it is in use. */
+  let aim = $state({ x: 0.5, y: 0.5 });
+  let aiming = $state(false);
+  const aimKey = (event: KeyboardEvent) => {
+    const step = event.shiftKey ? 0.2 : 0.05;
+    const dx = { ArrowRight: step, ArrowLeft: -step }[event.key] ?? 0;
+    const dy = { ArrowDown: step, ArrowUp: -step }[event.key] ?? 0;
+    if (!dx && !dy) {
+      return;
+    }
+    event.preventDefault();
+    aiming = true;
+    aim = { x: Math.min(1, Math.max(0, aim.x + dx)), y: Math.min(1, Math.max(0, aim.y + dy)) };
+  };
   const tapSubject = async (event: MouseEvent | KeyboardEvent) => {
-    let x = 0.5;
-    let y = 0.5;
+    let { x, y } = aim;
     if (event instanceof MouseEvent && event.detail > 0) {
       const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
       x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
@@ -329,6 +342,8 @@
                   aria-describedby="gn-tap-hint"
                   aria-busy={session.cutting}
                   onclick={tapSubject}
+                  onkeydown={aimKey}
+                  onblur={() => (aiming = false)}
                 >
                   <img
                     src={getAssetMediaUrl({
@@ -344,6 +359,14 @@
                       class="gn-tap-mark"
                       style:left={`${session.subject.x * 100}%`}
                       style:top={`${session.subject.y * 100}%`}
+                      aria-hidden="true"
+                    ></span>
+                  {/if}
+                  {#if aiming}
+                    <span
+                      class="gn-tap-mark gn-aim"
+                      style:left={`${aim.x * 100}%`}
+                      style:top={`${aim.y * 100}%`}
                       aria-hidden="true"
                     ></span>
                   {/if}
@@ -675,6 +698,10 @@
     display: block;
     width: 100%;
     height: auto;
+  }
+  .gn-aim {
+    background: transparent;
+    border-style: dashed;
   }
   .gn-source[aria-busy='true'] {
     opacity: 0.6;

@@ -1633,7 +1633,10 @@ export class AssetDevelopService {
     const files = await this.assetDevelopRepository.deleteGenerativeTry(assetId, edit.revisionId, (paths) =>
       this.queueFileDelete(paths),
     );
-    if (!files) {
+    if (files === 'missing') {
+      throw new NotFoundException('That try was already removed');
+    }
+    if (files === 'in-use') {
       throw new ConflictException({
         message:
           'This try is the working version or is still being made; make another version current or stop it first',

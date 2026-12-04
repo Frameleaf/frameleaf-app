@@ -1,4 +1,5 @@
 import type { Translations } from 'svelte-i18n';
+
 /**
  * FL-945: the Generate tools of the photo editor (Generative Develop, epic FL-748), as the approved mock has them
  * (frameleaf-prototype `src/generative-develop.mjs`, `src/GenerateTool.jsx`, approved 2026-12-03 in FL-787). Pure
@@ -53,7 +54,8 @@ export const parseCustomAspect = (text: string): { w: number; h: number } | null
   }
   const w = Number(match[1]);
   const h = Number(match[2]);
-  if (!(w > 0) || !(h > 0) || w / h > 4 || h / w > 4) {
+  // a side too long for a number is Infinity, and Infinity / Infinity passes every ratio check
+  if (!Number.isFinite(w) || !Number.isFinite(h) || !(w > 0) || !(h > 0) || w / h > 4 || h / w > 4) {
     return null;
   }
   return { w, h };

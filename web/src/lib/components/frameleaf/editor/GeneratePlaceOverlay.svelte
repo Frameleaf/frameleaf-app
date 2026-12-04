@@ -24,13 +24,23 @@
       drag = null;
     }
   };
-  /** A movement on screen in the photo's own fractions: the layer turns and mirrors with the photo. */
+  /**
+   * A movement on screen in the photo's own fractions: the layer turns and mirrors with the photo, and the photo itself
+   * turns and scales with Straighten. A movement needs only the linear part of every transform on the way up, so
+   * transform origins and offsets drop out.
+   */
   const local = (dx: number, dy: number) => {
     if (!layer?.offsetWidth || !layer.offsetHeight) {
       return { x: 0, y: 0 };
     }
-    const transform = getComputedStyle(layer).transform;
-    const inverse = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform).inverse();
+    let matrix = new DOMMatrix();
+    for (let element: Element | null = layer; element; element = element.parentElement) {
+      const transform = getComputedStyle(element).transform;
+      if (transform && transform !== 'none') {
+        matrix = new DOMMatrix(transform).multiply(matrix);
+      }
+    }
+    const inverse = matrix.inverse();
     const to = inverse.transformPoint({ x: dx, y: dy });
     const from = inverse.transformPoint({ x: 0, y: 0 });
     return { x: (to.x - from.x) / layer.offsetWidth, y: (to.y - from.y) / layer.offsetHeight };

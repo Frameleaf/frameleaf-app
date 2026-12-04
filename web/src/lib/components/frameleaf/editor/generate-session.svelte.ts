@@ -41,6 +41,9 @@ export type GenPhase = 'ready' | 'working' | 'result' | 'failed';
 
 /** How often a running edit is read again. */
 export const GENERATE_POLL_MS = 1500;
+/** After this many failed reads in a row the server is asked less often, never given up on: the edit still exists. */
+const MISSES_BEFORE_BACKOFF = 20;
+const BACKOFF_POLL_MS = GENERATE_POLL_MS * 10;
 const FINISHED = new Set<string>([
   AssetDevelopRevisionStatus.Rendered,
   AssetDevelopRevisionStatus.Failed,
@@ -92,6 +95,10 @@ export class GenerateSession {
   private settled = new Set<string>();
   /** A confirmed Cloud job whose edit is still being looked up. */
   private cloudRevision: string | null = null;
+  /** A local edit asked for whose answer has not come back yet. */
+  private creating = false;
+  /** Save, Discard and leaving run one after another, so they never act on the same try at once. */
+  private queue: Promise<unknown> = Promise.resolve();
   /** Leaving Generate or the editor: once nothing is running, everything unsaved is removed. */
   private closing = false;
   /** The editor is gone: nothing is told about version changes any more. */
@@ -148,7 +155,8 @@ export class GenerateSession {
           : null;
       }
       case 'move': {
-        if (!this.source || !this.subject) {
+        // while a new subject is being cut out, the one in hand is about to be replaced
+        if (!this.source || !this.subject || this.cutting) {
           return null;
         }
         const { x, y, w, h } = clampPlacement(this.place);
@@ -257,17 +265,23 @@ export class GenerateSession {
     this.error = null;
     this.lastFailed = false;
     this.ranOn = 'local';
+    this.creating = true;
+    let edit: AssetGenerativeEditResponseDto;
     try {
-      const edit = await createAssetGenerativeEdit({
+      edit = await createAssetGenerativeEdit({
         id: this.asset.id,
         assetGenerativeEditCreateDto: { ...this.request!, seed: randomSeed() },
       });
-      this.accepted();
-      this.follow(edit);
     } catch (error) {
+      this.creating = false;
       this.phase = this.tries.length > 0 ? 'result' : 'ready';
+      this.afterSettle();
       throw error;
     }
+    this.creating = false;
+    this.accepted();
+    // left while it was being asked for: follow() stops it, and it is cleaned up once it settles
+    this.follow(edit);
   }
 
   /** The Cloud job was confirmed: its version is `revisionId`; its edit is looked up and followed. */
@@ -310,28 +324,24 @@ export class GenerateSession {
       return;
     }
     this.misses += 1;
-    if (this.misses >= 20) {
-      // nothing to follow here; Activity has the job and what it cost
-      this.cloudRevision = null;
-      this.misses = 0;
-      this.fail();
-      this.afterSettle();
-      return;
-    }
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.locate(), GENERATE_POLL_MS);
+    this.timer = setTimeout(() => void this.locate(), this.delay());
+  }
+
+  private delay() {
+    return this.misses >= MISSES_BEFORE_BACKOFF ? BACKOFF_POLL_MS : GENERATE_POLL_MS;
   }
 
   private follow(edit: AssetGenerativeEditResponseDto) {
     this.running = edit;
     this.misses = 0;
     this.changed();
+    // followed first, so a Stop that fails still sees how it ends
+    this.poll();
     if (this.closing) {
       // left while it was being asked for: stop it, and clean up once it settles
       void this.stop().catch(() => undefined);
-      return;
     }
-    this.poll();
   }
 
   private poll() {
@@ -339,7 +349,7 @@ export class GenerateSession {
     if (!this.running) {
       return;
     }
-    this.timer = setTimeout(() => void this.read(), GENERATE_POLL_MS);
+    this.timer = setTimeout(() => void this.read(), this.delay());
   }
 
   private async read() {
@@ -349,19 +359,23 @@ export class GenerateSession {
     }
     try {
       const edit = await getAssetGenerativeEdit({ id: this.asset.id, editId: running.id });
-      this.misses = 0;
-      if (this.running?.id !== edit.id) {
+      // an answer about an edit no longer followed (settled by Stop, another started since) changes nothing
+      if (this.running?.id !== running.id) {
         return;
       }
+      this.misses = 0;
       if (this.settle(edit)) {
         return;
       }
       this.running = edit;
     } catch (error) {
+      if (this.running?.id !== running.id) {
+        return;
+      }
       const status = (error as { status?: number })?.status;
       this.misses += 1;
-      // gone or no longer ours: nothing to follow; a server that keeps failing ends it after a while
-      if (status === 404 || status === 403 || this.misses >= 20) {
+      // gone or no longer ours: nothing to follow; a server that keeps failing is asked less often, never dropped
+      if (status === 404 || status === 403) {
         this.running = null;
         this.misses = 0;
         this.changed();
@@ -427,22 +441,34 @@ export class GenerateSession {
     this.poll();
   }
 
-  /** Keep the try shown as the working version; the other tries are removed. */
-  async save(): Promise<AssetGenerativeEditResponseDto | null> {
-    const edit = this.shownEdit;
-    if (!edit) {
-      return null;
-    }
-    await revertAssetDevelop({ id: this.asset.id, assetDevelopRevertDto: { revisionId: edit.revisionId } });
-    this.spent.push(...this.tries.filter((item) => item.id !== edit.id).map((item) => item.id));
-    this.reset();
-    await this.cleanup();
-    this.changed();
-    return edit;
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Keep the try shown as the working version; the other tries are removed. Null when none is shown any more. */
+  save(): Promise<AssetGenerativeEditResponseDto | null> {
+    return this.serial(async () => {
+      const edit = this.shownEdit;
+      if (!edit) {
+        return null;
+      }
+      await revertAssetDevelop({ id: this.asset.id, assetDevelopRevertDto: { revisionId: edit.revisionId } });
+      this.spent.push(...this.tries.filter((item) => item.id !== edit.id).map((item) => item.id));
+      this.reset();
+      await this.cleanup();
+      this.changed();
+      return edit;
+    });
   }
 
   /** Put back the version that was working before the first try, then remove every try. */
-  async discard() {
+  discard() {
+    return this.serial(() => this.discardNow());
+  }
+
+  private async discardNow() {
     if (this.tries.length > 0) {
       // first, so no try is the working version when it is removed
       await revertAssetDevelop({
@@ -457,9 +483,11 @@ export class GenerateSession {
   }
 
   /** Ask again to remove the tries that could not be removed. */
-  async retryCleanup() {
-    await this.cleanup();
-    this.changed();
+  retryCleanup() {
+    return this.serial(async () => {
+      await this.cleanup();
+      this.changed();
+    });
   }
 
   /** Remove the unsaved tries; one that can't go now stays listed for Retry (and for the next Save or Discard). */
@@ -468,10 +496,14 @@ export class GenerateSession {
     const results = await Promise.allSettled(
       ids.map((editId) => deleteAssetGenerativeEdit({ id: this.asset.id, editId })),
     );
-    this.spent = ids.filter((_, index) => {
-      const result = results[index];
-      return result.status === 'rejected' && (result.reason as { status?: number })?.status !== 404;
-    });
+    const removed = new Set(
+      ids.filter((_, index) => {
+        const result = results[index];
+        return result.status === 'fulfilled' || (result.reason as { status?: number })?.status === 404;
+      }),
+    );
+    // only what was removed goes: a try that failed or stopped meanwhile stays listed
+    this.spent = this.spent.filter((id) => !removed.has(id));
     this.cleanupFailed = this.spent.length > 0;
   }
 
@@ -479,23 +511,26 @@ export class GenerateSession {
    * Leaving Generate (or the editor): the one way out. A try still running is stopped first; once nothing can replace
    * the working version any more, the version before the first try is put back and every unsaved try removed.
    */
-  async close() {
-    this.closing = true;
-    if (this.running) {
-      await this.stop();
-      return;
-    }
-    if (this.cloudRevision) {
-      return;
-    }
-    this.closing = false;
-    if (this.unsaved) {
-      await this.discard();
-    }
+  close() {
+    // after a Save or Discard in progress, so what it kept or removed is seen
+    return this.serial(async () => {
+      this.closing = true;
+      if (this.running) {
+        await this.stop();
+        return;
+      }
+      if (this.cloudRevision || this.creating) {
+        return;
+      }
+      this.closing = false;
+      if (this.unsaved) {
+        await this.discardNow();
+      }
+    });
   }
 
   private afterSettle() {
-    if (this.closing && !this.running && !this.cloudRevision) {
+    if (this.closing && !this.running && !this.cloudRevision && !this.creating) {
       this.closing = false;
       void this.discard().catch(() => undefined);
     }

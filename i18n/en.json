@@ -10086,7 +10086,7 @@
   "frameleaf_generate_move_step_place": "Place it and size it",
   "frameleaf_generate_move_step_tap": "Tap what to bring in",
   "frameleaf_generate_move_tap_error": "Couldn’t cut that out",
-  "frameleaf_generate_move_tap_hint": "Tap the person, pet or thing to bring in. Press Enter to take the main subject.",
+  "frameleaf_generate_move_tap_hint": "Tap the person, pet or thing to bring in. With the keyboard, move the marker with the arrow keys and press Enter.",
   "frameleaf_generate_no_credit": "Not enough AI credit",
   "frameleaf_generate_no_credit_text": "This edit needs more AI credit than you have left.",
   "frameleaf_generate_open_cloud_settings": "Open Frameleaf Cloud settings",

@@ -10183,7 +10183,7 @@
   "frameleaf_generate_move_step_place": "Plasser det og tilpass størrelsen",
   "frameleaf_generate_move_step_tap": "Trykk på det som skal flyttes inn",
   "frameleaf_generate_move_tap_error": "Kunne ikke klippe det ut",
-  "frameleaf_generate_move_tap_hint": "Trykk på personen, kjæledyret eller tingen. Trykk Enter for å ta hovedmotivet.",
+  "frameleaf_generate_move_tap_hint": "Trykk på personen, dyret eller tingen du vil hente inn. Med tastaturet flytter du markøren med piltastene og trykker Enter.",
   "frameleaf_generate_no_credit": "Ikke nok KI-kreditt",
   "frameleaf_generate_no_credit_text": "Denne redigeringen krever mer KI-kreditt enn du har igjen.",
   "frameleaf_generate_open_cloud_settings": "Åpne innstillinger for Frameleaf Cloud",

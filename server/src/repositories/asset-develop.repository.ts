@@ -300,7 +300,7 @@ export class AssetDevelopRepository {
     assetId: string,
     revisionId: string,
     queue: (files: string[]) => Promise<void>,
-  ): Promise<string[] | null> {
+  ): Promise<string[] | 'missing' | 'in-use'> {
     return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
       const { rows } = await sql<
@@ -312,7 +312,13 @@ export class AssetDevelopRepository {
           AND EXISTS (SELECT 1 FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid)
         RETURNING "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath"
       `.execute(trx);
-      if (rows.length === 0) return null;
+      if (rows.length === 0) {
+        // under the lock: a try removed meanwhile is gone, one that is current or still being made is in use
+        const { rows: left } = await sql`
+          SELECT 1 FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
+        `.execute(trx);
+        return left.length > 0 ? 'in-use' : 'missing';
+      }
       await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
       const row = rows[0];
       const files = [...new Set([row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath])]

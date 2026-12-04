@@ -585,7 +585,7 @@ describe('generative edit masks (FL-871)', () => {
       return Promise.resolve();
     };
     // still being made
-    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBeNull();
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBe('in-use');
     await sut.update(tryVersion.id, {
       status: AssetDevelopRevisionStatus.Rendered,
       masterPath: '/thumbs/try.png',
@@ -593,7 +593,7 @@ describe('generative edit masks (FL-871)', () => {
     });
     // the working version
     await sut.setCurrent(asset.id, tryVersion.id);
-    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBeNull();
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBe('in-use');
     await sut.setCurrent(asset.id, null);
 
     // a failure to queue its files keeps the try for another attempt
@@ -609,6 +609,8 @@ describe('generative edit masks (FL-871)', () => {
     expect(queued).toEqual([['/thumbs/try.jpg', '/thumbs/try.png']]);
     await expect(sut.get(tryVersion.id)).resolves.toBeUndefined();
     await expect(sut.getGenerativeEditOfRevision(tryVersion.id)).resolves.toBeUndefined();
+    // asked again once it is gone: missing, not in use
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBe('missing');
     // a removed version is never made current
     await expect(sut.setCurrent(asset.id, tryVersion.id)).resolves.toBe(false);
   });

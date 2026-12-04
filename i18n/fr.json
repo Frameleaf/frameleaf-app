@@ -10181,7 +10181,7 @@
   "frameleaf_generate_move_step_place": "Placez-le et ajustez sa taille",
   "frameleaf_generate_move_step_tap": "Touchez ce qu’il faut intégrer",
   "frameleaf_generate_move_tap_error": "Impossible de détourer cet élément",
-  "frameleaf_generate_move_tap_hint": "Touchez la personne, l’animal ou l’objet à intégrer. Appuyez sur Entrée pour prendre le sujet principal.",
+  "frameleaf_generate_move_tap_hint": "Touchez la personne, l’animal ou l’objet à faire entrer. Au clavier, déplacez le repère avec les flèches et appuyez sur Entrée.",
   "frameleaf_generate_no_credit": "Crédit IA insuffisant",
   "frameleaf_generate_no_credit_text": "Cette retouche demande plus de crédit IA qu’il ne vous en reste.",
   "frameleaf_generate_open_cloud_settings": "Ouvrir les réglages de Frameleaf Cloud",

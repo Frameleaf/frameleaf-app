@@ -10183,7 +10183,7 @@
   "frameleaf_generate_move_step_place": "Posizionalo e ridimensionalo",
   "frameleaf_generate_move_step_tap": "Tocca cosa inserire",
   "frameleaf_generate_move_tap_error": "Impossibile ritagliarlo",
-  "frameleaf_generate_move_tap_hint": "Tocca la persona, l’animale o l’oggetto da inserire. Premi Invio per prendere il soggetto principale.",
+  "frameleaf_generate_move_tap_hint": "Tocca la persona, l’animale o l’oggetto da inserire. Con la tastiera, sposta il segno con le frecce e premi Invio.",
   "frameleaf_generate_no_credit": "Credito IA insufficiente",
   "frameleaf_generate_no_credit_text": "Questa modifica richiede più credito IA di quanto te ne resti.",
   "frameleaf_generate_open_cloud_settings": "Apri le impostazioni di Frameleaf Cloud",

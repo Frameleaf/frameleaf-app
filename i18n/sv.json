@@ -10179,7 +10179,7 @@
   "frameleaf_generate_move_step_place": "Placera och ändra storlek",
   "frameleaf_generate_move_step_tap": "Tryck på det som ska flyttas in",
   "frameleaf_generate_move_tap_error": "Det gick inte att klippa ut",
-  "frameleaf_generate_move_tap_hint": "Tryck på personen, husdjuret eller saken. Tryck på Retur för att ta huvudmotivet.",
+  "frameleaf_generate_move_tap_hint": "Tryck på personen, djuret eller saken du vill ta in. Med tangentbordet flyttar du markören med piltangenterna och trycker på Retur.",
   "frameleaf_generate_no_credit": "Inte tillräckligt med AI-kredit",
   "frameleaf_generate_no_credit_text": "Den här redigeringen kräver mer AI-kredit än du har kvar.",
   "frameleaf_generate_open_cloud_settings": "Öppna inställningar för Frameleaf Cloud",

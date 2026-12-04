@@ -3129,9 +3129,14 @@ describe(AssetDevelopService.name, () => {
         data: { files: ['/thumbs/master.png', '/thumbs/preview.jpg'] },
       });
 
-      developRepository.deleteGenerativeTry.mockResolvedValue(null);
+      developRepository.deleteGenerativeTry.mockResolvedValue('in-use');
       await expect(sut.deleteGenerativeEdit(authStub.user1, asset.id, editStub().id)).rejects.toBeInstanceOf(
         ConflictException,
+      );
+      // removed meanwhile by another request: gone, not in use
+      developRepository.deleteGenerativeTry.mockResolvedValue('missing');
+      await expect(sut.deleteGenerativeEdit(authStub.user1, asset.id, editStub().id)).rejects.toBeInstanceOf(
+        NotFoundException,
       );
     });
 

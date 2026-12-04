@@ -1071,6 +1071,12 @@ describe('QuickEditor', () => {
       );
       // the kept try stays; there were no others to remove
       expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+      // the stage goes on from the saved version's own pixels, not the original's
+      await waitFor(() =>
+        expect(document.querySelector<HTMLImageElement>('.ed-frame.after img')?.getAttribute('src')).toContain(
+          'generated',
+        ),
+      );
 
       // a second edit, discarded: the working version goes back to the saved one and the try is removed
       vi.mocked(createAssetGenerativeEdit).mockResolvedValue({ ...edit, id: 'edit-2', revisionId: 'second' });

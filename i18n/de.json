@@ -10183,7 +10183,7 @@
   "frameleaf_generate_move_step_place": "Platziere es und passe die Größe an",
   "frameleaf_generate_move_step_tap": "Tippe auf das, was du einfügen möchtest",
   "frameleaf_generate_move_tap_error": "Das ließ sich nicht freistellen",
-  "frameleaf_generate_move_tap_hint": "Tippe auf die Person, das Tier oder den Gegenstand. Drück die Eingabetaste für das Hauptmotiv.",
+  "frameleaf_generate_move_tap_hint": "Tippe auf die Person, das Tier oder das Ding, das du hineinholen willst. Mit der Tastatur verschiebst du die Markierung mit den Pfeiltasten und drückst Eingabe.",
   "frameleaf_generate_no_credit": "Nicht genug KI-Guthaben",
   "frameleaf_generate_no_credit_text": "Diese Bearbeitung braucht mehr KI-Guthaben, als du noch hast.",
   "frameleaf_generate_open_cloud_settings": "Frameleaf-Cloud-Einstellungen öffnen",

@@ -10177,7 +10177,7 @@
   "frameleaf_generate_move_step_place": "Placér det, og tilpas størrelsen",
   "frameleaf_generate_move_step_tap": "Tryk på det, der skal flyttes ind",
   "frameleaf_generate_move_tap_error": "Det kunne ikke klippes ud",
-  "frameleaf_generate_move_tap_hint": "Tryk på personen, kæledyret eller tingen. Tryk på Enter for at tage hovedmotivet.",
+  "frameleaf_generate_move_tap_hint": "Tryk på personen, dyret eller tingen, du vil hente ind. Med tastaturet flytter du markøren med piletasterne og trykker på Enter.",
   "frameleaf_generate_no_credit": "Ikke nok AI-kredit",
   "frameleaf_generate_no_credit_text": "Denne redigering kræver mere AI-kredit, end du har tilbage.",
   "frameleaf_generate_open_cloud_settings": "Åbn indstillinger for Frameleaf Cloud",

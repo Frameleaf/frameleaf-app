@@ -598,8 +598,11 @@
     }
     generateOpen = open;
   });
+  /** The Generate version saved last: its pixels are not the original's, so the stage shows its own preview. */
+  let savedGenerated = $state<AssetDevelopRevisionResponseDto | null>(null);
   /** A try kept by Save: it is the working version, and this editor goes on from it. */
   const generatedSaved = (edit: AssetGenerativeEditResponseDto) => {
+    savedGenerated = edit.revision ?? null;
     ownRevisionIds.add(edit.revisionId);
     baseCurrentRevisionId = edit.revisionId;
     saveChangedCurrent = true;
@@ -693,11 +696,16 @@
       ? `left:${rect.x * frame.fw}px;top:${rect.y * frame.fh}px;width:${rect.w * frame.fw}px;height:${rect.h * frame.fh}px`
       : '',
   );
-  const afterSrc = $derived(
-    (!identityTone || hdrEditing) && serverPreview && (previewMatches || hdrEditing)
-      ? serverPreview.url
-      : originalPreviewUrl,
-  );
+  const afterSrc = $derived.by(() => {
+    if ((!identityTone || hdrEditing) && serverPreview && (previewMatches || hdrEditing)) {
+      return serverPreview.url;
+    }
+    // ponytail: a saved Generate version is shown as made; adjusting on top of it still renders from the original
+    if (savedGenerated && savedGenerated.id === sourceRevisionId) {
+      return developFileUrl(asset.id, savedGenerated.id, AssetDevelopFileKind.Preview, savedGenerated.renderedAt);
+    }
+    return originalPreviewUrl;
+  });
   const cropFrame = $derived(
     frame
       ? { width: frame.fw, height: frame.fh, left: stage.w / 2 - frame.fw / 2, top: stage.h / 2 - frame.fh / 2 }
@@ -1646,7 +1654,12 @@
                     alt={asset.originalFileName}
                   />
                 {:else}
-                  <img class="ed-generate-result" src={after} alt={generateResult.label ?? asset.originalFileName} />
+                  <!-- the top bar's Compare, held: the original, as its badge says; the result again on release -->
+                  <img
+                    class="ed-generate-result"
+                    src={before ? originalPreviewUrl : after}
+                    alt={before ? asset.originalFileName : (generateResult.label ?? asset.originalFileName)}
+                  />
                 {/if}
               </div>
             {:else if tool === 'generate' && generate.mode === 'extend' && generate.box && generate.box.grows !== 'none' && generate.target}
