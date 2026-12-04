@@ -323,6 +323,7 @@ import { SmartSearchTable } from 'src/schema/tables/smart-search.table.js';
 import { SourceOriginalTable, SourceResourceReadTable } from 'src/schema/tables/source-resource-read.table.js';
 import { SourceResourceGrantNonceTable, SourceResourceGrantTable } from 'src/schema/tables/source-resource.table.js';
 import {
+  CaptionWindowTable,
   SpeechCheckpointTable,
   SpeechSettingsTable,
   SpeechTranscriptTable,
@@ -711,6 +712,7 @@ export class ImmichDatabase {
     SpeechTranscriptTable,
     SpeechWindowTable,
     SpeechCheckpointTable,
+    CaptionWindowTable,
     DevelopBatchItemTable,
     DevelopBatchReturnTable,
     WorkflowBatchTable,

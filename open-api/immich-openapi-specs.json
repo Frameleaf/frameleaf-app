@@ -41588,6 +41588,17 @@
         "operationId": "getMediaCreatorItems",
         "parameters": [
           {
+            "name": "assetId",
+            "required": false,
+            "in": "query",
+            "description": "Only this item, such as one a search found (FL-1901)",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -179275,6 +179286,26 @@
         ],
         "type": "object"
       },
+      "SpeechCaptionSource": {
+        "properties": {
+          "creatorId": {
+            "description": "The creator whose page the saved video is on, if still followed",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "creatorName": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "creatorId",
+          "creatorName"
+        ],
+        "type": "object"
+      },
       "SpeechHit": {
         "properties": {
           "endMs": {
@@ -179374,6 +179405,15 @@
           "asset": {
             "$ref": "#/components/schemas/AssetResponseDto"
           },
+          "captions": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SpeechCaptionSource"
+              }
+            ],
+            "description": "Set when the words came from the captions a saved Creators video came with, not the speech model (FL-1901)",
+            "nullable": true
+          },
           "hits": {
             "items": {
               "$ref": "#/components/schemas/SpeechHit"
@@ -179398,6 +179438,7 @@
         },
         "required": [
           "asset",
+          "captions",
           "hits",
           "hitsTotal",
           "nextHitCursor",

@@ -1,6 +1,7 @@
 import { Column, ForeignKeyColumn, Index, Table, Unique } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import type { SpeechWord } from 'src/utils/speech.js';
+import { AssetSourceTable } from 'src/schema/tables/asset-source.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
@@ -53,4 +54,19 @@ export class SpeechCheckpointTable {
   @Column({ type: 'jsonb' }) tail!: SpeechWord[];
   @Column({ type: 'text', nullable: true }) model!: string | null;
   @Column({ type: 'text', nullable: true }) language!: string | null;
+}
+
+/**
+ * FL-1901: the words of the captions a saved Creators video came with, in the same windows as a spoken-words
+ * transcript, so search, hits and excerpts match. One source's preferred caption file; the model pass never
+ * writes here. Read and written with raw SQL only, so it stays out of the DB type union (TS2590).
+ */
+@Table('caption_window')
+@Index({ name: 'IDX_caption_window_vector', expression: '"vector"', using: 'gin' })
+export class CaptionWindowTable {
+  @ForeignKeyColumn(() => AssetSourceTable, { primary: true, onDelete: 'CASCADE', index: false }) sourceId!: string;
+  @Column({ type: 'integer', primary: true }) sequence!: number;
+  @Column({ type: 'tsvector' }) vector!: string;
+  @Column({ type: 'text', array: true }) tokens!: string[];
+  @Column({ type: 'jsonb' }) words!: SpeechWord[];
 }

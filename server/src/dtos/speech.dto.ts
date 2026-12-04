@@ -88,6 +88,19 @@ export class SpeechSearchResponseDto extends createZodDto(
               .describe(
                 'Completed index identity. Revalidate the same query restricted to assetId before playback; reject a changed transcriptId.',
               ),
+            captions: z
+              .object({
+                creatorId: z
+                  .uuid()
+                  .nullable()
+                  .describe('The creator whose page the saved video is on, if still followed'),
+                creatorName: z.string().nullable(),
+              })
+              .meta({ id: 'SpeechCaptionSource' })
+              .nullable()
+              .describe(
+                'Set when the words came from the captions a saved Creators video came with, not the speech model (FL-1901)',
+              ),
             hits: z.array(SpeechHitSchema),
             hitsTotal: z.number().int().nonnegative(),
             nextHitCursor: z.string().nullable(),

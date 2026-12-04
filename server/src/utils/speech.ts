@@ -140,3 +140,57 @@ export function speechHits(window: Pick<SpeechWindow, 'tokens' | 'words'>, claus
   }
   return hits;
 }
+
+const vttTime = String.raw`(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})`;
+const vttCue = new RegExp(String.raw`^${vttTime}\s+-->\s+${vttTime}`);
+const vttMs = (h = '0', m: string, s: string, ms: string) =>
+  ((Number(h) * 60 + Number(m)) * 60 + Number(s)) * 1000 + Number(ms);
+const entities: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  nbsp: ' ',
+  quot: '"',
+  apos: "'",
+  lrm: '',
+  rlm: '',
+};
+
+/**
+ * FL-1901: the words of a site's WebVTT captions, timed like a spoken-words transcript. Each cue's words share
+ * its time evenly. A line the previous cue already showed is skipped: automatic captions roll each line up
+ * into the next cue, which would otherwise index every word twice.
+ */
+export function captionWords(vtt: string): SpeechWord[] {
+  const words: SpeechWord[] = [];
+  let shown = new Set<string>();
+  for (const block of vtt.replaceAll('\r\n', '\n').split(/\n{2,}/)) {
+    const lines = block.split('\n');
+    const at = lines.findIndex((line) => vttCue.test(line.trim()));
+    if (at === -1) continue;
+    const [, h1, m1, s1, ms1, h2, m2, s2, ms2] = vttCue.exec(lines[at].trim())!;
+    const startMs = vttMs(h1, m1, s1, ms1);
+    const endMs = Math.max(startMs, vttMs(h2, m2, s2, ms2));
+    const text = lines
+      .slice(at + 1)
+      .map((line) =>
+        line
+          .replaceAll(/<[^>]*>/g, '')
+          .replaceAll(/&(\w+);/g, (whole, name: string) => entities[name] ?? whole)
+          .trim(),
+      )
+      .filter(Boolean);
+    const fresh = text.filter((line) => !shown.has(line));
+    shown = new Set(text);
+    const cue = fresh.join(' ').split(/\s+/).filter(Boolean);
+    const step = (endMs - startMs) / Math.max(cue.length, 1);
+    for (const [index, word] of cue.entries()) {
+      words.push({
+        text: word,
+        startMs: Math.round(startMs + step * index),
+        endMs: Math.round(startMs + step * (index + 1)),
+      });
+    }
+  }
+  return words;
+}

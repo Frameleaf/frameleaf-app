@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { speechChunks, speechExcerpt, speechQuery, speechTail, speechWindows, speechWords } from 'src/utils/speech.js';
+import {
+  captionWords,
+  speechChunks,
+  speechExcerpt,
+  speechHits,
+  speechQuery,
+  speechTail,
+  speechWindows,
+  speechWords,
+} from 'src/utils/speech.js';
 
 describe('spoken words indexing', () => {
   it('treats punctuation as literal word boundaries and preserves quoted phrase adjacency', () => {
@@ -100,4 +109,46 @@ it('recognizes fullwidth phrase quotes before splitting clauses', () => {
 
 it('bounds checkpoint overlap even when a worker emits only punctuation', () => {
   expect(speechTail(Array.from({ length: 1000 }, () => ({ text: '.', startMs: 0, endMs: 1 })))).toEqual([]);
+});
+
+describe('captionWords', () => {
+  it('times each cue word within its cue, drops markup and indexes rolled-up lines once', () => {
+    const vtt = [
+      'WEBVTT',
+      'Kind: captions',
+      '',
+      '1',
+      '00:03:42.000 --> 00:03:44.000 align:start position:0%',
+      'Watch the <c.colorE5E5E5>tenon</c>',
+      '',
+      '00:03:44.000 --> 00:03:46.000',
+      'Watch the tenon',
+      'on the left post &amp; sill.',
+      '',
+      'NOTE not a cue',
+    ].join('\r\n');
+    const words = captionWords(vtt);
+    expect(words.map((word) => word.text)).toEqual([
+      'Watch',
+      'the',
+      'tenon',
+      'on',
+      'the',
+      'left',
+      'post',
+      '&',
+      'sill.',
+    ]);
+    expect(words[2]).toEqual({ text: 'tenon', startMs: 223_333, endMs: 224_000 });
+    expect(words[3].startMs).toBe(224_000);
+    const hits = speechHits(speechWindows(words)[0], speechQuery('"left post"'));
+    expect(hits).toEqual([expect.objectContaining({ startMs: 224_667 })]);
+  });
+
+  it('reads hour-long times and ignores a file with no cues', () => {
+    expect(captionWords('WEBVTT\n\n01:02:03.004 --> 01:02:04.004\nlate')).toEqual([
+      { text: 'late', startMs: 3_723_004, endMs: 3_724_004 },
+    ]);
+    expect(captionWords('WEBVTT\n\nNOTE nothing')).toEqual([]);
+  });
 });

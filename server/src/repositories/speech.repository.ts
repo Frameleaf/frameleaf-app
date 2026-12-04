@@ -42,6 +42,10 @@ const occurrenceCursorSchema = z
     endMs: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   })
   .refine((value) => value.endMs >= value.startMs);
+const inSpeechScope = sql<boolean>`(speech_settings.scope='library' or exists (
+  select 1 from album_asset aa join album_user au on au."albumId"=aa."albumId"
+  where aa."assetId"=asset.id and au."userId"=asset."ownerId" and au.role='owner' and au."albumId"=any(speech_settings."albumIds")
+))`;
 export const speechDefaults = {
   enabled: false,
   scope: 'library' as const,
@@ -90,7 +94,8 @@ export class SpeechRepository {
       .execute();
   }
 
-  private eligible(
+  /** The owner's videos spoken words may be searched in, whatever the speech settings say. */
+  private videos(
     ownerId: string,
     options: Pick<SpeechSearchDto, 'filter' | 'imageEnrichment'> = {},
     db = this.db,
@@ -106,7 +111,6 @@ export class SpeechRepository {
         lockedMotion: getLockedVisibilityOptions({ user: { id: ownerId } } as AuthDto),
       },
     )
-      .innerJoin('speech_settings', 'speech_settings.ownerId', 'asset.ownerId')
       .where('asset.ownerId', '=', ownerId)
       .where('asset.type', '=', AssetType.Video)
       .where('asset.deletedAt', 'is', null)
@@ -114,12 +118,19 @@ export class SpeechRepository {
       .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
       .where(isNotLocked())
       .where(sql<boolean>`not ${hiddenFromOthers(null)}`)
+      .where(sql<boolean>`exists(select 1 from "user" u where u.id=asset."ownerId" and u."deletedAt" is null)`);
+  }
+
+  private eligible(
+    ownerId: string,
+    options: Pick<SpeechSearchDto, 'filter' | 'imageEnrichment'> = {},
+    db = this.db,
+    auth?: AuthDto,
+  ) {
+    return this.videos(ownerId, options, db, auth)
+      .innerJoin('speech_settings', 'speech_settings.ownerId', 'asset.ownerId')
       .where('speech_settings.enabled', '=', true)
-      .where(sql<boolean>`exists(select 1 from "user" u where u.id=asset."ownerId" and u."deletedAt" is null)`)
-      .where(sql<boolean>`(speech_settings.scope='library' or exists (
-        select 1 from album_asset aa join album_user au on au."albumId"=aa."albumId"
-        where aa."assetId"=asset.id and au."userId"=asset."ownerId" and au.role='owner' and au."albumId"=any(speech_settings."albumIds")
-      ))`);
+      .where(inSpeechScope);
   }
 
   private current(
@@ -135,6 +146,45 @@ export class SpeechRepository {
       .whereRef('speech_transcript.checksum', '=', 'asset.checksum')
       .whereRef('speech_transcript.modelFingerprint', '=', 'speech_settings.modelFingerprint')
       .where('speech_transcript.indexVersion', '=', SPEECH_INDEX_VERSION);
+  }
+
+  /**
+   * FL-1901: every video search finds words in. A current, completed transcript from the owner's speech model
+   * wins; without one, the captions a saved Creators video came with are searched, even with spoken words off,
+   * since they cost no processing. `transcriptId` is that transcript's operation, or the caption source.
+   */
+  private searchable(
+    ownerId: string,
+    options: Pick<SpeechSearchDto, 'filter' | 'imageEnrichment'> = {},
+    db = this.db,
+    auth?: AuthDto,
+  ) {
+    return this.videos(ownerId, options, db, auth)
+      .leftJoin('speech_settings', 'speech_settings.ownerId', 'asset.ownerId')
+      .leftJoin('speech_transcript', (join) =>
+        join
+          .onRef('speech_transcript.assetId', '=', 'asset.id')
+          .onRef('speech_transcript.ownerId', '=', 'asset.ownerId')
+          .onRef('speech_transcript.generation', '=', 'speech_settings.generation')
+          .onRef('speech_transcript.checksum', '=', 'asset.checksum')
+          .onRef('speech_transcript.modelFingerprint', '=', 'speech_settings.modelFingerprint')
+          .on('speech_transcript.indexVersion', '=', SPEECH_INDEX_VERSION)
+          .on('speech_transcript.completedAt', 'is not', null)
+          .on('speech_settings.enabled', '=', true)
+          .on(inSpeechScope),
+      )
+      .leftJoin(
+        sql<{ id: string; mediaCreatorId: string | null }>`lateral (select s.id, s."mediaCreatorId" from asset_source s
+          where s."assetId"=asset.id and exists(select 1 from caption_window cw where cw."sourceId"=s.id)
+          order by s."createdAt", s.id limit 1)`.as('caption'),
+        (join) => join.onTrue(),
+      )
+      .leftJoin('media_creator', (join) =>
+        join
+          .onRef('media_creator.id', '=', 'caption.mediaCreatorId')
+          .onRef('media_creator.ownerId', '=', 'asset.ownerId'),
+      )
+      .where(sql<boolean>`coalesce(speech_transcript."operationId", caption.id) is not null`);
   }
 
   private async cancel(db: Kysely<DB>, ownerId: string) {
@@ -532,15 +582,6 @@ export class SpeechRepository {
           .selectAll()
           .where('ownerId', '=', auth.user.id)
           .executeTakeFirst();
-        if (!setting?.enabled) {
-          if (dto.cursor || dto.hitCursor)
-            throw new ConflictException({
-              statusCode: 409,
-              code: 'speech_cursor_stale',
-              message: 'Search changed; start again from the first page',
-            });
-          return { items: [], total: 0, nextCursor: null };
-        }
         const identity = createHash('sha256')
           .update(
             JSON.stringify([
@@ -548,10 +589,11 @@ export class SpeechRepository {
               dto.query,
               dto.filter,
               dto.imageEnrichment,
-              setting.generation,
-              setting.scope,
-              setting.albumIds,
-              setting.modelFingerprint,
+              setting?.enabled ?? false,
+              setting?.generation,
+              setting?.scope,
+              setting?.albumIds,
+              setting?.modelFingerprint,
               SPEECH_INDEX_VERSION,
             ]),
           )
@@ -582,24 +624,32 @@ export class SpeechRepository {
             throw new BadRequestException('Invalid occurrence cursor');
           hitAfter = parsed.data;
         }
-        let matched = this.current(auth.user.id, dto, tx, auth)
-          .where('speech_transcript.completedAt', 'is not', null)
-          .$if(!!dto.assetId, (qb) => qb.where('asset.id', '=', dto.assetId!));
+        let matched = this.searchable(auth.user.id, dto, tx, auth).$if(!!dto.assetId, (qb) =>
+          qb.where('asset.id', '=', dto.assetId!),
+        );
         for (const clause of clauses) {
+          const query = speechTsQuery(clause);
           matched = matched.where(
-            sql<boolean>`exists(select 1 from speech_window w where w."operationId"=speech_transcript."operationId" and w.vector @@ ${speechTsQuery(clause)}::tsquery)`,
+            sql<boolean>`case when speech_transcript."operationId" is not null
+              then exists(select 1 from speech_window w where w."operationId"=speech_transcript."operationId" and w.vector @@ ${query}::tsquery)
+              else exists(select 1 from caption_window w where w."sourceId"=caption.id and w.vector @@ ${query}::tsquery) end`,
           );
         }
         const count = await matched.select(sql<number>`count(*)::integer`.as('total')).executeTakeFirstOrThrow();
         const assets = await matched
           .select(columns.searchAsset)
           .select(sql<boolean>`false`.as('isLocked'))
-          .select('speech_transcript.operationId')
+          .select([
+            sql<string>`coalesce(speech_transcript."operationId", caption.id)`.as('transcriptId'),
+            sql<boolean>`speech_transcript."operationId" is null`.as('fromCaptions'),
+            'caption.mediaCreatorId',
+            'media_creator.name as creatorName',
+          ])
           .$if(!!after, (qb) => qb.where('asset.id', '>', after!))
           .orderBy('asset.id')
           .limit(dto.size + 1)
           .execute();
-        if (hitAfter && assets[0]?.operationId !== hitAfter.transcriptId) {
+        if (hitAfter && assets[0]?.transcriptId !== hitAfter.transcriptId) {
           throw new ConflictException({
             statusCode: 409,
             code: 'speech_cursor_stale',
@@ -612,12 +662,12 @@ export class SpeechRepository {
           // Every bounded vector is a candidate. Deduplicate overlapping window occurrences in PostgreSQL,
           // then keyset-page timestamps, so late/repeated matches remain reachable without a corpus cap.
           const matches = sql`select distinct on (start_ms,end_ms) w.words, p.position, cardinality(c.tokens) length,
-          start_ms, end_ms from speech_window w
+          start_ms, end_ms from ${sql.table(asset.fromCaptions ? 'caption_window' : 'speech_window')} w
           cross join (values ${sql.join(clauses.map((c) => sql`(${c}::text[])`))}) c(tokens)
           cross join lateral generate_series(1,cardinality(w.tokens)-cardinality(c.tokens)+1) p(position)
           cross join lateral (select (w.words->(p.position-1)->>'startMs')::double precision start_ms,
             (w.words->(p.position+cardinality(c.tokens)-2)->>'endMs')::double precision end_ms) times
-          where w."operationId"=${asset.operationId}::uuid
+          where ${asset.fromCaptions ? sql`w."sourceId"` : sql`w."operationId"`}=${asset.transcriptId}::uuid
             and w.vector @@ ${clauses.map((clause) => speechTsQuery(clause)).join(' | ')}::tsquery
             and w.tokens[p.position:p.position+cardinality(c.tokens)-1]=c.tokens
           order by start_ms,end_ms,w.sequence`;
@@ -640,7 +690,8 @@ export class SpeechRepository {
           const last = hits.at(-1);
           items.push({
             asset: mapAsset(asset, { auth }),
-            transcriptId: asset.operationId,
+            transcriptId: asset.transcriptId,
+            captions: asset.fromCaptions ? { creatorId: asset.mediaCreatorId, creatorName: asset.creatorName } : null,
             hits,
             hitsTotal: rows[0]?.total ?? 0,
             nextHitCursor:
@@ -649,7 +700,7 @@ export class SpeechRepository {
                     JSON.stringify({
                       identity,
                       assetId: asset.id,
-                      transcriptId: asset.operationId,
+                      transcriptId: asset.transcriptId,
                       startMs: last.startMs,
                       endMs: last.endMs,
                     }),

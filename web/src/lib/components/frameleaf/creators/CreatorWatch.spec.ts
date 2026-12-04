@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
 import CreatorWatch from './CreatorWatch.svelte';
 import { creatorFixture, itemFixture } from './creators.fixture';
 
@@ -57,5 +58,21 @@ describe('CreatorWatch (FL-1900)', () => {
     await fireEvent.click(screen.getByRole('button', { name: creatorFixture().name }));
     expect(onClose).toHaveBeenCalled();
     expect(sdkMock.updateMediaWatch).not.toHaveBeenCalled();
+  });
+
+  it('starts at the moment Library search found, and says search finds words in every saved video (FL-1901)', async () => {
+    videoSeek.request('asset-1', 222_000);
+    const { container } = render(CreatorWatch, {
+      item: { ...captioned, position: 30 },
+      creator: creatorFixture(),
+      onClose: vi.fn(),
+      onChange: vi.fn(),
+    });
+    const video = container.querySelector('video')!;
+    await fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(222);
+    expect(videoSeek.pending).toBeNull();
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'tenon' } });
+    expect(screen.getByText('Library search finds words in every saved video too.')).toBeInTheDocument();
   });
 });
