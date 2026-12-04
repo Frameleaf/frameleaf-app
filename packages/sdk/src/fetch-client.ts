@@ -7734,6 +7734,70 @@ export type AssetDevelopFillGenerateDto = {
     region?: AssetDevelopRegion;
     strokes?: AssetDevelopStroke[];
 };
+export type AssetGenerativeEditResponseDto = {
+    /** The photo that was edited */
+    assetId: string;
+    /** When the edit was asked for */
+    createdAt: string;
+    /** Where it was made, once it has: "local" is this server */
+    destination: string | null;
+    /** Generative edit ID */
+    id: string;
+    /** instruct, extend, relight, sky or transfer; new kinds may be added */
+    mode: string;
+    /** The model that made the result, once it has */
+    model: string | null;
+    /** What the person typed */
+    prompt: string;
+    /** For transfer: the photo the subject came from */
+    referenceAssetId: string | null;
+    /** The version and its render state (queued, rendering, rendered, failed or cancelled); null once deleted */
+    revision: (AssetDevelopRevisionResponseDto) | null;
+    /** The develop version the result is, beside the original */
+    revisionId: string;
+    /** The seed the result was made with */
+    seed: number;
+};
+export type AssetGenerativeDestinationDto = {
+    /** True when generative edits can run there now */
+    available: boolean;
+    /** "local" is this server; more destinations may be added */
+    destination: string;
+    /** Why not, when not: disabled, no-local-worker, unreachable, not-supported, no-runtime, no-gpu, below-vram-floor, below-memory-floor */
+    reason: string | null;
+};
+export type AssetGenerativeEditListResponseDto = {
+    /** Generative edits of this photo, newest first */
+    edits: AssetGenerativeEditResponseDto[];
+    /** Where a generative edit of this photo can run, in processing order */
+    generativeDestinations: AssetGenerativeDestinationDto[];
+};
+export type AssetGenerativeEditCreateDto = {
+    /** For extend: either a new shape or more picture on named sides, as fractions of the photo width or height */
+    extend?: {
+        /** The new shape, "W:H" */
+        aspect?: string;
+        bottom?: number;
+        left?: number;
+        right?: number;
+        top?: number;
+    };
+    /** For instruct, relight and sky: a mask artifact of this photo (white where it may change); absent changes the whole photo */
+    maskArtifactId?: string;
+    mode: AssetGenerativeEditMode;
+    /** For transfer: where the subject goes, [x, y, width, height] as fractions of the photo */
+    placement?: number[];
+    /** What the person typed. Required for instruct; optional words for the other modes */
+    prompt?: string;
+    /** For transfer: the photo the subject comes from */
+    referenceAssetId?: string;
+    /** For transfer: a mask artifact uploaded to this photo, covering the reference photo, white over the subject */
+    referenceMaskArtifactId?: string;
+    /** Makes a result repeatable; chosen by the server when absent */
+    seed?: number;
+    /** Generation steps; the model default (40) when absent */
+    steps?: number;
+};
 export type AssetDevelopImportDto = {
     /** The export this file was developed from */
     exportId?: string;
@@ -24117,6 +24181,12 @@ export type AssetFilmstripSpriteOptionsDto = {
     /** The `version` from the filmstrip index. When given and the video changed since, 404 is returned */
     version?: string;
 };
+export type AssetGenerativeEditParamDto = {
+    /** Generative edit ID */
+    editId: string;
+    /** Asset ID */
+    id: string;
+};
 export type AssetLedgerAdminQueryDto = {
     /** Only this account’s totals and months */
     userId?: string;
@@ -31378,6 +31448,64 @@ export function generateAssetDevelopFill({ id, assetDevelopFillGenerateDto }: {
         method: "POST",
         body: assetDevelopFillGenerateDto
     })));
+}
+/**
+ * List generative edits
+ */
+export function getAssetGenerativeEdits({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetGenerativeEditListResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/develop/generative`, {
+        ...opts
+    }));
+}
+/**
+ * Make a generative edit
+ */
+export function createAssetGenerativeEdit({ id, assetGenerativeEditCreateDto }: {
+    id: string;
+    assetGenerativeEditCreateDto: AssetGenerativeEditCreateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: AssetGenerativeEditResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/develop/generative`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: assetGenerativeEditCreateDto
+    })));
+}
+/**
+ * Get a generative edit
+ */
+export function getAssetGenerativeEdit({ editId, id }: {
+    editId: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetGenerativeEditResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/develop/generative/${encodeURIComponent(editId)}`, {
+        ...opts
+    }));
+}
+/**
+ * Cancel a generative edit
+ */
+export function cancelAssetGenerativeEdit({ editId, id }: {
+    editId: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetGenerativeEditResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/develop/generative/${encodeURIComponent(editId)}/cancel`, {
+        ...opts,
+        method: "POST"
+    }));
 }
 /**
  * Bring back a file developed elsewhere
@@ -48947,6 +49075,13 @@ export enum AssetDevelopRevisionStatus {
 export enum AssetDevelopArtifactKind {
     Mask = "mask",
     Fill = "fill"
+}
+export enum AssetGenerativeEditMode {
+    Instruct = "instruct",
+    Extend = "extend",
+    Relight = "relight",
+    Sky = "sky",
+    Transfer = "transfer"
 }
 export enum AssetDevelopProposalCoordinates {
     SensorActive = "sensor-active",

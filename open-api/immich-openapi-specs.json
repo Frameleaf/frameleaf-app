@@ -20766,6 +20766,266 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/assets/{id}/develop/generative": {
+      "get": {
+        "description": "Where a generative edit of this photo can run now (`generativeDestinations`), and the edits asked for so far, newest first.",
+        "operationId": "getAssetGenerativeEdits",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetGenerativeEditListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List generative edits",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.edit.create",
+        "x-immich-state": "Alpha"
+      },
+      "post": {
+        "description": "Asks for a generative edit of a photo the person owns (instruct, extend, relight, sky or transfer). The result becomes a new develop version beside the original, made on this server's ML worker when its render runs; follow it through `revision` or the version list. The original never changes.",
+        "operationId": "createAssetGenerativeEdit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetGenerativeEditCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetGenerativeEditResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Make a generative edit",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.edit.create",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/assets/{id}/develop/generative/{editId}": {
+      "get": {
+        "description": "What was asked, what made it and the state of its version.",
+        "operationId": "getAssetGenerativeEdit",
+        "parameters": [
+          {
+            "name": "editId",
+            "required": true,
+            "in": "path",
+            "description": "Generative edit ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Asset ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetGenerativeEditResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get a generative edit",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.edit.create",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/assets/{id}/develop/generative/{editId}/cancel": {
+      "post": {
+        "description": "Stops a generative edit that has not finished; the photo keeps the version it shows.",
+        "operationId": "cancelAssetGenerativeEdit",
+        "parameters": [
+          {
+            "name": "editId",
+            "required": true,
+            "in": "path",
+            "description": "Generative edit ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Asset ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetGenerativeEditResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Cancel a generative edit",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.edit.create",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/assets/{id}/develop/imports": {
       "post": {
         "description": "Checks that the file arrived intact and was developed from the original the photo has now, then keeps it as a new version and renders its preview. Nothing is kept when a check fails; the original is never changed.",
@@ -96883,6 +97143,257 @@
           "scripts",
           "style",
           "weight"
+        ],
+        "type": "object"
+      },
+      "AssetGenerativeDestinationDto": {
+        "properties": {
+          "available": {
+            "description": "True when generative edits can run there now",
+            "type": "boolean"
+          },
+          "destination": {
+            "description": "\"local\" is this server; more destinations may be added",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why not, when not: disabled, no-local-worker, unreachable, not-supported, no-runtime, no-gpu, below-vram-floor, below-memory-floor",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "destination",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AssetGenerativeEditCreateDto": {
+        "properties": {
+          "extend": {
+            "description": "For extend: either a new shape or more picture on named sides, as fractions of the photo width or height",
+            "properties": {
+              "aspect": {
+                "description": "The new shape, \"W:H\"",
+                "pattern": "^[1-9]\\d{0,2}:[1-9]\\d{0,2}$",
+                "type": "string"
+              },
+              "bottom": {
+                "format": "double",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "left": {
+                "format": "double",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "right": {
+                "format": "double",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "top": {
+                "format": "double",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "maskArtifactId": {
+            "description": "For instruct, relight and sky: a mask artifact of this photo (white where it may change); absent changes the whole photo",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AssetGenerativeEditMode"
+          },
+          "placement": {
+            "description": "For transfer: where the subject goes, [x, y, width, height] as fractions of the photo",
+            "items": {
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "prompt": {
+            "default": "",
+            "description": "What the person typed. Required for instruct; optional words for the other modes",
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "referenceAssetId": {
+            "description": "For transfer: the photo the subject comes from",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "referenceMaskArtifactId": {
+            "description": "For transfer: a mask artifact uploaded to this photo, covering the reference photo, white over the subject",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "seed": {
+            "description": "Makes a result repeatable; chosen by the server when absent",
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "steps": {
+            "description": "Generation steps; the model default (40) when absent",
+            "maximum": 60,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "AssetGenerativeEditListResponseDto": {
+        "properties": {
+          "edits": {
+            "description": "Generative edits of this photo, newest first",
+            "items": {
+              "$ref": "#/components/schemas/AssetGenerativeEditResponseDto"
+            },
+            "type": "array"
+          },
+          "generativeDestinations": {
+            "description": "Where a generative edit of this photo can run, in processing order",
+            "items": {
+              "$ref": "#/components/schemas/AssetGenerativeDestinationDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "edits",
+          "generativeDestinations"
+        ],
+        "type": "object"
+      },
+      "AssetGenerativeEditMode": {
+        "description": "instruct: change the photo as `prompt` says; extend: more picture around it; relight: different light; sky: a different sky; transfer: a person or object from another photo placed in this one",
+        "enum": [
+          "instruct",
+          "extend",
+          "relight",
+          "sky",
+          "transfer"
+        ],
+        "type": "string"
+      },
+      "AssetGenerativeEditParamDto": {
+        "properties": {
+          "editId": {
+            "description": "Generative edit ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "id": {
+            "description": "Asset ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "editId",
+          "id"
+        ],
+        "type": "object"
+      },
+      "AssetGenerativeEditResponseDto": {
+        "properties": {
+          "assetId": {
+            "description": "The photo that was edited",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When the edit was asked for",
+            "format": "date-time",
+            "type": "string"
+          },
+          "destination": {
+            "description": "Where it was made, once it has: \"local\" is this server",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "description": "Generative edit ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "mode": {
+            "description": "instruct, extend, relight, sky or transfer; new kinds may be added",
+            "type": "string"
+          },
+          "model": {
+            "description": "The model that made the result, once it has",
+            "nullable": true,
+            "type": "string"
+          },
+          "prompt": {
+            "description": "What the person typed",
+            "type": "string"
+          },
+          "referenceAssetId": {
+            "description": "For transfer: the photo the subject came from",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "revision": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetDevelopRevisionResponseDto"
+              }
+            ],
+            "description": "The version and its render state (queued, rendering, rendered, failed or cancelled); null once deleted",
+            "nullable": true
+          },
+          "revisionId": {
+            "description": "The develop version the result is, beside the original",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "seed": {
+            "description": "The seed the result was made with",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetId",
+          "createdAt",
+          "destination",
+          "id",
+          "mode",
+          "model",
+          "prompt",
+          "referenceAssetId",
+          "revision",
+          "revisionId",
+          "seed"
         ],
         "type": "object"
       },
