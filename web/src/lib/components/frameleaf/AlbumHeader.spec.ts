@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+import { albumDetailsHidden } from '$lib/stores/preferences.store';
 import { albumFactory } from '@test-data/factories/album-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import AlbumHeader from './AlbumHeader.svelte';
@@ -77,6 +78,7 @@ describe('AlbumHeader', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    albumDetailsHidden.set(false);
     sdkMock.getAlbumMapMarkers.mockResolvedValue([]);
     sdkMock.searchUsers.mockResolvedValue([]);
     sdkMock.getWorkflowCapabilities.mockResolvedValue({ sourceFilters: false } as never);
@@ -319,6 +321,39 @@ describe('AlbumHeader', () => {
     renderHeader(albumAs(AlbumUserRole.Owner, { albumName: 'All phone photos' }));
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(crumbs.querySelector('[aria-current="page"]')).toHaveTextContent('All phone photos');
+  });
+
+  it('hides the details on request and remembers it for the next album', async () => {
+    const first = renderHeader(albumAs(AlbumUserRole.Owner, { description: 'Lake Louise' }));
+    expect(screen.getByText('Lake Louise')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Hide details' }));
+    expect(screen.queryByText('Lake Louise')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Summer' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
+    first.unmount();
+
+    renderHeader(albumAs(AlbumUserRole.Owner, { id: 'album-2', description: 'Banff' }));
+    expect(screen.queryByText('Banff')).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    expect(screen.getByText('Banff')).toBeInTheDocument();
+  });
+
+  it('keeps the dates to check in reach while the details are hidden', async () => {
+    albumDetailsHidden.set(true);
+    const onFixDates = vi.fn();
+    render(AlbumHeader, {
+      album: albumAs(AlbumUserRole.Owner),
+      assetCount: 3,
+      datesToCheck: 2,
+      onFixDates,
+      onAlbumChange: vi.fn(),
+      onRefresh: vi.fn(),
+      onAddPhotos: vi.fn(),
+      onToggleActivity: vi.fn(),
+    });
+    await fireEvent.click(screen.getByRole('button', { name: /2 dates to check/ }));
+    expect(onFixDates).toHaveBeenCalledOnce();
   });
 
   describe('on a phone', () => {
