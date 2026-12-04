@@ -2641,7 +2641,7 @@ describe(AssetDevelopService.name, () => {
           model: 'qwen-image-2.1',
         });
         developRepository.isCancelRequested.mockImplementation(() =>
-          Promise.resolve(mocks.storage.createFile.mock.calls.length > 0),
+          Promise.resolve(developRepository.attachGenerativeMaster.mock.calls.length > 0),
         );
 
         await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Skipped);
@@ -2680,7 +2680,45 @@ describe(AssetDevelopService.name, () => {
         expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
       });
 
-      it('keeps only one master when another attempt attached its own first', async () => {
+      it('removes a master made by an earlier attempt when the edit is cancelled between attempts', async () => {
+        developRepository.get.mockResolvedValue(
+          revisionStub({
+            id: 'generated',
+            assetId: asset.id,
+            kind: AssetDevelopRevisionKind.External,
+            status: AssetDevelopRevisionStatus.Queued,
+            masterPath: '/thumbs/generated.png',
+            renditionChecksum: originalSha,
+          }),
+        );
+
+        await sut.cancel(authStub.user1, asset.id, 'generated');
+
+        expect(developRepository.update).toHaveBeenCalledWith('generated', {
+          masterPath: null,
+          renditionChecksum: null,
+        });
+        expect(mocks.storage.unlink).toHaveBeenCalledWith('/thumbs/generated.png');
+      });
+
+      it('keeps an imported master when its version is cancelled', async () => {
+        developRepository.getGenerativeEditOfRevision.mockResolvedValue(undefined);
+        developRepository.get.mockResolvedValue(
+          revisionStub({
+            id: 'generated',
+            assetId: asset.id,
+            kind: AssetDevelopRevisionKind.External,
+            status: AssetDevelopRevisionStatus.Queued,
+            masterPath: '/thumbs/imported.tif',
+          }),
+        );
+
+        await sut.cancel(authStub.user1, asset.id, 'generated');
+
+        expect(mocks.storage.unlink).not.toHaveBeenCalled();
+      });
+
+      it('publishes the master another attempt attached first, and removes its own', async () => {
         mocks.machineLearning.generativeEditLocal.mockResolvedValue({
           png: await png(64, 48),
           width: 64,
@@ -2689,12 +2727,18 @@ describe(AssetDevelopService.name, () => {
           model: 'qwen-image-2.1',
         });
         developRepository.attachGenerativeMaster.mockResolvedValue(false);
+        const queued = await developRepository.get('generated');
+        developRepository.get
+          .mockResolvedValueOnce(queued)
+          .mockResolvedValueOnce(queued)
+          .mockResolvedValue({ ...queued, masterPath: '/thumbs/first.png', renditionChecksum: originalSha });
 
-        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Failed);
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Success);
 
         const [master] = mocks.storage.createFile.mock.calls[0];
         expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
-        expect(developRepository.setCurrent).not.toHaveBeenCalled();
+        expect(mocks.media.decodeImage).toHaveBeenCalledWith('/thumbs/first.png', expect.any(Object));
+        expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'generated');
       });
 
       it('refuses a picture of the wrong size from the worker', async () => {

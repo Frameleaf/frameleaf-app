@@ -384,6 +384,7 @@ export class AssetDevelopService {
       });
       // FL-43: its job in Activity is cancelled with it.
       await this.editOperations.cancelRevision(revision.ownerId, revision.id);
+      await this.releaseCancelledGenerative(revision.id);
       return this.toRevisionDto(updated ?? revision);
     }
     if (revision.status === AssetDevelopRevisionStatus.Rendering) {
@@ -629,6 +630,7 @@ export class AssetDevelopService {
             cancelRequested: true,
             progress: 0,
           });
+          await this.releaseCancelledGenerative(id);
         },
       },
     );
@@ -645,6 +647,7 @@ export class AssetDevelopService {
       if (existing.status !== AssetDevelopRevisionStatus.Cancelled) {
         await this.assetDevelopRepository.update(id, { status: AssetDevelopRevisionStatus.Cancelled, progress: 0 });
       }
+      await this.releaseCancelledGenerative(id);
       await run?.cancelled();
       return JobStatus.Skipped;
     }
@@ -1604,6 +1607,8 @@ export class AssetDevelopService {
     try {
       await this.storageRepository.createFile(masterPath, result.png);
       const renditionChecksum = await this.cryptoRepository.hashFile(masterPath, 'sha256');
+      // Attach only while this attempt still holds the render and the edit is not cancelled.
+      await this.progress(revision.id, 20);
       attached = await this.assetDevelopRepository.attachGenerativeMaster({
         revisionId: revision.id,
         editId: edit.id,
@@ -1612,7 +1617,13 @@ export class AssetDevelopService {
         model: result.model,
         destination: 'local',
       });
-      if (!attached) throw new Error('Another attempt already made this version');
+      if (!attached) {
+        // An earlier attempt attached its master first: this one publishes that one.
+        const current = await this.assetDevelopRepository.get(revision.id);
+        if (!current?.masterPath) throw new Error('This version changed while it was made');
+        made.master = current.masterPath;
+        return { ...revision, masterPath: current.masterPath, renditionChecksum: current.renditionChecksum };
+      }
       made.master = masterPath;
       return { ...revision, masterPath, renditionChecksum };
     } finally {
@@ -1636,6 +1647,14 @@ export class AssetDevelopService {
         .png()
         .toBuffer();
     });
+  }
+
+  /** FL-871: a cancelled generative edit's master, made by any attempt, goes; an imported or current one stays. */
+  private async releaseCancelledGenerative(id: string) {
+    const revision = await this.assetDevelopRepository.get(id);
+    if (revision?.kind !== AssetDevelopRevisionKind.External || !revision.masterPath || revision.isCurrent) return;
+    if (!(await this.assetDevelopRepository.getGenerativeEditOfRevision(id))) return;
+    await this.dropGenerated(id, revision.masterPath);
   }
 
   /** FL-871: the master of a cancelled generative edit is removed, never left unsealed. */
