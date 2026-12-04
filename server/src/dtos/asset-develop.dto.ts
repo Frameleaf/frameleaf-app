@@ -15,6 +15,7 @@ import {
   AssetDevelopCleanupMethod,
   AssetDevelopMaskKind,
   AssetDevelopPreset,
+  AssetDevelopRedactStyle,
 } from 'src/queue/develop-values.js';
 
 export {
@@ -29,6 +30,7 @@ export {
   AssetDevelopCleanupMethod,
   AssetDevelopMaskKind,
   AssetDevelopPreset,
+  AssetDevelopRedactStyle,
 } from 'src/queue/develop-values.js';
 
 /**
@@ -168,6 +170,11 @@ export const AssetDevelopCleanupMethodSchema = z
   .describe('How a Clean Up operation changes its area')
   .meta({ id: 'AssetDevelopCleanupMethod' });
 
+export const AssetDevelopRedactStyleSchema = z
+  .enum(AssetDevelopRedactStyle)
+  .describe('Redact: how the area is hidden')
+  .meta({ id: 'AssetDevelopRedactStyle' });
+
 /**
  * FL-233: one Clean Up operation. Operations apply in order to the original image, before any other
  * develop step, over the area of `region` or `strokes` (exactly one of them).
@@ -197,6 +204,13 @@ export const AssetDevelopCleanupSchema = z
       .max(0.2)
       .default(0.02)
       .describe("Pixelate: block size as a fraction of the original image's shorter side"),
+    style: AssetDevelopRedactStyleSchema.optional().describe('Redact: how the area is hidden (default blur)'),
+    strength: z
+      .int()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('Redact: from 1 to 100 (default 50); blocks run from 1% to 5% of the shorter side'),
   })
   .refine((op) => (op.region === undefined) !== (op.strokes === undefined), {
     error: 'A Clean Up operation needs exactly one of region or strokes',

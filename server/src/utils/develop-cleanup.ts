@@ -4,7 +4,9 @@ import {
   ASSET_DEVELOP_MAX_CLEANUP,
   ASSET_DEVELOP_MAX_STROKES,
   ASSET_DEVELOP_MAX_STROKE_POINTS,
+  ASSET_DEVELOP_REDACT_DEFAULT_STRENGTH,
   AssetDevelopCleanupMethod,
+  AssetDevelopRedactStyle,
 } from '../queue/develop-values.js';
 import { SharpResourceLimitError } from '../queue/sharp-protocol.js';
 import type { AssetDevelopCleanup } from 'src/dtos/asset-develop.dto.js';
@@ -107,21 +109,63 @@ export function normalizeDevelopCleanup(candidate: unknown): AssetDevelopCleanup
       continue;
     }
     seen.add(id);
+    const redact = method === AssetDevelopCleanupMethod.Redact;
     operations.push({
       id,
       method,
       enabled: item.enabled !== false,
       ...(region ? { region } : { strokes }),
-      feather: Math.round(clamp(finite(item.feather, 0), 0, 100)),
+      // FL-828: Redact has a hard edge, so its feather is always 0
+      feather: redact ? 0 : Math.round(clamp(finite(item.feather, 0), 0, 100)),
       ...(item.source && {
         source: { dx: round(clamp(finite(item.source.dx), -1, 1)), dy: round(clamp(finite(item.source.dy), -1, 1)) },
       }),
       ...(typeof item.fill === 'string' && ARTIFACT_ID.test(item.fill) && { fill: item.fill }),
       blockSize: round(clamp(finite(item.blockSize, 0.02), 0.002, 0.2)),
+      ...(redact && {
+        style: Object.values(AssetDevelopRedactStyle).includes(item.style as AssetDevelopRedactStyle)
+          ? (item.style as AssetDevelopRedactStyle)
+          : AssetDevelopRedactStyle.Blur,
+        strength: Math.round(clamp(finite(item.strength, ASSET_DEVELOP_REDACT_DEFAULT_STRENGTH), 1, 100)),
+      }),
     });
   }
   return operations;
 }
+
+/** FL-828: whether a recipe's Clean Up list holds a Redact operation (raw JSON or normalized). */
+export const hasDevelopRedact = (cleanup: unknown) =>
+  Array.isArray(cleanup) &&
+  cleanup.some(
+    (op) => !!op && typeof op === 'object' && (op as { method?: unknown }).method === AssetDevelopCleanupMethod.Redact,
+  );
+
+/**
+ * FL-828: the order Clean Up operations apply in. Redact operations run first, so no other operation
+ * reads the pixels they hide (a clone or heal from that area copies the hidden version), and again
+ * last, so no other operation paints over them. The others keep their order between the two passes;
+ * with nothing between, Redact runs once.
+ */
+export function developCleanupOrder(operations: AssetDevelopCleanup[]): AssetDevelopCleanup[] {
+  const redact = operations.filter((op) => op.method === AssetDevelopCleanupMethod.Redact);
+  const others = operations.filter((op) => op.method !== AssetDevelopCleanupMethod.Redact);
+  return redact.length > 0 && others.some((op) => op.enabled)
+    ? [...redact, ...others, ...redact]
+    : [...redact, ...others];
+}
+
+/**
+ * FL-828: a Redact operation's block size in pixels: 1% of the shorter side at strength 1, 5% at 100.
+ * Blur and pixelate both keep only one colour per block, so nothing finer can be recovered.
+ */
+export const redactBlockPixels = (strength: number | undefined, size: Size) =>
+  Math.max(
+    1,
+    Math.round(
+      (0.01 + (0.04 * (clamp(finite(strength, ASSET_DEVELOP_REDACT_DEFAULT_STRENGTH), 1, 100) - 1)) / 99) *
+        Math.min(size.width, size.height),
+    ),
+  );
 
 /** FL-233: the fill artifacts the enabled Clean Up operations of a recipe need to render. */
 export const developCleanupArtifacts = (operations: AssetDevelopCleanup[]) =>
@@ -467,10 +511,12 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
   const linear = data instanceof Float32Array;
   let fillBytes = 0;
   for (const fill of fills.values()) fillBytes += fill.data.byteLength;
-  for (const op of operations) {
+  const ordered = developCleanupOrder(operations);
+  for (const op of ordered) {
     if (!op.enabled) {
       continue;
     }
+    const redact = op.method === AssetDevelopCleanupMethod.Redact;
     const box = cleanupOperationBox(op, size);
     if (box.right <= box.left || box.bottom <= box.top) {
       continue;
@@ -479,7 +525,11 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
     // The rows this operation reads, copied once (a typed copy of only those rows, never the frame
     // as a JavaScript array): the area, its clone/heal source, or the whole blocks it pixelates.
     const stride = info.width * channels;
-    const block = Math.max(1, Math.round(op.blockSize * Math.min(info.width, info.height)));
+    const block = redact
+      ? redactBlockPixels(op.strength, size)
+      : Math.max(1, Math.round(op.blockSize * Math.min(info.width, info.height)));
+    const blocked =
+      op.method === AssetDevelopCleanupMethod.Pixelate || (redact && op.style !== AssetDevelopRedactStyle.Solid);
     const blockCount = Math.ceil(info.width / block) * Math.ceil(info.height / block);
     if (
       linear &&
@@ -487,7 +537,7 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
         data.byteLength * 2 +
           fillBytes +
           (op.strokes ? info.width * info.height * 8 : 0) +
-          (op.method === AssetDevelopCleanupMethod.Pixelate ? blockCount * (colours * 4 + 1) : 0) >
+          (blocked ? blockCount * (colours * 4 + 1) : 0) >
           maxBytes!)
     ) {
       throw new SharpResourceLimitError('HDR cleanup exceeds the float surface budget');
@@ -495,9 +545,11 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
     const dy = Math.round((op.source?.dy ?? 0) * info.height);
     let rowStart = box.top;
     let rowEnd = box.bottom;
-    if (op.method === AssetDevelopCleanupMethod.Pixelate) {
-      rowStart = Math.floor(box.top / block) * block;
-      rowEnd = Math.min(info.height, Math.ceil(box.bottom / block) * block);
+    if (blocked) {
+      // a blurred pixel also reads the block above and below its own
+      const reach = redact && op.style !== AssetDevelopRedactStyle.Pixelate ? block : 0;
+      rowStart = Math.max(0, Math.floor(box.top / block) * block - reach);
+      rowEnd = Math.min(info.height, Math.ceil(box.bottom / block) * block + reach);
     } else if (op.method === AssetDevelopCleanupMethod.Clone || op.method === AssetDevelopCleanupMethod.Heal) {
       rowStart = Math.min(rowStart, clamp(box.top + dy, 0, info.height - 1));
       rowEnd = Math.max(rowEnd, clamp(box.bottom - 1 + dy, 0, info.height - 1) + 1);
@@ -510,13 +562,20 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
     const drawn = op.strokes
       ? rasterizeStrokes(op.strokes, size, op.feather, box, strokeGridScale(op.strokes, size))
       : undefined;
-    const coverage = drawn
+    const soft = drawn
       ? (x: number, y: number) => sampleCoverage(drawn, x + 0.5, y + 0.5)
       : (x: number, y: number) => cleanupCoverage(op, x + 0.5, y + 0.5, size);
+    // FL-828: Redact replaces every pixel its area touches at all; a soft edge would keep some of it
+    const coverage = redact ? (x: number, y: number) => (soft(x, y) > 0 ? 1 : 0) : soft;
 
     let produce: (x: number, y: number, channel: number) => number;
     switch (op.method) {
-      case AssetDevelopCleanupMethod.Pixelate: {
+      case AssetDevelopCleanupMethod.Pixelate:
+      case AssetDevelopCleanupMethod.Redact: {
+        if (redact && op.style === AssetDevelopRedactStyle.Solid) {
+          produce = () => 0;
+          break;
+        }
         const means = new Map<number, number[]>();
         const floatMeans = linear ? new Float32Array(blockCount * colours) : undefined;
         const ready = linear ? new Uint8Array(blockCount) : undefined;
@@ -546,7 +605,26 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
           }
           return mean;
         };
-        produce = (x, y, c) => blockMean(Math.floor(x / block), Math.floor(y / block))[c];
+        if (redact && op.style !== AssetDevelopRedactStyle.Pixelate) {
+          // blur: the block colours, interpolated bilinearly between block centres (edges clamp)
+          const columns = Math.ceil(info.width / block);
+          const rows = Math.ceil(info.height / block);
+          produce = (x, y, c) => {
+            const gx = clamp((x + 0.5) / block - 0.5, 0, columns - 1);
+            const gy = clamp((y + 0.5) / block - 0.5, 0, rows - 1);
+            const x0 = Math.floor(gx);
+            const y0 = Math.floor(gy);
+            const x1 = Math.min(x0 + 1, columns - 1);
+            const y1 = Math.min(y0 + 1, rows - 1);
+            const fx = gx - x0;
+            const fy = gy - y0;
+            const top = blockMean(x0, y0)[c] + (blockMean(x1, y0)[c] - blockMean(x0, y0)[c]) * fx;
+            const bottom = blockMean(x0, y1)[c] + (blockMean(x1, y1)[c] - blockMean(x0, y1)[c]) * fx;
+            return top + (bottom - top) * fy;
+          };
+        } else {
+          produce = (x, y, c) => blockMean(Math.floor(x / block), Math.floor(y / block))[c];
+        }
         break;
       }
       case AssetDevelopCleanupMethod.Clone:

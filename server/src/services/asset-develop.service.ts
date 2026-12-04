@@ -110,6 +110,7 @@ import {
   defaultDevelopRecipe,
   developMaskArtifacts,
   developRenderArtifacts,
+  developRendererVersion,
   effectiveDevelop,
   isIdentityDevelop,
   maskMappingFor,
@@ -654,7 +655,7 @@ export class AssetDevelopService {
                 ? 'frameleaf-develop-hdr/3'
                 : existing.kind === AssetDevelopRevisionKind.Recipe && existing.recipe.version === 6
                   ? 'frameleaf-develop-hdr/4'
-                  : DEVELOP_RENDERER_VERSION,
+                  : developRendererVersion(existing.recipe),
       DEVELOP_RENDER_LEASE_MS / 1000,
     );
     if (!revision) {

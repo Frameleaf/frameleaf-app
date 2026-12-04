@@ -965,12 +965,27 @@ describe('QuickEditor', () => {
         'adjust',
         'crop',
         'enhance',
+        'generate',
         'presets',
       ]);
       await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_enhance' }));
       const panel = screen.getByRole('tabpanel', { name: 'frameleaf_editor_tool_enhance' });
       expect(within(panel).getByTestId('restoration-panel')).toBeInTheDocument();
       expect(within(panel).getByRole('heading', { level: 2, name: 'frameleaf_editor_tool_enhance' })).toBeTruthy();
+    });
+
+    it('opens the Redact brush under Generate, with its stroke layer on the stage (FL-828)', async () => {
+      render(QuickEditor, { asset: photo, onClose: vi.fn() });
+      await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
+
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_generate' }));
+      const panel = screen.getByRole('tabpanel', { name: 'frameleaf_editor_tool_generate' });
+      expect(within(panel).getByRole('radio', { name: 'frameleaf_editor_redact_style_blur' })).toBeChecked();
+      await fireEvent.click(within(panel).getByRole('radio', { name: 'frameleaf_editor_redact_style_solid' }));
+      expect(within(panel).getByRole('radio', { name: 'frameleaf_editor_redact_style_solid' })).toBeChecked();
+      // nothing painted yet: nothing to undo or clear
+      expect(within(panel).getByRole('button', { name: /frameleaf_editor_redact_undo/ })).toBeDisabled();
+      expect(within(panel).getByText('frameleaf_editor_redact_share_note')).toBeInTheDocument();
     });
 
     it('opens Masks from the Adjust panel, keeps Adjust selected and returns to it', async () => {

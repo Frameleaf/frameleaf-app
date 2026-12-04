@@ -94601,6 +94601,12 @@
             ],
             "type": "object"
           },
+          "strength": {
+            "description": "Redact: from 1 to 100 (default 50); blocks run from 1% to 5% of the shorter side",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
           "strokes": {
             "items": {
               "$ref": "#/components/schemas/AssetDevelopStroke"
@@ -94608,6 +94614,10 @@
             "maxItems": 64,
             "minItems": 1,
             "type": "array"
+          },
+          "style": {
+            "$ref": "#/components/schemas/AssetDevelopRedactStyle",
+            "description": "Redact: how the area is hidden (default blur)"
           }
         },
         "required": [
@@ -94622,7 +94632,8 @@
           "heal",
           "clone",
           "remove",
-          "pixelate"
+          "pixelate",
+          "redact"
         ],
         "type": "string"
       },
@@ -95353,6 +95364,15 @@
             "additionalProperties": {}
           }
         ]
+      },
+      "AssetDevelopRedactStyle": {
+        "description": "Redact: how the area is hidden",
+        "enum": [
+          "blur",
+          "pixelate",
+          "solid"
+        ],
+        "type": "string"
       },
       "AssetDevelopRegion": {
         "properties": {

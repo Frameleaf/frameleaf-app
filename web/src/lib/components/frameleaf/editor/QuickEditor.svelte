@@ -34,6 +34,8 @@
   import EditorSlider from '$lib/components/frameleaf/editor/EditorSlider.svelte';
   import Histogram from '$lib/components/frameleaf/editor/Histogram.svelte';
   import MaskOverlay from '$lib/components/frameleaf/editor/MaskOverlay.svelte';
+  import RedactOverlay from '$lib/components/frameleaf/editor/RedactOverlay.svelte';
+  import RedactPanel from '$lib/components/frameleaf/editor/RedactPanel.svelte';
   import MaskPanel from '$lib/components/frameleaf/editor/MaskPanel.svelte';
   import PresetStrip from '$lib/components/frameleaf/editor/PresetStrip.svelte';
   import RestorationCompare from '$lib/components/frameleaf/editor/RestorationCompare.svelte';
@@ -96,6 +98,7 @@
     normalizeRecipe,
     openingRecipe,
     pickSettings,
+    RECIPE_VERSION,
     redoDraft,
     resetGeometry,
     sameRecipe,
@@ -114,6 +117,15 @@
     tonePreviewRecipe,
     type EditorMask,
   } from '$lib/frameleaf/photo-tools';
+  import {
+    addRedactStroke,
+    recipeStrokePoints,
+    REDACT_DEFAULT_RADIUS,
+    REDACT_DEFAULT_STRENGTH,
+    undoRedactStroke,
+    type RedactStroke,
+    type RedactStyle,
+  } from '$lib/frameleaf/redact';
   import { nativePublicationState } from '$lib/frameleaf/native-editor-state';
   import { isVideoAsset } from '$lib/frameleaf/viewer-media';
   import { Route } from '$lib/route';
@@ -147,6 +159,7 @@
     mdiCompareHorizontal,
     mdiContentCopy,
     mdiContentDuplicate,
+    mdiCreation,
     mdiCropRotate,
     mdiDotsVertical,
     mdiFlipHorizontal,
@@ -179,7 +192,7 @@
   import { getPrivateBrowserStateGeneration } from '$lib/frameleaf/private-browser-state';
   import { t, type Translations } from 'svelte-i18n';
 
-  type Tool = 'adjust' | 'crop' | 'masks' | 'presets' | 'enhance' | 'versions';
+  type Tool = 'adjust' | 'crop' | 'masks' | 'presets' | 'enhance' | 'generate' | 'versions';
 
   let {
     asset,
@@ -228,6 +241,8 @@
     { id: 'adjust', label: 'frameleaf_editor_tool_adjust', icon: mdiTune },
     { id: 'crop', label: 'frameleaf_editor_tool_crop', icon: mdiCropRotate },
     { id: 'enhance', label: 'frameleaf_editor_tool_enhance', icon: mdiAutoFix },
+    // FL-828: Generate (FL-787 mock), with the Redact brush for now; the other tools come with FL-945
+    { id: 'generate', label: 'frameleaf_editor_tool_generate', icon: mdiCreation },
     { id: 'presets', label: 'frameleaf_editor_tool_presets', icon: mdiImageFilterVintage },
   ];
   /** The rail tool a panel belongs to: Masks and Versions open from Adjust and the top bar. */
@@ -379,9 +394,12 @@
   const identityTone = $derived(
     DEVELOP_KEYS.every((key) => recipe[key] === 0) &&
       presetFor(recipe.preset).id === AssetDevelopPreset.Original &&
-      recipe.masks.every((mask) => !maskIsActive(mask)),
+      recipe.masks.every((mask) => !maskIsActive(mask)) &&
+      recipe.redactions.every((item) => !item.enabled || item.strokes.length === 0),
   );
   const hdrEditing = $derived([3, 4, 5, 6].includes(recipe.version));
+  // Redact edits ordinary (version 1) recipes; HDR versions keep their pinned renderers
+  const railTools = $derived(tools.filter((item) => item.id !== 'generate' || recipe.version === RECIPE_VERSION));
   const currentToneKey = $derived(toneKey(toServerRecipe(recipe)) + (hdrEditing ? $imageViewingPreference : ''));
   const previewMatches = $derived((!hdrEditing && identityTone) || serverPreview?.key === currentToneKey);
 
@@ -442,6 +460,29 @@
 
   /* Stage ---------------------------------------------------------------- */
   let tool = $state<Tool>('adjust');
+
+  /* Redact (FL-828) -------------------------------------------------------- */
+  let redactStyle = $state<RedactStyle>('blur');
+  let redactStrength = $state(REDACT_DEFAULT_STRENGTH);
+  let redactRadius = $state(REDACT_DEFAULT_RADIUS);
+  let redactFull = $state(false);
+  const redactStroke = (stroke: RedactStroke) => {
+    const wire = toServerRecipe(recipe);
+    const otherCleanup = (Array.isArray(wire.cleanup) ? wire.cleanup : []).filter(
+      (op: { method?: unknown }) => op?.method !== 'redact',
+    ).length;
+    const next = addRedactStroke(recipe.redactions, stroke, {
+      style: redactStyle,
+      strength: redactStrength,
+      otherCleanup,
+      points: recipeStrokePoints(wire),
+      newId: () => `r-${crypto.randomUUID().slice(0, 8)}`,
+    });
+    redactFull = next === null;
+    if (next) {
+      change({ redactions: next });
+    }
+  };
 
   // Keep the real editor draft recoverable after a reload; the saved server recipe remains authoritative.
   $effect(() => {
@@ -1099,7 +1140,7 @@
     }
   };
   const railKey = (event: KeyboardEvent) => {
-    const index = tools.findIndex((item) => item.id === railTool(tool));
+    const index = railTools.findIndex((item) => item.id === railTool(tool));
     let next: number;
     switch (event.key) {
       case 'ArrowDown':
@@ -1117,7 +1158,7 @@
         break;
       }
       case 'End': {
-        next = tools.length - 1;
+        next = railTools.length - 1;
         break;
       }
       default: {
@@ -1125,7 +1166,7 @@
       }
     }
     event.preventDefault();
-    const target = tools[(next + tools.length) % tools.length];
+    const target = railTools[(next + railTools.length) % railTools.length];
     tool = target.id;
     (event.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-tool="${CSS.escape(target.id)}"]`)?.focus();
   };
@@ -1543,6 +1584,17 @@
                     style={mediaStyle(before)}
                     onload={() => (imageTick += 1)}
                   />
+                  {#if tool === 'generate' && !before && !split}
+                    <RedactOverlay
+                      redactions={recipe.redactions}
+                      radius={redactRadius}
+                      width={source.w}
+                      height={source.h}
+                      style={mediaStyle(true)}
+                      settled={previewMatches && !previewPending}
+                      onStroke={redactStroke}
+                    />
+                  {/if}
                   {#if tool === 'masks' && selectedMask && !before && !split}
                     <MaskOverlay mask={selectedMask} onPreview={(next) => (dragMask = next)} onCommit={commitMask} />
                   {/if}
@@ -1617,7 +1669,7 @@
           aria-orientation="vertical"
           onkeydown={railKey}
         >
-          {#each tools as item (item.id)}
+          {#each railTools as item (item.id)}
             <button
               type="button"
               role="tab"
@@ -1789,6 +1841,23 @@
               carried={carriedMaskCount(recipe.opaqueRecipe)}
               bind:selectedId={selectedMaskId}
               onChange={(masks) => change({ masks })}
+            />
+          {:else if tool === 'generate'}
+            <RedactPanel
+              redactions={recipe.redactions}
+              bind:style={redactStyle}
+              bind:strength={redactStrength}
+              bind:radius={redactRadius}
+              full={redactFull}
+              onUndo={() => {
+                redactFull = false;
+                change({ redactions: undoRedactStroke(recipe.redactions) });
+              }}
+              onClear={() => {
+                redactFull = false;
+                // an area drawn as a region in another app has no strokes here, so it stays
+                change({ redactions: recipe.redactions.filter((item) => item.strokes.length === 0) });
+              }}
             />
           {:else if tool === 'enhance'}
             <RestorationPanel
