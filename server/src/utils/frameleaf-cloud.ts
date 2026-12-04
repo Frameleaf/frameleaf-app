@@ -942,6 +942,50 @@ export const CLOUD_WORKLOAD_REQUESTS = {
   clip: z.strictObject({ model: identityModelName.optional() }),
   // FL-455 `FaceRequest`: the model name and this server's detection threshold
   face: z.strictObject({ model: identityModelName.optional(), minScore: z.number().min(0.1).max(1).optional() }),
+  // FL-825 `GenerativeEditRequest`: each edit names its own inputs (photo, words, mask, references) and declares
+  // the photo's size; prompts, steps and seeds stay in the cloud
+  'generative-edit': z
+    .strictObject({
+      items: z
+        .array(
+          z
+            .strictObject({
+              photo: z.string().regex(/^[\w-]{1,64}$/),
+              instruction: z.string().regex(/^[\w-]{1,64}$/),
+              mask: z
+                .string()
+                .regex(/^[\w-]{1,64}$/)
+                .optional(),
+              references: z
+                .array(z.string().regex(/^[\w-]{1,64}$/))
+                .min(1)
+                .max(10)
+                .optional(),
+              mode: z.enum(['instruct', 'extend', 'relight', 'sky', 'transfer']),
+              width: z.int().min(16).max(65_535),
+              height: z.int().min(16).max(65_535),
+            })
+            .refine((item) => item.width * item.height <= 64_000_000, { message: 'the photo is at most 64 MP' })
+            .refine((item) => item.mode !== 'extend' || item.mask !== undefined, { message: 'extend needs a mask' })
+            .refine((item) => item.mode !== 'transfer' || item.references !== undefined, {
+              message: 'transfer needs a reference photo',
+            }),
+        )
+        .min(1)
+        .max(20),
+    })
+    .refine(
+      (request) => {
+        const ids = request.items.flatMap((item) => [
+          item.photo,
+          item.instruction,
+          ...(item.mask ? [item.mask] : []),
+          ...(item.references ?? []),
+        ]);
+        return new Set(ids).size === ids.length;
+      },
+      { path: ['items'], message: 'each input belongs to one edit in one role' },
+    ),
 } as const;
 
 /**
@@ -969,6 +1013,7 @@ export const estimateRequestSchema = z.discriminatedUnion('workload', [
   estimateRequestFor('interpolation'),
   estimateRequestFor('clip'),
   estimateRequestFor('face'),
+  estimateRequestFor('generative-edit'),
 ]);
 export type CloudEstimateRequest = z.infer<typeof estimateRequestSchema>;
 
@@ -1182,6 +1227,7 @@ export const jobCreateRequestSchema = z.discriminatedUnion('workload', [
   jobRequestFor('interpolation'),
   jobRequestFor('clip'),
   jobRequestFor('face'),
+  jobRequestFor('generative-edit'),
 ]);
 export type CloudJobCreateRequest = z.infer<typeof jobCreateRequestSchema>;
 
@@ -1977,6 +2023,37 @@ export type CloudTranscriptionResult = z.infer<typeof transcriptionResultSchema>
 
 /** The largest transcription result document this server reads (FC-48 `TRANSCRIPTION_RESULT_MAX_BYTES`). */
 export const CLOUD_TRANSCRIPTION_RESULT_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * FL-825 `GenerativeEditResult` (`frameleaf.generative-edit/v1`), the job's result document (output `result`): one
+ * entry per edit, with its one PNG at the working size when it succeeded. Only what this server reads.
+ */
+export const generativeEditResultSchema = z.object({
+  schema: z.literal('frameleaf.generative-edit/v1'),
+  modelSku: modelSkuSchema,
+  modelRev: modelRevSchema,
+  items: z
+    .array(
+      z.object({
+        photo: z.string().regex(/^[\w-]{1,64}$/),
+        outputs: z
+          .array(
+            z.object({
+              outputId: z.string(),
+              contentType: z.literal('image/png'),
+              width: z.int().min(1),
+              height: z.int().min(1),
+            }),
+          )
+          .max(1),
+        warnings: z.array(z.string()).max(10),
+      }),
+    )
+    .min(1),
+});
+
+/** The largest generative-edit result document this server reads. */
+export const CLOUD_GENERATIVE_RESULT_MAX_BYTES = 1_048_576;
 
 /** The largest upscale result document this server reads (FC-46 `UPSCALE_RESULT_MAX_BYTES`). */
 export const CLOUD_UPSCALE_RESULT_MAX_BYTES = 1_048_576;

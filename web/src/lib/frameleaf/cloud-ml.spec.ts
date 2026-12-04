@@ -74,19 +74,21 @@ const hardware = (ml: { model: string; vramGb: number | null; backend: string; i
 
 describe('Frameleaf Cloud estimates (FL-159, prototype frameleaf-cloud-data tests)', () => {
   it('are start fees plus GPU time at twice our cost, matching the pricing research', () => {
-    // Research worked examples: describe 1,000 photos ≈ $0.85 (7B class), $5.50 (32B class).
+    // Research worked examples: describe 1,000 photos ≈ $5.50 (32B class). The 7B class is on gpu48pro, which
+    // bills at the Cloud tariff with its $0.37 start fee since FL-840 (owner decision 2026-12-04): ≈ $1.35.
     const seven = estimateCloudJob('qwen3.5-9b@1', 1000)!;
     expect(seven.gpuClass.id).toBe('gpu48pro');
-    expect(seven.p50).toBeCloseTo(0.85, 2);
+    expect(seven.p50).toBeCloseTo(1.35, 2);
     const large = estimateCloudJob('qwen3.5-27b@1', 1000)!;
     expect(Math.abs(large.p50 - 5.5)).toBeLessThan(0.01);
     // 4× upscale of 20 photos ≈ $0.30; transcribe 30 min ≈ $0.10.
     expect(Math.abs(estimateCloudJob('realesrgan-x4plus@1', 20)!.p50 - 0.3)).toBeLessThan(0.01);
     expect(Math.abs(estimateCloudJob('whisper-large-v3@1', 30)!.p50 - 0.1)).toBeLessThan(0.01);
-    // Restore 5 min: Faithful ≈ $1.86 on one worker; chunked on 5 workers, each paying a start fee.
+    // Restore 5 min: Faithful runs on gpu48pro, at the Cloud tariff since FL-840 (≈ $2.73 on one worker); chunked
+    // on 5 workers, each paying a start fee.
     const faithful = estimateCloudJob('realbasicvsr@1', 5)!;
     expect(faithful.workers).toBe(5);
-    expect(Math.abs(faithful.p50 - (1.86 + 4 * 0.1))).toBeLessThan(0.01);
+    expect(Math.abs(faithful.p50 - (2.733 + 4 * 0.1))).toBeLessThan(0.01);
     // Creative ≈ $54.22 on 5 chunked workers.
     const creative = estimateCloudJob('seedvr2-3b@1', 5)!;
     expect(creative.workers).toBe(5);

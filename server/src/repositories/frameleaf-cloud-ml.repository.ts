@@ -173,10 +173,11 @@ export class FrameleafCloudMlRepository {
     return this.request(gateway, hardwareSchema, { url: `${gateway.url}/hardware`, dpop: gateway.token });
   }
 
-  getCatalog(gateway: CloudMlGateway): Promise<CloudCatalog> {
-    // FL-455: `clip` and `face` entries are only listed when asked for, since older servers refuse them
+  getCatalog(gateway: CloudMlGateway, include: readonly string[] = CLOUD_CATALOG_INCLUDE): Promise<CloudCatalog> {
+    // FL-455: `clip` and `face` entries are only listed when asked for, since older servers refuse them.
+    // FL-906: generative-edit models are asked for on their own, by the generative estimate only.
     return this.request(gateway, catalogSchema, {
-      url: `${gateway.url}/v2/catalog?include=${CLOUD_CATALOG_INCLUDE.join(',')}`,
+      url: `${gateway.url}/v2/catalog?include=${include.join(',')}`,
       dpop: gateway.token,
     });
   }

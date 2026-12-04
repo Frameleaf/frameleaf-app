@@ -3165,6 +3165,337 @@ describe(CloudMlJobService.name, () => {
     });
   });
 
+  describe('generative edits on Frameleaf Cloud (FL-906)', () => {
+    const GENERATIVE = 'ms_QW3N1MG2';
+    const GENERATIVE_REV = 'mr_9K2M4N6P8R1T';
+    const REVISION_ID = '0195e2a0-0000-7000-8000-00000000d906';
+    const EDIT_ID = '6a0c6f8e-2b1a-4c3d-9e8f-1a2b3c4d5e70';
+    const workDir = '/data/thumbs/owner-1/as/se/cloud_ml_generative';
+    const generativeModel: CloudCatalogEntry = {
+      ...restorationCatalog.models[0],
+      sku: GENERATIVE,
+      rev: GENERATIVE_REV,
+      workload: 'generative-edit',
+      mode: null,
+      label: 'Qwen-Image-2.1',
+      default: true,
+    };
+    let develop: Record<string, ReturnType<typeof vi.fn<(...args: any[]) => any>>>;
+    let master: Buffer;
+
+    const plan = { sent: { width: 64, height: 48 }, canvas: { width: 64, height: 48 }, box: { left: 0, top: 0 } };
+    const estimateGenerative = () =>
+      sut.estimateGenerative(
+        owner,
+        {
+          assetId: 'asset-1',
+          ownerId: 'owner-1',
+          destinationId: cloud.id,
+          workDir,
+          inputs: [
+            { inputId: 'p1', contentType: 'image/jpeg', bytes: BYTES, sha256: SHA, path: `${workDir}/photo.jpg` },
+            { inputId: 'w1', contentType: 'text/plain', bytes: BYTES, sha256: SHA, path: `${workDir}/words.txt` },
+          ],
+          request: { items: [{ photo: 'p1', instruction: 'w1', mode: 'relight', width: 64, height: 48 }] },
+          generative: {
+            editId: '',
+            mode: 'relight',
+            basePath: `${workDir}/base.png`,
+            maskPath: null,
+            plan,
+            request: {
+              prompt: 'golden hour',
+              label: 'Relit: golden hour',
+              seed: 7,
+              params: {},
+              masks: [],
+              referenceAssetId: null,
+              sourceChecksumHex: Buffer.alloc(20, 7).toString('hex'),
+              revisionChecksumHex: 'ef'.repeat(32),
+            },
+          },
+        },
+        now,
+      );
+    const confirmGenerative = async () => {
+      const estimate = await estimateGenerative();
+      return sut.create(
+        owner,
+        { estimateId: estimate.estimateId, consentVersion: estimate.consent.version, acknowledgeDataLeaves: true },
+        now,
+      );
+    };
+    const resultDocument = (outputs = [{ outputId: 'p1', contentType: 'image/png', width: 32, height: 32 }]) => ({
+      schema: 'frameleaf.generative-edit/v1',
+      modelSku: GENERATIVE,
+      modelRev: GENERATIVE_REV,
+      licence: 'Apache-2.0',
+      items: [
+        {
+          photo: 'p1',
+          mode: 'relight',
+          input: { width: 64, height: 48 },
+          outputs: outputs.map((entry) => ({ ...entry, bytes: 10, sha256: SHA })),
+          metrics: { seconds: 12 },
+          warnings: outputs.length > 0 ? [] : ['out-of-memory'],
+        },
+      ],
+    });
+    const completed = (outputs: { outputId: string; contentType: string }[]) =>
+      view('job-completed.json', {
+        modelSku: GENERATIVE,
+        modelRev: GENERATIVE_REV,
+        result: {
+          outputs: outputs.map((entry) => ({ ...output(entry.outputId), contentType: entry.contentType })),
+          headers: {},
+          expiresAt: '2026-09-26T04:30:00.000Z',
+          modelSku: GENERATIVE,
+          modelRev: GENERATIVE_REV,
+        },
+      });
+
+    beforeEach(async () => {
+      develop = {
+        get: vi.fn().mockResolvedValue({
+          id: REVISION_ID,
+          assetId: 'asset-1',
+          ownerId: 'owner-1',
+          label: 'Relit: golden hour',
+          status: 'saved',
+          masterPath: null,
+        }),
+        create: vi.fn().mockResolvedValue({ id: REVISION_ID }),
+        createGenerativeEdit: vi.fn().mockResolvedValue({ id: EDIT_ID }),
+        discardUnstartedRevision: vi.fn().mockResolvedValue(undefined),
+        attachCloudGenerativeMaster: vi.fn().mockResolvedValue(true),
+        settleCloudGenerative: vi.fn().mockResolvedValue(true),
+      };
+      sut = new CloudMlJobService(
+        mocks.logger as never,
+        mocks.access as never,
+        mocks.assetJob as never,
+        mocks.config as never,
+        mocks.crypto as never,
+        mocks.database as never,
+        mocks.event as never,
+        mocks.frameleafCloud as never,
+        mocks.frameleafCloudMl as never,
+        mocks.instanceIdentity as never,
+        mocks.job as never,
+        mocks.machineLearning as never,
+        mocks.mediaOperation as never,
+        mocks.media as never,
+        mocks.mlDestination as never,
+        restorations as unknown as AssetRestorationRepository,
+        mocks.storage as never,
+        mocks.systemMetadata as never,
+        undefined,
+        develop as never,
+      );
+      mocks.frameleafCloudMl.getCatalog.mockResolvedValue({ ...catalog, models: [...catalog.models, generativeModel] });
+      mocks.frameleafCloudMl.createEstimate.mockResolvedValue({
+        ...sealed,
+        modelSku: GENERATIVE,
+        modelRev: GENERATIVE_REV,
+        cost: { p50: 0.4, p90: 0.42, startup: 0.37, hold: 0.5, minimum: 0.37 },
+      });
+      mocks.frameleafCloudMl.createJob.mockResolvedValue({
+        ...admitted,
+        modelSku: GENERATIVE,
+        modelRev: GENERATIVE_REV,
+      });
+      mocks.frameleafCloudMl.getUploads.mockResolvedValue([
+        target({ inputId: 'p1', contentType: 'image/jpeg' }),
+        target({ inputId: 'w1', contentType: 'text/plain' }),
+      ]);
+      const sharp = (await import('sharp')).default;
+      const png = (width: number, height: number, g: number) =>
+        sharp({ create: { width, height, channels: 3, background: { r: 0, g, b: 0 } } })
+          .png()
+          .toBuffer();
+      const [base, result] = await Promise.all([png(64, 48, 0), png(32, 32, 255)]);
+      mocks.storage.readFile.mockImplementation((file) =>
+        Promise.resolve(
+          file.includes('result')
+            ? Buffer.from(JSON.stringify(resultDocument()))
+            : file.endsWith('base.png')
+              ? base
+              : result,
+        ),
+      );
+      mocks.storage.createFile.mockImplementation((_file, body) => {
+        master = body;
+        return Promise.resolve();
+      });
+      mocks.crypto.hashFile.mockResolvedValue(Buffer.from('cd'.repeat(32), 'hex'));
+      mocks.mediaOperation.create.mockImplementation((row) => {
+        created = { ...row, id: OPERATION_ID, status: MediaOperationStatus.Queued } as unknown as MediaOperation;
+        return Promise.resolve(created);
+      });
+    });
+
+    it('shows the price before anything is sent or made, sealed for exactly these inputs', async () => {
+      const estimate = await estimateGenerative();
+
+      expect(mocks.frameleafCloudMl.getCatalog).toHaveBeenCalledWith(expect.anything(), ['generative-edit']);
+      const body = mocks.frameleafCloudMl.createEstimate.mock.calls[0][1];
+      expect(estimateRequestSchema.safeParse(body).success).toBe(true);
+      expect(body).toMatchObject({
+        workload: 'generative-edit',
+        modelSku: GENERATIVE,
+        request: { items: [{ photo: 'p1', instruction: 'w1', mode: 'relight', width: 64, height: 48 }] },
+      });
+      expect(estimate).toMatchObject({ p50Usd: 0.4, startupUsd: 0.37, refusal: null, perUnit: { unit: 'photo' } });
+      expect(develop.create).not.toHaveBeenCalled();
+      expect(mocks.frameleafCloudMl.createJob).not.toHaveBeenCalled();
+      expect(mocks.frameleafCloudMl.uploadInput).not.toHaveBeenCalled();
+    });
+
+    it('makes no version and sends nothing without the consent the estimate was shown with', async () => {
+      const estimate = await estimateGenerative();
+
+      await expect(
+        sut.create(
+          owner,
+          { estimateId: estimate.estimateId, consentVersion: 'older', acknowledgeDataLeaves: true },
+          now,
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(develop.create).not.toHaveBeenCalled();
+      expect(created).toBeUndefined();
+    });
+
+    it('confirming records the version and the edit on Frameleaf Cloud, and queues no local render', async () => {
+      const response = await confirmGenerative();
+
+      expect(response).toEqual({ operationId: OPERATION_ID, restorationId: REVISION_ID, stage: 'full' });
+      expect(develop.create).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'saved', kind: 'external', label: 'Relit: golden hour' }),
+      );
+      expect(develop.createGenerativeEdit).toHaveBeenCalledWith(
+        expect.objectContaining({ revisionId: REVISION_ID, mode: 'relight', destination: 'cloud', seed: 7 }),
+        [],
+      );
+      expect(created).toMatchObject({ revisionId: REVISION_ID, label: 'Relit: golden hour' });
+      expect((created!.snapshot as { generative?: unknown }).generative).toMatchObject({ editId: EDIT_ID, plan });
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+      // a repeated confirmation answers the same job
+      const again = await sut.create(
+        owner,
+        { estimateId: ESTIMATE_ID, consentVersion: '2026-09-26.1', acknowledgeDataLeaves: true },
+        now,
+      );
+      expect(again.operationId).toBe(OPERATION_ID);
+      expect(develop.create).toHaveBeenCalledOnce();
+    });
+
+    it('removes the version again when its job cannot be created', async () => {
+      const estimate = await estimateGenerative();
+      mocks.mediaOperation.create.mockRejectedValue(new Error('database down'));
+
+      await expect(
+        sut.create(
+          owner,
+          { estimateId: estimate.estimateId, consentVersion: estimate.consent.version, acknowledgeDataLeaves: true },
+          now,
+        ),
+      ).rejects.toThrow('database down');
+      expect(develop.discardUnstartedRevision).toHaveBeenCalledWith(REVISION_ID);
+    });
+
+    it('uploads the photo and words, then makes the result the version and queues its preview', async () => {
+      await confirmGenerative();
+      await sut.step(claimed(), 'claim', now);
+      const job = mocks.frameleafCloudMl.createJob.mock.calls[0][1];
+      expect(jobCreateRequestSchema.safeParse(job).success).toBe(true);
+      expect(mocks.frameleafCloudMl.uploadInput).toHaveBeenCalledTimes(2);
+
+      mocks.frameleafCloudMl.getJobView.mockResolvedValue({
+        notModified: false,
+        data: completed([
+          { outputId: 'p1', contentType: 'image/png' },
+          { outputId: 'result', contentType: 'application/json' },
+        ]),
+        etag: '"e2"',
+        retryAfterSeconds: null,
+      });
+      await sut.step(following(), 'claim', now);
+
+      expect(develop.attachCloudGenerativeMaster).toHaveBeenCalledWith(
+        expect.objectContaining({ revisionId: REVISION_ID, editId: EDIT_ID, model: 'Qwen-Image-2.1' }),
+        expect.anything(),
+      );
+      const sharp = (await import('sharp')).default;
+      expect(await sharp(master).metadata()).toMatchObject({ width: 64, height: 48, format: 'png' });
+      expect(mocks.job.queue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: JobName.AssetDevelopRender,
+          data: expect.objectContaining({ id: REVISION_ID }),
+        }),
+      );
+      expect(mocks.frameleafCloudMl.deleteJob).toHaveBeenCalledWith(expect.anything(), JOB_ID);
+      expect(restorations.transition).not.toHaveBeenCalled();
+    });
+
+    it('an edit that made no picture fails its version and says Frameleaf Cloud still charged for it', async () => {
+      await confirmGenerative();
+      mocks.storage.readFile.mockResolvedValue(Buffer.from(JSON.stringify(resultDocument([]))));
+      mocks.frameleafCloudMl.getJobView.mockResolvedValue({
+        notModified: false,
+        data: completed([{ outputId: 'result', contentType: 'application/json' }]),
+        etag: '"e2"',
+        retryAfterSeconds: null,
+      });
+
+      await sut.step(following(), 'claim', now);
+
+      expect(develop.attachCloudGenerativeMaster).not.toHaveBeenCalled();
+      expect(develop.settleCloudGenerative).toHaveBeenCalledWith(
+        REVISION_ID,
+        'failed',
+        expect.stringContaining('still charged for the time it worked on it; Activity shows the amount'),
+      );
+    });
+
+    it('stops sending once the edit was cancelled in the editor', async () => {
+      await confirmGenerative();
+      develop.get.mockResolvedValue({ id: REVISION_ID, status: 'cancelled', masterPath: null });
+
+      await sut.step(claimed(), 'claim', now);
+
+      expect(mocks.frameleafCloudMl.createJob).not.toHaveBeenCalled();
+      expect(mocks.frameleafCloudMl.uploadInput).not.toHaveBeenCalled();
+    });
+
+    it('a job cancelled in Activity cancels its version', async () => {
+      await confirmGenerative();
+      mocks.mediaOperation.listUnreconciledCancelledCloudMlJobs.mockResolvedValue([
+        { ...claimed(), status: MediaOperationStatus.Cancelled } as never,
+      ]);
+
+      await sut.reconcileCancelled(now);
+
+      expect(develop.settleCloudGenerative).toHaveBeenCalledWith(REVISION_ID, 'cancelled', null);
+    });
+
+    it('says when Frameleaf Cloud can take generative edits', async () => {
+      await expect(sut.generativeDestination()).resolves.toEqual({
+        destinationId: cloud.id,
+        available: true,
+        reason: null,
+      });
+      configure({ enabled: false });
+      await expect(sut.generativeDestination()).resolves.toMatchObject({ available: false, reason: 'turned-off' });
+      configure({ restoration: 'local' });
+      await expect(sut.generativeDestination()).resolves.toMatchObject({
+        available: false,
+        reason: 'kept-on-this-server',
+      });
+      mocks.mlDestination.getAll.mockResolvedValue([]);
+      await expect(sut.generativeDestination()).resolves.toMatchObject({ available: false, reason: 'not-set-up' });
+    });
+  });
+
   describe('operation ownership', () => {
     beforeEach(async () => {
       await estimateAndConfirm();

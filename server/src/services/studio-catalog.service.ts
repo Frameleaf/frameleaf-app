@@ -12,12 +12,12 @@ import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
-import { parseDurationSeconds } from 'src/services/asset-restoration.service.js';
 import { requireAccess } from 'src/utils/access.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { parseSourcePixelLayout } from 'src/utils/media-decode.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { rational } from 'src/utils/rational-time.js';
+import { parseDurationSeconds } from 'src/utils/restoration.js';
 import {
   STUDIO_FONT_MEDIA_TYPES,
   findStudioBundledFont,

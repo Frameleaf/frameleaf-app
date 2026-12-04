@@ -216,6 +216,8 @@ export type MlSelectionRequest = {
   description?: boolean;
   /** FL-955: this request is a photo operation (see `MlAdmissionInput`). */
   photoOperation?: RestorationPhotoOperation;
+  /** FL-906: this request is a generative edit (see `MlAdmissionInput`). */
+  generative?: boolean;
 };
 
 export type MlSelectionDeps = {
@@ -536,6 +538,7 @@ export const storedAdmission = ({
   choices,
   studioFeature,
   photoOperation,
+  generative,
 }: {
   destination: MlDestinationRow;
   workload: MlWorkload;
@@ -544,6 +547,8 @@ export const storedAdmission = ({
   studioFeature?: StudioAiCloudFeature | null;
   /** FL-955: judge this photo operation, which the workload's allow-list and role rules still govern. */
   photoOperation?: RestorationPhotoOperation;
+  /** FL-906: judge a generative edit (see `MlAdmissionInput`). */
+  generative?: boolean;
 }): MlAdmissionVerdict => {
   const endpoint = resolveEndpoint(destination);
   const probe = storedProbe(destination);
@@ -560,6 +565,7 @@ export const storedAdmission = ({
       studioFeature: feature,
       fromStoredCheck: true,
       photoOperation,
+      generative,
     });
   };
   if (!isCloud || workload !== MlWorkload.StudioAi || studioFeature) {
@@ -630,6 +636,12 @@ export type MlAdmissionInput = {
    */
   fromStoredCheck?: boolean;
   createdCloudJob?: boolean;
+  /**
+   * FL-906: a generative edit on Frameleaf Cloud. It runs under the creative restoration workload's allow-list,
+   * route and consent; its model comes from the `generative-edit` catalogue the estimate read (and the sealed
+   * estimate binds), so the restoration model rules are not applied to it.
+   */
+  generative?: boolean;
 };
 
 export type MlAdmissionVerdict =
@@ -657,6 +669,7 @@ const evaluateCloudAdmission = (
   holdUsd: number | null | undefined,
   studioFeature?: StudioAiCloudFeature | null,
   fromStoredCheck = false,
+  generative = false,
 ): Refused | null => {
   const facts = probe?.cloud ?? null;
   if (!probe || !probe.reachable || !facts) {
@@ -683,6 +696,9 @@ const evaluateCloudAdmission = (
       `${destination.name}: consent ${destination.consentVersion ?? 'none'} was given, Frameleaf Cloud now requires ${facts.consentRequiredVersion}`,
     );
   }
+  if (generative) {
+    return cloudWalletRefusal(destination, facts, holdUsd);
+  }
   // FL-186: a stored check from before model groups cannot place a model; a view shows it as waiting
   // for the next check (below) rather than refusing the model, and the live admission checks again
   const modelsKnown = !fromStoredCheck || facts.modelGroups !== undefined;
@@ -704,21 +720,9 @@ const evaluateCloudAdmission = (
       `${destination.name}: the model ${model} does not run ${group ?? workload} in the Frameleaf Cloud catalogue`,
     );
   }
-  const available = facts.balanceUsd - facts.heldUsd;
-  if (facts.balanceUsd <= 0 || available <= 0) {
-    return refuse(MlAdmissionRefusal.WalletInsufficient, `${destination.name}: the AI Wallet is empty`);
-  }
-  if (holdUsd !== null && holdUsd !== undefined && holdUsd > available) {
-    return refuse(
-      MlAdmissionRefusal.WalletInsufficient,
-      `${destination.name}: this job needs $${holdUsd.toFixed(2)} held and the AI Wallet has $${available.toFixed(2)} available`,
-    );
-  }
-  if (facts.dailyCapUsd !== null && facts.spentTodayUsd >= facts.dailyCapUsd) {
-    return refuse(
-      MlAdmissionRefusal.BudgetExceeded,
-      `${destination.name}: today's AI Wallet limit of $${facts.dailyCapUsd.toFixed(2)} is reached`,
-    );
+  const wallet = cloudWalletRefusal(destination, facts, holdUsd);
+  if (wallet) {
+    return wallet;
   }
   if (!probe.workloads.includes(workload)) {
     return refuse(
@@ -741,6 +745,31 @@ const evaluateCloudAdmission = (
     MlAdmissionRefusal.ModelMismatch,
     `${destination.name}: ${missingModelDetail(workload, studioFeature)}`,
   );
+};
+
+/** The AI Wallet and daily cap rules of a Frameleaf Cloud admission. */
+const cloudWalletRefusal = (
+  destination: MlDestinationRow,
+  facts: NonNullable<MlEndpointProbe['cloud']>,
+  holdUsd: number | null | undefined,
+): Refused | null => {
+  const available = facts.balanceUsd - facts.heldUsd;
+  if (facts.balanceUsd <= 0 || available <= 0) {
+    return refuse(MlAdmissionRefusal.WalletInsufficient, `${destination.name}: the AI Wallet is empty`);
+  }
+  if (holdUsd !== null && holdUsd !== undefined && holdUsd > available) {
+    return refuse(
+      MlAdmissionRefusal.WalletInsufficient,
+      `${destination.name}: this job needs $${holdUsd.toFixed(2)} held and the AI Wallet has $${available.toFixed(2)} available`,
+    );
+  }
+  if (facts.dailyCapUsd !== null && facts.spentTodayUsd >= facts.dailyCapUsd) {
+    return refuse(
+      MlAdmissionRefusal.BudgetExceeded,
+      `${destination.name}: today's AI Wallet limit of $${facts.dailyCapUsd.toFixed(2)} is reached`,
+    );
+  }
+  return null;
 };
 
 /**
@@ -782,6 +811,7 @@ export const frameleafCloudEligibility = ({
   studioFeature,
   fromStoredCheck,
   createdCloudJob,
+  generative,
 }: Omit<MlAdmissionInput, 'destination' | 'endpoint'> & { destination: MlDestinationRow }): Refused | null => {
   if (!FRAMELEAF_CLOUD_ELIGIBLE_WORKLOADS.includes(workload)) {
     return refuse(MlAdmissionRefusal.WorkloadNotAllowed, `${destination.name}: ${workload} stays on this network`);
@@ -812,7 +842,7 @@ export const frameleafCloudEligibility = ({
   }
   return (
     cloudFeatureConsentProblem(destination, workload, probe) ??
-    evaluateCloudAdmission(destination, workload, probe, modelId, holdUsd, studioFeature, fromStoredCheck)
+    evaluateCloudAdmission(destination, workload, probe, modelId, holdUsd, studioFeature, fromStoredCheck, generative)
   );
 };
 
@@ -856,6 +886,7 @@ export const evaluateAdmission = ({
   fromStoredCheck,
   createdCloudJob,
   photoOperation,
+  generative,
 }: MlAdmissionInput): MlAdmissionVerdict => {
   if (!destination) {
     return refuse(MlAdmissionRefusal.DestinationMissing, 'the destination does not exist');
@@ -885,6 +916,7 @@ export const evaluateAdmission = ({
         studioFeature,
         fromStoredCheck,
         createdCloudJob,
+        generative,
       }) ?? { admitted: true }
     );
   }
@@ -1047,6 +1079,7 @@ export const selectMlDestination = async (
     studioFeature: request.studioFeature,
     createdCloudJob,
     photoOperation: request.photoOperation,
+    generative: request.generative,
   });
   if (!preflight.admitted && preflight.refusal !== MlAdmissionRefusal.DestinationUnhealthy) {
     throw new MlDestinationRefusedError(preflight.refusal, request.workload, destination.id, preflight.detail);
@@ -1159,6 +1192,7 @@ export const selectMlDestination = async (
     studioFeature: request.studioFeature,
     createdCloudJob,
     photoOperation: request.photoOperation,
+    generative: request.generative,
   });
   if (!verdict.admitted) {
     throw new MlDestinationRefusedError(

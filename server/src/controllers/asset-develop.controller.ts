@@ -28,10 +28,12 @@ import {
   AssetDevelopSaveDto,
   AssetDevelopSemanticMaskDto,
   AssetGenerativeEditCreateDto,
+  AssetGenerativeEditEstimateDto,
   AssetGenerativeEditListResponseDto,
   AssetGenerativeEditParamDto,
   AssetGenerativeEditResponseDto,
 } from 'src/dtos/asset-develop.dto.js';
+import { CloudMlJobEstimateResponseDto } from 'src/dtos/cloud-ml-job.dto.js';
 import { ApiTag, Permission, RouteKey } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse, OriginalTransfer } from 'src/middleware/auth.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -197,6 +199,22 @@ export class AssetDevelopController {
     @Body() dto: AssetGenerativeEditCreateDto,
   ): Promise<AssetGenerativeEditResponseDto> {
     return this.service.createGenerativeEdit(auth, id, dto);
+  }
+
+  @Post(':id/develop/generative/estimate')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @Endpoint({
+    summary: 'Estimate a generative edit on Frameleaf Cloud',
+    description:
+      'FL-906: what a generative edit would cost on Frameleaf Cloud, when this server cannot make it. The photo, its mask, reference and words are prepared on this server without metadata and Frameleaf Cloud seals an estimate for exactly them; nothing is sent and no version is made. Confirm it with `POST /cloud/ml/jobs` (its `restorationId` is the new version). Refused with 409 `generative-local-available` while this server can make the edit itself.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  estimateAssetGenerativeEdit(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: AssetGenerativeEditEstimateDto,
+  ): Promise<CloudMlJobEstimateResponseDto> {
+    return this.service.estimateGenerativeEdit(auth, id, dto);
   }
 
   @Get(':id/develop/generative')

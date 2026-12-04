@@ -153,6 +153,8 @@ describe(AssetDevelopService.name, () => {
       attachGenerativeMaster: vi.fn().mockResolvedValue('attached'),
       discardUnstartedRevision: vi.fn().mockResolvedValue(void 0),
       clearCancelledGenerativeMaster: vi.fn().mockResolvedValue(true),
+      attachCloudGenerativeMaster: vi.fn().mockResolvedValue(true),
+      settleCloudGenerative: vi.fn().mockResolvedValue(true),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
       syncUsage: vi.fn().mockResolvedValue(true),
@@ -2652,6 +2654,150 @@ describe(AssetDevelopService.name, () => {
         expect(developRepository.setCurrent).not.toHaveBeenCalled();
       });
 
+      it('never makes a Frameleaf Cloud edit on this server (FL-906)', async () => {
+        developRepository.getGenerativeEditOfRevision.mockResolvedValue(editStub({ destination: 'cloud' }));
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Failed);
+
+        expect(mocks.machineLearning.generativeEditLocal).not.toHaveBeenCalled();
+        expect(developRepository.update).toHaveBeenCalledWith(
+          'generated',
+          expect.objectContaining({
+            status: AssetDevelopRevisionStatus.Failed,
+            error: 'This edit is made on Frameleaf Cloud; make it again to try once more',
+          }),
+        );
+      });
+
+      describe('on Frameleaf Cloud (FL-906)', () => {
+        const DESTINATION = '3f1e2d4c-5b6a-4789-8abc-def012345678';
+        let cloud: { estimateGenerative: Mock; generativeDestination: Mock };
+
+        beforeEach(() => {
+          cloud = {
+            estimateGenerative: vi.fn().mockResolvedValue({ estimateId: 'estimate-1' }),
+            generativeDestination: vi
+              .fn()
+              .mockResolvedValue({ destinationId: DESTINATION, available: true, reason: null }),
+          };
+          sut = new AssetDevelopService(
+            mocks.logger as never,
+            mocks.access as never,
+            mocks.asset as never,
+            mocks.assetJob as never,
+            developRepository as unknown as AssetDevelopRepository,
+            mocks.config as never,
+            mocks.crypto as never,
+            mocks.job as never,
+            mocks.media as never,
+            photoTools as unknown as PhotoToolsRepository,
+            mocks.storage as never,
+            mocks.systemMetadata as never,
+            mocks.mediaOperation as never,
+            mocks.machineLearning as never,
+            mocks.event as never,
+            cloud as never,
+          );
+          mocks.machineLearning.generativeEditStatusLocal.mockResolvedValue({ available: false, reason: 'no-gpu' });
+          mocks.crypto.hashFileDigests.mockResolvedValue({
+            sha1: Buffer.alloc(20),
+            sha256: Buffer.alloc(32, 1),
+            sizeInBytes: 100,
+          });
+        });
+
+        it('prepares the photo and words without metadata and asks Frameleaf Cloud for a price', async () => {
+          await expect(
+            sut.estimateGenerativeEdit(authStub.user1, asset.id, {
+              mode: 'relight',
+              prompt: 'golden hour',
+              destinationId: DESTINATION,
+            }),
+          ).resolves.toEqual({ estimateId: 'estimate-1' });
+
+          const [, input] = cloud.estimateGenerative.mock.calls[0];
+          expect(input.inputs.map((entry: { inputId: string; contentType: string }) => entry)).toEqual([
+            expect.objectContaining({ inputId: 'p1', contentType: 'image/jpeg' }),
+            expect.objectContaining({ inputId: 'w1', contentType: 'text/plain' }),
+          ]);
+          expect(input.request).toEqual({
+            items: [{ photo: 'p1', instruction: 'w1', mode: 'relight', width: 64, height: 48 }],
+          });
+          expect(input.generative).toMatchObject({
+            mode: 'relight',
+            maskPath: null,
+            plan: { sent: { width: 64, height: 48 } },
+            request: { prompt: 'golden hour', label: 'Relit: golden hour' },
+          });
+          const words = mocks.storage.createFile.mock.calls.find(([file]) => file.endsWith('words.txt'));
+          expect(words?.[1].toString('utf8')).toBe('golden hour');
+          const photo = mocks.storage.createFile.mock.calls.find(([file]) => file.endsWith('photo.jpg'));
+          expect((await sharp(photo![1]).metadata()).exif).toBeUndefined();
+          // nothing is made until the estimate is confirmed
+          expect(developRepository.create).not.toHaveBeenCalled();
+          expect(developRepository.createGenerativeEdit).not.toHaveBeenCalled();
+        });
+
+        it('keeps the edit on this server when its own card can make it', async () => {
+          mocks.machineLearning.generativeEditStatusLocal.mockResolvedValue({ available: true, reason: null });
+
+          await expect(
+            sut.estimateGenerativeEdit(authStub.user1, asset.id, {
+              mode: 'relight',
+              prompt: '',
+              destinationId: DESTINATION,
+            }),
+          ).rejects.toBeInstanceOf(ConflictException);
+          expect(cloud.estimateGenerative).not.toHaveBeenCalled();
+        });
+
+        it('never sends a Locked photo', async () => {
+          mocks.asset.getById.mockResolvedValue({ ...asset, visibility: AssetVisibility.Locked } as never);
+
+          await expect(
+            sut.estimateGenerativeEdit(authStub.user1, asset.id, {
+              mode: 'relight',
+              prompt: '',
+              destinationId: DESTINATION,
+            }),
+          ).rejects.toBeInstanceOf(BadRequestException);
+          expect(cloud.estimateGenerative).not.toHaveBeenCalled();
+        });
+
+        it('lists Frameleaf Cloud after this server, and the Cloud job of an edit made there', async () => {
+          developRepository.getGenerativeEdits.mockResolvedValue([editStub({ destination: 'cloud' })]);
+          mocks.mediaOperation.getLatestBySubject.mockResolvedValue([{ id: 'cloud-job' }] as never);
+
+          const result = await sut.listGenerativeEdits(authStub.user1, asset.id);
+
+          expect(result.generativeDestinations.map((entry) => entry.destination)).toEqual(['local', 'cloud']);
+          expect(result.generativeDestinations[1]).toEqual({
+            destination: 'cloud',
+            destinationId: DESTINATION,
+            available: true,
+            reason: null,
+          });
+          expect(result.edits[0].cloudJobId).toBe('cloud-job');
+        });
+
+        it('cancelling a Cloud edit stops its job and its version', async () => {
+          developRepository.getGenerativeEdit.mockResolvedValue(editStub({ destination: 'cloud' }));
+          mocks.mediaOperation.getLatestBySubject.mockResolvedValue([{ id: 'cloud-job' }] as never);
+          developRepository.get.mockResolvedValue(
+            revisionStub({ id: 'generated', assetId: asset.id, status: AssetDevelopRevisionStatus.Cancelled }),
+          );
+
+          await sut.cancelGenerativeEdit(authStub.user1, asset.id, editStub().id);
+
+          expect(mocks.mediaOperation.requestCancel).toHaveBeenCalledWith('cloud-job', asset.ownerId);
+          expect(developRepository.settleCloudGenerative).toHaveBeenCalledWith(
+            'generated',
+            AssetDevelopRevisionStatus.Cancelled,
+            null,
+          );
+        });
+      });
+
       it('removes a generated master when the edit is cancelled before it is published', async () => {
         mocks.machineLearning.generativeEditLocal.mockResolvedValue({
           png: await png(64, 48),
@@ -2821,7 +2967,10 @@ describe(AssetDevelopService.name, () => {
 
       const result = await sut.listGenerativeEdits(authStub.user1, asset.id);
 
-      expect(result.generativeDestinations).toEqual([{ destination: 'local', available: false, reason: 'no-gpu' }]);
+      expect(result.generativeDestinations).toEqual([
+        { destination: 'local', destinationId: null, available: false, reason: 'no-gpu' },
+        { destination: 'cloud', destinationId: null, available: false, reason: 'not-set-up' },
+      ]);
       expect(result.edits).toHaveLength(1);
       expect(result.edits[0].revision?.id).toBe('generated');
     });

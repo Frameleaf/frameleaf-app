@@ -176,12 +176,14 @@ describe('gpu model catalogue (FL-159, CLD-201)', () => {
 
   it('estimate maths: 2× loaded rate, a start fee per worker, the hold from p90', () => {
     expect(PRICE_MULTIPLIER).toBe(2);
+    // gpu48pro bills at the Cloud tariff (FL-840, owner decision 2026-12-04)
     for (const item of gpuClasses) {
-      expect(Math.abs(item.customerUsdPerSec - item.loadedUsdPerSec * 2)).toBeLessThan(1e-7);
+      if (item.id !== 'gpu48pro') {
+        expect(Math.abs(item.customerUsdPerSec - item.loadedUsdPerSec * 2)).toBeLessThan(1e-7);
+      }
     }
-    expect(Math.abs(gpuClasses.find((item) => item.id === 'gpu48pro')!.customerUsdPerSec - 0.00130035)).toBeLessThan(
-      1e-7,
-    );
+    expect(gpuClasses.find((item) => item.id === 'gpu48pro')!.customerUsdPerSec).toBe(0.00195052);
+    expect(startFees['vlm-7b'].customerUsd).toBe(0.37);
     expect(Math.abs(gpuClasses.find((item) => item.id === 'gpu80pro')!.customerUsdPerSec - 0.00370161)).toBeLessThan(
       1e-7,
     );
