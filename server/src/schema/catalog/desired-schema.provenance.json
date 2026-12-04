@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "4a5de1cad89b769d279f4354f80173437230015d",
+  "sourceCommit": "44bbb9869d9390e646980bfa7a95b08bb0f2c4bb",
   "sourceHashes": {
     "src/enum.ts": "3ae9134b12467772d407dee97ba6845499b1aef88daf21a5cebce1f8df585cae",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -8,7 +8,7 @@
     "src/schema/enums.ts": "3c355b0611a7ee3413946504318563801b71f71de2e006e53d9603a6045f0e6c",
     "src/schema/frameleaf-feature-schema.ts": "44f6925c6ca9189fa8f845b12bb2707bd039929457ba861614b1cf37c84923ae",
     "src/schema/functions.ts": "8ed4b11427fb5adb820920e5d49823430b04f4af922eabccf5de73ff81dd6c80",
-    "src/schema/index.ts": "6599f4873f4dba7080872c675012325c9a992a02b1c3d37d93b0979859635282",
+    "src/schema/index.ts": "2df02fb88cca1f2312db5bc84fdde5c487c71eedc50764dfdd3e5c6d32214922",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/activity.table.ts": "c64bbf2ac009cea099c9954ecb8109948ecd20d8b2810c3996689da8e1cf936c",
@@ -46,7 +46,6 @@
     "src/schema/tables/asset-favorite.table.ts": "a636d2a7b840db75a30ce0d26d3af4d9c1db8d4b8d9fba96ff7bf396b3ef06d1",
     "src/schema/tables/asset-file.table.ts": "b08da0e7770f06fd6eee681ef3cce70ecfc0354709105b06aaeabfb02e0e4e34",
     "src/schema/tables/asset-font.table.ts": "282da11abac6c38f29d8bf215dabafca0bb645eef62063c013f082da7a744ee7",
-    "src/schema/tables/asset-generative-edit.table.ts": "feda261f44206a76777f4dbc7783ad927a819a7fe34003e2e1c2c0ea585e85df",
     "src/schema/tables/asset-geoname.table.ts": "34c7b567f2caa47d6ac707750b81565df846de5f9b942902ec39e00729998092",
     "src/schema/tables/asset-health.table.ts": "7ff758f764539a7dd51d38ebd28bfc9c4bdccb35e9d9444d2c8751fd4b1bae88",
     "src/schema/tables/asset-job-status.table.ts": "51e6242d5e9f29fbd13d1c47ab78e86c47202c80dfcd489e361da3b5095540aa",
@@ -63,7 +62,7 @@
     "src/schema/tables/asset-processing-failure.table.ts": "4c11f59081745bd002e83070dc19e60a471d09afe6fb9138c077107789ba7fad",
     "src/schema/tables/asset-restoration.table.ts": "46e87861f5610b0354eeb3739e2aad4264e2dd764e527a248668b859194a456f",
     "src/schema/tables/asset-scan-crop.table.ts": "56a8ce0d91351d4c4be2c47ac037740fc51d7cc14c5384f5a64b26bb71aa1f9c",
-    "src/schema/tables/asset-source.table.ts": "8a3769a6e118db185569e4e5bb3083bbbaae99101f6d7fdb6e56e4e3b95e4652",
+    "src/schema/tables/asset-source.table.ts": "1e46e511883789b00479b4234c5d69efb344553cca3fc7013b9bf19470005011",
     "src/schema/tables/asset-upload-resource.table.ts": "74a352d564053c96c4502d8fc77e1d5c0870ef0c662033235be65f52d07e426a",
     "src/schema/tables/asset-upload-skip-exception.table.ts": "dae4baaf4a0f6ac7f124240ef00abab7a627e9fa0c70c796ce1fdb31be77f9c3",
     "src/schema/tables/asset-video-fingerprint.table.ts": "6eb73330cc4a52680d49b055a42ee7c8a9987dce91cb6b4a0310aa3040ccbec1",
@@ -114,7 +113,7 @@
     "src/schema/tables/location-fill.table.ts": "8def44137d3895df61552cc432342a91c56911d43cdcfd232f794df5497fb618",
     "src/schema/tables/location-history.table.ts": "11b9f8f3018a57ac4e598a24b6fcb27d6c5d22a4cf5ebf554ed52fb35cc57cf6",
     "src/schema/tables/locked-encryption.table.ts": "584743cf4a255f61502d0ffb133c3d876b38d717b9d681cd397a0626b1f41591",
-    "src/schema/tables/media-import.table.ts": "175da7f441fd994c7b79d66c19e8932f192293c79d25d3f50b9ebd5463e4676b",
+    "src/schema/tables/media-import.table.ts": "eaf6cc9e336d9759f242a2b19cabf91117098be9d37fdfb01aacd79ad83e1568",
     "src/schema/tables/media-operation.table.ts": "e72c1fd909c8c13d97e66edff2fb281d9fbd48d645e458b8e541dcf247695832",
     "src/schema/tables/memory-asset-audit.table.ts": "5f4914dd96def13ddaaf55a3dd89ace3354e7381482f1ee8e1244a86b403e9ec",
     "src/schema/tables/memory-asset.table.ts": "d290cffde479e426de022f987418fa9b9b209739a7b4ac419c65e7046e9be4b7",
@@ -218,6 +217,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "ef731af7eb850289188ea0daaa126a9b460c880108757762c098d87dc546fd24",
-  "rawMetadataSha256": "ab3b0550f8a32cf8671e007c8e5f27ccdb89e18b0eff41857061af5791579fc8"
+  "dumpSha256": "76c881d8505249e66c27b6265d0dcb8d01a8a1448347d3a2c9a012fe91dbdd3b",
+  "rawMetadataSha256": "1eee3c0460d04895c770a53cf37ed59104a0c7d31995238ddf482fa8d51ebe4f"
 }

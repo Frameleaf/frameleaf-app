@@ -97,7 +97,7 @@
     "/photography/pay/[slug]": 460088,
     "/photography/sign/[token]": 461251,
     "/studio/[id]": 476784,
-    "messages/boards": 4012,
+    "messages/boards": 4386,
     "messages/clients": 22054,
     "messages/core": 177665,
     "messages/rest": 45509,
@@ -242,6 +242,17 @@
       "removed": 0,
       "routes": {
         "/(user)/studio": 16831
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 374,
+      "date": "2026-12-04",
+      "raised": 1,
+      "reason": "FL-1900: Creators can watch a saved video with its captions and chapters; the Boards messages gain the watch view, caption and chapter strings",
+      "removed": 0,
+      "routes": {
+        "messages/boards": 374
       }
     }
   ]

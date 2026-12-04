@@ -2468,11 +2468,12 @@ export class AssetRepository {
       .where('pathType', 'in', [...ASSET_MOVE_PATH_TYPES] as AssetMovePathType[])
       .execute();
     // FL-1427: the site's cover kept beside a saved video; its source row goes with the asset too
+    // FL-1900: and the captions kept beside it
     const posters = await tx
       .selectFrom('asset_source')
-      .select('posterPath')
+      .select(['posterPath', 'captions'])
       .where('assetId', '=', asUuid(id))
-      .where('posterPath', 'is not', null)
+      .where(sql<boolean>`("posterPath" is not null or captions <> '[]'::jsonb)`)
       .execute();
     const restorationPaths = [
       ...restorations.flatMap((restoration) => [
@@ -2481,7 +2482,7 @@ export class AssetRepository {
         restoration.resultPath,
         restoration.resultPreviewPath,
       ]),
-      ...posters.map(({ posterPath }) => posterPath),
+      ...posters.flatMap(({ posterPath, captions }) => [posterPath, ...captions.map(({ path }) => path)]),
     ].filter((path): path is string => !!path);
     return {
       ...row,

@@ -8,6 +8,7 @@ import {
   HttpCode,
   Next,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -248,6 +249,21 @@ export class MediaCreatorController {
     @Next() next: NextFunction,
   ) {
     await sendFile(res, next, () => this.service.poster(auth, assetId), this.logger);
+  }
+
+  @Get('items/:assetId/creators/:creatorId/captions/:index')
+  @FileResponse('text/vtt')
+  @Authenticated({ permission: Permission.MediaImportRead })
+  @Endpoint({ summary: 'Retrieve one caption track a site gave a saved video', history: history() })
+  async getMediaCreatorItemCaptions(
+    @Auth() auth: AuthDto,
+    @Param('assetId', new ParseUUIDPipe()) assetId: string,
+    @Param('creatorId', new ParseUUIDPipe()) creatorId: string,
+    @Param('index', new ParseIntPipe()) index: number,
+    @Res() res: Response,
+    @Next() next: NextFunction,
+  ) {
+    await sendFile(res, next, () => this.service.captions(auth, assetId, creatorId, index), this.logger);
   }
 
   @Get(':id')

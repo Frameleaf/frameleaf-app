@@ -33,12 +33,15 @@
     item,
     creator,
     onClose,
+    onWatch,
     onChange,
     onDeleted,
   }: {
     item: MediaCreatorItemResponse;
     creator: MediaCreatorResponseDto;
     onClose: () => void;
+    /** FL-1900: plays a video in Creators, with its captions and chapters. */
+    onWatch: () => void;
     /** The item with its new watched state. */
     onChange: (item: MediaCreatorItemResponse) => void;
     onDeleted: (assetId: string) => void;
@@ -59,6 +62,18 @@
       ? Route.viewAlbumAsset({ albumId: creator.albumId, assetId: item.assetId })
       : Route.viewAsset({ id: item.assetId }),
   );
+
+  /** Caption languages by name in the reader's language, as the site tagged them. */
+  const languages = (captions: MediaCreatorItemResponse['captions']) =>
+    captions
+      .map(({ language }) => {
+        try {
+          return new Intl.DisplayNames([$locale ?? 'en'], { type: 'language' }).of(language) ?? language;
+        } catch {
+          return language;
+        }
+      })
+      .join(', ');
 
   const run = async (work: () => Promise<void>, failure: Translations) => {
     if (busy) {
@@ -128,7 +143,7 @@
     </a>
     {#if playable}
       <div class="cr-inspector-actions">
-        <Button variant="primary" onclick={() => void goto(viewer)}>
+        <Button variant="primary" onclick={() => (item.kind === MediaItemKind.Video ? onWatch() : void goto(viewer))}>
           <Icon icon={mdiPlay} size="18" aria-hidden={true} />
           {$t(item.position > 0 && !item.watched ? 'frameleaf_creators_carry_on_watching' : 'frameleaf_creators_play')}
         </Button>
@@ -194,6 +209,30 @@
         <dd>{$t(`frameleaf_creators_kind_${item.kind}`)}</dd>
         <dt>{$t('frameleaf_creators_fact_added')}</dt>
         <dd>{mediaDate(item.savedAt, $locale)}</dd>
+        {#if item.kind === MediaItemKind.Video}
+          <dt>{$t('frameleaf_creators_fact_captions')}</dt>
+          <dd>
+            {#if item.captions.length === 0}
+              {$t('frameleaf_creators_captions_none_on_site')}
+            {:else}
+              {languages(item.captions.filter(({ automatic }) => !automatic)) ||
+                $t('frameleaf_creators_captions_automatic_only')}
+              {#if item.captions.some(({ automatic }) => automatic)}
+                <small>
+                  {$t('frameleaf_creators_captions_automatic_list', {
+                    values: { languages: languages(item.captions.filter(({ automatic }) => automatic)) },
+                  })}
+                </small>
+              {/if}
+            {/if}
+          </dd>
+          <dt>{$t('frameleaf_creators_fact_chapters')}</dt>
+          <dd>
+            {item.chapters.length === 0
+              ? $t('frameleaf_creators_captions_none_on_site')
+              : $t('frameleaf_creators_chapter_count', { values: { count: item.chapters.length } })}
+          </dd>
+        {/if}
       </dl>
     </section>
     <div class="cr-inspector-foot">

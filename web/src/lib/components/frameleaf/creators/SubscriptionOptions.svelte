@@ -1,6 +1,6 @@
 <script lang="ts">
   import { MediaReachMode, type MediaQuality, type MediaSaves } from '@frameleaf/sdk';
-  import { t } from 'svelte-i18n';
+  import { locale, t } from 'svelte-i18n';
   import { MEDIA_INTERVALS, type MediaInterval } from '$lib/components/frameleaf/media/boards-media';
   import { boardsCollectionUi } from '$lib/frameleaf/boards-collection-ui.svelte';
   import { CREATOR_PLATFORMS, CREATOR_QUALITIES, CREATOR_REACHES, CREATOR_RECENT_COUNT } from '$lib/frameleaf/creators';
@@ -32,6 +32,19 @@
   } = $props();
 
   const id = $props.id();
+  const CAPTION_SWITCHES = [
+    { id: 'captions', label: 'frameleaf_creators_save_captions' },
+    { id: 'automaticCaptions', label: 'frameleaf_creators_save_automatic_captions' },
+  ] as const;
+  /** The server keeps automatic captions in the account language, which the app is shown in. */
+  const accountLanguage = $derived.by(() => {
+    const code = ($locale ?? 'en').split('-', 1)[0];
+    try {
+      return new Intl.DisplayNames([$locale ?? 'en'], { type: 'language' }).of(code) ?? code;
+    } catch {
+      return code;
+    }
+  });
   const NEW_FOLDER = '__new';
   const switches = $derived(CREATOR_PLATFORMS[platform].saves);
   const hasVideo = $derived(platform !== 'pinterest');
@@ -60,7 +73,7 @@
 </script>
 
 <div class="cr-options">
-  {#if switches.length > 0}
+  {#if switches.length > 0 || hasVideo}
     <fieldset {disabled}>
       <legend>{$t('frameleaf_creators_what_to_save')}</legend>
       {#each switches as item (item.id)}
@@ -74,6 +87,23 @@
           <span>{$t(item.label)}</span>
         </label>
       {/each}
+      {#if hasVideo}
+        <!-- FL-1900: both on unless turned off; chapters always come with a video. -->
+        {#each CAPTION_SWITCHES as item (item.id)}
+          <label class="cr-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={saves[item.id] ?? true}
+              onchange={(event) => (saves = { ...saves, [item.id]: event.currentTarget.checked })}
+            />
+            <span>{$t(item.label)}</span>
+          </label>
+        {/each}
+        <small class="cr-hint"
+          >{$t('frameleaf_creators_captions_hint', { values: { language: accountLanguage } })}</small
+        >
+      {/if}
     </fieldset>
   {/if}
   {#if hasVideo}
