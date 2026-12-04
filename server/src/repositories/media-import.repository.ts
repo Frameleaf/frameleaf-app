@@ -1193,11 +1193,12 @@ export class MediaImportRepository {
       .returning('id')
       .executeTakeFirst();
   }
-  /** One caption file of a saved video, by its place in the list the item response gives. */
-  async caption(ownerId: string, assetId: string, index: number) {
+  /** One caption file of a saved video, by its place in the list that creator's item response gives. */
+  async caption(ownerId: string, assetId: string, creatorId: string, index: number) {
     const row = await this.creatorSources(ownerId)
       .select('source.captions')
       .where('asset.id', '=', assetId)
+      .where('creator.id', '=', creatorId)
       .executeTakeFirst();
     const path = row?.captions[index]?.path;
     if (!path) throw new NotFoundException('Captions unavailable');

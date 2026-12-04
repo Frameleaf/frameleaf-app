@@ -342,9 +342,9 @@ export const mediaLength = (seconds: number | null | undefined) => {
 /** A position in a video, "0:00" or "1:02:15". */
 export const clock = (seconds: number) => mediaLength(Math.max(0, seconds)) || '0:00';
 
-/** FL-1900: one caption track of a saved video, served as WebVTT. */
-export const creatorCaptionUrl = (assetId: string, index: number) =>
-  `${getBaseUrl()}/media-creators/items/${encodeURIComponent(assetId)}/captions/${index}`;
+/** FL-1900: one caption track of a saved video as one creator's item lists it, served as WebVTT. */
+export const creatorCaptionUrl = (item: Pick<MediaCreatorItemResponse, 'assetId' | 'creatorId'>, index: number) =>
+  `${getBaseUrl()}/media-creators/items/${encodeURIComponent(item.assetId)}/creators/${encodeURIComponent(item.creatorId)}/captions/${index}`;
 
 /** The chapter playing at a time: the last one that starts at or before it. */
 export const chapterAt = <T extends { startMs: number }>(chapters: T[], ms: number) =>

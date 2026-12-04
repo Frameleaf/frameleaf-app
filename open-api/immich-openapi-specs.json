@@ -40889,12 +40889,20 @@
         "x-immich-permission": "media-import.read"
       }
     },
-    "/media-creators/items/{assetId}/captions/{index}": {
+    "/media-creators/items/{assetId}/creators/{creatorId}/captions/{index}": {
       "get": {
         "operationId": "getMediaCreatorItemCaptions",
         "parameters": [
           {
             "name": "assetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "creatorId",
             "required": true,
             "in": "path",
             "schema": {

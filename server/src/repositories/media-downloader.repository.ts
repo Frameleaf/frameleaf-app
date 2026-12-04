@@ -166,7 +166,8 @@ export type MediaDownloadCapabilities = {
 type BridgeFile = {
   filename: string;
   mimeType: string;
-  captions?: { filename: string; language: string; automatic: boolean }[];
+  /** Read from the worker's output, so only an exact `true` counts as automatic. */
+  captions?: { filename: string; language: string; automatic: unknown }[];
   chapters?: MediaChapter[];
 };
 type BridgeRequest =
@@ -267,8 +268,15 @@ export class MediaDownloaderRepository {
                 continue;
               const captionPath = join(destination, `${randomUUID()}-${caption.filename}`);
               created.push(captionPath);
-              await copyMediaDownload(join(stage, caption.filename), captionPath, CAPTION_BYTES, signal);
-              kept.push({ language: caption.language, automatic: caption.automatic, path: captionPath });
+              try {
+                await copyMediaDownload(join(stage, caption.filename), captionPath, CAPTION_BYTES, signal);
+              } catch (error) {
+                // A missing, linked, empty or oversized track is left out; only cancelling stops the video.
+                if (signal?.aborted) throw error;
+                await rm(captionPath, { force: true });
+                continue;
+              }
+              kept.push({ language: caption.language, automatic: caption.automatic === true, path: captionPath });
             }
             const chapters = (extras.chapters ?? [])
               .filter(

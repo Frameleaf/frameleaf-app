@@ -1,6 +1,6 @@
 import { BadRequestException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -45,6 +45,7 @@ import { CronRepository } from 'src/repositories/cron.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
+  type MediaCaptionRequest,
   MediaDownloadError,
   type MediaDownloadInspection,
   type MediaDownloadedFile,
@@ -67,6 +68,17 @@ class MediaCapacityWait extends Error {}
 /** FL-1769: a cover or creator picture waits this many times this long for download capacity. */
 const PICTURE_CAPACITY_ATTEMPTS = 6;
 const PICTURE_CAPACITY_WAIT_MS = 5000;
+
+/** A rename that also works when uploads and thumbnails are on different file systems. */
+const moveFile = async (from: string, to: string) => {
+  try {
+    await rename(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+    await copyFile(from, to);
+    await rm(from, { force: true });
+  }
+};
 
 @Injectable()
 export class MediaImportService {
@@ -413,10 +425,10 @@ export class MediaImportService {
     return this.picture(kind === 'avatar' ? creator.avatarPath : creator.bannerPath);
   }
   /** FL-1900: one caption track of a saved video, as WebVTT. */
-  async captions(auth: AuthDto, assetId: string, index: number) {
+  async captions(auth: AuthDto, assetId: string, creatorId: string, index: number) {
     await this.repository.actor(auth, Permission.MediaImportRead);
     return new FileDownloadResponse({
-      path: await this.repository.caption(auth.user.id, assetId, index),
+      path: await this.repository.caption(auth.user.id, assetId, creatorId, index),
       contentType: 'text/vtt',
       cacheControl: CacheControl.PrivateWithoutCache,
     });
@@ -456,20 +468,22 @@ export class MediaImportService {
    */
   private async keepCaptions(ownerId: string, assetId: string, file: MediaDownloadedFile) {
     if (file.captions.length === 0 && file.chapters.length === 0) return;
-    const folder = this.pictures(ownerId, 'captions', assetId);
+    // One asset can have a source row per creator: each import's files get names of their own.
+    const folder = this.pictures(ownerId, 'captions');
     const kept: MediaCaptionFile[] = [];
     try {
       if (file.captions.length > 0) await mkdir(folder, { recursive: true, mode: 0o700 });
-      for (const [index, caption] of file.captions.entries()) {
-        const path = join(folder, `${index}.vtt`);
-        await rename(caption.path, path);
+      for (const caption of file.captions) {
+        const path = join(folder, `${assetId}-${randomUUID()}.vtt`);
+        await moveFile(caption.path, path);
         kept.push({ language: caption.language, automatic: caption.automatic, path });
       }
       if (await this.repository.setCaptions(ownerId, assetId, file.entry, kept, file.chapters)) return;
     } catch (error) {
       this.logger.warn(`Captions for ${assetId} were not kept: ${error}`);
     }
-    await rm(folder, { recursive: true, force: true });
+    // Only this import's files: another source row of the same asset may list its own.
+    await Promise.all(kept.map(({ path }) => rm(path, { force: true })));
   }
   private pictures(ownerId: string, ...folders: string[]) {
     return join(StorageCore.getFolderLocation(StorageFolder.Thumbnails, ownerId), 'media-creators', ...folders);
@@ -694,6 +708,7 @@ export class MediaImportService {
     const root = join(StorageCore.getBaseFolder(StorageFolder.Upload), '.media-imports');
     await mkdir(root, { recursive: true, mode: 0o700 });
     await this.creatorPictures(row);
+    let captionRequest: MediaCaptionRequest | undefined;
     for (const item of await this.repository.items(row.id)) {
       if (['saved', 'skipped'].includes(item.state)) continue;
       const itemAuthority = { ...authority, itemId: item.id };
@@ -711,10 +726,9 @@ export class MediaImportService {
         await this.repository.transition(authority, 'downloading');
         let reported = 0;
         const maxBytes = (await this.uploads.limits()).maxSize;
-        const captions =
-          item.entry.kind === 'video'
-            ? await this.repository.captionRequest(row.ownerId, row.subscriptionId)
-            : undefined;
+        if (item.entry.kind === 'video')
+          captionRequest ??= await this.repository.captionRequest(row.ownerId, row.subscriptionId);
+        const captions = item.entry.kind === 'video' ? captionRequest : undefined;
         const files = await this.extract(row, item.entry.provider, (signal) =>
           this.downloader.download(item.entry, {
             directory,

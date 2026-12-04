@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -785,15 +785,13 @@ describe('creators', () => {
     expect(repository.setPoster).toHaveBeenCalledWith(row.ownerId, assetId, video, poster);
     expect(existsSync(poster)).toBe(true);
     // FL-1900: the captions move beside the cover and are recorded with the chapters
-    const caption = join(media, 'thumbs', row.ownerId, 'media-creators', 'captions', assetId, '0.vtt');
-    expect(repository.setCaptions).toHaveBeenCalledWith(
-      row.ownerId,
-      assetId,
-      video,
-      [{ language: 'fr', automatic: true, path: caption }],
-      chapters,
+    const [kept] = repository.setCaptions.mock.calls[0][3];
+    expect(kept).toEqual({ language: 'fr', automatic: true, path: expect.any(String) });
+    expect(kept.path).toMatch(
+      new RegExp(String.raw`/thumbs/${row.ownerId}/media-creators/captions/${assetId}-[0-9a-f-]{36}\.vtt$`),
     );
-    expect(existsSync(caption)).toBe(true);
+    expect(repository.setCaptions).toHaveBeenCalledWith(row.ownerId, assetId, video, [kept], chapters);
+    expect(existsSync(kept.path)).toBe(true);
     expect(repository.transition).toHaveBeenLastCalledWith(authority, 'saved');
   });
 
@@ -801,14 +799,19 @@ describe('creators', () => {
     const { repository, service } = setup();
     const assetId = randomUUID();
     repository.caption.mockResolvedValue('/private/captions/0.vtt');
-    expect(await service.captions(authStub.user1, assetId, 0)).toMatchObject({
+    const creatorId = randomUUID();
+    expect(await service.captions(authStub.user1, assetId, creatorId, 0)).toMatchObject({
       path: '/private/captions/0.vtt',
       contentType: 'text/vtt',
     });
-    expect(repository.caption).toHaveBeenCalledWith(authStub.user1.user.id, assetId, 0);
+    expect(repository.caption).toHaveBeenCalledWith(authStub.user1.user.id, assetId, creatorId, 0);
     expect(repository.actor).toHaveBeenCalledWith(authStub.user1, Permission.MediaImportRead);
 
-    const folder = join(media, 'thumbs', authStub.user1.user.id, 'media-creators', 'captions', assetId);
+    // Another creator's row of the same asset already lists its own file; only this import's goes.
+    const folder = join(media, 'thumbs', authStub.user1.user.id, 'media-creators', 'captions');
+    const theirs = join(folder, `${assetId}-theirs.vtt`);
+    await mkdir(folder, { recursive: true });
+    await writeFile(theirs, 'WEBVTT');
     const source = join(media, 'fetched.vtt');
     await writeFile(source, 'WEBVTT');
     repository.setCaptions.mockResolvedValue(undefined);
@@ -817,6 +820,6 @@ describe('creators', () => {
       captions: [{ language: 'en', automatic: false, path: source }],
       chapters: [],
     } as never);
-    expect(existsSync(folder)).toBe(false);
+    expect(readdirSync(folder).filter((name) => name.startsWith(assetId))).toEqual([`${assetId}-theirs.vtt`]);
   });
 });

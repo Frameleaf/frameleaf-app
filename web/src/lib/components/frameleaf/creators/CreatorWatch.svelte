@@ -43,16 +43,16 @@
   let find = $state('');
   let line = $state('');
   let said = $state<SaidLine[]>([]);
-  /** The caption track shown, by index; the creator's own first, none when the site had none. */
-  // svelte-ignore state_referenced_locally
-  let shown = $state<number | null>(
-    item.captions.length === 0
-      ? null
-      : Math.max(
-          0,
-          item.captions.findIndex(({ automatic }) => !automatic),
-        ),
+  /** The track captions turn on with: the creator's own, else the first. */
+  const preferred = $derived(
+    Math.max(
+      0,
+      item.captions.findIndex(({ automatic }) => !automatic),
+    ),
   );
+  /** The caption track shown, by index; none when the site had none. */
+  // svelte-ignore state_referenced_locally
+  let shown = $state<number | null>(item.captions.length === 0 ? null : preferred);
 
   const platform = $derived(creatorPlatform(creator.provider, creator.url));
   const site = $derived(platformName(platform, creator.provider) || $t('frameleaf_creators_platform_website'));
@@ -96,6 +96,7 @@
       track.mode = position === index ? 'hidden' : 'disabled';
     }
     const track = tracks[index];
+    line = '';
     const cues = [...(track.cues ?? [])] as VTTCue[];
     said = saidLines(cues.map((cue) => ({ startTime: cue.startTime, text: cue.getCueAsHTML().textContent ?? '' })));
     track.oncuechange = () => {
@@ -154,7 +155,12 @@
         bind:currentTime={at}
         bind:paused
         onloadedmetadata={loaded}
-        onpause={() => void remember()}
+        onpause={() => {
+          // Ending also pauses: only the end's save, which marks it watched, should run.
+          if (!video?.ended) {
+            void remember();
+          }
+        }}
         onended={() => void remember(true)}
         onclick={() => (paused ? video?.play() : video?.pause())}
       >
@@ -163,7 +169,7 @@
             kind="captions"
             srclang={caption.language}
             label={languageName(caption.language)}
-            src={creatorCaptionUrl(item.assetId, index)}
+            src={creatorCaptionUrl(item, index)}
             onload={readTrack}
           />
         {/each}
@@ -222,7 +228,7 @@
           aria-pressed={shown !== null}
           aria-label={$t(shown === null ? 'frameleaf_creators_captions_on' : 'frameleaf_creators_captions_off')}
           disabled={item.captions.length === 0}
-          onclick={() => (shown = shown === null ? 0 : null)}
+          onclick={() => (shown = shown === null ? preferred : null)}
         >
           <Icon icon={mdiClosedCaptionOutline} size="22" aria-hidden={true} />
         </button>
@@ -304,7 +310,7 @@
           </p>
         {/if}
         <ol class="cr-said">
-          {#each found as said_line (said_line.startMs + said_line.text)}
+          {#each found as said_line, index (index)}
             {@const start = said_line.text.toLocaleLowerCase().indexOf(words.toLocaleLowerCase())}
             <li>
               <button

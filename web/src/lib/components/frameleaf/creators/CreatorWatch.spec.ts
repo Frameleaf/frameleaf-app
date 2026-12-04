@@ -30,8 +30,8 @@ describe('CreatorWatch (FL-1900)', () => {
     });
     const tracks = [...container.querySelectorAll('track')];
     expect(tracks.map((track) => track.getAttribute('src'))).toEqual([
-      expect.stringMatching(/\/media-creators\/items\/asset-1\/captions\/0$/),
-      expect.stringMatching(/\/media-creators\/items\/asset-1\/captions\/1$/),
+      expect.stringMatching(/\/media-creators\/items\/asset-1\/creators\/creator-1\/captions\/0$/),
+      expect.stringMatching(/\/media-creators\/items\/asset-1\/creators\/creator-1\/captions\/1$/),
     ]);
     const choice = screen.getByRole('radiogroup', { name: 'Captions' });
     expect(choice).toHaveTextContent('French (automatic)');

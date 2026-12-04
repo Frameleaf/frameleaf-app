@@ -36358,11 +36358,12 @@ export function getMediaCreators(opts?: Oazapfts.RequestOpts) {
 /**
  * Retrieve one caption track a site gave a saved video
  */
-export function getMediaCreatorItemCaptions({ assetId, index }: {
+export function getMediaCreatorItemCaptions({ assetId, creatorId, index }: {
     assetId: string;
+    creatorId: string;
     index: number;
 }, opts?: Oazapfts.RequestOpts) {
-    return oazapfts.ok(oazapfts.fetchText(`/media-creators/items/${encodeURIComponent(assetId)}/captions/${encodeURIComponent(index)}`, {
+    return oazapfts.ok(oazapfts.fetchText(`/media-creators/items/${encodeURIComponent(assetId)}/creators/${encodeURIComponent(creatorId)}/captions/${encodeURIComponent(index)}`, {
         ...opts
     }));
 }

@@ -1442,3 +1442,11 @@
     border-top: 1px solid var(--fl-border);
   }
 }
+
+/* FL-1900: the creator page kept mounted (and its place kept) while a video plays over it. */
+.fl-creators .cr-under {
+  display: contents;
+}
+.fl-creators .cr-under.cr-hidden {
+  display: none;
+}
