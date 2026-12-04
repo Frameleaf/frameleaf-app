@@ -160,10 +160,16 @@ describe('captionWords', () => {
       '',
       '00:00:07.000 --> 00:00:08.000',
       'Yes.',
+      '',
+      '00:00:09.000 --> 00:00:10.000',
+      'Yes.',
+      'No.',
     ].join('\n');
     const words = captionWords(vtt);
-    expect(speechExcerpt(words)).toBe('Hello, world! Yes. Yes.');
-    expect(speechHits(speechWindows(words)[0], speechQuery('yes')).map((hit) => hit.startMs)).toEqual([5000, 7000]);
+    expect(speechExcerpt(words)).toBe('Hello, world! Yes. Yes. Yes. No.');
+    expect(speechHits(speechWindows(words)[0], speechQuery('yes')).map((hit) => hit.startMs)).toEqual([
+      5000, 7000, 9000,
+    ]);
   });
 
   it('reads hour-long times and ignores a file with no cues', () => {

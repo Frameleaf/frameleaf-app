@@ -159,12 +159,12 @@ const entities: Record<string, string> = {
 /**
  * FL-1901: the words of a site's WebVTT captions, timed like a spoken-words transcript. Each cue's words share
  * its time evenly, each after the space that separated it, so excerpts read as written. Automatic captions roll
- * each line up into the next cue: a line the previous cue showed is skipped when it sits above a new line, or
- * when the cue only holds it for an instant. A single line said again in a cue of its own is kept.
+ * each line up into the next cue, which starts the moment the last one ends with that cue's last line on top:
+ * only that line is skipped. A line said again after a gap, or below a new line, is kept.
  */
 export function captionWords(vtt: string): SpeechWord[] {
   const words: SpeechWord[] = [];
-  let shown = new Set<string>();
+  let last = { line: '', endMs: -1 };
   for (const block of vtt.replaceAll('\r\n', '\n').split(/\n{2,}/)) {
     const lines = block.split('\n');
     const at = lines.findIndex((line) => vttCue.test(line.trim()));
@@ -181,9 +181,9 @@ export function captionWords(vtt: string): SpeechWord[] {
           .trim(),
       )
       .filter(Boolean);
-    const rollup = text.length > 1 || endMs - startMs < 100;
-    const fresh = rollup ? text.filter((line) => !shown.has(line)) : text;
-    shown = new Set(text);
+    const rollup = startMs === last.endMs && text[0] === last.line;
+    const fresh = rollup ? text.slice(1) : text;
+    last = { line: text.at(-1) ?? '', endMs };
     const cue = fresh.join(' ').split(/\s+/).filter(Boolean);
     const step = (endMs - startMs) / Math.max(cue.length, 1);
     for (const [index, word] of cue.entries()) {
