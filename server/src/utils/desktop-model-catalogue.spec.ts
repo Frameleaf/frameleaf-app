@@ -22,8 +22,8 @@ const raw = (): unknown =>
   JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8'));
 it('preserves every prior binding and selects the qualified precision-corrected CPU profiles', () => {
   const catalogue = parseDesktopModelCatalogue(raw());
-  expect(catalogue.epoch).toBe(24);
-  expect(catalogue.profiles).toHaveLength(310);
+  expect(catalogue.epoch).toBe(25);
+  expect(catalogue.profiles).toHaveLength(319);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 27)))
@@ -43,7 +43,7 @@ it('preserves every prior binding and selects the qualified precision-corrected 
 });
 it('validates the approved default model and preserves exact config, source and provider identity', () => {
   const catalogue = parseDesktopModelCatalogue(raw());
-  expect(catalogue.profiles).toHaveLength(310);
+  expect(catalogue.profiles).toHaveLength(319);
   for (const profile of catalogue.profiles) {
     if (profile.workload !== 'clip') continue;
     expect(profile.embeddingDimensions).toBe(CLIP_MODEL_INFO[profile.modelName].dimSize);
@@ -325,6 +325,15 @@ it('binds a fresh canonical NAS nonce with the same digest as the native contrac
     '4062416d348a058e02f7fc11e247c0d145470e9b7fc7f1430ae97983c20a160f',
     'd54b78d17baee66c181e323e72c0ace5adb9134d06bc178229bd05646dd944ec',
     '58df10a759bdff29921f2c5cc76235148ffabe8b2f5a4d22a81ac4d26c021279',
+    '280bdd96224b600ece46d58f2edce2c9e51e2c97335fa50daa8f4e76651f740b', // epoch 25 (FL-823): the nine processor profiles of the f6c558c7 build
+    '123f187f506c64f369ec7b5d857eb2663babdfebda67826752bc241fd4468252',
+    '881a8ecd25fb0e7b054219f8ac5e9b0e9a1568dc979a8ce51856e59eb44e7c38',
+    '194b187ef5900d41756d79cef094e6552d4e8d7d88d7b9c1543705d9b251f841',
+    '1a43e10415df722079c845b6d0d38ec7b8d0d09976f99f14122c7048163369ee',
+    '47ac1fa096ade45c709fe5c2ad77f8b9188092b0c2d77e20ceb8b16b1560b1a5',
+    '535d99bbb53d15f95be91eb5e3eb89f15080e8a8952a4bee2da14871a4e511d0',
+    '7c9f1e851713c1c2fbeab43b3a6402df3e7a7f5d0c711e0e409e68e2f709b20d',
+    '6fba16e0d1141f0b390b3a0f8285306fb0a3e79de1dd433e30f9fa8a8432c6bb',
   ];
   expect(catalogue.profiles).toHaveLength(pinned.length);
   for (const [index, profile] of catalogue.profiles.entries()) {
@@ -465,7 +474,7 @@ it('preserves all CPU profiles while admitting only the proved CoreML CLIP sourc
 it('selects current-main CoreML profiles with distinct preprocessing while preserving prior bindings', () => {
   const catalogue = parseDesktopModelCatalogue(raw());
   expect(catalogue.epoch).toBeGreaterThanOrEqual(9);
-  expect(catalogue.profiles).toHaveLength(310);
+  expect(catalogue.profiles).toHaveLength(319);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 24)))
@@ -496,8 +505,8 @@ it('selects current-main CoreML profiles with distinct preprocessing while prese
 
 it('selects exact current CPU and CoreML profiles while preserving all historical bindings', () => {
   const catalogue = parseDesktopModelCatalogue(raw());
-  expect(catalogue.epoch).toBe(24);
-  expect(catalogue.profiles).toHaveLength(310);
+  expect(catalogue.epoch).toBe(25);
+  expect(catalogue.profiles).toHaveLength(319);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 32)))
@@ -533,8 +542,8 @@ it('selects exact current CPU and CoreML profiles while preserving all historica
 
 it('epoch 12 adds CUDA and OpenVINO twins of the current CPU profiles and keeps every prior binding', () => {
   const catalogue = parseDesktopModelCatalogue(raw());
-  expect(catalogue.epoch).toBe(24);
-  expect(catalogue.profiles).toHaveLength(310);
+  expect(catalogue.epoch).toBe(25);
+  expect(catalogue.profiles).toHaveLength(319);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 42)))
@@ -559,8 +568,8 @@ it('epoch 12 adds CUDA and OpenVINO twins of the current CPU profiles and keeps 
 
 it('epoch 13 qualifies every selectable model the desktop runtimes can run and keeps every prior binding', () => {
   const catalogue = parseDesktopModelCatalogue(raw());
-  expect(catalogue.epoch).toBe(24);
-  expect(catalogue.profiles).toHaveLength(310);
+  expect(catalogue.epoch).toBe(25);
+  expect(catalogue.profiles).toHaveLength(319);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 42)))
@@ -619,8 +628,8 @@ it('epoch 13 qualifies every selectable model the desktop runtimes can run and k
 
 it('epoch 14 appended a twin of every f2c451a6 profile; epoch 16 names the runtime source that works on every provider', () => {
   const catalogue = parseDesktopModelCatalogue(raw());
-  expect(catalogue.epoch).toBe(24);
-  expect(catalogue.profiles).toHaveLength(310);
+  expect(catalogue.epoch).toBe(25);
+  expect(catalogue.profiles).toHaveLength(319);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 102)))
@@ -748,7 +757,7 @@ describe('FD-31 description profiles', () => {
 
 it('epoch 22 appends a twin of every b3905b4a and 35ba35dd profile for the source that compares only output-deciding files', () => {
   const catalogue = parseDesktopModelCatalogue(raw());
-  expect(catalogue.epoch).toBe(24);
+  expect(catalogue.epoch).toBe(25);
   const before = catalogue.profiles.slice(0, 215);
   const originals = before.filter((profile) => DECISIVE_SOURCES.has(profile.runtimeSourceRevision));
   const twins = catalogue.profiles.slice(215, 292);
