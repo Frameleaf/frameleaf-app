@@ -93,6 +93,7 @@ export type AssetGenerativeEdit = {
 const TABLE = sql`public.asset_develop_revision`;
 const ARTIFACTS = sql`public.asset_develop_artifact`;
 const GENERATIVE = sql`public.asset_generative_edit`;
+const GENERATIVE_MASK_LOCK = 'asset_generative_edit:masks';
 /** FL-233: the artifact ids a recipe's masks and Clean Up name (whether or not they render). */
 const referencedArtifacts = (recipe: AssetDevelopRecipe): string[] => {
   const ids = new Set<string>();
@@ -165,16 +166,32 @@ export class AssetDevelopRepository {
     `.execute(this.db);
     return rows[0];
   }
+  /**
+   * FL-871: record a generative edit, with the masks it names checked in the same transaction. The artifact cleanup
+   * takes the same lock exclusively before it looks, so either it ran first (and a released mask makes this answer
+   * undefined) or it runs after and sees the edit that keeps them.
+   */
   async createGenerativeEdit(
     input: Omit<AssetGenerativeEdit, 'id' | 'model' | 'destination' | 'createdAt'>,
-  ): Promise<AssetGenerativeEdit> {
-    const { rows } = await sql<AssetGenerativeEdit>`
-      INSERT INTO ${GENERATIVE} ("assetId", "ownerId", "revisionId", mode, prompt, params, seed, "referenceAssetId")
-      VALUES (${input.assetId}::uuid, ${input.ownerId}::uuid, ${input.revisionId}::uuid, ${input.mode}, ${input.prompt},
-        ${JSON.stringify(input.params)}::text::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid)
-      RETURNING *
-    `.execute(this.db);
-    return rows[0];
+    masks: string[],
+  ): Promise<AssetGenerativeEdit | undefined> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${GENERATIVE_MASK_LOCK}, 0))`.execute(trx);
+      if (masks.length > 0) {
+        const { rows: found } = await sql<{ id: string }>`
+          SELECT id FROM ${ARTIFACTS} WHERE "assetId" = ${input.assetId}::uuid AND kind = 'mask'
+            AND id IN (${sql.join(masks)})
+        `.execute(trx);
+        if (found.length !== new Set(masks).size) return;
+      }
+      const { rows } = await sql<AssetGenerativeEdit>`
+        INSERT INTO ${GENERATIVE} ("assetId", "ownerId", "revisionId", mode, prompt, params, seed, "referenceAssetId")
+        VALUES (${input.assetId}::uuid, ${input.ownerId}::uuid, ${input.revisionId}::uuid, ${input.mode}, ${input.prompt},
+          ${JSON.stringify(input.params)}::text::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid)
+        RETURNING *
+      `.execute(trx);
+      return rows[0];
+    });
   }
   async getGenerativeEdit(id: string): Promise<AssetGenerativeEdit | undefined> {
     const { rows } = await sql<AssetGenerativeEdit>`SELECT * FROM ${GENERATIVE} WHERE id = ${id}::uuid`.execute(
@@ -1017,6 +1034,8 @@ export class AssetDevelopRepository {
     },
   ): Promise<string[]> {
     return this.db.transaction().execute(async (tx) => {
+      // FL-871: wait for generative edits being recorded, so the DELETE below sees the masks they name.
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${GENERATIVE_MASK_LOCK}, 0))`.execute(tx);
       const { rows } = await sql<{
         path: string;
         ownerId: string;

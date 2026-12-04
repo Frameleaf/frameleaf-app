@@ -1412,29 +1412,32 @@ export class AssetDevelopService {
       software: GENERATIVE_SOFTWARE,
     });
     const edit = await this.assetDevelopRepository
-      .createGenerativeEdit({
-        assetId,
-        ownerId: asset.ownerId,
-        revisionId: revision.id,
-        mode: dto.mode,
-        prompt: dto.prompt,
-        params: {
-          ...(dto.steps !== undefined && { steps: dto.steps }),
-          ...(dto.extend && { extend: dto.extend }),
-          ...(dto.placement && { placement: dto.placement }),
-          ...(dto.maskArtifactId && { maskArtifactId: dto.maskArtifactId }),
-          ...(dto.referenceMaskArtifactId && { referenceMaskArtifactId: dto.referenceMaskArtifactId }),
+      .createGenerativeEdit(
+        {
+          assetId,
+          ownerId: asset.ownerId,
+          revisionId: revision.id,
+          mode: dto.mode,
+          prompt: dto.prompt,
+          params: {
+            ...(dto.steps !== undefined && { steps: dto.steps }),
+            ...(dto.extend && { extend: dto.extend }),
+            ...(dto.placement && { placement: dto.placement }),
+            ...(dto.maskArtifactId && { maskArtifactId: dto.maskArtifactId }),
+            ...(dto.referenceMaskArtifactId && { referenceMaskArtifactId: dto.referenceMaskArtifactId }),
+          },
+          seed: dto.seed ?? randomInt(0, 2_147_483_647),
+          referenceAssetId: dto.referenceAssetId ?? null,
         },
-        seed: dto.seed ?? randomInt(0, 2_147_483_647),
-        referenceAssetId: dto.referenceAssetId ?? null,
-      })
+        masks,
+      )
       .catch(async (error: unknown) => {
         // Without its request the version could never be made: it goes, rather than waiting as an empty version.
         await this.assetDevelopRepository.discardUnstartedRevision(revision.id);
         throw error;
       });
-    // Checked again now the edit names them, so the nightly cleanup keeps them: one released in between is caught here.
-    if (!(await this.hasMasks(assetId, masks))) {
+    if (!edit) {
+      // A mask was released before the edit could name it.
       await this.assetDevelopRepository.discardUnstartedRevision(revision.id);
       throw missingArtifact();
     }

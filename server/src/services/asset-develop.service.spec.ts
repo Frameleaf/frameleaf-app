@@ -2486,16 +2486,19 @@ describe(AssetDevelopService.name, () => {
         }),
       );
       expect(developRepository.create.mock.calls[0][0].masterPath).toBeUndefined();
-      expect(developRepository.createGenerativeEdit).toHaveBeenCalledWith({
-        assetId: asset.id,
-        ownerId: asset.ownerId,
-        revisionId: 'generated',
-        mode: 'instruct',
-        prompt: 'Remove   the cars',
-        params: {},
-        seed: 42,
-        referenceAssetId: null,
-      });
+      expect(developRepository.createGenerativeEdit).toHaveBeenCalledWith(
+        {
+          assetId: asset.id,
+          ownerId: asset.ownerId,
+          revisionId: 'generated',
+          mode: 'instruct',
+          prompt: 'Remove   the cars',
+          params: {},
+          seed: 42,
+          referenceAssetId: null,
+        },
+        [],
+      );
       expect(mocks.job.queue).toHaveBeenCalledWith({
         name: JobName.AssetDevelopRender,
         data: { id: 'generated', operationId: 'op-1' },
@@ -2509,6 +2512,21 @@ describe(AssetDevelopService.name, () => {
       await expect(
         sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'instruct', prompt: 'x' }),
       ).rejects.toThrow('database went away');
+      expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('removes the version again when a mask is released before the edit can name it', async () => {
+      developRepository.getArtifacts.mockResolvedValue([{ id: 'ab'.repeat(32), kind: AssetDevelopArtifactKind.Mask }]);
+      developRepository.createGenerativeEdit.mockResolvedValue(undefined);
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, {
+          mode: 'sky',
+          prompt: '',
+          maskArtifactId: 'ab'.repeat(32),
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(developRepository.createGenerativeEdit.mock.calls[0][1]).toEqual(['ab'.repeat(32)]);
       expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
