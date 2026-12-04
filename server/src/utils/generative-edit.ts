@@ -56,9 +56,13 @@ type Raw = { data: Buffer; width: number; height: number };
  * mask (where the mask is black the base stays), and the base is the version's master.
  */
 export type CloudGenerativePlan = {
+  /** The size of the picture sent (at most 64 MP). */
   sent: { width: number; height: number };
+  /** The full-size picture the result goes into: the photo, or the extended canvas. */
   canvas: { width: number; height: number };
+  /** Where the area that was sent sits on the canvas, and its size there (larger than `sent` when it was scaled). */
   box: { left: number; top: number };
+  area: { width: number; height: number };
 };
 
 export type CloudGenerativeInputs = {
@@ -254,7 +258,11 @@ export const prepareCloudGenerative = async (input: {
   let photo = await rgb(input.picture);
   if (input.extend) {
     let canvas = extendCanvas(photo.width, photo.height, input.extend);
-    const scale = Math.min(1, Math.sqrt(CLOUD_GENERATIVE_MAX_PIXELS / (canvas.width * canvas.height)));
+    if (canvas.width === photo.width && canvas.height === photo.height) {
+      throw new BadRequestException('The photo is already this shape; there is nothing to extend');
+    }
+    // a little under the limit: the sides are rounded again once the photo is scaled
+    const scale = Math.min(1, Math.sqrt((CLOUD_GENERATIVE_MAX_PIXELS * 0.99) / (canvas.width * canvas.height)));
     if (scale < 1) {
       photo = await fitPixels(photo, photo.width * photo.height * scale * scale);
       canvas = extendCanvas(photo.width, photo.height, input.extend);
@@ -291,7 +299,7 @@ export const prepareCloudGenerative = async (input: {
     }
     const size = { width: canvas.width, height: canvas.height };
     return {
-      plan: { sent: size, canvas: size, box: { left: 0, top: 0 } },
+      plan: { sent: size, canvas: size, box: { left: 0, top: 0 }, area: size },
       photo: await encodeRgb(base),
       mask: await pngGrey(mask, canvas.width, canvas.height),
       reference: null,
@@ -299,7 +307,7 @@ export const prepareCloudGenerative = async (input: {
     };
   }
 
-  photo = await fitPixels(photo, CLOUD_GENERATIVE_MAX_PIXELS);
+  // the photo keeps its own size here; only what is sent is scaled to fit Frameleaf Cloud's 64 MP
   let base = photo;
   let mask: Buffer | null = null;
   let reference: Buffer | null = null;
@@ -314,31 +322,38 @@ export const prepareCloudGenerative = async (input: {
     mask = await grey(input.mask, photo.width, photo.height);
   }
   const size = { width: base.width, height: base.height };
-  if (!mask) {
-    return {
-      plan: { sent: size, canvas: size, box: { left: 0, top: 0 } },
-      photo: await encodeRgb(base),
-      mask: null,
-      reference,
-      base: await pngRgb(base),
+  let box = { left: 0, top: 0 };
+  let area = size;
+  if (mask) {
+    const marked = markedBox(mask, base.width, base.height);
+    if (!marked) throw new BadRequestException('The mask marks nothing to change');
+    // The area plus a margin is edited at full detail (the local task's `_region`).
+    const padX = Math.max(MIN_REGION_MARGIN, Math.round((marked.right - marked.left) * REGION_MARGIN));
+    const padY = Math.max(MIN_REGION_MARGIN, Math.round((marked.bottom - marked.top) * REGION_MARGIN));
+    box = { left: Math.max(0, marked.left - padX), top: Math.max(0, marked.top - padY) };
+    area = {
+      width: Math.min(base.width, marked.right + padX) - box.left,
+      height: Math.min(base.height, marked.bottom + padY) - box.top,
     };
   }
-  const marked = markedBox(mask, base.width, base.height);
-  if (!marked) throw new BadRequestException('The mask marks nothing to change');
-  // The area plus a margin is edited at full detail (the local task's `_region`).
-  const padX = Math.max(MIN_REGION_MARGIN, Math.round((marked.right - marked.left) * REGION_MARGIN));
-  const padY = Math.max(MIN_REGION_MARGIN, Math.round((marked.bottom - marked.top) * REGION_MARGIN));
-  const box = { left: Math.max(0, marked.left - padX), top: Math.max(0, marked.top - padY) };
-  const sent = {
-    width: Math.min(base.width, marked.right + padX) - box.left,
-    height: Math.min(base.height, marked.bottom + padY) - box.top,
-  };
-  const sentRaw = { data: crop(base.data, base.width, 3, box, { ...sent, data: Buffer.alloc(0) }), ...sent };
-  const sentMask = crop(mask, base.width, 1, box, { ...sent, data: Buffer.alloc(0) });
+  const whole = box.left === 0 && box.top === 0 && area.width === size.width && area.height === size.height;
+  const areaRaw = whole
+    ? base
+    : { data: crop(base.data, base.width, 3, box, { ...area, data: Buffer.alloc(0) }), ...area };
+  const sentRaw = await fitPixels(areaRaw, CLOUD_GENERATIVE_MAX_PIXELS);
+  const sent = { width: sentRaw.width, height: sentRaw.height };
+  const sentMask = mask
+    ? await sharp(crop(mask, base.width, 1, box, { ...area, data: Buffer.alloc(0) }), {
+        raw: { width: area.width, height: area.height, channels: 1 },
+      })
+        .resize(sent.width, sent.height, { fit: 'fill' })
+        .png()
+        .toBuffer()
+    : null;
   return {
-    plan: { sent, canvas: size, box },
+    plan: { sent, canvas: size, box, area },
     photo: await encodeRgb(sentRaw),
-    mask: await pngGrey(sentMask, sent.width, sent.height),
+    mask: sentMask,
     reference,
     base: await pngRgb(base),
   };
@@ -355,22 +370,23 @@ export const assembleCloudGenerative = async (input: {
   mask: Buffer | null;
 }): Promise<Buffer> => {
   const { plan } = input;
+  const { area } = plan;
   const out = await rgb(
     await sharp(input.output, { failOn: 'error', limitInputPixels: 16_384 * 16_384 })
-      .resize(plan.sent.width, plan.sent.height, { fit: 'fill', kernel: 'lanczos3' })
+      .resize(area.width, area.height, { fit: 'fill', kernel: 'lanczos3' })
       .png()
       .toBuffer(),
   );
   const base = await rgb(input.base);
   if (base.width !== plan.canvas.width || base.height !== plan.canvas.height)
     throw new Error('The picture kept for this edit changed');
-  const mask = input.mask ? await grey(input.mask, plan.sent.width, plan.sent.height) : null;
-  for (let y = 0; y < plan.sent.height; y++) {
-    for (let x = 0; x < plan.sent.width; x++) {
-      const alpha = mask ? mask[y * plan.sent.width + x] / 255 : 1;
+  const mask = input.mask ? await grey(input.mask, area.width, area.height) : null;
+  for (let y = 0; y < area.height; y++) {
+    for (let x = 0; x < area.width; x++) {
+      const alpha = mask ? mask[y * area.width + x] / 255 : 1;
       if (alpha === 0) continue;
       const to = ((plan.box.top + y) * base.width + plan.box.left + x) * 3;
-      const from = (y * plan.sent.width + x) * 3;
+      const from = (y * area.width + x) * 3;
       for (let c = 0; c < 3; c++) {
         base.data[to + c] = Math.round(out.data[from + c] * alpha + base.data[to + c] * (1 - alpha));
       }

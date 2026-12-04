@@ -42,6 +42,7 @@ import {
 import { StudioTranscriptionResultSchema } from 'src/dtos/studio-transcription.dto.js';
 import {
   AssetType,
+  AssetVisibility,
   Colorspace,
   DatabaseLock,
   FrameleafWorker,
@@ -137,6 +138,7 @@ import {
   parseCloudMlJobSnapshot,
   perUnitEstimate,
   plannedWorkers,
+  safeCloudMlJobSnapshot,
 } from 'src/utils/cloud-ml-job.js';
 import { getConfig } from 'src/utils/config.js';
 import { defaultDevelopRecipe } from 'src/utils/develop-recipe.js';
@@ -188,6 +190,7 @@ import {
 } from 'src/utils/media-privacy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import {
+  ML_BUDGET_WINDOW_DAYS,
   MlDestinationNotFoundError,
   MlDestinationRefusedError,
   STOPS_CREATED_CLOUD_JOB,
@@ -820,7 +823,13 @@ export class CloudMlJobService {
     const verdict = storedAdmission({
       destination,
       workload: MlWorkload.RestorationCreative,
-      spentUsd: 0,
+      spentUsd:
+        destination.budgetLimitUsd === null
+          ? 0
+          : await this.mlDestinationRepository.getSpend(
+              destination.id,
+              new Date(Date.now() - ML_BUDGET_WINDOW_DAYS * 24 * 60 * 60 * 1000),
+            ),
       choices: {},
       generative: true,
     });
@@ -1289,8 +1298,10 @@ export class CloudMlJobService {
     if (Buffer.from(source.checksum).toString('hex') !== record.sourceChecksumHex) {
       throw new ConflictException('The original changed since the estimate; estimate again');
     }
-    const destination = await this.requireCloudDestination(record.destinationId, record.appWorkload, undefined, true);
     const { request } = generative;
+    // checked again now: the photo may have been Locked, or the reference stopped being shared, since the estimate
+    await this.requireGenerativeSources(record.assetId, request.referenceAssetId, auth);
+    const destination = await this.requireCloudDestination(record.destinationId, record.appWorkload, undefined, true);
     const revision = await develop.create({
       assetId: record.assetId,
       ownerId: record.ownerId,
@@ -1302,6 +1313,7 @@ export class CloudMlJobService {
       sourceChecksum: Buffer.from(request.revisionChecksumHex, 'hex'),
       software: GENERATIVE_SOFTWARE,
     });
+    let operationId: string | null = null;
     try {
       const edit = await develop.createGenerativeEdit(
         {
@@ -1330,12 +1342,40 @@ export class CloudMlJobService {
           now,
         ),
       );
+      operationId = operation.id;
       await this.linkEstimate(store, record.id, operation.id, revision.id);
       this.logger.log(`Frameleaf Cloud generative edit of ${record.assetId} is job ${operation.id}`);
       return { operationId: operation.id, restorationId: revision.id, stage: record.stage };
     } catch (error) {
-      await develop.discardUnstartedRevision(revision.id);
+      // a version a created job points at stays: a repeated confirmation answers with that job
+      if (!operationId) {
+        await develop.discardUnstartedRevision(revision.id);
+      }
       throw error;
+    }
+  }
+
+  /**
+   * FL-906: a generative edit's photo is never Locked when it leaves for Frameleaf Cloud, and a transfer's second
+   * photo is still one its owner can see, not Locked. Checked at confirmation and again before anything is uploaded.
+   */
+  private async requireGenerativeSources(assetId: string, referenceAssetId: string | null, auth: AuthDto) {
+    const photo = await this.assetJobRepository.getForGenerateThumbnailJob(assetId);
+    if (!photo || photo.visibility === AssetVisibility.Locked || (await isLockedPath(photo.originalPath))) {
+      throw new BadRequestException('Locked photos are only edited on this server, never on Frameleaf Cloud');
+    }
+    if (!referenceAssetId) {
+      return;
+    }
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetRead, ids: [referenceAssetId] });
+    const reference = await this.assetJobRepository.getForGenerateThumbnailJob(referenceAssetId);
+    if (
+      !reference ||
+      reference.type !== AssetType.Image ||
+      reference.visibility === AssetVisibility.Locked ||
+      (await isLockedPath(reference.originalPath))
+    ) {
+      throw new BadRequestException('The photo to take the subject from is not available, or it is Locked');
     }
   }
 
@@ -2064,6 +2104,24 @@ export class CloudMlJobService {
       // FL-906: the version waits for its master; one cancelled or removed meanwhile stops the job
       const revision = await this.develop().get(run.snapshot.restorationId);
       if (revision?.status === AssetDevelopRevisionStatus.Saved && !revision.masterPath) {
+        if ([CloudMlJobPhase.Queued, CloudMlJobPhase.Uploading].includes(run.result.phase)) {
+          const edit = await this.develop().getGenerativeEdit(run.snapshot.generative.editId);
+          try {
+            await this.requireGenerativeSources(run.snapshot.assetId, edit?.referenceAssetId ?? null, {
+              user: { id: run.snapshot.ownerId },
+            } as AuthDto);
+          } catch (error) {
+            await this.stop(
+              run,
+              new CloudMlJobFailure(
+                'cloud_ml_source_unavailable',
+                `${errorMessage(error)}; nothing more is sent`,
+                false,
+              ),
+            );
+            return false;
+          }
+        }
         return true;
       }
       await this.stop(
@@ -2543,8 +2601,11 @@ export class CloudMlJobService {
       await this.settleAccounting(run);
       const unreadable = delivered && run.snapshot.workload === 'transcription';
       // FL-906 (owner decision 2026-12-04): an edit that made no picture is still charged for the time it ran
+      const ran = view.run.workers > 0 || view.run.meteredSeconds > 0 || (view.cost?.totalUsd ?? 0) > 0;
       const reason = run.snapshot.generative
-        ? 'Frameleaf Cloud couldn’t make this edit. Frameleaf Cloud still charged for the time it worked on it; Activity shows the amount.'
+        ? ran
+          ? 'Frameleaf Cloud couldn’t make this edit. Frameleaf Cloud still charged for the time it worked on it; Activity shows the amount.'
+          : 'Frameleaf Cloud didn’t make this edit, and nothing was charged.'
         : view.error?.code === 'runtime-cap'
           ? CLOUD_ML_JOB_RUNTIME_CAP_MESSAGE
           : unreadable
@@ -2607,6 +2668,14 @@ export class CloudMlJobService {
       }
       await this.readGenerativeResult(run, files.at(-1)!);
       files = files.slice(0, -1);
+      // the one picture published is the one named by the edit's photo, as the document says
+      if (outputs.length !== 1 || outputs[0].outputId !== run.snapshot.inputs[0]?.inputId) {
+        throw new CloudMlJobFailure(
+          'cloud_ml_output_invalid',
+          'Frameleaf Cloud returned another picture than the one it described, so nothing was saved',
+          false,
+        );
+      }
     } else if (run.snapshot.photoOperation) {
       if (!document) {
         throw new CloudMlJobFailure(
@@ -2854,20 +2923,33 @@ export class CloudMlJobService {
     if (!revision) {
       throw new CloudMlJobFailure('cloud_ml_source_missing', 'This version no longer exists', false);
     }
+    const kept = (file: string) =>
+      this.storageRepository.readFile(file).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+          // what was prepared for this edit is gone, so the result cannot be put back; retrying cannot help
+          throw new CloudMlJobFailure(
+            'cloud_ml_input_missing',
+            'The picture prepared for this edit is gone, so the result could not be saved',
+            false,
+          );
+        }
+        throw error;
+      });
     const master = await assembleCloudGenerative({
       output: await this.storageRepository.readFile(output),
       plan: generative.plan,
-      base: await this.storageRepository.readFile(generative.basePath),
-      mask: generative.maskPath ? await this.storageRepository.readFile(generative.maskPath) : null,
+      base: await kept(generative.basePath),
+      mask: generative.maskPath ? await kept(generative.maskPath) : null,
     });
     const masterPath = path.join(
       StorageCore.getNestedFolder(StorageFolder.Thumbnails, revision.ownerId, revision.assetId),
       `${revision.assetId}_develop_generative_${randomUUID()}.png`,
     );
     this.storageRepository.mkdirSync(path.dirname(masterPath));
-    await this.storageRepository.createFile(masterPath, master);
     let outcome: Awaited<ReturnType<MediaOperationRepository['publishValidated']>> | 'lost' = 'lost';
     try {
+      // the name is new to this attempt, so a part-written file is this attempt's to remove
+      await this.storageRepository.createFile(masterPath, master);
       const renditionChecksum = await this.cryptoRepository.hashFile(masterPath, 'sha256');
       if (await this.mediaOperationRepository.beginValidation(operation.id, claimToken)) {
         outcome = await this.mediaOperationRepository.publishValidated(operation.id, claimToken, (trx) =>
@@ -3328,6 +3410,10 @@ export class CloudMlJobService {
   private async cancel(run: JobRun) {
     const { operation, claimToken, snapshot } = run;
     const statuses = STAGE_STATUSES[snapshot.stage];
+    if (snapshot.generative) {
+      // FL-906: settled first, so a cancel that is acknowledged never leaves its version waiting
+      await this.develop().settleCloudGenerative(snapshot.restorationId, AssetDevelopRevisionStatus.Cancelled, null);
+    }
     // put right here, so the cleanup pass never reconciles it again (and never touches a later job)
     run.result = { ...run.result, reconciled: true };
     let released = !run.result.job;
@@ -3344,7 +3430,7 @@ export class CloudMlJobService {
     await this.mediaOperationRepository.acknowledgeCancel(operation.id, claimToken, { released });
     const now = new Date();
     if (snapshot.generative) {
-      await this.develop().settleCloudGenerative(snapshot.restorationId, AssetDevelopRevisionStatus.Cancelled, null);
+      // settled above
     } else if (snapshot.stage === 'full' && !run.result.job) {
       // nothing was sent: the reviewed preview is back to be decided, as if it had not been accepted
       await this.restorationRepository.transition(
@@ -3460,6 +3546,25 @@ export class CloudMlJobService {
       if (!finished.released) {
         continue;
       }
+      const generative = safeCloudMlJobSnapshot(operation.snapshot);
+      if (generative?.generative) {
+        // FL-906: a Cloud edit stopped while no step held it no longer waits for its master. Released only once
+        // settled, so a failure here is tried again on the next pass.
+        const failed = operation.status === MediaOperationStatus.Failed;
+        try {
+          await this.develop().settleCloudGenerative(
+            generative.restorationId,
+            failed ? AssetDevelopRevisionStatus.Failed : AssetDevelopRevisionStatus.Cancelled,
+            failed ? (operation.error ?? 'Frameleaf Cloud stopped this edit').slice(0, 500) : null,
+          );
+          await this.removeJobFiles(generative);
+        } catch (error) {
+          this.logger.warn(`Frameleaf Cloud job ${operation.id} is settled later: ${errorMessage(error)}`);
+          continue;
+        }
+        await this.mediaOperationRepository.markRemoteReleased(operation.id);
+        continue;
+      }
       // idempotent; covers a job the cloud no longer knows (404), which no acknowledgement recorded
       await this.mediaOperationRepository.markRemoteReleased(operation.id);
       try {
@@ -3495,12 +3600,18 @@ export class CloudMlJobService {
       try {
         const snapshot = parseCloudMlJobSnapshot(operation.snapshot);
         if (snapshot.generative) {
-          await this.develop().settleCloudGenerative(
-            snapshot.restorationId,
-            AssetDevelopRevisionStatus.Cancelled,
-            null,
-          );
-          await this.removeJobFiles(snapshot);
+          // FL-906: marked reconciled only once its version is settled; a failure is tried again next pass
+          try {
+            await this.develop().settleCloudGenerative(
+              snapshot.restorationId,
+              AssetDevelopRevisionStatus.Cancelled,
+              null,
+            );
+            await this.removeJobFiles(snapshot);
+          } catch (error) {
+            this.logger.warn(`Frameleaf Cloud job ${operation.id} was not reconciled: ${errorMessage(error)}`);
+            continue;
+          }
           await this.mediaOperationRepository.setFinishedResult(operation.id, {
             ...result,
             reconciled: true,

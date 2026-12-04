@@ -97634,7 +97634,7 @@
             "type": "string"
           },
           "seed": {
-            "description": "The seed the result was made with",
+            "description": "The seed the result was made with; 0 for an edit made on Frameleaf Cloud, which keeps its own",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"

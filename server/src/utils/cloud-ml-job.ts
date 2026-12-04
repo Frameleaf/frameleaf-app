@@ -452,6 +452,7 @@ export const CloudMlJobGenerativeSchema = z.object({
     sent: z.object({ width: z.int().min(1), height: z.int().min(1) }),
     canvas: z.object({ width: z.int().min(1), height: z.int().min(1) }),
     box: z.object({ left: z.int().min(0), top: z.int().min(0) }),
+    area: z.object({ width: z.int().min(1), height: z.int().min(1) }),
   }),
 });
 export type CloudMlJobGenerative = z.infer<typeof CloudMlJobGenerativeSchema>;
@@ -523,6 +524,12 @@ export const CloudMlJobSnapshotSchema = z.object({
 export type CloudMlJobSnapshot = z.infer<typeof CloudMlJobSnapshotSchema>;
 
 export const parseCloudMlJobSnapshot = (value: unknown): CloudMlJobSnapshot => CloudMlJobSnapshotSchema.parse(value);
+
+/** The snapshot as stored, or null when it cannot be read. */
+export const safeCloudMlJobSnapshot = (value: unknown): CloudMlJobSnapshot | null => {
+  const parsed = CloudMlJobSnapshotSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+};
 
 const CloudMlJobCostSchema = z.object({
   outcome: z.enum(['charged', 'not_charged', 'refunded']),

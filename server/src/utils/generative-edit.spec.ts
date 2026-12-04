@@ -68,6 +68,7 @@ describe('generative edit helpers', () => {
       sent: { width: 320, height: 200 },
       canvas: { width: 320, height: 200 },
       box: { left: 0, top: 0 },
+      area: { width: 320, height: 200 },
     });
     expect((await sharp(prepared.photo).metadata()).format).toBe('jpeg');
     const master = await pixels(
@@ -127,6 +128,13 @@ describe('generative edit helpers', () => {
     expect([master.width, master.height]).toEqual([400, 400]);
     expect(master.at(200, 10)).toEqual([0, 255, 0]);
     expect(master.at(200, 200)).toEqual([200, 0, 0]);
+  });
+
+  it('refuses an Extend that adds no picture, which Frameleaf Cloud would charge for and fail', async () => {
+    const picture = await solid(400, 400, [0, 0, 0]);
+    await expect(prepareCloudGenerative({ mode: 'extend', picture, extend: { aspect: '1:1' } })).rejects.toThrow(
+      'already this shape',
+    );
   });
 
   it('places a subject from another photo and blends only around it', async () => {
