@@ -31,7 +31,21 @@ export type MediaHistory = { mode: 'all' | 'since' | 'new' | 'recent'; since?: s
 export type MediaQuality = 'best' | '1080' | '720' | 'audio';
 /** What a subscription keeps, per kind the platform offers. A kind left out is kept. */
 export type MediaSaves = Partial<
-  Record<'videos' | 'shorts' | 'live' | 'images' | 'replies' | 'reposts' | 'pins' | 'photos' | 'reels', boolean>
+  Record<
+    | 'videos'
+    | 'shorts'
+    | 'live'
+    | 'images'
+    | 'replies'
+    | 'reposts'
+    | 'pins'
+    | 'photos'
+    | 'reels'
+    // FL-1900: which captions a saved video keeps
+    | 'captions'
+    | 'automaticCaptions',
+    boolean
+  >
 >;
 
 @Table('media_connection')

@@ -46,10 +46,12 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   MediaDownloadError,
   type MediaDownloadInspection,
+  type MediaDownloadedFile,
   MediaDownloaderRepository,
 } from 'src/repositories/media-downloader.repository.js';
 import { MediaImportRepository, MediaItemConflict } from 'src/repositories/media-import.repository.js';
 import { MediaSessionRepository } from 'src/repositories/media-session.repository.js';
+import type { MediaCaptionFile } from 'src/schema/tables/asset-source.table.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import {
@@ -351,6 +353,8 @@ export class MediaImportService {
       pageUrl: mediaPublicUrl(row.pageUrl),
       savedBy: row.subscribed ? ('subscription' as const) : ('download' as const),
       hasPoster: !!row.posterPath,
+      captions: row.captions.map(({ language, automatic }) => ({ language, automatic })),
+      chapters: row.chapters,
       watched: row.watched ?? false,
       position: row.position ?? 0,
     };
@@ -408,6 +412,15 @@ export class MediaImportService {
     const creator = await this.repository.creator(auth.user.id, id);
     return this.picture(kind === 'avatar' ? creator.avatarPath : creator.bannerPath);
   }
+  /** FL-1900: one caption track of a saved video, as WebVTT. */
+  async captions(auth: AuthDto, assetId: string, index: number) {
+    await this.repository.actor(auth, Permission.MediaImportRead);
+    return new FileDownloadResponse({
+      path: await this.repository.caption(auth.user.id, assetId, index),
+      contentType: 'text/vtt',
+      cacheControl: CacheControl.PrivateWithoutCache,
+    });
+  }
   async poster(auth: AuthDto, assetId: string) {
     await this.repository.actor(auth, Permission.MediaImportRead);
     return this.picture(await this.repository.poster(auth.user.id, assetId));
@@ -436,6 +449,27 @@ export class MediaImportService {
         return null;
       }
     }
+  }
+  /**
+   * FL-1900: moves the captions a video came with beside its cover and records them with its chapters.
+   * Like the cover, they are extras: a failure here leaves the saved video without them.
+   */
+  private async keepCaptions(ownerId: string, assetId: string, file: MediaDownloadedFile) {
+    if (file.captions.length === 0 && file.chapters.length === 0) return;
+    const folder = this.pictures(ownerId, 'captions', assetId);
+    const kept: MediaCaptionFile[] = [];
+    try {
+      if (file.captions.length > 0) await mkdir(folder, { recursive: true, mode: 0o700 });
+      for (const [index, caption] of file.captions.entries()) {
+        const path = join(folder, `${index}.vtt`);
+        await rename(caption.path, path);
+        kept.push({ language: caption.language, automatic: caption.automatic, path });
+      }
+      if (await this.repository.setCaptions(ownerId, assetId, file.entry, kept, file.chapters)) return;
+    } catch (error) {
+      this.logger.warn(`Captions for ${assetId} were not kept: ${error}`);
+    }
+    await rm(folder, { recursive: true, force: true });
   }
   private pictures(ownerId: string, ...folders: string[]) {
     return join(StorageCore.getFolderLocation(StorageFolder.Thumbnails, ownerId), 'media-creators', ...folders);
@@ -677,6 +711,8 @@ export class MediaImportService {
         await this.repository.transition(authority, 'downloading');
         let reported = 0;
         const maxBytes = (await this.uploads.limits()).maxSize;
+        const captions =
+          item.entry.kind === 'video' ? await this.repository.captionRequest(row.ownerId, row.subscriptionId) : undefined;
         const files = await this.extract(row, item.entry.provider, (signal) =>
           this.downloader.download(item.entry, {
             directory,
@@ -684,6 +720,7 @@ export class MediaImportService {
             signal,
             streamMp4: row.streamMp4,
             quality: row.quality,
+            captions,
             maxBytes,
             onProgress: (bytes, phase) => {
               if (bytes > reported) {
@@ -712,6 +749,7 @@ export class MediaImportService {
           cover &&
           (await this.keepPicture(row, item.entry.provider, cover, this.pictures(row.ownerId, 'posters'), assetId));
         if (poster) await this.repository.setPoster(row.ownerId, assetId, item.entry, poster);
+        await this.keepCaptions(row.ownerId, assetId, files[0]);
       } catch (error) {
         await pendingProgress;
         if (signal?.aborted || error instanceof MediaCapacityWait || isLockContention(error)) throw error;

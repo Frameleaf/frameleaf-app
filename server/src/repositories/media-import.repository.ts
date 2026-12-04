@@ -16,7 +16,11 @@ import type {
   MediaSubscriptionCreateDto,
   MediaSubscriptionUpdateDto,
 } from 'src/dtos/media-import.dto.js';
-import type { MediaDownloadInspection } from 'src/repositories/media-downloader.repository.js';
+import type { MediaCaptionRequest, MediaDownloadInspection } from 'src/repositories/media-downloader.repository.js';
+import type { MediaCaptionFile, MediaChapter } from 'src/schema/tables/asset-source.table.js';
+import type { UserMetadataItem } from 'src/types.js';
+import { notificationLocaleOf } from 'src/utils/notification-locale.js';
+import { getPreferences } from 'src/utils/preferences.js';
 import type { DB } from 'src/schema/index.js';
 import type {
   MediaConnectionTable,
@@ -1077,6 +1081,8 @@ export class MediaImportRepository {
       'source.playlistTitle',
       'source.pageUrl',
       'source.posterPath',
+      'source.captions',
+      'source.chapters',
       'watch.watched',
       'watch.position',
       sql<boolean>`exists (select 1 from media_import_item item join media_import operation on operation.id = item."importId"
@@ -1156,6 +1162,72 @@ export class MediaImportRepository {
       )
       .returning('id')
       .executeTakeFirst();
+  }
+  /**
+   * FL-1900: the captions and chapters a saved video came with, set once by the import that saved it.
+   * Returns null when the source was not this import's, so the caller removes the files it brought.
+   */
+  setCaptions(
+    ownerId: string,
+    assetId: string,
+    entry: MediaImportItem['entry'],
+    captions: MediaCaptionFile[],
+    chapters: MediaChapter[],
+  ) {
+    return this.db
+      .updateTable('asset_source')
+      .set({ captions, chapters })
+      .where('assetId', '=', assetId)
+      .where('provider', '=', entry.provider)
+      .where('postId', '=', entry.postId)
+      .where('attachmentId', '=', entry.attachmentId)
+      .where(sql<boolean>`captions = '[]'::jsonb and chapters = '[]'::jsonb`)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('asset')
+            .select('asset.id')
+            .whereRef('asset.id', '=', 'asset_source.assetId')
+            .where('asset.ownerId', '=', ownerId),
+        ),
+      )
+      .returning('id')
+      .executeTakeFirst();
+  }
+  /** One caption file of a saved video, by its place in the list the item response gives. */
+  async caption(ownerId: string, assetId: string, index: number) {
+    const row = await this.creatorSources(ownerId)
+      .select('source.captions')
+      .where('asset.id', '=', assetId)
+      .executeTakeFirst();
+    const path = row?.captions[index]?.path;
+    if (!path) throw new NotFoundException('Captions unavailable');
+    return path;
+  }
+  /**
+   * Which captions a download keeps: a subscription's own switches (both on unless turned off), and
+   * automatic captions only in the owner's account language.
+   */
+  async captionRequest(ownerId: string, subscriptionId: string | null): Promise<MediaCaptionRequest> {
+    const saves = subscriptionId
+      ? (await this.db
+          .selectFrom('media_subscription')
+          .select('saves')
+          .where('ownerId', '=', ownerId)
+          .where('id', '=', subscriptionId)
+          .executeTakeFirst())?.saves
+      : undefined;
+    const metadata = (await this.db
+      .selectFrom('user_metadata')
+      .select(['key', 'value'])
+      .where('userId', '=', ownerId)
+      .execute()) as UserMetadataItem[];
+    const locale = notificationLocaleOf(getPreferences(metadata));
+    return {
+      creator: saves?.captions !== false,
+      automatic: saves?.automaticCaptions !== false,
+      languages: [locale.split('-')[0]],
+    };
   }
   async poster(ownerId: string, assetId: string) {
     const row = await this.creatorSources(ownerId)

@@ -29,6 +29,12 @@ MIME_TYPES = {
     "m4v": "video/mp4", "mkv": "video/x-matroska", "mov": "video/quicktime", "mp4": "video/mp4",
     "mpeg": "video/mpeg", "mpg": "video/mpeg", "webm": "video/webm", "wmv": "video/x-ms-wmv",
 }
+# FL-1900: a saved video keeps the site's captions and chapters beside it.
+CAPTION_BYTES = 2 * 1024 * 1024
+CAPTION_TRACKS = 8
+CHAPTERS = 200
+UNTITLED = re.compile(r"<Untitled Chapter \d+>")
+LANGUAGE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}")
 
 
 def execute(command, *arguments):
@@ -216,7 +222,78 @@ def selected_video(ydl, entry, source, verify_identity):
     return info
 
 
-def download_video(extraction, entry, limit, progress, gallery_session=None):
+def base_language(code):
+    return code.split("-")[0].lower()
+
+
+def caption_choices(info, wanted):
+    """The creator's own captions, then the site's automatic ones in the owner's languages only.
+
+    A language the creator captioned is not taken again as automatic. The owner's languages come first,
+    and at most CAPTION_TRACKS are kept.
+    """
+    if not isinstance(wanted, dict):
+        return []
+    languages = [base_language(code) for code in wanted.get("languages") or () if isinstance(code, str) and LANGUAGE.fullmatch(code)]
+    sources = []
+    if wanted.get("creator"):
+        sources.append((info.get("subtitles"), False))
+    if wanted.get("automatic"):
+        sources.append((info.get("automatic_captions"), True))
+    chosen, taken = [], set()
+    for tracks, automatic in sources:
+        if not isinstance(tracks, dict):
+            continue
+        # YouTube lists the spoken language's automatic track as "<code>-orig" beside machine translations.
+        codes = sorted((code for code in tracks if isinstance(code, str) and LANGUAGE.fullmatch(code)),
+                       key=lambda code: not code.endswith("-orig"))
+        for code in codes:
+            base = base_language(code)
+            if automatic and (base not in languages or base in taken):
+                continue
+            vtt = next((item for item in tracks[code] or () if isinstance(item, dict)
+                        and item.get("ext") == "vtt" and http_url(item.get("url"))), None)
+            if vtt:
+                taken.add(base)
+                chosen.append((code.removesuffix("-orig"), automatic, vtt))
+    chosen.sort(key=lambda item: base_language(item[0]) not in languages)
+    return chosen[:CAPTION_TRACKS]
+
+
+def fetch_captions(ydl, info, wanted):
+    """Captions are extras: one that cannot be fetched or is not WebVTT is left out, never failing the video."""
+    kept = []
+    for code, automatic, track in caption_choices(info, wanted):
+        try:
+            _, content = read_http(ydl, track["url"], track.get("http_headers") or {}, CAPTION_BYTES)
+        except Exception:  # noqa: BLE001 - network, size and extractor errors all mean "no captions"
+            continue
+        if not content.removeprefix(b"\xef\xbb\xbf").startswith(b"WEBVTT"):
+            continue
+        name = f"captions-{len(kept)}.vtt"
+        Path(name).write_bytes(content)
+        kept.append({"filename": name, "language": code, "automatic": automatic})
+    return kept
+
+
+def chapters_of(info):
+    chapters = []
+    for chapter in info.get("chapters") or ():
+        if not isinstance(chapter, dict):
+            continue
+        start, title = chapter.get("start_time"), chapter.get("title")
+        # yt-dlp fills gaps with its own "<Untitled Chapter N>"; those are not the creator's.
+        if (isinstance(start, (int, float)) and not isinstance(start, bool) and math.isfinite(start)
+                and 0 <= start < 10_000_000 and isinstance(title, str) and title.strip()
+                and not UNTITLED.fullmatch(title.strip())):
+            chapters.append({"startMs": round(start * 1000), "title": title.strip()[:200]})
+    chapters.sort(key=lambda chapter: chapter["startMs"])
+    unique = [chapter for index, chapter in enumerate(chapters)
+              if index == 0 or chapter["startMs"] != chapters[index - 1]["startMs"]]
+    return unique[:CHAPTERS]
+
+
+def download_video(extraction, entry, limit, progress, gallery_session=None, captions=None):
     source = entry.get("mediaUrl") or entry.get("extractionUrl") or entry["pageUrl"]
     with extraction.youtube(gallery_session=gallery_session) as ydl:
         info = selected_video(ydl, entry, source, verify_identity=not entry.get("mediaUrl"))
@@ -272,7 +349,8 @@ def download_video(extraction, entry, limit, progress, gallery_session=None):
         duration = info.get("duration")
         if not isinstance(duration, (int, float)) or not math.isfinite(duration):
             duration = None
-        return paths, extensions, stream, used, duration, required
+        extras = {"captions": fetch_captions(ydl, info, captions), "chapters": chapters_of(info)}
+        return paths, extensions, stream, used, duration, required, extras
 
 
 def download(extraction, request, emit):
@@ -315,13 +393,15 @@ def download_attachment(extraction, request, emit, entry, session, fields):
     if kind == "image":
         raise BridgeError("unsupported")
 
+    extras = {}
     if direct:
         media_format, codecs = probe(path, kind)
         extension = media_extension(media_format, extension, kind)
         paths, extensions, stream, size, duration = [(path, codecs)], [extension], extension == "ts", check_bytes(path, limit), None
         required = codecs & {"video", "audio"}
     else:
-        paths, extensions, stream, size, duration, required = download_video(extraction, entry, limit, progress, session)
+        paths, extensions, stream, size, duration, required, extras = download_video(
+            extraction, entry, limit, progress, session, request.get("captions"))
         if request.get("quality") == "audio":
             kind = "audio"
             required.discard("video")
@@ -354,4 +434,5 @@ def download_attachment(extraction, request, emit, entry, session, fields):
         raise BridgeError("incomplete")
     check_bytes(output, limit)
     mime_type = "audio/mp4" if kind == "audio" and extension == "mp4" else MIME_TYPES[extension]
-    return [{"filename": output.name, "mimeType": mime_type}]
+    # Only present when the site had them, so a video without either reads exactly as before.
+    return [{"filename": output.name, "mimeType": mime_type, **{key: value for key, value in extras.items() if value}}]
