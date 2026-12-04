@@ -183,6 +183,8 @@ In every style the covered pixels become fully opaque, so the shape of text or a
 
 Redact operations run **before** every other Clean Up operation, so a clone or heal that copies from the area copies the hidden version, and **again after** them, so nothing listed later paints over it. The other operations keep their order between the two passes. When no other Clean Up operation is enabled, Redact runs once. Geometry, tone, masks and detail then apply as usual; none of them can bring hidden pixels back, because they no longer exist in the image. Previews, thumbnails and downloads of the version are made from that render.
 
+Redact changes the version, never the original. A shared link keeps serving the original when it allows downloads (owner decision, 2026-12-03), so to share a photo with its areas hidden, share a download of the redacted version. The editor says so.
+
 HDR revisions (versions 3 to 6) refuse Redact (`develop_renderer_unsupported`): their renderers are pinned and predate it.
 
 A Remove fill is an artifact made before rendering, from the original image (see Clean Up). Its inpainting may have seen a nearby redacted area as context. The fill only paints inside its own area, and the second Redact pass covers any overlap with the redacted area, but a client that needs the strongest guarantee should not place a Remove area next to a redacted one.
