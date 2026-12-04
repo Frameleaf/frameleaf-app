@@ -2623,6 +2623,54 @@ describe(AssetDevelopService.name, () => {
         expect(developRepository.setCurrent).not.toHaveBeenCalled();
       });
 
+      it('removes a generated master when the edit is cancelled before it is published', async () => {
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(64, 48),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+        developRepository.isCancelRequested.mockImplementation(() =>
+          Promise.resolve(mocks.storage.createFile.mock.calls.length > 0),
+        );
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Skipped);
+
+        const [master] = mocks.storage.createFile.mock.calls[0];
+        expect(developRepository.update).toHaveBeenCalledWith('generated', {
+          masterPath: null,
+          renditionChecksum: null,
+        });
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
+        expect(developRepository.setCurrent).not.toHaveBeenCalled();
+      });
+
+      it('removes a generated master when the original changed while it was made', async () => {
+        developRepository.get.mockResolvedValue(
+          revisionStub({
+            id: 'generated',
+            assetId: asset.id,
+            kind: AssetDevelopRevisionKind.External,
+            status: AssetDevelopRevisionStatus.Queued,
+            sourceChecksum: Buffer.alloc(32, 3),
+          }),
+        );
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(64, 48),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Failed);
+
+        const [master] = mocks.storage.createFile.mock.calls[0];
+        expect(developRepository.update).toHaveBeenCalledWith('generated', { masterPath: null });
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
+      });
+
       it('refuses a picture of the wrong size from the worker', async () => {
         mocks.machineLearning.generativeEditLocal.mockResolvedValue({
           png: await png(32, 32),

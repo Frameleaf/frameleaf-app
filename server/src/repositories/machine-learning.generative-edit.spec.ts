@@ -57,8 +57,17 @@ describe('generativeEditLocal (FL-871)', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('says plainly when the worker does not answer', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+    const error = await repo()
+      .generativeEditLocal(request)
+      .catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(GenerativeEditUnavailableError);
+    expect((error as GenerativeEditUnavailableError).reason).toBe('unreachable');
+  });
+
   it('refuses a malformed answer', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ png: '!!', width: 0, height: 1 })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ png: '', width: 0, height: 1 })));
     await expect(repo().generativeEditLocal(request)).rejects.toThrow();
   });
 });

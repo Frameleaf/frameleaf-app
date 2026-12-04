@@ -83,7 +83,7 @@ import { MediaRepository } from 'src/repositories/media.repository.js';
 import { type DevelopExport, PhotoToolsRepository } from 'src/repositories/photo-tools.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
-import { isGranted, requireAccess } from 'src/utils/access.js';
+import { checkAccess, isGranted, requireAccess } from 'src/utils/access.js';
 import { getConfig } from 'src/utils/config.js';
 import {
   DARKTABLE_RENDERER_VERSION,
@@ -210,6 +210,7 @@ class DevelopSourceChanged extends Error {}
 /** FL-871: the `software` of a generative version, and the largest picture sent to the worker. */
 const GENERATIVE_SOFTWARE = 'Frameleaf Generate';
 const GENERATIVE_MAX_EDGE = 8192;
+const GENERATIVE_HEARTBEAT_MS = 60_000;
 const GENERATIVE_LABELS: Record<string, string> = {
   extend: 'Extended',
   relight: 'Relit',
@@ -698,6 +699,8 @@ export class AssetDevelopService {
       hdrMaster: `${outputs.hdrMaster}.tmp`,
       hdrPreview: `${outputs.hdrPreview}.tmp`,
     };
+    // FL-871: a generative master made in this attempt, removed again if the attempt is cancelled or loses its claim.
+    const made: { master?: string } = {};
     try {
       const parsed = external ? undefined : assertRenderableDevelopRecipe(revision.recipe);
       const motion =
@@ -710,7 +713,7 @@ export class AssetDevelopService {
       const publication: AssetDevelopRevisionUpdate = external
         ? await this.renderExternal(
             // FL-871: a generative version's master is made by the ML worker before its preview is rendered.
-            revision.masterPath ? revision : await this.generateMaster(revision, source),
+            revision.masterPath ? revision : await this.generateMaster(revision, source, made),
             sourceChecksum,
             outputs.preview,
             tmp.preview,
@@ -733,6 +736,7 @@ export class AssetDevelopService {
       // claim, or was cancelled at the last moment, leaves the previous working version current.
       if (run && !(await run.validate())) {
         if (!external) await this.discard([...Object.values(tmp), ...Object.values(outputs)]);
+        await this.dropGenerated(id, made.master);
         return JobStatus.Skipped;
       }
       if (
@@ -822,14 +826,17 @@ export class AssetDevelopService {
         return JobStatus.Skipped;
       }
       if (error instanceof DevelopRenderCancelled || error instanceof BatchDevelopCancelled) {
+        await this.dropGenerated(id, made.master);
         await this.assetDevelopRepository.update(id, { status: AssetDevelopRevisionStatus.Cancelled, progress: 0 });
         await run?.cancelled();
         return JobStatus.Skipped;
       }
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
       const permanent = error instanceof DevelopSourceChanged || error instanceof BadRequestException;
+      // A master generated in this attempt is the version's now: a permanent failure removes it like any other.
+      const failed = made.master ? { ...revision, masterPath: made.master } : revision;
       if (run) {
-        return this.failTracked(run, revision, message, permanent, error instanceof DevelopSourceChanged);
+        return this.failTracked(run, failed, message, permanent, error instanceof DevelopSourceChanged);
       }
       if (!permanent && revision.attempts <= MEDIA_OPERATION_AUTO_RETRIES) {
         this.logger.warn(`Develop render of revision ${id} failed, retrying once: ${message}`);
@@ -851,11 +858,11 @@ export class AssetDevelopService {
           id,
           error instanceof DevelopSourceChanged ? 'source_changed' : 'render_failed',
         );
-      if (external && permanent && revision.masterPath) {
+      if (external && permanent && failed.masterPath) {
         // A file that no longer answers the original (or is gone) can never become a version.
         if (Number(revision.batchChargedBytes) > 0) await this.assetDevelopRepository.releaseBatchMaster(id);
         else await this.assetDevelopRepository.update(id, { masterPath: null });
-        await this.discard([revision.masterPath]);
+        await this.discard([failed.masterPath]);
       }
       return JobStatus.Failed;
     }
@@ -1483,10 +1490,18 @@ export class AssetDevelopService {
    * beside the original, which is only read. A worker that cannot make generative edits fails the render with a
    * clear message; the job's retry asks again.
    */
-  private async generateMaster(revision: AssetDevelopRevision, source: DevelopSource): Promise<AssetDevelopRevision> {
+  private async generateMaster(
+    revision: AssetDevelopRevision,
+    source: DevelopSource,
+    made: { master?: string },
+  ): Promise<AssetDevelopRevision> {
     const edit = await this.assetDevelopRepository.getGenerativeEditOfRevision(revision.id);
     if (!edit) throw new DevelopSourceChanged('The developed file of this version is missing');
-    const signal = jobSignal();
+    // The worker may take many minutes (the first edit downloads the model). The heartbeat keeps the render's lease,
+    // and a cancel or a lost claim it finds stops the request to the worker.
+    const stop = new AbortController();
+    const outer = jobSignal();
+    const signal = outer ? AbortSignal.any([outer, stop.signal]) : stop.signal;
     const asset = { id: revision.assetId, ownerId: revision.ownerId };
     const params = edit.params as {
       steps?: number;
@@ -1507,6 +1522,15 @@ export class AssetDevelopService {
     let reference: Buffer | undefined;
     let referenceMask: Buffer | undefined;
     if (edit.referenceAssetId && params.referenceMaskArtifactId) {
+      // Checked again now: a partner may have stopped sharing, or the photo become Locked, since it was asked for.
+      const owner = { user: { id: edit.ownerId } } as AuthDto;
+      const readable = await checkAccess(this.accessRepository, {
+        auth: owner,
+        permission: Permission.AssetRead,
+        ids: [edit.referenceAssetId],
+      });
+      if (!readable.has(edit.referenceAssetId))
+        throw new BadRequestException('The photo to take the subject from is no longer shared with you');
       await this.requireGenerativeReference(edit.referenceAssetId);
       const referenceSource = await this.assetJobRepository.getForGenerateThumbnailJob(edit.referenceAssetId);
       if (!referenceSource) throw new BadRequestException('The photo to take the subject from is not available');
@@ -1520,6 +1544,13 @@ export class AssetDevelopService {
       );
     }
     await this.progress(revision.id, 10);
+    let stopped: unknown;
+    const heartbeat = globalThis.setInterval(() => {
+      this.progress(revision.id, 10).catch((error: unknown) => {
+        stopped ??= error;
+        stop.abort(error);
+      });
+    }, GENERATIVE_HEARTBEAT_MS);
     let result;
     try {
       result = await this.machineLearningRepository.generativeEditLocal(
@@ -1540,15 +1571,18 @@ export class AssetDevelopService {
         signal,
       );
     } catch (error) {
+      if (stopped) throw stopped;
       if (error instanceof GenerativeEditUnavailableError)
         throw new Error(
           `This server cannot make generative edits now${error.reason ? ` (${error.reason})` : ''}; retry once its machine learning worker can`,
           { cause: error },
         );
       throw error;
+    } finally {
+      clearInterval(heartbeat);
     }
-    const made = await sharp(result.png, { failOn: 'warning', limitInputPixels: 16_384 * 16_384 }).metadata();
-    if (made.format !== 'png' || made.width !== result.width || made.height !== result.height)
+    const picture = await sharp(result.png, { failOn: 'warning', limitInputPixels: 16_384 * 16_384 }).metadata();
+    if (picture.format !== 'png' || picture.width !== result.width || picture.height !== result.height)
       throw new Error('The machine learning worker returned an invalid picture');
 
     const masterPath = path.join(
@@ -1557,6 +1591,7 @@ export class AssetDevelopService {
     );
     this.storageRepository.mkdirSync(path.dirname(masterPath));
     await this.storageRepository.createFile(masterPath, result.png);
+    made.master = masterPath;
     const renditionChecksum = await this.cryptoRepository.hashFile(masterPath, 'sha256');
     await this.assetDevelopRepository.update(revision.id, { masterPath, renditionChecksum });
     await this.assetDevelopRepository.setGenerativeEditResult(edit.id, result.model, 'local');
@@ -1578,6 +1613,13 @@ export class AssetDevelopService {
         .png()
         .toBuffer();
     });
+  }
+
+  /** FL-871: a generated master whose attempt was cancelled or lost its claim is removed, never left unsealed. */
+  private async dropGenerated(id: string, master: string | undefined) {
+    if (!master) return;
+    await this.assetDevelopRepository.update(id, { masterPath: null, renditionChecksum: null });
+    await this.discard([master]);
   }
 
   /** A mask artifact as a greyscale PNG the size of the picture it covers. */

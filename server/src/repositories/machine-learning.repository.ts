@@ -683,7 +683,8 @@ export type GenerativeEditStatus = { available: boolean; reason: string | null }
 // The first edit downloads the 33 GB model before it generates; a 16 GB card then takes minutes at 4 megapixels.
 const GENERATIVE_EDIT_DEADLINE_MS = 60 * 60 * 1000;
 // A whole-photo edit comes back at the photo's size: at most 8,192 pixels a side as an RGB PNG.
-const GENERATIVE_EDIT_MAX_RESPONSE_BYTES = 384 * 1024 * 1024;
+// ponytail: JSON + base64 costs a few copies of this in memory; a raw image/png answer is the upgrade if it bites.
+const GENERATIVE_EDIT_MAX_RESPONSE_BYTES = 256 * 1024 * 1024;
 
 /** FL-923: the worker task that finds the prints on a flatbed scan. It is plain image processing: no model file. */
 export const SCAN_SPLIT_MODEL_NAME = 'frameleaf-scan-split';
@@ -1878,13 +1879,20 @@ export class MachineLearningRepository implements RestorationInference {
       if (data) form.append(name, new Blob([new Uint8Array(data)]));
     }
     const deadline = AbortSignal.timeout(GENERATIVE_EDIT_DEADLINE_MS);
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      body: form,
-      headers: this.authHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
-      redirect: 'error',
-      signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
-    });
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        body: form,
+        headers: this.authHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
+        redirect: 'error',
+        signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
+      });
+    } catch (error) {
+      // A stopped job is passed on; a worker that is down or refuses the connection says so plainly.
+      if (signal?.aborted) throw error;
+      throw new GenerativeEditUnavailableError('The machine learning worker did not answer', 'unreachable');
+    }
     if (!response.ok) {
       const detail = await response.json().catch(() => null);
       const reason = typeof detail?.reason === 'string' ? detail.reason.slice(0, 64) : null;
@@ -1913,7 +1921,8 @@ export class MachineLearningRepository implements RestorationInference {
     }
     const result = z
       .object({
-        png: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/),
+        // Decoded once below and checked as a PNG by the caller; no second pass over a string this large.
+        png: z.string().min(1),
         width: z.int().min(1).max(16_384),
         height: z.int().min(1).max(16_384),
         seed: z.int().min(0),
