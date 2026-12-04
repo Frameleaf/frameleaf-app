@@ -2738,6 +2738,23 @@ describe(AssetDevelopService.name, () => {
           expect(developRepository.createGenerativeEdit).not.toHaveBeenCalled();
         });
 
+        it('records no seed or steps for Frameleaf Cloud, which keeps its own', async () => {
+          await expect(
+            sut.estimateGenerativeEdit(authStub.user1, asset.id, {
+              mode: 'relight',
+              prompt: '',
+              seed: 4,
+              destinationId: DESTINATION,
+            }),
+          ).rejects.toBeInstanceOf(BadRequestException);
+          await sut.estimateGenerativeEdit(authStub.user1, asset.id, {
+            mode: 'relight',
+            prompt: '',
+            destinationId: DESTINATION,
+          });
+          expect(cloud.estimateGenerative.mock.calls[0][1].generative.request.seed).toBe(0);
+        });
+
         it('keeps the edit on this server when its own card can make it', async () => {
           mocks.machineLearning.generativeEditStatusLocal.mockResolvedValue({ available: true, reason: null });
 
@@ -2778,6 +2795,39 @@ describe(AssetDevelopService.name, () => {
             reason: null,
           });
           expect(result.edits[0].cloudJobId).toBe('cloud-job');
+        });
+
+        it('never renders a Cloud version before its edit arrives', async () => {
+          developRepository.get.mockResolvedValue(
+            revisionStub({
+              id: 'generated',
+              assetId: asset.id,
+              kind: AssetDevelopRevisionKind.External,
+              status: AssetDevelopRevisionStatus.Saved,
+              masterPath: null,
+            }),
+          );
+          developRepository.getGenerativeEditOfRevision.mockResolvedValue(editStub({ destination: 'cloud' }));
+
+          await expect(sut.render(authStub.user1, asset.id, 'generated')).rejects.toBeInstanceOf(ConflictException);
+          expect(mocks.job.queue).not.toHaveBeenCalled();
+        });
+
+        it('cancels a Cloud edit whose job was never created', async () => {
+          developRepository.getGenerativeEdit.mockResolvedValue(editStub({ destination: 'cloud' }));
+          mocks.mediaOperation.getLatestBySubject.mockResolvedValue([]);
+          developRepository.get.mockResolvedValue(
+            revisionStub({ id: 'generated', assetId: asset.id, status: AssetDevelopRevisionStatus.Cancelled }),
+          );
+
+          await sut.cancelGenerativeEdit(authStub.user1, asset.id, editStub().id);
+
+          expect(mocks.mediaOperation.requestCancel).not.toHaveBeenCalled();
+          expect(developRepository.settleCloudGenerative).toHaveBeenCalledWith(
+            'generated',
+            AssetDevelopRevisionStatus.Cancelled,
+            null,
+          );
         });
 
         it('cancelling a Cloud edit stops its job and its version', async () => {

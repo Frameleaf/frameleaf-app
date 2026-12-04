@@ -369,6 +369,18 @@ export class AssetDevelopService {
     ) {
       return this.toRevisionDto(revision);
     }
+    if (revision.kind === AssetDevelopRevisionKind.External && !revision.masterPath) {
+      // FL-906: Frameleaf Cloud makes this version's master; rendering it here would throw the paid edit away
+      const generative = await this.assetDevelopRepository.getGenerativeEditOfRevision(revision.id);
+      if (generative?.destination === 'cloud') {
+        throw new ConflictException({
+          message: 'Frameleaf Cloud is making this version; it is ready when the edit arrives',
+          error: 'Conflict',
+          statusCode: HttpStatus.CONFLICT,
+          code: 'generative-cloud-pending',
+        });
+      }
+    }
     return this.queueRender(revision, asset.originalFileName);
   }
 
@@ -1471,10 +1483,11 @@ export class AssetDevelopService {
   async cancelGenerativeEdit(auth: AuthDto, assetId: string, editId: string): Promise<AssetGenerativeEditResponseDto> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     const edit = await this.requireGenerativeEdit(assetId, editId);
-    const job = edit.destination === 'cloud' ? await this.cloudJobOf(edit.revisionId) : undefined;
-    if (job) {
-      // FL-906: the Cloud job is stopped (what ran is settled by Frameleaf Cloud) and the version waits no longer
-      await this.mediaOperationRepository.requestCancel(job.id, edit.ownerId);
+    if (edit.destination === 'cloud') {
+      // FL-906: the Cloud job, if one was created, is stopped (what ran is settled by Frameleaf Cloud), and the
+      // version waits no longer
+      const job = await this.cloudJobOf(edit.revisionId);
+      if (job) await this.mediaOperationRepository.requestCancel(job.id, edit.ownerId);
       await this.assetDevelopRepository.settleCloudGenerative(
         edit.revisionId,
         AssetDevelopRevisionStatus.Cancelled,
@@ -1531,6 +1544,8 @@ export class AssetDevelopService {
       });
     }
     if (!this.cloudMlJobService) throw new BadRequestException('Frameleaf Cloud is not set up on this server');
+    if (dto.seed !== undefined || dto.steps !== undefined)
+      throw new BadRequestException('Frameleaf Cloud chooses its own seed and steps; send the edit without them');
     const source = await this.assetJobRepository.getForGenerateThumbnailJob(assetId);
     if (!source) throw new NotFoundException('Asset not found');
     if (await isLockedPath(source.originalPath))
@@ -1633,9 +1648,9 @@ export class AssetDevelopService {
           request: {
             prompt: dto.prompt,
             label: generativeLabel(dto),
-            seed: dto.seed ?? randomInt(0, 2_147_483_647),
+            // Frameleaf Cloud keeps its seed and steps to itself: 0 records that none is known here
+            seed: 0,
             params: {
-              ...(dto.steps !== undefined && { steps: dto.steps }),
               ...(dto.extend && { extend: dto.extend }),
               ...(dto.placement && { placement: dto.placement }),
               ...(dto.maskArtifactId && { maskArtifactId: dto.maskArtifactId }),

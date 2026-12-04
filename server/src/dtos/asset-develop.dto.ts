@@ -1091,7 +1091,9 @@ const AssetGenerativeEditResponseSchema = z
     revisionId: z.uuidv4().describe('The develop version the result is, beside the original'),
     mode: z.string().describe('instruct, extend, relight, sky or transfer; new kinds may be added'),
     prompt: z.string().describe('What the person typed'),
-    seed: z.int().describe('The seed the result was made with'),
+    seed: z
+      .int()
+      .describe('The seed the result was made with; 0 for an edit made on Frameleaf Cloud, which keeps its own'),
     model: z.string().nullable().describe('The model that made the result, once it has'),
     destination: z.string().nullable().describe('Where it was made, once it has: "local" is this server'),
     referenceAssetId: z.uuidv4().nullable().describe('For transfer: the photo the subject came from'),
