@@ -27,6 +27,10 @@ def get_model_class(model_name: str, model_type: ModelType, model_task: ModelTas
         from frameleaf_ml.models.inpaint import InpaintModel
 
         return InpaintModel
+    if model_task == ModelTask.GENERATIVE_EDIT and model_type == ModelType.VISUAL:
+        from frameleaf_ml.models.generative_edit import GenerativeEditModel
+
+        return GenerativeEditModel
     if model_task == ModelTask.SCAN_SPLIT and model_type == ModelType.VISUAL:
         from frameleaf_ml.models.scan_split import ScanSplitModel
 

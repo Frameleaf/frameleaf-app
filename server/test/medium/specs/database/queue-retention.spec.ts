@@ -1,5 +1,7 @@
 import { CompiledQuery, Kysely, sql } from 'kysely';
+import { PostgresJSDialect } from 'kysely-postgres-js';
 import { randomUUID } from 'node:crypto';
+import { createQueueClient } from 'src/queue/connection.js';
 import { foldOpenRunsPage, pruneQueueHistory, pruneQueueHistoryPage } from 'src/queue/retention.js';
 import { aggregateRun, listRuns, readFolded, readSurroundings } from 'src/queue/run-query.js';
 import { finishRuns } from 'src/queue/run-summary.js';
@@ -277,6 +279,36 @@ describe('bounded PostgreSQL queue history', () => {
     for (let page = 0; page < 3; page++) expect(await pruneQueueHistory(db)).toBe(250);
     expect(await pruneQueueHistory(db)).toBe(0);
     expect((await sql`select id from job where queue=${queue}`.execute(db)).rows).toEqual([]);
+  });
+
+  it("moves past a page of jobs that share one microsecond on the coordinator's own connection", async () => {
+    // A bare postgres() client sent `${text}::timestamptz` as a millisecond Date: the cursor fell behind these
+    // 300 rows and the sweep read the same 250 forever, so the finished job after them was never deleted.
+    const name = `frameleaf_${randomUUID().replaceAll('-', '')}`;
+    const own = await getKyselyDB(name.slice('frameleaf_'.length));
+    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    url.pathname = `/${name}`;
+    const coordinator = new Kysely<any>({
+      dialect: new PostgresJSDialect({ postgres: createQueueClient({ connectionType: 'url', url: url.href }, 1) }),
+    });
+    try {
+      await new SqlQueueStore(own).initialize([queue], worker);
+      // held by children still pending, as the parents of an unfinished photo are
+      await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","finishedAt")
+        select md5('held:' || n)::uuid,${queue},'parent','{}','completed',true,600000,
+          '2026-11-11 21:08:17.509899+00'::timestamptz from generate_series(1,300) n`.execute(own);
+      await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","parentId")
+        select gen_random_uuid(),${queue},'child','{}','pending',true,600000,md5('held:' || n)::uuid
+        from generate_series(1,300) n`.execute(own);
+      await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","finishedAt")
+        values (gen_random_uuid(),${queue},'due','{}','completed',true,600000,'2026-11-11 21:08:18+00')`.execute(own);
+
+      expect(await pruneQueueHistoryPage(coordinator)).toMatchObject({ pruned: 0, fullPage: true });
+      expect(await pruneQueueHistoryPage(coordinator)).toMatchObject({ pruned: 1, fullPage: false });
+    } finally {
+      await coordinator.destroy();
+      await own.destroy();
+    }
   });
 
   it('rolls the candidate cursor back when deletion fails and retries that same page', async () => {

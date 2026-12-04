@@ -29,7 +29,9 @@ vi.mock('node:worker_threads', () => ({
   },
   workerData: undefined,
 }));
-vi.mock('postgres', () => ({ default: () => ({ end: vi.fn().mockResolvedValue(undefined) }) }));
+vi.mock('src/queue/connection.js', () => ({
+  createQueueClient: () => ({ end: vi.fn().mockResolvedValue(undefined) }),
+}));
 vi.mock('src/queue/store.js', () => ({
   SqlQueueStore: class {
     constructor() {
