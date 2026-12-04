@@ -1,4 +1,11 @@
-import { createDraft, changeDraft, normalizeRecipe, toServerRecipe, undoDraft } from '$lib/frameleaf/editor-draft';
+import {
+  changeDraft,
+  createDraft,
+  initialRecipe,
+  normalizeRecipe,
+  toServerRecipe,
+  undoDraft,
+} from '$lib/frameleaf/editor-draft';
 import {
   addRedactStroke,
   appendPoint,
@@ -123,5 +130,19 @@ describe('Redact brush (FL-828)', () => {
     draft = undoDraft(draft);
     expect(toServerRecipe(draft.recipe).cleanup).toEqual(wire.cleanup);
     expect(toServerRecipe(createDraft({ version: 1 }).recipe)).not.toHaveProperty('cleanup');
+  });
+
+  it("never sends the editor's own redactions field, only cleanup", () => {
+    // a draft started from the defaults (not the wire) builds its envelope from the editor's fields
+    let draft = createDraft(initialRecipe(), false);
+    draft = changeDraft(draft, {
+      redactions: addRedactStroke([], stroke(), options({ newId: () => 'r-1' }))!,
+    });
+    const wire = toServerRecipe(draft.recipe);
+    expect(wire).not.toHaveProperty('redactions');
+    expect(wire.cleanup).toEqual([expect.objectContaining({ id: 'r-1', method: 'redact' })]);
+    // an envelope kept with a stale copy doesn't bring it back
+    const stale = normalizeRecipe({ ...draft.recipe, opaqueRecipe: { version: 1, redactions: ['old'] } }, false);
+    expect(toServerRecipe(stale)).not.toHaveProperty('redactions');
   });
 });

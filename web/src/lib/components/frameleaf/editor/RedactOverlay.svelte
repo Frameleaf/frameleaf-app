@@ -34,6 +34,8 @@
 
   let layer = $state<HTMLDivElement>();
   let live = $state<[number, number][] | null>(null);
+  // the one pointer that owns the stroke being painted; others are ignored until it lifts
+  let owner: number | null = null;
   const shorter = $derived(Math.min(width, height));
 
   const at = (event: PointerEvent): [number, number] | null => {
@@ -47,7 +49,7 @@
   const step = $derived((radius / 3) * (shorter / Math.max(width, height)));
 
   const down = (event: PointerEvent) => {
-    if (disabled || event.button !== 0) {
+    if (disabled || event.button !== 0 || live) {
       return;
     }
     const point = at(event);
@@ -56,10 +58,11 @@
     }
     event.preventDefault();
     layer?.setPointerCapture?.(event.pointerId);
+    owner = event.pointerId;
     live = appendPoint([], point, step);
   };
   const move = (event: PointerEvent) => {
-    if (!live) {
+    if (!live || event.pointerId !== owner) {
       return;
     }
     const point = at(event);
@@ -67,11 +70,21 @@
       live = appendPoint(live, point, step);
     }
   };
-  const up = () => {
+  const up = (event: PointerEvent) => {
+    if (event.pointerId !== owner) {
+      return;
+    }
     if (live && live.length > 0) {
       onStroke({ points: live, radius });
     }
     live = null;
+    owner = null;
+  };
+  const cancel = (event: PointerEvent) => {
+    if (event.pointerId === owner) {
+      live = null;
+      owner = null;
+    }
   };
 
   const path = (points: [number, number][]) =>
@@ -88,7 +101,7 @@
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
-  onpointercancel={() => (live = null)}
+  onpointercancel={cancel}
 >
   <svg viewBox="0 0 {width} {height}" preserveAspectRatio="none" aria-hidden="true">
     {#each redactions as redaction (redaction.id)}

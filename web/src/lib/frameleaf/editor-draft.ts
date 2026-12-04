@@ -98,7 +98,10 @@ export function normalizeRecipe(candidate: unknown, fromWire = true): EditorReci
         JSON.stringify(
           (fromWire ? undefined : value.opaqueRecipe) ??
             Object.fromEntries(
-              Object.entries(value).filter(([key]) => fromWire || (key !== 'aspect' && key !== 'opaqueRecipe')),
+              // the editor's own fields; Redact operations travel in `cleanup`
+              Object.entries(value).filter(
+                ([key]) => fromWire || (key !== 'aspect' && key !== 'opaqueRecipe' && key !== 'redactions'),
+              ),
             ),
         ),
       ),
@@ -132,7 +135,10 @@ export function normalizeRecipe(candidate: unknown, fromWire = true): EditorReci
 /** The wire shape: the recipe without the client-only aspect. */
 export function toServerRecipe(recipe: EditorRecipe): AssetDevelopRecipeDto {
   const { aspect: _, opaqueRecipe, perspective, redactions, ...corrected } = normalizeRecipe(recipe, false);
-  const stored: Partial<AssetDevelopRecipeDto> = opaqueRecipe ?? {};
+  // an envelope kept before FL-828 may hold the editor's `redactions`: it never goes on the wire
+  const stored = Object.fromEntries(
+    Object.entries(opaqueRecipe ?? {}).filter(([key]) => key !== 'redactions'),
+  ) as Partial<AssetDevelopRecipeDto>;
   // no correction sends nothing, unless it clears one the recipe carried
   const keystone = !isIdentityPerspective(perspective) || !isIdentityPerspective(stored.perspective);
   const raw: Partial<AssetDevelopRecipeDto> = keystone

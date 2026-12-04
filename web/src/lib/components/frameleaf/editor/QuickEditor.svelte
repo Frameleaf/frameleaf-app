@@ -401,6 +401,12 @@
   const hdrEditing = $derived([3, 4, 5, 6].includes(recipe.version));
   // Redact edits ordinary (version 1) recipes; HDR versions keep their pinned renderers
   const railTools = $derived(tools.filter((item) => item.id !== 'generate' || recipe.version === RECIPE_VERSION));
+  // a version loaded from the Versions menu can be HDR while Generate is open: go back to Adjust
+  $effect(() => {
+    if (tool === 'generate' && recipe.version !== RECIPE_VERSION) {
+      tool = 'adjust';
+    }
+  });
   const currentToneKey = $derived(toneKey(toServerRecipe(recipe)) + (hdrEditing ? $imageViewingPreference : ''));
   const previewMatches = $derived((!hdrEditing && identityTone) || serverPreview?.key === currentToneKey);
 
@@ -1585,7 +1591,7 @@
                     style={mediaStyle(before)}
                     onload={() => (imageTick += 1)}
                   />
-                  {#if tool === 'generate' && !before && !split}
+                  {#if tool === 'generate' && recipe.version === RECIPE_VERSION && !before && !split}
                     <RedactOverlay
                       redactions={recipe.redactions}
                       radius={redactRadius}
@@ -1843,7 +1849,7 @@
               bind:selectedId={selectedMaskId}
               onChange={(masks) => change({ masks })}
             />
-          {:else if tool === 'generate'}
+          {:else if tool === 'generate' && recipe.version === RECIPE_VERSION}
             <RedactPanel
               redactions={recipe.redactions}
               bind:style={redactStyle}

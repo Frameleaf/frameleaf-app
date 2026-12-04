@@ -2,9 +2,13 @@ import { render } from '@testing-library/svelte';
 import RedactOverlay from '$lib/components/frameleaf/editor/RedactOverlay.svelte';
 
 /** A pointer event at a position inside the layer's own (untransformed) box. */
-const pointer = (type: string, offsetX: number, offsetY: number) => {
+const pointer = (type: string, offsetX: number, offsetY: number, pointerId = 1) => {
   const event = new MouseEvent(type, { bubbles: true, button: 0 });
-  Object.defineProperties(event, { offsetX: { value: offsetX }, offsetY: { value: offsetY }, pointerId: { value: 1 } });
+  Object.defineProperties(event, {
+    offsetX: { value: offsetX },
+    offsetY: { value: offsetY },
+    pointerId: { value: pointerId },
+  });
   return event;
 };
 
@@ -60,5 +64,23 @@ describe('RedactOverlay (FL-828)', () => {
     layer.dispatchEvent(pointer('pointerdown', 100, 100));
     layer.dispatchEvent(pointer('pointerup', 100, 100));
     expect(onStroke).not.toHaveBeenCalled();
+  });
+
+  it('lets only the pointer that started a stroke extend, finish or cancel it', () => {
+    const { layer, onStroke } = setup();
+    layer.dispatchEvent(pointer('pointerdown', 100, 100, 1));
+    // a second finger: ignored
+    layer.dispatchEvent(pointer('pointerdown', 300, 100, 2));
+    layer.dispatchEvent(pointer('pointermove', 320, 100, 2));
+    layer.dispatchEvent(pointer('pointerup', 320, 100, 2));
+    layer.dispatchEvent(pointer('pointercancel', 320, 100, 2));
+    expect(onStroke).not.toHaveBeenCalled();
+    layer.dispatchEvent(pointer('pointermove', 200, 100, 1));
+    layer.dispatchEvent(pointer('pointerup', 200, 100, 1));
+    expect(onStroke).toHaveBeenCalledOnce();
+    expect(onStroke.mock.calls[0][0].points).toEqual([
+      [0.25, 0.5],
+      [0.5, 0.5],
+    ]);
   });
 });
