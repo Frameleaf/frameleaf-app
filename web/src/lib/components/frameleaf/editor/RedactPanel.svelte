@@ -147,7 +147,7 @@
   }
   .rd-label {
     font-size: var(--fl-font-small);
-    font-weight: var(--fl-weight-semibold);
+    font-weight: 600;
   }
   .rd-segmented {
     display: grid;
@@ -170,7 +170,7 @@
   .rd-segmented button[aria-checked='true'] {
     background: var(--fl-viewer-raised, var(--fl-raised));
     color: var(--fl-viewer-text, var(--fl-text));
-    font-weight: var(--fl-weight-semibold);
+    font-weight: 600;
   }
   .rd-actions {
     display: flex;

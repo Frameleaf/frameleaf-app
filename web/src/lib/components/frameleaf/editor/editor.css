@@ -2243,8 +2243,8 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   /* until the preview shows the real result, cover what was painted */
-  stroke: color-mix(in srgb, var(--fl-black) 82%, transparent);
+  stroke: rgb(0 0 0 / 82%);
 }
 .ed-redact.settled path:not(.live) {
-  stroke: color-mix(in srgb, var(--fl-white) 18%, transparent);
+  stroke: rgb(255 255 255 / 18%);
 }
