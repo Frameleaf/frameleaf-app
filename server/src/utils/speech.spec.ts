@@ -127,7 +127,7 @@ describe('captionWords', () => {
       '',
       'NOTE not a cue',
     ].join('\r\n');
-    const words = captionWords(vtt);
+    const words = captionWords(vtt, true);
     expect(words.map((word) => word.text)).toEqual([
       'Watch',
       ' the',
@@ -168,11 +168,17 @@ describe('captionWords', () => {
       '00:00:10.000 --> 00:00:11.000',
       'No.',
     ].join('\n');
-    const words = captionWords(vtt);
+    const words = captionWords(vtt, true);
     expect(speechExcerpt(words)).toBe('Hello, world! Yes. Yes. Yes. No. No.');
     expect(speechHits(speechWindows(words)[0], speechQuery('yes')).map((hit) => hit.startMs)).toEqual([
       5000, 7000, 9000,
     ]);
+  });
+
+  it('keeps every line of a creator’s own captions, which never roll up', () => {
+    const vtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nYes.\n\n00:00:02.000 --> 00:00:03.000\nYes.\nNo.';
+    expect(speechExcerpt(captionWords(vtt))).toBe('Yes. Yes. No.');
+    expect(speechExcerpt(captionWords(vtt, true))).toBe('Yes. No.');
   });
 
   it('reads hour-long times and ignores a file with no cues', () => {

@@ -498,7 +498,10 @@ export class MediaImportService {
     const preferred = kept.find(({ automatic }) => !automatic) ?? kept[0];
     if (!preferred) return;
     try {
-      await this.repository.indexCaptions(sourceId, captionWords(await readFile(preferred.path, 'utf8')));
+      await this.repository.indexCaptions(
+        sourceId,
+        captionWords(await readFile(preferred.path, 'utf8'), preferred.automatic),
+      );
     } catch (error) {
       this.logger.warn(`Captions for ${assetId} were kept but not indexed for search: ${error}`);
     }
