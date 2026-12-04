@@ -26,6 +26,7 @@
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { getAssetMediaUrl } from '$lib/utils';
+  import { locale } from '$lib/stores/preferences.store';
   import { handleError } from '$lib/utils/handle-error';
   import { AssetMediaSize, type AssetGenerativeEditResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -259,7 +260,7 @@
             {/if}
             <dl class="gn-facts">
               <dt>{$t('frameleaf_generate_extend_new_size')}</dt>
-              <dd>{size.width.toLocaleString()} × {size.height.toLocaleString()}</dd>
+              <dd>{size.width.toLocaleString($locale)} × {size.height.toLocaleString($locale)}</dd>
               <dt>{$t('frameleaf_generate_extend_filled')}</dt>
               <dd>
                 {$t('frameleaf_generate_extend_filled_value', { values: { percent: generatedShare(session.box) } })}
@@ -649,7 +650,7 @@
     display: grid;
     gap: var(--fl-space-6, 24px);
     margin: 0;
-    padding-left: var(--fl-space-5, 20px);
+    padding-inline-start: var(--fl-space-5, 20px);
   }
   .gn-steps li {
     display: grid;
