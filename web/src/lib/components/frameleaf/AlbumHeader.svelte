@@ -761,6 +761,10 @@
             ><Icon icon={mdiFolderOutline} size="14" />{$t('frameleaf_album_folder_badge')}</span
           >
         {/if}
+        {#if $albumDetailsHidden && datesToCheck > 0 && onFixDates && !boards}
+          <!-- Hidden details still say when dates need checking: the summary is this action's only home. -->
+          <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+        {/if}
         {#if !owner && albumOwner}
           <!-- CollectionHeader.jsx:1164-1170: who shared it, and whether this member may only view. -->
           <span class="shared-by">

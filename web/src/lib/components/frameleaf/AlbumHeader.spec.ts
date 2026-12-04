@@ -78,6 +78,7 @@ describe('AlbumHeader', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    albumDetailsHidden.set(false);
     sdkMock.getAlbumMapMarkers.mockResolvedValue([]);
     sdkMock.searchUsers.mockResolvedValue([]);
     sdkMock.getWorkflowCapabilities.mockResolvedValue({ sourceFilters: false } as never);
@@ -323,7 +324,6 @@ describe('AlbumHeader', () => {
   });
 
   it('hides the details on request and remembers it for the next album', async () => {
-    albumDetailsHidden.set(false);
     const first = renderHeader(albumAs(AlbumUserRole.Owner, { description: 'Lake Louise' }));
     expect(screen.getByText('Lake Louise')).toBeInTheDocument();
 
@@ -337,6 +337,23 @@ describe('AlbumHeader', () => {
     expect(screen.queryByText('Banff')).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
     expect(screen.getByText('Banff')).toBeInTheDocument();
+  });
+
+  it('keeps the dates to check in reach while the details are hidden', async () => {
+    albumDetailsHidden.set(true);
+    const onFixDates = vi.fn();
+    render(AlbumHeader, {
+      album: albumAs(AlbumUserRole.Owner),
+      assetCount: 3,
+      datesToCheck: 2,
+      onFixDates,
+      onAlbumChange: vi.fn(),
+      onRefresh: vi.fn(),
+      onAddPhotos: vi.fn(),
+      onToggleActivity: vi.fn(),
+    });
+    await fireEvent.click(screen.getByRole('button', { name: /2 dates to check/ }));
+    expect(onFixDates).toHaveBeenCalledOnce();
   });
 
   describe('on a phone', () => {
