@@ -56,6 +56,8 @@ export const itemFixture = (change: Partial<MediaCreatorItemResponse> = {}): Med
   description: 'Frame day.',
   duration: 724,
   hasPoster: false,
+  captions: [],
+  chapters: [],
   kind: MediaItemKind.Video,
   pageUrl: 'https://www.youtube.com/watch?v=loft3',
   playlistId: null,

@@ -16,6 +16,7 @@
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import CreatorItemPanel from './CreatorItemPanel.svelte';
   import CreatorPage from './CreatorPage.svelte';
+  import CreatorWatch from './CreatorWatch.svelte';
   import CreatorsDownloads from './CreatorsDownloads.svelte';
   import CreatorsHome from './CreatorsHome.svelte';
   import CreatorsSubscriptions from './CreatorsSubscriptions.svelte';
@@ -138,7 +139,10 @@
     {:else if creatorsStore.status !== 'ready'}
       <ListSkeleton rows={4} />
     {:else if where.creator}
-      {#if creator}
+      {#if creator && item && where.watch}
+        <!-- FL-1900: until the item is known (a reload loads the page first), the page shows. -->
+        <CreatorWatch {item} {creator} onClose={() => view({ watch: false })} onChange={changed} />
+      {:else if creator}
         <CreatorPage
           {creator}
           section={where.section}
@@ -163,10 +167,17 @@
       <CreatorsHome onDone={(message, creatorId) => void done(message, creatorId)} onOpenItem={openItem} />
     {/if}
     <!-- The Downloads page is the whole list: no tray over it. -->
-    {#if creatorsStore.status === 'ready' && where.view !== 'downloads'}<CreatorsTray />{/if}
+    {#if creatorsStore.status === 'ready' && where.view !== 'downloads' && !where.watch}<CreatorsTray />{/if}
   </div>
-  {#if item && creator && creatorsStore.status === 'ready'}
-    <CreatorItemPanel {item} {creator} onClose={() => view({ item: null })} onChange={changed} onDeleted={deleted} />
+  {#if item && creator && creatorsStore.status === 'ready' && !where.watch}
+    <CreatorItemPanel
+      {item}
+      {creator}
+      onClose={() => view({ item: null })}
+      onWatch={() => view({ watch: true })}
+      onChange={changed}
+      onDeleted={deleted}
+    />
   {/if}
 </section>
 {#if creatorsStore.connectionsOpen && creatorsStore.capabilities}

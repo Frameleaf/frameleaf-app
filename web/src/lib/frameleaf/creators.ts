@@ -339,6 +339,43 @@ export const mediaLength = (seconds: number | null | undefined) => {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 };
 
+/** A position in a video, "0:00" or "1:02:15". */
+export const clock = (seconds: number) => mediaLength(Math.max(0, seconds)) || '0:00';
+
+/** FL-1900: one caption track of a saved video, served as WebVTT. */
+export const creatorCaptionUrl = (assetId: string, index: number) =>
+  `${getBaseUrl()}/media-creators/items/${encodeURIComponent(assetId)}/captions/${index}`;
+
+/** The chapter playing at a time: the last one that starts at or before it. */
+export const chapterAt = <T extends { startMs: number }>(chapters: T[], ms: number) =>
+  chapters.findLast((chapter) => chapter.startMs <= ms);
+
+export type SaidLine = { startMs: number; text: string };
+
+/**
+ * What was said, one line per caption line in time order. Automatic captions repeat the previous
+ * line in every cue as the text rolls up; a line equal to the one before it is said only once.
+ */
+export const saidLines = (cues: { startTime: number; text: string }[]): SaidLine[] => {
+  const lines: SaidLine[] = [];
+  for (const cue of cues) {
+    for (const line of cue.text.split('\n')) {
+      const text = line.replaceAll(/\s+/g, ' ').trim();
+      if (text && text !== lines.at(-1)?.text) {
+        lines.push({ startMs: Math.round(cue.startTime * 1000), text });
+      }
+    }
+  }
+  return lines;
+};
+
+/** Lines containing the words looked for, case and accents ignored; every line when there are none. */
+export const findSaid = (lines: SaidLine[], words: string) => {
+  const fold = (value: string) => value.normalize('NFD').replaceAll(/\p{M}/gu, '').toLocaleLowerCase();
+  const needle = fold(words.trim());
+  return needle ? lines.filter(({ text }) => fold(text).includes(needle)) : lines;
+};
+
 /** "Oct 25", with the year once it is not this one. */
 export const postedDate = (value: string | null | undefined, locale?: string | null, now = new Date()) => {
   if (!value) {
@@ -461,6 +498,8 @@ export type CreatorsLocation = {
   settings: boolean;
   /** The item open in Details (its asset id). */
   item: string | null;
+  /** FL-1900: that item playing, with its captions and chapters, in place of the page. */
+  watch: boolean;
 };
 
 export const isCreatorsArea = (url: URL) =>
@@ -479,6 +518,7 @@ export const readCreatorsLocation = (url: URL): CreatorsLocation => {
     unwatched: !!creator && get('unwatched') === '1',
     settings: !!creator && get('settings') === '1',
     item: creator ? get('item') : null,
+    watch: !!creator && !!get('item') && get('watch') === '1',
   };
 };
 
@@ -500,6 +540,9 @@ export const creatorsHref = (location: Partial<CreatorsLocation> = {}) => {
     }
     if (location.item) {
       search.set('item', location.item);
+      if (location.watch) {
+        search.set('watch', '1');
+      }
     }
   } else if (location.view === 'subscriptions') {
     search.set('view', 'subscriptions');

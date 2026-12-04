@@ -263,7 +263,8 @@ export class MediaDownloaderRepository {
             const kept: MediaDownloadedCaption[] = [];
             for (const caption of extras.captions ?? []) {
               // A caption the worker named oddly is dropped; captions never fail the video they came with.
-              if (!/^captions-\d{1,2}\.vtt$/.test(caption.filename) || !CAPTION_LANGUAGE.test(caption.language)) continue;
+              if (!/^captions-\d{1,2}\.vtt$/.test(caption.filename) || !CAPTION_LANGUAGE.test(caption.language))
+                continue;
               const captionPath = join(destination, `${randomUUID()}-${caption.filename}`);
               created.push(captionPath);
               await copyMediaDownload(join(stage, caption.filename), captionPath, CAPTION_BYTES, signal);

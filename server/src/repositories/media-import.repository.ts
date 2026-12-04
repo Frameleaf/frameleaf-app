@@ -1210,12 +1210,14 @@ export class MediaImportRepository {
    */
   async captionRequest(ownerId: string, subscriptionId: string | null): Promise<MediaCaptionRequest> {
     const saves = subscriptionId
-      ? (await this.db
-          .selectFrom('media_subscription')
-          .select('saves')
-          .where('ownerId', '=', ownerId)
-          .where('id', '=', subscriptionId)
-          .executeTakeFirst())?.saves
+      ? (
+          await this.db
+            .selectFrom('media_subscription')
+            .select('saves')
+            .where('ownerId', '=', ownerId)
+            .where('id', '=', subscriptionId)
+            .executeTakeFirst()
+        )?.saves
       : undefined;
     const metadata = (await this.db
       .selectFrom('user_metadata')

@@ -373,9 +373,7 @@ export const MediaCreatorItemSchema = z
       .describe('FL-1900: caption tracks in order; fetch one by its index'),
     chapters: z
       .array(
-        z
-          .object({ startMs: z.number().int().nonnegative(), title: z.string() })
-          .meta({ id: 'MediaChapterResponse' }),
+        z.object({ startMs: z.number().int().nonnegative(), title: z.string() }).meta({ id: 'MediaChapterResponse' }),
       )
       .describe('FL-1900: chapters in start order'),
     watched: z.boolean(),

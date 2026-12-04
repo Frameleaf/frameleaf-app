@@ -773,7 +773,10 @@ describe('creators', () => {
     uploads.importMedia.mockResolvedValue(assetId);
 
     expect(await service.handleImport({ id: row.id })).toBe(JobStatus.Success);
-    expect(downloader.download).toHaveBeenCalledWith(video, expect.objectContaining({ quality: '1080', captions: wanted }));
+    expect(downloader.download).toHaveBeenCalledWith(
+      video,
+      expect.objectContaining({ quality: '1080', captions: wanted }),
+    );
     expect(repository.captionRequest).toHaveBeenCalledWith(row.ownerId, null);
     expect(downloader.fetchImage.mock.calls.map(([url]) => url)).toEqual([creator.avatarUrl, video.thumbnailUrl]);
     // A picture that cannot be fetched is left out; it never fails the import.

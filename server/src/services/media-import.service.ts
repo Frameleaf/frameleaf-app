@@ -712,7 +712,9 @@ export class MediaImportService {
         let reported = 0;
         const maxBytes = (await this.uploads.limits()).maxSize;
         const captions =
-          item.entry.kind === 'video' ? await this.repository.captionRequest(row.ownerId, row.subscriptionId) : undefined;
+          item.entry.kind === 'video'
+            ? await this.repository.captionRequest(row.ownerId, row.subscriptionId)
+            : undefined;
         const files = await this.extract(row, item.entry.provider, (signal) =>
           this.downloader.download(item.entry, {
             directory,
