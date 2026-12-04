@@ -291,15 +291,22 @@ export class AssetDevelopRepository {
   }
   /**
    * FL-945: remove a generative try the person discarded: the edit and its version, together, only while the version
-   * is not the working one and nothing is making it (rendered, failed or cancelled). Answers the files it held, which
-   * are the caller's to delete, or null when it may not be removed now.
+   * is not the working one and nothing is making it (rendered, failed or cancelled). Waits for the photo's version
+   * changes (`setCurrent`), so a Revert to this try either happens first, and the try stays, or finds it gone. Its
+   * files are queued for deletion in the same transaction, holding their path locks (FL-169): a failure to queue keeps
+   * the try for another attempt. Answers the files it released, or null when it may not be removed now.
    */
-  async deleteGenerativeTry(revisionId: string): Promise<string[] | null> {
+  async deleteGenerativeTry(
+    assetId: string,
+    revisionId: string,
+    queue: (files: string[]) => Promise<void>,
+  ): Promise<string[] | null> {
     return this.db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
       const { rows } = await sql<
         Pick<AssetDevelopRevision, 'masterPath' | 'previewPath' | 'hdrMasterPath' | 'hdrPreviewPath'>
       >`
-        DELETE FROM ${TABLE} WHERE id = ${revisionId}::uuid AND NOT "isCurrent"
+        DELETE FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid AND NOT "isCurrent"
           AND status IN (${AssetDevelopRevisionStatus.Rendered}, ${AssetDevelopRevisionStatus.Failed},
             ${AssetDevelopRevisionStatus.Cancelled})
           AND EXISTS (SELECT 1 FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid)
@@ -308,9 +315,14 @@ export class AssetDevelopRepository {
       if (rows.length === 0) return null;
       await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
       const row = rows[0];
-      return [row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath].filter(
-        (file): file is string => !!file,
-      );
+      const files = [...new Set([row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath])]
+        .filter((file): file is string => !!file)
+        .toSorted();
+      if (files.length > 0) {
+        for (const file of files) await lockFilePath(trx, file);
+        await queue(files);
+      }
+      return files;
     });
   }
   /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
@@ -622,9 +634,16 @@ export class AssetDevelopRepository {
    * original. One statement pair inside a transaction so the partial unique index never
    * sees two current rows.
    */
-  async setCurrent(assetId: string, revisionId: string | null): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
+  async setCurrent(assetId: string, revisionId: string | null): Promise<boolean> {
+    return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
+      // FL-945: a version removed meanwhile (a discarded generative try) is never made current; nothing changes
+      if (revisionId) {
+        const target = await sql`
+          SELECT 1 FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
+        `.execute(trx);
+        if (target.rows.length === 0) return false;
+      }
       const current = await sql<{
         id: string;
       }>`SELECT id FROM ${TABLE} WHERE "assetId"=${assetId}::uuid AND "isCurrent"`.execute(trx);
@@ -639,6 +658,7 @@ export class AssetDevelopRepository {
           WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
         `.execute(trx);
       }
+      return true;
     });
   }
   private async invalidateBatchConfirmations(tx: Kysely<DB>, assetId: string, except?: string) {

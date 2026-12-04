@@ -27,7 +27,7 @@
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
-  import { AssetMediaSize } from '@frameleaf/sdk';
+  import { AssetMediaSize, type AssetGenerativeEditResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,
@@ -60,7 +60,8 @@
     currentRevisionId: string | null;
     /** The Redact controls (FL-828), shown for the Redact tool. */
     redact: Snippet;
-    onSaved: (label: string) => void;
+    /** The try kept as the working version. */
+    onSaved: (edit: AssetGenerativeEditResponseDto) => void;
   } = $props();
 
   const ICONS: Record<GenMode, string> = {
@@ -118,7 +119,7 @@
   const save = guarded(async () => {
     const edit = await session.save();
     if (edit) {
-      onSaved(edit.revision?.label ?? '');
+      onSaved(edit);
     }
   });
 
@@ -273,7 +274,9 @@
         {:else if session.mode === 'light'}
           {#each ['light', 'sky'] as kind (kind)}
             <div class="gn-field">
-              <span class="gn-label" id={`gn-${kind}`}>{$t(`frameleaf_generate_light_group_${kind}` as Translations)}</span>
+              <span class="gn-label" id={`gn-${kind}`}
+                >{$t(`frameleaf_generate_light_group_${kind}` as Translations)}</span
+              >
               <div class="gn-chips" role="radiogroup" aria-labelledby={`gn-${kind}`}>
                 {#each LIGHT_PRESETS.filter((item) => item.kind === kind) as item (item.id)}
                   <button
@@ -439,6 +442,19 @@
         </div>
       {/if}
 
+      {#if session.cleanupFailed}
+        <div class="gn-runs is-warn" role="alert">
+          <Icon icon={mdiAlertCircleOutline} size="18" />
+          <div>
+            <strong>{$t('frameleaf_generate_cleanup_failed')}</strong>
+            <span>{$t('frameleaf_generate_cleanup_failed_text')}</span>
+            <button type="button" class="gn-link" onclick={guarded(() => session.retryCleanup())}>
+              {$t('frameleaf_generate_cleanup_retry')}
+            </button>
+          </div>
+        </div>
+      {/if}
+
       {#if result}
         <div class="gn-result">
           {#if session.lastFailed}
@@ -447,7 +463,7 @@
               <div>
                 <strong>{$t('frameleaf_generate_failed')}</strong>
                 <span>
-                  {$t(failedText)}
+                  {$t('frameleaf_generate_failed_later_text')}
                   {#if session.ranOn}
                     {$t(
                       session.ranOn === 'cloud' ? 'frameleaf_generate_failed_cloud' : 'frameleaf_generate_failed_local',

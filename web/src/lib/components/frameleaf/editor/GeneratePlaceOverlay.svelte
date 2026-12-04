@@ -9,20 +9,37 @@
   let { place = $bindable(), style = '' }: { place: Placement; style?: string } = $props();
 
   let layer = $state<HTMLElement>();
-  let drag: { x: number; y: number; start: Placement; resize: boolean } | null = null;
+  let drag: { x: number; y: number; start: Placement; resize: boolean; pointer: number } | null = null;
 
   const down = (event: PointerEvent, resize: boolean) => {
     event.stopPropagation();
-    drag = { x: event.clientX, y: event.clientY, start: place, resize };
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-  };
-  const move = (event: PointerEvent) => {
-    if (!drag || !layer) {
+    if (drag) {
       return;
     }
-    const rect = layer.getBoundingClientRect();
-    const dx = (event.clientX - drag.x) / rect.width;
-    const dy = (event.clientY - drag.y) / rect.height;
+    drag = { x: event.clientX, y: event.clientY, start: place, resize, pointer: event.pointerId };
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  };
+  const up = (event: PointerEvent) => {
+    if (drag?.pointer === event.pointerId) {
+      drag = null;
+    }
+  };
+  /** A movement on screen in the photo's own fractions: the layer turns and mirrors with the photo. */
+  const local = (dx: number, dy: number) => {
+    if (!layer?.offsetWidth || !layer.offsetHeight) {
+      return { x: 0, y: 0 };
+    }
+    const transform = getComputedStyle(layer).transform;
+    const inverse = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform).inverse();
+    const to = inverse.transformPoint({ x: dx, y: dy });
+    const from = inverse.transformPoint({ x: 0, y: 0 });
+    return { x: (to.x - from.x) / layer.offsetWidth, y: (to.y - from.y) / layer.offsetHeight };
+  };
+  const move = (event: PointerEvent) => {
+    if (drag?.pointer !== event.pointerId) {
+      return;
+    }
+    const { x: dx, y: dy } = local(event.clientX - drag.x, event.clientY - drag.y);
     const { start } = drag;
     place = clampPlacement(
       drag.resize ? { ...start, w: start.w + dx, h: start.h + dy } : { ...start, x: start.x + dx, y: start.y + dy },
@@ -44,7 +61,7 @@
 <div class="gm-layer" {style} bind:this={layer}>
   <div
     class="gm-box"
-    role="group"
+    role="button"
     tabindex="0"
     aria-label={$t('frameleaf_generate_move_box')}
     aria-roledescription={$t('frameleaf_generate_move_box_role')}
@@ -54,8 +71,9 @@
     style:height={`${place.h * 100}%`}
     onpointerdown={(event) => down(event, false)}
     onpointermove={move}
-    onpointerup={() => (drag = null)}
-    onpointercancel={() => (drag = null)}
+    onpointerup={up}
+    onpointercancel={up}
+    onlostpointercapture={up}
     onkeydown={key}
   >
     <span class="gm-label">{$t('frameleaf_generate_move_box')}</span>
@@ -64,15 +82,19 @@
       aria-hidden="true"
       onpointerdown={(event) => down(event, true)}
       onpointermove={move}
-      onpointerup={() => (drag = null)}
+      onpointerup={up}
+      onpointercancel={up}
+      onlostpointercapture={up}
     ></span>
   </div>
 </div>
 
 <style>
   .gm-layer {
+    /* centred like the photo, whose size and transform it is given */
     position: absolute;
-    inset: 0;
+    left: 50%;
+    top: 50%;
   }
   .gm-box {
     position: absolute;

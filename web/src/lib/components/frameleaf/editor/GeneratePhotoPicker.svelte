@@ -27,6 +27,7 @@
   const PHOTO_COUNT = 48;
   let photos = $state<AssetResponseDto[]>([]);
   let loading = $state(true);
+  let failed = $state(false);
 
   onMount(async () => {
     if (sessionAccess.isElevated) {
@@ -45,6 +46,7 @@
       photos = assets.items.filter((asset) => asset.id !== exclude).slice(0, PHOTO_COUNT);
     } catch {
       photos = [];
+      failed = true;
     } finally {
       loading = false;
     }
@@ -56,6 +58,8 @@
     <p class="gp-note">{$t('frameleaf_generate_move_pick_locked')}</p>
   {:else if loading}
     <p class="gp-note" role="status">{$t('frameleaf_generate_move_pick_loading')}</p>
+  {:else if failed}
+    <p class="gp-note" role="alert">{$t('frameleaf_generate_move_pick_error')}</p>
   {:else if photos.length === 0}
     <p class="gp-note">{$t('frameleaf_generate_move_pick_empty')}</p>
   {:else}

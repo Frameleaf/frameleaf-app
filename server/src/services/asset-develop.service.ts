@@ -430,7 +430,9 @@ export class AssetDevelopService {
         throw new BadRequestException('Only a rendered version can be made current');
       }
     }
-    await this.assetDevelopRepository.setCurrent(assetId, dto.revisionId ?? null);
+    if (!(await this.assetDevelopRepository.setCurrent(assetId, dto.revisionId ?? null))) {
+      throw new NotFoundException('That version was removed');
+    }
     await this.eventRepository.emit('AssetDevelopCurrentChanged', { assetId });
     return this.toResponse(assetId);
   }
@@ -1469,12 +1471,18 @@ export class AssetDevelopService {
   /** FL-871: where generative edits of this photo can run, and the ones asked for so far. */
   async listGenerativeEdits(auth: AuthDto, assetId: string): Promise<AssetGenerativeEditListResponseDto> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
-    const [local, cloud, edits] = await Promise.all([
+    const [local, offered, edits, asset] = await Promise.all([
       this.machineLearningRepository.generativeEditStatusLocal(),
       this.cloudMlJobService?.generativeDestination() ??
         Promise.resolve({ destinationId: null, available: false, reason: 'not-set-up' }),
       this.assetDevelopRepository.getGenerativeEdits(assetId),
+      this.assetRepository.getById(assetId),
     ]);
+    // a Locked photo is only ever edited on this server
+    const cloud =
+      offered.available && asset?.visibility === AssetVisibility.Locked
+        ? { ...offered, available: false, reason: 'kept-on-this-server' }
+        : offered;
     return {
       // FL-775: this server's own card first, then Frameleaf Cloud (which always asks first); no Desktops yet
       generativeDestinations: [
@@ -1505,7 +1513,8 @@ export class AssetDevelopService {
       );
     }
     await this.cancel(auth, assetId, edit.revisionId);
-    return this.toGenerativeResponse(edit);
+    // as it is now: a version that finished before the stop arrived is rendered, and is the caller's to keep or remove
+    return this.toGenerativeResponse(await this.requireGenerativeEdit(assetId, editId));
   }
 
   /**
@@ -1553,6 +1562,10 @@ export class AssetDevelopService {
     // the matte is stored as a mask of this photo, so it is never larger than this photo
     const width = Math.min(picture.info.width, Number(asset.exifInfo?.exifImageWidth) || picture.info.width);
     const height = Math.min(picture.info.height, Number(asset.exifInfo?.exifImageHeight) || picture.info.height);
+    // the worker makes a matte at most 512 pixels a side; it is stretched to width x height below
+    const matteScale = Math.min(1, 512 / Math.max(width, height));
+    const matteWidth = Math.max(1, Math.round(width * matteScale));
+    const matteHeight = Math.max(1, Math.round(height * matteScale));
     const directory = await makeWorkDir('generative-subject', false);
     const frame = path.join(directory, '00000.jpg');
     let matte: Buffer | undefined;
@@ -1565,8 +1578,8 @@ export class AssetDevelopService {
           seedKind: 'subject',
           seedBox: null,
           points: [{ frame: 0, x: dto.x, y: dto.y, label: 1 }],
-          matteWidth: width,
-          matteHeight: height,
+          matteWidth,
+          matteHeight,
         },
         signal
           ? AbortSignal.any([signal, AbortSignal.timeout(GENERATIVE_SUBJECT_DEADLINE_MS)])
@@ -1617,7 +1630,9 @@ export class AssetDevelopService {
   async deleteGenerativeEdit(auth: AuthDto, assetId: string, editId: string): Promise<void> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     const edit = await this.requireGenerativeEdit(assetId, editId);
-    const files = await this.assetDevelopRepository.deleteGenerativeTry(edit.revisionId);
+    const files = await this.assetDevelopRepository.deleteGenerativeTry(assetId, edit.revisionId, (paths) =>
+      this.queueFileDelete(paths),
+    );
     if (!files) {
       throw new ConflictException({
         message:
@@ -1627,7 +1642,6 @@ export class AssetDevelopService {
         code: 'generative-try-in-use',
       });
     }
-    if (files.length > 0) await this.queueFileDelete(files);
   }
 
   /** FL-906: the Frameleaf Cloud job of a generative version made there, the newest when it was asked again. */

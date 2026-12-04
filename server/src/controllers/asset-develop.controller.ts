@@ -226,12 +226,22 @@ export class AssetDevelopController {
       'FL-945: the person or thing tapped on another photo, for a Move in edit of this one. The cut-out is made on this server (or a computer at home), never on Frameleaf Cloud, and stored as a mask artifact of this photo covering the other one; name it as `referenceMaskArtifactId`. The other photo must be one the person can see and not Locked.',
     history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
   })
-  cutAssetGenerativeSubject(
+  async cutAssetGenerativeSubject(
     @Auth() auth: AuthDto,
     @Param() { id }: UUIDParamDto,
     @Body() dto: AssetGenerativeSubjectDto,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<AssetDevelopArtifactResponseDto> {
-    return this.service.cutGenerativeSubject(auth, id, dto);
+    // a request that is gone stops the cut-out, so no mask is stored for it
+    const controller = new AbortController();
+    const abandon = () => controller.abort();
+    res.once('close', abandon);
+    if (res.destroyed) abandon();
+    try {
+      return await this.service.cutGenerativeSubject(auth, id, dto, controller.signal);
+    } finally {
+      res.removeListener('close', abandon);
+    }
   }
 
   @Get(':id/develop/generative')

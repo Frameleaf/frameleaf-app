@@ -149,6 +149,7 @@
     saveAssetDevelop,
     type AssetDevelopResponseDto,
     type AssetDevelopRevisionResponseDto,
+    type AssetGenerativeEditResponseDto,
     type AssetResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
@@ -590,12 +591,35 @@
     if (open && !generateOpen) {
       generate.load().catch((error: unknown) => handleError(error, $t('frameleaf_generate_error')));
     }
-    if (!open && generateOpen && generate.unsaved && generate.phase !== 'working') {
-      // another tool: tries that were not saved are discarded, so none stays the working version
-      generate.discard().catch((error: unknown) => handleError(error, $t('frameleaf_generate_error')));
+    if (!open && generateOpen) {
+      // another tool: a try still running is stopped, and tries that were not saved are discarded once it ends, so
+      // none stays the working version
+      generate.close().catch((error: unknown) => handleError(error, $t('frameleaf_generate_error')));
     }
     generateOpen = open;
   });
+  /** A try kept by Save: it is the working version, and this editor goes on from it. */
+  const generatedSaved = (edit: AssetGenerativeEditResponseDto) => {
+    ownRevisionIds.add(edit.revisionId);
+    baseCurrentRevisionId = edit.revisionId;
+    saveChangedCurrent = true;
+    if (edit.revision) {
+      loadRevision(edit.revision);
+    }
+    toastManager.primary(
+      $t('frameleaf_generate_saved', { values: { name: edit.revision?.label || $t('frameleaf_generate_result') } }),
+    );
+  };
+  const saveGenerated = async () => {
+    try {
+      const edit = await generate.save();
+      if (edit) {
+        generatedSaved(edit);
+      }
+    } catch (error) {
+      handleError(error, $t('frameleaf_generate_error'));
+    }
+  };
   const generateResult = $derived(
     tool === 'generate' && generate.phase === 'result' && generate.shownEdit?.revision
       ? generate.shownEdit.revision
@@ -1582,7 +1606,7 @@
             type="button"
             class="ed-tool primary labelled"
             disabled={saving || !!developError || !!studioAfter}
-            onclick={() => saveVersion()}
+            onclick={() => (generateResult ? saveGenerated() : saveVersion())}
             title={$t('frameleaf_editor_save_version_title')}
           >
             <span>{saving ? $t('frameleaf_editor_saving') : $t('frameleaf_editor_save_version')}</span>
@@ -1917,10 +1941,7 @@
               session={generate}
               fileName={asset.originalFileName}
               currentRevisionId={develop?.currentRevisionId ?? null}
-              onSaved={(label) =>
-                toastManager.primary(
-                  $t('frameleaf_generate_saved', { values: { name: label || $t('frameleaf_generate_result') } }),
-                )}
+              onSaved={generatedSaved}
             >
               {#snippet redact()}
                 <RedactPanel

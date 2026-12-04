@@ -15,24 +15,34 @@
   }: { src: string; alt: string; box: ExtendBox; aspect: number; offset: number } = $props();
 
   let canvas = $state<HTMLElement>();
-  let drag: { start: number; offset: number; span: number } | null = null;
+  let drag: { start: number; offset: number; span: number; pointer: number } | null = null;
   const sides = $derived(box.grows === 'sides');
   const free = $derived(sides ? 1 - box.w : 1 - box.h);
 
   const down = (event: PointerEvent) => {
-    if (!canvas || free <= 0) {
+    if (!canvas || free <= 0 || drag) {
       return;
     }
     const rect = canvas.getBoundingClientRect();
-    drag = { start: sides ? event.clientX : event.clientY, offset, span: (sides ? rect.width : rect.height) * free };
+    drag = {
+      start: sides ? event.clientX : event.clientY,
+      offset,
+      span: (sides ? rect.width : rect.height) * free,
+      pointer: event.pointerId,
+    };
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
   };
   const move = (event: PointerEvent) => {
-    if (!drag || drag.span <= 0) {
+    if (drag?.pointer !== event.pointerId || drag.span <= 0) {
       return;
     }
     const delta = ((sides ? event.clientX : event.clientY) - drag.start) / (drag.span / 2);
     offset = Math.max(-1, Math.min(1, drag.offset + delta));
+  };
+  const up = (event: PointerEvent) => {
+    if (drag?.pointer === event.pointerId) {
+      drag = null;
+    }
   };
   const key = (event: KeyboardEvent) => {
     const step =
@@ -69,8 +79,9 @@
       style:height={`${box.h * 100}%`}
       onpointerdown={down}
       onpointermove={move}
-      onpointerup={() => (drag = null)}
-      onpointercancel={() => (drag = null)}
+      onpointerup={up}
+      onpointercancel={up}
+      onlostpointercapture={up}
       onkeydown={key}
     >
       <img {src} {alt} draggable="false" />

@@ -579,8 +579,13 @@ describe('generative edit masks (FL-871)', () => {
     const tryVersion = await generativeVersion(sut, asset.id, user.id);
     await sut.createGenerativeEdit({ ...edit(asset.id, user.id, tryVersion.id, sha('b')), params: {} }, []);
 
+    const queued: string[][] = [];
+    const queue = (files: string[]) => {
+      queued.push(files);
+      return Promise.resolve();
+    };
     // still being made
-    await expect(sut.deleteGenerativeTry(tryVersion.id)).resolves.toBeNull();
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBeNull();
     await sut.update(tryVersion.id, {
       status: AssetDevelopRevisionStatus.Rendered,
       masterPath: '/thumbs/try.png',
@@ -588,12 +593,24 @@ describe('generative edit masks (FL-871)', () => {
     });
     // the working version
     await sut.setCurrent(asset.id, tryVersion.id);
-    await expect(sut.deleteGenerativeTry(tryVersion.id)).resolves.toBeNull();
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBeNull();
     await sut.setCurrent(asset.id, null);
 
-    await expect(sut.deleteGenerativeTry(tryVersion.id)).resolves.toEqual(['/thumbs/try.png', '/thumbs/try.jpg']);
+    // a failure to queue its files keeps the try for another attempt
+    await expect(
+      sut.deleteGenerativeTry(asset.id, tryVersion.id, () => Promise.reject(new Error('queue down'))),
+    ).rejects.toThrow('queue down');
+    await expect(sut.get(tryVersion.id)).resolves.toMatchObject({ id: tryVersion.id });
+
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toEqual([
+      '/thumbs/try.jpg',
+      '/thumbs/try.png',
+    ]);
+    expect(queued).toEqual([['/thumbs/try.jpg', '/thumbs/try.png']]);
     await expect(sut.get(tryVersion.id)).resolves.toBeUndefined();
     await expect(sut.getGenerativeEditOfRevision(tryVersion.id)).resolves.toBeUndefined();
+    // a removed version is never made current
+    await expect(sut.setCurrent(asset.id, tryVersion.id)).resolves.toBe(false);
   });
 
   it('waits for a cleanup in progress and refuses an edit whose mask it released', async () => {
