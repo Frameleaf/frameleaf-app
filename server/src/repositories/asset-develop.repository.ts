@@ -171,7 +171,7 @@ export class AssetDevelopRepository {
     const { rows } = await sql<AssetGenerativeEdit>`
       INSERT INTO ${GENERATIVE} ("assetId", "ownerId", "revisionId", mode, prompt, params, seed, "referenceAssetId")
       VALUES (${input.assetId}::uuid, ${input.ownerId}::uuid, ${input.revisionId}::uuid, ${input.mode}, ${input.prompt},
-        ${JSON.stringify(input.params)}::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid)
+        ${JSON.stringify(input.params)}::text::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid)
       RETURNING *
     `.execute(this.db);
     return rows[0];

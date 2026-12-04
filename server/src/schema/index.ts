@@ -915,7 +915,6 @@ export interface DB extends QueueDatabase {
   library_folder_album_asset: LibraryFolderAlbumAssetTable;
   album_folder_version: AlbumFolderVersionTable;
   asset_scan_crop: AssetScanCropTable;
-  asset_generative_edit: AssetGenerativeEditTable;
   asset_print_back: AssetPrintBackTable;
 
   household_comment: HouseholdCommentTable;

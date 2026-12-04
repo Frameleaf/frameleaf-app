@@ -16,6 +16,8 @@ import { UserTable } from 'src/schema/tables/user.table.js';
  * whose master the ML worker generates; the version's status is the edit's. What was asked (`mode`, `prompt`,
  * `params`, `seed`) is recorded when the edit is requested, and the `model` and `destination` that made it when the
  * result arrives, for C2PA signing (E13). `referenceAssetId` is the second photo a transfer took its subject from.
+ * Read and written with raw SQL only: it is not in the `DB` interface, whose table union TypeScript can no longer
+ * widen (TS2590).
  */
 @Table('asset_generative_edit')
 @Index({ name: 'asset_generative_edit_revisionId_idx', columns: ['revisionId'], unique: true })
