@@ -1037,6 +1037,18 @@ describe('QuickEditor', () => {
         currentRevisionId: 'generated',
         revisions: [],
       });
+      // a stage with a size, so the photo is drawn on it
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 600,
+        bottom: 400,
+        width: 600,
+        height: 400,
+        toJSON: () => ({}),
+      });
       render(QuickEditor, { asset: photo, onClose: vi.fn() });
       await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
 

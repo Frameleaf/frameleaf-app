@@ -3,12 +3,11 @@
    * FL-945: where Move in puts the subject (mock step 3): a box on the photo to drag and size. Keyboard: arrow keys
    * move it, Shift + arrow keys size it.
    */
-  import { clampPlacement, type Placement } from '$lib/frameleaf/generative';
+  import { clampPlacement, screenToPicture, type Placement } from '$lib/frameleaf/generative';
   import { t } from 'svelte-i18n';
 
   let { place = $bindable(), style = '' }: { place: Placement; style?: string } = $props();
 
-  let layer = $state<HTMLElement>();
   let drag: { x: number; y: number; start: Placement; resize: boolean; pointer: number } | null = null;
 
   const down = (event: PointerEvent, resize: boolean) => {
@@ -24,32 +23,34 @@
       drag = null;
     }
   };
+  /** Corner markers of the layer: where they land on screen says exactly how the photo is shown. */
+  let corners = $state<HTMLElement[]>([]);
   /**
-   * A movement on screen in the photo's own fractions: the layer turns and mirrors with the photo, and the photo itself
-   * turns and scales with Straighten. A movement needs only the linear part of every transform on the way up, so
-   * transform origins and offsets drop out.
+   * A drag on screen in the photo's own fractions. Both ends are mapped through where the layer's corners are on screen,
+   * so turns, mirrors, Straighten and the keystone's perspective are all followed, wherever the drag is.
    */
-  const local = (dx: number, dy: number) => {
-    if (!layer?.offsetWidth || !layer.offsetHeight) {
+  const local = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    if (corners.length !== 4) {
       return { x: 0, y: 0 };
     }
-    let matrix = new DOMMatrix();
-    for (let element: Element | null = layer; element; element = element.parentElement) {
-      const transform = getComputedStyle(element).transform;
-      if (transform && transform !== 'none') {
-        matrix = new DOMMatrix(transform).multiply(matrix);
-      }
+    const map = screenToPicture(
+      corners.map((corner) => {
+        const box = corner.getBoundingClientRect();
+        return { x: box.left, y: box.top };
+      }) as Parameters<typeof screenToPicture>[0],
+    );
+    if (!map) {
+      return { x: 0, y: 0 };
     }
-    const inverse = matrix.inverse();
-    const to = inverse.transformPoint({ x: dx, y: dy });
-    const from = inverse.transformPoint({ x: 0, y: 0 });
-    return { x: (to.x - from.x) / layer.offsetWidth, y: (to.y - from.y) / layer.offsetHeight };
+    const start = map(from);
+    const end = map(to);
+    return { x: end.x - start.x, y: end.y - start.y };
   };
   const move = (event: PointerEvent) => {
     if (drag?.pointer !== event.pointerId) {
       return;
     }
-    const { x: dx, y: dy } = local(event.clientX - drag.x, event.clientY - drag.y);
+    const { x: dx, y: dy } = local({ x: drag.x, y: drag.y }, { x: event.clientX, y: event.clientY });
     const { start } = drag;
     place = clampPlacement(
       drag.resize ? { ...start, w: start.w + dx, h: start.h + dy } : { ...start, x: start.x + dx, y: start.y + dy },
@@ -68,7 +69,11 @@
   };
 </script>
 
-<div class="gm-layer" {style} bind:this={layer}>
+<div class="gm-layer" {style}>
+  {#each [[0, 0], [100, 0], [100, 100], [0, 100]] as [left, top], index (index)}
+    <span class="gm-corner" style:left={`${left}%`} style:top={`${top}%`} bind:this={corners[index]} aria-hidden="true"
+    ></span>
+  {/each}
   <div
     class="gm-box"
     role="button"
@@ -105,6 +110,12 @@
     position: absolute;
     left: 50%;
     top: 50%;
+  }
+  .gm-corner {
+    position: absolute;
+    width: 0;
+    height: 0;
+    pointer-events: none;
   }
   .gm-box {
     position: absolute;

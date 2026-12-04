@@ -699,10 +699,6 @@
     width: 100%;
     height: auto;
   }
-  .gn-aim {
-    background: transparent;
-    border-style: dashed;
-  }
   .gn-source[aria-busy='true'] {
     opacity: 0.6;
   }
@@ -715,6 +711,11 @@
     border-radius: 50%;
     background: var(--fl-accent);
     box-shadow: 0 0 0 1px rgb(0 0 0 / 40%);
+  }
+  /* the keyboard's aim: hollow and dashed, so it never reads as the subject already cut out */
+  .gn-tap-mark.gn-aim {
+    background: transparent;
+    border-style: dashed;
   }
   .gn-runs {
     display: grid;

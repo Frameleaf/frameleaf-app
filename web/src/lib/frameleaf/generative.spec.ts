@@ -6,6 +6,7 @@ import {
   extendedSize,
   generatedShare,
   parseCustomAspect,
+  screenToPicture,
   runLine,
 } from '$lib/frameleaf/generative';
 
@@ -62,5 +63,66 @@ describe('Generate tools (FL-945)', () => {
     expect(runLine('move', [off, { ...cloud, available: false, reason: 'not-set-up' }]).title).toBe(
       'frameleaf_generate_cant_here',
     );
+  });
+});
+
+describe('screenToPicture (FL-945 Move in drags)', () => {
+  const near = (point: { x: number; y: number }, x: number, y: number) => {
+    expect(point.x).toBeCloseTo(x, 6);
+    expect(point.y).toBeCloseTo(y, 6);
+  };
+
+  it('maps a plain, turned and mirrored picture back to its own fractions', () => {
+    const plain = screenToPicture([
+      { x: 100, y: 50 },
+      { x: 500, y: 50 },
+      { x: 500, y: 350 },
+      { x: 100, y: 350 },
+    ])!;
+    near(plain({ x: 300, y: 200 }), 0.5, 0.5);
+    near(plain({ x: 100, y: 350 }), 0, 1);
+    // turned a quarter and mirrored: the top left corner is drawn at the top right of the screen
+    const turned = screenToPicture([
+      { x: 400, y: 0 },
+      { x: 400, y: 200 },
+      { x: 0, y: 200 },
+      { x: 0, y: 0 },
+    ])!;
+    near(turned({ x: 400, y: 200 }), 1, 0);
+    near(turned({ x: 200, y: 100 }), 0.5, 0.5);
+  });
+
+  it('follows a keystone perspective, with and without Straighten, at any point', () => {
+    const turn = (point: { x: number; y: number }, degrees: number) => {
+      const r = (degrees * Math.PI) / 180;
+      return { x: point.x * Math.cos(r) - point.y * Math.sin(r), y: point.x * Math.sin(r) + point.y * Math.cos(r) };
+    };
+    for (const straighten of [0, 7]) {
+      // a trapezoid: the far edge is drawn narrower
+      const corners = [
+        { x: 120, y: 0 },
+        { x: 280, y: 0 },
+        { x: 400, y: 300 },
+        { x: 0, y: 300 },
+      ].map((corner) => turn(corner, straighten)) as Parameters<typeof screenToPicture>[0];
+      const map = screenToPicture(corners)!;
+      for (const [index, corner] of corners.entries()) {
+        near(map(corner), [0, 1, 1, 0][index], [0, 0, 1, 1][index]);
+      }
+      // the diagonals cross at the picture's centre, which in perspective is not the middle of the screen box
+      // (120,0)-(400,300) meets (280,0)-(0,300) at t = 160 / 560
+      near(map(turn({ x: 120 + 280 * (2 / 7), y: 300 * (2 / 7) }, straighten)), 0.5, 0.5);
+    }
+  });
+
+  it('gives nothing to map while the picture has no area', () => {
+    expect(
+      screenToPicture([
+        { x: 0, y: 0 },
+        { x: 0, y: 0 },
+        { x: 0, y: 0 },
+        { x: 0, y: 0 },
+      ]),
+    ).toBeNull();
   });
 });

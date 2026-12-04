@@ -1644,7 +1644,8 @@
                 generateResult.renderedAt,
               )}
               <div class="ed-restore-stage" aria-label={$t('frameleaf_generate_result_stage')}>
-                {#if generate.compare}
+                <!-- the top bar's Compare, held, shows the original in either view; the view comes back on release -->
+                {#if generate.compare && !before}
                   <RestorationCompare
                     before={originalPreviewUrl}
                     {after}
@@ -1654,7 +1655,6 @@
                     alt={asset.originalFileName}
                   />
                 {:else}
-                  <!-- the top bar's Compare, held: the original, as its badge says; the result again on release -->
                   <img
                     class="ed-generate-result"
                     src={before ? originalPreviewUrl : after}

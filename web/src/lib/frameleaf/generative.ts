@@ -214,3 +214,40 @@ export const runLine = (mode: GenMode, destinations: readonly GenDestination[]):
 /** The button's words for a tool, and whether it says it goes to Frameleaf Cloud. */
 export const actionKey = (mode: GenMode, cloud: boolean) =>
   `frameleaf_generate_action_${mode}${cloud && mode !== 'redact' ? '_cloud' : ''}` as Translations;
+
+type Point = { x: number; y: number };
+
+/**
+ * Where a point on screen lies on a picture, in its own fractions (0 to 1 across and down), from where its four corners
+ * are on screen: top left, top right, bottom right, bottom left. Exact for every CSS transform on the way up, turns,
+ * mirrors, Straighten and the keystone's perspective included; null while the corners give no picture to map.
+ */
+export const screenToPicture = (corners: [Point, Point, Point, Point]): ((point: Point) => Point) | null => {
+  const [p0, p1, p2, p3] = corners;
+  const dx1 = p1.x - p2.x;
+  const dx2 = p3.x - p2.x;
+  const dx3 = p0.x - p1.x + p2.x - p3.x;
+  const dy1 = p1.y - p2.y;
+  const dy2 = p3.y - p2.y;
+  const dy3 = p0.y - p1.y + p2.y - p3.y;
+  const det = dx1 * dy2 - dx2 * dy1;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-9) {
+    return null;
+  }
+  // the unit square to the quad (Heckbert): x = (a u + b v + c) / (g u + h v + 1), y likewise with d, e, f
+  const g = (dx3 * dy2 - dx2 * dy3) / det;
+  const h = (dx1 * dy3 - dx3 * dy1) / det;
+  const [a, b, c] = [p1.x - p0.x + g * p1.x, p3.x - p0.x + h * p3.x, p0.x];
+  const [d, e, f] = [p1.y - p0.y + g * p1.y, p3.y - p0.y + h * p3.y, p0.y];
+  // its inverse, by the adjugate; the scale drops out in the division below
+  const [A, B, C] = [e - f * h, c * h - b, b * f - c * e];
+  const [D, E, F] = [f * g - d, a - c * g, c * d - a * f];
+  const [G, H, I] = [d * h - e * g, b * g - a * h, a * e - b * d];
+  if (Math.abs(a * A + b * D + c * G) < 1e-12) {
+    return null;
+  }
+  return ({ x, y }) => {
+    const w = G * x + H * y + I;
+    return { x: (A * x + B * y + C) / w, y: (D * x + E * y + F) / w };
+  };
+};
