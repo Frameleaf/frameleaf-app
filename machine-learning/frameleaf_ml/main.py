@@ -2,6 +2,7 @@ import asyncio
 import base64
 import gc
 import importlib.util
+import io
 import math
 import os
 import re
@@ -23,6 +24,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from huggingface_hub.errors import HfHubHTTPError
 from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchFile
+from PIL import Image as PILImage
 from PIL.Image import Image
 from pydantic import BaseModel, Field, ValidationError
 from starlette.formparsers import MultiPartParser
@@ -1104,35 +1106,39 @@ async def generative_edit_endpoint(
     if not status["available"]:
         return ORJSONResponse({"detail": "generative_edit_unavailable", "reason": status["reason"]}, status_code=422)
 
-    def decode(name: str, data: bytes | None) -> Image | None:
-        if data is None:
-            return None
+    def check(name: str, data: bytes) -> None:
         try:
-            decoded = decode_pil(data)
+            # The header gives the size without decoding, so an oversized picture is refused before it fills memory.
+            with PILImage.open(io.BytesIO(data)) as header:
+                width, height = header.size
         except Exception as error:
             raise HTTPException(400, f"{name} is not an image") from error
-        if decoded.width == 0 or decoded.height == 0:
-            raise HTTPException(400, f"{name} has zero width or height")
-        return decoded
+        if not (0 < width <= generative_edit.MAX_INPUT_EDGE and 0 < height <= generative_edit.MAX_INPUT_EDGE):
+            raise HTTPException(400, f"{name} must be 1 to {generative_edit.MAX_INPUT_EDGE} pixels a side")
 
-    photo = await run(decode, "image", image)
-    extras = [
-        await run(decode, name, data)
-        for name, data in (("mask", mask), ("reference", reference), ("referenceMask", referenceMask))
-    ]
-    model = await model_cache.get(
-        generative_edit.MODEL_NAME, ModelType.VISUAL, ModelTask.GENERATIVE_EDIT, ttl=settings.model_ttl
-    )
+    fields = {"image": image, "mask": mask, "reference": reference, "referenceMask": referenceMask}
+    for name, data in fields.items():
+        if data is not None:
+            check(name, data)
+
+    def inputs() -> list[Image | None]:
+        return [None if data is None else decode_pil(data) for data in fields.values()]
+
     global active_requests, last_called
     active_requests += 1
     try:
+        # Decoded and loaded only in turn: waiting requests hold bytes, not pictures, and never a second model.
         async with generative_edit_turn:
             last_called = time.time()
-            model = await load(model)
+            photo, *extras = await run(inputs)
+            key = (generative_edit.MODEL_NAME, ModelType.VISUAL, ModelTask.GENERATIVE_EDIT)
+            model = await load(await model_cache.get(*key, ttl=settings.model_ttl))
             try:
                 result = await run(model.predict, photo, parsed, *extras)
             except ValueError as error:
                 raise HTTPException(400, str(error)) from error
+            # A generation can outlast the cache's idle time: touch the entry so the next request finds this model.
+            await model_cache.get(*key, ttl=settings.model_ttl)
     finally:
         active_requests -= 1
         last_called = time.time()

@@ -305,3 +305,20 @@ def test_the_endpoint_refuses_bad_params(deployed_app: TestClient) -> None:
     )
 
     assert response.status_code == 400
+
+
+def test_the_endpoint_refuses_an_oversized_picture_before_decoding_it(
+    deployed_app: TestClient, mocker: MockerFixture
+) -> None:
+    mocker.patch.object(ge, "generative_edit_status", return_value={"available": True})
+    decode = mocker.patch("frameleaf_ml.main.decode_pil")
+
+    response = deployed_app.post(
+        "http://localhost:3003/generative-edit",
+        data={"params": json.dumps({"mode": "instruct", "prompt": "x"})},
+        files={"image": png(photo()), "reference": png(Image.new("L", (ge.MAX_INPUT_EDGE + 1, 1)))},
+    )
+
+    assert response.status_code == 400
+    assert "reference" in response.json()["detail"]
+    decode.assert_not_called()
