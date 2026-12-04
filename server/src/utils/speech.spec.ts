@@ -181,6 +181,40 @@ describe('captionWords', () => {
     expect(speechExcerpt(captionWords(vtt, true))).toBe('Yes. No.');
   });
 
+  it('keeps a repeat in automatic captions that the site timed word by word as new speech', () => {
+    // The shape of a site's automatic captions: each new line carries its words' times, then rolls up plain.
+    const vtt = [
+      'WEBVTT',
+      'Kind: captions',
+      'Language: en',
+      '',
+      '00:00:01.000 --> 00:00:02.990 align:start position:0%',
+      ' ',
+      'yes<00:00:01.500><c> it</c><00:00:01.800><c> is</c>',
+      '',
+      '00:00:02.990 --> 00:00:03.000 align:start position:0%',
+      'yes it is',
+      ' ',
+      '',
+      '00:00:03.000 --> 00:00:04.990 align:start position:0%',
+      'yes it is',
+      'yes<00:00:03.500><c> it</c><00:00:03.800><c> is</c>',
+      '',
+      '00:00:04.990 --> 00:00:05.000 align:start position:0%',
+      'yes it is',
+      ' ',
+      '',
+      '00:00:05.000 --> 00:00:06.990 align:start position:0%',
+      '<00:00:05.000><c>yes</c><00:00:05.500><c> it</c><00:00:05.800><c> is</c>',
+      'right',
+    ].join('\n');
+    const words = captionWords(vtt, true);
+    expect(speechExcerpt(words)).toBe('yes it is yes it is yes it is right');
+    expect(speechHits(speechWindows(words)[0], speechQuery('"yes it is"')).map((hit) => hit.startMs)).toEqual([
+      1000, 3000, 5000,
+    ]);
+  });
+
   it('reads hour-long times and ignores a file with no cues', () => {
     expect(captionWords('WEBVTT\n\n01:02:03.004 --> 01:02:04.004\nlate')).toEqual([
       { text: 'late', startMs: 3_723_004, endMs: 3_724_004 },
