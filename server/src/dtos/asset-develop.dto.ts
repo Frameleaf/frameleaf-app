@@ -984,3 +984,131 @@ const AssetDevelopFillGenerateSchema = z
   .meta({ id: 'AssetDevelopFillGenerateDto' });
 
 export class AssetDevelopFillGenerateDto extends createZodDto(AssetDevelopFillGenerateSchema) {}
+
+/** FL-871: the five kinds of generative edit (Generative Develop, FL-748). */
+export const ASSET_GENERATIVE_EDIT_MODES = ['instruct', 'extend', 'relight', 'sky', 'transfer'] as const;
+export type AssetGenerativeEditMode = (typeof ASSET_GENERATIVE_EDIT_MODES)[number];
+const fraction = z.number().min(0).max(1);
+
+const AssetGenerativeEditCreateSchema = z
+  .object({
+    mode: z
+      .enum(ASSET_GENERATIVE_EDIT_MODES)
+      .describe(
+        'instruct: change the photo as `prompt` says; extend: more picture around it; relight: different light; sky: a different sky; transfer: a person or object from another photo placed in this one',
+      )
+      .meta({ id: 'AssetGenerativeEditMode' }),
+    prompt: z
+      .string()
+      .max(1000)
+      .default('')
+      .describe('What the person typed. Required for instruct; optional words for the other modes'),
+    seed: z
+      .int()
+      .min(0)
+      .max(2_147_483_647)
+      .optional()
+      .describe('Makes a result repeatable; chosen by the server when absent'),
+    steps: z.int().min(1).max(60).optional().describe('Generation steps; the model default (40) when absent'),
+    extend: z
+      .object({
+        aspect: z
+          .string()
+          .regex(/^[1-9]\d{0,2}:[1-9]\d{0,2}$/)
+          .optional()
+          .describe('The new shape, "W:H"'),
+        top: fraction.optional(),
+        bottom: fraction.optional(),
+        left: fraction.optional(),
+        right: fraction.optional(),
+      })
+      .optional()
+      .describe(
+        'For extend: either a new shape or more picture on named sides, as fractions of the photo width or height',
+      ),
+    placement: z
+      .array(fraction)
+      .length(4)
+      .optional()
+      .describe('For transfer: where the subject goes, [x, y, width, height] as fractions of the photo'),
+    maskArtifactId: AssetDevelopArtifactIdSchema.optional().describe(
+      'For instruct, relight and sky: a mask artifact of this photo (white where it may change); absent changes the whole photo',
+    ),
+    referenceAssetId: z.uuidv4().optional().describe('For transfer: the photo the subject comes from'),
+    referenceMaskArtifactId: AssetDevelopArtifactIdSchema.optional().describe(
+      'For transfer: a mask artifact uploaded to this photo, covering the reference photo, white over the subject',
+    ),
+  })
+  .superRefine((dto, ctx) => {
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
+    if (dto.mode === 'instruct' && !dto.prompt.trim()) issue('Say what to change');
+    if ((dto.mode === 'extend') !== (dto.extend !== undefined)) issue('extend is given with, and only with, Extend');
+    if (dto.extend) {
+      const sides = [dto.extend.top, dto.extend.bottom, dto.extend.left, dto.extend.right].some((side) => !!side);
+      if (Boolean(dto.extend.aspect) === sides) issue('Extend takes either a shape or sides, not both');
+    }
+    const transfer = dto.mode === 'transfer';
+    if (transfer !== (dto.placement !== undefined)) issue('placement is given with, and only with, transfer');
+    if (transfer !== (dto.referenceAssetId !== undefined && dto.referenceMaskArtifactId !== undefined))
+      issue('transfer takes the reference photo and its subject mask, and only transfer does');
+    if (dto.placement) {
+      const [x, y, width, height] = dto.placement;
+      if (!(x < 1 && y < 1 && width > 0 && height > 0 && x + width <= 1 && y + height <= 1))
+        issue('placement must lie inside the photo');
+    }
+    if (dto.maskArtifactId && !['instruct', 'relight', 'sky'].includes(dto.mode))
+      issue('Only instruct, relight and sky take a mask');
+  })
+  .meta({ id: 'AssetGenerativeEditCreateDto' });
+
+const AssetGenerativeEditParamSchema = z
+  .object({
+    id: z.uuidv4().describe('Asset ID'),
+    editId: z.uuidv4().describe('Generative edit ID'),
+  })
+  .meta({ id: 'AssetGenerativeEditParamDto' });
+
+const AssetGenerativeEditResponseSchema = z
+  .object({
+    id: z.uuidv4().describe('Generative edit ID'),
+    assetId: z.uuidv4().describe('The photo that was edited'),
+    revisionId: z.uuidv4().describe('The develop version the result is, beside the original'),
+    mode: z.string().describe('instruct, extend, relight, sky or transfer; new kinds may be added'),
+    prompt: z.string().describe('What the person typed'),
+    seed: z.int().describe('The seed the result was made with'),
+    model: z.string().nullable().describe('The model that made the result, once it has'),
+    destination: z.string().nullable().describe('Where it was made, once it has: "local" is this server'),
+    referenceAssetId: z.uuidv4().nullable().describe('For transfer: the photo the subject came from'),
+    createdAt: z.string().meta({ format: 'date-time' }).describe('When the edit was asked for'),
+    revision: AssetDevelopRevisionResponseSchema.nullable().describe(
+      'The version and its render state (queued, rendering, rendered, failed or cancelled); null once deleted',
+    ),
+  })
+  .meta({ id: 'AssetGenerativeEditResponseDto' });
+
+const AssetGenerativeDestinationSchema = z
+  .object({
+    destination: z.string().describe('"local" is this server; more destinations may be added'),
+    available: z.boolean().describe('True when generative edits can run there now'),
+    reason: z
+      .string()
+      .nullable()
+      .describe(
+        'Why not, when not: disabled, no-local-worker, unreachable, not-supported, no-runtime, no-gpu, below-vram-floor, below-memory-floor',
+      ),
+  })
+  .meta({ id: 'AssetGenerativeDestinationDto' });
+
+const AssetGenerativeEditListResponseSchema = z
+  .object({
+    generativeDestinations: z
+      .array(AssetGenerativeDestinationSchema)
+      .describe('Where a generative edit of this photo can run, in processing order'),
+    edits: z.array(AssetGenerativeEditResponseSchema).describe('Generative edits of this photo, newest first'),
+  })
+  .meta({ id: 'AssetGenerativeEditListResponseDto' });
+
+export class AssetGenerativeEditCreateDto extends createZodDto(AssetGenerativeEditCreateSchema) {}
+export class AssetGenerativeEditParamDto extends createZodDto(AssetGenerativeEditParamSchema) {}
+export class AssetGenerativeEditResponseDto extends createZodDto(AssetGenerativeEditResponseSchema) {}
+export class AssetGenerativeEditListResponseDto extends createZodDto(AssetGenerativeEditListResponseSchema) {}

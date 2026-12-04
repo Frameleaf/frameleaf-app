@@ -74,8 +74,25 @@ export type AssetDevelopRevisionUpdate = Partial<
   >
 >;
 export class BatchDevelopCancelled extends Error {}
+
+/** FL-871: what a generative edit asked for and, once its master arrived, what made it. */
+export type AssetGenerativeEdit = {
+  id: string;
+  assetId: string;
+  ownerId: string;
+  revisionId: string;
+  mode: string;
+  prompt: string;
+  params: Record<string, unknown>;
+  seed: number;
+  model: string | null;
+  destination: string | null;
+  referenceAssetId: string | null;
+  createdAt: Date;
+};
 const TABLE = sql`public.asset_develop_revision`;
 const ARTIFACTS = sql`public.asset_develop_artifact`;
+const GENERATIVE = sql`public.asset_generative_edit`;
 /** FL-233: the artifact ids a recipe's masks and Clean Up name (whether or not they render). */
 const referencedArtifacts = (recipe: AssetDevelopRecipe): string[] => {
   const ids = new Set<string>();
@@ -147,6 +164,40 @@ export class AssetDevelopRepository {
       SELECT * FROM ${TABLE} WHERE "assetId" = ${assetId}::uuid AND "isCurrent" LIMIT 1
     `.execute(this.db);
     return rows[0];
+  }
+  async createGenerativeEdit(
+    input: Omit<AssetGenerativeEdit, 'id' | 'model' | 'destination' | 'createdAt'>,
+  ): Promise<AssetGenerativeEdit> {
+    const { rows } = await sql<AssetGenerativeEdit>`
+      INSERT INTO ${GENERATIVE} ("assetId", "ownerId", "revisionId", mode, prompt, params, seed, "referenceAssetId")
+      VALUES (${input.assetId}::uuid, ${input.ownerId}::uuid, ${input.revisionId}::uuid, ${input.mode}, ${input.prompt},
+        ${JSON.stringify(input.params)}::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid)
+      RETURNING *
+    `.execute(this.db);
+    return rows[0];
+  }
+  async getGenerativeEdit(id: string): Promise<AssetGenerativeEdit | undefined> {
+    const { rows } = await sql<AssetGenerativeEdit>`SELECT * FROM ${GENERATIVE} WHERE id = ${id}::uuid`.execute(
+      this.db,
+    );
+    return rows[0];
+  }
+  async getGenerativeEditOfRevision(revisionId: string): Promise<AssetGenerativeEdit | undefined> {
+    const { rows } = await sql<AssetGenerativeEdit>`
+      SELECT * FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid
+    `.execute(this.db);
+    return rows[0];
+  }
+  async getGenerativeEdits(assetId: string): Promise<AssetGenerativeEdit[]> {
+    const { rows } = await sql<AssetGenerativeEdit>`
+      SELECT * FROM ${GENERATIVE} WHERE "assetId" = ${assetId}::uuid ORDER BY "createdAt" DESC
+    `.execute(this.db);
+    return rows;
+  }
+  async setGenerativeEditResult(id: string, model: string, destination: string): Promise<void> {
+    await sql`UPDATE ${GENERATIVE} SET model = ${model}, destination = ${destination} WHERE id = ${id}::uuid`.execute(
+      this.db,
+    );
   }
   /** Inserts the next revision for the asset; the number is assigned inside the statement. */
   async create(input: {
