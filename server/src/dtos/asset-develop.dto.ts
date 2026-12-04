@@ -988,7 +988,7 @@ export class AssetDevelopFillGenerateDto extends createZodDto(AssetDevelopFillGe
 /** FL-871: the five kinds of generative edit (Generative Develop, FL-748). */
 export const ASSET_GENERATIVE_EDIT_MODES = ['instruct', 'extend', 'relight', 'sky', 'transfer'] as const;
 export type AssetGenerativeEditMode = (typeof ASSET_GENERATIVE_EDIT_MODES)[number];
-const fraction = z.number().min(0).max(1);
+const fraction = z.number().min(0).max(1).meta({ format: 'double' });
 
 const AssetGenerativeEditCreateSchema = z
   .object({
