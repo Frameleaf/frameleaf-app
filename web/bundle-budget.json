@@ -245,11 +245,11 @@
       }
     },
     {
-      "date": "2026-12-04",
-      "reason": "FL-1900: Creators can watch a saved video with its captions and chapters; the Boards messages gain the watch view, caption and chapter strings",
-      "raised": 1,
-      "bytes": 374,
       "added": 0,
+      "bytes": 374,
+      "date": "2026-12-04",
+      "raised": 1,
+      "reason": "FL-1900: Creators can watch a saved video with its captions and chapters; the Boards messages gain the watch view, caption and chapter strings",
       "removed": 0,
       "routes": {
         "messages/boards": 374
