@@ -2,9 +2,9 @@ import { Kysely } from 'kysely';
 import { PostgresJSDialect } from 'kysely-postgres-js';
 import { performance } from 'node:perf_hooks';
 import { type MessagePort, parentPort, workerData } from 'node:worker_threads';
-import postgres from 'postgres';
 import type { ConfigRepository } from 'src/repositories/config.repository.js';
 import { coalescedTask } from 'src/queue/coalesced-task.js';
+import { createQueueClient } from 'src/queue/connection.js';
 import { queueNotifications } from 'src/queue/notifications.js';
 import { foldOpenRunsPage, pruneQueueHistoryPage } from 'src/queue/retention.js';
 import { finishRuns, refreshRunCounts } from 'src/queue/run-summary.js';
@@ -34,12 +34,7 @@ export async function coordinate({
   supervisor,
 }: CoordinatorData) {
   let executionCapacity = initialCapacity ?? QUEUE_EXECUTION_CAPACITY;
-  const createClient = (max: number) => {
-    const options = { max, connect_timeout: 5, connection: { statement_timeout: 5000, lock_timeout: 3000 } };
-    return connection.connectionType === 'url'
-      ? postgres(connection.url, options)
-      : postgres({ ...connection, ssl: connection.ssl === 'disable' ? false : connection.ssl, ...options });
-  };
+  const createClient = (maxConnections: number) => createQueueClient(connection, maxConnections);
   const client = createClient(2);
   // LISTEN owns its own bounded one-connection pool; it can never reserve a dispatch connection.
   const listener = createClient(1);

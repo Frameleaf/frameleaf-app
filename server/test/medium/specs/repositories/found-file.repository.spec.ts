@@ -161,7 +161,7 @@ describe(FoundFileRepository.name, () => {
         );
 
         const inFolder = await sut.list({ outcome: 'needs', reason: 'no-owner', folder: lost, size: 1 });
-        expect(inFolder.map(({ path }) => path)).toEqual([`${lost}/aa/1.jpg`]);
+        expect(inFolder).toHaveLength(1);
         const next = await sut.list({
           outcome: 'needs',
           reason: 'no-owner',
@@ -169,7 +169,9 @@ describe(FoundFileRepository.name, () => {
           size: 1,
           cursor: inFolder[0].id,
         });
-        expect(next.map(({ path }) => path)).toEqual([`${lost}/bb/2.jpg`]);
+        expect(next).toHaveLength(1);
+        // pages follow the row id, so either file may come first; together they are the folder, once each
+        expect([...inFolder, ...next].map(({ path }) => path).sort()).toEqual([`${lost}/aa/1.jpg`, `${lost}/bb/2.jpg`]);
         expect(await sut.list({ outcome: 'needs', ownerId: owner, size: 10 })).toHaveLength(1);
 
         // a file with no account of its own and no photo belongs to nobody
