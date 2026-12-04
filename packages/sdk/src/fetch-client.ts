@@ -7757,7 +7757,7 @@ export type AssetGenerativeEditResponseDto = {
     revision: (AssetDevelopRevisionResponseDto) | null;
     /** The develop version the result is, beside the original */
     revisionId: string;
-    /** The seed the result was made with */
+    /** The seed the result was made with; 0 for an edit made on Frameleaf Cloud, which keeps its own */
     seed: number;
 };
 export type AssetGenerativeDestinationDto = {

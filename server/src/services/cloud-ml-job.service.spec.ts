@@ -3183,7 +3183,12 @@ describe(CloudMlJobService.name, () => {
     let develop: Record<string, ReturnType<typeof vi.fn<(...args: any[]) => any>>>;
     let master: Buffer;
 
-    const plan = { sent: { width: 64, height: 48 }, canvas: { width: 64, height: 48 }, box: { left: 0, top: 0 } };
+    const plan = {
+      sent: { width: 64, height: 48 },
+      canvas: { width: 64, height: 48 },
+      box: { left: 0, top: 0 },
+      area: { width: 64, height: 48 },
+    };
     const estimateGenerative = () =>
       sut.estimateGenerative(
         owner,
@@ -3266,6 +3271,7 @@ describe(CloudMlJobService.name, () => {
         }),
         create: vi.fn().mockResolvedValue({ id: REVISION_ID }),
         createGenerativeEdit: vi.fn().mockResolvedValue({ id: EDIT_ID }),
+        getGenerativeEdit: vi.fn().mockResolvedValue({ id: EDIT_ID, referenceAssetId: null }),
         discardUnstartedRevision: vi.fn().mockResolvedValue(undefined),
         attachCloudGenerativeMaster: vi.fn().mockResolvedValue(true),
         settleCloudGenerative: vi.fn().mockResolvedValue(true),
@@ -3389,6 +3395,69 @@ describe(CloudMlJobService.name, () => {
       expect(develop.create).toHaveBeenCalledOnce();
     });
 
+    it('confirms nothing for a photo Locked since the estimate', async () => {
+      const estimate = await estimateGenerative();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({ ...source, visibility: 'locked' } as never);
+
+      await expect(
+        sut.create(
+          owner,
+          { estimateId: estimate.estimateId, consentVersion: estimate.consent.version, acknowledgeDataLeaves: true },
+          now,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(develop.create).not.toHaveBeenCalled();
+      expect(created).toBeUndefined();
+    });
+
+    it('uploads nothing once the photo was Locked after confirming', async () => {
+      await confirmGenerative();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({ ...source, visibility: 'locked' } as never);
+
+      await sut.step(claimed(), 'claim', now);
+
+      expect(mocks.frameleafCloudMl.createJob).not.toHaveBeenCalled();
+      expect(mocks.frameleafCloudMl.uploadInput).not.toHaveBeenCalled();
+      expect(develop.settleCloudGenerative).toHaveBeenCalledWith(
+        REVISION_ID,
+        'failed',
+        expect.stringContaining('Locked'),
+      );
+    });
+
+    it('keeps the version a created job points at when writing the estimate back fails', async () => {
+      const estimate = await estimateGenerative();
+      mocks.systemMetadata.set.mockRejectedValueOnce(new Error('metadata down'));
+
+      await expect(
+        sut.create(
+          owner,
+          { estimateId: estimate.estimateId, consentVersion: estimate.consent.version, acknowledgeDataLeaves: true },
+          now,
+        ),
+      ).rejects.toThrow('metadata down');
+      expect(created).toBeDefined();
+      expect(develop.discardUnstartedRevision).not.toHaveBeenCalled();
+    });
+
+    it('a job stopped while no step held it settles its version', async () => {
+      await confirmGenerative();
+      mocks.mediaOperation.getUnreleasedRemoteOperations.mockResolvedValue([
+        { ...following(), claimToken: null, remoteJobId: JOB_ID, status: MediaOperationStatus.Cancelled } as never,
+      ]);
+      mocks.frameleafCloudMl.getJobView.mockResolvedValue({
+        notModified: false,
+        data: view('job-completed.json', { status: 'cancelled' } as never),
+        etag: '"e3"',
+        retryAfterSeconds: null,
+      });
+
+      await sut.releaseUnwatched();
+
+      expect(develop.settleCloudGenerative).toHaveBeenCalledWith(REVISION_ID, 'cancelled', null);
+      expect(restorations.transition).not.toHaveBeenCalled();
+    });
+
     it('removes the version again when its job cannot be created', async () => {
       const estimate = await estimateGenerative();
       mocks.mediaOperation.create.mockRejectedValue(new Error('database down'));
@@ -3435,6 +3504,29 @@ describe(CloudMlJobService.name, () => {
       );
       expect(mocks.frameleafCloudMl.deleteJob).toHaveBeenCalledWith(expect.anything(), JOB_ID);
       expect(restorations.transition).not.toHaveBeenCalled();
+    });
+
+    it('publishes nothing when the picture returned is not the one the document describes', async () => {
+      await confirmGenerative();
+      mocks.frameleafCloudMl.getJobView.mockResolvedValue({
+        notModified: false,
+        data: completed([
+          { outputId: 'p2', contentType: 'image/png' },
+          { outputId: 'result', contentType: 'application/json' },
+        ]),
+        etag: '"e2"',
+        retryAfterSeconds: null,
+      });
+
+      await sut.step(following(), 'claim', now);
+
+      expect(develop.attachCloudGenerativeMaster).not.toHaveBeenCalled();
+      expect(mocks.mediaOperation.fail).toHaveBeenCalledWith(
+        OPERATION_ID,
+        'claim',
+        expect.objectContaining({ errorCode: 'cloud_ml_output_invalid' }),
+        { retry: false },
+      );
     });
 
     it('an edit that made no picture fails its version and says Frameleaf Cloud still charged for it', async () => {
