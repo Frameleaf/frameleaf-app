@@ -118,7 +118,7 @@ export function redactionsToCleanup(raw: unknown, redactions: EditorRedaction[])
 }
 
 /** Stroke points a recipe already holds, masks and Clean Up together (the server allows 4,096). */
-export function recipeStrokePoints(recipe: { masks?: unknown; cleanup?: unknown }): number {
+export function recipeStrokePoints(recipe: Record<string, unknown>): number {
   let total = 0;
   for (const list of [recipe.masks, recipe.cleanup]) {
     for (const item of Array.isArray(list) ? list : []) {
