@@ -71,6 +71,25 @@ version = "2025.4.1"
 requires-dist = ["openvino-telemetry>=2023.2.1", "packaging"]
 
 [[package]]
+name = "accelerate"
+version = "1.16.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "huggingface-hub" },
+    { name = "numpy" },
+    { name = "packaging" },
+    { name = "psutil" },
+    { name = "pyyaml" },
+    { name = "safetensors" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine not in 'x86_64 aarch64' and extra == 'extra-12-frameleaf-ml-cuda') or (platform_machine in 'x86_64 aarch64' and extra == 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-cuda') or (platform_machine in 'x86_64 aarch64' and extra == 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (platform_machine in 'x86_64 aarch64' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (platform_machine in 'x86_64 aarch64' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-openvino') or (platform_machine in 'x86_64 aarch64' and extra == 'extra-12-frameleaf-ml-desktop-openvino' and extra == 'extra-12-frameleaf-ml-openvino') or (sys_platform != 'linux' and extra == 'extra-12-frameleaf-ml-cuda') or (sys_platform != 'linux' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (sys_platform != 'linux' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-openvino') or (sys_platform != 'linux' and extra == 'extra-12-frameleaf-ml-desktop-openvino' and extra == 'extra-12-frameleaf-ml-openvino') or (extra == 'extra-12-frameleaf-ml-cpu' and extra == 'extra-12-frameleaf-ml-cuda') or (extra == 'extra-12-frameleaf-ml-cpu' and extra == 'extra-12-frameleaf-ml-desktop-cuda') or (extra == 'extra-12-frameleaf-ml-cpu' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (extra != 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (extra != 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-openvino') or (extra != 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino' and extra == 'extra-12-frameleaf-ml-openvino')" },
+    { name = "torch", version = "2.14.1+cu126", source = { registry = "https://download.pytorch.org/whl/cu126" }, marker = "(platform_machine in 'x86_64 aarch64' and sys_platform == 'linux' and extra == 'extra-12-frameleaf-ml-cuda') or (platform_machine not in 'x86_64 aarch64' and extra == 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-cuda') or (platform_machine not in 'x86_64 aarch64' and extra == 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (sys_platform != 'linux' and extra == 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-cuda') or (sys_platform != 'linux' and extra == 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (sys_platform != 'linux' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (sys_platform != 'linux' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-openvino') or (sys_platform != 'linux' and extra == 'extra-12-frameleaf-ml-desktop-openvino' and extra == 'extra-12-frameleaf-ml-openvino') or (extra == 'extra-12-frameleaf-ml-cpu' and extra == 'extra-12-frameleaf-ml-cuda') or (extra == 'extra-12-frameleaf-ml-cpu' and extra == 'extra-12-frameleaf-ml-desktop-cuda') or (extra == 'extra-12-frameleaf-ml-cpu' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (extra != 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (extra != 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-openvino') or (extra != 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino' and extra == 'extra-12-frameleaf-ml-openvino')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/62/dd/14c28a3918ae4d3e40d87e2edcb8737731e52c57f28f0980bb780f50dad6/accelerate-1.16.0.tar.gz", hash = "sha256:43c446b9affb145220946a63fe32e14e968fcfca645d25b5f1f3fdbc375657ae", size = 424969, upload-time = "2026-11-16T21:00:38.494Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/29/8e/d77aa769cf76472ede10e73e5c27ed22587ff12091fdd7408bc390f41af7/accelerate-1.16.0-py3-none-any.whl", hash = "sha256:180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e", size = 389390, upload-time = "2026-11-16T21:00:36.979Z" },
+]
+
+[[package]]
 name = "aiocache"
 version = "0.12.3"
 source = { registry = "https://pypi.org/simple" }
@@ -1032,6 +1051,7 @@ cpu = [
     { name = "transformers" },
 ]
 cuda = [
+    { name = "accelerate" },
     { name = "diffusers" },
     { name = "onnxruntime-ep-nv-tensorrt-rtx-cu12", marker = "platform_machine == 'x86_64'" },
     { name = "onnxruntime-gpu", version = "1.29.0", source = { registry = "https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/" }, marker = "(platform_machine == 'x86_64' and extra == 'extra-12-frameleaf-ml-cuda') or (extra == 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-cuda') or (extra == 'extra-12-frameleaf-ml-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (extra == 'extra-12-frameleaf-ml-cpu' and extra == 'extra-12-frameleaf-ml-cuda') or (extra == 'extra-12-frameleaf-ml-cpu' and extra == 'extra-12-frameleaf-ml-desktop-cuda') or (extra == 'extra-12-frameleaf-ml-cpu' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-desktop-openvino') or (extra == 'extra-12-frameleaf-ml-desktop-cuda' and extra == 'extra-12-frameleaf-ml-openvino') or (extra == 'extra-12-frameleaf-ml-desktop-openvino' and extra == 'extra-12-frameleaf-ml-openvino')" },
@@ -1106,6 +1126,7 @@ types = [
 
 [package.metadata]
 requires-dist = [
+    { name = "accelerate", marker = "extra == 'cuda'", specifier = "==1.16.0" },
     { name = "aiocache", specifier = ">=0.12.3,<1.0" },
     { name = "certifi", specifier = ">=2026.10.19" },
     { name = "diffusers", marker = "extra == 'cuda'", specifier = "==0.43.0" },

@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import contextlib
 import gc
 import importlib.util
 import io
@@ -1133,10 +1134,17 @@ async def generative_edit_endpoint(
             photo, *extras = await run(inputs)
             key = (generative_edit.MODEL_NAME, ModelType.VISUAL, ModelTask.GENERATIVE_EDIT)
             model = await load(await model_cache.get(*key, ttl=settings.model_ttl))
+            generation = asyncio.ensure_future(run(model.predict, photo, parsed, *extras))
             try:
-                result = await run(model.predict, photo, parsed, *extras)
+                result = await asyncio.shield(generation)
             except ValueError as error:
                 raise HTTPException(400, str(error)) from error
+            except asyncio.CancelledError:
+                # The client went away, but the generation runs on in its thread: keep the turn until it stops,
+                # so the next request never shares the card with it.
+                with contextlib.suppress(Exception):
+                    await generation
+                raise
             # A generation can outlast the cache's idle time: touch the entry so the next request finds this model.
             await model_cache.get(*key, ttl=settings.model_ttl)
     finally:

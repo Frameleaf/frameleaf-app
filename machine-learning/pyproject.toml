@@ -73,6 +73,8 @@ cuda = [
     "qwen-vl-utils>=0.0.14,<1",
     # Generative Develop (FL-823): Qwen-Image-2.1 runs through diffusers on NVIDIA only (FL-775).
     "diffusers==0.43.0",
+    # The 16 GB tier moves the encoder off the card between stages (enable_model_cpu_offload).
+    "accelerate==1.16.0",
     "torch==2.14.1",
     # Qwen imports its video processor for still images, so Torchvision must match Torch.
     "torchvision==0.29.1",

@@ -351,7 +351,7 @@ def generative_edit_status() -> dict[str, Any]:
         "modes": list(MODES),
         "reason": None,
     }
-    if importlib.util.find_spec("torch") is None or importlib.util.find_spec("diffusers") is None:
+    if any(importlib.util.find_spec(module) is None for module in ("torch", "diffusers", "accelerate")):
         status["reason"] = "no-runtime"
         return status
     vram = _vram_mb()
