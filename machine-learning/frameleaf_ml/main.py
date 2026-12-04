@@ -31,7 +31,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from frameleaf_ml import allocator
-from frameleaf_ml.models import assistant_planner, get_model_deps
+from frameleaf_ml.models import assistant_planner, generative_edit, get_model_deps
 from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
 from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS, get_model_source, is_custom_clip_model
@@ -505,7 +505,11 @@ def capabilities() -> ORJSONResponse:
         {
             "protocol": PREDICT_PROTOCOL,
             "workloads": list(SERVED_WORKLOADS),
-            "tasks": {ModelTask.ASSISTANT_PLAN.value: assistant_planner.planner_status()},
+            "tasks": {
+                ModelTask.ASSISTANT_PLAN.value: assistant_planner.planner_status(),
+                # FL-823: NVIDIA with 16 GB or more only; everything else says why it is unavailable.
+                ModelTask.GENERATIVE_EDIT.value: generative_edit.generative_edit_status(),
+            },
         }
     )
 
@@ -1070,6 +1074,69 @@ async def assistant_plan(body: AssistantPlanRequest) -> ORJSONResponse:
         active_requests -= 1
     log.debug("The assistant planner answered with an invalid plan twice")
     return ORJSONResponse({"detail": "invalid_plan"}, status_code=422)
+
+
+# One generation at a time: a second would share the card's memory with the first.
+generative_edit_turn = asyncio.Lock()
+
+
+@app.post("/generative-edit")
+async def generative_edit_endpoint(
+    params: str = Form(),
+    image: bytes = File(),
+    mask: bytes | None = File(default=None),
+    reference: bytes | None = File(default=None),
+    referenceMask: bytes | None = File(default=None),  # noqa: N803 - the multipart field the server sends
+) -> ORJSONResponse:
+    """Generative Develop (FL-823): edit a photo with Qwen-Image-2.1 and answer `{png, width, height, seed, model}`.
+
+    `params` is JSON (`generative_edit.GenerativeEditParams`): `mode` (instruct, extend, relight, sky, transfer),
+    `prompt`, `seed`, `steps`, `maxEdge`, and per mode `extend` or `placement`. `mask` (greyscale, the photo's size,
+    255 where it may change) limits instruct, relight and sky; transfer takes `reference` and its `referenceMask`.
+    400 is a bad photo or request, 422 `generative_edit_unavailable` a host below the floor (no NVIDIA card with
+    16 GB, no 32 GB of memory, no runtime), 503 a model that cannot be downloaded now.
+    """
+    try:
+        parsed = generative_edit.GenerativeEditParams.model_validate_json(params)
+    except ValidationError as error:
+        raise HTTPException(400, f"Bad generative edit params: {error.errors(include_url=False)}") from error
+    status = await asyncio.to_thread(generative_edit.generative_edit_status)
+    if not status["available"]:
+        return ORJSONResponse({"detail": "generative_edit_unavailable", "reason": status["reason"]}, status_code=422)
+
+    def decode(name: str, data: bytes | None) -> Image | None:
+        if data is None:
+            return None
+        try:
+            decoded = decode_pil(data)
+        except Exception as error:
+            raise HTTPException(400, f"{name} is not an image") from error
+        if decoded.width == 0 or decoded.height == 0:
+            raise HTTPException(400, f"{name} has zero width or height")
+        return decoded
+
+    photo = await run(decode, "image", image)
+    extras = [
+        await run(decode, name, data)
+        for name, data in (("mask", mask), ("reference", reference), ("referenceMask", referenceMask))
+    ]
+    model = await model_cache.get(
+        generative_edit.MODEL_NAME, ModelType.VISUAL, ModelTask.GENERATIVE_EDIT, ttl=settings.model_ttl
+    )
+    global active_requests, last_called
+    active_requests += 1
+    try:
+        async with generative_edit_turn:
+            last_called = time.time()
+            model = await load(model)
+            try:
+                result = await run(model.predict, photo, parsed, *extras)
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+    finally:
+        active_requests -= 1
+        last_called = time.time()
+    return ORJSONResponse(result)
 
 
 @app.post("/subject-matte")

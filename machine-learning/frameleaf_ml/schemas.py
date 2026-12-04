@@ -42,6 +42,7 @@ class ModelTask(StrEnum):
     ASSISTANT_PLAN = "assistant-plan"
     SCAN_SPLIT = "scan-split"
     PET_RECOGNITION = "pet-recognition"
+    GENERATIVE_EDIT = "generative-edit"
 
 
 class ModelType(StrEnum):
