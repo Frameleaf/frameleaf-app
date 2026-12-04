@@ -46365,328 +46365,6 @@
       "synchronize": true
     },
     {
-      "name": "asset_source",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "id",
-          "tableName": "asset_source",
-          "nullable": false,
-          "isArray": false,
-          "default": "uuid_generate_v4()",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "assetId",
-          "tableName": "asset_source",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "captureId",
-          "tableName": "asset_source",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "pageUrl",
-          "tableName": "asset_source",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "mediaUrl",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "title",
-          "tableName": "asset_source",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "capturedAt",
-          "tableName": "asset_source",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "note",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "creator",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "licenseUrl",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "createdAt",
-          "tableName": "asset_source",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "importedFrom",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "provider",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "creatorId",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "postId",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "attachmentId",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "publishedAt",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "postText",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "mediaCreatorId",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "section",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "jsonb",
-          "primary": false,
-          "name": "tags",
-          "tableName": "asset_source",
-          "nullable": false,
-          "isArray": false,
-          "default": "'[]'::jsonb",
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "playlistId",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "playlistTitle",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "double precision",
-          "primary": false,
-          "name": "duration",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "numericPrecision": 53,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "posterPath",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "asset_source_assetId_idx",
-          "definition": "CREATE INDEX \"asset_source_assetId_idx\" ON public.asset_source USING btree (\"assetId\")",
-          "tableName": "asset_source",
-          "columnNames": [
-            "assetId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "asset_source_mediaCreatorId_idx",
-          "definition": "CREATE INDEX \"asset_source_mediaCreatorId_idx\" ON public.asset_source USING btree (\"mediaCreatorId\")",
-          "tableName": "asset_source",
-          "columnNames": [
-            "mediaCreatorId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
-      "triggers": [],
-      "constraints": [
-        {
-          "type": "check",
-          "name": "asset_source_importedFrom_check",
-          "definition": "CHECK (((\"importedFrom\")::text = 'eagle'::text))",
-          "tableName": "asset_source",
-          "expression": "(((\"importedFrom\")::text = 'eagle'::text))",
-          "synchronize": true
-        },
-        {
-          "type": "unique",
-          "name": "asset_source_captureId_uq",
-          "definition": "UNIQUE (\"captureId\")",
-          "tableName": "asset_source",
-          "columnNames": [
-            "captureId"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "primary-key",
-          "name": "asset_source_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "asset_source",
-          "columnNames": [
-            "id"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "asset_source_assetId_fkey",
-          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "asset_source",
-          "columnNames": [
-            "assetId"
-          ],
-          "referenceTableName": "asset",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "asset_source_mediaCreatorId_fkey",
-          "definition": "FOREIGN KEY (\"mediaCreatorId\") REFERENCES media_creator(id) ON UPDATE CASCADE ON DELETE SET NULL",
-          "tableName": "asset_source",
-          "columnNames": [
-            "mediaCreatorId"
-          ],
-          "referenceTableName": "media_creator",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "SET NULL",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "asset_date_finding",
       "columns": [
         {
@@ -61733,6 +61411,348 @@
           ],
           "onUpdate": "CASCADE",
           "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "asset_source",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "default": "uuid_generate_v4()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "captureId",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "pageUrl",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "mediaUrl",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "title",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "capturedAt",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "note",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "creator",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "licenseUrl",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "importedFrom",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "provider",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "creatorId",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "postId",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "attachmentId",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "publishedAt",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "postText",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "mediaCreatorId",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "section",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "jsonb",
+          "primary": false,
+          "name": "tags",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "default": "'[]'::jsonb",
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "playlistId",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "playlistTitle",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "double precision",
+          "primary": false,
+          "name": "duration",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 53,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "posterPath",
+          "tableName": "asset_source",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "jsonb",
+          "primary": false,
+          "name": "captions",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "default": "'[]'::jsonb",
+          "synchronize": true
+        },
+        {
+          "type": "jsonb",
+          "primary": false,
+          "name": "chapters",
+          "tableName": "asset_source",
+          "nullable": false,
+          "isArray": false,
+          "default": "'[]'::jsonb",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "asset_source_assetId_idx",
+          "definition": "CREATE INDEX \"asset_source_assetId_idx\" ON public.asset_source USING btree (\"assetId\")",
+          "tableName": "asset_source",
+          "columnNames": [
+            "assetId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_source_mediaCreatorId_idx",
+          "definition": "CREATE INDEX \"asset_source_mediaCreatorId_idx\" ON public.asset_source USING btree (\"mediaCreatorId\")",
+          "tableName": "asset_source",
+          "columnNames": [
+            "mediaCreatorId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "asset_source_importedFrom_check",
+          "definition": "CHECK (((\"importedFrom\")::text = 'eagle'::text))",
+          "tableName": "asset_source",
+          "expression": "(((\"importedFrom\")::text = 'eagle'::text))",
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "asset_source_captureId_uq",
+          "definition": "UNIQUE (\"captureId\")",
+          "tableName": "asset_source",
+          "columnNames": [
+            "captureId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "asset_source_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "asset_source",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_source_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_source",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_source_mediaCreatorId_fkey",
+          "definition": "FOREIGN KEY (\"mediaCreatorId\") REFERENCES media_creator(id) ON UPDATE CASCADE ON DELETE SET NULL",
+          "tableName": "asset_source",
+          "columnNames": [
+            "mediaCreatorId"
+          ],
+          "referenceTableName": "media_creator",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "SET NULL",
           "synchronize": true
         }
       ],

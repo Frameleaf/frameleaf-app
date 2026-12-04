@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "9d173039b731ade3670ba42f9a9e3abb62ebbfd7",
+  "sourceCommit": "44bbb9869d9390e646980bfa7a95b08bb0f2c4bb",
   "sourceHashes": {
     "src/enum.ts": "3ae9134b12467772d407dee97ba6845499b1aef88daf21a5cebce1f8df585cae",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -62,7 +62,7 @@
     "src/schema/tables/asset-processing-failure.table.ts": "4c11f59081745bd002e83070dc19e60a471d09afe6fb9138c077107789ba7fad",
     "src/schema/tables/asset-restoration.table.ts": "46e87861f5610b0354eeb3739e2aad4264e2dd764e527a248668b859194a456f",
     "src/schema/tables/asset-scan-crop.table.ts": "56a8ce0d91351d4c4be2c47ac037740fc51d7cc14c5384f5a64b26bb71aa1f9c",
-    "src/schema/tables/asset-source.table.ts": "8a3769a6e118db185569e4e5bb3083bbbaae99101f6d7fdb6e56e4e3b95e4652",
+    "src/schema/tables/asset-source.table.ts": "1e46e511883789b00479b4234c5d69efb344553cca3fc7013b9bf19470005011",
     "src/schema/tables/asset-upload-resource.table.ts": "74a352d564053c96c4502d8fc77e1d5c0870ef0c662033235be65f52d07e426a",
     "src/schema/tables/asset-upload-skip-exception.table.ts": "dae4baaf4a0f6ac7f124240ef00abab7a627e9fa0c70c796ce1fdb31be77f9c3",
     "src/schema/tables/asset-video-fingerprint.table.ts": "6eb73330cc4a52680d49b055a42ee7c8a9987dce91cb6b4a0310aa3040ccbec1",
@@ -113,7 +113,7 @@
     "src/schema/tables/location-fill.table.ts": "8def44137d3895df61552cc432342a91c56911d43cdcfd232f794df5497fb618",
     "src/schema/tables/location-history.table.ts": "11b9f8f3018a57ac4e598a24b6fcb27d6c5d22a4cf5ebf554ed52fb35cc57cf6",
     "src/schema/tables/locked-encryption.table.ts": "584743cf4a255f61502d0ffb133c3d876b38d717b9d681cd397a0626b1f41591",
-    "src/schema/tables/media-import.table.ts": "175da7f441fd994c7b79d66c19e8932f192293c79d25d3f50b9ebd5463e4676b",
+    "src/schema/tables/media-import.table.ts": "eaf6cc9e336d9759f242a2b19cabf91117098be9d37fdfb01aacd79ad83e1568",
     "src/schema/tables/media-operation.table.ts": "e72c1fd909c8c13d97e66edff2fb281d9fbd48d645e458b8e541dcf247695832",
     "src/schema/tables/memory-asset-audit.table.ts": "5f4914dd96def13ddaaf55a3dd89ace3354e7381482f1ee8e1244a86b403e9ec",
     "src/schema/tables/memory-asset.table.ts": "d290cffde479e426de022f987418fa9b9b209739a7b4ac419c65e7046e9be4b7",
@@ -217,6 +217,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "53cb1eb3c6e5a9b6ec608ea425bede3dbea601e8259ebfa3a8b83d8e68b49f4e",
-  "rawMetadataSha256": "5543369f4c957de8e1f2131cbed1cf9e09d2e1fe4542d5f95cb9cf4923f62d68"
+  "dumpSha256": "76c881d8505249e66c27b6265d0dcb8d01a8a1448347d3a2c9a012fe91dbdd3b",
+  "rawMetadataSha256": "1eee3c0460d04895c770a53cf37ed59104a0c7d31995238ddf482fa8d51ebe4f"
 }

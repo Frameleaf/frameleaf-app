@@ -40,6 +40,21 @@ class GalleryFixtureExtractor(Extractor):
         }
 
 
+# FL-1900: a creator's English captions, automatic tracks (spoken English plus a machine French one),
+# a broken track that is not WebVTT, and chapters out of order.
+CAPTIONED = {
+    "subtitles": {"en": [{"ext": "json3", "url": ROOT + "/captions-en.json"},
+                         {"ext": "vtt", "url": ROOT + "/captions-en.vtt"}],
+                  "de": [{"ext": "vtt", "url": ROOT + "/not-captions.vtt"}]},
+    "automatic_captions": {"en-orig": [{"ext": "vtt", "url": ROOT + "/auto-en.vtt"}],
+                           "fr": [{"ext": "vtt", "url": ROOT + "/auto-fr.vtt"}],
+                           "es": [{"ext": "vtt", "url": ROOT + "/auto-es.vtt"}]},
+    "chapters": [{"start_time": 1.0, "end_time": 2.0, "title": " Second "},
+                 {"start_time": 0, "end_time": 1.0, "title": "First"},
+                 {"start_time": 0.5, "title": ""}],
+}
+
+
 class QueryFixtureIE(InfoExtractor):
     _VALID_URL = r"http://fixture\.invalid:8080/player\.php\?clip=(?P<id>[a-z]+)"
 
@@ -52,6 +67,7 @@ class QueryFixtureIE(InfoExtractor):
             "tags": ["Fixture", "clip"],
             "duration": 2,
             "media_type": "short" if identity == "short" else None,
+            **(CAPTIONED if identity == "captioned" else {}),
             "formats": [{
                 "url": ROOT + ("/silent.mp4" if identity == "silent" else "/video.mp4"),
                 "ext": "mp4", "vcodec": "h264", "acodec": "aac",

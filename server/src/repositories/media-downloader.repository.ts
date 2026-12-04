@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import sanitize from 'sanitize-filename';
+import type { MediaChapter } from 'src/schema/tables/asset-source.table.js';
 import type { MediaQuality, MediaSaves } from 'src/schema/tables/media-import.table.js';
 import { MediaBrokerError, startMediaDownloadBroker, validateMediaUrl } from 'src/utils/media-download-broker.js';
 import { MediaDownloadFileError, copyMediaDownload } from 'src/utils/media-download-file.js';
@@ -84,7 +85,15 @@ export type MediaDownloadedFile = {
   size: number;
   sha256: string;
   entry: MediaDownloadEntry;
+  /** FL-1900: the site's captions copied beside the file, and the video's chapters; empty when it had none. */
+  captions: MediaDownloadedCaption[];
+  chapters: MediaChapter[];
 };
+export type MediaDownloadedCaption = { language: string; automatic: boolean; path: string };
+/** Which captions to keep: the creator's own, and the site's automatic ones in these languages. */
+export type MediaCaptionRequest = { creator: boolean; automatic: boolean; languages: string[] };
+const CAPTION_BYTES = 2 * 1024 * 1024;
+const CAPTION_LANGUAGE = /^[A-Za-z]{2,3}(?:-[A-Za-z\d]{1,8}){0,3}$/;
 
 export type MediaDownloadErrorCode =
   | 'unavailable'
@@ -142,6 +151,7 @@ type DownloadOptions = InspectionOptions & {
   directory: string;
   streamMp4?: boolean;
   quality?: MediaQuality;
+  captions?: MediaCaptionRequest;
   maxBytes: number;
   onProgress?: (bytes: number, phase: 'downloading' | 'assembling') => void;
 };
@@ -153,13 +163,19 @@ export type MediaDownloadCapabilities = {
   galleryDlVersion: string | null;
 };
 
-type BridgeFile = { filename: string; mimeType: string };
+type BridgeFile = {
+  filename: string;
+  mimeType: string;
+  /** Read from the worker's output, so only an exact `true` counts as automatic. */
+  captions?: { filename: string; language: string; automatic: unknown }[];
+  chapters?: MediaChapter[];
+};
 type BridgeRequest =
   | { operation: 'capabilities' }
   | ({ operation: 'inspect' | 'enumerate'; url: string } & Omit<EnumerationOptions, 'signal'>)
   | ({ operation: 'download'; entry: MediaDownloadEntry } & Pick<
       DownloadOptions,
-      'maxBytes' | 'streamMp4' | 'session' | 'quality'
+      'maxBytes' | 'streamMp4' | 'session' | 'quality' | 'captions'
     >);
 type BridgeResult = MediaDownloadCapabilities | MediaDownloadInspection | BridgeFile[];
 type RunnerOptions = InspectionOptions & Pick<DownloadOptions, 'onProgress'>;
@@ -212,7 +228,7 @@ export class MediaDownloaderRepository {
   }
 
   async download(entry: MediaDownloadEntry, options: DownloadOptions): Promise<MediaDownloadedFile[]> {
-    const { directory, maxBytes, session, streamMp4, quality, signal, onProgress } = options;
+    const { directory, maxBytes, session, streamMp4, quality, captions, signal, onProgress } = options;
     this.validateUrl(entry.pageUrl);
     if (entry.mediaUrl) {
       this.validateUrl(entry.mediaUrl);
@@ -226,7 +242,7 @@ export class MediaDownloaderRepository {
     const created: string[] = [];
     try {
       return (await this.run(
-        { operation: 'download', entry, session, streamMp4, quality, maxBytes },
+        { operation: 'download', entry, session, streamMp4, quality, captions, maxBytes },
         { signal, onProgress },
         async (stage, result) => {
           if (!Array.isArray(result) || result.length === 0) {
@@ -235,7 +251,7 @@ export class MediaDownloaderRepository {
           const destination = await realpath(directory);
           const files: MediaDownloadedFile[] = [];
           let total = 0;
-          for (const { filename, mimeType } of result) {
+          for (const { filename, mimeType, ...extras } of result) {
             if (!/^media\.[a-z\d]{1,8}$/.test(filename) || !/^(?:image|video|audio)\/[a-z\d.+-]+$/.test(mimeType)) {
               throw new MediaDownloadError('incomplete');
             }
@@ -245,7 +261,34 @@ export class MediaDownloaderRepository {
             total += copied.size;
             const extension = filename.slice('media'.length);
             const title = sanitize([...entry.title].slice(0, 100).join('')).trim() || 'Media';
-            files.push({ path, filename: title + extension, mimeType, ...copied, entry });
+            const kept: MediaDownloadedCaption[] = [];
+            for (const caption of extras.captions ?? []) {
+              // A caption the worker named oddly is dropped; captions never fail the video they came with.
+              if (!/^captions-\d{1,2}\.vtt$/.test(caption.filename) || !CAPTION_LANGUAGE.test(caption.language))
+                continue;
+              const captionPath = join(destination, `${randomUUID()}-${caption.filename}`);
+              created.push(captionPath);
+              try {
+                await copyMediaDownload(join(stage, caption.filename), captionPath, CAPTION_BYTES, signal);
+              } catch (error) {
+                // A missing, linked, empty or oversized track is left out; only cancelling stops the video.
+                if (signal?.aborted) throw error;
+                await rm(captionPath, { force: true });
+                continue;
+              }
+              kept.push({ language: caption.language, automatic: caption.automatic === true, path: captionPath });
+            }
+            const chapters = (extras.chapters ?? [])
+              .filter(
+                (chapter) =>
+                  Number.isSafeInteger(chapter.startMs) &&
+                  chapter.startMs >= 0 &&
+                  typeof chapter.title === 'string' &&
+                  chapter.title.trim().length > 0,
+              )
+              .map(({ startMs, title }) => ({ startMs, title: [...title.trim()].slice(0, 200).join('') }))
+              .slice(0, 200);
+            files.push({ path, filename: title + extension, mimeType, ...copied, entry, captions: kept, chapters });
           }
           return files;
         },

@@ -339,7 +339,12 @@ export class AssetUploadResourceService {
   }
 
   /** The durable worker grant owns this path; browser capture continues to require its real actor. */
-  async importMedia(authority: MediaImportAuthority, downloaded: MediaDownloadedFile, capturedAt: Date) {
+  async importMedia(
+    authority: MediaImportAuthority,
+    // The file alone: its captions and chapters are kept by the import after the asset exists.
+    downloaded: Omit<MediaDownloadedFile, 'captions' | 'chapters'>,
+    capturedAt: Date,
+  ) {
     const { user } = await this.mediaImports.assertAuthority(authority);
     const auth: AuthDto = { user, system: true };
     const check: UploadAdmissionCheck = async (tx) => {

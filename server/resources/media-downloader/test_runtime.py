@@ -155,6 +155,9 @@ class RuntimeTests(unittest.TestCase):
         make_video(fixtures, "ts.ts", "-f", "mpegts")
         make_video(fixtures, "vod.m3u8", "-hls_time", "1", "-hls_list_size", "0")
         make_video(fixtures, "dash.mpd", "-f", "dash", "-seg_duration", "1")
+        for name in ("captions-en.vtt", "auto-en.vtt", "auto-fr.vtt", "auto-es.vtt"):
+            (fixtures / name).write_text(f"WEBVTT\n\n00:00.000 --> 00:01.000\n{name}\n")
+        (fixtures / "not-captions.vtt").write_text("<html>nope</html>")
         key = fixtures / "key.bin"
         key.write_bytes(bytes(range(16)))
         (fixtures / "keyinfo").write_text(f"key.bin\n{key}\n")
@@ -246,6 +249,24 @@ class RuntimeTests(unittest.TestCase):
         (entry,) = inspection["result"]["entries"]
         self.assertEqual((entry["tags"], entry["duration"]), (["fixture", "protected"], 2.0))
         self.assertNotIn("section", entry)
+
+    def test_keeps_captions_in_the_owner_languages_and_chapters_in_order(self):
+        captions = {"creator": True, "automatic": True, "languages": ["fr-CA"]}
+        response, folder = self.download("player.php?clip=captioned", captions=captions)
+        self.assertEqual(response["type"], "result", response)
+        (media,) = response["result"]
+        self.assertEqual(media["captions"], [
+            {"filename": "captions-0.vtt", "language": "fr", "automatic": True},
+            {"filename": "captions-1.vtt", "language": "en", "automatic": False},
+        ])
+        self.assertIn("auto-fr.vtt", (folder / "captions-0.vtt").read_text())
+        self.assertIn("captions-en.vtt", (folder / "captions-1.vtt").read_text())
+        self.assertEqual(media["chapters"], [{"startMs": 0, "title": "First"}, {"startMs": 1000, "title": "Second"}])
+        # chapters are always kept; captions only when asked for
+        response, folder = self.download("player.php?clip=captioned")
+        self.assertNotIn("captions", response["result"][0])
+        self.assertEqual(len(response["result"][0]["chapters"]), 2)
+        self.assertFalse(list(folder.glob("captions-*")))
 
     def test_quality_limits_height_and_sound_only_drops_the_picture(self):
         response, folder = self.download("player.php?clip=original", quality="720")

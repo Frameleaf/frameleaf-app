@@ -1,6 +1,6 @@
 <script lang="ts">
   import './creators.css';
-  import type { MediaCreatorItemResponse } from '@frameleaf/sdk';
+  import { MediaItemKind, type MediaCreatorItemResponse } from '@frameleaf/sdk';
   import { Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
   import { onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -16,6 +16,7 @@
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import CreatorItemPanel from './CreatorItemPanel.svelte';
   import CreatorPage from './CreatorPage.svelte';
+  import CreatorWatch from './CreatorWatch.svelte';
   import CreatorsDownloads from './CreatorsDownloads.svelte';
   import CreatorsHome from './CreatorsHome.svelte';
   import CreatorsSubscriptions from './CreatorsSubscriptions.svelte';
@@ -35,6 +36,9 @@
           (creatorsStore.opened?.assetId === where.item ? creatorsStore.opened : undefined))
       : undefined,
   );
+
+  /** FL-1900: a video playing in place of the page; until the item is known (a reload) the page shows. */
+  const watching = $derived(!!creator && where.watch && item?.kind === MediaItemKind.Video);
 
   /** Moving between pages adds to history; a filter or a panel replaces the entry it is on. */
   const go = (next: Partial<CreatorsLocation>, replace = false) => goto(creatorsHref(next), { replace, reset: false });
@@ -91,7 +95,7 @@
   const openItem = (opened: MediaCreatorItemResponse) => {
     creatorsStore.opened = opened;
     if (opened.creatorId === where.creator) {
-      view({ item: opened.assetId });
+      view({ item: opened.assetId, watch: false });
     } else {
       void go({ creator: opened.creatorId, item: opened.assetId });
     }
@@ -139,16 +143,22 @@
       <ListSkeleton rows={4} />
     {:else if where.creator}
       {#if creator}
-        <CreatorPage
-          {creator}
-          section={where.section}
-          kind={where.kind}
-          unwatched={where.unwatched}
-          settings={where.settings}
-          bind:items
-          onView={view}
-          onOpenItem={openItem}
-        />
+        <!-- FL-1900: the page stays mounted under the watch view, so its pages, search and place survive. -->
+        <div class="cr-under" class:cr-hidden={watching}>
+          <CreatorPage
+            {creator}
+            section={where.section}
+            kind={where.kind}
+            unwatched={where.unwatched}
+            settings={where.settings}
+            bind:items
+            onView={view}
+            onOpenItem={openItem}
+          />
+        </div>
+        {#if watching && item}
+          <CreatorWatch {item} {creator} onClose={() => view({ watch: false })} onChange={changed} />
+        {/if}
       {:else}
         <div class="cr-notice">
           <p role="status">{$t('frameleaf_creators_gone')}</p>
@@ -163,10 +173,17 @@
       <CreatorsHome onDone={(message, creatorId) => void done(message, creatorId)} onOpenItem={openItem} />
     {/if}
     <!-- The Downloads page is the whole list: no tray over it. -->
-    {#if creatorsStore.status === 'ready' && where.view !== 'downloads'}<CreatorsTray />{/if}
+    {#if creatorsStore.status === 'ready' && where.view !== 'downloads' && !watching}<CreatorsTray />{/if}
   </div>
-  {#if item && creator && creatorsStore.status === 'ready'}
-    <CreatorItemPanel {item} {creator} onClose={() => view({ item: null })} onChange={changed} onDeleted={deleted} />
+  {#if item && creator && creatorsStore.status === 'ready' && !watching}
+    <CreatorItemPanel
+      {item}
+      {creator}
+      onClose={() => view({ item: null })}
+      onWatch={() => view({ watch: true })}
+      onChange={changed}
+      onDeleted={deleted}
+    />
   {/if}
 </section>
 {#if creatorsStore.connectionsOpen && creatorsStore.capabilities}

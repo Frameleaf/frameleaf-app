@@ -8,7 +8,7 @@ import { creatorFixture, itemFixture } from './creators.fixture';
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 const mount = (item = itemFixture(), creator = creatorFixture()) => {
-  const handlers = { onClose: vi.fn(), onChange: vi.fn(), onDeleted: vi.fn() };
+  const handlers = { onClose: vi.fn(), onWatch: vi.fn(), onChange: vi.fn(), onDeleted: vi.fn() };
   const view = render(CreatorItemPanel, { item, creator, ...handlers });
   return { ...handlers, ...view };
 };
@@ -18,6 +18,30 @@ beforeEach(() => {
 });
 
 describe('CreatorItemPanel', () => {
+  it('plays a video in Creators and lists the captions and chapters it came with (FL-1900)', async () => {
+    const { onWatch } = mount(
+      itemFixture({
+        captions: [
+          { language: 'en', automatic: false },
+          { language: 'fr', automatic: true },
+        ],
+        chapters: [
+          { startMs: 0, title: 'Layout' },
+          { startMs: 190_000, title: 'First bent' },
+        ],
+      }),
+    );
+    expect(screen.getByText('Automatic: French')).toBeInTheDocument();
+    expect(screen.getByText('2 chapters')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(onWatch).toHaveBeenCalled();
+  });
+
+  it('says when a video came without captions or chapters', () => {
+    mount();
+    expect(screen.getAllByText('None on the site')).toHaveLength(2);
+  });
+
   it('marks an item watched, then not watched', async () => {
     sdkMock.updateMediaWatch.mockResolvedValue({ assetId: 'asset-1', watched: true, position: 0, updatedAt: '' });
     const { onChange, rerender } = mount();

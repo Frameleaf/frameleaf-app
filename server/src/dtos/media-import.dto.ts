@@ -41,6 +41,11 @@ const saves = z
     pins: z.boolean().optional(),
     photos: z.boolean().optional(),
     reels: z.boolean().optional(),
+    captions: z.boolean().optional().describe("FL-1900: keep the creator's own captions; on unless false"),
+    automaticCaptions: z
+      .boolean()
+      .optional()
+      .describe("FL-1900: keep the site's automatic captions in the account language; on unless false"),
   })
   .strict()
   .meta({ id: 'MediaSaves' });
@@ -356,6 +361,21 @@ export const MediaCreatorItemSchema = z
     pageUrl: z.string().nullable(),
     savedBy: z.enum(['subscription', 'download']).meta({ id: 'MediaSavedBy' }),
     hasPoster: z.boolean(),
+    captions: z
+      .array(
+        z
+          .object({
+            language: z.string().describe('BCP 47 language tag, as the site gave it'),
+            automatic: z.boolean().describe('Made by the site from the speech, not by the creator'),
+          })
+          .meta({ id: 'MediaCaptionResponse' }),
+      )
+      .describe('FL-1900: caption tracks in order; fetch one by its index'),
+    chapters: z
+      .array(
+        z.object({ startMs: z.number().int().nonnegative(), title: z.string() }).meta({ id: 'MediaChapterResponse' }),
+      )
+      .describe('FL-1900: chapters in start order'),
     watched: z.boolean(),
     position: z.number().meta({ format: 'double' }).nonnegative().describe('Seconds'),
   })

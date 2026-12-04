@@ -11,6 +11,9 @@ import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { MediaCreatorTable } from 'src/schema/tables/media-import.table.js';
 
+export type MediaCaptionFile = { language: string; automatic: boolean; path: string };
+export type MediaChapter = { startMs: number; title: string };
+
 /** Where an imported source came from (FL-653). Null for a source the browser extension saved. */
 export type AssetSourceImportedFrom = 'eagle';
 
@@ -68,6 +71,9 @@ export class AssetSourceTable {
   @Column({ type: 'double precision', nullable: true }) duration!: number | null;
   /** The site's own cover for a video, kept privately beside the owner's thumbnails. */
   @Column({ type: 'text', nullable: true }) posterPath!: string | null;
+  /** FL-1900: the site's captions, each a WebVTT file kept beside the cover, and the video's chapters. */
+  @Column({ type: 'jsonb', default: '[]' }) captions!: Generated<MediaCaptionFile[]>;
+  @Column({ type: 'jsonb', default: '[]' }) chapters!: Generated<MediaChapter[]>;
 
   @CreateDateColumn()
   createdAt!: Generated<Timestamp>;

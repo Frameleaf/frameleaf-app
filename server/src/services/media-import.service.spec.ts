@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -592,6 +592,14 @@ describe('creators', () => {
         playlistTitle: null,
         pageUrl: 'https://www.youtube.com/shorts/one',
         posterPath: '/private/poster.jpg',
+        captions: [
+          { language: 'en', automatic: false, path: '/private/captions/0.vtt' },
+          { language: 'fr', automatic: true, path: '/private/captions/1.vtt' },
+        ],
+        chapters: [
+          { startMs: 0, title: 'Layout' },
+          { startMs: 190_000, title: 'First bent' },
+        ],
         watched: true,
         position: 12,
         subscribed: true,
@@ -628,6 +636,15 @@ describe('creators', () => {
       pageUrl: 'https://www.youtube.com/shorts/one',
       savedBy: 'subscription',
       hasPoster: true,
+      // FL-1900: tracks by index, never the private file behind them
+      captions: [
+        { language: 'en', automatic: false },
+        { language: 'fr', automatic: true },
+      ],
+      chapters: [
+        { startMs: 0, title: 'Layout' },
+        { startMs: 190_000, title: 'First bent' },
+      ],
       watched: true,
       position: 12,
     });
@@ -729,7 +746,23 @@ describe('creators', () => {
     repository.progress.mockResolvedValue(undefined);
     repository.transition.mockResolvedValue(undefined);
     repository.setPoster.mockResolvedValue(undefined);
-    downloader.download.mockResolvedValue([{ path: '/tmp/media.mp4', size: 10, entry: video } as never]);
+    const wanted = { creator: true, automatic: false, languages: ['fr'] };
+    repository.captionRequest.mockResolvedValue(wanted);
+    repository.setCaptions.mockResolvedValue({ id: randomUUID() });
+    const chapters = [{ startMs: 0, title: 'Layout' }];
+    downloader.download.mockImplementation(async (_entry, { directory }) => {
+      const caption = join(directory, 'fetched-captions-0.vtt');
+      await writeFile(caption, 'WEBVTT');
+      return [
+        {
+          path: '/tmp/media.mp4',
+          size: 10,
+          entry: video,
+          captions: [{ language: 'fr', automatic: true, path: caption }],
+          chapters,
+        } as never,
+      ];
+    });
     downloader.fetchImage
       .mockRejectedValueOnce(new Error('picture host is down'))
       .mockImplementationOnce(async (_url, { directory }) => {
@@ -740,13 +773,53 @@ describe('creators', () => {
     uploads.importMedia.mockResolvedValue(assetId);
 
     expect(await service.handleImport({ id: row.id })).toBe(JobStatus.Success);
-    expect(downloader.download).toHaveBeenCalledWith(video, expect.objectContaining({ quality: '1080' }));
+    expect(downloader.download).toHaveBeenCalledWith(
+      video,
+      expect.objectContaining({ quality: '1080', captions: wanted }),
+    );
+    expect(repository.captionRequest).toHaveBeenCalledWith(row.ownerId, null);
     expect(downloader.fetchImage.mock.calls.map(([url]) => url)).toEqual([creator.avatarUrl, video.thumbnailUrl]);
     // A picture that cannot be fetched is left out; it never fails the import.
     expect(repository.setCreatorImage).not.toHaveBeenCalled();
     const poster = join(media, 'thumbs', row.ownerId, 'media-creators', 'posters', `${assetId}.jpg`);
     expect(repository.setPoster).toHaveBeenCalledWith(row.ownerId, assetId, video, poster);
     expect(existsSync(poster)).toBe(true);
+    // FL-1900: the captions move beside the cover and are recorded with the chapters
+    const [kept] = repository.setCaptions.mock.calls[0][3];
+    expect(kept).toEqual({ language: 'fr', automatic: true, path: expect.any(String) });
+    expect(kept.path).toMatch(
+      new RegExp(String.raw`/thumbs/${row.ownerId}/media-creators/captions/${assetId}-[0-9a-f-]{36}\.vtt$`),
+    );
+    expect(repository.setCaptions).toHaveBeenCalledWith(row.ownerId, assetId, video, [kept], chapters);
+    expect(existsSync(kept.path)).toBe(true);
     expect(repository.transition).toHaveBeenLastCalledWith(authority, 'saved');
+  });
+
+  it('serves a caption track as WebVTT and drops captions another import already recorded', async () => {
+    const { repository, service } = setup();
+    const assetId = randomUUID();
+    repository.caption.mockResolvedValue('/private/captions/0.vtt');
+    const creatorId = randomUUID();
+    expect(await service.captions(authStub.user1, assetId, creatorId, 0)).toMatchObject({
+      path: '/private/captions/0.vtt',
+      contentType: 'text/vtt',
+    });
+    expect(repository.caption).toHaveBeenCalledWith(authStub.user1.user.id, assetId, creatorId, 0);
+    expect(repository.actor).toHaveBeenCalledWith(authStub.user1, Permission.MediaImportRead);
+
+    // Another creator's row of the same asset already lists its own file; only this import's goes.
+    const folder = join(media, 'thumbs', authStub.user1.user.id, 'media-creators', 'captions');
+    const theirs = join(folder, `${assetId}-theirs.vtt`);
+    await mkdir(folder, { recursive: true });
+    await writeFile(theirs, 'WEBVTT');
+    const source = join(media, 'fetched.vtt');
+    await writeFile(source, 'WEBVTT');
+    repository.setCaptions.mockResolvedValue(undefined);
+    await service['keepCaptions'](authStub.user1.user.id, assetId, {
+      entry,
+      captions: [{ language: 'en', automatic: false, path: source }],
+      chapters: [],
+    } as never);
+    expect(readdirSync(folder).filter((name) => name.startsWith(assetId))).toEqual([`${assetId}-theirs.vtt`]);
   });
 });
