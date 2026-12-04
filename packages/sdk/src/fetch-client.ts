@@ -13083,6 +13083,10 @@ export type MediaReach = {
     since?: string;
 };
 export type MediaSaves = {
+    /** FL-1900: keep the site's automatic captions in the account language; on unless false */
+    automaticCaptions?: boolean;
+    /** FL-1900: keep the creator's own captions; on unless false */
+    captions?: boolean;
     images?: boolean;
     live?: boolean;
     photos?: boolean;
@@ -13132,8 +13136,22 @@ export type MediaCreatorResponseDto = {
 export type MediaCreatorListDto = {
     creators: MediaCreatorResponseDto[];
 };
+export type MediaCaptionResponse = {
+    /** Made by the site from the speech, not by the creator */
+    automatic: boolean;
+    /** BCP 47 language tag, as the site gave it */
+    language: string;
+};
+export type MediaChapterResponse = {
+    startMs: number;
+    title: string;
+};
 export type MediaCreatorItemResponse = {
     assetId: string;
+    /** FL-1900: caption tracks in order; fetch one by its index */
+    captions: MediaCaptionResponse[];
+    /** FL-1900: chapters in start order */
+    chapters: MediaChapterResponse[];
     /** The creator record this item belongs to */
     creatorId: string;
     description: string;
@@ -36334,6 +36352,17 @@ export function getMediaCreators(opts?: Oazapfts.RequestOpts) {
         status: 200;
         data: MediaCreatorListDto;
     }>("/media-creators", {
+        ...opts
+    }));
+}
+/**
+ * Retrieve one caption track a site gave a saved video
+ */
+export function getMediaCreatorItemCaptions({ assetId, index }: {
+    assetId: string;
+    index: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/media-creators/items/${encodeURIComponent(assetId)}/captions/${encodeURIComponent(index)}`, {
         ...opts
     }));
 }

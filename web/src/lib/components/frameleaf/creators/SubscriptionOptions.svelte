@@ -38,7 +38,7 @@
   ] as const;
   /** The server keeps automatic captions in the account language, which the app is shown in. */
   const accountLanguage = $derived.by(() => {
-    const code = ($locale ?? 'en').split('-')[0];
+    const code = ($locale ?? 'en').split('-', 1)[0];
     try {
       return new Intl.DisplayNames([$locale ?? 'en'], { type: 'language' }).of(code) ?? code;
     } catch {

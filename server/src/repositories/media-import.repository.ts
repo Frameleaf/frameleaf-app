@@ -17,11 +17,8 @@ import type {
   MediaSubscriptionUpdateDto,
 } from 'src/dtos/media-import.dto.js';
 import type { MediaCaptionRequest, MediaDownloadInspection } from 'src/repositories/media-downloader.repository.js';
-import type { MediaCaptionFile, MediaChapter } from 'src/schema/tables/asset-source.table.js';
-import type { UserMetadataItem } from 'src/types.js';
-import { notificationLocaleOf } from 'src/utils/notification-locale.js';
-import { getPreferences } from 'src/utils/preferences.js';
 import type { DB } from 'src/schema/index.js';
+import type { MediaCaptionFile, MediaChapter } from 'src/schema/tables/asset-source.table.js';
 import type {
   MediaConnectionTable,
   MediaCreatorTable,
@@ -30,6 +27,7 @@ import type {
   MediaImportTable,
   MediaSubscriptionTable,
 } from 'src/schema/tables/media-import.table.js';
+import type { UserMetadataItem } from 'src/types.js';
 import {
   AlbumUserRole,
   AssetStatus,
@@ -59,6 +57,7 @@ import {
   mediaSourceKey,
   nextMediaCheck,
 } from 'src/utils/media-import.js';
+import { notificationLocaleOf } from 'src/utils/notification-locale.js';
 import { canonicalJson } from 'src/utils/object.js';
 import { getPreferences } from 'src/utils/preferences.js';
 import { TrashReviewAction } from 'src/utils/trash-review.js';
@@ -1228,7 +1227,7 @@ export class MediaImportRepository {
     return {
       creator: saves?.captions !== false,
       automatic: saves?.automaticCaptions !== false,
-      languages: [locale.split('-')[0]],
+      languages: [locale.split('-', 1)[0]],
     };
   }
   async poster(ownerId: string, assetId: string) {

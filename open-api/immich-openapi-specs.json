@@ -40889,6 +40889,70 @@
         "x-immich-permission": "media-import.read"
       }
     },
+    "/media-creators/items/{assetId}/captions/{index}": {
+      "get": {
+        "operationId": "getMediaCreatorItemCaptions",
+        "parameters": [
+          {
+            "name": "assetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/vtt": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve one caption track a site gave a saved video",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.read"
+      }
+    },
     "/media-creators/items/{assetId}/poster": {
       "get": {
         "operationId": "getMediaCreatorItemPoster",
@@ -133305,6 +133369,40 @@
         ],
         "type": "object"
       },
+      "MediaCaptionResponse": {
+        "properties": {
+          "automatic": {
+            "description": "Made by the site from the speech, not by the creator",
+            "type": "boolean"
+          },
+          "language": {
+            "description": "BCP 47 language tag, as the site gave it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "automatic",
+          "language"
+        ],
+        "type": "object"
+      },
+      "MediaChapterResponse": {
+        "properties": {
+          "startMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startMs",
+          "title"
+        ],
+        "type": "object"
+      },
       "MediaConnectionCreateDto": {
         "additionalProperties": false,
         "properties": {
@@ -133720,6 +133818,20 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
+          "captions": {
+            "description": "FL-1900: caption tracks in order; fetch one by its index",
+            "items": {
+              "$ref": "#/components/schemas/MediaCaptionResponse"
+            },
+            "type": "array"
+          },
+          "chapters": {
+            "description": "FL-1900: chapters in start order",
+            "items": {
+              "$ref": "#/components/schemas/MediaChapterResponse"
+            },
+            "type": "array"
+          },
           "creatorId": {
             "description": "The creator record this item belongs to",
             "format": "uuid",
@@ -133797,6 +133909,8 @@
         },
         "required": [
           "assetId",
+          "captions",
+          "chapters",
           "creatorId",
           "description",
           "duration",
@@ -136942,6 +137056,14 @@
       "MediaSaves": {
         "additionalProperties": false,
         "properties": {
+          "automaticCaptions": {
+            "description": "FL-1900: keep the site's automatic captions in the account language; on unless false",
+            "type": "boolean"
+          },
+          "captions": {
+            "description": "FL-1900: keep the creator's own captions; on unless false",
+            "type": "boolean"
+          },
           "images": {
             "type": "boolean"
           },

@@ -26,6 +26,7 @@ import type {
   MediaImportItem,
   MediaSubscription,
 } from 'src/repositories/media-import.repository.js';
+import type { MediaCaptionFile } from 'src/schema/tables/asset-source.table.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import {
@@ -51,7 +52,6 @@ import {
 } from 'src/repositories/media-downloader.repository.js';
 import { MediaImportRepository, MediaItemConflict } from 'src/repositories/media-import.repository.js';
 import { MediaSessionRepository } from 'src/repositories/media-session.repository.js';
-import type { MediaCaptionFile } from 'src/schema/tables/asset-source.table.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import {

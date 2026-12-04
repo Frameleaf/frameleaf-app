@@ -268,7 +268,7 @@ export class MediaDownloaderRepository {
               const captionPath = join(destination, `${randomUUID()}-${caption.filename}`);
               created.push(captionPath);
               await copyMediaDownload(join(stage, caption.filename), captionPath, CAPTION_BYTES, signal);
-              kept.push({ language: caption.language, automatic: caption.automatic === true, path: captionPath });
+              kept.push({ language: caption.language, automatic: caption.automatic, path: captionPath });
             }
             const chapters = (extras.chapters ?? [])
               .filter(

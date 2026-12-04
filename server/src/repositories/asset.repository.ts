@@ -2473,7 +2473,7 @@ export class AssetRepository {
       .selectFrom('asset_source')
       .select(['posterPath', 'captions'])
       .where('assetId', '=', asUuid(id))
-      .where((eb) => eb.or([eb('posterPath', 'is not', null), eb(sql<boolean>`captions <> '[]'::jsonb`)]))
+      .where(sql<boolean>`("posterPath" is not null or captions <> '[]'::jsonb)`)
       .execute();
     const restorationPaths = [
       ...restorations.flatMap((restoration) => [
