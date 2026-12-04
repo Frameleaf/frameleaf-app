@@ -185,3 +185,6 @@ export const SIDEBAR_DEFAULT_WIDTH = 228;
 export const sidebarWidth = persisted<number>('sidebar-width', SIDEBAR_DEFAULT_WIDTH, {});
 
 export const sidebarCollapsed = persisted<boolean>('sidebar-collapsed', false, {});
+
+/** The album header's "Hide details": description, summary, rule and people fold away, for every album. */
+export const albumDetailsHidden = persisted<boolean>('album-details-hidden', false, {});

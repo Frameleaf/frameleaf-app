@@ -43,6 +43,7 @@
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
+  import { albumDetailsHidden } from '$lib/stores/preferences.store';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { libraryKey } from '$lib/frameleaf/libraries';
@@ -86,6 +87,7 @@
     mdiCheck,
     mdiChevronDown,
     mdiChevronRight,
+    mdiChevronUp,
     mdiCommentTextOutline,
     mdiDeleteOutline,
     mdiDotsHorizontal,
@@ -663,6 +665,7 @@
   class:wide={wide && !boardsHead}
   class:boards-head={boardsHead}
   class:boards-page={boards}
+  class:details-hidden={$albumDetailsHidden}
   aria-label={kindLabel}
 >
   <div class="measure" bind:clientWidth={headerWidth}></div>
@@ -698,6 +701,16 @@
       <span aria-hidden="true"><Icon icon={mdiChevronRight} size="16" /></span>
       <span aria-current="page">{name}</span>
     {/if}
+    <!-- Folds the details below the title away; remembered for every album. -->
+    <button
+      type="button"
+      class="details-toggle"
+      aria-expanded={!$albumDetailsHidden}
+      onclick={() => albumDetailsHidden.set(!$albumDetailsHidden)}
+    >
+      {$albumDetailsHidden ? $t('frameleaf_album_show_details') : $t('frameleaf_album_hide_details')}
+      <Icon icon={$albumDetailsHidden ? mdiChevronDown : mdiChevronUp} size="16" aria-hidden={true} />
+    </button>
   </nav>
 
   <div class="main">
@@ -713,12 +726,12 @@
           title={$t('frameleaf_album_color_menu')}
           onclick={() => (iconOpen = true)}
         >
-          <AlbumMark icon={album.icon} color={album.color} kind={album.kind} size="26" />
+          <AlbumMark icon={album.icon} color={album.color} kind={album.kind} size={$albumDetailsHidden ? '20' : '26'} />
           <span class="badge" aria-hidden="true"><Icon icon={mdiPencilOutline} size="12" /></span>
         </button>
       {:else}
         <span class="icon-button static" aria-hidden="true">
-          <AlbumMark icon={album.icon} color={album.color} kind={album.kind} size="26" />
+          <AlbumMark icon={album.icon} color={album.color} kind={album.kind} size={$albumDetailsHidden ? '20' : '26'} />
         </span>
       {/if}
     </div>
@@ -759,83 +772,83 @@
         {/if}
       </div>
 
-      {#if !boards || album.description || album.isSmart}<AlbumInlineEdit
-          as="p"
-          label={$t('frameleaf_album_edit_description')}
-          value={album.description}
-          editable={editor}
-          multiline
-          placeholder={$t('frameleaf_album_add_description')}
-          onSave={(description) => save({ description }, $t('frameleaf_album_description_saved'))}
-        />{/if}
+      {#if !$albumDetailsHidden}{#if !boards || album.description || album.isSmart}<AlbumInlineEdit
+            as="p"
+            label={$t('frameleaf_album_edit_description')}
+            value={album.description}
+            editable={editor}
+            multiline
+            placeholder={$t('frameleaf_album_add_description')}
+            onSave={(description) => save({ description }, $t('frameleaf_album_description_saved'))}
+          />{/if}
 
-      {#if album.folderAlbum}
-        <p class="rule-row folder-note">
-          <span class="muted"
-            >{$t('frameleaf_album_folder_note', {
-              values: { path: album.folderAlbum.folderPath.split('/').filter(Boolean).slice(-4).join(' › ') },
-            })}</span
-          >
-          {#if authManager.user.isAdmin}
-            <a
-              class="link"
-              href={commandCenterUrl('libraries', undefined, { selected: libraryKey(album.folderAlbum.libraryId) })}
-              >{$t('frameleaf_album_folder_settings')}</a
+        {#if album.folderAlbum}
+          <p class="rule-row folder-note">
+            <span class="muted"
+              >{$t('frameleaf_album_folder_note', {
+                values: { path: album.folderAlbum.folderPath.split('/').filter(Boolean).slice(-4).join(' › ') },
+              })}</span
             >
-          {/if}
-        </p>
-      {/if}
+            {#if authManager.user.isAdmin}
+              <a
+                class="link"
+                href={commandCenterUrl('libraries', undefined, { selected: libraryKey(album.folderAlbum.libraryId) })}
+                >{$t('frameleaf_album_folder_settings')}</a
+              >
+            {/if}
+          </p>
+        {/if}
 
-      {#if rule}
-        <div class="rule-row">
-          <RuleChips rule={fromResponse(rule)} people={ruleSources.people} tags={ruleSources.tags} />
-          {#if !rule.enabled}
-            <span class="badge-pill">{$t('frameleaf_rules_paused')}</span>
+        {#if rule}
+          <div class="rule-row">
+            <RuleChips rule={fromResponse(rule)} people={ruleSources.people} tags={ruleSources.tags} />
+            {#if !rule.enabled}
+              <span class="badge-pill">{$t('frameleaf_rules_paused')}</span>
+            {/if}
+            <span class="muted">{checkedLabel}</span>
+            {#if rule.counts.suggested > 0}
+              <button type="button" class="link" onclick={() => (reviewOpen = true)}>
+                {$t('frameleaf_rules_to_review', { values: { count: rule.counts.suggested } })}
+              </button>
+            {/if}
+          </div>
+        {/if}
+
+        <div class="summary">
+          <span>{$t('frameleaf_albums_items', { values: { count: filteredCount ?? itemCount ?? assetCount } })}</span>
+          {#if boards && childAlbums.length > 0}
+            <span>{$t('frameleaf_boards_collections_inside', { values: { count: childAlbums.length } })}</span>
+          {:else if span && !boards}
+            <span>{span}</span>
           {/if}
-          <span class="muted">{checkedLabel}</span>
-          {#if rule.counts.suggested > 0}
-            <button type="button" class="link" onclick={() => (reviewOpen = true)}>
-              {$t('frameleaf_rules_to_review', { values: { count: rule.counts.suggested } })}
+          {#if datesToCheck > 0 && onFixDates && !boards}
+            <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+          {/if}
+          {#if others.length > 0}
+            <button type="button" class="members" onclick={() => openShare()}>
+              <AlbumAvatarStack users={others} />
+              <span>{$t('frameleaf_album_shared_with_count', { values: { count: others.length } })}</span>
             </button>
+          {:else if pendingInvites > 0}
+            <!-- Nobody has joined the space yet, but it is shared: an invitation is waiting (as /sharing/{id} says). -->
+            <button type="button" class="members" onclick={() => openShare()}>
+              <span aria-hidden="true"><Icon icon={mdiAccountClockOutline} size="16" /></span>
+              <span>{$t('frameleaf_spaces_invited_count', { values: { count: pendingInvites } })}</span>
+            </button>
+          {:else if owner}
+            <button type="button" class="members" onclick={() => openShare()}>
+              <span aria-hidden="true"><Icon icon={mdiAccountPlusOutline} size="16" /></span>
+              <span>{$t('frameleaf_album_private_share_it')}</span>
+            </button>
+          {:else}
+            <span>{$t('frameleaf_album_private')}</span>
           {/if}
-        </div>
-      {/if}
-
-      <div class="summary">
-        <span>{$t('frameleaf_albums_items', { values: { count: filteredCount ?? itemCount ?? assetCount } })}</span>
-        {#if boards && childAlbums.length > 0}
-          <span>{$t('frameleaf_boards_collections_inside', { values: { count: childAlbums.length } })}</span>
-        {:else if span && !boards}
-          <span>{span}</span>
-        {/if}
-        {#if datesToCheck > 0 && onFixDates && !boards}
-          <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
-        {/if}
-        {#if others.length > 0}
-          <button type="button" class="members" onclick={() => openShare()}>
-            <AlbumAvatarStack users={others} />
-            <span>{$t('frameleaf_album_shared_with_count', { values: { count: others.length } })}</span>
-          </button>
-        {:else if pendingInvites > 0}
-          <!-- Nobody has joined the space yet, but it is shared: an invitation is waiting (as /sharing/{id} says). -->
-          <button type="button" class="members" onclick={() => openShare()}>
-            <span aria-hidden="true"><Icon icon={mdiAccountClockOutline} size="16" /></span>
-            <span>{$t('frameleaf_spaces_invited_count', { values: { count: pendingInvites } })}</span>
-          </button>
-        {:else if owner}
-          <button type="button" class="members" onclick={() => openShare()}>
-            <span aria-hidden="true"><Icon icon={mdiAccountPlusOutline} size="16" /></span>
-            <span>{$t('frameleaf_album_private_share_it')}</span>
-          </button>
-        {:else}
-          <span>{$t('frameleaf_album_private')}</span>
-        {/if}
-        {#if likeCount + commentCount > 0}
-          <span>
-            {$t('frameleaf_album_activity_summary', { values: { likes: likeCount, comments: commentCount } })}
-          </span>
-        {/if}
-      </div>
+          {#if likeCount + commentCount > 0}
+            <span>
+              {$t('frameleaf_album_activity_summary', { values: { likes: likeCount, comments: commentCount } })}
+            </span>
+          {/if}
+        </div>{/if}
     </div>
   </div>
 
@@ -1548,6 +1561,26 @@
   }
   .crumbs span[aria-current='page'] {
     color: var(--fl-text);
+  }
+  .details-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    margin-inline-start: auto;
+    padding: var(--fl-space-1) var(--fl-space-2);
+    border-radius: var(--fl-radius);
+    color: var(--fl-muted);
+  }
+  .details-toggle:hover {
+    background: var(--fl-raised);
+    color: var(--fl-text);
+  }
+  .album-header.details-hidden .main {
+    align-items: center;
+  }
+  .album-header.details-hidden .icon-button {
+    inline-size: 2rem;
+    block-size: 2rem;
   }
   .main {
     display: flex;

@@ -12,6 +12,7 @@
   import { librarySession, type LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
   import { updateSetGroup } from '$lib/frameleaf/search-filters';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { albumDetailsHidden } from '$lib/stores/preferences.store';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { getAlbumPeople, type AlbumPersonResponseDto, type PersonResponseDto } from '@frameleaf/sdk';
   import { onMount } from 'svelte';
@@ -90,7 +91,8 @@
 
 <!-- A choice still narrowing the album keeps the row, so it can always be cleared, even once the
      people it names are gone from the album or the list could not be read. -->
-{#if people.length > 0 || selected.length > 0}
+<!-- "Hide details" folds the row, unless people are chosen: Clear people stays reachable. -->
+{#if (people.length > 0 && !$albumDetailsHidden) || selected.length > 0}
   <section class="fl-album-people" aria-label={$t('frameleaf_album_people_title')}>
     <h2>{$t('frameleaf_album_people_title')}</h2>
     <div class="fl-album-people-chips">
