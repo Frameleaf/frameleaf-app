@@ -6,6 +6,7 @@ import {
   type DevelopCoverage,
   brushGrid,
   developCleanupArtifacts,
+  hasDevelopRedact,
   normalizeDevelopCleanup,
   normalizeStrokes,
   orientedToOriginal,
@@ -70,6 +71,17 @@ import type {
  * colour controls retain the v4 pixel path.
  */
 export const DEVELOP_RENDERER_VERSION = 'frameleaf-develop/5';
+
+/**
+ * Renderer v6 (FL-828) adds the Clean Up method `redact`, applied after every other Clean Up
+ * operation with a hard edge. Only a recipe that holds a Redact operation is rendered as v6; every
+ * other recipe keeps v5 and renders to the same bytes.
+ */
+export const DEVELOP_REDACT_RENDERER_VERSION = 'frameleaf-develop/6';
+
+/** The renderer an ordinary (version 1) recipe renders with. */
+export const developRendererVersion = (recipe: Record<string, unknown>) =>
+  hasDevelopRedact(recipe.cleanup) ? DEVELOP_REDACT_RENDERER_VERSION : DEVELOP_RENDERER_VERSION;
 
 export const FULL_CROP: AssetDevelopCrop = { x: 0, y: 0, w: 1, h: 1 };
 

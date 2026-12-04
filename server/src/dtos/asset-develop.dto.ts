@@ -15,6 +15,7 @@ import {
   AssetDevelopCleanupMethod,
   AssetDevelopMaskKind,
   AssetDevelopPreset,
+  AssetDevelopRedactStyle,
 } from 'src/queue/develop-values.js';
 
 export {
@@ -29,6 +30,7 @@ export {
   AssetDevelopCleanupMethod,
   AssetDevelopMaskKind,
   AssetDevelopPreset,
+  AssetDevelopRedactStyle,
 } from 'src/queue/develop-values.js';
 
 /**
@@ -168,6 +170,11 @@ export const AssetDevelopCleanupMethodSchema = z
   .describe('How a Clean Up operation changes its area')
   .meta({ id: 'AssetDevelopCleanupMethod' });
 
+export const AssetDevelopRedactStyleSchema = z
+  .enum(AssetDevelopRedactStyle)
+  .describe('Redact: how the area is hidden')
+  .meta({ id: 'AssetDevelopRedactStyle' });
+
 /**
  * FL-233: one Clean Up operation. Operations apply in order to the original image, before any other
  * develop step, over the area of `region` or `strokes` (exactly one of them).
@@ -197,6 +204,13 @@ export const AssetDevelopCleanupSchema = z
       .max(0.2)
       .default(0.02)
       .describe("Pixelate: block size as a fraction of the original image's shorter side"),
+    style: AssetDevelopRedactStyleSchema.optional().describe('Redact: how the area is hidden (default blur)'),
+    strength: z
+      .int()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('Redact: from 1 to 100 (default 50); higher hides with coarser blocks'),
   })
   .refine((op) => (op.region === undefined) !== (op.strokes === undefined), {
     error: 'A Clean Up operation needs exactly one of region or strokes',
@@ -630,12 +644,18 @@ const CurrentHdrAssetDevelopRecipeSchema = LegacyHdrAssetDevelopRecipeSchema.ext
     error: `A recipe may carry at most ${ASSET_DEVELOP_MAX_RECIPE_POINTS} stroke points in all`,
   })
   .meta({ id: 'HdrAssetDevelopRecipeV6' });
-export const HdrAssetDevelopRecipeSchema = z.union([
-  LegacyHdrAssetDevelopRecipeSchema.refine((recipe) => recipeStrokePoints(recipe) <= ASSET_DEVELOP_MAX_RECIPE_POINTS),
-  VersionFourHdrAssetDevelopRecipeSchema,
-  VersionFiveHdrAssetDevelopRecipeSchema,
-  CurrentHdrAssetDevelopRecipeSchema,
-]);
+export const HdrAssetDevelopRecipeSchema = z
+  .union([
+    LegacyHdrAssetDevelopRecipeSchema.refine((recipe) => recipeStrokePoints(recipe) <= ASSET_DEVELOP_MAX_RECIPE_POINTS),
+    VersionFourHdrAssetDevelopRecipeSchema,
+    VersionFiveHdrAssetDevelopRecipeSchema,
+    CurrentHdrAssetDevelopRecipeSchema,
+  ])
+  .refine(
+    // FL-828: HDR versions keep their pinned renderers, which predate Redact (`frameleaf-develop/6`)
+    (recipe) => !recipe.cleanup?.some((op) => op.method === AssetDevelopCleanupMethod.Redact),
+    { error: 'Redact is not available for HDR versions yet' },
+  );
 export type HdrAssetDevelopRecipe = z.infer<typeof HdrAssetDevelopRecipeSchema>;
 
 /** Stored/wire envelope. Opaque JSON is retained; it is never a render instruction. */

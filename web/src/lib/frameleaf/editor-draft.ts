@@ -27,6 +27,7 @@ import {
 } from '$lib/frameleaf/develop';
 import { isIdentityPerspective, type Perspective } from '$lib/frameleaf/perspective';
 import { normalizeMasks, WEB_MASK_KINDS, type EditorMask } from '$lib/frameleaf/photo-tools';
+import { normalizeRedactions, redactionsToCleanup, type EditorRedaction } from '$lib/frameleaf/redact';
 
 export const RECIPE_VERSION = 1 as const;
 
@@ -45,6 +46,8 @@ export type EditorRecipe = DevelopValues & {
   crop: { x: number; y: number; w: number; h: number };
   /** Selective adjustments (FL-64), in the oriented frame like the crop. */
   masks: EditorMask[];
+  /** FL-828: the Redact operations of `cleanup`, in original-image coordinates. Other Clean Up stays opaque. */
+  redactions: EditorRedaction[];
   /** Client-only: which aspect chip framed the crop. Not sent to the server. */
   aspect: AspectId;
 };
@@ -75,6 +78,7 @@ export const initialRecipe = (): EditorRecipe => ({
   preset: AssetDevelopPreset.Original,
   presetStrength: 100,
   masks: [],
+  redactions: [],
 });
 
 /** Every field clamped into the contract, defaults filled; safe for storage and for the wire. */
@@ -94,7 +98,10 @@ export function normalizeRecipe(candidate: unknown, fromWire = true): EditorReci
         JSON.stringify(
           (fromWire ? undefined : value.opaqueRecipe) ??
             Object.fromEntries(
-              Object.entries(value).filter(([key]) => fromWire || (key !== 'aspect' && key !== 'opaqueRecipe')),
+              // the editor's own fields; Redact operations travel in `cleanup`
+              Object.entries(value).filter(
+                ([key]) => fromWire || (key !== 'aspect' && key !== 'opaqueRecipe' && key !== 'redactions'),
+              ),
             ),
         ),
       ),
@@ -113,13 +120,25 @@ export function normalizeRecipe(candidate: unknown, fromWire = true): EditorReci
     preset: choice(value.preset, PRESET_IDS, AssetDevelopPreset.Original),
     presetStrength: Math.round(number(value.presetStrength, 100, 0, 100)),
     masks: normalizeMasks(value.masks),
+    // a wire recipe holds them in `cleanup`; the editor's own copy in `redactions`
+    // (a draft kept before FL-828 has none of its own: read them from its stored recipe)
+    redactions: normalizeRedactions(
+      fromWire
+        ? (value as { cleanup?: unknown }).cleanup
+        : Array.isArray(value.redactions)
+          ? value.redactions.map((item) => ({ ...item, method: 'redact' }))
+          : value.opaqueRecipe?.cleanup,
+    ),
   };
 }
 
 /** The wire shape: the recipe without the client-only aspect. */
 export function toServerRecipe(recipe: EditorRecipe): AssetDevelopRecipeDto {
-  const { aspect: _, opaqueRecipe, perspective, ...corrected } = normalizeRecipe(recipe, false);
-  const stored: Partial<AssetDevelopRecipeDto> = opaqueRecipe ?? {};
+  const { aspect: _, opaqueRecipe, perspective, redactions, ...corrected } = normalizeRecipe(recipe, false);
+  // an envelope kept before FL-828 may hold the editor's `redactions`: it never goes on the wire
+  const stored = Object.fromEntries(
+    Object.entries(opaqueRecipe ?? {}).filter(([key]) => key !== 'redactions'),
+  ) as Partial<AssetDevelopRecipeDto>;
   // no correction sends nothing, unless it clears one the recipe carried
   const keystone = !isIdentityPerspective(perspective) || !isIdentityPerspective(stored.perspective);
   const raw: Partial<AssetDevelopRecipeDto> = keystone
@@ -147,12 +166,14 @@ export function toServerRecipe(recipe: EditorRecipe): AssetDevelopRecipeDto {
     known.delete(id);
     return [{ ...item, ...mask, adjustments: { ...(item.adjustments as object), ...mask.adjustments } }];
   });
+  const cleanup = redactionsToCleanup(raw.cleanup, redactions);
   return {
     ...raw,
     ...rest,
     crop: { ...(raw.crop && typeof raw.crop === 'object' && raw.crop), ...rest.crop },
     masks: [...masks, ...known.values()],
-  };
+    ...(cleanup && { cleanup }),
+  } as AssetDevelopRecipeDto;
 }
 
 const stableRecipeKeys = (_key: string, value: unknown) =>

@@ -37,7 +37,26 @@ export enum AssetDevelopCleanupMethod {
   Remove = 'remove',
   /** Mosaic of `blockSize` blocks. */
   Pixelate = 'pixelate',
+  /**
+   * FL-828: hides the area for good (`style`, `strength`). Applied before and after every other Clean
+   * Up operation, with a hard edge and an opaque result, so nothing in the recipe can bring the pixels
+   * back.
+   */
+  Redact = 'redact',
 }
+
+/** FL-828: how a Redact operation hides its area. */
+export enum AssetDevelopRedactStyle {
+  /** Smoothed block colours: as little detail as Pixelate keeps, without the blocks. */
+  Blur = 'blur',
+  /** A mosaic of block colours. */
+  Pixelate = 'pixelate',
+  /** One solid colour (black). */
+  Solid = 'solid',
+}
+
+/** FL-828: Redact strength runs from 1 to 100; blocks grow from 1% to 5% of the shorter side. */
+export const ASSET_DEVELOP_REDACT_DEFAULT_STRENGTH = 50;
 
 export const ASSET_DEVELOP_BITMAP_MASK_KINDS: readonly AssetDevelopMaskKind[] = [
   AssetDevelopMaskKind.Subject,

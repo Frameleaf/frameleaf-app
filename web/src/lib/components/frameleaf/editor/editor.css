@@ -2220,3 +2220,31 @@
     min-width: 34px;
   }
 }
+
+/* FL-828: Redact strokes on the stage, in the photo's own box (original-image coordinates). */
+.ed-media > .ed-redact {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  touch-action: none;
+}
+.ed-redact.painting {
+  cursor: crosshair;
+}
+.ed-redact svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.ed-redact path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* until the preview shows the real result, cover what was painted */
+  stroke: rgb(0 0 0 / 82%);
+}
+.ed-redact.settled path:not(.live) {
+  stroke: rgb(255 255 255 / 18%);
+}

@@ -24029,7 +24029,11 @@ export type AssetDevelopCleanup = {
         /** Vertical offset, fraction of the height */
         dy: number;
     };
+    /** Redact: from 1 to 100 (default 50); higher hides with coarser blocks */
+    strength?: number;
     strokes?: AssetDevelopStroke[];
+    /** Redact: how the area is hidden (default blur) */
+    style?: AssetDevelopRedactStyle;
 };
 export type AssetDevelopFileQueryDto = {
     dynamicRange?: DynamicRange2;
@@ -52175,7 +52179,13 @@ export enum AssetDevelopCleanupMethod {
     Heal = "heal",
     Clone = "clone",
     Remove = "remove",
-    Pixelate = "pixelate"
+    Pixelate = "pixelate",
+    Redact = "redact"
+}
+export enum AssetDevelopRedactStyle {
+    Blur = "blur",
+    Pixelate = "pixelate",
+    Solid = "solid"
 }
 export enum Format2 {
     SdrJpeg = "sdr-jpeg",
