@@ -43,7 +43,7 @@ from frameleaf_ml.schemas import ModelFormat, ModelTask, ModelType
 MODEL_NAME = "qwen-image-2.1"
 # The Frameleaf Hugging Face commit of frameleaf/qwen-image-2.1, published from Qwen/Qwen-Image-2.1 at
 # d26bb61231c349cf6b7896fa83353113880e1ba3 with the files unchanged.
-REVISION = "0ca3e5ebdf1ec2ef4f3d34e98394f02289a3a110"
+REVISION = "08a984882342b8972859eef2752ebaa3bdd8363f"
 WEIGHTS: tuple[tuple[str, str], ...] = (
     (
         "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
