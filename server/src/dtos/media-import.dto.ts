@@ -338,6 +338,7 @@ export class MediaCreatorItemsQueryDto extends createZodDto(
     q: z.string().trim().max(200).optional().describe('Words to find in the title, text or tags'),
     sort: z.enum(['newest', 'oldest', 'longest']).meta({ id: 'MediaCreatorItemSort' }).default('newest'),
     page: z.coerce.number().int().min(1).max(100_000).default(1),
+    assetId: z.uuid().optional().describe('Only this item, such as one a search found (FL-1901)'),
   }),
 ) {}
 export class MediaCreatorNewQueryDto extends createZodDto(

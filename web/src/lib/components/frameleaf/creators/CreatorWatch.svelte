@@ -17,6 +17,7 @@
     saidLines,
     type SaidLine,
   } from '$lib/frameleaf/creators';
+  import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
   import { getAssetPlaybackUrl } from '$lib/utils';
 
   /**
@@ -131,7 +132,11 @@
 
   const loaded = () => {
     length = video?.duration && Number.isFinite(video.duration) ? video.duration : 0;
-    if (video && !item.watched && item.position > 0 && item.position < length - 5) {
+    // FL-1901: a moment Library search found starts there; otherwise carry on where you stopped.
+    const moment = videoSeek.take(item.assetId);
+    if (video && moment !== null) {
+      video.currentTime = moment;
+    } else if (video && !item.watched && item.position > 0 && item.position < length - 5) {
       video.currentTime = item.position;
     }
     saved = item.position;
@@ -308,6 +313,7 @@
           <p class="cr-muted cr-found" role="status">
             {$t('frameleaf_creators_found_said', { values: { count: found.length } })}
           </p>
+          <p class="cr-muted">{$t('frameleaf_creators_library_finds_said')}</p>
         {/if}
         <ol class="cr-said">
           {#each found as said_line, index (index)}

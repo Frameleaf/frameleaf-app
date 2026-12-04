@@ -20997,6 +20997,11 @@ export type SpeechSearchDto = {
     query: string;
     size?: number;
 };
+export type SpeechCaptionSource = {
+    /** The creator whose page the saved video is on, if still followed */
+    creatorId: string | null;
+    creatorName: string | null;
+};
 export type SpeechHit = {
     endMs: number;
     startMs: number;
@@ -21004,6 +21009,8 @@ export type SpeechHit = {
 };
 export type SpeechSearchItem = {
     asset: AssetResponseDto;
+    /** Set when the words came from the captions a saved Creators video came with, not the speech model (FL-1901) */
+    captions: (SpeechCaptionSource) | null;
     hits: SpeechHit[];
     hitsTotal: number;
     nextHitCursor: string | null;
@@ -36631,7 +36638,8 @@ export function getMediaCreatorBanner({ id }: {
 /**
  * List a creator’s saved items, one page at a time
  */
-export function getMediaCreatorItems({ id, kind, page, q, section, sort, unwatched }: {
+export function getMediaCreatorItems({ assetId, id, kind, page, q, section, sort, unwatched }: {
+    assetId?: string;
     id: string;
     kind?: MediaItemKind;
     page?: number;
@@ -36644,6 +36652,7 @@ export function getMediaCreatorItems({ id, kind, page, q, section, sort, unwatch
         status: 200;
         data: MediaCreatorItemsDto;
     }>(`/media-creators/${encodeURIComponent(id)}/items${QS.query(QS.explode({
+        assetId,
         kind,
         page,
         q,

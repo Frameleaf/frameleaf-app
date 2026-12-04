@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { speechChunks, speechExcerpt, speechQuery, speechTail, speechWindows, speechWords } from 'src/utils/speech.js';
+import {
+  captionWords,
+  speechChunks,
+  speechExcerpt,
+  speechHits,
+  speechQuery,
+  speechTail,
+  speechWindows,
+  speechWords,
+} from 'src/utils/speech.js';
 
 describe('spoken words indexing', () => {
   it('treats punctuation as literal word boundaries and preserves quoted phrase adjacency', () => {
@@ -100,4 +109,116 @@ it('recognizes fullwidth phrase quotes before splitting clauses', () => {
 
 it('bounds checkpoint overlap even when a worker emits only punctuation', () => {
   expect(speechTail(Array.from({ length: 1000 }, () => ({ text: '.', startMs: 0, endMs: 1 })))).toEqual([]);
+});
+
+describe('captionWords', () => {
+  it('times each cue word within its cue, drops markup and indexes rolled-up lines once', () => {
+    const vtt = [
+      'WEBVTT',
+      'Kind: captions',
+      '',
+      '1',
+      '00:03:42.000 --> 00:03:44.000 align:start position:0%',
+      'Watch the <c.colorE5E5E5>tenon</c>',
+      '',
+      '00:03:44.000 --> 00:03:46.000',
+      'Watch the tenon',
+      'on the left post &amp; sill.',
+      '',
+      'NOTE not a cue',
+    ].join('\r\n');
+    const words = captionWords(vtt, true);
+    expect(words.map((word) => word.text)).toEqual([
+      'Watch',
+      ' the',
+      ' tenon',
+      ' on',
+      ' the',
+      ' left',
+      ' post',
+      ' &',
+      ' sill.',
+    ]);
+    expect(words[2]).toEqual({ text: ' tenon', startMs: 223_333, endMs: 224_000 });
+    expect(words[3].startMs).toBe(224_000);
+    const hits = speechHits(speechWindows(words)[0], speechQuery('"left post"'));
+    expect(hits).toEqual([expect.objectContaining({ startMs: 224_667 })]);
+  });
+
+  it('keeps a line said again in a cue of its own, and the space after punctuation', () => {
+    const vtt = [
+      'WEBVTT',
+      '',
+      '00:00:01.000 --> 00:00:02.000',
+      'Hello, world!',
+      '',
+      '00:00:02.000 --> 00:00:02.010',
+      'Hello, world!',
+      '',
+      '00:00:05.000 --> 00:00:06.000',
+      'Yes.',
+      '',
+      '00:00:07.000 --> 00:00:08.000',
+      'Yes.',
+      '',
+      '00:00:09.000 --> 00:00:10.000',
+      'Yes.',
+      'No.',
+      '',
+      '00:00:10.000 --> 00:00:11.000',
+      'No.',
+    ].join('\n');
+    const words = captionWords(vtt, true);
+    expect(speechExcerpt(words)).toBe('Hello, world! Yes. Yes. Yes. No. No.');
+    expect(speechHits(speechWindows(words)[0], speechQuery('yes')).map((hit) => hit.startMs)).toEqual([
+      5000, 7000, 9000,
+    ]);
+  });
+
+  it('keeps every line of a creator’s own captions, which never roll up', () => {
+    const vtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nYes.\n\n00:00:02.000 --> 00:00:03.000\nYes.\nNo.';
+    expect(speechExcerpt(captionWords(vtt))).toBe('Yes. Yes. No.');
+    expect(speechExcerpt(captionWords(vtt, true))).toBe('Yes. No.');
+  });
+
+  it('keeps a repeat in automatic captions that the site timed word by word as new speech', () => {
+    // The shape of a site's automatic captions: each new line carries its words' times, then rolls up plain.
+    const vtt = [
+      'WEBVTT',
+      'Kind: captions',
+      'Language: en',
+      '',
+      '00:00:01.000 --> 00:00:02.990 align:start position:0%',
+      ' ',
+      'yes<00:00:01.500><c> it</c><00:00:01.800><c> is</c>',
+      '',
+      '00:00:02.990 --> 00:00:03.000 align:start position:0%',
+      'yes it is',
+      ' ',
+      '',
+      '00:00:03.000 --> 00:00:04.990 align:start position:0%',
+      'yes it is',
+      'yes<00:00:03.500><c> it</c><00:00:03.800><c> is</c>',
+      '',
+      '00:00:04.990 --> 00:00:05.000 align:start position:0%',
+      'yes it is',
+      ' ',
+      '',
+      '00:00:05.000 --> 00:00:06.990 align:start position:0%',
+      '<00:00:05.000><c>yes</c><00:00:05.500><c> it</c><00:00:05.800><c> is</c>',
+      'right',
+    ].join('\n');
+    const words = captionWords(vtt, true);
+    expect(speechExcerpt(words)).toBe('yes it is yes it is yes it is right');
+    expect(speechHits(speechWindows(words)[0], speechQuery('"yes it is"')).map((hit) => hit.startMs)).toEqual([
+      1000, 3000, 5000,
+    ]);
+  });
+
+  it('reads hour-long times and ignores a file with no cues', () => {
+    expect(captionWords('WEBVTT\n\n01:02:03.004 --> 01:02:04.004\nlate')).toEqual([
+      { text: 'late', startMs: 3_723_004, endMs: 3_724_004 },
+    ]);
+    expect(captionWords('WEBVTT\n\nNOTE nothing')).toEqual([]);
+  });
 });
