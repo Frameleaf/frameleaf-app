@@ -395,7 +395,8 @@
     DEVELOP_KEYS.every((key) => recipe[key] === 0) &&
       presetFor(recipe.preset).id === AssetDevelopPreset.Original &&
       recipe.masks.every((mask) => !maskIsActive(mask)) &&
-      recipe.redactions.every((item) => !item.enabled || item.strokes.length === 0),
+      // any Redact operation, painted here or drawn as a region elsewhere, needs the server's render
+      recipe.redactions.every((item) => !item.enabled),
   );
   const hdrEditing = $derived([3, 4, 5, 6].includes(recipe.version));
   // Redact edits ordinary (version 1) recipes; HDR versions keep their pinned renderers

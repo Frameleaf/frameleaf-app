@@ -6,12 +6,7 @@
    * approved spacing sheet (FL-1816): 44 px to press, 12 between buttons, 24 between fields.
    */
   import EditorSlider from '$lib/components/frameleaf/editor/EditorSlider.svelte';
-  import {
-    REDACT_RADIUS_RANGE,
-    REDACT_STYLES,
-    type EditorRedaction,
-    type RedactStyle,
-  } from '$lib/frameleaf/redact';
+  import { REDACT_RADIUS_RANGE, REDACT_STYLES, type EditorRedaction, type RedactStyle } from '$lib/frameleaf/redact';
   import { Icon } from '@frameleaf/ui';
   import { mdiEraser, mdiServerOutline, mdiUndo } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -36,6 +31,17 @@
   } = $props();
 
   const painted = $derived(redactions.some((item) => item.strokes.length > 0));
+  // a radio group: one tab stop, arrow keys move the choice
+  const styleKey = (event: KeyboardEvent) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) {
+      return;
+    }
+    event.preventDefault();
+    const index = REDACT_STYLES.indexOf(style);
+    style = REDACT_STYLES[(index + step + REDACT_STYLES.length) % REDACT_STYLES.length];
+    (event.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-style="${CSS.escape(style)}"]`)?.focus();
+  };
   const styleLabel = (value: RedactStyle) =>
     value === 'blur'
       ? $t('frameleaf_editor_redact_style_blur')
@@ -52,9 +58,16 @@
 
   <div class="rd-field">
     <span class="rd-label" id="rd-style">{$t('frameleaf_editor_redact_cover_with')}</span>
-    <div class="rd-segmented" role="radiogroup" aria-labelledby="rd-style">
+    <div class="rd-segmented" role="radiogroup" tabindex="-1" aria-labelledby="rd-style" onkeydown={styleKey}>
       {#each REDACT_STYLES as value (value)}
-        <button type="button" role="radio" aria-checked={style === value} onclick={() => (style = value)}>
+        <button
+          type="button"
+          role="radio"
+          data-style={value}
+          tabindex={style === value ? 0 : -1}
+          aria-checked={style === value}
+          onclick={() => (style = value)}
+        >
           {styleLabel(value)}
         </button>
       {/each}

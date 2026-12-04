@@ -155,17 +155,27 @@ export function developCleanupOrder(operations: AssetDevelopCleanup[]): AssetDev
 }
 
 /**
- * FL-828: a Redact operation's block size in pixels: 1% of the shorter side at strength 1, 5% at 100.
- * Blur and pixelate both keep only one colour per block, so nothing finer can be recovered.
+ * FL-828: a Redact operation's block size in pixels, the larger of two sizes so a close-up face is as
+ * hidden as a small one: 1% of the image's shorter side at strength 1 to 5% at 100, and the shorter
+ * side of the operation's own area over 12 blocks at strength 1 to 3 blocks at 100. Blur and pixelate
+ * both keep only one colour per block, so nothing finer can be recovered.
  */
-export const redactBlockPixels = (strength: number | undefined, size: Size) =>
-  Math.max(
-    1,
-    Math.round(
-      (0.01 + (0.04 * (clamp(finite(strength, ASSET_DEVELOP_REDACT_DEFAULT_STRENGTH), 1, 100) - 1)) / 99) *
-        Math.min(size.width, size.height),
-    ),
-  );
+export const redactBlockPixels = (strength: number | undefined, size: Size, area?: Size) => {
+  const t = (clamp(finite(strength, ASSET_DEVELOP_REDACT_DEFAULT_STRENGTH), 1, 100) - 1) / 99;
+  const image = Math.round((0.01 + 0.04 * t) * Math.min(size.width, size.height));
+  const across = Math.round(12 - 9 * t);
+  const own = area ? Math.ceil(Math.min(area.width, area.height) / across) : 0;
+  return Math.max(1, image, own);
+};
+
+/**
+ * FL-828: the last block of a row or column (0-based) for Redact. A trailing partial block narrower
+ * than half a block joins the one before it, so no sliver at the image's edge keeps its own pixels.
+ */
+export const redactLastBlock = (length: number, block: number) => {
+  const count = Math.ceil(length / block);
+  return count > 1 && length - (count - 1) * block < block / 2 ? count - 2 : count - 1;
+};
 
 /** FL-233: the fill artifacts the enabled Clean Up operations of a recipe need to render. */
 export const developCleanupArtifacts = (operations: AssetDevelopCleanup[]) =>
@@ -526,8 +536,13 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
     // as a JavaScript array): the area, its clone/heal source, or the whole blocks it pixelates.
     const stride = info.width * channels;
     const block = redact
-      ? redactBlockPixels(op.strength, size)
+      ? redactBlockPixels(op.strength, size, { width: box.right - box.left, height: box.bottom - box.top })
       : Math.max(1, Math.round(op.blockSize * Math.min(info.width, info.height)));
+    // pixelate keeps its v3 grid; Redact folds a thin trailing block into the one before it
+    const lastColumn = redact ? redactLastBlock(info.width, block) : Math.ceil(info.width / block) - 1;
+    const lastRow = redact ? redactLastBlock(info.height, block) : Math.ceil(info.height / block) - 1;
+    const blockEnd = (index: number, last: number, length: number) =>
+      index >= last ? length : Math.min(length, (index + 1) * block);
     const blocked =
       op.method === AssetDevelopCleanupMethod.Pixelate || (redact && op.style !== AssetDevelopRedactStyle.Solid);
     const blockCount = Math.ceil(info.width / block) * Math.ceil(info.height / block);
@@ -546,8 +561,9 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
     let rowStart = box.top;
     let rowEnd = box.bottom;
     if (blocked) {
-      // a blurred pixel also reads the block above and below its own
-      const reach = redact && op.style !== AssetDevelopRedactStyle.Pixelate ? block : 0;
+      // a blurred pixel also reads the block above and below its own, and a folded edge block
+      // reaches up to half a block further
+      const reach = redact ? 2 * block : 0;
       rowStart = Math.max(0, Math.floor(box.top / block) * block - reach);
       rowEnd = Math.min(info.height, Math.ceil(box.bottom / block) * block + reach);
     } else if (op.method === AssetDevelopCleanupMethod.Clone || op.method === AssetDevelopCleanupMethod.Heal) {
@@ -586,8 +602,8 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
           if (!mean) {
             const sums = Array.from({ length: colours }, () => 0);
             let count = 0;
-            for (let y = by * block; y < Math.min(info.height, (by + 1) * block); y += 1) {
-              for (let x = bx * block; x < Math.min(info.width, (bx + 1) * block); x += 1) {
+            for (let y = by * block; y < blockEnd(by, lastRow, info.height); y += 1) {
+              for (let x = bx * block; x < blockEnd(bx, lastColumn, info.width); x += 1) {
                 const alpha = linear && channels === 4 ? prior(at(x, y) + 3) : 1;
                 for (let c = 0; c < colours; c += 1) {
                   sums[c] += prior(at(x, y) + c) * alpha;
@@ -607,8 +623,8 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
         };
         if (redact && op.style !== AssetDevelopRedactStyle.Pixelate) {
           // blur: the block colours, interpolated bilinearly between block centres (edges clamp)
-          const columns = Math.ceil(info.width / block);
-          const rows = Math.ceil(info.height / block);
+          const columns = lastColumn + 1;
+          const rows = lastRow + 1;
           produce = (x, y, c) => {
             const gx = clamp((x + 0.5) / block - 0.5, 0, columns - 1);
             const gy = clamp((y + 0.5) / block - 0.5, 0, rows - 1);
@@ -623,7 +639,8 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
             return top + (bottom - top) * fy;
           };
         } else {
-          produce = (x, y, c) => blockMean(Math.floor(x / block), Math.floor(y / block))[c];
+          produce = (x, y, c) =>
+            blockMean(Math.min(Math.floor(x / block), lastColumn), Math.min(Math.floor(y / block), lastRow))[c];
         }
         break;
       }
@@ -703,6 +720,11 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
           const value = produce(x, y, c);
           const blended = prior(index + c) + (value - prior(index + c)) * weight;
           data[index + c] = linear ? blended : Math.round(clamp(blended, 0, 255));
+        }
+        // FL-828: alpha would keep the hidden shape (text on a transparent background), so Redact
+        // makes its area opaque
+        if (redact && channels > colours) {
+          data[index + channels - 1] = linear ? 1 : 255;
         }
       }
     }

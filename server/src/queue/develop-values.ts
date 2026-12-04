@@ -38,8 +38,9 @@ export enum AssetDevelopCleanupMethod {
   /** Mosaic of `blockSize` blocks. */
   Pixelate = 'pixelate',
   /**
-   * FL-828: hides the area for good (`style`, `strength`). Applied after every other Clean Up
-   * operation, with a hard edge, so nothing later in the recipe can bring the pixels back.
+   * FL-828: hides the area for good (`style`, `strength`). Applied before and after every other Clean
+   * Up operation, with a hard edge and an opaque result, so nothing in the recipe can bring the pixels
+   * back.
    */
   Redact = 'redact',
 }

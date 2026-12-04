@@ -210,7 +210,7 @@ export const AssetDevelopCleanupSchema = z
       .min(1)
       .max(100)
       .optional()
-      .describe('Redact: from 1 to 100 (default 50); blocks run from 1% to 5% of the shorter side'),
+      .describe('Redact: from 1 to 100 (default 50); higher hides with coarser blocks'),
   })
   .refine((op) => (op.region === undefined) !== (op.strokes === undefined), {
     error: 'A Clean Up operation needs exactly one of region or strokes',
@@ -644,12 +644,18 @@ const CurrentHdrAssetDevelopRecipeSchema = LegacyHdrAssetDevelopRecipeSchema.ext
     error: `A recipe may carry at most ${ASSET_DEVELOP_MAX_RECIPE_POINTS} stroke points in all`,
   })
   .meta({ id: 'HdrAssetDevelopRecipeV6' });
-export const HdrAssetDevelopRecipeSchema = z.union([
-  LegacyHdrAssetDevelopRecipeSchema.refine((recipe) => recipeStrokePoints(recipe) <= ASSET_DEVELOP_MAX_RECIPE_POINTS),
-  VersionFourHdrAssetDevelopRecipeSchema,
-  VersionFiveHdrAssetDevelopRecipeSchema,
-  CurrentHdrAssetDevelopRecipeSchema,
-]);
+export const HdrAssetDevelopRecipeSchema = z
+  .union([
+    LegacyHdrAssetDevelopRecipeSchema.refine((recipe) => recipeStrokePoints(recipe) <= ASSET_DEVELOP_MAX_RECIPE_POINTS),
+    VersionFourHdrAssetDevelopRecipeSchema,
+    VersionFiveHdrAssetDevelopRecipeSchema,
+    CurrentHdrAssetDevelopRecipeSchema,
+  ])
+  .refine(
+    // FL-828: HDR versions keep their pinned renderers, which predate Redact (`frameleaf-develop/6`)
+    (recipe) => !recipe.cleanup?.some((op) => op.method === AssetDevelopCleanupMethod.Redact),
+    { error: 'Redact is not available for HDR versions yet' },
+  );
 export type HdrAssetDevelopRecipe = z.infer<typeof HdrAssetDevelopRecipeSchema>;
 
 /** Stored/wire envelope. Opaque JSON is retained; it is never a render instruction. */

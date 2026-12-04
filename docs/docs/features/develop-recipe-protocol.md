@@ -166,19 +166,23 @@ Renderer v6 adds the Clean Up method `redact` (FL-828). Only a recipe that holds
 `{ id, method: "redact", enabled, region | strokes, style, strength }`, with the usual limits of a Clean Up operation (at most 32 operations, the shared 4,096 stroke points).
 
 - `style` is `blur` (the default), `pixelate` or `solid`.
-- `strength` runs from 1 to 100 (default 50). It sets the block size: `max(1, round((0.01 + 0.04 · (strength − 1) / 99) · shorter side))` pixels, from 1% of the original's shorter side at 1 to 5% at 100. `solid` ignores it.
+- `strength` runs from 1 to 100 (default 50). With `t = (strength − 1) / 99`, the block size in pixels is the larger of `round((0.01 + 0.04 t) · shorter side of the image)` and `ceil(shorter side of the area / round(12 − 9 t))`, at least 1. The area is the operation's bounding box (as for Remove), so a face that fills the frame gets blocks as coarse as a small one: 12 across it at strength 1, 3 at 100. `solid` ignores it.
 - `feather` is always 0. Redact replaces every pixel its area covers at all (coverage above 0 counts as 1), so no part of the original is blended back in at the edge.
 
 ### How the area is hidden
 
-Blocks are aligned to the image's top-left corner, as for `pixelate`, and each block's colour is its mean over the whole block, read from the image as it is when the operation runs.
+Blocks are aligned to the image's top-left corner, as for `pixelate`. A last row or column of blocks narrower than half a block joins the one before it, so no sliver at the image's edge keeps its own pixels. Each block's colour is its mean over the whole block, read from the image as it is when the operation runs.
 
 - **`pixelate`** — every pixel takes its block's colour.
 - **`blur`** — the block colours interpolated bilinearly between block centres (a block centre sits at `(i + 0.5) · block`; edges clamp). It looks like a blur but keeps no more detail than `pixelate`: rearranging pixels inside a block changes nothing.
-- **`solid`** — every colour channel becomes 0 (black). Alpha is never changed.
+- **`solid`** — every colour channel becomes 0 (black).
+
+In every style the covered pixels become fully opaque, so the shape of text or a logo on a transparent background does not survive in the alpha channel.
 
 ### Order
 
 Redact operations run **before** every other Clean Up operation, so a clone or heal that copies from the area copies the hidden version, and **again after** them, so nothing listed later paints over it. The other operations keep their order between the two passes. When no other Clean Up operation is enabled, Redact runs once. Geometry, tone, masks and detail then apply as usual; none of them can bring hidden pixels back, because they no longer exist in the image. Previews, thumbnails and downloads of the version are made from that render.
 
-HDR revisions (versions 3 to 6) accept Redact too; it runs on the linear image the same way.
+HDR revisions (versions 3 to 6) refuse Redact (`develop_renderer_unsupported`): their renderers are pinned and predate it.
+
+A Remove fill is an artifact made before rendering, from the original image (see Clean Up). Its inpainting may have seen a nearby redacted area as context. The fill only paints inside its own area, and the second Redact pass covers any overlap with the redacted area, but a client that needs the strongest guarantee should not place a Remove area next to a redacted one.

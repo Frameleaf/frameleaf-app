@@ -94602,7 +94602,7 @@
             "type": "object"
           },
           "strength": {
-            "description": "Redact: from 1 to 100 (default 50); blocks run from 1% to 5% of the shorter side",
+            "description": "Redact: from 1 to 100 (default 50); higher hides with coarser blocks",
             "maximum": 100,
             "minimum": 1,
             "type": "integer"

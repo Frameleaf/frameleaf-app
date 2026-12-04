@@ -4,6 +4,7 @@ import {
   AssetDevelopCleanupMethod,
   AssetDevelopCleanupSchema,
 } from 'src/dtos/asset-develop.dto.js';
+import { HdrAssetDevelopRecipeSchema } from 'src/dtos/asset-develop.dto.js';
 import { AssetDevelopRedactStyle } from 'src/queue/develop-values.js';
 import {
   applyDevelopCleanup,
@@ -11,6 +12,7 @@ import {
   hasDevelopRedact,
   normalizeDevelopCleanup,
   redactBlockPixels,
+  redactLastBlock,
 } from 'src/utils/develop-cleanup.js';
 import {
   DEVELOP_REDACT_RENDERER_VERSION,
@@ -68,6 +70,64 @@ describe('Redact (FL-828)', () => {
     expect(AssetDevelopCleanupSchema.safeParse({ ...base, style: 'smudge' }).success).toBe(false);
   });
 
+  it('sizes blocks from the area too, so a close-up face is as hidden as a small one', () => {
+    const image = { width: 4000, height: 3000 };
+    // a 2000 px face: 12 blocks across at strength 1, 3 at 100
+    expect(redactBlockPixels(1, image, { width: 2000, height: 2400 })).toBe(167);
+    expect(redactBlockPixels(100, image, { width: 2000, height: 2400 })).toBe(667);
+    // a small area keeps the image-wide size
+    expect(redactBlockPixels(1, image, { width: 120, height: 120 })).toBe(30);
+  });
+
+  it('folds a thin last block into the one before it', () => {
+    expect(redactLastBlock(100, 30)).toBe(2); // 30, 30, 40: the 10 px sliver joins the third block
+    expect(redactLastBlock(110, 30)).toBe(3); // 30, 30, 30, 20: half a block or more stays its own
+    expect(redactLastBlock(20, 30)).toBe(0);
+  });
+
+  it('leaves no pixel of its own at the image edge', () => {
+    // strength 69 gives 3 px blocks here, so 100 px leaves a 1 px last block
+    expect(redactBlockPixels(69, { width: W, height: H }, { width: 10, height: H })).toBe(3);
+    const data = new Uint8Array(W * H * 3);
+    for (let index = 0; index < data.length; index += 3) data[index] = 10;
+    // a bright last column the area covers
+    for (let y = 0; y < H; y += 1) data[at(W - 1, y)] = 250;
+    const result = applyDevelopCleanup(data, info, [
+      op({
+        method: AssetDevelopCleanupMethod.Redact,
+        region: { x: 0.9, y: 0, w: 0.1, h: 1 },
+        style: AssetDevelopRedactStyle.Pixelate,
+        strength: 69,
+      }),
+    ]);
+    expect(result[at(W - 1, 0)]).toBeLessThan(250);
+  });
+
+  it('makes its area opaque, so the shape of transparent text does not survive', () => {
+    const data = new Uint8Array(W * H * 4);
+    for (let index = 0; index < data.length; index += 4) data[index + 3] = (index / 4) % 7 === 0 ? 255 : 0;
+    const result = applyDevelopCleanup(data, { width: W, height: H, channels: 4 }, [
+      op({ method: AssetDevelopCleanupMethod.Redact, region, style: AssetDevelopRedactStyle.Solid }),
+    ]);
+    const alpha = (x: number, y: number) => result[(y * W + x) * 4 + 3];
+    expect(alpha(40, 40)).toBe(255);
+    expect(alpha(41, 40)).toBe(255);
+    // outside the area nothing changes
+    expect(alpha(1, 0)).toBe(0);
+  });
+
+  it('is refused in HDR versions, whose renderers predate it', () => {
+    const hdr = {
+      version: 6,
+      renderer: 'frameleaf-develop-hdr/4',
+      cleanup: [{ id: 'r', method: 'redact', region }],
+    };
+    expect(HdrAssetDevelopRecipeSchema.safeParse(hdr).success).toBe(false);
+    expect(
+      HdrAssetDevelopRecipeSchema.safeParse({ ...hdr, cleanup: [{ id: 'p', method: 'pixelate', region }] }).success,
+    ).toBe(true);
+  });
+
   it('sizes blocks from 1% to 5% of the shorter side', () => {
     expect(redactBlockPixels(1, { width: 4000, height: 3000 })).toBe(30);
     expect(redactBlockPixels(100, { width: 4000, height: 3000 })).toBe(150);
@@ -96,7 +156,7 @@ describe('Redact (FL-828)', () => {
   it.each([AssetDevelopRedactStyle.Blur, AssetDevelopRedactStyle.Pixelate])(
     '%s keeps nothing finer than one colour per block: rearranging pixels inside a block changes nothing',
     (style) => {
-      const block = redactBlockPixels(50, { width: W, height: H });
+      const block = redactBlockPixels(50, { width: W, height: H }, { width: region.w * W, height: region.h * H });
       const a = noise(11);
       const b = new Uint8Array(a);
       // swap two pixels inside one block that lies wholly in the area: the block's mean is unchanged
@@ -180,7 +240,8 @@ describe('Redact (FL-828)', () => {
       1 << 30,
     );
     const index = (40 * W + 40) * 4;
-    expect([...result.slice(index, index + 4)]).toEqual([0, 0, 0, 0.800000011920929]);
+    // colour gone and the area made opaque
+    expect([...result.slice(index, index + 4)]).toEqual([0, 0, 0, 1]);
   });
 
   it('renders as frameleaf-develop/6 only when the recipe holds a Redact operation', () => {

@@ -24029,7 +24029,7 @@ export type AssetDevelopCleanup = {
         /** Vertical offset, fraction of the height */
         dy: number;
     };
-    /** Redact: from 1 to 100 (default 50); blocks run from 1% to 5% of the shorter side */
+    /** Redact: from 1 to 100 (default 50); higher hides with coarser blocks */
     strength?: number;
     strokes?: AssetDevelopStroke[];
     /** Redact: how the area is hidden (default blur) */
