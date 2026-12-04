@@ -40,6 +40,27 @@ test.describe('Quick editor', () => {
     await expect(page.getByRole('dialog', { name: /Edit/ })).toBeVisible();
   });
 
+  test('Generate offers its five tools and says what this server needs for generative edits (FL-945)', async ({
+    page,
+  }) => {
+    const editor = page.getByRole('dialog', { name: /Edit/ });
+    await editor.getByRole('tab', { name: 'Generate', exact: true }).click();
+    const tools = editor.getByRole('tablist', { name: 'Generate tools' });
+    for (const name of ['Describe', 'Extend', 'Redact', 'Light & sky', 'Move in']) {
+      await expect(tools.getByRole('tab', { name, exact: true })).toBeVisible();
+    }
+    await expect(tools.getByRole('tab', { name: 'Describe', exact: true })).toHaveAttribute('aria-selected', 'true');
+    // The test stack has no 16 GB card and no Frameleaf Cloud: the panel says so and nothing can start.
+    await expect(editor.getByRole('alert')).toContainText('This server can’t make generative edits');
+    await expect(editor.getByRole('link', { name: 'Set up Frameleaf Cloud' })).toBeVisible();
+    await editor.getByRole('button', { name: 'Make the water bluer' }).click();
+    await expect(editor.getByLabel('What should change?')).toHaveValue('Make the water bluer');
+    await expect(editor.getByRole('button', { name: 'Make this edit', exact: true })).toBeDisabled();
+    // Redact runs on the server's own renderer, so it stays usable.
+    await tools.getByRole('tab', { name: 'Redact', exact: true }).click();
+    await expect(editor.getByRole('radio', { name: 'Blur' })).toBeChecked();
+  });
+
   test('opens on Adjust and holds the original on backslash', async ({ page }) => {
     const editor = page.getByRole('dialog', { name: /Edit/ });
     await expect(editor.getByRole('tab', { name: 'Adjust' })).toHaveAttribute('aria-selected', 'true');

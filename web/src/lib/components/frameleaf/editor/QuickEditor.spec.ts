@@ -4,7 +4,11 @@ import {
   AssetTypeEnum,
   DynamicRange,
   cancelAssetDevelopRender,
+  createAssetGenerativeEdit,
   getAssetDevelop,
+  getAssetGenerativeEdit,
+  getAssetGenerativeEdits,
+  revertAssetDevelop,
   getAssetEdits,
   getVideoEditVersions,
   previewAssetDevelop,
@@ -46,6 +50,10 @@ vi.mock('@frameleaf/sdk', async () => {
     getDevelopPresets: vi.fn().mockResolvedValue([]),
     getAssetDevelopExports: vi.fn().mockResolvedValue([]),
     getVideoEditVersions: vi.fn().mockResolvedValue([]),
+    getAssetGenerativeEdits: vi.fn().mockResolvedValue({ generativeDestinations: [], edits: [] }),
+    createAssetGenerativeEdit: vi.fn(),
+    getAssetGenerativeEdit: vi.fn(),
+    cancelAssetGenerativeEdit: vi.fn(),
     getAssetEdits: vi.fn().mockResolvedValue({
       assetId: 'asset',
       edits: [],
@@ -980,12 +988,97 @@ describe('QuickEditor', () => {
 
       await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_generate' }));
       const panel = screen.getByRole('tabpanel', { name: 'frameleaf_editor_tool_generate' });
+      await fireEvent.click(within(panel).getByRole('tab', { name: 'frameleaf_generate_mode_redact' }));
       expect(within(panel).getByRole('radio', { name: 'frameleaf_editor_redact_style_blur' })).toBeChecked();
       await fireEvent.click(within(panel).getByRole('radio', { name: 'frameleaf_editor_redact_style_solid' }));
       expect(within(panel).getByRole('radio', { name: 'frameleaf_editor_redact_style_solid' })).toBeChecked();
       // nothing painted yet: nothing to undo or clear
       expect(within(panel).getByRole('button', { name: /frameleaf_editor_redact_undo/ })).toBeDisabled();
       expect(within(panel).getByText('frameleaf_editor_redact_share_note')).toBeInTheDocument();
+    });
+
+    it('makes a Describe edit on this server and saves the result as the working version (FL-945)', async () => {
+      vi.mocked(getAssetGenerativeEdits).mockResolvedValue({
+        generativeDestinations: [
+          { destination: 'local', destinationId: null, available: true, reason: null },
+          { destination: 'cloud', destinationId: null, available: false, reason: 'not-set-up' },
+        ],
+        edits: [],
+      });
+      const edit = {
+        id: 'edit-1',
+        assetId: photo.id,
+        revisionId: 'generated',
+        mode: 'instruct',
+        prompt: 'Make the water bluer',
+        seed: 7,
+        model: null,
+        destination: null,
+        referenceAssetId: null,
+        cloudJobId: null,
+        createdAt: '2026-12-04T12:00:00.000Z',
+        revision: revision({ id: 'generated', status: AssetDevelopRevisionStatus.Queued }),
+      };
+      vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit);
+      vi.mocked(getAssetGenerativeEdit).mockResolvedValue({
+        ...edit,
+        model: 'Qwen-Image-2.1',
+        destination: 'local',
+        revision: revision({ id: 'generated', status: AssetDevelopRevisionStatus.Rendered, label: 'Make the water bluer' }),
+      });
+      vi.mocked(revertAssetDevelop).mockResolvedValue({ assetId: photo.id, currentRevisionId: 'generated', revisions: [] });
+      render(QuickEditor, { asset: photo, onClose: vi.fn() });
+      await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
+
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_generate' }));
+      const panel = screen.getByRole('tabpanel', { name: 'frameleaf_editor_tool_generate' });
+      await waitFor(() => expect(within(panel).getByText('frameleaf_generate_runs_local')).toBeInTheDocument());
+      const button = within(panel).getByRole('button', { name: /frameleaf_generate_action_describe/ });
+      expect(button).toBeDisabled();
+      await fireEvent.click(within(panel).getByRole('button', { name: 'frameleaf_generate_example_water' }));
+      expect(button).toBeEnabled();
+      await fireEvent.click(button);
+
+      expect(createAssetGenerativeEdit).toHaveBeenCalledWith({
+        id: photo.id,
+        assetGenerativeEditCreateDto: expect.objectContaining({
+          mode: 'instruct',
+          prompt: 'frameleaf_generate_example_water',
+          seed: expect.any(Number),
+        }),
+      });
+      await waitFor(
+        () => expect(within(panel).getByRole('button', { name: /frameleaf_generate_save/ })).toBeInTheDocument(),
+        { timeout: 4000 },
+      );
+      expect(screen.getByRole('img', { name: 'Make the water bluer' })).toBeInTheDocument();
+      await fireEvent.click(within(panel).getByRole('button', { name: /frameleaf_generate_save/ }));
+      await waitFor(() =>
+        expect(revertAssetDevelop).toHaveBeenCalledWith({
+          id: photo.id,
+          assetDevelopRevertDto: { revisionId: 'generated' },
+        }),
+      );
+    });
+
+    it('says what is needed when neither this server nor Frameleaf Cloud can make edits (FL-945)', async () => {
+      vi.mocked(getAssetGenerativeEdits).mockResolvedValue({
+        generativeDestinations: [
+          { destination: 'local', destinationId: null, available: false, reason: 'below-vram-floor' },
+          { destination: 'cloud', destinationId: null, available: false, reason: 'not-set-up' },
+        ],
+        edits: [],
+      });
+      render(QuickEditor, { asset: photo, onClose: vi.fn() });
+      await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
+
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_generate' }));
+      const panel = screen.getByRole('tabpanel', { name: 'frameleaf_editor_tool_generate' });
+      const alert = await within(panel).findByRole('alert');
+      expect(alert).toHaveTextContent('frameleaf_generate_cant_here');
+      expect(within(alert).getByRole('link', { name: 'frameleaf_generate_set_up_cloud' })).toBeInTheDocument();
+      await fireEvent.click(within(panel).getByRole('button', { name: 'frameleaf_generate_example_water' }));
+      expect(within(panel).getByRole('button', { name: /frameleaf_generate_action_describe/ })).toBeDisabled();
     });
 
     it('opens Masks from the Adjust panel, keeps Adjust selected and returns to it', async () => {

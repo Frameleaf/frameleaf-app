@@ -17,6 +17,7 @@
     strength = $bindable(),
     radius = $bindable(),
     full = false,
+    embedded = false,
     onUndo,
     onClear,
   }: {
@@ -26,6 +27,8 @@
     radius: number;
     /** The version holds as much painting as it can. */
     full?: boolean;
+    /** FL-945: shown inside the Generate panel, which has the heading. */
+    embedded?: boolean;
     onUndo: () => void;
     onClear: () => void;
   } = $props();
@@ -50,10 +53,12 @@
         : $t('frameleaf_editor_redact_style_solid');
 </script>
 
-<div class="ed-panel-body rd">
-  <div class="ed-panel-head">
-    <h2>{$t('frameleaf_editor_tool_generate')}</h2>
-  </div>
+<div class={['rd', !embedded && 'ed-panel-body']}>
+  {#if !embedded}
+    <div class="ed-panel-head">
+      <h2>{$t('frameleaf_editor_tool_generate')}</h2>
+    </div>
+  {/if}
   <p class="rd-help">{$t('frameleaf_editor_redact_help')}</p>
 
   <div class="rd-field">

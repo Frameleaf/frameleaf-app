@@ -36,6 +36,10 @@
   import MaskOverlay from '$lib/components/frameleaf/editor/MaskOverlay.svelte';
   import RedactOverlay from '$lib/components/frameleaf/editor/RedactOverlay.svelte';
   import RedactPanel from '$lib/components/frameleaf/editor/RedactPanel.svelte';
+  import GenerateExtendStage from '$lib/components/frameleaf/editor/GenerateExtendStage.svelte';
+  import GeneratePanel from '$lib/components/frameleaf/editor/GeneratePanel.svelte';
+  import GeneratePlaceOverlay from '$lib/components/frameleaf/editor/GeneratePlaceOverlay.svelte';
+  import { GenerateSession } from '$lib/components/frameleaf/editor/generate-session.svelte';
   import MaskPanel from '$lib/components/frameleaf/editor/MaskPanel.svelte';
   import PresetStrip from '$lib/components/frameleaf/editor/PresetStrip.svelte';
   import RestorationCompare from '$lib/components/frameleaf/editor/RestorationCompare.svelte';
@@ -377,6 +381,7 @@
   });
 
   onDestroy(() => {
+    generate.dispose();
     destroyed = true;
     stopFollowing?.();
     previewAbort?.abort();
@@ -570,6 +575,24 @@
   const rect = $derived(dragRect ?? recipe.crop);
   const cropping = $derived(tool === 'crop');
   const source = $derived({ w: asset.width || 16, h: asset.height || 9 });
+
+  /* Generate (FL-945) ------------------------------------------------------ */
+  // svelte-ignore state_referenced_locally
+  const generate = new GenerateSession({ id: asset.id, width: asset.width ?? 0, height: asset.height ?? 0 }, () =>
+    follow(),
+  );
+  let generateLoaded = false;
+  $effect(() => {
+    if (tool === 'generate' && !generateLoaded && !isVideo) {
+      generateLoaded = true;
+      generate.load().catch((error: unknown) => handleError(error, $t('frameleaf_generate_error')));
+    }
+  });
+  const generateResult = $derived(
+    tool === 'generate' && generate.phase === 'result' && generate.shownEdit?.revision
+      ? generate.shownEdit.revision
+      : null,
+  );
   const frame = $derived.by(() => {
     if (!stage.w || !stage.h) {
       return null;
@@ -1573,6 +1596,35 @@
               <div class="ed-restore-stage" aria-label={$t('frameleaf_editor_version_compare_stage')}>
                 <RestorationCompare {...versionCompare} alt={asset.originalFileName} />
               </div>
+            {:else if generateResult}
+              {@const after = developFileUrl(
+                asset.id,
+                generateResult.id,
+                AssetDevelopFileKind.Preview,
+                generateResult.renderedAt,
+              )}
+              <div class="ed-restore-stage" aria-label={$t('frameleaf_generate_result_stage')}>
+                {#if generate.compare}
+                  <RestorationCompare
+                    before={originalPreviewUrl}
+                    {after}
+                    isVideo={false}
+                    beforeLabel={$t('frameleaf_editor_version_original')}
+                    afterLabel={generateResult.label ?? $t('frameleaf_generate_result')}
+                    alt={asset.originalFileName}
+                  />
+                {:else}
+                  <img class="ed-generate-result" src={after} alt={generateResult.label ?? asset.originalFileName} />
+                {/if}
+              </div>
+            {:else if tool === 'generate' && generate.mode === 'extend' && generate.box && generate.box.grows !== 'none' && generate.target}
+              <GenerateExtendStage
+                src={afterSrc}
+                alt={asset.originalFileName}
+                box={generate.box}
+                aspect={generate.target}
+                bind:offset={generate.offset}
+              />
             {:else if frame}
               {#if split}
                 <div class="ed-frame before" style={frameStyle('before')} aria-hidden="true">
@@ -1591,7 +1643,10 @@
                     style={mediaStyle(before)}
                     onload={() => (imageTick += 1)}
                   />
-                  {#if tool === 'generate' && recipe.version === RECIPE_VERSION && !before && !split}
+                  {#if tool === 'generate' && generate.mode === 'move' && generate.subject && generate.phase !== 'result' && !before && !split}
+                    <GeneratePlaceOverlay bind:place={generate.place} style={mediaStyle(true)} />
+                  {/if}
+                  {#if tool === 'generate' && generate.mode === 'redact' && recipe.version === RECIPE_VERSION && !before && !split}
                     <RedactOverlay
                       redactions={recipe.redactions}
                       radius={redactRadius}
@@ -1850,7 +1905,18 @@
               onChange={(masks) => change({ masks })}
             />
           {:else if tool === 'generate' && recipe.version === RECIPE_VERSION}
+            <GeneratePanel
+              session={generate}
+              fileName={asset.originalFileName}
+              currentRevisionId={develop?.currentRevisionId ?? null}
+              onSaved={(label) =>
+                toastManager.primary(
+                  $t('frameleaf_generate_saved', { values: { name: label || $t('frameleaf_generate_result') } }),
+                )}
+            >
+              {#snippet redact()}
             <RedactPanel
+              embedded
               redactions={recipe.redactions}
               bind:style={redactStyle}
               bind:strength={redactStrength}
@@ -1866,6 +1932,8 @@
                 change({ redactions: recipe.redactions.filter((item) => item.strokes.length === 0) });
               }}
             />
+              {/snippet}
+            </GeneratePanel>
           {:else if tool === 'enhance'}
             <RestorationPanel
               title={$t('frameleaf_editor_tool_enhance')}

@@ -7944,6 +7944,14 @@ export type CloudMlJobEstimateResponseDto = {
     upscale: (CloudMlJobUpscaleDto) | null;
     workload: MlWorkload;
 };
+export type AssetGenerativeSubjectDto = {
+    /** The photo to take the subject from */
+    referenceAssetId: string;
+    /** Where it was tapped, as a fraction of the photo width */
+    x: number;
+    /** Where it was tapped, as a fraction of the photo height */
+    y: number;
+};
 export type AssetDevelopImportDto = {
     /** The export this file was developed from */
     exportId?: string;
@@ -31544,6 +31552,22 @@ export function estimateAssetGenerativeEdit({ id, assetGenerativeEditEstimateDto
         ...opts,
         method: "POST",
         body: assetGenerativeEditEstimateDto
+    })));
+}
+/**
+ * Cut out a subject to bring in
+ */
+export function cutAssetGenerativeSubject({ id, assetGenerativeSubjectDto }: {
+    id: string;
+    assetGenerativeSubjectDto: AssetGenerativeSubjectDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: AssetDevelopArtifactResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/develop/generative/subject`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: assetGenerativeSubjectDto
     })));
 }
 /**

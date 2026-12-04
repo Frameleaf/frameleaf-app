@@ -40,6 +40,7 @@ import {
   AssetGenerativeEditEstimateDto,
   AssetGenerativeEditListResponseDto,
   AssetGenerativeEditResponseDto,
+  AssetGenerativeSubjectDto,
   type DarktableDevelopRecipe,
   type HdrAssetDevelopRecipe,
 } from 'src/dtos/asset-develop.dto.js';
@@ -56,6 +57,7 @@ import {
   JobName,
   JobStatus,
   MediaOperationKind,
+  MlWorkload,
   Permission,
   QueueName,
   StorageFolder,
@@ -78,12 +80,15 @@ import { type ArgOf, EventRepository } from 'src/repositories/event.repository.j
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
+  CutoutUnavailableError,
+  CutoutWorkerError,
   GenerativeEditUnavailableError,
   InpaintUnavailableError,
   MachineLearningRepository,
 } from 'src/repositories/machine-learning.repository.js';
 import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
+import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { type DevelopExport, PhotoToolsRepository } from 'src/repositories/photo-tools.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
@@ -151,6 +156,7 @@ import { queueLockedSealFor } from 'src/utils/locked-seal-queue.js';
 import { MEDIA_OPERATION_AUTO_RETRIES, MEDIA_OPERATION_AUTO_RETRY_DELAY_MS } from 'src/utils/media-operation.js';
 import { getKeyframeCommand } from 'src/utils/media.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { homeMlDestinationId, selectMlDestination } from 'src/utils/ml-destination.js';
 import { renderRawWithLibRaw } from 'src/utils/raw-renderer.js';
 
 /** The edited master keeps the source resolution and is encoded well above the playback previews. */
@@ -250,6 +256,8 @@ export class AssetDevelopService {
     private eventRepository: EventRepository,
     /** FL-906: generative edits this server cannot make are estimated and run on Frameleaf Cloud. */
     private cloudMlJobService?: CloudMlJobService,
+    /** FL-945: a Move in's subject is cut out at home, by the worker Studio cut-outs use. */
+    private mlDestinationRepository?: MlDestinationRepository,
   ) {
     this.logger.setContext(AssetDevelopService.name);
     this.editOperations = new EditOperationTracker(mediaOperationRepository, jobRepository, logger);
@@ -1496,6 +1504,105 @@ export class AssetDevelopService {
     }
     await this.cancel(auth, assetId, edit.revisionId);
     return this.toGenerativeResponse(edit);
+  }
+
+  /**
+   * FL-945: cut out the person or thing tapped on another photo, for a Move in edit of this one. The other photo's
+   * picture (as the generative edit will read it, at most 1,024 pixels a side) goes with the tap to the subject-matte
+   * worker on this server or a computer at home, never Frameleaf Cloud. The matte is stored as a mask artifact of
+   * this photo, no larger than it, and a transfer stretches it over the other photo.
+   */
+  async cutGenerativeSubject(
+    auth: AuthDto,
+    assetId: string,
+    dto: AssetGenerativeSubjectDto,
+    signal?: AbortSignal,
+  ): Promise<AssetDevelopArtifactResponseDto> {
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
+    const asset = await this.requireEditableStill(assetId);
+    if (asset.ownerId !== auth.user.id) throw new ForbiddenException('Only the owner can edit this photo');
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetRead, ids: [dto.referenceAssetId] });
+    await this.requireGenerativeReference(dto.referenceAssetId);
+    const reference = await this.assetJobRepository.getForGenerateThumbnailJob(dto.referenceAssetId);
+    if (!reference) throw new BadRequestException('The photo to take the subject from is not available');
+    if (!this.mlDestinationRepository) throw new ServiceUnavailableException('Cut-outs are not available here');
+    let selection;
+    try {
+      const destinationId = await homeMlDestinationId(this.mlDestinationRepository, MlWorkload.StudioAi);
+      selection = await selectMlDestination(
+        {
+          mlDestinationRepository: this.mlDestinationRepository,
+          machineLearningRepository: this.machineLearningRepository,
+        },
+        { workload: MlWorkload.StudioAi, destinationId, jobId: null, jobName: 'generative-subject', homeOnly: true },
+      );
+    } catch {
+      throw new ServiceUnavailableException({
+        message: 'Turn on machine learning on this server or a computer at home to pick a subject',
+        error: 'Service Unavailable',
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: 'generative-subject-unavailable',
+      });
+    }
+    const picture = await sharp(await this.generativePicture(reference, signal))
+      .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 92 })
+      .toBuffer({ resolveWithObject: true });
+    // the matte is stored as a mask of this photo, so it is never larger than this photo
+    const width = Math.min(picture.info.width, Number(asset.exifInfo?.exifImageWidth) || picture.info.width);
+    const height = Math.min(picture.info.height, Number(asset.exifInfo?.exifImageHeight) || picture.info.height);
+    const directory = await makeWorkDir('generative-subject', false);
+    const frame = path.join(directory, '00000.jpg');
+    let matte: Buffer | undefined;
+    try {
+      await writeFile(frame, picture.data, { flag: 'wx' });
+      await this.machineLearningRepository.subjectMatte(
+        selection,
+        [frame],
+        {
+          seedKind: 'subject',
+          seedBox: null,
+          points: [{ frame: 0, x: dto.x, y: dto.y, label: 1 }],
+          matteWidth: width,
+          matteHeight: height,
+        },
+        signal ?? new AbortController().signal,
+        (_index, png) => {
+          matte = png;
+        },
+        () => {},
+      );
+    } catch (error) {
+      if (error instanceof CutoutUnavailableError)
+        throw new ServiceUnavailableException({
+          message: 'This server can’t cut out a subject yet; its machine learning needs an update',
+          error: 'Service Unavailable',
+          statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+          code: 'generative-subject-unavailable',
+        });
+      if (error instanceof CutoutWorkerError)
+        throw new BadRequestException('Nothing to bring in was found there; tap the person or thing itself');
+      throw error;
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+    if (!matte) throw new BadRequestException('Nothing to bring in was found there; tap the person or thing itself');
+    const mask = await sharp(matte, { failOn: 'warning', limitInputPixels: 4096 * 4096 })
+      .greyscale()
+      .resize(width, height, { fit: 'fill' })
+      .png()
+      .toBuffer();
+    const { max } = (await sharp(mask).stats()).channels[0];
+    if (max === 0) throw new BadRequestException('Nothing to bring in was found there; tap the person or thing itself');
+    const source = await this.assetJobRepository.getForGenerateThumbnailJob(assetId);
+    return this.admitGeneratedArtifact(
+      auth,
+      assetId,
+      AssetDevelopArtifactKind.Mask,
+      mask,
+      !!source && (await isLockedPath(source.originalPath)),
+      signal,
+    );
   }
 
   /** FL-906: the Frameleaf Cloud job of a generative version made there, the newest when it was asked again. */

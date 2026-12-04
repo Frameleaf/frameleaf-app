@@ -32,6 +32,7 @@ import {
   AssetGenerativeEditListResponseDto,
   AssetGenerativeEditParamDto,
   AssetGenerativeEditResponseDto,
+  AssetGenerativeSubjectDto,
 } from 'src/dtos/asset-develop.dto.js';
 import { CloudMlJobEstimateResponseDto } from 'src/dtos/cloud-ml-job.dto.js';
 import { ApiTag, Permission, RouteKey } from 'src/enum.js';
@@ -215,6 +216,22 @@ export class AssetDevelopController {
     @Body() dto: AssetGenerativeEditEstimateDto,
   ): Promise<CloudMlJobEstimateResponseDto> {
     return this.service.estimateGenerativeEdit(auth, id, dto);
+  }
+
+  @Post(':id/develop/generative/subject')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @Endpoint({
+    summary: 'Cut out a subject to bring in',
+    description:
+      'FL-945: the person or thing tapped on another photo, for a Move in edit of this one. The cut-out is made on this server (or a computer at home), never on Frameleaf Cloud, and stored as a mask artifact of this photo covering the other one; name it as `referenceMaskArtifactId`. The other photo must be one the person can see and not Locked.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  cutAssetGenerativeSubject(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: AssetGenerativeSubjectDto,
+  ): Promise<AssetDevelopArtifactResponseDto> {
+    return this.service.cutGenerativeSubject(auth, id, dto);
   }
 
   @Get(':id/develop/generative')

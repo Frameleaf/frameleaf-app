@@ -1077,6 +1077,15 @@ const AssetGenerativeEditEstimateSchema = AssetGenerativeEditBaseSchema.extend({
   .superRefine(refineGenerativeEdit)
   .meta({ id: 'AssetGenerativeEditEstimateDto' });
 
+/** FL-945: the subject a person tapped on the photo a Move in takes it from. */
+const AssetGenerativeSubjectSchema = z
+  .object({
+    referenceAssetId: z.uuidv4().describe('The photo to take the subject from'),
+    x: fraction.describe('Where it was tapped, as a fraction of the photo width'),
+    y: fraction.describe('Where it was tapped, as a fraction of the photo height'),
+  })
+  .meta({ id: 'AssetGenerativeSubjectDto' });
+
 const AssetGenerativeEditParamSchema = z
   .object({
     id: z.uuidv4().describe('Asset ID'),
@@ -1138,6 +1147,7 @@ const AssetGenerativeEditListResponseSchema = z
 
 export class AssetGenerativeEditCreateDto extends createZodDto(AssetGenerativeEditCreateSchema) {}
 export class AssetGenerativeEditEstimateDto extends createZodDto(AssetGenerativeEditEstimateSchema) {}
+export class AssetGenerativeSubjectDto extends createZodDto(AssetGenerativeSubjectSchema) {}
 export class AssetGenerativeEditParamDto extends createZodDto(AssetGenerativeEditParamSchema) {}
 export class AssetGenerativeEditResponseDto extends createZodDto(AssetGenerativeEditResponseSchema) {}
 export class AssetGenerativeEditListResponseDto extends createZodDto(AssetGenerativeEditListResponseSchema) {}

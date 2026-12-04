@@ -44,6 +44,12 @@ import { authStub } from 'test/fixtures/auth.stub.js';
 import { getForGenerateThumbnail } from 'test/mappers.js';
 import { ServiceMocks, getMocks } from 'test/utils.js';
 
+vi.mock('src/utils/ml-destination.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/utils/ml-destination.js')>()),
+  homeMlDestinationId: vi.fn().mockResolvedValue('home'),
+  selectMlDestination: vi.fn().mockResolvedValue({ workload: 'studio-ai', endpoint: { url: 'http://ml' } }),
+}));
+
 vi.mock('src/utils/darktable-renderer.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('src/utils/darktable-renderer.js')>()),
   renderDarktable: vi.fn(),
@@ -2828,6 +2834,77 @@ describe(AssetDevelopService.name, () => {
             AssetDevelopRevisionStatus.Cancelled,
             null,
           );
+        });
+
+        it('cuts out the tapped subject of another photo at home and keeps it as a mask of this one (FL-945)', async () => {
+          sut = new AssetDevelopService(
+            mocks.logger as never,
+            mocks.access as never,
+            mocks.asset as never,
+            mocks.assetJob as never,
+            developRepository as unknown as AssetDevelopRepository,
+            mocks.config as never,
+            mocks.crypto as never,
+            mocks.job as never,
+            mocks.media as never,
+            photoTools as unknown as PhotoToolsRepository,
+            mocks.storage as never,
+            mocks.systemMetadata as never,
+            mocks.mediaOperation as never,
+            mocks.machineLearning as never,
+            mocks.event as never,
+            cloud as never,
+            mocks.mlDestination as never,
+          );
+          const reference = '7c1f6a2b-1111-4222-8333-444455556666';
+          mocks.access.asset.checkOwnerAccess.mockImplementation((_user, ids) => Promise.resolve(new Set(ids)));
+          mocks.asset.getById.mockImplementation((id: string) =>
+            Promise.resolve({ ...asset, id, ...(id === reference && { ownerId: 'partner' }) } as never),
+          );
+          const matte = await sharp({
+            create: { width: 64, height: 48, channels: 3, background: { r: 0, g: 0, b: 0 } },
+          })
+            .composite([
+              {
+                input: await sharp({
+                  create: { width: 16, height: 16, channels: 3, background: { r: 255, g: 255, b: 255 } },
+                })
+                  .png()
+                  .toBuffer(),
+                left: 20,
+                top: 10,
+              },
+            ])
+            .png()
+            .toBuffer();
+          mocks.machineLearning.subjectMatte.mockImplementation(
+            async (_selection, frames, options, _signal, onFrame) => {
+              expect(frames).toHaveLength(1);
+              expect(options.points).toEqual([{ frame: 0, x: 0.4, y: 0.3, label: 1 }]);
+              await onFrame(0, matte);
+            },
+          );
+          const upload = vi
+            .spyOn(sut, 'uploadArtifact')
+            .mockResolvedValue({ id: 'mask', kind: 'mask', width: 64, height: 48 } as never);
+
+          await expect(
+            sut.cutGenerativeSubject(authStub.user1, asset.id, { referenceAssetId: reference, x: 0.4, y: 0.3 }),
+          ).resolves.toMatchObject({ id: 'mask' });
+          expect(upload).toHaveBeenCalledWith(authStub.user1, asset.id, { kind: 'mask' }, expect.anything());
+        });
+
+        it('cuts nothing out of a Locked photo (FL-945)', async () => {
+          const reference = '7c1f6a2b-1111-4222-8333-444455556666';
+          mocks.access.asset.checkOwnerAccess.mockImplementation((_user, ids) => Promise.resolve(new Set(ids)));
+          mocks.asset.getById.mockImplementation((id: string) =>
+            Promise.resolve({ ...asset, id, ...(id === reference && { visibility: AssetVisibility.Locked }) } as never),
+          );
+
+          await expect(
+            sut.cutGenerativeSubject(authStub.user1, asset.id, { referenceAssetId: reference, x: 0.5, y: 0.5 }),
+          ).rejects.toBeInstanceOf(BadRequestException);
+          expect(mocks.machineLearning.subjectMatte).not.toHaveBeenCalled();
         });
 
         it('cancelling a Cloud edit stops its job and its version', async () => {
