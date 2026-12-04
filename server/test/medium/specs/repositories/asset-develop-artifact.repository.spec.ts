@@ -472,7 +472,7 @@ describe('generative edit masks (FL-871)', () => {
       kind: AssetDevelopRevisionKind.External,
     });
 
-  it('keeps a mask while an edit still has to read it, and releases it once the master is made', async () => {
+  it('keeps a mask while its edit can still be made again, and releases it with the version', async () => {
     const { ctx, sut } = setup();
     const { user } = await ctx.newUser();
     const { asset } = await ctx.newAsset({ ownerId: user.id });
@@ -486,7 +486,16 @@ describe('generative edit masks (FL-871)', () => {
 
     await expect(sut.releaseArtifacts(queue, { unreferencedBefore: later })).resolves.toEqual([]);
 
+    // Made, then cancelled: its master is cleared and a retry reads the mask again.
     await sut.update(revision.id, { masterPath: '/thumbs/generated.png' });
+    await expect(sut.releaseArtifacts(queue, { unreferencedBefore: later })).resolves.toEqual([]);
+    await sut.update(revision.id, { status: AssetDevelopRevisionStatus.Cancelled });
+    await expect(sut.clearCancelledGenerativeMaster(revision.id, '/thumbs/generated.png')).resolves.toBe(true);
+    await expect(sut.releaseArtifacts(queue, { unreferencedBefore: later })).resolves.toEqual([]);
+    await expect(sut.getArtifacts(asset.id, [sha('f')])).resolves.toHaveLength(1);
+
+    // Once the version is gone, nothing reads the mask any more.
+    await sql`DELETE FROM public.asset_develop_revision WHERE id = ${revision.id}::uuid`.execute(db);
     await expect(sut.releaseArtifacts(queue, { unreferencedBefore: later })).resolves.toEqual([
       mask(asset.id, user.id, 'f').path,
     ]);

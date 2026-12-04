@@ -1052,11 +1052,11 @@ export class AssetDevelopRepository {
                     SELECT 1 FROM ${TABLE} revision
                     WHERE revision."assetId" = artifact."assetId" AND strpos(revision.recipe::text, artifact.id) > 0
                   )
-                  -- FL-871: a mask a generative edit still has to read (its master not made yet) is in use too.
+                  -- FL-871: a mask a generative edit names is in use while its version exists: a cancelled or failed
+                  -- version can be made again, and reads the mask again.
                   AND NOT EXISTS (
                     SELECT 1 FROM ${GENERATIVE} edit JOIN ${TABLE} revision ON revision.id = edit."revisionId"
-                    WHERE edit."assetId" = artifact."assetId" AND revision."masterPath" IS NULL
-                      AND strpos(edit.params::text, artifact.id) > 0
+                    WHERE edit."assetId" = artifact."assetId" AND strpos(edit.params::text, artifact.id) > 0
                   )
                 )`
               : sql``
