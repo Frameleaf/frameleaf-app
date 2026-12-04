@@ -194,10 +194,35 @@ export class AssetDevelopRepository {
     `.execute(this.db);
     return rows;
   }
-  async setGenerativeEditResult(id: string, model: string, destination: string): Promise<void> {
-    await sql`UPDATE ${GENERATIVE} SET model = ${model}, destination = ${destination} WHERE id = ${id}::uuid`.execute(
-      this.db,
-    );
+  /**
+   * FL-871: attach a generated master to its version and record what made it, together. Only the first attempt to
+   * finish attaches: `false` means another attempt already did, and this one's file is not the version's.
+   */
+  async attachGenerativeMaster(input: {
+    revisionId: string;
+    editId: string;
+    masterPath: string;
+    renditionChecksum: Buffer;
+    model: string;
+    destination: string;
+  }): Promise<boolean> {
+    return this.db.transaction().execute(async (trx) => {
+      const { rows } = await sql<{ id: string }>`
+        UPDATE ${TABLE} SET "masterPath" = ${input.masterPath}, "renditionChecksum" = ${input.renditionChecksum},
+          "updatedAt" = now()
+        WHERE id = ${input.revisionId}::uuid AND "masterPath" IS NULL
+        RETURNING id
+      `.execute(trx);
+      if (rows.length === 0) return false;
+      await sql`UPDATE ${GENERATIVE} SET model = ${input.model}, destination = ${input.destination}
+        WHERE id = ${input.editId}::uuid`.execute(trx);
+      return true;
+    });
+  }
+  /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
+  async discardUnstartedRevision(id: string): Promise<void> {
+    await sql`DELETE FROM ${TABLE} WHERE id = ${id}::uuid AND status = ${AssetDevelopRevisionStatus.Saved}
+      AND NOT "isCurrent" AND "masterPath" IS NULL`.execute(this.db);
   }
   /** Inserts the next revision for the asset; the number is assigned inside the statement. */
   async create(input: {

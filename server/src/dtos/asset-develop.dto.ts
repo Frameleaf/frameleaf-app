@@ -1049,7 +1049,8 @@ const AssetGenerativeEditCreateSchema = z
     }
     const transfer = dto.mode === 'transfer';
     if (transfer !== (dto.placement !== undefined)) issue('placement is given with, and only with, transfer');
-    if (transfer !== (dto.referenceAssetId !== undefined && dto.referenceMaskArtifactId !== undefined))
+    const references = [dto.referenceAssetId, dto.referenceMaskArtifactId].filter((value) => value !== undefined);
+    if (references.length !== (transfer ? 2 : 0))
       issue('transfer takes the reference photo and its subject mask, and only transfer does');
     if (dto.placement) {
       const [x, y, width, height] = dto.placement;

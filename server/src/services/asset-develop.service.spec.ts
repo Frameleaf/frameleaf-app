@@ -150,7 +150,8 @@ describe(AssetDevelopService.name, () => {
       getGenerativeEdit: vi.fn(),
       getGenerativeEditOfRevision: vi.fn(),
       getGenerativeEdits: vi.fn().mockResolvedValue([]),
-      setGenerativeEditResult: vi.fn().mockResolvedValue(void 0),
+      attachGenerativeMaster: vi.fn().mockResolvedValue(true),
+      discardUnstartedRevision: vi.fn().mockResolvedValue(void 0),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
       syncUsage: vi.fn().mockResolvedValue(true),
@@ -2502,6 +2503,15 @@ describe(AssetDevelopService.name, () => {
       expect(result.revision?.status).toBe(AssetDevelopRevisionStatus.Queued);
     });
 
+    it('removes the version again when its request cannot be recorded', async () => {
+      developRepository.createGenerativeEdit.mockRejectedValue(new Error('database went away'));
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'instruct', prompt: 'x' }),
+      ).rejects.toThrow('database went away');
+      expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
     it('chooses a seed when none is given, so a retry makes the same picture', async () => {
       await sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'relight', prompt: '' });
       const { seed } = developRepository.createGenerativeEdit.mock.calls[0][0];
@@ -2587,15 +2597,14 @@ describe(AssetDevelopService.name, () => {
         const [master] = mocks.storage.createFile.mock.calls[0];
         expect(master).toMatch(new RegExp(String.raw`${asset.id}_develop_generative_.+\.png$`));
         expect(master).not.toBe(original);
-        expect(developRepository.update).toHaveBeenCalledWith('generated', {
+        expect(developRepository.attachGenerativeMaster).toHaveBeenCalledWith({
+          revisionId: 'generated',
+          editId: editStub().id,
           masterPath: master,
           renditionChecksum: originalSha,
+          model: 'qwen-image-2.1',
+          destination: 'local',
         });
-        expect(developRepository.setGenerativeEditResult).toHaveBeenCalledWith(
-          editStub().id,
-          'qwen-image-2.1',
-          'local',
-        );
         expect(mocks.media.decodeImage).toHaveBeenCalledWith(master, expect.any(Object));
         expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'generated');
         // The original is only read.
@@ -2669,6 +2678,23 @@ describe(AssetDevelopService.name, () => {
         const [master] = mocks.storage.createFile.mock.calls[0];
         expect(developRepository.update).toHaveBeenCalledWith('generated', { masterPath: null });
         expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
+      });
+
+      it('keeps only one master when another attempt attached its own first', async () => {
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(64, 48),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+        developRepository.attachGenerativeMaster.mockResolvedValue(false);
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Failed);
+
+        const [master] = mocks.storage.createFile.mock.calls[0];
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
+        expect(developRepository.setCurrent).not.toHaveBeenCalled();
       });
 
       it('refuses a picture of the wrong size from the worker', async () => {

@@ -699,9 +699,13 @@ export class AssetDevelopService {
       hdrMaster: `${outputs.hdrMaster}.tmp`,
       hdrPreview: `${outputs.hdrPreview}.tmp`,
     };
-    // FL-871: a generative master made in this attempt, removed again if the attempt is cancelled or loses its claim.
+    // FL-871: a generative version's master (made now, or by an earlier attempt), removed if the edit is cancelled.
     const made: { master?: string } = {};
     try {
+      const generative = external
+        ? await this.assetDevelopRepository.getGenerativeEditOfRevision(revision.id)
+        : undefined;
+      if (generative && revision.masterPath) made.master = revision.masterPath;
       const parsed = external ? undefined : assertRenderableDevelopRecipe(revision.recipe);
       const motion =
         parsed?.version === 1 && parsed.keyFrame
@@ -713,7 +717,7 @@ export class AssetDevelopService {
       const publication: AssetDevelopRevisionUpdate = external
         ? await this.renderExternal(
             // FL-871: a generative version's master is made by the ML worker before its preview is rendered.
-            revision.masterPath ? revision : await this.generateMaster(revision, source, made),
+            revision.masterPath ? revision : await this.generateMaster(revision, source, made, generative),
             sourceChecksum,
             outputs.preview,
             tmp.preview,
@@ -736,7 +740,7 @@ export class AssetDevelopService {
       // claim, or was cancelled at the last moment, leaves the previous working version current.
       if (run && !(await run.validate())) {
         if (!external) await this.discard([...Object.values(tmp), ...Object.values(outputs)]);
-        await this.dropGenerated(id, made.master);
+        // A generated master stays: the attempt that now holds the claim publishes it.
         return JobStatus.Skipped;
       }
       if (
@@ -1398,22 +1402,28 @@ export class AssetDevelopService {
       sourceChecksum: await this.currentSourceChecksum(assetId, lockedViewerOf(auth)),
       software: GENERATIVE_SOFTWARE,
     });
-    const edit = await this.assetDevelopRepository.createGenerativeEdit({
-      assetId,
-      ownerId: asset.ownerId,
-      revisionId: revision.id,
-      mode: dto.mode,
-      prompt: dto.prompt,
-      params: {
-        ...(dto.steps !== undefined && { steps: dto.steps }),
-        ...(dto.extend && { extend: dto.extend }),
-        ...(dto.placement && { placement: dto.placement }),
-        ...(dto.maskArtifactId && { maskArtifactId: dto.maskArtifactId }),
-        ...(dto.referenceMaskArtifactId && { referenceMaskArtifactId: dto.referenceMaskArtifactId }),
-      },
-      seed: dto.seed ?? randomInt(0, 2_147_483_647),
-      referenceAssetId: dto.referenceAssetId ?? null,
-    });
+    const edit = await this.assetDevelopRepository
+      .createGenerativeEdit({
+        assetId,
+        ownerId: asset.ownerId,
+        revisionId: revision.id,
+        mode: dto.mode,
+        prompt: dto.prompt,
+        params: {
+          ...(dto.steps !== undefined && { steps: dto.steps }),
+          ...(dto.extend && { extend: dto.extend }),
+          ...(dto.placement && { placement: dto.placement }),
+          ...(dto.maskArtifactId && { maskArtifactId: dto.maskArtifactId }),
+          ...(dto.referenceMaskArtifactId && { referenceMaskArtifactId: dto.referenceMaskArtifactId }),
+        },
+        seed: dto.seed ?? randomInt(0, 2_147_483_647),
+        referenceAssetId: dto.referenceAssetId ?? null,
+      })
+      .catch(async (error: unknown) => {
+        // Without its request the version could never be made: it goes, rather than waiting as an empty version.
+        await this.assetDevelopRepository.discardUnstartedRevision(revision.id);
+        throw error;
+      });
     const queued = await this.queueRender(revision, asset.originalFileName);
     return this.toGenerativeDto(edit, queued);
   }
@@ -1494,8 +1504,8 @@ export class AssetDevelopService {
     revision: AssetDevelopRevision,
     source: DevelopSource,
     made: { master?: string },
+    edit: AssetGenerativeEdit | undefined,
   ): Promise<AssetDevelopRevision> {
-    const edit = await this.assetDevelopRepository.getGenerativeEditOfRevision(revision.id);
     if (!edit) throw new DevelopSourceChanged('The developed file of this version is missing');
     // The worker may take many minutes (the first edit downloads the model). The heartbeat keeps the render's lease,
     // and a cancel or a lost claim it finds stops the request to the worker.
@@ -1590,12 +1600,25 @@ export class AssetDevelopService {
       `${revision.assetId}_develop_generative_${randomUUID()}.png`,
     );
     this.storageRepository.mkdirSync(path.dirname(masterPath));
-    await this.storageRepository.createFile(masterPath, result.png);
-    made.master = masterPath;
-    const renditionChecksum = await this.cryptoRepository.hashFile(masterPath, 'sha256');
-    await this.assetDevelopRepository.update(revision.id, { masterPath, renditionChecksum });
-    await this.assetDevelopRepository.setGenerativeEditResult(edit.id, result.model, 'local');
-    return { ...revision, masterPath, renditionChecksum };
+    let attached = false;
+    try {
+      await this.storageRepository.createFile(masterPath, result.png);
+      const renditionChecksum = await this.cryptoRepository.hashFile(masterPath, 'sha256');
+      attached = await this.assetDevelopRepository.attachGenerativeMaster({
+        revisionId: revision.id,
+        editId: edit.id,
+        masterPath,
+        renditionChecksum,
+        model: result.model,
+        destination: 'local',
+      });
+      if (!attached) throw new Error('Another attempt already made this version');
+      made.master = masterPath;
+      return { ...revision, masterPath, renditionChecksum };
+    } finally {
+      // A file that never became the version's master is not kept.
+      if (!attached) await this.discard([masterPath]);
+    }
   }
 
   /** A photo for the worker: a version's master, or an original (a RAW developed), upright, sRGB, as a PNG. */
@@ -1615,7 +1638,7 @@ export class AssetDevelopService {
     });
   }
 
-  /** FL-871: a generated master whose attempt was cancelled or lost its claim is removed, never left unsealed. */
+  /** FL-871: the master of a cancelled generative edit is removed, never left unsealed. */
   private async dropGenerated(id: string, master: string | undefined) {
     if (!master) return;
     await this.assetDevelopRepository.update(id, { masterPath: null, renditionChecksum: null });
