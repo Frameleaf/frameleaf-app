@@ -164,9 +164,12 @@ describe('captionWords', () => {
       '00:00:09.000 --> 00:00:10.000',
       'Yes.',
       'No.',
+      '',
+      '00:00:10.000 --> 00:00:11.000',
+      'No.',
     ].join('\n');
     const words = captionWords(vtt);
-    expect(speechExcerpt(words)).toBe('Hello, world! Yes. Yes. Yes. No.');
+    expect(speechExcerpt(words)).toBe('Hello, world! Yes. Yes. Yes. No. No.');
     expect(speechHits(speechWindows(words)[0], speechQuery('yes')).map((hit) => hit.startMs)).toEqual([
       5000, 7000, 9000,
     ]);
