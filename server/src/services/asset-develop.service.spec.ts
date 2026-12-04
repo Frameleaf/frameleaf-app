@@ -152,6 +152,7 @@ describe(AssetDevelopService.name, () => {
       getGenerativeEdits: vi.fn().mockResolvedValue([]),
       attachGenerativeMaster: vi.fn().mockResolvedValue('attached'),
       discardUnstartedRevision: vi.fn().mockResolvedValue(void 0),
+      clearCancelledGenerativeMaster: vi.fn().mockResolvedValue(true),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
       syncUsage: vi.fn().mockResolvedValue(true),
@@ -2648,10 +2649,7 @@ describe(AssetDevelopService.name, () => {
         await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Skipped);
 
         const [master] = mocks.storage.createFile.mock.calls[0];
-        expect(developRepository.update).toHaveBeenCalledWith('generated', {
-          masterPath: null,
-          renditionChecksum: null,
-        });
+        expect(developRepository.clearCancelledGenerativeMaster).toHaveBeenCalledWith('generated', master);
         expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
         expect(developRepository.setCurrent).not.toHaveBeenCalled();
       });
@@ -2695,11 +2693,28 @@ describe(AssetDevelopService.name, () => {
 
         await sut.cancel(authStub.user1, asset.id, 'generated');
 
-        expect(developRepository.update).toHaveBeenCalledWith('generated', {
-          masterPath: null,
-          renditionChecksum: null,
-        });
+        expect(developRepository.clearCancelledGenerativeMaster).toHaveBeenCalledWith(
+          'generated',
+          '/thumbs/generated.png',
+        );
         expect(mocks.storage.unlink).toHaveBeenCalledWith('/thumbs/generated.png');
+      });
+
+      it('keeps a master a retry requeued while the cancel was being cleaned up', async () => {
+        developRepository.clearCancelledGenerativeMaster.mockResolvedValue(false);
+        developRepository.get.mockResolvedValue(
+          revisionStub({
+            id: 'generated',
+            assetId: asset.id,
+            kind: AssetDevelopRevisionKind.External,
+            status: AssetDevelopRevisionStatus.Queued,
+            masterPath: '/thumbs/generated.png',
+          }),
+        );
+
+        await sut.cancel(authStub.user1, asset.id, 'generated');
+
+        expect(mocks.storage.unlink).not.toHaveBeenCalled();
       });
 
       it('keeps an imported master when its version is cancelled', async () => {

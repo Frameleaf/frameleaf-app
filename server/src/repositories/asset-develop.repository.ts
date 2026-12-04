@@ -231,8 +231,24 @@ export class AssetDevelopRepository {
   }
   /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
   async discardUnstartedRevision(id: string): Promise<void> {
-    await sql`DELETE FROM ${TABLE} WHERE id = ${id}::uuid AND status = ${AssetDevelopRevisionStatus.Saved}
-      AND NOT "isCurrent" AND "masterPath" IS NULL`.execute(this.db);
+    await this.db.transaction().execute(async (trx) => {
+      await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${id}::uuid`.execute(trx);
+      await sql`DELETE FROM ${TABLE} WHERE id = ${id}::uuid AND status = ${AssetDevelopRevisionStatus.Saved}
+        AND NOT "isCurrent" AND "masterPath" IS NULL`.execute(trx);
+    });
+  }
+  /**
+   * FL-871: clear a cancelled generative version's master, only while it is still cancelled, not current and still
+   * holds that file; `true` when it did, and the file is then the caller's to remove.
+   */
+  async clearCancelledGenerativeMaster(id: string, masterPath: string): Promise<boolean> {
+    const { rows } = await sql<{ id: string }>`
+      UPDATE ${TABLE} SET "masterPath" = NULL, "renditionChecksum" = NULL, "updatedAt" = now()
+      WHERE id = ${id}::uuid AND "masterPath" = ${masterPath} AND status = ${AssetDevelopRevisionStatus.Cancelled}
+        AND NOT "isCurrent"
+      RETURNING id
+    `.execute(this.db);
+    return rows.length > 0;
   }
   /** Inserts the next revision for the asset; the number is assigned inside the statement. */
   async create(input: {
@@ -1016,6 +1032,12 @@ export class AssetDevelopRepository {
                   AND NOT EXISTS (
                     SELECT 1 FROM ${TABLE} revision
                     WHERE revision."assetId" = artifact."assetId" AND strpos(revision.recipe::text, artifact.id) > 0
+                  )
+                  -- FL-871: a mask a generative edit still has to read (its master not made yet) is in use too.
+                  AND NOT EXISTS (
+                    SELECT 1 FROM ${GENERATIVE} edit JOIN ${TABLE} revision ON revision.id = edit."revisionId"
+                    WHERE edit."assetId" = artifact."assetId" AND revision."masterPath" IS NULL
+                      AND strpos(edit.params::text, artifact.id) > 0
                   )
                 )`
               : sql``

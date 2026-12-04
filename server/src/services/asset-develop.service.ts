@@ -840,8 +840,9 @@ export class AssetDevelopService {
         return JobStatus.Skipped;
       }
       if (error instanceof DevelopRenderCancelled || error instanceof BatchDevelopCancelled) {
-        await this.dropGenerated(id, made.master);
         await this.assetDevelopRepository.update(id, { status: AssetDevelopRevisionStatus.Cancelled, progress: 0 });
+        if (made.master && (await this.assetDevelopRepository.clearCancelledGenerativeMaster(id, made.master)))
+          await this.discard([made.master]);
         await run?.cancelled();
         return JobStatus.Skipped;
       }
@@ -1397,9 +1398,7 @@ export class AssetDevelopService {
       await this.requireGenerativeReference(dto.referenceAssetId);
     }
     const masks = [dto.maskArtifactId, dto.referenceMaskArtifactId].filter((id): id is string => !!id);
-    const stored = await this.assetDevelopRepository.getArtifacts(assetId, masks);
-    if (stored.length !== masks.length || stored.some((artifact) => artifact.kind !== AssetDevelopArtifactKind.Mask))
-      throw missingArtifact();
+    if (!(await this.hasMasks(assetId, masks))) throw missingArtifact();
 
     const revision = await this.assetDevelopRepository.create({
       assetId,
@@ -1434,6 +1433,11 @@ export class AssetDevelopService {
         await this.assetDevelopRepository.discardUnstartedRevision(revision.id);
         throw error;
       });
+    // Checked again now the edit names them, so the nightly cleanup keeps them: one released in between is caught here.
+    if (!(await this.hasMasks(assetId, masks))) {
+      await this.assetDevelopRepository.discardUnstartedRevision(revision.id);
+      throw missingArtifact();
+    }
     const queued = await this.queueRender(revision, asset.originalFileName);
     return this.toGenerativeDto(edit, queued);
   }
@@ -1468,6 +1472,11 @@ export class AssetDevelopService {
     const edit = await this.assetDevelopRepository.getGenerativeEdit(editId);
     if (!edit || edit.assetId !== assetId) throw new NotFoundException('Generative edit not found');
     return edit;
+  }
+
+  private async hasMasks(assetId: string, ids: string[]) {
+    const stored = await this.assetDevelopRepository.getArtifacts(assetId, ids);
+    return stored.length === ids.length && stored.every((artifact) => artifact.kind === AssetDevelopArtifactKind.Mask);
   }
 
   /** A transfer's second photo: a still the library shows, never a Locked one. */
@@ -1667,14 +1676,9 @@ export class AssetDevelopService {
     const revision = await this.assetDevelopRepository.get(id);
     if (revision?.kind !== AssetDevelopRevisionKind.External || !revision.masterPath || revision.isCurrent) return;
     if (!(await this.assetDevelopRepository.getGenerativeEditOfRevision(id))) return;
-    await this.dropGenerated(id, revision.masterPath);
-  }
-
-  /** FL-871: the master of a cancelled generative edit is removed, never left unsealed. */
-  private async dropGenerated(id: string, master: string | undefined) {
-    if (!master) return;
-    await this.assetDevelopRepository.update(id, { masterPath: null, renditionChecksum: null });
-    await this.discard([master]);
+    // Cleared only if it is still cancelled and holds that file: a retry that requeued it meanwhile keeps it.
+    if (await this.assetDevelopRepository.clearCancelledGenerativeMaster(id, revision.masterPath))
+      await this.discard([revision.masterPath]);
   }
 
   /** A mask artifact as a greyscale PNG the size of the picture it covers. */
