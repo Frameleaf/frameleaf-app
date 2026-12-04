@@ -40,14 +40,21 @@ export type GpuClass = Readonly<{
   customerUsdPerSec: number;
 }>;
 
-const gpuClass = (id: GpuClassId, vramGb: number, flexUsdPerSec: number, runtimeOverhead: number): GpuClass => {
+const gpuClass = (
+  id: GpuClassId,
+  vramGb: number,
+  flexUsdPerSec: number,
+  runtimeOverhead: number,
+  /** The Frameleaf Cloud tariff, where the owner set it (FL-840), in place of the multiple of the loaded cost. */
+  tariffUsdPerSec?: number,
+): GpuClass => {
   const loadedUsdPerSec = round(flexUsdPerSec * runtimeOverhead * PAYMENT_ALLOWANCE, 8);
   return Object.freeze({
     id,
     vramGb,
     flexUsdPerSec,
     loadedUsdPerSec,
-    customerUsdPerSec: round(loadedUsdPerSec * PRICE_MULTIPLIER, 8),
+    customerUsdPerSec: tariffUsdPerSec ?? round(loadedUsdPerSec * PRICE_MULTIPLIER, 8),
   });
 };
 
@@ -55,7 +62,8 @@ const gpuClass = (id: GpuClassId, vramGb: number, flexUsdPerSec: number, runtime
 export const gpuClasses: readonly GpuClass[] = Object.freeze([
   gpuClass('gpu24', 24, 0.00019167, 1.25),
   gpuClass('gpu24pro', 24, 0.00030556, 1.25),
-  gpuClass('gpu48pro', 48, 0.00048611, 1.25),
+  // FL-840 (owner decision 2026-12-04): the Cloud tariff, which is what bills
+  gpuClass('gpu48pro', 48, 0.00048611, 1.25, 0.00195052),
   gpuClass('gpu80pro', 80, 0.00133056, 1.3),
   gpuClass('gpu141', 141, 0.00164722, 1.3),
 ]);
@@ -74,7 +82,8 @@ export const startFees: Readonly<
 > = Object.freeze({
   'small-24': Object.freeze({ gpuClass: 'gpu24pro', customerUsd: 0.05, coldStartP90: 60 }),
   'small-48': Object.freeze({ gpuClass: 'gpu48pro', customerUsd: 0.1, coldStartP90: 90 }),
-  'vlm-7b': Object.freeze({ gpuClass: 'gpu48pro', customerUsd: 0.2, coldStartP90: 180 }),
+  // FL-840 (owner decision 2026-12-04): the Cloud tariff's start fee for this class
+  'vlm-7b': Object.freeze({ gpuClass: 'gpu48pro', customerUsd: 0.37, coldStartP90: 180 }),
   'vlm-32b': Object.freeze({ gpuClass: 'gpu80pro', customerUsd: 0.87, coldStartP90: 300 }),
   'vlm-72b': Object.freeze({ gpuClass: 'gpu141', customerUsd: 1.71, coldStartP90: 480 }),
   'video-diffusion': Object.freeze({ gpuClass: 'gpu80pro', customerUsd: 0.45, coldStartP90: 150 }),

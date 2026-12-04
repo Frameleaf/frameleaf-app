@@ -86,6 +86,7 @@ import {
   isActiveRestoration,
   isSmoothMotionFactor,
   mediaOperationDestinationOf,
+  parseDurationSeconds,
   photoOperationLabel,
   photoOperationOf,
   previewExpiryAfterDecision,
@@ -137,21 +138,7 @@ const windowStart = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 
 const asIso = (value: Date | string | null | undefined): string | null => (value ? asDateTimeString(value) : null);
 
 /** `asset.duration` arrives as seconds or as an `HH:MM:SS.fff` interval depending on the reader. */
-export const parseDurationSeconds = (value: unknown): number | null => {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return value;
-  }
-  if (typeof value === 'string') {
-    const parts = value.split(':').map(Number);
-    if (parts.length === 3 && parts.every((part) => Number.isFinite(part))) {
-      const seconds = parts[0] * 3600 + parts[1] * 60 + parts[2];
-      return seconds > 0 ? seconds : null;
-    }
-    const plain = Number(value);
-    return Number.isFinite(plain) && plain > 0 ? plain : null;
-  }
-  return null;
-};
+export { parseDurationSeconds } from 'src/utils/restoration.js';
 
 const asRegion = (value: unknown): AssetRestorationRegion => {
   const parsed = AssetRestorationRegionSchema.safeParse(value);

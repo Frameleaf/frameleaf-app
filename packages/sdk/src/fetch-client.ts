@@ -7737,6 +7737,8 @@ export type AssetDevelopFillGenerateDto = {
 export type AssetGenerativeEditResponseDto = {
     /** The photo that was edited */
     assetId: string;
+    /** FL-906: the Frameleaf Cloud job making this edit (in Activity, `GET /cloud/ml/jobs/{id}`), for an edit made there; null otherwise */
+    cloudJobId: string | null;
     /** When the edit was asked for */
     createdAt: string;
     /** Where it was made, once it has: "local" is this server */
@@ -7761,9 +7763,11 @@ export type AssetGenerativeEditResponseDto = {
 export type AssetGenerativeDestinationDto = {
     /** True when generative edits can run there now */
     available: boolean;
-    /** "local" is this server; more destinations may be added */
+    /** "local" is this server, "cloud" Frameleaf Cloud; more may be added */
     destination: string;
-    /** Why not, when not: disabled, no-local-worker, unreachable, not-supported, no-runtime, no-gpu, below-vram-floor, below-memory-floor */
+    /** FL-906: the Frameleaf Cloud processing destination to estimate with; null for this server */
+    destinationId: string | null;
+    /** Why not, when not. This server: disabled, no-local-worker, unreachable, not-supported, no-runtime, no-gpu, below-vram-floor, below-memory-floor. Frameleaf Cloud: not-set-up, turned-off, kept-on-this-server, or a Cloud refusal such as wallet-insufficient or budget-exceeded */
     reason: string | null;
 };
 export type AssetGenerativeEditListResponseDto = {
@@ -7797,6 +7801,148 @@ export type AssetGenerativeEditCreateDto = {
     seed?: number;
     /** Generation steps; the model default (40) when absent */
     steps?: number;
+};
+export type AssetGenerativeEditEstimateDto = {
+    /** The Frameleaf Cloud processing destination; never inferred */
+    destinationId: string;
+    /** For extend: either a new shape or more picture on named sides, as fractions of the photo width or height */
+    extend?: {
+        /** The new shape, "W:H" */
+        aspect?: string;
+        bottom?: number;
+        left?: number;
+        right?: number;
+        top?: number;
+    };
+    /** For instruct, relight and sky: a mask artifact of this photo (white where it may change); absent changes the whole photo */
+    maskArtifactId?: string;
+    mode: AssetGenerativeEditMode;
+    /** The model chosen on the Detail slider; omitted, the recommended one */
+    modelSku?: string;
+    /** For transfer: where the subject goes, [x, y, width, height] as fractions of the photo */
+    placement?: number[];
+    /** What the person typed. Required for instruct; optional words for the other modes */
+    prompt?: string;
+    /** For transfer: the photo the subject comes from */
+    referenceAssetId?: string;
+    /** For transfer: a mask artifact uploaded to this photo, covering the reference photo, white over the subject */
+    referenceMaskArtifactId?: string;
+    /** Makes a result repeatable; chosen by the server when absent */
+    seed?: number;
+    /** Generation steps; the model default (40) when absent */
+    steps?: number;
+};
+export type CloudMlJobConsentDto = {
+    /** The full text, when Frameleaf Cloud links one */
+    documentUrl: string | null;
+    /** What leaves this server and what is kept, as Frameleaf Cloud words it */
+    summary: string;
+    /** The consent version this job is confirmed under; send it back with the job */
+    version: string;
+};
+export type CloudMlJobModelDto = {
+    /** The GPU class it runs on, for people only */
+    gpu: string;
+    /** The catalogue name */
+    label: string;
+    /** The GPU rate per metered second, USD */
+    perSecondUsd: number;
+    /** Position on the model slider, 1 = lightest */
+    rank: number;
+    /** The model revision the estimate is bound to */
+    rev: string;
+    /** The catalogue model SKU */
+    sku: string;
+    /** One start fee, USD */
+    startFeeUsd: number;
+};
+export type CloudMlJobPerUnitDto = {
+    /** Likely cost per unit, start fees included, USD; an estimate, never a price */
+    p50Usd: number;
+    /** Cost per unit at most, in nine cases out of ten, start fees included, USD */
+    p90Usd: number;
+    /** How many units the job has */
+    quantity: number;
+    /** What one unit is */
+    unit: Unit;
+};
+export type CloudMlJobPermissionDto = {
+    /** Whether this person may confirm the job; administrators always may */
+    canConfirm: boolean;
+    /** This person's monthly Frameleaf Cloud limit, USD, or null when none applies */
+    monthlyCapUsd: number | null;
+    /** not-allowed (an administrator has not allowed this person) or monthly-cap, when they may not */
+    reason: string | null;
+    /** Settled this month plus the holds of their running jobs, USD, or null when no limit applies */
+    spentThisMonthUsd: number | null;
+};
+export type CloudMlJobRefusalDto = {
+    /** insufficient-credits, daily-cap or budget-exceeded; nothing is sent and the model is never changed */
+    code: string;
+    message: string;
+    /** FL-544: where to add AI credit in the Frameleaf account, when the cloud named a page; null otherwise */
+    topUpUrl: string | null;
+};
+export type CloudMlJobUpscaleDto = {
+    /** The factor Frameleaf Cloud will really use and prices: lower when the 64 MP output cap needs it */
+    appliedScale: number;
+    /** Whether the 64 MP output cap lowered the factor; shown before confirming */
+    lowered: boolean;
+    /** The height the result will have, in pixels */
+    outputHeight: number;
+    /** The width the result will have, in pixels */
+    outputWidth: number;
+    /** The upscale factor that was asked for (2 or 4) */
+    requestedScale: number;
+};
+export type CloudMlJobEstimateResponseDto = {
+    /** The maximum the owner authorizes for this job, USD */
+    approvedMaximumUsd?: number;
+    /** AI Wallet balance minus holds, USD */
+    availableUsd: number;
+    /** measured: from the model's measured GPU time; modelled: from its expected GPU time */
+    basis: string;
+    /** Expected time to start a worker */
+    coldStartSeconds: number;
+    consent: CloudMlJobConsentDto;
+    /** The daily AI Wallet limit, USD, or null */
+    dailyCapUsd: number | null;
+    /** What confirming the job names; the server keeps everything else */
+    estimateId: string;
+    /** After this, estimate again; it is never reused */
+    expiresAt: string;
+    /** What the AI Wallet holds while the job runs, USD; released when it settles */
+    holdUsd: number;
+    /** The least the job can cost once a worker starts (one start fee), USD */
+    minimumUsd: number;
+    model: CloudMlJobModelDto;
+    /** Every model Frameleaf Cloud offers for this work here, light to heavy, for the model slider */
+    models: CloudMlJobModelDto[];
+    /** Likely total: GPU time × rate + start fees, USD */
+    p50Usd: number;
+    /** High end, in nine cases out of ten, USD */
+    p90Usd: number;
+    /** The GPU rate per metered second, USD */
+    perSecondUsd: number;
+    perUnit: CloudMlJobPerUnitDto;
+    permission: CloudMlJobPermissionDto;
+    /** Serverless workers the job is planned on, at most 5; each adds a start fee */
+    plannedWorkers: number;
+    /** A full-stage quote made without a reviewed preview (FL-348): what the whole file would cost with these settings. It cannot be confirmed; preview first, then estimate the reviewed preview in full */
+    quoteOnly: boolean;
+    /** Why the job cannot be sent now, or null when it can */
+    refusal: (CloudMlJobRefusalDto) | null;
+    /** Expected GPU time once running (p50) */
+    runSeconds: number;
+    /** Spent today, USD */
+    spentTodayUsd: number;
+    /** One start fee, USD */
+    startFeeUsd: number;
+    /** Start fees: one start fee per planned worker, USD */
+    startupUsd: number;
+    /** Photo upscales only (FC-46): the factor each photo really gets under the 64 MP output cap; null otherwise */
+    upscale: (CloudMlJobUpscaleDto) | null;
+    workload: MlWorkload;
 };
 export type AssetDevelopImportDto = {
     /** The export this file was developed from */
@@ -9724,118 +9870,6 @@ export type CloudMlJobEstimateRequestDto = {
     stage: CloudMlJobStage;
     /** Restoration preview: 2× or 4×, capped at 4K */
     upscale?: 2 | 4;
-};
-export type CloudMlJobConsentDto = {
-    /** The full text, when Frameleaf Cloud links one */
-    documentUrl: string | null;
-    /** What leaves this server and what is kept, as Frameleaf Cloud words it */
-    summary: string;
-    /** The consent version this job is confirmed under; send it back with the job */
-    version: string;
-};
-export type CloudMlJobModelDto = {
-    /** The GPU class it runs on, for people only */
-    gpu: string;
-    /** The catalogue name */
-    label: string;
-    /** The GPU rate per metered second, USD */
-    perSecondUsd: number;
-    /** Position on the model slider, 1 = lightest */
-    rank: number;
-    /** The model revision the estimate is bound to */
-    rev: string;
-    /** The catalogue model SKU */
-    sku: string;
-    /** One start fee, USD */
-    startFeeUsd: number;
-};
-export type CloudMlJobPerUnitDto = {
-    /** Likely cost per unit, start fees included, USD; an estimate, never a price */
-    p50Usd: number;
-    /** Cost per unit at most, in nine cases out of ten, start fees included, USD */
-    p90Usd: number;
-    /** How many units the job has */
-    quantity: number;
-    /** What one unit is */
-    unit: Unit;
-};
-export type CloudMlJobPermissionDto = {
-    /** Whether this person may confirm the job; administrators always may */
-    canConfirm: boolean;
-    /** This person's monthly Frameleaf Cloud limit, USD, or null when none applies */
-    monthlyCapUsd: number | null;
-    /** not-allowed (an administrator has not allowed this person) or monthly-cap, when they may not */
-    reason: string | null;
-    /** Settled this month plus the holds of their running jobs, USD, or null when no limit applies */
-    spentThisMonthUsd: number | null;
-};
-export type CloudMlJobRefusalDto = {
-    /** insufficient-credits, daily-cap or budget-exceeded; nothing is sent and the model is never changed */
-    code: string;
-    message: string;
-    /** FL-544: where to add AI credit in the Frameleaf account, when the cloud named a page; null otherwise */
-    topUpUrl: string | null;
-};
-export type CloudMlJobUpscaleDto = {
-    /** The factor Frameleaf Cloud will really use and prices: lower when the 64 MP output cap needs it */
-    appliedScale: number;
-    /** Whether the 64 MP output cap lowered the factor; shown before confirming */
-    lowered: boolean;
-    /** The height the result will have, in pixels */
-    outputHeight: number;
-    /** The width the result will have, in pixels */
-    outputWidth: number;
-    /** The upscale factor that was asked for (2 or 4) */
-    requestedScale: number;
-};
-export type CloudMlJobEstimateResponseDto = {
-    /** The maximum the owner authorizes for this job, USD */
-    approvedMaximumUsd?: number;
-    /** AI Wallet balance minus holds, USD */
-    availableUsd: number;
-    /** measured: from the model's measured GPU time; modelled: from its expected GPU time */
-    basis: string;
-    /** Expected time to start a worker */
-    coldStartSeconds: number;
-    consent: CloudMlJobConsentDto;
-    /** The daily AI Wallet limit, USD, or null */
-    dailyCapUsd: number | null;
-    /** What confirming the job names; the server keeps everything else */
-    estimateId: string;
-    /** After this, estimate again; it is never reused */
-    expiresAt: string;
-    /** What the AI Wallet holds while the job runs, USD; released when it settles */
-    holdUsd: number;
-    /** The least the job can cost once a worker starts (one start fee), USD */
-    minimumUsd: number;
-    model: CloudMlJobModelDto;
-    /** Every model Frameleaf Cloud offers for this work here, light to heavy, for the model slider */
-    models: CloudMlJobModelDto[];
-    /** Likely total: GPU time × rate + start fees, USD */
-    p50Usd: number;
-    /** High end, in nine cases out of ten, USD */
-    p90Usd: number;
-    /** The GPU rate per metered second, USD */
-    perSecondUsd: number;
-    perUnit: CloudMlJobPerUnitDto;
-    permission: CloudMlJobPermissionDto;
-    /** Serverless workers the job is planned on, at most 5; each adds a start fee */
-    plannedWorkers: number;
-    /** A full-stage quote made without a reviewed preview (FL-348): what the whole file would cost with these settings. It cannot be confirmed; preview first, then estimate the reviewed preview in full */
-    quoteOnly: boolean;
-    /** Why the job cannot be sent now, or null when it can */
-    refusal: (CloudMlJobRefusalDto) | null;
-    /** Expected GPU time once running (p50) */
-    runSeconds: number;
-    /** Spent today, USD */
-    spentTodayUsd: number;
-    /** One start fee, USD */
-    startFeeUsd: number;
-    /** Start fees: one start fee per planned worker, USD */
-    startupUsd: number;
-    /** Photo upscales only (FC-46): the factor each photo really gets under the 64 MP output cap; null otherwise */
-    upscale: (CloudMlJobUpscaleDto) | null;
-    workload: MlWorkload;
 };
 export type CloudMlJobUpgradeDto = {
     /** The owner explicitly approved the new total maximum */
@@ -31497,6 +31531,22 @@ export function createAssetGenerativeEdit({ id, assetGenerativeEditCreateDto }: 
     })));
 }
 /**
+ * Estimate a generative edit on Frameleaf Cloud
+ */
+export function estimateAssetGenerativeEdit({ id, assetGenerativeEditEstimateDto }: {
+    id: string;
+    assetGenerativeEditEstimateDto: AssetGenerativeEditEstimateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: CloudMlJobEstimateResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/develop/generative/estimate`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: assetGenerativeEditEstimateDto
+    })));
+}
+/**
  * Get a generative edit
  */
 export function getAssetGenerativeEdit({ editId, id }: {
@@ -49113,6 +49163,10 @@ export enum AssetGenerativeEditMode {
     Sky = "sky",
     Transfer = "transfer"
 }
+export enum Unit {
+    Photo = "photo",
+    Minute = "minute"
+}
 export enum AssetDevelopProposalCoordinates {
     SensorActive = "sensor-active",
     Original = "original"
@@ -49379,10 +49433,6 @@ export enum ClassificationMediaType {
 export enum ClassificationReviewDecision {
     Accepted = "accepted",
     Rejected = "rejected"
-}
-export enum Unit {
-    Photo = "photo",
-    Minute = "minute"
 }
 export enum ConnectAlbumWorkspace {
     Photo = "photo",

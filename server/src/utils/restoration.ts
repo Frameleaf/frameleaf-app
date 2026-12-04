@@ -788,3 +788,20 @@ export interface RestorationInference {
     options: RestorationInferenceOptions,
   ): Promise<RestorationInferenceResult>;
 }
+
+/** A duration in seconds from a number or an `H:MM:SS.sss` string; null when unknown or not positive. */
+export const parseDurationSeconds = (value: unknown): number | null => {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const parts = value.split(':').map(Number);
+    if (parts.length === 3 && parts.every((part) => Number.isFinite(part))) {
+      const seconds = parts[0] * 3600 + parts[1] * 60 + parts[2];
+      return seconds > 0 ? seconds : null;
+    }
+    const plain = Number(value);
+    return Number.isFinite(plain) && plain > 0 ? plain : null;
+  }
+  return null;
+};

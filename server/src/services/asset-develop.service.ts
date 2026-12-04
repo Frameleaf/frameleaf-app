@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -36,11 +37,13 @@ import {
   AssetDevelopSaveDto,
   AssetDevelopSemanticMaskDto,
   AssetGenerativeEditCreateDto,
+  AssetGenerativeEditEstimateDto,
   AssetGenerativeEditListResponseDto,
   AssetGenerativeEditResponseDto,
   type DarktableDevelopRecipe,
   type HdrAssetDevelopRecipe,
 } from 'src/dtos/asset-develop.dto.js';
+import { CloudMlJobEstimateResponseDto } from 'src/dtos/cloud-ml-job.dto.js';
 import { AssetDevelopImportDto, DevelopExportResponseDto } from 'src/dtos/photo-tools.dto.js';
 import {
   AssetType,
@@ -52,6 +55,7 @@ import {
   ImageFormat,
   JobName,
   JobStatus,
+  MediaOperationKind,
   Permission,
   QueueName,
   StorageFolder,
@@ -83,6 +87,7 @@ import { MediaRepository } from 'src/repositories/media.repository.js';
 import { type DevelopExport, PhotoToolsRepository } from 'src/repositories/photo-tools.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
 import { checkAccess, isGranted, requireAccess } from 'src/utils/access.js';
 import { getConfig } from 'src/utils/config.js';
 import {
@@ -128,6 +133,12 @@ import {
 import { EditOperationRun, EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
 import { EditOperationEdit } from 'src/utils/edit-operation.js';
 import { FileDownloadResponse, lockedViewerOf } from 'src/utils/file.js';
+import {
+  GENERATIVE_SOFTWARE,
+  cloudInstruction,
+  generativeLabel,
+  prepareCloudGenerative,
+} from 'src/utils/generative-edit.js';
 import {
   assertPlainCopyPossible,
   hashPlainFile,
@@ -209,23 +220,9 @@ class DevelopSourceChanged extends Error {}
 /** FL-871: a newer attempt holds the version now; this one leaves the row to it. */
 class DevelopAttemptSuperseded extends Error {}
 
-/** FL-871: the `software` of a generative version, and the largest picture sent to the worker. */
-const GENERATIVE_SOFTWARE = 'Frameleaf Generate';
+/** FL-871: the largest picture sent to the worker. */
 const GENERATIVE_MAX_EDGE = 8192;
 const GENERATIVE_HEARTBEAT_MS = 60_000;
-const GENERATIVE_LABELS: Record<string, string> = {
-  extend: 'Extended',
-  relight: 'Relit',
-  sky: 'New sky',
-  transfer: 'Moved in',
-};
-
-/** A generative version's name in the versions list: what was asked, cut to the label's 120 characters. */
-const generativeLabel = ({ mode, prompt }: { mode: string; prompt: string }) => {
-  const words = prompt.replaceAll(/\s+/g, ' ').trim();
-  const name = mode === 'instruct' ? words : [GENERATIVE_LABELS[mode], words].filter(Boolean).join(': ');
-  return name.length > 120 ? `${name.slice(0, 119)}…` : name;
-};
 
 /**
  * Still-image quick edits (FL-113): recipes are saved as revisions against an asset and
@@ -251,6 +248,8 @@ export class AssetDevelopService {
     private mediaOperationRepository: MediaOperationRepository,
     private machineLearningRepository: MachineLearningRepository,
     private eventRepository: EventRepository,
+    /** FL-906: generative edits this server cannot make are estimated and run on Frameleaf Cloud. */
+    private cloudMlJobService?: CloudMlJobService,
   ) {
     this.logger.setContext(AssetDevelopService.name);
     this.editOperations = new EditOperationTracker(mediaOperationRepository, jobRepository, logger);
@@ -1448,13 +1447,18 @@ export class AssetDevelopService {
   /** FL-871: where generative edits of this photo can run, and the ones asked for so far. */
   async listGenerativeEdits(auth: AuthDto, assetId: string): Promise<AssetGenerativeEditListResponseDto> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
-    const [local, edits] = await Promise.all([
+    const [local, cloud, edits] = await Promise.all([
       this.machineLearningRepository.generativeEditStatusLocal(),
+      this.cloudMlJobService?.generativeDestination() ??
+        Promise.resolve({ destinationId: null, available: false, reason: 'not-set-up' }),
       this.assetDevelopRepository.getGenerativeEdits(assetId),
     ]);
     return {
-      // Desktops and Cloud are not destinations for this workload yet (FL-775, FL-906).
-      generativeDestinations: [{ destination: 'local', ...local }],
+      // FL-775: this server's own card first, then Frameleaf Cloud (which always asks first); no Desktops yet
+      generativeDestinations: [
+        { destination: 'local', destinationId: null, ...local },
+        { destination: 'cloud', ...cloud },
+      ],
       edits: await Promise.all(edits.map((edit) => this.toGenerativeResponse(edit))),
     };
   }
@@ -1467,8 +1471,187 @@ export class AssetDevelopService {
   async cancelGenerativeEdit(auth: AuthDto, assetId: string, editId: string): Promise<AssetGenerativeEditResponseDto> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     const edit = await this.requireGenerativeEdit(assetId, editId);
+    const job = edit.destination === 'cloud' ? await this.cloudJobOf(edit.revisionId) : undefined;
+    if (job) {
+      // FL-906: the Cloud job is stopped (what ran is settled by Frameleaf Cloud) and the version waits no longer
+      await this.mediaOperationRepository.requestCancel(job.id, edit.ownerId);
+      await this.assetDevelopRepository.settleCloudGenerative(
+        edit.revisionId,
+        AssetDevelopRevisionStatus.Cancelled,
+        null,
+      );
+    }
     await this.cancel(auth, assetId, edit.revisionId);
     return this.toGenerativeResponse(edit);
+  }
+
+  /** FL-906: the Frameleaf Cloud job of a generative version made there, the newest when it was asked again. */
+  private async cloudJobOf(revisionId: string) {
+    const [job] = await this.mediaOperationRepository.getLatestBySubject(
+      MediaOperationKind.CloudMlJob,
+      'restorationId',
+      [revisionId],
+    );
+    return job;
+  }
+
+  /**
+   * FL-906: what a generative edit would cost on Frameleaf Cloud. Only when this server cannot make it (FL-775:
+   * this server's own card first, then Frameleaf Cloud) and never for a Locked photo. The pictures are the ones the
+   * local worker would get; the photo, mask, reference and words are prepared from them here without metadata
+   * (`prepareCloudGenerative`) and Frameleaf Cloud seals an estimate for exactly those. Nothing is sent and no
+   * version is made until the estimate is confirmed with `POST /cloud/ml/jobs`.
+   */
+  async estimateGenerativeEdit(
+    auth: AuthDto,
+    assetId: string,
+    dto: AssetGenerativeEditEstimateDto,
+  ): Promise<CloudMlJobEstimateResponseDto> {
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
+    const asset = await this.requireEditableStill(assetId);
+    if (asset.ownerId !== auth.user.id) throw new ForbiddenException('Only the owner can edit this photo');
+    if (asset.visibility === AssetVisibility.Locked)
+      throw new BadRequestException('Locked photos are only edited on this server, never on Frameleaf Cloud');
+    if (dto.referenceAssetId) {
+      await requireAccess(this.accessRepository, {
+        auth,
+        permission: Permission.AssetRead,
+        ids: [dto.referenceAssetId],
+      });
+      await this.requireGenerativeReference(dto.referenceAssetId);
+    }
+    const masks = [dto.maskArtifactId, dto.referenceMaskArtifactId].filter((id): id is string => !!id);
+    if (!(await this.hasMasks(assetId, masks))) throw missingArtifact();
+    if ((await this.machineLearningRepository.generativeEditStatusLocal()).available) {
+      throw new ConflictException({
+        message: 'This server makes this edit itself; nothing is sent to Frameleaf Cloud',
+        error: 'Conflict',
+        statusCode: HttpStatus.CONFLICT,
+        code: 'generative-local-available',
+      });
+    }
+    if (!this.cloudMlJobService) throw new BadRequestException('Frameleaf Cloud is not set up on this server');
+    const source = await this.assetJobRepository.getForGenerateThumbnailJob(assetId);
+    if (!source) throw new NotFoundException('Asset not found');
+    if (await isLockedPath(source.originalPath))
+      throw new BadRequestException('Locked photos are only edited on this server, never on Frameleaf Cloud');
+
+    const current = await this.assetDevelopRepository.getCurrent(assetId);
+    const picture = await this.generativePicture(
+      current?.masterPath && hasPublishedDevelopRendition(current) ? current.masterPath : source,
+    );
+    const size = await sharp(picture).metadata();
+    const owner = { id: assetId };
+    const mask = dto.maskArtifactId
+      ? await this.generativeMask(owner, dto.maskArtifactId, size.width!, size.height!)
+      : undefined;
+    let reference: Buffer | undefined;
+    let referenceMask: Buffer | undefined;
+    if (dto.referenceAssetId && dto.referenceMaskArtifactId) {
+      const referenceSource = await this.assetJobRepository.getForGenerateThumbnailJob(dto.referenceAssetId);
+      if (!referenceSource) throw new BadRequestException('The photo to take the subject from is not available');
+      reference = await this.generativePicture(referenceSource);
+      const referenceSize = await sharp(reference).metadata();
+      referenceMask = await this.generativeMask(
+        owner,
+        dto.referenceMaskArtifactId,
+        referenceSize.width!,
+        referenceSize.height!,
+      );
+    }
+    const prepared = await prepareCloudGenerative({
+      mode: dto.mode,
+      picture,
+      mask,
+      extend: dto.extend,
+      placement: dto.placement,
+      reference,
+      referenceMask,
+    });
+
+    const workDir = path.join(
+      StorageCore.getNestedFolder(StorageFolder.Thumbnails, asset.ownerId, assetId),
+      `cloud_ml_${randomUUID()}`,
+    );
+    this.storageRepository.mkdirSync(workDir);
+    try {
+      const files: { inputId: string; name: string; contentType: string; body: Buffer }[] = [
+        { inputId: 'p1', name: 'photo.jpg', contentType: 'image/jpeg', body: prepared.photo },
+        {
+          inputId: 'w1',
+          name: 'words.txt',
+          contentType: 'text/plain',
+          body: Buffer.from(cloudInstruction(dto.mode, dto.prompt), 'utf8'),
+        },
+        ...(prepared.mask ? [{ inputId: 'm1', name: 'mask.png', contentType: 'image/png', body: prepared.mask }] : []),
+        ...(prepared.reference
+          ? [{ inputId: 'r1', name: 'reference.jpg', contentType: 'image/jpeg', body: prepared.reference }]
+          : []),
+      ];
+      const inputs = [];
+      for (const file of files) {
+        const filePath = path.join(workDir, file.name);
+        await this.storageRepository.createFile(filePath, file.body);
+        const { sha256, sizeInBytes } = await this.cryptoRepository.hashFileDigests(filePath);
+        inputs.push({
+          inputId: file.inputId,
+          contentType: file.contentType,
+          bytes: sizeInBytes,
+          sha256: sha256.toString('hex'),
+          path: filePath,
+        });
+      }
+      const basePath = path.join(workDir, 'base.png');
+      await this.storageRepository.createFile(basePath, prepared.base);
+      const request = {
+        items: [
+          {
+            photo: 'p1',
+            instruction: 'w1',
+            ...(prepared.mask && { mask: 'm1' }),
+            ...(prepared.reference && { references: ['r1'] }),
+            mode: dto.mode,
+            width: prepared.plan.sent.width,
+            height: prepared.plan.sent.height,
+          },
+        ],
+      };
+      return await this.cloudMlJobService.estimateGenerative(auth, {
+        assetId,
+        ownerId: asset.ownerId,
+        destinationId: dto.destinationId,
+        modelSku: dto.modelSku,
+        workDir,
+        inputs,
+        request,
+        generative: {
+          editId: '',
+          mode: dto.mode,
+          basePath,
+          maskPath: prepared.mask ? path.join(workDir, 'mask.png') : null,
+          plan: prepared.plan,
+          request: {
+            prompt: dto.prompt,
+            label: generativeLabel(dto),
+            seed: dto.seed ?? randomInt(0, 2_147_483_647),
+            params: {
+              ...(dto.steps !== undefined && { steps: dto.steps }),
+              ...(dto.extend && { extend: dto.extend }),
+              ...(dto.placement && { placement: dto.placement }),
+              ...(dto.maskArtifactId && { maskArtifactId: dto.maskArtifactId }),
+              ...(dto.referenceMaskArtifactId && { referenceMaskArtifactId: dto.referenceMaskArtifactId }),
+            },
+            masks,
+            referenceAssetId: dto.referenceAssetId ?? null,
+            sourceChecksumHex: Buffer.from(source.checksum).toString('hex'),
+            revisionChecksumHex: (await this.currentSourceChecksum(assetId, lockedViewerOf(auth))).toString('hex'),
+          },
+        },
+      });
+    } catch (error) {
+      await this.storageRepository.unlinkDir(workDir, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
   }
 
   private async requireGenerativeEdit(assetId: string, editId: string): Promise<AssetGenerativeEdit> {
@@ -1493,13 +1676,17 @@ export class AssetDevelopService {
   }
 
   private async toGenerativeResponse(edit: AssetGenerativeEdit): Promise<AssetGenerativeEditResponseDto> {
-    const revision = await this.assetDevelopRepository.get(edit.revisionId);
-    return this.toGenerativeDto(edit, revision ? this.toRevisionDto(revision) : null);
+    const [revision, job] = await Promise.all([
+      this.assetDevelopRepository.get(edit.revisionId),
+      edit.destination === 'cloud' ? this.cloudJobOf(edit.revisionId) : undefined,
+    ]);
+    return this.toGenerativeDto(edit, revision ? this.toRevisionDto(revision) : null, job?.id ?? null);
   }
 
   private toGenerativeDto(
     edit: AssetGenerativeEdit,
     revision: AssetDevelopRevisionResponseDto | null,
+    cloudJobId: string | null = null,
   ): AssetGenerativeEditResponseDto {
     return {
       id: edit.id,
@@ -1511,6 +1698,7 @@ export class AssetDevelopService {
       model: edit.model,
       destination: edit.destination,
       referenceAssetId: edit.referenceAssetId,
+      cloudJobId,
       createdAt: asDateTimeString(edit.createdAt),
       revision,
     };
@@ -1529,6 +1717,9 @@ export class AssetDevelopService {
     edit: AssetGenerativeEdit | undefined,
   ): Promise<AssetDevelopRevision> {
     if (!edit) throw new DevelopSourceChanged('The developed file of this version is missing');
+    // FL-906: Frameleaf Cloud makes this edit's master; this server never makes it in its place
+    if (edit.destination === 'cloud')
+      throw new DevelopSourceChanged('This edit is made on Frameleaf Cloud; make it again to try once more');
     // The worker may take many minutes (the first edit downloads the model). The heartbeat keeps the render's lease,
     // and a cancel or a lost claim it finds stops the request to the worker.
     const stop = new AbortController();

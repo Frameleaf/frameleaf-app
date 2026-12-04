@@ -353,7 +353,7 @@ export const cloudVideoRequest = (
     : { mode: settings.creative ? 'creative' : 'faithful', targetScale: settings.upscale, items: [clip] };
 
 /** The cloud workloads a job of this kind is sent as. */
-export type CloudMlJobWorkload = 'restoration' | 'upscale' | 'interpolation' | 'transcription';
+export type CloudMlJobWorkload = 'restoration' | 'upscale' | 'interpolation' | 'transcription' | 'generative-edit';
 
 /**
  * The stages Activity shows (prototype `activity-feed.mjs`): Queued → Starting (cold start) → Running
@@ -440,6 +440,23 @@ export const CloudMlJobStudioCaptionsSchema = z.object({
 export type CloudMlJobStudioCaptions = z.infer<typeof CloudMlJobStudioCaptionsSchema>;
 
 /**
+ * FL-906: what a generative edit job makes. Its `restorationId` is the develop version the result becomes; the
+ * prepared base picture and mask stay in the work folder (never sent), and `plan` says how the result goes back.
+ */
+export const CloudMlJobGenerativeSchema = z.object({
+  editId: z.string().min(1),
+  mode: z.string().min(1),
+  basePath: z.string().min(1),
+  maskPath: z.string().nullable(),
+  plan: z.object({
+    sent: z.object({ width: z.int().min(1), height: z.int().min(1) }),
+    canvas: z.object({ width: z.int().min(1), height: z.int().min(1) }),
+    box: z.object({ left: z.int().min(0), top: z.int().min(0) }),
+  }),
+});
+export type CloudMlJobGenerative = z.infer<typeof CloudMlJobGenerativeSchema>;
+
+/**
  * FL-961: the Frameleaf Cloud models of the photo operations. They are not in `/v2/catalog`, so they are
  * named directly; Cloud answers 409 `model-mismatch` until each has an approved price and a pinned model.
  */
@@ -462,7 +479,7 @@ export const cloudPhotoOperationRequest = (
 export const CloudMlJobSnapshotSchema = z.object({
   version: z.literal(1),
   // not in CLOUD_ML_JOB_PURPOSES: that enum reaches Activity, which the native apps decode strictly
-  purpose: z.enum([...CLOUD_ML_JOB_PURPOSES, 'transcription']),
+  purpose: z.enum([...CLOUD_ML_JOB_PURPOSES, 'transcription', 'generative']),
   stage: z.enum(CLOUD_ML_JOB_STAGES),
   restorationId: z.string().min(1),
   /** Empty for a Studio clip whose source is not a library asset. */
@@ -472,7 +489,7 @@ export const CloudMlJobSnapshotSchema = z.object({
   sourceChecksumHex: z.string(),
   sourceType: z.enum(['image', 'video', 'audio']),
   destinationId: z.string().min(1),
-  workload: z.enum(['restoration', 'upscale', 'interpolation', 'transcription']),
+  workload: z.enum(['restoration', 'upscale', 'interpolation', 'transcription', 'generative-edit']),
   appWorkload: z.enum(MlWorkload),
   model: z.object({ sku: z.string().min(1), rev: z.string().min(1), label: z.string().min(1) }),
   request: z.record(z.string(), z.unknown()),
@@ -493,6 +510,8 @@ export const CloudMlJobSnapshotSchema = z.object({
   studio: CloudMlJobStudioCaptionsSchema.optional(),
   /** FL-955: a same-size repair or colourise; its result is `frameleaf.photo-operation/v1`. */
   photoOperation: z.enum(['repair', 'colourise']).optional(),
+  /** FL-906: set on a generative edit, whose `restorationId` is the develop version it makes. */
+  generative: CloudMlJobGenerativeSchema.optional(),
   consent: z.object({
     version: z.string().min(1),
     textSha256: z.string().nullable(),
@@ -603,6 +622,22 @@ export type CloudMlJobEstimateRecord = {
   photoOperation?: 'repair' | 'colourise';
   /** FL-955: the batch this estimate belongs to; such a full render needs no preview. */
   batchId?: string;
+  /** FL-906: a generative edit; what it asked for is made into its version when it is confirmed. */
+  generative?: CloudMlJobGenerative & { request: CloudMlJobGenerativeRequest };
+};
+
+/** FL-906: a generative edit as asked for, recorded with its version once the estimate is confirmed. */
+export type CloudMlJobGenerativeRequest = {
+  prompt: string;
+  label: string;
+  seed: number;
+  params: Record<string, unknown>;
+  masks: string[];
+  referenceAssetId: string | null;
+  /** The original's checksum, which the confirmation checks again. */
+  sourceChecksumHex: string;
+  /** The version's own source checksum (the original's plain SHA-256), as a local generative version records it. */
+  revisionChecksumHex: string;
 };
 
 /** A kept, job-bound upgrade quote; attempted prices reserve spending until the job reports them. */
@@ -900,7 +935,7 @@ export const cloudMlJobActivity = (operation: {
   const result = parseCloudMlJobResult(operation.result);
   return {
     // ponytail: Activity shows the job's own label; a new value here would break strict native decoders
-    purpose: purpose === 'transcription' ? 'restoration' : purpose,
+    purpose: purpose === 'transcription' || purpose === 'generative' ? 'restoration' : purpose,
     stage,
     activityStage: cloudMlJobActivityStage(operation.status as MediaOperationStatus, result),
     model: model.label,
@@ -1032,4 +1067,5 @@ export const CLOUD_ML_JOB_INPUT_TYPES: Readonly<Record<CloudMlJobWorkload, reado
   interpolation: ['video/mp4', 'video/webm', 'video/quicktime'],
   upscale: ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'],
   transcription: ['audio/wav'],
+  'generative-edit': ['image/jpeg', 'image/png', 'image/webp', 'text/plain'],
 };

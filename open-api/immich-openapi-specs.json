@@ -20888,6 +20888,73 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/assets/{id}/develop/generative/estimate": {
+      "post": {
+        "description": "FL-906: what a generative edit would cost on Frameleaf Cloud, when this server cannot make it. The photo, its mask, reference and words are prepared on this server without metadata and Frameleaf Cloud seals an estimate for exactly them; nothing is sent and no version is made. Confirm it with `POST /cloud/ml/jobs` (its `restorationId` is the new version). Refused with 409 `generative-local-available` while this server can make the edit itself.",
+        "operationId": "estimateAssetGenerativeEdit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetGenerativeEditEstimateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudMlJobEstimateResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Estimate a generative edit on Frameleaf Cloud",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.edit.create",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/assets/{id}/develop/generative/{editId}": {
       "get": {
         "description": "What was asked, what made it and the state of its version.",
@@ -97225,11 +97292,18 @@
             "type": "boolean"
           },
           "destination": {
-            "description": "\"local\" is this server; more destinations may be added",
+            "description": "\"local\" is this server, \"cloud\" Frameleaf Cloud; more may be added",
+            "type": "string"
+          },
+          "destinationId": {
+            "description": "FL-906: the Frameleaf Cloud processing destination to estimate with; null for this server",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
           "reason": {
-            "description": "Why not, when not: disabled, no-local-worker, unreachable, not-supported, no-runtime, no-gpu, below-vram-floor, below-memory-floor",
+            "description": "Why not, when not. This server: disabled, no-local-worker, unreachable, not-supported, no-runtime, no-gpu, below-vram-floor, below-memory-floor. Frameleaf Cloud: not-set-up, turned-off, kept-on-this-server, or a Cloud refusal such as wallet-insufficient or budget-exceeded",
             "nullable": true,
             "type": "string"
           }
@@ -97237,6 +97311,7 @@
         "required": [
           "available",
           "destination",
+          "destinationId",
           "reason"
         ],
         "type": "object"
@@ -97333,6 +97408,110 @@
         ],
         "type": "object"
       },
+      "AssetGenerativeEditEstimateDto": {
+        "properties": {
+          "destinationId": {
+            "description": "The Frameleaf Cloud processing destination; never inferred",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "extend": {
+            "description": "For extend: either a new shape or more picture on named sides, as fractions of the photo width or height",
+            "properties": {
+              "aspect": {
+                "description": "The new shape, \"W:H\"",
+                "pattern": "^[1-9]\\d{0,2}:[1-9]\\d{0,2}$",
+                "type": "string"
+              },
+              "bottom": {
+                "format": "double",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "left": {
+                "format": "double",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "right": {
+                "format": "double",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "top": {
+                "format": "double",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "maskArtifactId": {
+            "description": "For instruct, relight and sky: a mask artifact of this photo (white where it may change); absent changes the whole photo",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AssetGenerativeEditMode"
+          },
+          "modelSku": {
+            "description": "The model chosen on the Detail slider; omitted, the recommended one",
+            "pattern": "^ms_[\\dA-HJKMNP-TV-Z]{8}$",
+            "type": "string"
+          },
+          "placement": {
+            "description": "For transfer: where the subject goes, [x, y, width, height] as fractions of the photo",
+            "items": {
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "prompt": {
+            "default": "",
+            "description": "What the person typed. Required for instruct; optional words for the other modes",
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "referenceAssetId": {
+            "description": "For transfer: the photo the subject comes from",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "referenceMaskArtifactId": {
+            "description": "For transfer: a mask artifact uploaded to this photo, covering the reference photo, white over the subject",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "seed": {
+            "description": "Makes a result repeatable; chosen by the server when absent",
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "steps": {
+            "description": "Generation steps; the model default (40) when absent",
+            "maximum": 60,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "destinationId",
+          "mode"
+        ],
+        "type": "object"
+      },
       "AssetGenerativeEditListResponseDto": {
         "properties": {
           "edits": {
@@ -97396,6 +97575,13 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "cloudJobId": {
+            "description": "FL-906: the Frameleaf Cloud job making this edit (in Activity, `GET /cloud/ml/jobs/{id}`), for an edit made there; null otherwise",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
           "createdAt": {
             "description": "When the edit was asked for",
             "format": "date-time",
@@ -97456,6 +97642,7 @@
         },
         "required": [
           "assetId",
+          "cloudJobId",
           "createdAt",
           "destination",
           "id",

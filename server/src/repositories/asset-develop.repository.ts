@@ -172,7 +172,10 @@ export class AssetDevelopRepository {
    * undefined) or it runs after and sees the edit that keeps them.
    */
   async createGenerativeEdit(
-    input: Omit<AssetGenerativeEdit, 'id' | 'model' | 'destination' | 'createdAt'>,
+    input: Omit<AssetGenerativeEdit, 'id' | 'model' | 'destination' | 'createdAt'> & {
+      /** FL-906: `cloud` for an edit Frameleaf Cloud makes, set when it is asked for; the local worker sets its own. */
+      destination?: string | null;
+    },
     masks: string[],
   ): Promise<AssetGenerativeEdit | undefined> {
     return this.db.transaction().execute(async (trx) => {
@@ -185,9 +188,11 @@ export class AssetDevelopRepository {
         if (found.length !== new Set(masks).size) return;
       }
       const { rows } = await sql<AssetGenerativeEdit>`
-        INSERT INTO ${GENERATIVE} ("assetId", "ownerId", "revisionId", mode, prompt, params, seed, "referenceAssetId")
+        INSERT INTO ${GENERATIVE} ("assetId", "ownerId", "revisionId", mode, prompt, params, seed, "referenceAssetId",
+          destination)
         VALUES (${input.assetId}::uuid, ${input.ownerId}::uuid, ${input.revisionId}::uuid, ${input.mode}, ${input.prompt},
-          ${JSON.stringify(input.params)}::text::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid)
+          ${JSON.stringify(input.params)}::text::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid,
+          ${input.destination ?? null})
         RETURNING *
       `.execute(trx);
       return rows[0];
@@ -245,6 +250,44 @@ export class AssetDevelopRepository {
         WHERE id = ${input.editId}::uuid`.execute(trx);
       return 'attached';
     });
+  }
+  /**
+   * FL-906: attach the master Frameleaf Cloud made to its version and queue the version for its preview, in the
+   * transaction that completes the Cloud job. Only while the version still waits for it (saved, no master, not
+   * cancelled); false otherwise, and the file is then the caller's to remove.
+   */
+  async attachCloudGenerativeMaster(
+    input: { revisionId: string; editId: string; masterPath: string; renditionChecksum: Buffer; model: string },
+    db: Kysely<DB> = this.db,
+  ): Promise<boolean> {
+    const { rows } = await sql<{ id: string }>`
+      UPDATE ${TABLE} SET "masterPath" = ${input.masterPath}, "renditionChecksum" = ${input.renditionChecksum},
+        status = ${AssetDevelopRevisionStatus.Queued}, progress = 0, error = NULL, attempts = 0, "updatedAt" = now()
+      WHERE id = ${input.revisionId}::uuid AND "masterPath" IS NULL AND status = ${AssetDevelopRevisionStatus.Saved}
+        AND NOT "cancelRequested"
+      RETURNING id
+    `.execute(db);
+    if (rows.length === 0) return false;
+    await sql`UPDATE ${GENERATIVE} SET model = ${input.model}, destination = 'cloud'
+      WHERE id = ${input.editId}::uuid`.execute(db);
+    return true;
+  }
+  /**
+   * FL-906: a Cloud generative edit that ended without a master: failed (with why) or cancelled. Only a version that
+   * still waits for its master changes.
+   */
+  async settleCloudGenerative(
+    revisionId: string,
+    status: AssetDevelopRevisionStatus.Failed | AssetDevelopRevisionStatus.Cancelled,
+    error: string | null,
+  ): Promise<boolean> {
+    const { rows } = await sql<{ id: string }>`
+      UPDATE ${TABLE} SET status = ${status}, error = ${error}, progress = 0,
+        "cancelRequested" = ${status === AssetDevelopRevisionStatus.Cancelled}, "updatedAt" = now()
+      WHERE id = ${revisionId}::uuid AND status = ${AssetDevelopRevisionStatus.Saved} AND "masterPath" IS NULL
+      RETURNING id
+    `.execute(this.db);
+    return rows.length > 0;
   }
   /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
   async discardUnstartedRevision(id: string): Promise<void> {

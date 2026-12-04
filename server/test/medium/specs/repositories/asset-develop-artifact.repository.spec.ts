@@ -501,6 +501,77 @@ describe('generative edit masks (FL-871)', () => {
     ]);
   });
 
+  it('attaches a Frameleaf Cloud master only to a version that still waits for it (FL-906)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const revision = await generativeVersion(sut, asset.id, user.id);
+    const created = await sut.createGenerativeEdit(
+      { ...edit(asset.id, user.id, revision.id, sha('a')), params: {}, destination: 'cloud' },
+      [],
+    );
+    expect(created).toMatchObject({ destination: 'cloud', model: null });
+    const master = {
+      revisionId: revision.id,
+      editId: created!.id,
+      masterPath: '/thumbs/cloud.png',
+      renditionChecksum: Buffer.alloc(32, 3),
+      model: 'Qwen-Image-2.1',
+    };
+
+    await expect(sut.attachCloudGenerativeMaster(master)).resolves.toBe(true);
+    await expect(sut.get(revision.id)).resolves.toMatchObject({
+      status: AssetDevelopRevisionStatus.Queued,
+      masterPath: '/thumbs/cloud.png',
+      attempts: 0,
+    });
+    await expect(sut.getGenerativeEdit(created!.id)).resolves.toMatchObject({
+      model: 'Qwen-Image-2.1',
+      destination: 'cloud',
+    });
+    // a second delivery finds it taken
+    await expect(sut.attachCloudGenerativeMaster(master)).resolves.toBe(false);
+    // and it is no longer a version waiting for Frameleaf Cloud
+    await expect(sut.settleCloudGenerative(revision.id, AssetDevelopRevisionStatus.Failed, 'x')).resolves.toBe(false);
+  });
+
+  it('fails or cancels a Frameleaf Cloud version that got no master, and never one that did (FL-906)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const failed = await generativeVersion(sut, asset.id, user.id);
+    const cancelled = await generativeVersion(sut, asset.id, user.id);
+
+    await expect(
+      sut.settleCloudGenerative(
+        failed.id,
+        AssetDevelopRevisionStatus.Failed,
+        'Frameleaf Cloud couldn’t make this edit',
+      ),
+    ).resolves.toBe(true);
+    await expect(sut.get(failed.id)).resolves.toMatchObject({
+      status: AssetDevelopRevisionStatus.Failed,
+      error: 'Frameleaf Cloud couldn’t make this edit',
+    });
+    await expect(sut.settleCloudGenerative(cancelled.id, AssetDevelopRevisionStatus.Cancelled, null)).resolves.toBe(
+      true,
+    );
+    await expect(sut.get(cancelled.id)).resolves.toMatchObject({
+      status: AssetDevelopRevisionStatus.Cancelled,
+      cancelRequested: true,
+    });
+    // a cancelled version takes no master afterwards
+    await expect(
+      sut.attachCloudGenerativeMaster({
+        revisionId: cancelled.id,
+        editId: '00000000-0000-4000-8000-000000000000',
+        masterPath: '/thumbs/late.png',
+        renditionChecksum: Buffer.alloc(32, 4),
+        model: 'Qwen-Image-2.1',
+      }),
+    ).resolves.toBe(false);
+  });
+
   it('waits for a cleanup in progress and refuses an edit whose mask it released', async () => {
     const { ctx, sut } = setup();
     const { user } = await ctx.newUser();
