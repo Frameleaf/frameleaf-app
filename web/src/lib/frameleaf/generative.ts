@@ -147,7 +147,12 @@ export const runLine = (mode: GenMode, destinations: readonly GenDestination[]):
   }
   const local = destinations.find((item) => item.destination === 'local');
   if (local?.available) {
-    return { tone: 'good', runsOn: 'local', title: 'frameleaf_generate_runs_local', text: 'frameleaf_generate_runs_local_text' };
+    return {
+      tone: 'good',
+      runsOn: 'local',
+      title: 'frameleaf_generate_runs_local',
+      text: 'frameleaf_generate_runs_local_text',
+    };
   }
   const cloud = destinations.find((item) => item.destination === 'cloud');
   if (cloud?.available && cloud.destinationId) {

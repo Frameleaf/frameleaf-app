@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import {
   clampPlacement,
   extendBox,
@@ -7,7 +8,6 @@ import {
   parseCustomAspect,
   runLine,
 } from '$lib/frameleaf/generative';
-import { describe, expect, it } from 'vitest';
 
 describe('Generate tools (FL-945)', () => {
   it('reads a custom shape up to four times wider or taller', () => {
