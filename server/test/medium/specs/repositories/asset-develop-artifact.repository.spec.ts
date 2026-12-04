@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
-import { AssetDevelopRevisionStatus } from 'src/dtos/asset-develop.dto.js';
+import { AssetDevelopRevisionKind, AssetDevelopRevisionStatus } from 'src/dtos/asset-develop.dto.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetDevelopRepository, DEVELOP_ARTIFACT_PER_ASSET } from 'src/repositories/asset-develop.repository.js';
@@ -438,4 +438,98 @@ it('refuses a save whose expected current version is stale, deciding under the p
   await other;
   expect(await conflict(stale)).toMatchObject({ currentRevisionId: second.id });
   expect(await count()).toBe(3);
+});
+
+describe('generative edit masks (FL-871)', () => {
+  const mask = (assetId: string, ownerId: string, character: string) => ({
+    assetId,
+    id: sha(character),
+    ownerId,
+    kind: 'mask' as const,
+    path: `/thumbs/${assetId}_develop_artifact_${sha(character)}.png`,
+    bytes: 100,
+    width: 10,
+    height: 10,
+  });
+  const edit = (assetId: string, ownerId: string, revisionId: string, maskId: string) => ({
+    assetId,
+    ownerId,
+    revisionId,
+    mode: 'sky',
+    prompt: '',
+    params: { maskArtifactId: maskId },
+    seed: 1,
+    referenceAssetId: null,
+  });
+  const generativeVersion = (sut: AssetDevelopRepository, assetId: string, ownerId: string) =>
+    sut.create({
+      assetId,
+      ownerId,
+      recipe: defaultDevelopRecipe(),
+      recipeVersion: 1,
+      label: 'New sky',
+      status: AssetDevelopRevisionStatus.Saved,
+      kind: AssetDevelopRevisionKind.External,
+    });
+
+  it('keeps a mask while its edit can still be made again, and releases it with the version', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    await sut.addArtifact(mask(asset.id, user.id, 'f'));
+    const revision = await generativeVersion(sut, asset.id, user.id);
+    await expect(sut.createGenerativeEdit(edit(asset.id, user.id, revision.id, sha('f')), [sha('f')])).resolves.toEqual(
+      expect.objectContaining({ revisionId: revision.id, params: { maskArtifactId: sha('f') } }),
+    );
+    const queue = vi.fn().mockResolvedValue(undefined);
+    const later = new Date(Date.now() + 60_000);
+
+    await expect(sut.releaseArtifacts(queue, { unreferencedBefore: later })).resolves.toEqual([]);
+
+    // Made, then cancelled: its master is cleared and a retry reads the mask again.
+    await sut.update(revision.id, { masterPath: '/thumbs/generated.png' });
+    await expect(sut.releaseArtifacts(queue, { unreferencedBefore: later })).resolves.toEqual([]);
+    await sut.update(revision.id, { status: AssetDevelopRevisionStatus.Cancelled });
+    await expect(sut.clearCancelledGenerativeMaster(revision.id, '/thumbs/generated.png')).resolves.toBe(true);
+    await expect(sut.releaseArtifacts(queue, { unreferencedBefore: later })).resolves.toEqual([]);
+    await expect(sut.getArtifacts(asset.id, [sha('f')])).resolves.toHaveLength(1);
+
+    // Once the version is gone, nothing reads the mask any more.
+    await sql`DELETE FROM public.asset_develop_revision WHERE id = ${revision.id}::uuid`.execute(db);
+    await expect(sut.releaseArtifacts(queue, { unreferencedBefore: later })).resolves.toEqual([
+      mask(asset.id, user.id, 'f').path,
+    ]);
+  });
+
+  it('waits for a cleanup in progress and refuses an edit whose mask it released', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    await sut.addArtifact(mask(asset.id, user.id, '9'));
+    const revision = await generativeVersion(sut, asset.id, user.id);
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    // A cleanup that has taken its lock and deleted the mask, but not committed yet.
+    const cleanup = db.transaction().execute(async (tx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended('asset_generative_edit:masks', 0))`.execute(tx);
+      await sql`DELETE FROM public.asset_develop_artifact WHERE id = ${sha('9')}`.execute(tx);
+      locked();
+      await gate;
+    });
+    await holding;
+    let settled = false;
+    const created = sut.createGenerativeEdit(edit(asset.id, user.id, revision.id, sha('9')), [sha('9')]).finally(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settled).toBe(false);
+
+    finish();
+    await cleanup;
+
+    await expect(created).resolves.toBeUndefined();
+    await expect(sut.getGenerativeEditOfRevision(revision.id)).resolves.toBeUndefined();
+  });
 });

@@ -78,6 +78,7 @@ import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { AssetFavoriteTable } from 'src/schema/tables/asset-favorite.table.js';
 import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetFontTable } from 'src/schema/tables/asset-font.table.js';
+import { AssetGenerativeEditTable } from 'src/schema/tables/asset-generative-edit.table.js';
 import { AssetGeonameTable } from 'src/schema/tables/asset-geoname.table.js';
 import {
   AssetHealthCandidateTable,
@@ -558,6 +559,7 @@ export class ImmichDatabase {
     LibraryFolderAlbumAssetTable,
     AlbumFolderVersionTable,
     AssetScanCropTable,
+    AssetGenerativeEditTable,
     AssetPrintBackTable,
     HouseholdLinkTable,
     HouseholdPeerRequestTable,

@@ -658,6 +658,33 @@ export const INPAINT_MODEL_NAME = 'frameleaf-inpaint';
 
 /** No local worker can fill an area: ML is off, remote-only, or its worker cannot get the inpainting model. */
 export class InpaintUnavailableError extends Error {}
+/** FL-871: no instance-local worker can make generative edits now; `reason` is the worker's own when it gave one. */
+export class GenerativeEditUnavailableError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+/** FL-871: one generative edit for the worker's `POST /generative-edit` (FL-823). Pictures are PNGs. */
+export type GenerativeEditRequest = {
+  params: Record<string, unknown>;
+  image: Buffer;
+  mask?: Buffer;
+  reference?: Buffer;
+  referenceMask?: Buffer;
+};
+export type GenerativeEditResult = { png: Buffer; width: number; height: number; seed: number; model: string };
+/** The worker's report for the `generative-edit` task in `/capabilities`. */
+export type GenerativeEditStatus = { available: boolean; reason: string | null };
+
+// The first edit downloads the 33 GB model before it generates; a 16 GB card then takes minutes at 4 megapixels.
+const GENERATIVE_EDIT_DEADLINE_MS = 60 * 60 * 1000;
+// A whole-photo edit comes back at the photo's size: at most 8,192 pixels a side as an RGB PNG.
+// ponytail: JSON + base64 costs a few copies of this in memory; a raw image/png answer is the upgrade if it bites.
+const GENERATIVE_EDIT_MAX_RESPONSE_BYTES = 256 * 1024 * 1024;
 
 /** FL-923: the worker task that finds the prints on a flatbed scan. It is plain image processing: no model file. */
 export const SCAN_SPLIT_MODEL_NAME = 'frameleaf-scan-split';
@@ -1777,6 +1804,133 @@ export class MachineLearningRepository implements RestorationInference {
   /** FL-1825: the saved Hugging Face key, or null; set by the model download key service. */
   setModelDownloadKey(key: string | null) {
     this.modelDownloadKey = key;
+  }
+
+  /** The instance-local worker this server may send photos to, or the reason there is none. */
+  private async localWorker(): Promise<{ url: string; base: URL }> {
+    if (!this.config.enabled) throw new GenerativeEditUnavailableError('Machine learning is turned off', 'disabled');
+    const url = this.getLocalUrls()[0];
+    if (this.configRepo && this.metadataRepo) {
+      const current = await readConfig({
+        configRepo: this.configRepo,
+        metadataRepo: this.metadataRepo,
+        logger: this.logger,
+      });
+      if (!current.machineLearning.enabled || !current.machineLearning.urls.includes(url)) throw recoveryMlRefusal();
+    }
+    await this.authorize({ url });
+    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url)
+      throw new GenerativeEditUnavailableError('No machine learning worker on this server', 'no-local-worker');
+    const base = new URL(url.endsWith('/') ? url : `${url}/`);
+    if (!['http:', 'https:'].includes(base.protocol) || /(^|\.)frameleaf\.(app|cloud)$/i.test(base.hostname))
+      throw new GenerativeEditUnavailableError('Generative edits run on this server only', 'no-local-worker');
+    return { url, base };
+  }
+
+  /** FL-871: whether the instance-local worker reports the `generative-edit` task available (FL-823). */
+  async generativeEditStatusLocal(): Promise<GenerativeEditStatus> {
+    try {
+      const { url, base } = await this.localWorker();
+      const response = await fetch(new URL('capabilities', base), {
+        headers: this.authHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
+        signal: AbortSignal.timeout(Math.min(5000, Math.max(250, this.timeout()))),
+        redirect: 'error',
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return { available: false, reason: 'unreachable' };
+      }
+      const body = z
+        .object({
+          tasks: z
+            .object({
+              'generative-edit': z
+                .object({ available: z.boolean(), reason: z.string().max(64).nullable().optional() })
+                .optional(),
+            })
+            .optional(),
+        })
+        .safeParse(await this.readDiagnosticJson(response));
+      const task = body.success ? body.data.tasks?.['generative-edit'] : undefined;
+      if (!task) return { available: false, reason: 'not-supported' };
+      return { available: task.available, reason: task.available ? null : (task.reason ?? 'unavailable') };
+    } catch (error) {
+      if (error instanceof GenerativeEditUnavailableError) return { available: false, reason: error.reason };
+      return { available: false, reason: 'unreachable' };
+    }
+  }
+
+  /**
+   * FL-871: one generative edit on the instance-local worker (FL-823). Nothing is sent anywhere else. A worker
+   * below the hardware floor, without the task or without the model answers 404, 422 or 503: those surface as
+   * `GenerativeEditUnavailableError`; any other failure is a plain error.
+   */
+  async generativeEditLocal(input: GenerativeEditRequest, signal?: AbortSignal): Promise<GenerativeEditResult> {
+    const { url, base } = await this.localWorker();
+    const endpoint = new URL('generative-edit', base);
+    const form = new FormData();
+    form.append('params', JSON.stringify(input.params));
+    for (const [name, data] of [
+      ['image', input.image],
+      ['mask', input.mask],
+      ['reference', input.reference],
+      ['referenceMask', input.referenceMask],
+    ] as const) {
+      if (data) form.append(name, new Blob([new Uint8Array(data)]));
+    }
+    const deadline = AbortSignal.timeout(GENERATIVE_EDIT_DEADLINE_MS);
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        body: form,
+        headers: this.authHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
+        redirect: 'error',
+        signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
+      });
+    } catch (error) {
+      // A stopped job is passed on; a worker that is down or refuses the connection says so plainly.
+      if (signal?.aborted) throw error;
+      throw new GenerativeEditUnavailableError('The machine learning worker did not answer', 'unreachable');
+    }
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null);
+      const reason = typeof detail?.reason === 'string' ? detail.reason.slice(0, 64) : null;
+      if ([404, 422, 501, 503].includes(response.status))
+        throw new GenerativeEditUnavailableError(
+          `This server cannot make generative edits now (${response.status})`,
+          reason,
+        );
+      const message = typeof detail?.detail === 'string' ? `: ${detail.detail.slice(0, 200)}` : '';
+      throw new Error(`The generative edit failed (${response.status})${message}`);
+    }
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('Empty generative edit result');
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > GENERATIVE_EDIT_MAX_RESPONSE_BYTES) throw new Error('The generative edit result is too large');
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel();
+    }
+    const result = z
+      .object({
+        // Decoded once below and checked as a PNG by the caller; no second pass over a string this large.
+        png: z.string().min(1),
+        width: z.int().min(1).max(16_384),
+        height: z.int().min(1).max(16_384),
+        seed: z.int().min(0),
+        model: z.string().min(1).max(120),
+      })
+      .parse(JSON.parse(Buffer.concat(chunks).toString()));
+    await this.authorize({ url });
+    return { ...result, png: Buffer.from(result.png, 'base64') };
   }
 
   private timeout(): number {

@@ -74,8 +74,26 @@ export type AssetDevelopRevisionUpdate = Partial<
   >
 >;
 export class BatchDevelopCancelled extends Error {}
+
+/** FL-871: what a generative edit asked for and, once its master arrived, what made it. */
+export type AssetGenerativeEdit = {
+  id: string;
+  assetId: string;
+  ownerId: string;
+  revisionId: string;
+  mode: string;
+  prompt: string;
+  params: Record<string, unknown>;
+  seed: number;
+  model: string | null;
+  destination: string | null;
+  referenceAssetId: string | null;
+  createdAt: Date;
+};
 const TABLE = sql`public.asset_develop_revision`;
 const ARTIFACTS = sql`public.asset_develop_artifact`;
+const GENERATIVE = sql`public.asset_generative_edit`;
+const GENERATIVE_MASK_LOCK = 'asset_generative_edit:masks';
 /** FL-233: the artifact ids a recipe's masks and Clean Up name (whether or not they render). */
 const referencedArtifacts = (recipe: AssetDevelopRecipe): string[] => {
   const ids = new Set<string>();
@@ -147,6 +165,107 @@ export class AssetDevelopRepository {
       SELECT * FROM ${TABLE} WHERE "assetId" = ${assetId}::uuid AND "isCurrent" LIMIT 1
     `.execute(this.db);
     return rows[0];
+  }
+  /**
+   * FL-871: record a generative edit, with the masks it names checked in the same transaction. The artifact cleanup
+   * takes the same lock exclusively before it looks, so either it ran first (and a released mask makes this answer
+   * undefined) or it runs after and sees the edit that keeps them.
+   */
+  async createGenerativeEdit(
+    input: Omit<AssetGenerativeEdit, 'id' | 'model' | 'destination' | 'createdAt'>,
+    masks: string[],
+  ): Promise<AssetGenerativeEdit | undefined> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${GENERATIVE_MASK_LOCK}, 0))`.execute(trx);
+      if (masks.length > 0) {
+        const { rows: found } = await sql<{ id: string }>`
+          SELECT id FROM ${ARTIFACTS} WHERE "assetId" = ${input.assetId}::uuid AND kind = 'mask'
+            AND id IN (${sql.join(masks)})
+        `.execute(trx);
+        if (found.length !== new Set(masks).size) return;
+      }
+      const { rows } = await sql<AssetGenerativeEdit>`
+        INSERT INTO ${GENERATIVE} ("assetId", "ownerId", "revisionId", mode, prompt, params, seed, "referenceAssetId")
+        VALUES (${input.assetId}::uuid, ${input.ownerId}::uuid, ${input.revisionId}::uuid, ${input.mode}, ${input.prompt},
+          ${JSON.stringify(input.params)}::text::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid)
+        RETURNING *
+      `.execute(trx);
+      return rows[0];
+    });
+  }
+  async getGenerativeEdit(id: string): Promise<AssetGenerativeEdit | undefined> {
+    const { rows } = await sql<AssetGenerativeEdit>`SELECT * FROM ${GENERATIVE} WHERE id = ${id}::uuid`.execute(
+      this.db,
+    );
+    return rows[0];
+  }
+  async getGenerativeEditOfRevision(revisionId: string): Promise<AssetGenerativeEdit | undefined> {
+    const { rows } = await sql<AssetGenerativeEdit>`
+      SELECT * FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid
+    `.execute(this.db);
+    return rows[0];
+  }
+  async getGenerativeEdits(assetId: string): Promise<AssetGenerativeEdit[]> {
+    const { rows } = await sql<AssetGenerativeEdit>`
+      SELECT * FROM ${GENERATIVE} WHERE "assetId" = ${assetId}::uuid ORDER BY "createdAt" DESC
+    `.execute(this.db);
+    return rows;
+  }
+  /**
+   * FL-871: attach a generated master to its version and record what made it, together, in one statement that also
+   * checks the attempt still holds the render (`attempts` is its number; a newer attempt raises it) and the edit is
+   * not cancelled. `attached`: it is the version's master. `taken`: another attempt attached one first, while this one
+   * still holds the render. `stale`: this attempt lost the render or the edit was cancelled.
+   */
+  async attachGenerativeMaster(input: {
+    revisionId: string;
+    attempt: number;
+    editId: string;
+    masterPath: string;
+    renditionChecksum: Buffer;
+    model: string;
+    destination: string;
+  }): Promise<'attached' | 'taken' | 'stale'> {
+    return this.db.transaction().execute(async (trx) => {
+      const { rows } = await sql<{ id: string }>`
+        UPDATE ${TABLE} SET "masterPath" = ${input.masterPath}, "renditionChecksum" = ${input.renditionChecksum},
+          "updatedAt" = now()
+        WHERE id = ${input.revisionId}::uuid AND "masterPath" IS NULL AND status = ${AssetDevelopRevisionStatus.Rendering}
+          AND attempts = ${input.attempt} AND NOT "cancelRequested"
+        RETURNING id
+      `.execute(trx);
+      if (rows.length === 0) {
+        const { rows: held } = await sql<{ id: string }>`
+          SELECT id FROM ${TABLE} WHERE id = ${input.revisionId}::uuid AND "masterPath" IS NOT NULL
+            AND status = ${AssetDevelopRevisionStatus.Rendering} AND attempts = ${input.attempt} AND NOT "cancelRequested"
+        `.execute(trx);
+        return held.length > 0 ? 'taken' : 'stale';
+      }
+      await sql`UPDATE ${GENERATIVE} SET model = ${input.model}, destination = ${input.destination}
+        WHERE id = ${input.editId}::uuid`.execute(trx);
+      return 'attached';
+    });
+  }
+  /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
+  async discardUnstartedRevision(id: string): Promise<void> {
+    await this.db.transaction().execute(async (trx) => {
+      await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${id}::uuid`.execute(trx);
+      await sql`DELETE FROM ${TABLE} WHERE id = ${id}::uuid AND status = ${AssetDevelopRevisionStatus.Saved}
+        AND NOT "isCurrent" AND "masterPath" IS NULL`.execute(trx);
+    });
+  }
+  /**
+   * FL-871: clear a cancelled generative version's master, only while it is still cancelled, not current and still
+   * holds that file; `true` when it did, and the file is then the caller's to remove.
+   */
+  async clearCancelledGenerativeMaster(id: string, masterPath: string): Promise<boolean> {
+    const { rows } = await sql<{ id: string }>`
+      UPDATE ${TABLE} SET "masterPath" = NULL, "renditionChecksum" = NULL, "updatedAt" = now()
+      WHERE id = ${id}::uuid AND "masterPath" = ${masterPath} AND status = ${AssetDevelopRevisionStatus.Cancelled}
+        AND NOT "isCurrent"
+      RETURNING id
+    `.execute(this.db);
+    return rows.length > 0;
   }
   /** Inserts the next revision for the asset; the number is assigned inside the statement. */
   async create(input: {
@@ -915,6 +1034,8 @@ export class AssetDevelopRepository {
     },
   ): Promise<string[]> {
     return this.db.transaction().execute(async (tx) => {
+      // FL-871: wait for generative edits being recorded, so the DELETE below sees the masks they name.
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${GENERATIVE_MASK_LOCK}, 0))`.execute(tx);
       const { rows } = await sql<{
         path: string;
         ownerId: string;
@@ -930,6 +1051,12 @@ export class AssetDevelopRepository {
                   AND NOT EXISTS (
                     SELECT 1 FROM ${TABLE} revision
                     WHERE revision."assetId" = artifact."assetId" AND strpos(revision.recipe::text, artifact.id) > 0
+                  )
+                  -- FL-871: a mask a generative edit names is in use while its version exists: a cancelled or failed
+                  -- version can be made again, and reads the mask again.
+                  AND NOT EXISTS (
+                    SELECT 1 FROM ${GENERATIVE} edit JOIN ${TABLE} revision ON revision.id = edit."revisionId"
+                    WHERE edit."assetId" = artifact."assetId" AND strpos(edit.params::text, artifact.id) > 0
                   )
                 )`
               : sql``

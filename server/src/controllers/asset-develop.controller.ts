@@ -27,6 +27,10 @@ import {
   AssetDevelopRevisionResponseDto,
   AssetDevelopSaveDto,
   AssetDevelopSemanticMaskDto,
+  AssetGenerativeEditCreateDto,
+  AssetGenerativeEditListResponseDto,
+  AssetGenerativeEditParamDto,
+  AssetGenerativeEditResponseDto,
 } from 'src/dtos/asset-develop.dto.js';
 import { ApiTag, Permission, RouteKey } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse, OriginalTransfer } from 'src/middleware/auth.guard.js';
@@ -177,6 +181,66 @@ export class AssetDevelopController {
     } finally {
       res.removeListener('close', abandon);
     }
+  }
+
+  @Post(':id/develop/generative')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @Endpoint({
+    summary: 'Make a generative edit',
+    description:
+      "Asks for a generative edit of a photo the person owns (instruct, extend, relight, sky or transfer). The result becomes a new develop version beside the original, made on this server's ML worker when its render runs; follow it through `revision` or the version list. The original never changes.",
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  createAssetGenerativeEdit(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: AssetGenerativeEditCreateDto,
+  ): Promise<AssetGenerativeEditResponseDto> {
+    return this.service.createGenerativeEdit(auth, id, dto);
+  }
+
+  @Get(':id/develop/generative')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @Endpoint({
+    summary: 'List generative edits',
+    description:
+      'Where a generative edit of this photo can run now (`generativeDestinations`), and the edits asked for so far, newest first.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  getAssetGenerativeEdits(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+  ): Promise<AssetGenerativeEditListResponseDto> {
+    return this.service.listGenerativeEdits(auth, id);
+  }
+
+  @Get(':id/develop/generative/:editId')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @Endpoint({
+    summary: 'Get a generative edit',
+    description: 'What was asked, what made it and the state of its version.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  getAssetGenerativeEdit(
+    @Auth() auth: AuthDto,
+    @Param() { id, editId }: AssetGenerativeEditParamDto,
+  ): Promise<AssetGenerativeEditResponseDto> {
+    return this.service.getGenerativeEdit(auth, id, editId);
+  }
+
+  @Post(':id/develop/generative/:editId/cancel')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @Endpoint({
+    summary: 'Cancel a generative edit',
+    description: 'Stops a generative edit that has not finished; the photo keeps the version it shows.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  cancelAssetGenerativeEdit(
+    @Auth() auth: AuthDto,
+    @Param() { id, editId }: AssetGenerativeEditParamDto,
+  ): Promise<AssetGenerativeEditResponseDto> {
+    return this.service.cancelGenerativeEdit(auth, id, editId);
   }
 
   @Post(':id/develop/revert')

@@ -1,6 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
 import type { Mock } from 'vitest';
 import {
   AssetDevelopArtifactKind,
@@ -13,7 +16,12 @@ import {
 import { AssetType, AssetVisibility, ChecksumAlgorithm, JobName, JobStatus, Permission } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { QueueExecution } from 'src/queue/types.js';
-import { AssetDevelopRepository, type AssetDevelopRevision } from 'src/repositories/asset-develop.repository.js';
+import {
+  AssetDevelopRepository,
+  type AssetDevelopRevision,
+  type AssetGenerativeEdit,
+} from 'src/repositories/asset-develop.repository.js';
+import { GenerativeEditUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import { type DevelopExport, PhotoToolsRepository } from 'src/repositories/photo-tools.repository.js';
 import {
   AssetDevelopService,
@@ -138,6 +146,13 @@ describe(AssetDevelopService.name, () => {
       discardStyleRevision: vi.fn(),
 
       getArtifacts: vi.fn().mockResolvedValue([]),
+      createGenerativeEdit: vi.fn(),
+      getGenerativeEdit: vi.fn(),
+      getGenerativeEditOfRevision: vi.fn(),
+      getGenerativeEdits: vi.fn().mockResolvedValue([]),
+      attachGenerativeMaster: vi.fn().mockResolvedValue('attached'),
+      discardUnstartedRevision: vi.fn().mockResolvedValue(void 0),
+      clearCancelledGenerativeMaster: vi.fn().mockResolvedValue(true),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
       syncUsage: vi.fn().mockResolvedValue(true),
@@ -2422,6 +2437,393 @@ describe(AssetDevelopService.name, () => {
       // The file can never become a version, so it is not kept.
       expect(developRepository.update).toHaveBeenCalledWith('imported', { masterPath: null });
       expect(mocks.storage.unlink).toHaveBeenCalledWith(`/thumbs/${asset.id}_develop_import_x.tif`);
+    });
+  });
+  describe('generative edits (FL-871)', () => {
+    const editStub = (overrides: Partial<AssetGenerativeEdit> = {}): AssetGenerativeEdit => ({
+      id: '5b0f7c1e-3d2a-4c8b-9e1f-2a3b4c5d6e7f',
+      assetId: asset.id,
+      ownerId: asset.ownerId,
+      revisionId: 'generated',
+      mode: 'instruct',
+      prompt: 'Remove the cars',
+      params: {},
+      seed: 42,
+      model: null,
+      destination: null,
+      referenceAssetId: null,
+      createdAt: new Date('2026-12-04T10:00:00Z'),
+      ...overrides,
+    });
+    const png = (width: number, height: number) =>
+      sharp({ create: { width, height, channels: 3, background: { r: 200, g: 30, b: 30 } } })
+        .png()
+        .toBuffer();
+
+    beforeEach(() => {
+      developRepository.create.mockImplementation((input: Partial<AssetDevelopRevision>) =>
+        Promise.resolve(revisionStub({ ...input, id: 'generated', revision: 2 })),
+      );
+      developRepository.createGenerativeEdit.mockImplementation((input: Partial<AssetGenerativeEdit>) =>
+        Promise.resolve(editStub(input)),
+      );
+    });
+
+    it('records what was asked and queues a new version beside the original', async () => {
+      const result = await sut.createGenerativeEdit(authStub.user1, asset.id, {
+        mode: 'instruct',
+        prompt: 'Remove   the cars',
+        seed: 42,
+      });
+
+      expect(developRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: AssetDevelopRevisionKind.External,
+          label: 'Remove the cars',
+          software: 'Frameleaf Generate',
+          sourceChecksum: originalSha,
+          status: AssetDevelopRevisionStatus.Saved,
+        }),
+      );
+      expect(developRepository.create.mock.calls[0][0].masterPath).toBeUndefined();
+      expect(developRepository.createGenerativeEdit).toHaveBeenCalledWith(
+        {
+          assetId: asset.id,
+          ownerId: asset.ownerId,
+          revisionId: 'generated',
+          mode: 'instruct',
+          prompt: 'Remove   the cars',
+          params: {},
+          seed: 42,
+          referenceAssetId: null,
+        },
+        [],
+      );
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AssetDevelopRender,
+        data: { id: 'generated', operationId: 'op-1' },
+      });
+      expect(result).toMatchObject({ revisionId: 'generated', seed: 42, model: null });
+      expect(result.revision?.status).toBe(AssetDevelopRevisionStatus.Queued);
+    });
+
+    it('removes the version again when its request cannot be recorded', async () => {
+      developRepository.createGenerativeEdit.mockRejectedValue(new Error('database went away'));
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'instruct', prompt: 'x' }),
+      ).rejects.toThrow('database went away');
+      expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('removes the version again when a mask is released before the edit can name it', async () => {
+      developRepository.getArtifacts.mockResolvedValue([{ id: 'ab'.repeat(32), kind: AssetDevelopArtifactKind.Mask }]);
+      developRepository.createGenerativeEdit.mockResolvedValue(undefined);
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, {
+          mode: 'sky',
+          prompt: '',
+          maskArtifactId: 'ab'.repeat(32),
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(developRepository.createGenerativeEdit.mock.calls[0][1]).toEqual(['ab'.repeat(32)]);
+      expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('chooses a seed when none is given, so a retry makes the same picture', async () => {
+      await sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'relight', prompt: '' });
+      const { seed } = developRepository.createGenerativeEdit.mock.calls[0][0];
+      expect(Number.isSafeInteger(seed) && seed >= 0 && seed < 2_147_483_647).toBe(true);
+      expect(developRepository.create.mock.calls[0][0].label).toBe('Relit');
+    });
+
+    it('refuses a photo the person does not own (partners, shared links, others)', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'instruct', prompt: 'x' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(developRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses to take a subject from a Locked photo', async () => {
+      const locked = AssetFactory.from({ type: AssetType.Image, visibility: AssetVisibility.Locked }).build();
+      mocks.access.asset.checkOwnerAccess.mockImplementation((_user: string, ids: Set<string>) => Promise.resolve(ids));
+      mocks.asset.getById.mockImplementation((id: string) =>
+        Promise.resolve((id === locked.id ? locked : asset) as never),
+      );
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, {
+          mode: 'transfer',
+          prompt: 'dog',
+          placement: [0.5, 0.5, 0.25, 0.25],
+          referenceAssetId: locked.id,
+          referenceMaskArtifactId: 'ab'.repeat(32),
+        }),
+      ).rejects.toThrow('Locked photo');
+      expect(developRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a mask that is not a mask artifact of this photo', async () => {
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, {
+          mode: 'sky',
+          prompt: '',
+          maskArtifactId: 'ab'.repeat(32),
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(developRepository.create).not.toHaveBeenCalled();
+    });
+
+    describe('render', () => {
+      let original: string;
+
+      beforeEach(async () => {
+        original = path.join(mkdtempSync(path.join(tmpdir(), 'generative-')), 'original.png');
+        writeFileSync(original, await png(64, 48));
+        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
+          ...getForGenerateThumbnail(asset),
+          originalPath: original,
+          originalFileName: 'original.png',
+        });
+        developRepository.get.mockResolvedValue(
+          revisionStub({
+            id: 'generated',
+            assetId: asset.id,
+            kind: AssetDevelopRevisionKind.External,
+            status: AssetDevelopRevisionStatus.Queued,
+            sourceChecksum: originalSha,
+          }),
+        );
+        developRepository.getGenerativeEditOfRevision.mockResolvedValue(editStub());
+        mocks.media.getOrientedSize.mockResolvedValue({ width: 64, height: 48 });
+      });
+
+      it('makes the master on this server and publishes it as the working version', async () => {
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(64, 48),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Success);
+
+        const [request] = mocks.machineLearning.generativeEditLocal.mock.calls[0];
+        expect(request.params).toEqual({ mode: 'instruct', prompt: 'Remove the cars', seed: 42 });
+        expect((await sharp(request.image).metadata()).width).toBe(64);
+        const [master] = mocks.storage.createFile.mock.calls[0];
+        expect(master).toMatch(new RegExp(String.raw`${asset.id}_develop_generative_.+\.png$`));
+        expect(master).not.toBe(original);
+        expect(developRepository.attachGenerativeMaster).toHaveBeenCalledWith({
+          revisionId: 'generated',
+          attempt: 1,
+          editId: editStub().id,
+          masterPath: master,
+          renditionChecksum: originalSha,
+          model: 'qwen-image-2.1',
+          destination: 'local',
+        });
+        expect(mocks.media.decodeImage).toHaveBeenCalledWith(master, expect.any(Object));
+        expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'generated');
+        // The original is only read.
+        expect(readFileSync(original)).toEqual(await png(64, 48));
+      });
+
+      it('fails clearly and retries when this server cannot make generative edits', async () => {
+        mocks.machineLearning.generativeEditLocal.mockRejectedValue(
+          new GenerativeEditUnavailableError('unavailable', 'below-vram-floor'),
+        );
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Failed);
+
+        expect(developRepository.update).toHaveBeenCalledWith('generated', {
+          status: AssetDevelopRevisionStatus.Queued,
+          progress: 0,
+          error:
+            'This server cannot make generative edits now (below-vram-floor); retry once its machine learning worker can',
+        });
+        expect(mocks.job.queue).toHaveBeenCalledWith({
+          name: JobName.AssetDevelopRender,
+          data: { id: 'generated', delay: MEDIA_OPERATION_AUTO_RETRY_DELAY_MS },
+        });
+        expect(mocks.storage.createFile).not.toHaveBeenCalled();
+        expect(developRepository.setCurrent).not.toHaveBeenCalled();
+      });
+
+      it('removes a generated master when the edit is cancelled before it is published', async () => {
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(64, 48),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+        developRepository.isCancelRequested.mockImplementation(() =>
+          Promise.resolve(developRepository.attachGenerativeMaster.mock.calls.length > 0),
+        );
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Skipped);
+
+        const [master] = mocks.storage.createFile.mock.calls[0];
+        expect(developRepository.clearCancelledGenerativeMaster).toHaveBeenCalledWith('generated', master);
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
+        expect(developRepository.setCurrent).not.toHaveBeenCalled();
+      });
+
+      it('removes a generated master when the original changed while it was made', async () => {
+        developRepository.get.mockResolvedValue(
+          revisionStub({
+            id: 'generated',
+            assetId: asset.id,
+            kind: AssetDevelopRevisionKind.External,
+            status: AssetDevelopRevisionStatus.Queued,
+            sourceChecksum: Buffer.alloc(32, 3),
+          }),
+        );
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(64, 48),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Failed);
+
+        const [master] = mocks.storage.createFile.mock.calls[0];
+        expect(developRepository.update).toHaveBeenCalledWith('generated', { masterPath: null });
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
+      });
+
+      it('removes a master made by an earlier attempt when the edit is cancelled between attempts', async () => {
+        developRepository.get.mockResolvedValue(
+          revisionStub({
+            id: 'generated',
+            assetId: asset.id,
+            kind: AssetDevelopRevisionKind.External,
+            status: AssetDevelopRevisionStatus.Queued,
+            masterPath: '/thumbs/generated.png',
+            renditionChecksum: originalSha,
+          }),
+        );
+
+        await sut.cancel(authStub.user1, asset.id, 'generated');
+
+        expect(developRepository.clearCancelledGenerativeMaster).toHaveBeenCalledWith(
+          'generated',
+          '/thumbs/generated.png',
+        );
+        expect(mocks.storage.unlink).toHaveBeenCalledWith('/thumbs/generated.png');
+      });
+
+      it('keeps a master a retry requeued while the cancel was being cleaned up', async () => {
+        developRepository.clearCancelledGenerativeMaster.mockResolvedValue(false);
+        developRepository.get.mockResolvedValue(
+          revisionStub({
+            id: 'generated',
+            assetId: asset.id,
+            kind: AssetDevelopRevisionKind.External,
+            status: AssetDevelopRevisionStatus.Queued,
+            masterPath: '/thumbs/generated.png',
+          }),
+        );
+
+        await sut.cancel(authStub.user1, asset.id, 'generated');
+
+        expect(mocks.storage.unlink).not.toHaveBeenCalled();
+      });
+
+      it('keeps an imported master when its version is cancelled', async () => {
+        developRepository.getGenerativeEditOfRevision.mockResolvedValue(undefined);
+        developRepository.get.mockResolvedValue(
+          revisionStub({
+            id: 'generated',
+            assetId: asset.id,
+            kind: AssetDevelopRevisionKind.External,
+            status: AssetDevelopRevisionStatus.Queued,
+            masterPath: '/thumbs/imported.tif',
+          }),
+        );
+
+        await sut.cancel(authStub.user1, asset.id, 'generated');
+
+        expect(mocks.storage.unlink).not.toHaveBeenCalled();
+      });
+
+      it('never attaches the master of an attempt that lost the render after its last check', async () => {
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(64, 48),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+        developRepository.attachGenerativeMaster.mockResolvedValue('stale');
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Skipped);
+
+        // The newer attempt settles the version: this one neither fails nor requeues it.
+        expect(developRepository.update).not.toHaveBeenCalledWith(
+          'generated',
+          expect.objectContaining({ status: expect.anything() }),
+        );
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+
+        const [master] = mocks.storage.createFile.mock.calls[0];
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
+        expect(mocks.media.decodeImage).not.toHaveBeenCalled();
+        expect(developRepository.setCurrent).not.toHaveBeenCalled();
+      });
+
+      it('publishes the master another attempt attached first, and removes its own', async () => {
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(64, 48),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+        developRepository.attachGenerativeMaster.mockResolvedValue('taken');
+        const queued = await developRepository.get('generated');
+        developRepository.get
+          .mockResolvedValueOnce(queued)
+          .mockResolvedValueOnce(queued)
+          .mockResolvedValue({ ...queued, masterPath: '/thumbs/first.png', renditionChecksum: originalSha });
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Success);
+
+        const [master] = mocks.storage.createFile.mock.calls[0];
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(master);
+        expect(mocks.media.decodeImage).toHaveBeenCalledWith('/thumbs/first.png', expect.any(Object));
+        expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'generated');
+      });
+
+      it('refuses a picture of the wrong size from the worker', async () => {
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue({
+          png: await png(32, 32),
+          width: 64,
+          height: 48,
+          seed: 42,
+          model: 'qwen-image-2.1',
+        });
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Failed);
+        expect(mocks.storage.createFile).not.toHaveBeenCalled();
+      });
+    });
+
+    it('lists where generative edits can run and the edits asked for', async () => {
+      mocks.machineLearning.generativeEditStatusLocal.mockResolvedValue({ available: false, reason: 'no-gpu' });
+      developRepository.getGenerativeEdits.mockResolvedValue([editStub()]);
+      developRepository.get.mockResolvedValue(revisionStub({ id: 'generated', assetId: asset.id }));
+
+      const result = await sut.listGenerativeEdits(authStub.user1, asset.id);
+
+      expect(result.generativeDestinations).toEqual([{ destination: 'local', available: false, reason: 'no-gpu' }]);
+      expect(result.edits).toHaveLength(1);
+      expect(result.edits[0].revision?.id).toBe('generated');
     });
   });
 });
