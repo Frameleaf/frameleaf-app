@@ -104,9 +104,9 @@ The server needs 32 GB of system memory for the local path, because the encoder 
 
 ## Mirror and container image
 
-- **Mirror.** Not published yet; FL-823 publishes it. The local profile is the 8-bit set, about 17 GB, as `frameleaf/qwen-image-2.1` on the models mirror; the Cloud image bakes in the 16-bit set, about 33 GB. Together they are five times the size of the largest model on the mirror today (4.6 GB), and a mirror release holds two copies while it switches, so check free space on the 150 GB models volume before publishing.
-- **ML container image.** Only the NVIDIA image changes. It gains the `diffusers` package (tens of megabytes); PyTorch and `transformers` are already there at versions the model accepts. The base image does not change. Weights are downloaded on first use, as for every other model, and are not in the image.
-- **Server.** A local install that turns this on needs about 17 GB more model storage.
+- **Mirror.** Published by FL-823 as `frameleaf/qwen-image-2.1` on the Frameleaf Hugging Face organisation, commit `08a984882342b8972859eef2752ebaa3bdd8363f`: the 16-bit files of `Qwen/Qwen-Image-2.1` at `d26bb61231c349cf6b7896fa83353113880e1ba3`, unchanged (33 GB). Beside them are the licence, a card with the attribution, and the `NOTICE` file the Qwen Research License asks for (section 3(c)). There is no separate 8-bit set: below 40 GB of video memory the worker keeps the image model and the encoder in 8-bit storage at load time (`diffusers` layerwise casting), which gives the 17 GB working set. The old models host was not used; models are hosted on Hugging Face only since 2026-11-26.
+- **ML container image.** Only the NVIDIA image changes. It gains the `diffusers` package (0.43.0, tens of megabytes); PyTorch and `transformers` are already there at versions the model accepts. The base image does not change. Weights are downloaded on first use, as for every other model, and are not in the image.
+- **Server.** A local install that turns this on downloads the 33 GB 16-bit set on first use, so it needs about 33 GB more model storage.
 - **Cloud worker image.** About 33 GB of weights baked in. Set `containerDiskGb` to 60, as the 34 GB restoration model already does.
 
 ## Cloud cost

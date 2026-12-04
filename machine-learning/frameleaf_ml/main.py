@@ -1,7 +1,9 @@
 import asyncio
 import base64
+import contextlib
 import gc
 import importlib.util
+import io
 import math
 import os
 import re
@@ -23,6 +25,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from huggingface_hub.errors import HfHubHTTPError
 from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchFile
+from PIL import Image as PILImage
 from PIL.Image import Image
 from pydantic import BaseModel, Field, ValidationError
 from starlette.formparsers import MultiPartParser
@@ -31,7 +34,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from frameleaf_ml import allocator
-from frameleaf_ml.models import assistant_planner, get_model_deps
+from frameleaf_ml.models import assistant_planner, generative_edit, get_model_deps
 from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
 from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS, get_model_source, is_custom_clip_model
@@ -505,7 +508,11 @@ def capabilities() -> ORJSONResponse:
         {
             "protocol": PREDICT_PROTOCOL,
             "workloads": list(SERVED_WORKLOADS),
-            "tasks": {ModelTask.ASSISTANT_PLAN.value: assistant_planner.planner_status()},
+            "tasks": {
+                ModelTask.ASSISTANT_PLAN.value: assistant_planner.planner_status(),
+                # FL-823: NVIDIA with 16 GB or more only; everything else says why it is unavailable.
+                ModelTask.GENERATIVE_EDIT.value: generative_edit.generative_edit_status(),
+            },
         }
     )
 
@@ -1070,6 +1077,80 @@ async def assistant_plan(body: AssistantPlanRequest) -> ORJSONResponse:
         active_requests -= 1
     log.debug("The assistant planner answered with an invalid plan twice")
     return ORJSONResponse({"detail": "invalid_plan"}, status_code=422)
+
+
+# One generation at a time: a second would share the card's memory with the first.
+generative_edit_turn = asyncio.Lock()
+
+
+@app.post("/generative-edit")
+async def generative_edit_endpoint(
+    params: str = Form(),
+    image: bytes = File(),
+    mask: bytes | None = File(default=None),
+    reference: bytes | None = File(default=None),
+    referenceMask: bytes | None = File(default=None),  # noqa: N803 - the multipart field the server sends
+) -> ORJSONResponse:
+    """Generative Develop (FL-823): edit a photo with Qwen-Image-2.1 and answer `{png, width, height, seed, model}`.
+
+    `params` is JSON (`generative_edit.GenerativeEditParams`): `mode` (instruct, extend, relight, sky, transfer),
+    `prompt`, `seed`, `steps`, `maxEdge`, and per mode `extend` or `placement`. `mask` (greyscale, the photo's size,
+    255 where it may change) limits instruct, relight and sky; transfer takes `reference` and its `referenceMask`.
+    400 is a bad photo or request, 422 `generative_edit_unavailable` a host below the floor (no NVIDIA card with
+    16 GB, no 32 GB of memory, no runtime), 503 a model that cannot be downloaded now.
+    """
+    try:
+        parsed = generative_edit.GenerativeEditParams.model_validate_json(params)
+    except ValidationError as error:
+        raise HTTPException(400, f"Bad generative edit params: {error.errors(include_url=False)}") from error
+    status = await asyncio.to_thread(generative_edit.generative_edit_status)
+    if not status["available"]:
+        return ORJSONResponse({"detail": "generative_edit_unavailable", "reason": status["reason"]}, status_code=422)
+
+    def check(name: str, data: bytes) -> None:
+        try:
+            # The header gives the size without decoding, so an oversized picture is refused before it fills memory.
+            with PILImage.open(io.BytesIO(data)) as header:
+                width, height = header.size
+        except Exception as error:
+            raise HTTPException(400, f"{name} is not an image") from error
+        if not (0 < width <= generative_edit.MAX_INPUT_EDGE and 0 < height <= generative_edit.MAX_INPUT_EDGE):
+            raise HTTPException(400, f"{name} must be 1 to {generative_edit.MAX_INPUT_EDGE} pixels a side")
+
+    fields = {"image": image, "mask": mask, "reference": reference, "referenceMask": referenceMask}
+    for name, data in fields.items():
+        if data is not None:
+            check(name, data)
+
+    def inputs() -> list[Image | None]:
+        return [None if data is None else decode_pil(data) for data in fields.values()]
+
+    global active_requests, last_called
+    active_requests += 1
+    try:
+        # Decoded and loaded only in turn: waiting requests hold bytes, not pictures, and never a second model.
+        async with generative_edit_turn:
+            last_called = time.time()
+            photo, *extras = await run(inputs)
+            key = (generative_edit.MODEL_NAME, ModelType.VISUAL, ModelTask.GENERATIVE_EDIT)
+            model = await load(await model_cache.get(*key, ttl=settings.model_ttl))
+            generation = asyncio.ensure_future(run(model.predict, photo, parsed, *extras))
+            try:
+                result = await asyncio.shield(generation)
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+            except asyncio.CancelledError:
+                # The client went away, but the generation runs on in its thread: keep the turn until it stops,
+                # so the next request never shares the card with it.
+                with contextlib.suppress(Exception):
+                    await generation
+                raise
+            # A generation can outlast the cache's idle time: touch the entry so the next request finds this model.
+            await model_cache.get(*key, ttl=settings.model_ttl)
+    finally:
+        active_requests -= 1
+        last_called = time.time()
+    return ORJSONResponse(result)
 
 
 @app.post("/subject-matte")
