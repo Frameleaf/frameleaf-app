@@ -90,13 +90,20 @@
     event.preventDefault();
     const index = GEN_MODES.indexOf(session.mode);
     const next = GEN_MODES[(index + step + GEN_MODES.length) % GEN_MODES.length];
-    session.setMode(next);
+    void switchMode(next);
     tabs?.querySelector<HTMLElement>(`[data-mode="${CSS.escape(next)}"]`)?.focus();
   };
 
-  const run = () => {
+  const run = async () => {
     try {
-      session.start(currentRevisionId);
+      await session.start(currentRevisionId);
+    } catch (error) {
+      handleError(error, $t('frameleaf_generate_error'));
+    }
+  };
+  const switchMode = async (mode: GenMode) => {
+    try {
+      await session.setMode(mode);
     } catch (error) {
       handleError(error, $t('frameleaf_generate_error'));
     }
@@ -160,9 +167,10 @@
         data-mode={mode}
         class="gn-mode"
         aria-selected={session.mode === mode}
+        aria-controls="gn-tool"
         tabindex={session.mode === mode ? 0 : -1}
         disabled={working && session.mode !== mode}
-        onclick={() => session.setMode(mode)}
+        onclick={() => switchMode(mode)}
       >
         <Icon icon={ICONS[mode]} size="20" />
         <span>{$t(`frameleaf_generate_mode_${mode}`)}</span>
@@ -170,319 +178,342 @@
     {/each}
   </div>
 
-  {#if session.mode === 'redact'}
-    {@render redact()}
-  {:else}
-    <p class="gn-help">{$t(`frameleaf_generate_help_${session.mode}`)}</p>
+  <div class="gn-tool" id="gn-tool" role="tabpanel" aria-label={$t(`frameleaf_generate_mode_${session.mode}`)}>
+    {#if session.mode === 'redact'}
+      {@render redact()}
+    {:else}
+      <p class="gn-help">{$t(`frameleaf_generate_help_${session.mode}`)}</p>
 
-    <fieldset class="gn-body" disabled={working}>
-      <legend class="sr-only">{$t(`frameleaf_generate_mode_${session.mode}`)}</legend>
-      {#if session.mode === 'describe'}
-        <div class="gn-field">
-          <label class="gn-label" for="gn-words">{$t('frameleaf_generate_describe_label')}</label>
-          <textarea
-            id="gn-words"
-            class="gn-text"
-            rows="3"
-            maxlength={DESCRIBE_MAX_CHARS}
-            placeholder={$t('frameleaf_generate_describe_placeholder')}
-            bind:value={session.words}
-            onkeydown={(event) => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                void run();
-              }
-            }}></textarea>
-        </div>
-        {#if session.tries.length === 0}
-          <div class="gn-chips" role="group" aria-label={$t('frameleaf_generate_examples')}>
-            {#each DESCRIBE_EXAMPLES as example (example)}
-              <button type="button" class="ed-chip" onclick={() => (session.words = $t(example))}>
-                {$t(example)}
-              </button>
-            {/each}
-          </div>
-        {/if}
-      {:else if session.mode === 'extend'}
-        <div class="gn-field">
-          <span class="gn-label" id="gn-shape">{$t('frameleaf_generate_extend_shape')}</span>
-          <div class="gn-chips" role="radiogroup" aria-labelledby="gn-shape">
-            {#each EXTEND_ASPECTS as item (item.id)}
-              <button
-                type="button"
-                role="radio"
-                class="ed-chip"
-                aria-checked={session.aspect === item.id}
-                onclick={() => {
-                  session.aspect = item.id;
-                  session.offset = 0;
-                }}
-              >
-                {item.id === 'custom' ? $t('frameleaf_generate_extend_custom') : item.id}
-              </button>
-            {/each}
-          </div>
-        </div>
-        {#if session.aspect === 'custom'}
+      <fieldset class="gn-body" disabled={working}>
+        <legend class="sr-only">{$t(`frameleaf_generate_mode_${session.mode}`)}</legend>
+        {#if session.mode === 'describe'}
           <div class="gn-field">
-            <label class="gn-label" for="gn-custom">{$t('frameleaf_generate_extend_custom_label')}</label>
-            <input
-              id="gn-custom"
-              class="gn-input"
-              bind:value={session.custom}
-              aria-invalid={!session.customAspect}
-              aria-describedby={session.customAspect ? undefined : 'gn-custom-hint'}
-            />
-            {#if !session.customAspect}
-              <p class="gn-small warn" id="gn-custom-hint">{$t('frameleaf_generate_extend_custom_hint')}</p>
-            {/if}
+            <label class="gn-label" for="gn-words">{$t('frameleaf_generate_describe_label')}</label>
+            <textarea
+              id="gn-words"
+              class="gn-text"
+              rows="3"
+              maxlength={DESCRIBE_MAX_CHARS}
+              placeholder={$t('frameleaf_generate_describe_placeholder')}
+              bind:value={session.words}
+              onkeydown={(event) => {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  void run();
+                }
+              }}></textarea>
           </div>
-        {/if}
-        {#if session.box?.grows === 'none'}
-          <p class="gn-small">{$t('frameleaf_generate_extend_same')}</p>
-        {:else if session.box && size}
-          <p class="gn-small">
-            {$t(session.box.grows === 'sides' ? 'frameleaf_generate_extend_sides' : 'frameleaf_generate_extend_ends')}
-          </p>
-          {#if tooWide}
-            <p class="gn-small warn">{$t('frameleaf_generate_extend_too_wide')}</p>
+          {#if session.tries.length === 0}
+            <div class="gn-chips" role="group" aria-label={$t('frameleaf_generate_examples')}>
+              {#each DESCRIBE_EXAMPLES as example (example)}
+                <button type="button" class="ed-chip" onclick={() => (session.words = $t(example))}>
+                  {$t(example)}
+                </button>
+              {/each}
+            </div>
           {/if}
-          <dl class="gn-facts">
-            <dt>{$t('frameleaf_generate_extend_new_size')}</dt>
-            <dd>{size.width.toLocaleString()} × {size.height.toLocaleString()}</dd>
-            <dt>{$t('frameleaf_generate_extend_filled')}</dt>
-            <dd>
-              {$t('frameleaf_generate_extend_filled_value', { values: { percent: generatedShare(session.box) } })}
-            </dd>
-          </dl>
-          {#if megapixels > GENERATION_CAP_MP}
-            <p class="gn-small">{$t('frameleaf_generate_extend_cap', { values: { megapixels: GENERATION_CAP_MP } })}</p>
-          {/if}
-        {/if}
-      {:else if session.mode === 'light'}
-        {#each ['light', 'sky'] as kind (kind)}
+        {:else if session.mode === 'extend'}
           <div class="gn-field">
-            <span class="gn-label" id={`gn-${kind}`}>{$t(`frameleaf_generate_light_group_${kind}`)}</span>
-            <div class="gn-chips" role="radiogroup" aria-labelledby={`gn-${kind}`}>
-              {#each LIGHT_PRESETS.filter((item) => item.kind === kind) as item (item.id)}
+            <span class="gn-label" id="gn-shape">{$t('frameleaf_generate_extend_shape')}</span>
+            <div class="gn-chips" role="radiogroup" aria-labelledby="gn-shape">
+              {#each EXTEND_ASPECTS as item (item.id)}
                 <button
                   type="button"
                   role="radio"
                   class="ed-chip"
-                  aria-checked={session.light === item.id}
+                  aria-checked={session.aspect === item.id}
                   onclick={() => {
-                    session.light = session.light === item.id ? null : item.id;
-                    session.lightWords = '';
+                    session.aspect = item.id;
+                    session.offset = 0;
                   }}
                 >
-                  {$t(`frameleaf_generate_light_${item.id}`)}
+                  {item.id === 'custom' ? $t('frameleaf_generate_extend_custom') : item.id}
                 </button>
               {/each}
             </div>
           </div>
-        {/each}
-        <div class="gn-field">
-          <label class="gn-label" for="gn-light-words">{$t('frameleaf_generate_light_words')}</label>
-          <input
-            id="gn-light-words"
-            class="gn-input"
-            maxlength={DESCRIBE_MAX_CHARS}
-            placeholder={$t('frameleaf_generate_light_placeholder')}
-            bind:value={session.lightWords}
-            oninput={() => {
-              if (session.lightWords) {
-                session.light = null;
-              }
-            }}
-          />
-        </div>
-      {:else if session.mode === 'move'}
-        <ol class="gn-steps">
-          <li class={session.source ? 'done' : ''}>
-            <span class="gn-label">{$t('frameleaf_generate_move_step_pick')}</span>
-            <button type="button" class="ed-button" onclick={() => (picking = true)}>
-              {session.source ? $t('frameleaf_generate_move_change') : $t('frameleaf_generate_move_choose')}
+          {#if session.aspect === 'custom'}
+            <div class="gn-field">
+              <label class="gn-label" for="gn-custom">{$t('frameleaf_generate_extend_custom_label')}</label>
+              <input
+                id="gn-custom"
+                class="gn-input"
+                bind:value={session.custom}
+                aria-invalid={!session.customAspect}
+                aria-describedby={session.customAspect ? undefined : 'gn-custom-hint'}
+              />
+              {#if !session.customAspect}
+                <p class="gn-small warn" id="gn-custom-hint">{$t('frameleaf_generate_extend_custom_hint')}</p>
+              {/if}
+            </div>
+          {/if}
+          {#if session.box?.grows === 'none'}
+            <p class="gn-small">{$t('frameleaf_generate_extend_same')}</p>
+          {:else if session.box && size}
+            <p class="gn-small">
+              {$t(session.box.grows === 'sides' ? 'frameleaf_generate_extend_sides' : 'frameleaf_generate_extend_ends')}
+            </p>
+            {#if tooWide}
+              <p class="gn-small warn">{$t('frameleaf_generate_extend_too_wide')}</p>
+            {/if}
+            <dl class="gn-facts">
+              <dt>{$t('frameleaf_generate_extend_new_size')}</dt>
+              <dd>{size.width.toLocaleString()} × {size.height.toLocaleString()}</dd>
+              <dt>{$t('frameleaf_generate_extend_filled')}</dt>
+              <dd>
+                {$t('frameleaf_generate_extend_filled_value', { values: { percent: generatedShare(session.box) } })}
+              </dd>
+            </dl>
+            {#if megapixels > GENERATION_CAP_MP}
+              <p class="gn-small">
+                {$t('frameleaf_generate_extend_cap', { values: { megapixels: GENERATION_CAP_MP } })}
+              </p>
+            {/if}
+          {/if}
+        {:else if session.mode === 'light'}
+          {#each ['light', 'sky'] as kind (kind)}
+            <div class="gn-field">
+              <span class="gn-label" id={`gn-${kind}`}>{$t(`frameleaf_generate_light_group_${kind}`)}</span>
+              <div class="gn-chips" role="radiogroup" aria-labelledby={`gn-${kind}`}>
+                {#each LIGHT_PRESETS.filter((item) => item.kind === kind) as item (item.id)}
+                  <button
+                    type="button"
+                    role="radio"
+                    class="ed-chip"
+                    aria-checked={session.light === item.id}
+                    onclick={() => {
+                      session.light = session.light === item.id ? null : item.id;
+                      session.lightWords = '';
+                    }}
+                  >
+                    {$t(`frameleaf_generate_light_${item.id}`)}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/each}
+          <div class="gn-field">
+            <label class="gn-label" for="gn-light-words">{$t('frameleaf_generate_light_words')}</label>
+            <input
+              id="gn-light-words"
+              class="gn-input"
+              maxlength={DESCRIBE_MAX_CHARS}
+              placeholder={$t('frameleaf_generate_light_placeholder')}
+              bind:value={session.lightWords}
+              oninput={() => {
+                if (session.lightWords) {
+                  session.light = null;
+                }
+              }}
+            />
+          </div>
+        {:else if session.mode === 'move'}
+          <ol class="gn-steps">
+            <li class={session.source ? 'done' : ''}>
+              <span class="gn-label">{$t('frameleaf_generate_move_step_pick')}</span>
+              <button type="button" class="ed-button" onclick={() => (picking = true)}>
+                {session.source ? $t('frameleaf_generate_move_change') : $t('frameleaf_generate_move_choose')}
+              </button>
+            </li>
+            <li class={session.subject ? 'done' : ''}>
+              <span class="gn-label" id="gn-tap">{$t('frameleaf_generate_move_step_tap')}</span>
+              {#if session.source}
+                <button
+                  type="button"
+                  class="gn-source"
+                  aria-labelledby="gn-tap"
+                  aria-describedby="gn-tap-hint"
+                  aria-busy={session.cutting}
+                  onclick={tapSubject}
+                >
+                  <img
+                    src={getAssetMediaUrl({
+                      id: session.source.id,
+                      size: AssetMediaSize.Preview,
+                      cacheKey: session.source.thumbhash,
+                      edited: false,
+                    })}
+                    alt={session.source.originalFileName}
+                  />
+                  {#if session.subject}
+                    <span
+                      class="gn-tap-mark"
+                      style:left={`${session.subject.x * 100}%`}
+                      style:top={`${session.subject.y * 100}%`}
+                      aria-hidden="true"
+                    ></span>
+                  {/if}
+                </button>
+                <p class="gn-small" id="gn-tap-hint" role="status">
+                  {session.cutting
+                    ? $t('frameleaf_generate_move_cutting')
+                    : session.subject
+                      ? $t('frameleaf_generate_move_cut')
+                      : $t('frameleaf_generate_move_tap_hint')}
+                </p>
+              {:else}
+                <p class="gn-small">{$t('frameleaf_generate_move_pick_first')}</p>
+              {/if}
+            </li>
+            <li>
+              <span class="gn-label">{$t('frameleaf_generate_move_step_place')}</span>
+              <p class="gn-small">{$t('frameleaf_generate_move_place_hint')}</p>
+            </li>
+          </ol>
+          {#if picking}
+            <GeneratePhotoPicker
+              bind:open={picking}
+              exclude={session.asset.id}
+              onPick={(asset) => session.setSource(asset)}
+            />
+          {/if}
+        {/if}
+      </fieldset>
+
+      <div
+        class={['gn-runs', session.line.tone === 'warn' && 'is-warn']}
+        role={session.line.tone === 'warn' ? 'alert' : undefined}
+      >
+        <Icon icon={LINE_ICONS[session.line.tone]} size="18" />
+        <div>
+          <strong>{$t(session.line.title)}</strong>
+          <span>{$t(session.line.text)}</span>
+          {#if session.line.action === 'credit'}
+            <button
+              type="button"
+              class="gn-link"
+              onclick={() => getCloudManager.open('processing', { onDone: () => void session.load() })}
+            >
+              {$t('frameleaf_add_ai_credit')}
             </button>
-          </li>
-          <li class={session.subject ? 'done' : ''}>
-            <span class="gn-label" id="gn-tap">{$t('frameleaf_generate_move_step_tap')}</span>
-            {#if session.source}
+          {:else if session.line.action === 'settings'}
+            <a class="gn-link" href={commandCenterUrl('cloud', 'cloud-processing')}>
+              {$t(
+                session.line.title === 'frameleaf_generate_cant_here'
+                  ? 'frameleaf_generate_set_up_cloud'
+                  : 'frameleaf_generate_open_cloud_settings',
+              )}
+            </a>
+          {/if}
+        </div>
+      </div>
+
+      {#if session.phase === 'ready'}
+        <div class="gn-actions">
+          <button type="button" class="ed-button primary" disabled={!session.ready} onclick={run}>
+            <Icon icon={mdiCreation} size="18" />
+            {$t(actionKey(session.mode, session.line.runsOn === 'cloud'))}
+          </button>
+        </div>
+      {/if}
+
+      {#if working}
+        <div class="gn-working" role="status">
+          <span class="ed-status busy">
+            {$t(session.ranOn === 'cloud' ? 'frameleaf_generate_working_cloud' : 'frameleaf_generate_working_local')}
+          </span>
+          <button type="button" class="ed-button" onclick={guarded(() => session.stop())}>
+            {$t('frameleaf_generate_stop')}
+          </button>
+        </div>
+      {/if}
+
+      {#if session.phase === 'failed'}
+        <div class="gn-runs is-warn" role="alert">
+          <Icon icon={mdiAlertCircleOutline} size="18" />
+          <div>
+            <strong>{$t('frameleaf_generate_failed')}</strong>
+            <span>
+              {$t(failedText)}
+              {#if session.ranOn}
+                {$t(session.ranOn === 'cloud' ? 'frameleaf_generate_failed_cloud' : 'frameleaf_generate_failed_local')}
+              {/if}
+            </span>
+            <div class="gn-actions">
+              <button type="button" class="ed-button primary" onclick={run} disabled={!session.ready}>
+                <Icon icon={mdiRefresh} size="18" />
+                {$t('frameleaf_generate_try_again')}
+              </button>
+            </div>
+          </div>
+        </div>
+      {/if}
+
+      {#if result}
+        <div class="gn-result">
+          {#if session.lastFailed}
+            <div class="gn-runs is-warn" role="alert">
+              <Icon icon={mdiAlertCircleOutline} size="18" />
+              <div>
+                <strong>{$t('frameleaf_generate_failed')}</strong>
+                <span>
+                  {$t(failedText)}
+                  {#if session.ranOn}
+                    {$t(
+                      session.ranOn === 'cloud' ? 'frameleaf_generate_failed_cloud' : 'frameleaf_generate_failed_local',
+                    )}
+                  {/if}
+                </span>
+              </div>
+            </div>
+          {/if}
+          {#if session.tries.length > 1}
+            <div class="gn-chips" role="radiogroup" aria-label={$t('frameleaf_generate_tries')}>
+              {#each session.tries as edit, index (edit.id)}
+                <button
+                  type="button"
+                  role="radio"
+                  class="ed-chip"
+                  aria-checked={session.shown === edit.id}
+                  onclick={() => (session.shown = edit.id)}
+                >
+                  {$t('frameleaf_generate_try', { values: { number: index + 1 } })}
+                </button>
+              {/each}
+            </div>
+          {/if}
+          {#if session.mode !== 'extend'}
+            <div class="gn-actions">
               <button
                 type="button"
-                class="gn-source"
-                aria-labelledby="gn-tap"
-                aria-describedby="gn-tap-hint"
-                aria-busy={session.cutting}
-                onclick={tapSubject}
+                class="ed-chip"
+                aria-pressed={session.compare}
+                onclick={() => (session.compare = !session.compare)}
               >
-                <img
-                  src={getAssetMediaUrl({
-                    id: session.source.id,
-                    size: AssetMediaSize.Preview,
-                    cacheKey: session.source.thumbhash,
-                  })}
-                  alt={session.source.originalFileName}
-                />
-                {#if session.subject}
-                  <span
-                    class="gn-tap-mark"
-                    style:left={`${session.subject.x * 100}%`}
-                    style:top={`${session.subject.y * 100}%`}
-                    aria-hidden="true"
-                  ></span>
-                {/if}
+                <Icon icon={mdiCompare} size="16" />
+                {$t('frameleaf_generate_compare')}
               </button>
-              <p class="gn-small" id="gn-tap-hint" role="status">
-                {session.cutting
-                  ? $t('frameleaf_generate_move_cutting')
-                  : session.subject
-                    ? $t('frameleaf_generate_move_cut')
-                    : $t('frameleaf_generate_move_tap_hint')}
-              </p>
-            {:else}
-              <p class="gn-small">{$t('frameleaf_generate_move_pick_first')}</p>
-            {/if}
-          </li>
-          <li>
-            <span class="gn-label">{$t('frameleaf_generate_move_step_place')}</span>
-            <p class="gn-small">{$t('frameleaf_generate_move_place_hint')}</p>
-          </li>
-        </ol>
-        {#if picking}
-          <GeneratePhotoPicker
-            bind:open={picking}
-            exclude={session.asset.id}
-            onPick={(asset) => session.setSource(asset)}
-          />
-        {/if}
-      {/if}
-    </fieldset>
-
-    <div
-      class={['gn-runs', session.line.tone === 'warn' && 'is-warn']}
-      role={session.line.tone === 'warn' ? 'alert' : undefined}
-    >
-      <Icon icon={LINE_ICONS[session.line.tone]} size="18" />
-      <div>
-        <strong>{$t(session.line.title)}</strong>
-        <span>{$t(session.line.text)}</span>
-        {#if session.line.action === 'credit'}
-          <button
-            type="button"
-            class="gn-link"
-            onclick={() => getCloudManager.open('processing', { onDone: () => void session.load() })}
-          >
-            {$t('frameleaf_add_ai_credit')}
-          </button>
-        {:else if session.line.action === 'settings'}
-          <a class="gn-link" href={commandCenterUrl('cloud', 'cloud-processing')}>
-            {$t(
-              session.line.title === 'frameleaf_generate_cant_here'
-                ? 'frameleaf_generate_set_up_cloud'
-                : 'frameleaf_generate_open_cloud_settings',
-            )}
-          </a>
-        {/if}
-      </div>
-    </div>
-
-    {#if session.phase === 'ready'}
-      <div class="gn-actions">
-        <button type="button" class="ed-button primary" disabled={!session.ready} onclick={run}>
-          <Icon icon={mdiCreation} size="18" />
-          {$t(actionKey(session.mode, session.line.runsOn === 'cloud'))}
-        </button>
-      </div>
-    {/if}
-
-    {#if working}
-      <div class="gn-working" role="status">
-        <span class="ed-status busy">
-          {$t(session.ranOn === 'cloud' ? 'frameleaf_generate_working_cloud' : 'frameleaf_generate_working_local')}
-        </span>
-        <button type="button" class="ed-button" onclick={guarded(() => session.stop())}>
-          {$t('frameleaf_generate_stop')}
-        </button>
-      </div>
-    {/if}
-
-    {#if session.phase === 'failed'}
-      <div class="gn-runs is-warn" role="alert">
-        <Icon icon={mdiAlertCircleOutline} size="18" />
-        <div>
-          <strong>{$t('frameleaf_generate_failed')}</strong>
-          <span>
-            {$t(failedText)}
-            {$t(session.ranOn === 'cloud' ? 'frameleaf_generate_failed_cloud' : 'frameleaf_generate_failed_local')}
-          </span>
+            </div>
+          {/if}
           <div class="gn-actions">
-            <button type="button" class="ed-button primary" onclick={run} disabled={!session.ready}>
+            <button type="button" class="ed-button primary" onclick={save}>
+              <Icon icon={mdiContentSaveOutline} size="18" />
+              {$t('frameleaf_generate_save')}
+            </button>
+            <button
+              type="button"
+              class="ed-button"
+              onclick={run}
+              disabled={session.tries.length >= MAX_TRIES || !session.ready}
+            >
               <Icon icon={mdiRefresh} size="18" />
               {$t('frameleaf_generate_try_again')}
             </button>
-          </div>
-        </div>
-      </div>
-    {/if}
-
-    {#if result}
-      <div class="gn-result">
-        {#if session.tries.length > 1}
-          <div class="gn-chips" role="radiogroup" aria-label={$t('frameleaf_generate_tries')}>
-            {#each session.tries as edit, index (edit.id)}
-              <button
-                type="button"
-                role="radio"
-                class="ed-chip"
-                aria-checked={session.shown === edit.id}
-                onclick={() => (session.shown = edit.id)}
-              >
-                {$t('frameleaf_generate_try', { values: { number: index + 1 } })}
-              </button>
-            {/each}
-          </div>
-        {/if}
-        {#if session.mode !== 'extend'}
-          <div class="gn-actions">
-            <button
-              type="button"
-              class="ed-chip"
-              aria-pressed={session.compare}
-              onclick={() => (session.compare = !session.compare)}
-            >
-              <Icon icon={mdiCompare} size="16" />
-              {$t('frameleaf_generate_compare')}
+            <button type="button" class="gn-link" onclick={guarded(() => session.discard())}>
+              {$t('frameleaf_generate_discard')}
             </button>
           </div>
-        {/if}
-        <div class="gn-actions">
-          <button type="button" class="ed-button primary" onclick={save}>
-            <Icon icon={mdiContentSaveOutline} size="18" />
-            {$t('frameleaf_generate_save')}
-          </button>
-          <button
-            type="button"
-            class="ed-button"
-            onclick={run}
-            disabled={session.tries.length >= MAX_TRIES || !session.ready}
-          >
-            <Icon icon={mdiRefresh} size="18" />
-            {$t('frameleaf_generate_try_again')}
-          </button>
-          <button type="button" class="gn-link" onclick={guarded(() => session.discard())}>
-            {$t('frameleaf_generate_discard')}
-          </button>
+          {#if session.tries.length >= MAX_TRIES}
+            <p class="gn-small">{$t('frameleaf_generate_tries_full', { values: { count: MAX_TRIES } })}</p>
+          {/if}
+          <p class="gn-small">
+            <Icon icon={mdiCheck} size="14" />
+            {$t('frameleaf_generate_provenance', { values: { model: session.shownEdit?.model ?? 'Qwen-Image-2.1' } })}
+          </p>
         </div>
-        {#if session.tries.length >= MAX_TRIES}
-          <p class="gn-small">{$t('frameleaf_generate_tries_full', { values: { count: MAX_TRIES } })}</p>
-        {/if}
-        <p class="gn-small">
-          <Icon icon={mdiCheck} size="14" />
-          {$t('frameleaf_generate_provenance', { values: { model: session.shownEdit?.model ?? 'Qwen-Image-2.1' } })}
-        </p>
-      </div>
+      {/if}
     {/if}
-  {/if}
+  </div>
 </div>
 
 {#if session.confirming}
@@ -683,6 +714,10 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-3, 12px);
+  }
+  .gn-tool {
+    display: grid;
+    gap: var(--fl-space-6, 24px);
   }
   .gn-result {
     display: grid;

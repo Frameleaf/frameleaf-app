@@ -572,6 +572,30 @@ describe('generative edit masks (FL-871)', () => {
     ).resolves.toBe(false);
   });
 
+  it('discards a generative try with its edit, but never the working version or one still being made (FL-945)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const tryVersion = await generativeVersion(sut, asset.id, user.id);
+    await sut.createGenerativeEdit({ ...edit(asset.id, user.id, tryVersion.id, sha('b')), params: {} }, []);
+
+    // still being made
+    await expect(sut.deleteGenerativeTry(tryVersion.id)).resolves.toBeNull();
+    await sut.update(tryVersion.id, {
+      status: AssetDevelopRevisionStatus.Rendered,
+      masterPath: '/thumbs/try.png',
+      previewPath: '/thumbs/try.jpg',
+    });
+    // the working version
+    await sut.setCurrent(asset.id, tryVersion.id);
+    await expect(sut.deleteGenerativeTry(tryVersion.id)).resolves.toBeNull();
+    await sut.setCurrent(asset.id, null);
+
+    await expect(sut.deleteGenerativeTry(tryVersion.id)).resolves.toEqual(['/thumbs/try.png', '/thumbs/try.jpg']);
+    await expect(sut.get(tryVersion.id)).resolves.toBeUndefined();
+    await expect(sut.getGenerativeEditOfRevision(tryVersion.id)).resolves.toBeUndefined();
+  });
+
   it('waits for a cleanup in progress and refuses an edit whose mask it released', async () => {
     const { ctx, sut } = setup();
     const { user } = await ctx.newUser();

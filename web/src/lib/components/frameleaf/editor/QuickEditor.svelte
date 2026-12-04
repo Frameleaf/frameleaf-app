@@ -319,7 +319,10 @@
           const after = next.revisions.find((revision) => revision.id === before.id);
           if (after?.status === AssetDevelopRevisionStatus.Rendered) {
             saveChangedCurrent = true;
-            toastManager.primary($t('frameleaf_editor_version_rendered', { values: { revision: after.revision } }));
+            // a Generate try is shown in its panel; it is a version only once saved
+            if (!(tool === 'generate' && after.software === 'Frameleaf Generate')) {
+              toastManager.primary($t('frameleaf_editor_version_rendered', { values: { revision: after.revision } }));
+            }
           } else if (after?.status === AssetDevelopRevisionStatus.Failed) {
             toastManager.danger(
               $t('frameleaf_editor_version_failed', { values: { revision: after.revision, error: after.error ?? '' } }),
@@ -581,12 +584,17 @@
   const generate = new GenerateSession({ id: asset.id, width: asset.width ?? 0, height: asset.height ?? 0 }, () =>
     follow(),
   );
-  let generateLoaded = false;
+  let generateOpen = false;
   $effect(() => {
-    if (tool === 'generate' && !generateLoaded && !isVideo) {
-      generateLoaded = true;
+    const open = tool === 'generate' && !isVideo;
+    if (open && !generateOpen) {
       generate.load().catch((error: unknown) => handleError(error, $t('frameleaf_generate_error')));
     }
+    if (!open && generateOpen && generate.unsaved && generate.phase !== 'working') {
+      // another tool: tries that were not saved are discarded, so none stays the working version
+      generate.discard().catch((error: unknown) => handleError(error, $t('frameleaf_generate_error')));
+    }
+    generateOpen = open;
   });
   const generateResult = $derived(
     tool === 'generate' && generate.phase === 'result' && generate.shownEdit?.revision
@@ -1915,23 +1923,23 @@
                 )}
             >
               {#snippet redact()}
-            <RedactPanel
-              embedded
-              redactions={recipe.redactions}
-              bind:style={redactStyle}
-              bind:strength={redactStrength}
-              bind:radius={redactRadius}
-              full={redactFull}
-              onUndo={() => {
-                redactFull = false;
-                change({ redactions: undoRedactStroke(recipe.redactions) });
-              }}
-              onClear={() => {
-                redactFull = false;
-                // an area drawn as a region in another app has no strokes here, so it stays
-                change({ redactions: recipe.redactions.filter((item) => item.strokes.length === 0) });
-              }}
-            />
+                <RedactPanel
+                  embedded
+                  redactions={recipe.redactions}
+                  bind:style={redactStyle}
+                  bind:strength={redactStrength}
+                  bind:radius={redactRadius}
+                  full={redactFull}
+                  onUndo={() => {
+                    redactFull = false;
+                    change({ redactions: undoRedactStroke(recipe.redactions) });
+                  }}
+                  onClear={() => {
+                    redactFull = false;
+                    // an area drawn as a region in another app has no strokes here, so it stays
+                    change({ redactions: recipe.redactions.filter((item) => item.strokes.length === 0) });
+                  }}
+                />
               {/snippet}
             </GeneratePanel>
           {:else if tool === 'enhance'}

@@ -161,6 +161,7 @@ describe(AssetDevelopService.name, () => {
       clearCancelledGenerativeMaster: vi.fn().mockResolvedValue(true),
       attachCloudGenerativeMaster: vi.fn().mockResolvedValue(true),
       settleCloudGenerative: vi.fn().mockResolvedValue(true),
+      deleteGenerativeTry: vi.fn().mockResolvedValue([]),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
       syncUsage: vi.fn().mockResolvedValue(true),
@@ -3085,6 +3086,24 @@ describe(AssetDevelopService.name, () => {
         await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Failed);
         expect(mocks.storage.createFile).not.toHaveBeenCalled();
       });
+    });
+
+    it('discards a try for good and deletes its files, but never the working version (FL-945)', async () => {
+      developRepository.getGenerativeEdit.mockResolvedValue(editStub());
+      developRepository.deleteGenerativeTry.mockResolvedValue(['/thumbs/master.png', '/thumbs/preview.jpg']);
+
+      await sut.deleteGenerativeEdit(authStub.user1, asset.id, editStub().id);
+
+      expect(developRepository.deleteGenerativeTry).toHaveBeenCalledWith('generated');
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.FileDelete,
+        data: { files: ['/thumbs/master.png', '/thumbs/preview.jpg'] },
+      });
+
+      developRepository.deleteGenerativeTry.mockResolvedValue(null);
+      await expect(sut.deleteGenerativeEdit(authStub.user1, asset.id, editStub().id)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
     });
 
     it('lists where generative edits can run and the edits asked for', async () => {

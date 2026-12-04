@@ -229,6 +229,8 @@ class DevelopAttemptSuperseded extends Error {}
 /** FL-871: the largest picture sent to the worker. */
 const GENERATIVE_MAX_EDGE = 8192;
 const GENERATIVE_HEARTBEAT_MS = 60_000;
+/** FL-945: the longest a Move in cut-out waits for the worker (a first cut-out loads the model). */
+const GENERATIVE_SUBJECT_DEADLINE_MS = 3 * 60_000;
 
 /**
  * Still-image quick edits (FL-113): recipes are saved as revisions against an asset and
@@ -1566,7 +1568,9 @@ export class AssetDevelopService {
           matteWidth: width,
           matteHeight: height,
         },
-        signal ?? new AbortController().signal,
+        signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(GENERATIVE_SUBJECT_DEADLINE_MS)])
+          : AbortSignal.timeout(GENERATIVE_SUBJECT_DEADLINE_MS),
         (_index, png) => {
           matte = png;
         },
@@ -1603,6 +1607,27 @@ export class AssetDevelopService {
       !!source && (await isLockedPath(source.originalPath)),
       signal,
     );
+  }
+
+  /**
+   * FL-945: Discard in the Generate panel removes a try for good: its version and what it asked for. Only a try that is
+   * not the working version and that nothing is still making; the original is never touched. Its masks are released by
+   * the artifact cleanup once no version names them.
+   */
+  async deleteGenerativeEdit(auth: AuthDto, assetId: string, editId: string): Promise<void> {
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
+    const edit = await this.requireGenerativeEdit(assetId, editId);
+    const files = await this.assetDevelopRepository.deleteGenerativeTry(edit.revisionId);
+    if (!files) {
+      throw new ConflictException({
+        message:
+          'This try is the working version or is still being made; make another version current or stop it first',
+        error: 'Conflict',
+        statusCode: HttpStatus.CONFLICT,
+        code: 'generative-try-in-use',
+      });
+    }
+    if (files.length > 0) await this.queueFileDelete(files);
   }
 
   /** FL-906: the Frameleaf Cloud job of a generative version made there, the newest when it was asked again. */

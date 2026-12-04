@@ -5,6 +5,7 @@ import {
   DynamicRange,
   cancelAssetDevelopRender,
   createAssetGenerativeEdit,
+  deleteAssetGenerativeEdit,
   getAssetDevelop,
   getAssetGenerativeEdit,
   getAssetGenerativeEdits,
@@ -54,6 +55,7 @@ vi.mock('@frameleaf/sdk', async () => {
     createAssetGenerativeEdit: vi.fn(),
     getAssetGenerativeEdit: vi.fn(),
     cancelAssetGenerativeEdit: vi.fn(),
+    deleteAssetGenerativeEdit: vi.fn().mockResolvedValue(undefined),
     getAssetEdits: vi.fn().mockResolvedValue({
       assetId: 'asset',
       edits: [],
@@ -1024,9 +1026,17 @@ describe('QuickEditor', () => {
         ...edit,
         model: 'Qwen-Image-2.1',
         destination: 'local',
-        revision: revision({ id: 'generated', status: AssetDevelopRevisionStatus.Rendered, label: 'Make the water bluer' }),
+        revision: revision({
+          id: 'generated',
+          status: AssetDevelopRevisionStatus.Rendered,
+          label: 'Make the water bluer',
+        }),
       });
-      vi.mocked(revertAssetDevelop).mockResolvedValue({ assetId: photo.id, currentRevisionId: 'generated', revisions: [] });
+      vi.mocked(revertAssetDevelop).mockResolvedValue({
+        assetId: photo.id,
+        currentRevisionId: 'generated',
+        revisions: [],
+      });
       render(QuickEditor, { asset: photo, onClose: vi.fn() });
       await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
 
@@ -1059,6 +1069,25 @@ describe('QuickEditor', () => {
           assetDevelopRevertDto: { revisionId: 'generated' },
         }),
       );
+      // the kept try stays; there were no others to remove
+      expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+
+      // a second edit, discarded: the working version goes back to the saved one and the try is removed
+      vi.mocked(createAssetGenerativeEdit).mockResolvedValue({ ...edit, id: 'edit-2', revisionId: 'second' });
+      vi.mocked(getAssetGenerativeEdit).mockResolvedValue({
+        ...edit,
+        id: 'edit-2',
+        revisionId: 'second',
+        revision: revision({ id: 'second', status: AssetDevelopRevisionStatus.Rendered, label: 'Second' }),
+      });
+      await fireEvent.click(within(panel).getByRole('button', { name: 'frameleaf_generate_example_mist' }));
+      await fireEvent.click(within(panel).getByRole('button', { name: /frameleaf_generate_action_describe/ }));
+      await waitFor(
+        () => expect(within(panel).getByRole('button', { name: 'frameleaf_generate_discard' })).toBeInTheDocument(),
+        { timeout: 4000 },
+      );
+      await fireEvent.click(within(panel).getByRole('button', { name: 'frameleaf_generate_discard' }));
+      await waitFor(() => expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: photo.id, editId: 'edit-2' }));
     });
 
     it('says what is needed when neither this server nor Frameleaf Cloud can make edits (FL-945)', async () => {

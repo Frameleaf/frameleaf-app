@@ -289,6 +289,30 @@ export class AssetDevelopRepository {
     `.execute(this.db);
     return rows.length > 0;
   }
+  /**
+   * FL-945: remove a generative try the person discarded: the edit and its version, together, only while the version
+   * is not the working one and nothing is making it (rendered, failed or cancelled). Answers the files it held, which
+   * are the caller's to delete, or null when it may not be removed now.
+   */
+  async deleteGenerativeTry(revisionId: string): Promise<string[] | null> {
+    return this.db.transaction().execute(async (trx) => {
+      const { rows } = await sql<
+        Pick<AssetDevelopRevision, 'masterPath' | 'previewPath' | 'hdrMasterPath' | 'hdrPreviewPath'>
+      >`
+        DELETE FROM ${TABLE} WHERE id = ${revisionId}::uuid AND NOT "isCurrent"
+          AND status IN (${AssetDevelopRevisionStatus.Rendered}, ${AssetDevelopRevisionStatus.Failed},
+            ${AssetDevelopRevisionStatus.Cancelled})
+          AND EXISTS (SELECT 1 FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid)
+        RETURNING "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath"
+      `.execute(trx);
+      if (rows.length === 0) return null;
+      await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
+      const row = rows[0];
+      return [row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath].filter(
+        (file): file is string => !!file,
+      );
+    });
+  }
   /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
   async discardUnstartedRevision(id: string): Promise<void> {
     await this.db.transaction().execute(async (trx) => {

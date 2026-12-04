@@ -21023,6 +21023,66 @@
       }
     },
     "/assets/{id}/develop/generative/{editId}": {
+      "delete": {
+        "description": "FL-945: removes a generative try for good, its version and what it asked for, when it is not the working version and nothing is still making it (409 `generative-try-in-use` otherwise). The original is never touched.",
+        "operationId": "deleteAssetGenerativeEdit",
+        "parameters": [
+          {
+            "name": "editId",
+            "required": true,
+            "in": "path",
+            "description": "Generative edit ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Asset ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Discard a generative edit",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.edit.create",
+        "x-immich-state": "Alpha"
+      },
       "get": {
         "description": "What was asked, what made it and the state of its version.",
         "operationId": "getAssetGenerativeEdit",

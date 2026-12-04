@@ -35,7 +35,8 @@
     offset = Math.max(-1, Math.min(1, drag.offset + delta));
   };
   const key = (event: KeyboardEvent) => {
-    const step = (event.shiftKey ? 0.25 : 0.05) * ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key] ?? 0);
+    const step =
+      (event.shiftKey ? 0.25 : 0.05) * ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key] ?? 0);
     if (step) {
       event.preventDefault();
       offset = Math.max(-1, Math.min(1, offset + step));
@@ -47,7 +48,12 @@
 </script>
 
 <div class="gx-stage">
-  <div class="gx-canvas" style:aspect-ratio={aspect} bind:this={canvas}>
+  <div
+    class="gx-canvas"
+    style:aspect-ratio={aspect}
+    style:width={`min(100cqw, calc(100cqh * ${aspect}))`}
+    bind:this={canvas}
+  >
     <div
       class="gx-photo"
       role="slider"
@@ -75,24 +81,15 @@
 <style>
   .gx-stage {
     position: absolute;
-    inset: 0;
+    inset: var(--fl-space-6, 24px);
     display: grid;
     place-items: center;
-    padding: var(--fl-space-6, 24px);
+    container-type: size;
   }
   .gx-canvas {
     position: relative;
-    max-width: 100%;
-    max-height: 100%;
-    width: 100%;
     background: repeating-linear-gradient(-45deg, rgb(255 255 255 / 6%) 0 8px, rgb(255 255 255 / 12%) 8px 16px);
     outline: 1px dashed rgb(255 255 255 / 50%);
-  }
-  @supports (height: 1cqh) {
-    .gx-canvas {
-      width: auto;
-      height: 100%;
-    }
   }
   .gx-photo {
     position: absolute;

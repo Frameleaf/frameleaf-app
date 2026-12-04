@@ -263,6 +263,22 @@ export class AssetDevelopController {
     return this.service.getGenerativeEdit(auth, id, editId);
   }
 
+  @Delete(':id/develop/generative/:editId')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Discard a generative edit',
+    description:
+      'FL-945: removes a generative try for good, its version and what it asked for, when it is not the working version and nothing is still making it (409 `generative-try-in-use` otherwise). The original is never touched.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  deleteAssetGenerativeEdit(
+    @Auth() auth: AuthDto,
+    @Param() { id, editId }: AssetGenerativeEditParamDto,
+  ): Promise<void> {
+    return this.service.deleteGenerativeEdit(auth, id, editId);
+  }
+
   @Post(':id/develop/generative/:editId/cancel')
   @HttpCode(HttpStatus.OK)
   @Authenticated({ permission: Permission.AssetEditCreate })

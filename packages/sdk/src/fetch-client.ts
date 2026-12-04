@@ -31571,6 +31571,18 @@ export function cutAssetGenerativeSubject({ id, assetGenerativeSubjectDto }: {
     })));
 }
 /**
+ * Discard a generative edit
+ */
+export function deleteAssetGenerativeEdit({ editId, id }: {
+    editId: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/develop/generative/${encodeURIComponent(editId)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
  * Get a generative edit
  */
 export function getAssetGenerativeEdit({ editId, id }: {

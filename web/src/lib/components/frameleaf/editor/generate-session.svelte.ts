@@ -2,7 +2,8 @@
  * FL-945: everything the Generate tool holds for the open photo, shared by its panel and its stage overlays. A run
  * makes a generative edit on this server or, after the Cloud estimate is confirmed, on Frameleaf Cloud (FL-906); each
  * result is a new version beside the original, which never changes. Tries are versions too: Save keeps the one shown
- * as the working version; Discard puts back the version that was current before the first try.
+ * as the working version and removes the others; Discard puts back the version that was current before the first try
+ * and removes them all.
  */
 import {
   AssetDevelopRevisionStatus,
@@ -10,6 +11,7 @@ import {
   cancelAssetGenerativeEdit,
   createAssetGenerativeEdit,
   cutAssetGenerativeSubject,
+  deleteAssetGenerativeEdit,
   estimateAssetGenerativeEdit,
   getAssetGenerativeEdit,
   getAssetGenerativeEdits,
@@ -71,6 +73,8 @@ export class GenerateSession {
   /** Where the last run went: decides the failure copy. */
   ranOn = $state<'local' | 'cloud' | null>(null);
   error = $state<string | null>(null);
+  /** The last try failed while earlier ones are still shown. */
+  lastFailed = $state(false);
   compare = $state(false);
   /** The Cloud estimate dialog is open for the request in hand. */
   confirming = $state(false);
@@ -79,6 +83,8 @@ export class GenerateSession {
   private before: string | null | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  /** Reads of the running edit that failed in a row. */
+  private misses = 0;
 
   constructor(
     readonly asset: { id: string; width: number; height: number },
@@ -86,7 +92,9 @@ export class GenerateSession {
   ) {}
 
   line = $derived(runLine(this.mode, this.destinations));
-  photoAspect = $derived(this.asset.width > 0 && this.asset.height > 0 ? this.asset.width / this.asset.height : 1.5);
+  photoAspect = $derived.by(() =>
+    this.asset.width > 0 && this.asset.height > 0 ? this.asset.width / this.asset.height : 1.5,
+  );
   customAspect = $derived(parseCustomAspect(this.custom));
   target = $derived.by(() => {
     if (this.aspect === 'custom') {
@@ -152,16 +160,21 @@ export class GenerateSession {
     }
   }
 
-  setMode(mode: GenMode) {
-    if (this.phase === 'working') {
+  /** Switch tool; tries not saved are discarded first, so no unsaved try stays the working version. */
+  async setMode(mode: GenMode) {
+    if (this.phase === 'working' || mode === this.mode) {
       return;
     }
+    if (this.tries.length > 0) {
+      await this.discard();
+    }
     this.mode = mode;
-    this.phase = 'ready';
-    this.tries = [];
-    this.shown = null;
-    this.compare = false;
-    this.error = null;
+    this.reset();
+  }
+
+  /** Whether there are tries the person has neither saved nor discarded. */
+  get unsaved() {
+    return this.tries.length > 0;
   }
 
   setSource(asset: AssetResponseDto | null) {
@@ -174,16 +187,21 @@ export class GenerateSession {
     if (!this.source || this.cutting) {
       return;
     }
+    const source = this.source.id;
     this.cutting = true;
     this.error = null;
     try {
       const artifact = await cutAssetGenerativeSubject({
         id: this.asset.id,
-        assetGenerativeSubjectDto: { referenceAssetId: this.source.id, x, y },
+        assetGenerativeSubjectDto: { referenceAssetId: source, x, y },
       });
-      this.subject = { id: artifact.id, x, y };
+      if (this.source?.id === source) {
+        this.subject = { id: artifact.id, x, y };
+      }
     } catch (error) {
-      this.subject = null;
+      if (this.source?.id === source) {
+        this.subject = null;
+      }
       throw error;
     } finally {
       this.cutting = false;
@@ -191,18 +209,18 @@ export class GenerateSession {
   }
 
   /** Start the edit: on this server at once, or the Cloud estimate first. `current` is the working version now. */
-  start(current: string | null) {
+  async start(current: string | null) {
     if (!this.ready || this.tries.length >= MAX_TRIES) {
       return;
     }
-    if (this.tries.length === 0) {
+    if (this.tries.length === 0 && this.before === undefined) {
       this.before = current;
     }
     if (this.line.runsOn === 'cloud') {
       this.confirming = true;
       return;
     }
-    void this.runHere();
+    await this.runHere();
   }
 
   /** The Cloud estimate for the request in hand; the dialog confirms it. */
@@ -220,6 +238,7 @@ export class GenerateSession {
   private async runHere() {
     this.phase = 'working';
     this.error = null;
+    this.lastFailed = false;
     this.ranOn = 'local';
     try {
       const edit = await createAssetGenerativeEdit({
@@ -240,11 +259,20 @@ export class GenerateSession {
     this.confirming = false;
     this.phase = 'working';
     this.error = null;
+    this.lastFailed = false;
     this.ranOn = 'cloud';
-    const { edits } = await getAssetGenerativeEdits({ id: this.asset.id });
-    const edit = edits.find((item) => item.revisionId === revisionId) ?? null;
+    let edit: AssetGenerativeEditResponseDto | null = null;
+    try {
+      const { edits } = await getAssetGenerativeEdits({ id: this.asset.id });
+      edit = edits.find((item) => item.revisionId === revisionId) ?? null;
+    } finally {
+      if (!edit) {
+        // nothing to follow here; Activity has the job
+        this.ranOn = null;
+        this.fail();
+      }
+    }
     if (!edit) {
-      this.phase = 'failed';
       return;
     }
     this.running = edit;
@@ -267,6 +295,7 @@ export class GenerateSession {
     }
     try {
       const edit = await getAssetGenerativeEdit({ id: this.asset.id, editId: running.id });
+      this.misses = 0;
       if (this.running?.id !== edit.id) {
         return;
       }
@@ -276,8 +305,17 @@ export class GenerateSession {
         return;
       }
       this.running = edit;
-    } catch {
-      // read again on the next tick
+    } catch (error) {
+      const status = (error as { status?: number })?.status;
+      this.misses += 1;
+      // gone or no longer ours: nothing to follow; a server that keeps failing ends it after a while
+      if (status === 404 || status === 403 || this.misses >= 20) {
+        this.running = null;
+        this.misses = 0;
+        this.onVersionsChanged();
+        this.fail();
+        return;
+      }
     }
     this.poll();
   }
@@ -298,7 +336,17 @@ export class GenerateSession {
     }
     this.error = edit.revision?.error ?? null;
     this.ranOn = edit.destination === 'cloud' ? 'cloud' : this.ranOn;
-    this.phase = 'failed';
+    this.fail();
+  }
+
+  /** A failed run: with earlier tries the result stays, with the failure said there. */
+  private fail() {
+    if (this.tries.length > 0) {
+      this.lastFailed = true;
+      this.phase = 'result';
+    } else {
+      this.phase = 'failed';
+    }
   }
 
   async stop() {
@@ -320,21 +368,30 @@ export class GenerateSession {
       return null;
     }
     await revertAssetDevelop({ id: this.asset.id, assetDevelopRevertDto: { revisionId: edit.revisionId } });
+    await this.remove(this.tries.filter((item) => item.id !== edit.id));
     this.reset();
     this.onVersionsChanged();
     return edit;
   }
 
-  /** Put back the version that was working before the first try. */
+  /** Put back the version that was working before the first try, and remove the tries. */
   async discard() {
     if (this.tries.length > 0) {
       await revertAssetDevelop({
         id: this.asset.id,
         assetDevelopRevertDto: this.before ? { revisionId: this.before } : {},
       });
+      await this.remove(this.tries);
     }
     this.reset();
     this.onVersionsChanged();
+  }
+
+  /** Tries that are not kept leave the versions list; one that can't go now (in use) stays as a version. */
+  private async remove(edits: AssetGenerativeEditResponseDto[]) {
+    await Promise.all(
+      edits.map((edit) => deleteAssetGenerativeEdit({ id: this.asset.id, editId: edit.id }).catch(() => undefined)),
+    );
   }
 
   private reset() {
@@ -343,11 +400,15 @@ export class GenerateSession {
     this.shown = null;
     this.compare = false;
     this.error = null;
+    this.lastFailed = false;
     this.before = undefined;
   }
 
   dispose() {
     this.disposed = true;
     clearTimeout(this.timer);
+    if (this.unsaved && this.phase !== 'working') {
+      void this.discard().catch(() => undefined);
+    }
   }
 }
