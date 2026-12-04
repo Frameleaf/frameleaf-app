@@ -1,3 +1,4 @@
+import type { Translations } from 'svelte-i18n';
 /**
  * FL-945: the Generate tools of the photo editor (Generative Develop, epic FL-748), as the approved mock has them
  * (frameleaf-prototype `src/generative-develop.mjs`, `src/GenerateTool.jsx`, approved 2026-12-03 in FL-787). Pure
@@ -126,8 +127,8 @@ export type GenDestination = {
 export type RunLine = {
   tone: 'good' | 'cloud' | 'warn' | 'neutral';
   runsOn: 'local' | 'cloud' | 'browser' | null;
-  title: string;
-  text: string;
+  title: Translations;
+  text: Translations;
   action?: 'settings' | 'credit';
   destinationId?: string;
 };
@@ -210,4 +211,4 @@ export const runLine = (mode: GenMode, destinations: readonly GenDestination[]):
 
 /** The button's words for a tool, and whether it says it goes to Frameleaf Cloud. */
 export const actionKey = (mode: GenMode, cloud: boolean) =>
-  `frameleaf_generate_action_${mode}${cloud && mode !== 'redact' ? '_cloud' : ''}` as const;
+  `frameleaf_generate_action_${mode}${cloud && mode !== 'redact' ? '_cloud' : ''}` as Translations;

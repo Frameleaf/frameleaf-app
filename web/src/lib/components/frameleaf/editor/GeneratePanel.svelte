@@ -46,7 +46,7 @@
     mdiWeatherSunsetUp,
   } from '@mdi/js';
   import type { Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   let {
     session,
@@ -273,7 +273,7 @@
         {:else if session.mode === 'light'}
           {#each ['light', 'sky'] as kind (kind)}
             <div class="gn-field">
-              <span class="gn-label" id={`gn-${kind}`}>{$t(`frameleaf_generate_light_group_${kind}`)}</span>
+              <span class="gn-label" id={`gn-${kind}`}>{$t(`frameleaf_generate_light_group_${kind}` as Translations)}</span>
               <div class="gn-chips" role="radiogroup" aria-labelledby={`gn-${kind}`}>
                 {#each LIGHT_PRESETS.filter((item) => item.kind === kind) as item (item.id)}
                   <button
