@@ -140,3 +140,69 @@ export function speechHits(window: Pick<SpeechWindow, 'tokens' | 'words'>, claus
   }
   return hits;
 }
+
+const vttTime = String.raw`(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})`;
+const vttCue = new RegExp(String.raw`^${vttTime}\s+-->\s+${vttTime}`);
+const vttMs = (h = '0', m: string, s: string, ms: string) =>
+  ((Number(h) * 60 + Number(m)) * 60 + Number(s)) * 1000 + Number(ms);
+const wordTime = /<(?:\d+:)?\d{2}:\d{2}\.\d{3}>/;
+const entities: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  nbsp: ' ',
+  quot: '"',
+  apos: "'",
+  lrm: '',
+  rlm: '',
+};
+
+/**
+ * FL-1901: the words of a site's WebVTT captions, timed like a spoken-words transcript. Each cue's words share
+ * its time evenly, each after the space that separated it, so excerpts read as written. Automatic captions roll
+ * each line up into the next cue, which starts the moment the last one ends with that cue's last line on top
+ * of a new one, after holding it alone for an instant: only that line is skipped, and only in a site's automatic
+ * captions (`rollsUp`). A line spoken anew carries its words' own times (`<00:00:01.234>`) where the site gives
+ * them, so a repeat with them is kept as speech said again. A creator's own captions keep every line.
+ */
+export function captionWords(vtt: string, rollsUp = false): SpeechWord[] {
+  const words: SpeechWord[] = [];
+  let last = { line: '', endMs: -1 };
+  for (const block of vtt.replaceAll('\r\n', '\n').split(/\n{2,}/)) {
+    const lines = block.split('\n');
+    const at = lines.findIndex((line) => vttCue.test(line.trim()));
+    if (at === -1) continue;
+    const [, h1, m1, s1, ms1, h2, m2, s2, ms2] = vttCue.exec(lines[at].trim())!;
+    const startMs = vttMs(h1, m1, s1, ms1);
+    const endMs = Math.max(startMs, vttMs(h2, m2, s2, ms2));
+    const shown = lines
+      .slice(at + 1)
+      .map((raw) => ({
+        raw,
+        text: raw
+          .replaceAll(/<[^>]*>/g, '')
+          .replaceAll(/&(\w+);/g, (whole, name: string) => entities[name] ?? whole)
+          .trim(),
+      }))
+      .filter(({ text }) => text);
+    const text = shown.map(({ text }) => text);
+    const rollup =
+      rollsUp &&
+      startMs === last.endMs &&
+      text[0] === last.line &&
+      !wordTime.test(shown[0].raw) &&
+      (text.length > 1 || endMs - startMs < 100);
+    const fresh = rollup ? text.slice(1) : text;
+    last = { line: text.at(-1) ?? '', endMs };
+    const cue = fresh.join(' ').split(/\s+/).filter(Boolean);
+    const step = (endMs - startMs) / Math.max(cue.length, 1);
+    for (const [index, word] of cue.entries()) {
+      words.push({
+        text: words.length === 0 ? word : ` ${word}`,
+        startMs: Math.round(startMs + step * index),
+        endMs: Math.round(startMs + step * (index + 1)),
+      });
+    }
+  }
+  return words;
+}

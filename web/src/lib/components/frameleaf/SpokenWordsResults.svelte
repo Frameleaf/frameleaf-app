@@ -1,13 +1,23 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
-  import { getSpeechCapabilities, getSpeechStatus, searchSpokenWords, type SpeechSearchItem } from '@frameleaf/sdk';
+  import {
+    getMediaCreatorItems,
+    getSpeechCapabilities,
+    getSpeechStatus,
+    searchSpokenWords,
+    type MediaCreatorItemResponse,
+    type SpeechSearchItem,
+  } from '@frameleaf/sdk';
+  import { goto } from '$app/navigation';
   import { type DiscoveryQuery } from '$lib/components/discovery/query';
   import { paletteSearchBody } from '$lib/frameleaf/search-palette';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+  import { creatorsHref } from '$lib/frameleaf/creators';
+  import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
   import { formatMomentTime } from '$lib/frameleaf/enrichment';
   import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
   import { navigate } from '$lib/utils/navigation';
@@ -17,7 +27,9 @@
   let total = $state(0);
   let nextCursor = $state<string | null>(null);
   let loading = $state(false);
-  let viewState = $state<'ready' | 'disabled' | 'unsupported' | 'invalid' | 'failed'>('ready');
+  let viewState = $state<'ready' | 'unsupported' | 'invalid' | 'failed'>('ready');
+  /** FL-1901: with spoken words off, only the captions saved Creators videos came with are searched. */
+  let captionsOnly = $state(false);
   let epoch = 0;
   let controller: AbortController | undefined;
   let validSession = authManager.captureSession();
@@ -73,10 +85,7 @@
         if (!live()) {
           return;
         }
-        if (!status.enabled) {
-          viewState = 'disabled';
-          return;
-        }
+        captionsOnly = !status.enabled;
       }
       const response = await searchSpokenWords(
         { speechSearchDto: { ...request(), ...(more && nextCursor && { cursor: nextCursor }) } },
@@ -147,6 +156,26 @@
         invalidate();
         return;
       }
+      const creator = item.captions?.creatorId;
+      if (creator) {
+        // FL-1901: a caption hit plays in the Creators watch view, where those captions are shown.
+        // A lookup that fails still plays the video in the Library, as one that finds nothing does.
+        let found: MediaCreatorItemResponse[] = [];
+        try {
+          ({ items: found } = await getMediaCreatorItems({ id: creator, assetId: item.asset.id }));
+        } catch {
+          // The Library fallback below.
+        }
+        if (own !== epoch || !session()) {
+          return;
+        }
+        if (found[0]) {
+          creatorsStore.opened = found[0];
+          videoSeek.request(item.asset.id, startMs);
+          await goto(creatorsHref({ creator, item: item.asset.id, watch: true }));
+          return;
+        }
+      }
       videoSeek.request(item.asset.id, startMs, true);
       await navigate({ targetRoute: 'current', assetId: item.asset.id });
     } catch {
@@ -205,8 +234,6 @@
   <p>{$t('frameleaf_speech_literal')}</p>
   <p class="muted">{$t('frameleaf_speech_integrations')}</p>
   {#if viewState === 'unsupported'}<p role="status">{$t('frameleaf_speech_unsupported')}</p>
-  {:else if viewState === 'disabled'}<p role="status">{$t('frameleaf_speech_disabled')}</p>
-    <a href="/user-settings?section=feature#spoken-words">{$t('frameleaf_speech_settings')}</a>
   {:else if viewState === 'invalid'}<p role="alert">{$t('frameleaf_speech_invalid')}</p>
   {:else if viewState === 'failed'}<p role="alert">{$t('frameleaf_speech_failed')}</p>
     <Button onclick={() => void load()}>{$t('retry')}</Button>
@@ -217,7 +244,11 @@
     {#each items as item (item.asset.id)}
       <article>
         <h2>{item.asset.originalFileName}</h2>
-        <p class="muted">{$t('frameleaf_speech_hits', { values: { count: item.hitsTotal } })}</p>
+        <p class="muted">
+          {$t('frameleaf_speech_hits', { values: { count: item.hitsTotal } })}{#if item.captions}
+            · {$t('frameleaf_speech_from_captions')}{#if item.captions.creatorName}
+              · {item.captions.creatorName}{/if}{/if}
+        </p>
         <ul>
           {#each item.hits as hit (`${hit.startMs}:${hit.endMs}`)}
             <li>
@@ -238,6 +269,12 @@
     {#if nextCursor}<Button disabled={loading} onclick={() => void load(true)}
         >{$t('frameleaf_speech_more_videos')}</Button
       >{/if}
+    {#if captionsOnly && !loading}
+      <p class="muted">
+        {$t('frameleaf_speech_captions_only')}
+        <a href="/user-settings?section=feature#spoken-words">{$t('frameleaf_speech_settings')}</a>
+      </p>
+    {/if}
   {/if}
 </section>
 

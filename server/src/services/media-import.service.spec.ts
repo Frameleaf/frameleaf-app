@@ -748,11 +748,13 @@ describe('creators', () => {
     repository.setPoster.mockResolvedValue(undefined);
     const wanted = { creator: true, automatic: false, languages: ['fr'] };
     repository.captionRequest.mockResolvedValue(wanted);
-    repository.setCaptions.mockResolvedValue({ id: randomUUID() });
+    const sourceId = randomUUID();
+    repository.setCaptions.mockResolvedValue({ id: sourceId });
+    repository.indexCaptions.mockResolvedValue(1);
     const chapters = [{ startMs: 0, title: 'Layout' }];
     downloader.download.mockImplementation(async (_entry, { directory }) => {
       const caption = join(directory, 'fetched-captions-0.vtt');
-      await writeFile(caption, 'WEBVTT');
+      await writeFile(caption, 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nFrame day');
       return [
         {
           path: '/tmp/media.mp4',
@@ -792,6 +794,11 @@ describe('creators', () => {
     );
     expect(repository.setCaptions).toHaveBeenCalledWith(row.ownerId, assetId, video, [kept], chapters);
     expect(existsSync(kept.path)).toBe(true);
+    // FL-1901: and their words are indexed for Library search
+    expect(repository.indexCaptions).toHaveBeenCalledWith(sourceId, [
+      { text: 'Frame', startMs: 1000, endMs: 1500 },
+      { text: ' day', startMs: 1500, endMs: 2000 },
+    ]);
     expect(repository.transition).toHaveBeenLastCalledWith(authority, 'saved');
   });
 

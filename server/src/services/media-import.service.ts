@@ -1,6 +1,6 @@
 import { BadRequestException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -63,6 +63,7 @@ import {
   subscriptionSince,
 } from 'src/utils/media-import.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { captionWords } from 'src/utils/speech.js';
 
 class MediaCapacityWait extends Error {}
 /** FL-1769: a cover or creator picture waits this many times this long for download capacity. */
@@ -478,12 +479,32 @@ export class MediaImportService {
         await moveFile(caption.path, path);
         kept.push({ language: caption.language, automatic: caption.automatic, path });
       }
-      if (await this.repository.setCaptions(ownerId, assetId, file.entry, kept, file.chapters)) return;
+      const source = await this.repository.setCaptions(ownerId, assetId, file.entry, kept, file.chapters);
+      if (source) {
+        await this.indexCaptions(assetId, source.id, kept);
+        return;
+      }
     } catch (error) {
       this.logger.warn(`Captions for ${assetId} were not kept: ${error}`);
     }
     // Only this import's files: another source row of the same asset may list its own.
     await Promise.all(kept.map(({ path }) => rm(path, { force: true })));
+  }
+  /**
+   * FL-1901: Library search finds words in the captions the watch view opens with: the creator's own, else the
+   * first. A file that cannot be read leaves the video unsearchable by its captions, nothing more.
+   */
+  private async indexCaptions(assetId: string, sourceId: string, kept: MediaCaptionFile[]) {
+    const preferred = kept.find(({ automatic }) => !automatic) ?? kept[0];
+    if (!preferred) return;
+    try {
+      await this.repository.indexCaptions(
+        sourceId,
+        captionWords(await readFile(preferred.path, 'utf8'), preferred.automatic),
+      );
+    } catch (error) {
+      this.logger.warn(`Captions for ${assetId} were kept but not indexed for search: ${error}`);
+    }
   }
   private pictures(ownerId: string, ...folders: string[]) {
     return join(StorageCore.getFolderLocation(StorageFolder.Thumbnails, ownerId), 'media-creators', ...folders);

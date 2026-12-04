@@ -60,6 +60,7 @@ import {
 import { notificationLocaleOf } from 'src/utils/notification-locale.js';
 import { canonicalJson } from 'src/utils/object.js';
 import { getPreferences } from 'src/utils/preferences.js';
+import { SpeechWord, speechWindows } from 'src/utils/speech.js';
 import { TrashReviewAction } from 'src/utils/trash-review.js';
 
 export type MediaImport = Selectable<MediaImportTable>;
@@ -1096,6 +1097,7 @@ export class MediaImportRepository {
     const published = sql<Date>`coalesce(source."publishedAt", source."createdAt")`;
     return this.itemRows(ownerId)
       .where('creator.id', '=', id)
+      .$if(!!dto.assetId, (qb) => qb.where('asset.id', '=', dto.assetId!))
       .$if(!!dto.section, (qb) => qb.where('source.section', '=', dto.section!))
       .$if(!!dto.kind, (qb) => qb.where('asset.type', '=', dto.kind!.toUpperCase() as AssetType))
       .$if(!!dto.unwatched, (qb) => qb.where(sql<boolean>`coalesce(watch.watched, false) = false`))
@@ -1193,6 +1195,21 @@ export class MediaImportRepository {
       .returning('id')
       .executeTakeFirst();
   }
+  /** FL-1901: index the words of a saved video's caption file, replacing what that source had. */
+  async indexCaptions(sourceId: string, words: SpeechWord[]) {
+    const windows = speechWindows(words);
+    await this.db.transaction().execute(async (tx) => {
+      await sql`delete from caption_window where "sourceId"=${sourceId}::uuid`.execute(tx);
+      for (const [sequence, window] of windows.entries()) {
+        await sql`insert into caption_window ("sourceId", sequence, vector, tokens, words)
+          values (${sourceId}::uuid, ${sequence}, ${window.vector}::tsvector, ${window.tokens}::text[], ${JSON.stringify(window.words)}::text::jsonb)`.execute(
+          tx,
+        );
+      }
+    });
+    return windows.length;
+  }
+
   /** One caption file of a saved video, by its place in the list that creator's item response gives. */
   async caption(ownerId: string, assetId: string, creatorId: string, index: number) {
     const row = await this.creatorSources(ownerId)
