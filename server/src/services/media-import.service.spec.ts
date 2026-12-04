@@ -797,7 +797,7 @@ describe('creators', () => {
     // FL-1901: and their words are indexed for Library search
     expect(repository.indexCaptions).toHaveBeenCalledWith(sourceId, [
       { text: 'Frame', startMs: 1000, endMs: 1500 },
-      { text: 'day', startMs: 1500, endMs: 2000 },
+      { text: ' day', startMs: 1500, endMs: 2000 },
     ]);
     expect(repository.transition).toHaveBeenLastCalledWith(authority, 'saved');
   });

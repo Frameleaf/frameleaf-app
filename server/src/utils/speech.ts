@@ -158,8 +158,9 @@ const entities: Record<string, string> = {
 
 /**
  * FL-1901: the words of a site's WebVTT captions, timed like a spoken-words transcript. Each cue's words share
- * its time evenly. A line the previous cue already showed is skipped: automatic captions roll each line up
- * into the next cue, which would otherwise index every word twice.
+ * its time evenly, each after the space that separated it, so excerpts read as written. Automatic captions roll
+ * each line up into the next cue: a line the previous cue showed is skipped when it sits above a new line, or
+ * when the cue only holds it for an instant. A single line said again in a cue of its own is kept.
  */
 export function captionWords(vtt: string): SpeechWord[] {
   const words: SpeechWord[] = [];
@@ -180,13 +181,14 @@ export function captionWords(vtt: string): SpeechWord[] {
           .trim(),
       )
       .filter(Boolean);
-    const fresh = text.filter((line) => !shown.has(line));
+    const rollup = text.length > 1 || endMs - startMs < 100;
+    const fresh = rollup ? text.filter((line) => !shown.has(line)) : text;
     shown = new Set(text);
     const cue = fresh.join(' ').split(/\s+/).filter(Boolean);
     const step = (endMs - startMs) / Math.max(cue.length, 1);
     for (const [index, word] of cue.entries()) {
       words.push({
-        text: word,
+        text: words.length === 0 ? word : ` ${word}`,
         startMs: Math.round(startMs + step * index),
         endMs: Math.round(startMs + step * (index + 1)),
       });

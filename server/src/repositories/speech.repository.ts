@@ -176,7 +176,10 @@ export class SpeechRepository {
       .leftJoin(
         sql<{ id: string; mediaCreatorId: string | null }>`lateral (select s.id, s."mediaCreatorId" from asset_source s
           where s."assetId"=asset.id and exists(select 1 from caption_window cw where cw."sourceId"=s.id)
-          order by s."createdAt", s.id limit 1)`.as('caption'),
+            -- the row the Creators watch view shows for that creator (MediaImportRepository.creatorSources)
+            and not exists(select 1 from asset_source later where later."assetId"=s."assetId"
+              and later."mediaCreatorId"=s."mediaCreatorId" and later.id > s.id)
+          order by s.id desc limit 1)`.as('caption'),
         (join) => join.onTrue(),
       )
       .leftJoin('media_creator', (join) =>

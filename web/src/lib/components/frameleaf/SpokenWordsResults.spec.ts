@@ -134,3 +134,15 @@ it('searches the captions saved Creators videos came with while spoken words are
   expect(videoSeek.pending).toEqual({ assetId: 'video', seconds: 300.1 });
   expect(navigate).not.toHaveBeenCalled();
 });
+
+it('plays a caption hit in the Library when its Creators item cannot be read (FL-1901)', async () => {
+  const captioned = { ...item, transcriptId: 'source-1', captions: { creatorId: 'creator-1', creatorName: null } };
+  sdkMock.searchSpokenWords.mockResolvedValue({ items: [captioned], total: 1, nextCursor: null } as never);
+  sdkMock.getMediaCreatorItems.mockRejectedValue(new Error('gone'));
+  render(SpokenWordsResults, { query });
+  await screen.findByText('hello world');
+  await fireEvent.click(screen.getByRole('button', { name: /play.*5:00/i }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ targetRoute: 'current', assetId: 'video' }));
+  expect(goto).not.toHaveBeenCalled();
+  expect(videoSeek.pending).toMatchObject({ assetId: 'video', seconds: 300.1, original: true });
+});

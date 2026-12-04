@@ -130,19 +130,40 @@ describe('captionWords', () => {
     const words = captionWords(vtt);
     expect(words.map((word) => word.text)).toEqual([
       'Watch',
-      'the',
-      'tenon',
-      'on',
-      'the',
-      'left',
-      'post',
-      '&',
-      'sill.',
+      ' the',
+      ' tenon',
+      ' on',
+      ' the',
+      ' left',
+      ' post',
+      ' &',
+      ' sill.',
     ]);
-    expect(words[2]).toEqual({ text: 'tenon', startMs: 223_333, endMs: 224_000 });
+    expect(words[2]).toEqual({ text: ' tenon', startMs: 223_333, endMs: 224_000 });
     expect(words[3].startMs).toBe(224_000);
     const hits = speechHits(speechWindows(words)[0], speechQuery('"left post"'));
     expect(hits).toEqual([expect.objectContaining({ startMs: 224_667 })]);
+  });
+
+  it('keeps a line said again in a cue of its own, and the space after punctuation', () => {
+    const vtt = [
+      'WEBVTT',
+      '',
+      '00:00:01.000 --> 00:00:02.000',
+      'Hello, world!',
+      '',
+      '00:00:02.000 --> 00:00:02.010',
+      'Hello, world!',
+      '',
+      '00:00:05.000 --> 00:00:06.000',
+      'Yes.',
+      '',
+      '00:00:07.000 --> 00:00:08.000',
+      'Yes.',
+    ].join('\n');
+    const words = captionWords(vtt);
+    expect(speechExcerpt(words)).toBe('Hello, world! Yes. Yes.');
+    expect(speechHits(speechWindows(words)[0], speechQuery('yes')).map((hit) => hit.startMs)).toEqual([5000, 7000]);
   });
 
   it('reads hour-long times and ignores a file with no cues', () => {

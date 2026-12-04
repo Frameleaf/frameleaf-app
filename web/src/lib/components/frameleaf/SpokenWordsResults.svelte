@@ -6,6 +6,7 @@
     getSpeechCapabilities,
     getSpeechStatus,
     searchSpokenWords,
+    type MediaCreatorItemResponse,
     type SpeechSearchItem,
   } from '@frameleaf/sdk';
   import { goto } from '$app/navigation';
@@ -158,7 +159,13 @@
       const creator = item.captions?.creatorId;
       if (creator) {
         // FL-1901: a caption hit plays in the Creators watch view, where those captions are shown.
-        const { items: found } = await getMediaCreatorItems({ id: creator, assetId: item.asset.id });
+        // A lookup that fails still plays the video in the Library, as one that finds nothing does.
+        let found: MediaCreatorItemResponse[] = [];
+        try {
+          ({ items: found } = await getMediaCreatorItems({ id: creator, assetId: item.asset.id }));
+        } catch {
+          // The Library fallback below.
+        }
         if (own !== epoch || !session()) {
           return;
         }

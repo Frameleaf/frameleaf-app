@@ -155,6 +155,27 @@ describe('spoken-words search over captions', () => {
     expect(next.items[0].hits.map((hit) => hit.startMs)).toEqual(Array.from({ length: 10 }, (_, i) => (i + 20) * 2000));
   });
 
+  it('searches the caption file the Creators watch view shows when one creator saved the video twice', async () => {
+    const { search, captioned, creatorId } = await setup();
+    const { asset, sourceId } = await captioned('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nfirst save');
+    const again = await db
+      .insertInto('asset_source')
+      .values({
+        assetId: asset.id,
+        captureId: randomUUID(),
+        pageUrl: 'https://www.youtube.com/watch?v=frame',
+        title: 'Raising the frame',
+        capturedAt: new Date(),
+        mediaCreatorId: creatorId,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await imports.indexCaptions(again.id, captionWords('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nsecond save'));
+    // MediaImportRepository.creatorSources keeps the source with the greatest id for each asset and creator.
+    const shown = [again.id, sourceId].sort().at(-1);
+    expect((await search('save')).items).toEqual([expect.objectContaining({ transcriptId: shown })]);
+  });
+
   it('does not search captions of videos that are trashed, locked or another owner’s', async () => {
     const { search, captioned } = await setup();
     await captioned(vtt, { deletedAt: new Date() });
