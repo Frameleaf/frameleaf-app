@@ -3,7 +3,7 @@
     "/": 457510,
     "/(user)/activity": 712914,
     "/(user)/albums": 778056,
-    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1018445,
+    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1020145,
     "/(user)/albums/cleanup": 691203,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 867333,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 871646,
@@ -99,7 +99,7 @@
     "/studio/[id]": 476784,
     "messages/boards": 4386,
     "messages/clients": 22054,
-    "messages/core": 181582,
+    "messages/core": 181882,
     "messages/rest": 45509,
     "messages/settings": 270313,
     "messages/studio": 12391
@@ -276,6 +276,18 @@
       "removed": 0,
       "routes": {
         "messages/core": 3917
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 2000,
+      "date": "2026-12-05",
+      "raised": 2,
+      "reason": "FL-869: albums in Custom order and text cards (FL-881); the album page gains the Order and Add text card wiring (the custom order grid itself loads lazily) and the core messages gain their strings",
+      "removed": 0,
+      "routes": {
+        "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1700,
+        "messages/core": 300
       }
     }
   ]
