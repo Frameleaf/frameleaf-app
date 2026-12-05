@@ -156,7 +156,7 @@
   .phs {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 1.4em;
     font-size: var(--fl-font-small);
     opacity: 0.8;

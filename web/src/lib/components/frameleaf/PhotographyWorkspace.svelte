@@ -1726,7 +1726,7 @@
     gap: var(--fl-space-1);
     min-height: 24px;
     margin-top: var(--fl-space-1);
-    padding: 3px 0;
+    padding: var(--fl-space-1) 0;
     border: 0;
     border-radius: var(--fl-radius-xs);
     background: none;
