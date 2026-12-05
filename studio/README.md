@@ -192,6 +192,21 @@ mount/teardown callbacks. They qualify these ownership controls only; real
 Chromium/Firefox/Safari permission, hotplug and measured recording latency remain
 open. The adapted source digest still requires the artifact owner's binding.
 
+Patch 0228 (FL-1556, second slice) lets an HDR project keep every transition and the remaining grades.
+Cross zoom and cube spin join the linear route (render spec T5). The ten stylised GPU transitions (glitch,
+sparkles, light leak burn, film gate slip, chromatic, liquid distort, lens warp zoom, smooth cut, page peel and
+film dissolve) take the encoded route (T7): the page runs on the premultiplied extended sRGB encoding of the
+linear clips with the SDR clamps lifted and the straight result is decoded, so an SDR source draws as in an SDR
+project and highlights keep their encoded excess; endpoints are exact on the linear route. The 23 Canvas 2D
+transitions take the mask route (T8): the page's own drawing, with each clip replaced by opaque white, measures the
+two layer weights, and the linear clips are mixed with them on premultiplied light (`gpu-transitions/linear-mask.ts`).
+A nested composition no longer refuses for its transitions: no route draws a transition inside an instance, so it
+is a cut in either range. ASC CDL, lift gamma gain, hue curves and the LUT files kept with a project follow the
+GRADE rule (C4). The HDR goldens cover every transition and the three graph grades; `transition-matrix` checks each
+route (exact endpoints, homogeneity, an SDR source against its SDR render, the mask route against the SDR canvas)
+and `effects-matrix` the grades and file LUTs against `tools/grade-reference.mjs`. Hardware HDR display measurement
+and other browsers remain unqualified.
+
 Patch 0198 (FL-1556) lets HDR projects keep their transitions and grades. Thirteen transitions
 render in linear HDR (render spec T5): additive dissolve as before, and dissolve, fade, non-additive
 dissolve, dip to colour, blur dissolve, wipe, slide (Push), iris, clock wipe, flip, pixelate and radial

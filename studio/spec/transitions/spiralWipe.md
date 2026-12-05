@@ -6,7 +6,7 @@
 | Directions | none (any stored direction is ignored) |
 | Duration (frames) | default 30, min 5, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 A fixed Archimedean spiral (3.8 turns, clockwise outward from the centre) is "erased" out of A as a thick stroke whose width grows with p; B shows through the erased stroke. As the stroke thickens, neighbouring turns merge and A disappears entirely. The spiral itself does not rotate.
@@ -53,6 +53,9 @@ Stroke edges are anti-aliased by coverage [T6, Strokes]: c is the fraction of th
 
 ## Alpha
 Background transparent. Where A is erased, output = B. Opaque inputs → opaque output.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. The erasing stroke's anti-aliased edge gives partial weights wA there; elsewhere each pixel is one clip's linear light.
 
 ## Notes
 - p = 0: a 1-px-wide spiral line of B is visible through A (zero-width quirk). For p > 0 the minimum width is 0.04·R/3.8 ≈ 0.0061·D (≈ 13.5 px at 1920×1080) — the stroke jumps from 1 px to that width at the first non-zero p.

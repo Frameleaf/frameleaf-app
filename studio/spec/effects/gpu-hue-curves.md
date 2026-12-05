@@ -5,7 +5,7 @@
 | Category | color |
 | Temporal | no |
 | Pass | single fragment pass with a data texture |
-| HDR | refused |
+| HDR | linear-display-bt709-v1 (grade on the encoding) [C4] |
 
 ## What it does
 Three curves over the hue circle (FL-1559): hue against hue shifts colours of one hue towards another, hue against saturation strengthens or mutes them, and hue against luma brightens or darkens them. Greys are left alone.
@@ -49,7 +49,7 @@ Passed through unchanged.
 
 ## SDR and HDR
 - SDR: as above.
-- HDR: refused [C4]. A native client must refuse it too.
+- HDR [C4], GRADE (FL-1556): with E = SRGB of each linear channel (hdr.md H5, odd), the definition above runs on clamp01(E) as on c.rgb, then x is clamped to [0, 1], as the SDR output is, and each channel's encoded excess E − clamp01(E) is added to it before the mix: out.rgb = SRGB⁻¹(mix(E, clamp01(x) + E − clamp01(E), mix)), limited to ±65504, with no other clamp. Alpha is unchanged. So an SDR source grades as in an SDR project and light above reference white keeps its encoded excess, as with the curves and the LUT.
 
 ## Notes
 - With no points the effect is the identity within the HSV round trip.

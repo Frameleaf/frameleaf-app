@@ -6,7 +6,7 @@
 | Directions | none |
 | Duration (frames) | default 22, min 8, max 72 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 A projector gate slip: the outgoing frame slips downward and the incoming frame arrives slipped downward and settles back, with frame-stepped jitter, lateral shake and a slight roll (shear), a red/blue fringe, exposure flicker, coarse grain, a vignette and bright flashes at the top and bottom gate edges. The clips cross-fade quickly around the midpoint.
@@ -57,6 +57,9 @@ Displaced positions are clamped to the frame (edge-extend), so the slipped clip 
 
 ## Alpha
 Grain and gate flash are added to premultiplied RGB with α unchanged: discarded where α = 0, amplified where 0 < α < 1. Flicker and vignette scale premultiplied RGB only. RGB clamped to [0, 1], not to α. Output converted to straight alpha per [T2].
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. The fringe, flicker, grain, vignette and gate-edge flashes act on the encoding, so an SDR source draws as in an SDR project, decoded.
 
 ## Notes
 - Endpoints (SDR float route): p = 0: env = 0, pulse = 0, t = 0 → exactly clamp(A.rgb, 0, 1), A.α = A. p = 1: t = 1, pulse = 0, env ≈ −8.7·10⁻⁸ → B up to ~10⁻⁸.

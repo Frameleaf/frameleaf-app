@@ -1,0 +1,1098 @@
+diff --git a/src/features/export/utils/canvas-item-renderer/gpu.ts b/src/features/export/utils/canvas-item-renderer/gpu.ts
+--- a/src/features/export/utils/canvas-item-renderer/gpu.ts
++++ b/src/features/export/utils/canvas-item-renderer/gpu.ts
+@@ -1087,12 +1087,8 @@
+   const subData = resolveSubCompRenderDataForInstance(participant.item, rctx)
+   const subAdjustmentLayers = subData?.adjustmentLayers ?? []
+   if (!subData) return null
+-  // ponytail: nested instances containing transitions refuse until their
+-  // transition timing and colour operators are migrated together.
+-  if (gpuPipeline.getWorkingRange() === 'hdr' && subData.hasTransitions)
+-    throw new HdrRenderUnavailableError(
+-      'Nested transitions are not migrated to linear HDR working colour',
+-    )
++  // FL-1556: a nested composition draws its own transitions as cuts in either working
++  // range (neither route draws a transition inside an instance), so HDR no longer refuses it.
+   const effectiveRenderSpan = participant.renderSpan ?? getItemRenderTimelineSpan(participant.item)
+   const localFrame = resolveCompositionSourceFrame(
+     participant.item,
+diff --git a/src/features/export/utils/canvas-item-renderer/transition.ts b/src/features/export/utils/canvas-item-renderer/transition.ts
+--- a/src/features/export/utils/canvas-item-renderer/transition.ts
++++ b/src/features/export/utils/canvas-item-renderer/transition.ts
+@@ -488,6 +488,36 @@
+   const renderer = transitionRegistry.getRenderer(activeTransition.transition.presentation)
+   const gpuTransitionId = renderer?.gpuTransitionId
+   const pipeline = rctx.gpuTransitionPipeline
++  // FL-1556: in an HDR project a Canvas 2D-only transition takes the mask route (spec T8).
++  const renderCanvas = renderer?.renderCanvas
++  if (!gpuTransitionId && renderCanvas && pipeline?.getWorkingRange() === 'hdr' && gpuTexturePool) {
++    const textureParticipants = await renderTransitionTextureParticipants(
++      activeTransition,
++      frame,
++      rctx,
++      trackOrder,
++      gpuTexturePool,
++      trackMasks,
++    )
++    if (!textureParticipants) return false
++    try {
++      return pipeline.renderCanvasMaskToTexture(
++        renderCanvas.bind(renderer) as Parameters<typeof pipeline.renderCanvasMaskToTexture>[0],
++        textureParticipants.leftTexture,
++        textureParticipants.rightTexture,
++        outputTexture,
++        activeTransition.progress,
++        rctx.canvasSettings.width,
++        rctx.canvasSettings.height,
++        activeTransition.transition.direction as string | undefined,
++        activeTransition.transition.properties,
++        'straight',
++      )
++    } finally {
++      for (const texture of textureParticipants.poolTextures) gpuTexturePool.release(texture)
++      for (const canvas of textureParticipants.poolCanvases) rctx.canvasPool.release(canvas)
++    }
++  }
+   if (!gpuTransitionId || !pipeline?.has(gpuTransitionId)) return false
+ 
+   if (gpuTexturePool) {
+diff --git a/src/features/export/utils/canvas-item-renderer.transition-state.test.ts b/src/features/export/utils/canvas-item-renderer.transition-state.test.ts
+--- a/src/features/export/utils/canvas-item-renderer.transition-state.test.ts
++++ b/src/features/export/utils/canvas-item-renderer.transition-state.test.ts
+@@ -910,6 +910,73 @@
+     expect(gpuTexturePool.release).toHaveBeenCalledWith(rightTexture)
+   })
+ 
++  it('draws a Canvas 2D-only transition by the HDR mask route, and not in SDR (FL-1556)', async () => {
++    const leftClip = {
++      id: 'left-image',
++      type: 'image',
++      trackId: 'track-1',
++      from: 0,
++      durationInFrames: 60,
++      src: 'left.png',
++      label: 'Left image',
++      transform: { x: 0, y: 0, width: 640, height: 360, rotation: 0, opacity: 1 },
++    } as ImageItem
++    const rightClip = { ...leftClip, id: 'right-image', src: 'right.png' } as ImageItem
++    const activeTransition = createActiveTransition({ leftClip, rightClip, progress: 0.4 })
++    activeTransition.transition.presentation = 'barnDoor'
++    for (const range of ['hdr', 'sdr'] as const) {
++      const { leftTexture, rightTexture, outputTexture, gpuTexturePool, canvasPool } =
++        createTransitionTextureHarness()
++      const gpuTransitionPipeline = {
++        has: vi.fn().mockReturnValue(true),
++        getWorkingRange: vi.fn().mockReturnValue(range),
++        renderTexturesToTexture: vi.fn().mockReturnValue(true),
++        renderCanvasMaskToTexture: vi.fn().mockReturnValue(true),
++      }
++      const rctx = createExportImageTransitionRenderContext({
++        canvasPool: canvasPool as unknown as ItemRenderContext['canvasPool'],
++        imageItems: [{ id: leftClip.id }, { id: rightClip.id }],
++        gpuPipeline: {} as ItemRenderContext['gpuPipeline'],
++        gpuTransitionPipeline:
++          gpuTransitionPipeline as unknown as ItemRenderContext['gpuTransitionPipeline'],
++        gpuMediaPipeline: {
++          renderSourceToTexture: vi.fn().mockReturnValue(true),
++        } as unknown as ItemRenderContext['gpuMediaPipeline'],
++      })
++
++      const rendered = await renderTransitionToGpuTexture(
++        outputTexture,
++        activeTransition,
++        55,
++        rctx,
++        1,
++        gpuTexturePool,
++      )
++
++      expect(gpuTransitionPipeline.renderTexturesToTexture).not.toHaveBeenCalled()
++      if (range === 'sdr') {
++        expect(rendered).toBe(false)
++        expect(gpuTransitionPipeline.renderCanvasMaskToTexture).not.toHaveBeenCalled()
++        continue
++      }
++      expect(rendered).toBe(true)
++      expect(gpuTransitionPipeline.renderCanvasMaskToTexture).toHaveBeenCalledWith(
++        expect.any(Function),
++        leftTexture,
++        rightTexture,
++        outputTexture,
++        0.4,
++        1920,
++        1080,
++        undefined,
++        undefined,
++        'straight',
++      )
++      expect(gpuTexturePool.release).toHaveBeenCalledWith(leftTexture)
++      expect(gpuTexturePool.release).toHaveBeenCalledWith(rightTexture)
++    }
++  })
++
+   it('routes feathered crop and rounded corners through GPU media masks', async () => {
+     const leftClip: ImageItem = {
+       id: 'left-image',
+diff --git a/src/features/export/utils/client-render-engine.ts b/src/features/export/utils/client-render-engine.ts
+--- a/src/features/export/utils/client-render-engine.ts
++++ b/src/features/export/utils/client-render-engine.ts
+@@ -50,7 +50,7 @@
+ import { getLogicalCanvasSize } from './canvas-render-scale'
+ import { type AdjustmentLayerWithTrackOrder } from './canvas-effects'
+ import { GpuPipelineManager } from './gpu-pipeline-manager'
+-import { isLinearHdrTransition } from '@/infrastructure/gpu-transitions/linear-additive'
++import { isHdrTransitionRenderer } from '@/infrastructure/gpu-transitions/linear-additive'
+ import { transitionRegistry } from '@/shared/timeline/transitions/registry'
+ import { isItemFullyOccluding, type FrameOcclusionContext } from './frame-occlusion'
+ import {
+@@ -1145,7 +1145,8 @@
+           throw new Error('LOTTIE_SOURCE_REFUSED')
+       }
+     }
+-    if (lottieProvider.get(baseItem.id) && lottieProvider.getSignature(baseItem.id) === signature) return
++    if (lottieProvider.get(baseItem.id) && lottieProvider.getSignature(baseItem.id) === signature)
++      return
+     const src = await resolveRendererMediaSource(item, false, signal)
+     checkCurrent(src)
+     if (!src || !isRenderableLottieSrc(src)) return
+@@ -1894,7 +1895,10 @@
+             try {
+               await ensureLottieItemReady(lottieItem, signal)
+             } catch (err) {
+-              if (strictLottie || (lottieItem.mediaId && peekScopedMedia(lottieItem.mediaId, true).handled))
++              if (
++                strictLottie ||
++                (lottieItem.mediaId && peekScopedMedia(lottieItem.mediaId, true).handled)
++              )
+                 throw new Error('LOTTIE_LOAD_OR_EDIT_FAILED')
+               getLog().error('Failed to preload Lottie', { itemId: lottieItem.id, error: err })
+             }
+@@ -2661,9 +2665,8 @@
+               }
+               if (
+                 hdrWorking &&
+-                !isLinearHdrTransition(
+-                  transitionRegistry.getRenderer(task.transition.transition.presentation)
+-                    ?.gpuTransitionId ?? '',
++                !isHdrTransitionRenderer(
++                  transitionRegistry.getRenderer(task.transition.transition.presentation),
+                 )
+               )
+                 throw new HdrRenderUnavailableError(
+diff --git a/src/infrastructure/gpu-effects/effects/grade.ts b/src/infrastructure/gpu-effects/effects/grade.ts
+--- a/src/infrastructure/gpu-effects/effects/grade.ts
++++ b/src/infrastructure/gpu-effects/effects/grade.ts
+@@ -1,7 +1,10 @@
+ import type { EffectParam, GpuEffectDefinition } from '../types'
++import { LINEAR_GRADE_WGSL } from './linear-grade'
+ 
+ // FL-1559: grading operators that projects from other editors carry: ASC CDL, lift/gamma/gain per
+ // channel, and hue curves. studio/spec/effects/<id>.md is the contract.
++// FL-1556: in an HDR project each acts on the extended sRGB encoding of the working value and
++// decodes the result (spec README C4, GRADE), like curves and the LUT; SDR is unchanged.
+ 
+ const num = (label: string, def: number, min: number, max: number, step = 0.01): EffectParam => ({
+   type: 'number',
+@@ -21,6 +24,7 @@
+ const BINDINGS = /* wgsl */ `
+ @group(0) @binding(0) var texSampler: sampler;
+ @group(0) @binding(1) var inputTex: texture_2d<f32>;
++${LINEAR_GRADE_WGSL}
+ `
+ 
+ export const cdl: GpuEffectDefinition = {
+@@ -40,10 +44,11 @@
+ @fragment
+ fn cdlFragment(input: VertexOutput) -> @location(0) vec4f {
+   let color = textureSample(inputTex, texSampler, input.uv);
+-  let sop = pow(max(color.rgb * params.slope + params.offset, vec3f(0.0)), params.power);
++  let e = fl_grade_encode3(color.rgb);
++  let sop = pow(max(e * params.slope + params.offset, vec3f(0.0)), params.power);
+   let luma = dot(sop, vec3f(0.2126, 0.7152, 0.0722));
+   let graded = vec3f(luma) + params.saturation * (sop - vec3f(luma));
+-  return vec4f(fl_range3(graded), color.a);
++  return vec4f(fl_range3(fl_grade_decode3(graded)), color.a);
+ }`,
+   params: {
+     slopeR: num('Slope red', 1, 0, 4),
+@@ -91,9 +96,10 @@
+ @fragment
+ fn liftGammaGainFragment(input: VertexOutput) -> @location(0) vec4f {
+   let color = textureSample(inputTex, texSampler, input.uv);
+-  let lifted = params.gain * (color.rgb + params.lift * (vec3f(1.0) - color.rgb));
++  let e = fl_grade_encode3(color.rgb);
++  let lifted = params.gain * (e + params.lift * (vec3f(1.0) - e));
+   let graded = pow(max(lifted, vec3f(0.0)), vec3f(1.0) / params.gamma);
+-  return vec4f(fl_range3(graded), color.a);
++  return vec4f(fl_range3(fl_grade_decode3(graded)), color.a);
+ }`,
+   params: {
+     liftR: num('Lift red', 0, -1, 1),
+@@ -141,7 +147,12 @@
+   for (const entry of parsed) {
+     if (!Array.isArray(entry) || entry.length !== 2) continue
+     const [h, v] = entry
+-    if (typeof h !== 'number' || typeof v !== 'number' || !Number.isFinite(h) || !Number.isFinite(v)) {
++    if (
++      typeof h !== 'number' ||
++      typeof v !== 'number' ||
++      !Number.isFinite(h) ||
++      !Number.isFinite(v)
++    ) {
+       continue
+     }
+     points.push([h - Math.floor(h), Math.min(max, Math.max(min, v))])
+@@ -228,7 +239,9 @@
+ @fragment
+ fn hueCurvesFragment(input: VertexOutput) -> @location(0) vec4f {
+   let color = textureSample(inputTex, texSampler, input.uv);
+-  let hsv = hcRgbToHsv(clamp(color.rgb, vec3f(0.0), vec3f(1.0)));
++  // HDR: encoded light past [0, 1] keeps its offset through the table (as the LUT does).
++  let e = fl_grade_encode3(color.rgb);
++  let hsv = hcRgbToHsv(clamp(e, vec3f(0.0), vec3f(1.0)));
+   let entry = textureSampleLevel(hueTable, texSampler, vec2f((hsv.x * 255.0 + 0.5) / 256.0, 0.5), 0.0);
+   let bytes = entry.rgb * 255.0;
+   let shift = (bytes.r - 127.0) / 254.0;
+@@ -239,7 +252,10 @@
+     clamp(hsv.y * satGain, 0.0, 1.0),
+     hsv.z * mix(1.0, lumaGain, hsv.y)
+   ));
+-  return vec4f(fl_range3(mix(color.rgb, graded, params.mixAmount)), color.a);
++  // HDR: the table's result is clamped as SDR's output is, then the encoded excess is added back.
++  let table = select(graded, clamp(graded, vec3f(0.0), vec3f(1.0)), FL_EXTENDED_RANGE);
++  let mixed = mix(e, table + fl_domain_offset3(e), params.mixAmount);
++  return vec4f(fl_range3(fl_grade_decode3(mixed)), color.a);
+ }`,
+   params: {
+     hueHuePoints: { type: 'json', label: 'Hue vs hue', default: '', animatable: false },
+@@ -251,6 +267,11 @@
+   dataTexture: {
+     dimension: '2d',
+     key: (p) => HUE_CURVE_KEYS.map((key) => String(p[key] ?? '')).join('|'),
+-    build: (p) => ({ width: HUE_CURVES_TABLE_WIDTH, height: 1, depth: 1, data: buildHueCurvesTable(p) }),
++    build: (p) => ({
++      width: HUE_CURVES_TABLE_WIDTH,
++      height: 1,
++      depth: 1,
++      data: buildHueCurvesTable(p),
++    }),
+   },
+ }
+diff --git a/src/infrastructure/gpu-effects/effects/lut.ts b/src/infrastructure/gpu-effects/effects/lut.ts
+--- a/src/infrastructure/gpu-effects/effects/lut.ts
++++ b/src/infrastructure/gpu-effects/effects/lut.ts
+@@ -112,9 +112,13 @@
+ fn fileEntry(p: vec3i) -> vec3f {
+   return vec3f(unpackFileChannel(p, 0), unpackFileChannel(p, 1), unpackFileChannel(p, 2));
+ }
++${LINEAR_GRADE_WGSL}
+ @fragment fn fileLutFragment(input: VertexOutput) -> @location(0) vec4f {
+   let color = textureSample(inputTex, texSampler, input.uv);
+-  let u = clamp((color.rgb - params.domainMin.xyz) / (params.domainMax.xyz - params.domainMin.xyz), vec3f(0), vec3f(1));
++  // HDR (FL-1556): the table reads the extended sRGB encoding (GRADE); encoded light outside the
++  // file's domain keeps its offset, and the result is decoded back to linear light.
++  let e = fl_grade_encode3(color.rgb);
++  let u = clamp((e - params.domainMin.xyz) / (params.domainMax.xyz - params.domainMin.xyz), vec3f(0), vec3f(1));
+   let position = u * (params.size - 1.0);
+   let lo = vec3i(floor(position));
+   let hi = min(lo + vec3i(1), vec3i(i32(params.size) - 1));
+@@ -123,7 +127,12 @@
+                mix(fileEntry(vec3i(lo.x, hi.y, lo.z)), fileEntry(vec3i(hi.x, hi.y, lo.z)), f.x), f.y);
+   let z1 = mix(mix(fileEntry(vec3i(lo.x, lo.y, hi.z)), fileEntry(vec3i(hi.x, lo.y, hi.z)), f.x),
+                mix(fileEntry(vec3i(lo.x, hi.y, hi.z)), fileEntry(hi), f.x), f.y);
+-  return vec4f(mix(color.rgb, mix(z0, z1, f.z), clamp(params.intensity, 0.0, 1.0)), color.a);
++  let intensity = clamp(params.intensity, 0.0, 1.0);
++  if (FL_EXTENDED_RANGE) {
++    let offset = e - clamp(e, params.domainMin.xyz, params.domainMax.xyz);
++    return vec4f(fl_range3(fl_grade_decode3(mix(e, mix(z0, z1, f.z) + offset, intensity))), color.a);
++  }
++  return vec4f(mix(color.rgb, mix(z0, z1, f.z), intensity), color.a);
+ }`,
+   params: { intensity: lut3d.params.intensity! },
+   // Uniforms read only the table's size and domain: decoding the table belongs to the texture build.
+@@ -180,10 +189,18 @@
+   let hi = min(lo + 1, i32(params.size) - 1);
+   return mix(unpackFile1dChannel(lo, channel), unpackFile1dChannel(hi, channel), position - f32(lo));
+ }
++${LINEAR_GRADE_WGSL}
+ @fragment fn fileLut1dFragment(input: VertexOutput) -> @location(0) vec4f {
+   let color = textureSample(inputTex, texSampler, input.uv);
+-  let graded = vec3f(file1dChannel(color.r, 0), file1dChannel(color.g, 1), file1dChannel(color.b, 2));
+-  return vec4f(mix(color.rgb, graded, clamp(params.intensity, 0.0, 1.0)), color.a);
++  // HDR (FL-1556): as the 3D file LUT, on the extended sRGB encoding with the domain offset kept.
++  let e = fl_grade_encode3(color.rgb);
++  let graded = vec3f(file1dChannel(e.r, 0), file1dChannel(e.g, 1), file1dChannel(e.b, 2));
++  let intensity = clamp(params.intensity, 0.0, 1.0);
++  if (FL_EXTENDED_RANGE) {
++    let offset = e - clamp(e, params.domainMin.xyz, params.domainMax.xyz);
++    return vec4f(fl_range3(fl_grade_decode3(mix(e, graded + offset, intensity))), color.a);
++  }
++  return vec4f(mix(color.rgb, graded, intensity), color.a);
+ }`,
+   params: { intensity: lut3d.params.intensity! },
+   packUniforms: (p) => {
+diff --git a/src/infrastructure/gpu-effects/registry.ts b/src/infrastructure/gpu-effects/registry.ts
+--- a/src/infrastructure/gpu-effects/registry.ts
++++ b/src/infrastructure/gpu-effects/registry.ts
+@@ -73,10 +73,33 @@
+  * working value (effects/linear-grade.ts); sharpen filters premultiplied linear light.
+  */
+ const LINEAR_HDR_EFFECT_TYPES: ReadonlySet<string> = new Set([
+-  'gpu-brightness', 'gpu-contrast', 'gpu-exposure', 'gpu-saturation', 'gpu-temperature',
+-  'gpu-vibrance', 'gpu-grayscale', 'gpu-sepia', 'gpu-invert',
+-  'gpu-box-blur', 'gpu-gaussian-blur', 'gpu-motion-blur', 'gpu-pixelate', 'gpu-twirl', 'gpu-wave', 'gpu-bulge',
+-  'gpu-curves', 'gpu-lut', 'gpu-color-wheels', 'gpu-chroma-key', 'gpu-sharpen',
++  'gpu-brightness',
++  'gpu-contrast',
++  'gpu-exposure',
++  'gpu-saturation',
++  'gpu-temperature',
++  'gpu-vibrance',
++  'gpu-grayscale',
++  'gpu-sepia',
++  'gpu-invert',
++  'gpu-box-blur',
++  'gpu-gaussian-blur',
++  'gpu-motion-blur',
++  'gpu-pixelate',
++  'gpu-twirl',
++  'gpu-wave',
++  'gpu-bulge',
++  'gpu-curves',
++  'gpu-lut',
++  'gpu-color-wheels',
++  'gpu-chroma-key',
++  'gpu-sharpen',
++  // FL-1556 second slice: the editor-import grades and the LUT files kept with the project.
++  'gpu-cdl',
++  'gpu-lift-gamma-gain',
++  'gpu-hue-curves',
++  'gpu-file-lut-v1',
++  'gpu-file-lut-1d-v1',
+ ])
+ 
+ export function isLinearHdrEffectType(type: string): boolean {
+diff --git a/src/infrastructure/gpu-transitions/linear-additive.ts b/src/infrastructure/gpu-transitions/linear-additive.ts
+--- a/src/infrastructure/gpu-transitions/linear-additive.ts
++++ b/src/infrastructure/gpu-transitions/linear-additive.ts
+@@ -1,4 +1,5 @@
+ import { effectRangeWgsl } from '@/infrastructure/gpu-effects/common'
++import { LINEAR_GRADE_WGSL } from '@/infrastructure/gpu-effects/effects/linear-grade'
+ import { srgbDecodeExtended } from '@/shared/graphics/color/managed-color'
+ import { TRANSITION_COMMON_WGSL } from './common'
+ import type { GpuTransitionDefinition } from './types'
+@@ -28,12 +29,61 @@
+   'flip',
+   'pixelate',
+   'radialBlur',
++  // FL-1556 second slice: FL-1564's zoom and cube only move, average and select pixels.
++  'crossZoom',
++  'cubeSpin',
+ ])
+ 
++/**
++ * FL-1556 second slice: the stylised GPU transitions (glows, edge light, per-channel
++ * splits, HASH-driven warps, a paper-white flap, an sRGB-space dissolve) are authored
++ * against display-encoded values, like the grades. In HDR each runs its page fragment on
++ * the extended sRGB encoding of the premultiplied linear inputs, with the SDR clamps
++ * lifted, and the straight result is decoded back to linear light (spec README T7).
++ */
++const ENCODED_HDR_TRANSITIONS: ReadonlySet<string> = new Set([
++  'smoothCut',
++  'sparkles',
++  'glitch',
++  'chromatic',
++  'liquidDistort',
++  'lensWarpZoom',
++  'lightLeakBurn',
++  'filmGateSlip',
++  'filmDissolve',
++  'pagePeel',
++])
++
+ export function isLinearHdrTransition(id: string): boolean {
+   return LINEAR_HDR_TRANSITIONS.has(id)
+ }
+ 
++export function isEncodedHdrTransition(id: string): boolean {
++  return ENCODED_HDR_TRANSITIONS.has(id)
++}
++
++export function getEncodedHdrTransitionIds(): string[] {
++  return [...ENCODED_HDR_TRANSITIONS]
++}
++
++/** A GPU transition with an HDR route: linear (T5) or encoded (T7). */
++export function isHdrGpuTransition(id: string): boolean {
++  return LINEAR_HDR_TRANSITIONS.has(id) || ENCODED_HDR_TRANSITIONS.has(id)
++}
++
++/**
++ * Whether a registered transition renders in an HDR project: a GPU transition with a
++ * linear or encoded route, or a Canvas 2D-only transition, which takes the mask route
++ * (spec README T8, `linear-mask.ts`). Every registered transition qualifies.
++ */
++export function isHdrTransitionRenderer(
++  renderer: { gpuTransitionId?: string; renderCanvas?: unknown } | undefined,
++): boolean {
++  if (!renderer) return false
++  if (renderer.gpuTransitionId) return isHdrGpuTransition(renderer.gpuTransitionId)
++  return typeof renderer.renderCanvas === 'function'
++}
++
+ export function getLinearHdrTransitionIds(): string[] {
+   return [...LINEAR_HDR_TRANSITIONS]
+ }
+@@ -95,6 +145,26 @@
+   return linearTransitionStraight(vec4f(rgb, coverage));
+ }`
+ 
++/**
++ * Encoded-route input pass (T7): sanitise and premultiply as LINEAR_TRANSITION_INPUT_WGSL,
++ * but premultiply the extended sRGB encoding of the straight linear colour. Follows
++ * TRANSITION_COMMON_WGSL.
++ */
++export const ENCODED_TRANSITION_INPUT_WGSL = /* wgsl */ `
++${effectRangeWgsl(true)}
++${LINEAR_GRADE_WGSL}
++override inputAlreadyPremultiplied: bool = false;
++@group(0) @binding(0) var source: texture_2d<f32>;
++@fragment
++fn premultiplyFragment(input: VertexOutput) -> @location(0) vec4f {
++  let color = textureLoad(source, vec2i(input.position.xy), 0);
++  let coverage = clamp(color.a, 0.0, 1.0);
++  if (coverage <= 0.0) { return vec4f(0.0); }
++  var straight = color.rgb;
++  if (inputAlreadyPremultiplied) { straight = color.rgb / coverage; }
++  return vec4f(fl_grade_encode3(straight) * coverage, coverage);
++}`
++
+ const SDR_RANGE_OVERRIDE = 'override preserveTransitionRange: bool = false;'
+ if (!TRANSITION_COMMON_WGSL.includes(SDR_RANGE_OVERRIDE))
+   throw new Error('Transition common WGSL lost its range override')
+@@ -137,5 +207,30 @@
+   let coverage = fl_half_coverage(color.a);
+   if (coverage <= 0.0) { return vec4f(0.0); }
+   return vec4f(fl_range3(color.rgb / color.a), coverage);
++}`
++}
++
++/**
++ * Encoded HDR shader (T7) of a stylised transition, to follow LINEAR_TRANSITION_COMMON_WGSL.
++ * Inputs are the premultiplied extended sRGB encodings of the clips; the page's fragment
++ * runs with the SDR clamps lifted; the straight encoded result is decoded with the extended
++ * sRGB curve, coverage rounded to binary16 and RGB limited to the binary16 range. The
++ * endpoints p <= 0 and p >= 1 never reach this shader: the pipeline draws them exactly on
++ * the linear route (TransitionPipeline.renderTexturesToTexture).
++ */
++export function encodedHdrTransitionWgsl(def: GpuTransitionDefinition): string {
++  const signature = `@fragment\nfn ${def.entryPoint}(input: VertexOutput) -> @location(0) vec4f`
++  if (!def.shader.includes(signature))
++    throw new Error(`Unsupported transition entry point: ${def.id}`)
++  return /* wgsl */ `
++${effectRangeWgsl(true)}
++${LINEAR_GRADE_WGSL}
++${def.shader.replace(signature, `fn ${def.entryPoint}(input: VertexOutput) -> vec4f`)}
++@fragment
++fn encodedTransitionFragment(input: VertexOutput) -> @location(0) vec4f {
++  let color = ${def.entryPoint}(input);
++  let coverage = fl_half_coverage(color.a);
++  if (coverage <= 0.0) { return vec4f(0.0); }
++  return vec4f(fl_range3(fl_grade_decode3(color.rgb / color.a)), coverage);
+ }`
+ }
+diff --git a/src/infrastructure/gpu-transitions/linear-hdr.test.ts b/src/infrastructure/gpu-transitions/linear-hdr.test.ts
+--- a/src/infrastructure/gpu-transitions/linear-hdr.test.ts
++++ b/src/infrastructure/gpu-transitions/linear-hdr.test.ts
+@@ -5,15 +5,24 @@
+ import { srgbDecodeExtended } from '@/shared/graphics/color/managed-color'
+ import { getGpuTransition, getGpuTransitionIds } from './registry'
+ import {
++  ENCODED_TRANSITION_INPUT_WGSL,
++  encodedHdrTransitionWgsl,
++  getEncodedHdrTransitionIds,
+   getLinearHdrTransitionIds,
++  isEncodedHdrTransition,
++  isHdrGpuTransition,
++  isHdrTransitionRenderer,
+   isLinearHdrTransition,
+   LINEAR_TRANSITION_COMMON_WGSL,
+   linearHdrEntryPoint,
+   linearHdrTransitionWgsl,
+   packLinearHdrUniforms,
+ } from './linear-additive'
++import { LINEAR_MASK_TRANSITION_WGSL } from './linear-mask'
++import { registerBuiltinTransitions } from '@/shared/timeline/transitions/register-builtins'
++import { transitionRegistry } from '@/shared/timeline/transitions/registry'
+ 
+-// FL-1556: the operators admitted to linear HDR. Every other operator stays refused.
++// FL-1556: every transition renders in an HDR project. These run their page on linear light (T5).
+ const LINEAR_TRANSITIONS = [
+   'additiveDissolve',
+   'dissolve',
+@@ -28,8 +37,11 @@
+   'flip',
+   'pixelate',
+   'radialBlur',
++  'crossZoom',
++  'cubeSpin',
+ ]
+-const REFUSED_GPU_TRANSITIONS = [
++// These run their page on the extended sRGB encoding of linear light (T7).
++const ENCODED_GPU_TRANSITIONS = [
+   'smoothCut',
+   'sparkles',
+   'glitch',
+@@ -38,22 +50,59 @@
+   'lensWarpZoom',
+   'lightLeakBurn',
+   'filmGateSlip',
+-  // FL-1564's transitions stay refused in HDR until they get their own linear pages.
+   'filmDissolve',
+-  'crossZoom',
+-  'cubeSpin',
+   'pagePeel',
+ ]
+ 
+ describe('linear HDR operators', () => {
+-  it('admits exactly the mix, selection and geometric transitions', () => {
++  it('gives every GPU transition exactly one HDR route', () => {
+     expect(getLinearHdrTransitionIds().sort()).toEqual([...LINEAR_TRANSITIONS].sort())
+-    expect(getGpuTransitionIds().filter((id) => !isLinearHdrTransition(id)).sort()).toEqual(
+-      [...REFUSED_GPU_TRANSITIONS].sort(),
+-    )
++    expect(getEncodedHdrTransitionIds().sort()).toEqual([...ENCODED_GPU_TRANSITIONS].sort())
++    for (const id of getGpuTransitionIds()) {
++      expect(isHdrGpuTransition(id), id).toBe(true)
++      expect(isLinearHdrTransition(id) !== isEncodedHdrTransition(id), id).toBe(true)
++    }
+     expect(isLinearHdrTransition('crossfade')).toBe(false)
++    expect(isHdrGpuTransition('crossfade')).toBe(false)
+   })
+ 
++  it('admits every registered transition, the Canvas 2D ones by the mask route', () => {
++    registerBuiltinTransitions()
++    const ids = transitionRegistry.getIds()
++    expect(ids.length).toBeGreaterThanOrEqual(48)
++    const canvasOnly = ids.filter((id) => !transitionRegistry.getRenderer(id)?.gpuTransitionId)
++    expect(canvasOnly.length).toBe(23)
++    for (const id of ids)
++      expect(isHdrTransitionRenderer(transitionRegistry.getRenderer(id)), id).toBe(true)
++    expect(isHdrTransitionRenderer(undefined)).toBe(false)
++    expect(isHdrTransitionRenderer({ gpuTransitionId: 'unknownGpu' })).toBe(false)
++    expect(isHdrTransitionRenderer({})).toBe(false)
++  })
++
++  it('wraps each stylised page on the extended sRGB encoding and decodes its result', () => {
++    expect(ENCODED_TRANSITION_INPUT_WGSL).toContain('fl_grade_encode3(straight) * coverage')
++    expect(ENCODED_TRANSITION_INPUT_WGSL).toContain('straight = color.rgb / coverage')
++    for (const id of ENCODED_GPU_TRANSITIONS) {
++      const def = getGpuTransition(id)!
++      const wgsl = encodedHdrTransitionWgsl(def)
++      expect(wgsl).toContain(
++        'fn encodedTransitionFragment(input: VertexOutput) -> @location(0) vec4f',
++      )
++      expect(wgsl).toContain('fl_range3(fl_grade_decode3(color.rgb / color.a))')
++      expect(wgsl).toContain(`fn ${def.entryPoint}(input: VertexOutput) -> vec4f`)
++      expect(wgsl).not.toContain(`fn ${def.entryPoint}(input: VertexOutput) -> @location(0) vec4f`)
++    }
++  })
++
++  it('mixes the mask route on premultiplied linear light with exact endpoints', () => {
++    expect(LINEAR_MASK_TRANSITION_WGSL).toContain(
++      'color = top + b * textureLoad(incomingWeight, pixel, 0).a * (1.0 - top.a)',
++    )
++    expect(LINEAR_MASK_TRANSITION_WGSL).toContain('if (params.progress <= 0.0) {\n    color = a;')
++    expect(LINEAR_MASK_TRANSITION_WGSL).toContain('fl_half_coverage(color.a)')
++    expect(LINEAR_MASK_TRANSITION_WGSL).not.toContain('clamp(color.rgb')
++  })
++
+   it('compiles each admitted page fragment behind the linear wrapper without SDR clamps', () => {
+     expect(LINEAR_TRANSITION_COMMON_WGSL).toContain('const preserveTransitionRange: bool = true;')
+     expect(LINEAR_TRANSITION_COMMON_WGSL).not.toContain('override preserveTransitionRange')
+@@ -65,7 +114,9 @@
+       expect(wgsl).toContain('fl_half_coverage')
+       if (id !== 'additiveDissolve') {
+         expect(wgsl).toContain(`fn ${def.entryPoint}(input: VertexOutput) -> vec4f`)
+-        expect(wgsl).not.toContain(`fn ${def.entryPoint}(input: VertexOutput) -> @location(0) vec4f`)
++        expect(wgsl).not.toContain(
++          `fn ${def.entryPoint}(input: VertexOutput) -> @location(0) vec4f`,
++        )
+       }
+     }
+   })
+@@ -90,16 +141,14 @@
+       'gpu-chroma-key',
+       'gpu-sharpen',
+       'gpu-brightness',
+-    ])
+-      expect(isLinearHdrEffectType(id), id).toBe(true)
+-    for (const id of [
+-      'gpu-levels',
+-      'gpu-hue-shift',
+-      'gpu-glow',
+-      'gpu-vignette',
++      'gpu-cdl',
++      'gpu-lift-gamma-gain',
++      'gpu-hue-curves',
+       'gpu-file-lut-v1',
+-      'gpu-grain',
++      'gpu-file-lut-1d-v1',
+     ])
++      expect(isLinearHdrEffectType(id), id).toBe(true)
++    for (const id of ['gpu-levels', 'gpu-hue-shift', 'gpu-glow', 'gpu-vignette', 'gpu-grain'])
+       expect(isLinearHdrEffectType(id), id).toBe(false)
+   })
+ })
+diff --git a/src/infrastructure/gpu-transitions/linear-mask.ts b/src/infrastructure/gpu-transitions/linear-mask.ts
+new file mode 100644
+--- /dev/null
++++ b/src/infrastructure/gpu-transitions/linear-mask.ts
+@@ -0,0 +1,156 @@
++import { effectRangeWgsl } from '@/infrastructure/gpu-effects/common'
++
++/**
++ * FL-1556 second slice: the mask route (spec README T8).
++ *
++ * The transitions drawn only with Canvas 2D (the wipes, irises, shapes, barn door and split)
++ * all draw the incoming clip and then the outgoing clip over it, each untransformed at full
++ * frame, through a clip path, a cut-out stroke and a constant opacity. So per pixel x the
++ * result is source-over of two weighted layers:
++ *
++ *   out = wA(x)·A(x) + wB(x)·B(x)·(1 − wA(x)·αA(x))      (premultiplied)
++ *
++ * In an HDR project the weights are measured from the page's own Canvas 2D drawing: wA is
++ * the alpha it leaves when A is an opaque white frame and B a transparent one, wB the alpha
++ * with the two swapped, each 8-bit. The two linear clips are then mixed with those weights on
++ * premultiplied linear light, so the geometry (scan conversion, cut-out strokes, opacity
++ * ramps) is exactly the SDR page's and no light is clamped.
++ */
++
++/** The Canvas 2D drawing of a registered transition (TransitionRenderer.renderCanvas). */
++export type CanvasTransitionDrawing = (
++  ctx: OffscreenCanvasRenderingContext2D,
++  leftCanvas: OffscreenCanvas,
++  rightCanvas: OffscreenCanvas,
++  progress: number,
++  direction?: never,
++  canvas?: { width: number; height: number },
++  properties?: Record<string, unknown>,
++) => void
++
++interface WeightCanvases {
++  white: OffscreenCanvas
++  clear: OffscreenCanvas
++  outgoing: OffscreenCanvas
++  incoming: OffscreenCanvas
++}
++
++let cachedWeights: WeightCanvases | null = null
++
++function weightCanvases(width: number, height: number): WeightCanvases {
++  if (cachedWeights && cachedWeights.white.width === width && cachedWeights.white.height === height)
++    return cachedWeights
++  const white = new OffscreenCanvas(width, height)
++  const whiteCtx = white.getContext('2d')
++  if (!whiteCtx) throw new Error('Canvas 2D is unavailable for transition weights')
++  whiteCtx.fillStyle = '#ffffff'
++  whiteCtx.fillRect(0, 0, width, height)
++  cachedWeights = {
++    white,
++    clear: new OffscreenCanvas(width, height),
++    outgoing: new OffscreenCanvas(width, height),
++    incoming: new OffscreenCanvas(width, height),
++  }
++  return cachedWeights
++}
++
++function drawWeight(
++  target: OffscreenCanvas,
++  draw: CanvasTransitionDrawing,
++  left: OffscreenCanvas,
++  right: OffscreenCanvas,
++  progress: number,
++  direction: string | undefined,
++  properties: Record<string, unknown> | undefined,
++): void {
++  const ctx = target.getContext('2d')
++  if (!ctx) throw new Error('Canvas 2D is unavailable for transition weights')
++  ctx.setTransform(1, 0, 0, 1, 0, 0)
++  ctx.globalAlpha = 1
++  ctx.globalCompositeOperation = 'source-over'
++  ctx.clearRect(0, 0, target.width, target.height)
++  ctx.save()
++  draw(
++    ctx,
++    left,
++    right,
++    progress,
++    direction as never,
++    { width: target.width, height: target.height },
++    properties,
++  )
++  ctx.restore()
++}
++
++/**
++ * The 8-bit weight maps of a Canvas 2D transition: alpha of `outgoing` is wA, alpha of
++ * `incoming` is wB (T8). The canvases are reused by the next call.
++ */
++export function renderTransitionMaskWeights(
++  draw: CanvasTransitionDrawing,
++  width: number,
++  height: number,
++  progress: number,
++  direction?: string,
++  properties?: Record<string, unknown>,
++): { outgoing: OffscreenCanvas; incoming: OffscreenCanvas } {
++  const canvases = weightCanvases(width, height)
++  drawWeight(
++    canvases.outgoing,
++    draw,
++    canvases.white,
++    canvases.clear,
++    progress,
++    direction,
++    properties,
++  )
++  drawWeight(
++    canvases.incoming,
++    draw,
++    canvases.clear,
++    canvases.white,
++    progress,
++    direction,
++    properties,
++  )
++  return { outgoing: canvases.outgoing, incoming: canvases.incoming }
++}
++
++/**
++ * Mask-route fragment, to follow LINEAR_TRANSITION_COMMON_WGSL. A and B are premultiplied
++ * linear light (the linear input pass); the weights are read at the pixel, unfiltered, from
++ * the alpha of the uploaded weight canvases. p <= 0 and p >= 1 draw A and B exactly; output
++ * is straight RGB over the unrounded coverage, coverage rounded to binary16 (HDR-OUT).
++ */
++export const LINEAR_MASK_TRANSITION_WGSL = /* wgsl */ `
++${effectRangeWgsl(true)}
++struct MaskTransitionParams {
++  progress: f32,
++  _pad0: f32,
++  _pad1: f32,
++  _pad2: f32,
++};
++@group(0) @binding(0) var leftTex: texture_2d<f32>;
++@group(0) @binding(1) var rightTex: texture_2d<f32>;
++@group(0) @binding(2) var outgoingWeight: texture_2d<f32>;
++@group(0) @binding(3) var incomingWeight: texture_2d<f32>;
++@group(0) @binding(4) var<uniform> params: MaskTransitionParams;
++
++@fragment
++fn linearMaskFragment(input: VertexOutput) -> @location(0) vec4f {
++  let pixel = vec2i(input.position.xy);
++  let a = textureLoad(leftTex, pixel, 0);
++  let b = textureLoad(rightTex, pixel, 0);
++  var color: vec4f;
++  if (params.progress <= 0.0) {
++    color = a;
++  } else if (params.progress >= 1.0) {
++    color = b;
++  } else {
++    let top = a * textureLoad(outgoingWeight, pixel, 0).a;
++    color = top + b * textureLoad(incomingWeight, pixel, 0).a * (1.0 - top.a);
++  }
++  let coverage = fl_half_coverage(color.a);
++  if (coverage <= 0.0) { return vec4f(0.0); }
++  return vec4f(fl_range3(color.rgb / color.a), coverage);
++}`
+diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/infrastructure/gpu-transitions/transition-pipeline.ts
+--- a/src/infrastructure/gpu-transitions/transition-pipeline.ts
++++ b/src/infrastructure/gpu-transitions/transition-pipeline.ts
+@@ -1,6 +1,10 @@
+ import { createLogger } from '@/shared/logging/logger'
+ import { TRANSITION_COMMON_WGSL } from './common'
+ import {
++  ENCODED_TRANSITION_INPUT_WGSL,
++  encodedHdrTransitionWgsl,
++  isEncodedHdrTransition,
++  isHdrGpuTransition,
+   isLinearHdrTransition,
+   LINEAR_TRANSITION_COMMON_WGSL,
+   LINEAR_TRANSITION_INPUT_WGSL,
+@@ -8,6 +12,11 @@
+   linearHdrTransitionWgsl,
+   packLinearHdrUniforms,
+ } from './linear-additive'
++import {
++  type CanvasTransitionDrawing,
++  LINEAR_MASK_TRANSITION_WGSL,
++  renderTransitionMaskWeights,
++} from './linear-mask'
+ import type { GpuTransitionDefinition } from './types'
+ import { GPU_TRANSITION_REGISTRY, getGpuTransition } from './registry'
+ import { HdrRenderUnavailableError, type WorkingRange } from '@/shared/graphics/color/managed-color'
+@@ -55,6 +64,10 @@
+   private premultiplyPipeline: GPURenderPipeline | null = null
+   private hdrInputPipelines = new Map<string, GPURenderPipeline>()
+   private premultipliedInputs: GPUTexture[] = []
++  // FL-1556 mask route (T8): weight textures and the pipeline that mixes the linear clips.
++  private maskPipeline: GPURenderPipeline | null = null
++  private maskWeightTextures: GPUTexture[] = []
++  private maskUniformBuffer: GPUBuffer | null = null
+   private initialized = false
+ 
+   private constructor(device: GPUDevice) {
+@@ -71,6 +84,10 @@
+     this.workingRange = range
+   }
+ 
++  getWorkingRange(): WorkingRange {
++    return this.workingRange
++  }
++
+   private floatPipelineFor(record: TransitionPipelineRecord): GPURenderPipeline {
+     if (this.workingRange === 'sdr') return record.floatSdrPipeline
+     if (!record.floatPipeline)
+@@ -180,12 +197,18 @@
+ }`,
+       })
+       // Linear implementation (FL-97, FL-1556); never run the historical encoded HDR wrapper.
++      // Stylised transitions run on the extended sRGB encoding of linear light instead (T7).
+       const hdrShader = isLinearHdrTransition(id)
+         ? this.device.createShaderModule({
+             label: `transition-${id}-linear-hdr`,
+             code: `${LINEAR_TRANSITION_COMMON_WGSL}\n${linearHdrTransitionWgsl(def)}`,
+           })
+-        : null
++        : isEncodedHdrTransition(id)
++          ? this.device.createShaderModule({
++              label: `transition-${id}-encoded-hdr`,
++              code: `${LINEAR_TRANSITION_COMMON_WGSL}\n${encodedHdrTransitionWgsl(def)}`,
++            })
++          : null
+       const floatPipeline = hdrShader
+         ? this.device.createRenderPipeline({
+             label: `transition-${id}-linear-hdr-pipeline`,
+@@ -193,7 +216,9 @@
+             vertex: { module: hdrShader, entryPoint: 'vertexMain' },
+             fragment: {
+               module: hdrShader,
+-              entryPoint: linearHdrEntryPoint(id),
++              entryPoint: isEncodedHdrTransition(id)
++                ? 'encodedTransitionFragment'
++                : linearHdrEntryPoint(id),
+               targets: [{ format: 'rgba16float' }],
+             },
+             primitive: { topology: 'triangle-list' },
+@@ -550,7 +575,7 @@
+     outputAlpha: 'straight' | 'premultiplied' = 'premultiplied',
+   ): boolean {
+     if (this.workingRange === 'hdr') {
+-      if (!isLinearHdrTransition(transitionId))
++      if (!isHdrGpuTransition(transitionId))
+         throw new HdrRenderUnavailableError(
+           'Transitions are not migrated to linear HDR working colour',
+         )
+@@ -580,6 +605,26 @@
+       return false
+     }
+ 
++    // T7: an encoded-route transition draws its endpoints exactly, on the linear route.
++    if (
++      this.workingRange === 'hdr' &&
++      isEncodedHdrTransition(transitionId) &&
++      (progress <= 0 || progress >= 1)
++    )
++      return this.renderTexturesToTexture(
++        'dissolve',
++        leftTexture,
++        rightTexture,
++        outputTexture,
++        progress <= 0 ? 0 : 1,
++        width,
++        height,
++        undefined,
++        undefined,
++        inputAlpha,
++        outputAlpha,
++      )
++
+     const uniformBuffer = this.writeUniforms(
+       transitionId,
+       def,
+@@ -594,7 +639,13 @@
+     const commandEncoder = this.device.createCommandEncoder()
+     const inputs =
+       inputAlpha === 'straight' || this.workingRange === 'hdr'
+-        ? this.premultiplyInputs(leftTexture, rightTexture, commandEncoder, inputAlpha)
++        ? this.premultiplyInputs(
++            leftTexture,
++            rightTexture,
++            commandEncoder,
++            inputAlpha,
++            this.workingRange === 'hdr' && isEncodedHdrTransition(transitionId),
++          )
+         : [leftTexture, rightTexture]
+     const bindGroup = this.createBindGroup(
+       record.bindGroupLayout,
+@@ -627,20 +678,136 @@
+     return true
+   }
+ 
++  /**
++   * Render a Canvas 2D-only transition in an HDR project by the mask route (T8): the page's
++   * drawing measures the two layer weights, and the linear clips are mixed with them on
++   * premultiplied linear light. SDR projects keep the Canvas 2D route (returns false).
++   */
++  renderCanvasMaskToTexture(
++    draw: CanvasTransitionDrawing,
++    leftTexture: GPUTexture,
++    rightTexture: GPUTexture,
++    outputTexture: GPUTexture,
++    progress: number,
++    width: number,
++    height: number,
++    direction?: string,
++    properties?: Record<string, unknown>,
++    inputAlpha: 'straight' | 'premultiplied' = 'straight',
++  ): boolean {
++    if (this.workingRange !== 'hdr') return false
++    if (
++      outputTexture.format !== 'rgba16float' ||
++      leftTexture.format !== 'rgba16float' ||
++      rightTexture.format !== 'rgba16float'
++    )
++      throw new HdrRenderUnavailableError(
++        'Linear HDR transitions require linear float input and output textures',
++      )
++    if (width < 2 || height < 2) return false
++    for (const texture of [leftTexture, rightTexture, outputTexture])
++      if (texture.width !== width || texture.height !== height) return false
++
++    const weights = renderTransitionMaskWeights(
++      draw,
++      width,
++      height,
++      progress,
++      direction,
++      properties,
++    )
++    if (
++      this.maskWeightTextures[0]?.width !== width ||
++      this.maskWeightTextures[0]?.height !== height
++    ) {
++      for (const texture of this.maskWeightTextures) texture.destroy()
++      this.maskWeightTextures = [0, 1].map(() =>
++        this.device.createTexture({
++          size: [width, height],
++          format: 'rgba8unorm',
++          usage:
++            GPUTextureUsage.TEXTURE_BINDING |
++            GPUTextureUsage.COPY_DST |
++            GPUTextureUsage.RENDER_ATTACHMENT,
++        }),
++      )
++    }
++    for (const [index, canvas] of [weights.outgoing, weights.incoming].entries()) {
++      this.device.queue.copyExternalImageToTexture(
++        { source: canvas, flipY: false },
++        { texture: this.maskWeightTextures[index]!, premultipliedAlpha: true },
++        { width, height },
++      )
++    }
++
++    if (!this.maskPipeline) {
++      const module = this.device.createShaderModule({
++        label: 'transition-linear-mask',
++        code: `${LINEAR_TRANSITION_COMMON_WGSL}\n${LINEAR_MASK_TRANSITION_WGSL}`,
++      })
++      this.maskPipeline = this.device.createRenderPipeline({
++        label: 'transition-linear-mask-pipeline',
++        layout: 'auto',
++        vertex: { module, entryPoint: 'vertexMain' },
++        fragment: {
++          module,
++          entryPoint: 'linearMaskFragment',
++          targets: [{ format: 'rgba16float' }],
++        },
++        primitive: { topology: 'triangle-list' },
++      })
++    }
++    if (!this.maskUniformBuffer)
++      this.maskUniformBuffer = this.device.createBuffer({
++        size: 16,
++        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
++      })
++    this.device.queue.writeBuffer(this.maskUniformBuffer, 0, new Float32Array([progress, 0, 0, 0]))
++
++    const commandEncoder = this.device.createCommandEncoder()
++    const inputs = this.premultiplyInputs(leftTexture, rightTexture, commandEncoder, inputAlpha)
++    const bindGroup = this.device.createBindGroup({
++      layout: this.maskPipeline.getBindGroupLayout(0),
++      entries: [
++        { binding: 0, resource: inputs[0]!.createView() },
++        { binding: 1, resource: inputs[1]!.createView() },
++        { binding: 2, resource: this.maskWeightTextures[0]!.createView() },
++        { binding: 3, resource: this.maskWeightTextures[1]!.createView() },
++        { binding: 4, resource: { buffer: this.maskUniformBuffer } },
++      ],
++    })
++    const pass = commandEncoder.beginRenderPass({
++      colorAttachments: [{ view: outputTexture.createView(), loadOp: 'clear', storeOp: 'store' }],
++    })
++    pass.setPipeline(this.maskPipeline)
++    pass.setBindGroup(0, bindGroup)
++    pass.draw(6)
++    pass.end()
++    this.device.queue.submit([commandEncoder.finish()])
++    return true
++  }
++
+   // Premultiply before any linear sampling so hidden RGB cannot bleed into edges.
++  // `encode` (T7) premultiplies the extended sRGB encoding of the linear colour instead.
+   private premultiplyInputs(
+     left: GPUTexture,
+     right: GPUTexture,
+     encoder: GPUCommandEncoder,
+     inputAlpha: 'straight' | 'premultiplied' = 'straight',
++    encode = false,
+   ): GPUTexture[] {
+     const hdr = this.workingRange === 'hdr'
+-    let pipeline = hdr ? this.hdrInputPipelines.get(inputAlpha) : this.premultiplyPipeline
++    const hdrKey = encode ? `${inputAlpha}:encoded` : inputAlpha
++    let pipeline = hdr ? this.hdrInputPipelines.get(hdrKey) : this.premultiplyPipeline
+     if (!pipeline) {
+       const module = this.device.createShaderModule({
+-        label: hdr ? 'transition-linear-hdr-input' : 'transition-premultiply',
++        label: hdr
++          ? encode
++            ? 'transition-encoded-hdr-input'
++            : 'transition-linear-hdr-input'
++          : 'transition-premultiply',
+         code: hdr
+-          ? `${TRANSITION_COMMON_WGSL}\n${LINEAR_TRANSITION_INPUT_WGSL}`
++          ? `${TRANSITION_COMMON_WGSL}\n${encode ? ENCODED_TRANSITION_INPUT_WGSL : LINEAR_TRANSITION_INPUT_WGSL}`
+           : `${TRANSITION_COMMON_WGSL}
+ @group(0) @binding(0) var source: texture_2d<f32>;
+ @fragment
+@@ -663,7 +830,7 @@
+         },
+         primitive: { topology: 'triangle-list' },
+       })
+-      if (hdr) this.hdrInputPipelines.set(inputAlpha, pipeline)
++      if (hdr) this.hdrInputPipelines.set(hdrKey, pipeline)
+       else this.premultiplyPipeline = pipeline
+     }
+     if (
+@@ -710,6 +877,11 @@
+   destroy(): void {
+     for (const texture of this.premultipliedInputs) texture.destroy()
+     this.premultipliedInputs = []
++    for (const texture of this.maskWeightTextures) texture.destroy()
++    this.maskWeightTextures = []
++    this.maskUniformBuffer?.destroy()
++    this.maskUniformBuffer = null
++    this.maskPipeline = null
+     this.premultiplyPipeline = null
+     this.hdrInputPipelines.clear()
+     this.leftTexture?.destroy()

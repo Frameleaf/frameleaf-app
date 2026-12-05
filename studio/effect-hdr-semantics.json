@@ -44,8 +44,8 @@
     "gpu-cdl": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "linear-display-bt709-v1",
+      "semantics": "HDR GRADE (C4): slope, offset, power and saturation run on the extended sRGB encoding (H5, odd) of the pixel, a negative value before the power becomes 0, the final [0, 1] clamp is lifted and the result is decoded to linear light. Alpha unchanged; RGB limited to +-65504. SDR retains the pinned ASC CDL."
     },
     "gpu-chroma-key": {
       "sdrParity": true,
@@ -158,8 +158,8 @@
     "gpu-hue-curves": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "linear-display-bt709-v1",
+      "semantics": "HDR GRADE (C4): the pinned HSV hue curves read the clamped extended sRGB encoding (H5, odd) and their result is clamped to [0, 1]; each channel's encoded excess outside [0, 1] is added back before the mix on the encoding; the result is decoded to linear light. Alpha unchanged; RGB limited to +-65504. SDR retains the pinned lookup."
     },
     "gpu-hue-shift": {
       "sdrParity": true,
@@ -194,8 +194,8 @@
     "gpu-lift-gamma-gain": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "linear-display-bt709-v1",
+      "semantics": "HDR GRADE (C4): lift, gamma and gain run per channel on the extended sRGB encoding (H5, odd) of the pixel, the final [0, 1] clamp is lifted and the result is decoded to linear light. Alpha unchanged; RGB limited to +-65504. SDR retains the pinned equation."
     },
     "gpu-lut": {
       "sdrParity": true,

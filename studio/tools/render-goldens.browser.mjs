@@ -200,8 +200,11 @@ async function renderAll(args) {
       }
       const transitionResults = [];
       for (const c of transitions) {
-        if (c.route === 'gpu') {
-          const gpuId = transitionRegistry.getRenderer(c.id).gpuTransitionId;
+        if (c.route === 'gpu' || c.domain === 'hdr') {
+          // HDR: GPU transitions on their linear (T5) or encoded (T7) route, Canvas 2D ones by the
+          // mask route (T8), all through the production TransitionPipeline.
+          const renderer = transitionRegistry.getRenderer(c.id);
+          const gpuId = renderer.gpuTransitionId;
           const hdr = c.domain === 'hdr';
           transitionPipeline.setWorkingRange(hdr ? 'hdr' : 'sdr');
           const output = device.createTexture({ size: [T.width, T.height], format: 'rgba16float', usage });
@@ -209,8 +212,11 @@ async function renderAll(args) {
             device.pushErrorScope('validation');
             let accepted;
             try {
-              accepted = transitionPipeline.renderTexturesToTexture(gpuId, hdr ? hdrLeft : left, hdr ? hdrRight : right, output,
-                c.progress, T.width, T.height, c.direction ?? undefined, c.properties ?? undefined, 'straight', 'straight');
+              accepted = c.route === 'gpu'
+                ? transitionPipeline.renderTexturesToTexture(gpuId, hdr ? hdrLeft : left, hdr ? hdrRight : right, output,
+                  c.progress, T.width, T.height, c.direction ?? undefined, c.properties ?? undefined, 'straight', 'straight')
+                : transitionPipeline.renderCanvasMaskToTexture(renderer.renderCanvas.bind(renderer), hdrLeft, hdrRight, output,
+                  c.progress, T.width, T.height, c.direction ?? undefined, c.properties ?? undefined, 'straight');
             } catch (error) {
               await device.popErrorScope();
               if (error instanceof HdrRenderUnavailableError && hdr) { transitionResults.push({ outcome: 'refused', error: error.name }); continue; }

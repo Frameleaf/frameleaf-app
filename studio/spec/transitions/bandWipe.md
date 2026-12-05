@@ -6,7 +6,7 @@
 | Directions | none (any stored direction is ignored) |
 | Duration (frames) | default 30, min 5, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 The frame is split into 10 equal horizontal bands. In even bands (counting from 0 at the top) B wipes in from the left edge; in odd bands B wipes in from the right edge, starting later (at p = 0.18) and moving faster, so both finish at p = 1. A is cropped, not moved.
@@ -42,6 +42,9 @@ Vertical wipe edges at x = r_i or W − r_i and band boundaries at y = i·b are 
 
 ## Alpha
 Background transparent. Opaque inputs → opaque output.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. Every pixel is inside the clip or outside it [T6], so each weight is 0 or 1 and each pixel is one clip's linear light.
 
 ## Notes
 - The divisor floor max(0.2, …) never acts (1 − stagger is 1 or 0.82); it is listed for completeness.

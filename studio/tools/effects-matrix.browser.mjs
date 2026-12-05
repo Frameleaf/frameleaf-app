@@ -10,7 +10,7 @@ import { photometricCases, photometricInput, linearColorCases, photometricTolera
 import { blurReference, HDR_BLURS } from './blur-reference.mjs';
 import { pixelateReference } from './pixelate-reference.mjs';
 import { geometryReference, HDR_GEOMETRY } from './geometry-reference.mjs';
-import { HDR_GRADES, chromaKeyReference, clampedEncoding, colorWheelsReference, lutFixture, sharpenReference, srgbDecode, srgbEncode, tableReference } from './grade-reference.mjs';
+import { HDR_GRADES, FILE_LUT_FIXTURES, cdlReference, chromaKeyReference, clampedEncoding, colorWheelsReference, fileLutCube, fileLutReference, liftGammaGainReference, lutFixture, sharpenReference, srgbDecode, srgbEncode, tableReference } from './grade-reference.mjs';
 import { testedSource, domainObservations } from './lib/working-domain-report.mjs';
 import { createHarness } from './lib/cross-browser-harness.mjs';
 import { createChromiumDriver, createWebDriverClassicDriver } from './lib/browser-driver.mjs';
@@ -123,7 +123,7 @@ const affineInput = [0,.25,.5,1].flatMap(alpha => [
 ].flatMap(rgb => [...rgb,alpha]));
 
 const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.env.WEBDRIVER_ENDPOINT }, async (page) =>
-  page.evaluate(async ({ W, H, floatInput, sdrInput, photometricCases, photometricInput, linearColorCases, affineInput, HDR_GEOMETRY, HDR_GRADES, gradeInput, gradeProbeInput, gradeLut }) => {
+  page.evaluate(async ({ W, H, floatInput, sdrInput, photometricCases, photometricInput, linearColorCases, affineInput, HDR_GEOMETRY, HDR_GRADES, gradeInput, gradeProbeInput, gradeLut, fileLutCases }) => {
     const { HdrRenderUnavailableError } = await import('/src/shared/graphics/color/managed-color.ts');
     const { EffectsPipeline, GPU_EFFECT_REGISTRY, EFFECT_CLOCK_PARAM, getGpuEffectDefaultParams } =
       await import('/src/infrastructure/gpu-effects/index.ts');
@@ -216,6 +216,9 @@ const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.
         }
       }
       if (['gpu-grayscale','gpu-sepia'].includes(definition.id)) list.push({name:'interior',params:{amount:.375}});
+      // FL-1556: hue curves need points to reach the picture (every curve is empty by default).
+      if (definition.id === 'gpu-hue-curves') list.push({ name: 'curves', params: { ...defaults,
+        hueHuePoints: '[[0,0.1],[0.5,-0.1]]', hueSatPoints: '[[0,1.5],[0.66,0.5]]', hueLumaPoints: '[[0.33,1.4]]' } });
       if (definition.id === 'gpu-temperature') {
         for (const temperature of [-1, 1]) for (const tint of [-1, 1]) {
           list.push({ name: `temperature=${temperature},tint=${tint}`, params: { temperature, tint } });
@@ -431,11 +434,28 @@ const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.
     for (const entry of linearColorCases)
       linearColor.push({ ...entry, ...await render(numericalInput, [instance(entry.id, entry.params)]) });
     numericalInput.destroy();
+    // FL-1556: the verified file LUTs (execution-only, outside the registry) in linear HDR.
+    const { materializeCubeFileLut } = await import('/src/infrastructure/gpu-effects/lut/file-lut.ts');
+    const { describeCubeFile, materializeCubeFileLut1d } = await import('/src/infrastructure/gpu-effects/lut/cube-file.ts');
+    pipeline.setWorkingRange('hdr');
+    const fileLuts = [];
+    for (const entry of fileLutCases) {
+      const descriptor = describeCubeFile(entry.cube);
+      const table = entry.id === 'gpu-file-lut-1d-v1'
+        ? materializeCubeFileLut1d(entry.cube, descriptor) : materializeCubeFileLut(entry.cube, descriptor);
+      fileLuts.push({ ...entry, ...await render(gradeTexture, [instance(entry.id, { ...table, intensity: entry.intensity })]) });
+    }
+    pipeline.setWorkingRange('sdr');
     pipeline.destroy();
     for (const texture of [...Object.values(inputs), sdrFloatInput, affineTexture, gradeTexture, gradeProbeTexture]) texture.destroy();
     device.destroy();
-    return { adapter: { vendor: adapter.vendor, architecture: adapter.architecture }, effects, unknownEffect, photometric, linearColor };
-  }, { W, H, floatInput, sdrInput, photometricCases, photometricInput, linearColorCases, affineInput, HDR_GEOMETRY, HDR_GRADES, gradeInput, gradeProbeInput, gradeLut: lutFixture() }),
+    return { adapter: { vendor: adapter.vendor, architecture: adapter.architecture }, effects, unknownEffect, photometric, linearColor, fileLuts };
+  }, { W, H, floatInput, sdrInput, photometricCases, photometricInput, linearColorCases, affineInput, HDR_GEOMETRY, HDR_GRADES, gradeInput, gradeProbeInput, gradeLut: lutFixture(),
+    fileLutCases: Object.keys(FILE_LUT_FIXTURES).flatMap((id) => [
+      { id, domainMin: [0, 0, 0], domainMax: [1, 1, 1], intensity: 1 },
+      { id, domainMin: [-0.5, 0, -0.25], domainMax: [1.5, 1, 2], intensity: 1 },
+      { id, domainMin: [0, 0, 0], domainMax: [1, 1, 1], intensity: 0.4 },
+    ].map((entry) => ({ ...entry, cube: fileLutCube(id, entry.domainMin, entry.domainMax) }))) }),
 );
 report.photometricSource = photometricSource;
 
@@ -455,6 +475,14 @@ assert.deepEqual([...declared.keys()].sort(), [...ids].sort(),
 const pixelIndex = (x, y) => (y * W + x) * 4;
 const rows = (pixels, wanted) => wanted.flatMap((y) => pixels.slice(pixelIndex(0, y), pixelIndex(0, y + 1)));
 let caseCount = 0;
+// FL-1556: verified file LUTs in HDR against the independent table reference, every domain and mix.
+check(report.fileLuts.length === 6, 'every verified file LUT case requires HDR measurement');
+for (const entry of report.fileLuts) {
+  const want = fileLutReference(gradeInput16, entry.id, entry);
+  const label = `HDR ${entry.id} domain ${entry.domainMin}..${entry.domainMax} intensity ${entry.intensity}`;
+  check(!entry.error && !entry.errorType && entry.pixels?.length === want.length, `${label}: linear render failed ${entry.error ?? entry.message ?? ''}`);
+  if (entry.pixels) want.forEach((v, i) => check(Number.isFinite(entry.pixels[i]) && Math.abs(entry.pixels[i] - v) <= Math.max(.004, Math.abs(v) * .003), `${label}: channel ${i} ${entry.pixels[i]} != ${v}`));
+}
 for (const effect of report.effects) {
   const rule = declared.get(effect.id);
   if (effect.hdrAffine) {
@@ -592,7 +620,9 @@ for (const effect of report.effects) {
     check(rule.hdr === 'linear-display-bt709-v1', `${effect.id}: linear domain required`);
     const halfRound = (v) => new Float16Array([v])[0];
     const oracle = (params, probePixels) => {
-      if (effect.id === 'gpu-curves' || effect.id === 'gpu-lut') return probePixels ? tableReference(gradeInput16, probePixels) : null;
+      if (effect.id === 'gpu-curves' || effect.id === 'gpu-lut' || effect.id === 'gpu-hue-curves') return probePixels ? tableReference(gradeInput16, probePixels) : null;
+      if (effect.id === 'gpu-cdl') return cdlReference(gradeInput16, params);
+      if (effect.id === 'gpu-lift-gamma-gain') return liftGammaGainReference(gradeInput16, params);
       if (effect.id === 'gpu-chroma-key') return chromaKeyReference(gradeInput16, params);
       if (effect.id === 'gpu-color-wheels') return colorWheelsReference(gradeInput16, params);
       return sharpenReference(gradeInput16, W, H, params, halfRound);
@@ -601,7 +631,11 @@ for (const effect of report.effects) {
     // the table's range on the encoding, decoded. The probe's coordinate is the stored binary16 encoding.
     const step = (v) => effect.id === 'gpu-lut' ? Math.abs(srgbDecode(srgbEncode(v) + Math.sign(v || 1) / 256) - v) : 0;
     // The wheels' signed power 1/gamma (to 20 at the gamma floor) multiplies the backend's power error.
-    const gain = (params) => effect.id === 'gpu-color-wheels' ? Math.max(1, 1 / (4 * Math.max(params?.gamma ?? 1, .05))) : 1;
+    // CDL's power and lift/gamma/gain's 1/gamma do the same, then the decode raises them to 2.4.
+    const gain = (params) => effect.id === 'gpu-color-wheels' ? Math.max(1, 1 / (4 * Math.max(params?.gamma ?? 1, .05)))
+      : effect.id === 'gpu-cdl' ? Math.max(1, 2.4 * Math.max(...['R', 'G', 'B'].map((c) => params?.[`power${c}`] ?? 1)))
+      : effect.id === 'gpu-lift-gamma-gain' ? Math.max(1, 2.4 / Math.min(...['R', 'G', 'B'].map((c) => Math.max(params?.[`gamma${c}`] ?? 1, .1))))
+      : 1;
     const pixels = (result, want, label, params) => {
       check(!result.error && !result.errorType && result.pixels?.length === want?.length, `${label}: linear grade render failed`);
       if (result.pixels && want) want.forEach((v, i) => check(Number.isFinite(result.pixels[i]) && Math.abs(result.pixels[i] - v) <= Math.max(.004, Math.abs(v) * .003 * gain(params)) + (i % 4 === 3 ? 0 : step(v)), `${label}: independent channel ${i} ${result.pixels[i]} != ${v}`));
