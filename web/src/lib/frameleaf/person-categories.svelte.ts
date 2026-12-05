@@ -6,6 +6,7 @@ import {
   type PersonCategoryResponseDto,
 } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
+import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import { sessionCache } from '$lib/frameleaf/session-cache';
 
 /**
@@ -58,6 +59,12 @@ class PersonCategoriesState {
 
 /** What the People page, the person page and the filter panel draw; `refreshPersonCategories` fills it. */
 export const personCategories = new PersonCategoriesState();
+
+// Another account (or a lock change) never sees the categories read before it.
+onLibraryAccessChange(() => {
+  personCategories.list = [];
+  personCategories.loaded = false;
+});
 
 export const refreshPersonCategories = async ({ force = false }: { force?: boolean } = {}) => {
   if (force) {

@@ -40,9 +40,10 @@
       refreshPersonCategories().catch(() => (failed = true));
     }
   });
-  // Another person starts closed.
+  // Another person starts closed; the same person saved again (a tick, a rename) stays as it is.
+  const personId = $derived(person.id);
   $effect(() => {
-    void person.id;
+    void personId;
     picking = false;
     failed = false;
   });

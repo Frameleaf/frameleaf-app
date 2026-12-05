@@ -170,8 +170,12 @@
   const hiddenCount = $derived(people.filter((person) => person.isHidden).length);
   const visible = $derived(people.filter((person) => showHidden || !person.isHidden));
   /** FL-874: the categories picked above the grid; none means everyone, more than one means any of them. */
-  let chosenCategories: string[] = $state([]);
+  let picked: string[] = $state([]);
   let editCategoriesOpen = $state(false);
+  // a category deleted since it was picked (here, or by a save that failed part way) no longer narrows
+  const chosenCategories = $derived(
+    picked.filter((id) => personCategories.list.some((category) => category.id === id)),
+  );
   const inChosen = (person: PeopleListItemDto) =>
     chosenCategories.length === 0 || chosenCategories.some((id) => person.categoryIds?.includes(id));
   const categoryCounts = $derived(
@@ -183,7 +187,7 @@
     ),
   );
   const toggleCategory = (id: string) => {
-    chosenCategories = chosenCategories.includes(id)
+    picked = chosenCategories.includes(id)
       ? chosenCategories.filter((other) => other !== id)
       : [...chosenCategories, id];
   };
@@ -779,7 +783,7 @@
     {#if !nobody && personCategories.list.length > 0}
       <!-- FL-874: the prototype's `CategoryChips` (QuickWinsJanMar.jsx). -->
       <div class="pl-categories" role="group" aria-label={$t('frameleaf_person_categories_show')}>
-        <FrameleafButton pressed={chosenCategories.length === 0} onclick={() => (chosenCategories = [])}>
+        <FrameleafButton pressed={chosenCategories.length === 0} onclick={() => (picked = [])}>
           {$t('frameleaf_person_categories_everyone')}
         </FrameleafButton>
         {#each personCategories.list as category, index (category.id)}
@@ -876,9 +880,8 @@
 
 <ManageCategoriesDialog
   bind:open={editCategoriesOpen}
-  {people}
-  onSaved={(categories, removed) => {
-    chosenCategories = chosenCategories.filter((id) => categories.some((category) => category.id === id));
+  people={visible}
+  onSaved={(_, removed) => {
     if (removed.length > 0) {
       // deleting a category takes it off people; nobody else changes
       people = people.map((person) =>

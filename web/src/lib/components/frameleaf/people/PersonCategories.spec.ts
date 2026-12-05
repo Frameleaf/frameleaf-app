@@ -73,7 +73,7 @@ describe('PersonCategories (FL-874)', () => {
     const current = person(['friends']);
     vi.mocked(setPersonCategories).mockResolvedValue({ categoryIds: ['friends', 'family'] });
     const onPersonChange = vi.fn();
-    render(PersonCategories, { person: current, onPersonChange });
+    const { rerender } = render(PersonCategories, { person: current, onPersonChange });
     await screen.findByText('Friends');
 
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_person_categories_choose }));
@@ -86,6 +86,11 @@ describe('PersonCategories (FL-874)', () => {
     await waitFor(() =>
       expect(onPersonChange).toHaveBeenCalledWith({ ...current, categoryIds: ['friends', 'family'] }),
     );
+
+    // the page hands the saved person back: the ticks stay open for the next one
+    await rerender({ person: { ...current, categoryIds: ['friends', 'family'] }, onPersonChange });
+    expect(screen.getByRole('checkbox', { name: 'Family' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Work' })).not.toBeChecked();
   });
 
   it('says in place when a tick was not saved', async () => {
