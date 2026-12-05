@@ -453,7 +453,14 @@ describe('AlbumHeader', () => {
       const names = (group: string) => labels(menu.getByRole('group', { name: group }));
       expect(names('Organise')).toEqual(['New album']);
       expect(names('Export')).toEqual(['Export originals and metadata…']);
-      expect(names('Album settings')).toEqual(['Edit details', 'Icon and colour…', 'Select cover', 'Options']);
+      expect(names('Album settings')).toEqual([
+        'Edit details',
+        'Icon and colour…',
+        'Select cover',
+        'Options',
+        // FL-846: the owner of a plain album may hand it on
+        'Transfer ownership…',
+      ]);
       const all = labels(screen.getByRole('menu', { name: 'More actions' }));
       expect(all.slice(0, 3)).toEqual(['Slideshow', 'Make a movie', 'Download']);
       expect(all.indexOf('Download')).toBeLessThan(all.indexOf('New album'));

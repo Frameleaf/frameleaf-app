@@ -45,7 +45,7 @@
   /* A panel-coloured squircle ring separates the overlapping photos; a mask clips any shadow. */
   .avatar {
     display: inline-flex;
-    padding: 2px;
+    padding: var(--fl-space-half);
     background: var(--fl-panel);
   }
   .face {

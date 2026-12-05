@@ -218,8 +218,8 @@
 <style>
   .drill {
     display: grid;
-    gap: 20px;
-    padding: 24px;
+    gap: var(--fl-space-5);
+    padding: var(--fl-space-6);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -239,7 +239,7 @@
     font-weight: 600;
   }
   .head p {
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
     line-height: 1.55;
   }
@@ -267,7 +267,7 @@
     margin: 0;
   }
   .facts div {
-    padding: 14px var(--fl-space-4);
+    padding: var(--fl-space-4);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-control);
   }
@@ -276,7 +276,7 @@
     font-size: var(--fl-font-small);
   }
   dd {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
     font-weight: 600;
     overflow-wrap: anywhere;
   }

@@ -19,7 +19,7 @@
   // the server. Everything links to the page that fixes it.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import { formatBytes } from './presentation';
+  import { formatBytes, libraryCheckSummary } from './presentation';
   import { CONTAINERS, fromApi, hostOf, suggestionsFor, summary, type ApiOverride, type ContainerId } from './container-catalog';
 
   let { dashboard, installation, storage, snapshots, updates, running, healthy, api, go } = $props<{
@@ -64,6 +64,9 @@
           action: 'Open Storage',
           screen: 'storage',
         });
+    // FL-973: the library check after the last update found something; going back is on Updates.
+    if (dashboard.rollback?.check?.state === 'attention')
+      items.push({ tone: 'warning', icon: 'warning', title: 'Something looks different since the update', detail: `${libraryCheckSummary(dashboard.rollback.check.findings)} Going back to ${dashboard.rollback.to.replace(/^frameleaf-v?/, '')} is on Updates.`, action: 'Open Updates', screen: 'updates' });
     if (!latest) items.push({ tone: 'warning', icon: 'shield', title: 'No recovery point yet', detail: 'Make one now so the database can be put back if something goes wrong.', action: 'Open Recovery points', screen: 'backups' });
     else if (ageDays(latest.time) > 7)
       items.push({ tone: 'warning', icon: 'shield', title: `No recovery point since ${when(latest.time)}`, detail: 'Manager makes them when you ask and before updates. Make one now so recent changes are safe.', action: 'Open Recovery points', screen: 'backups' });

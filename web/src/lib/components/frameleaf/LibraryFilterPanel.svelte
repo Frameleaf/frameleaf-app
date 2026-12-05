@@ -168,12 +168,12 @@
   }
   /* The panel's own parts at the template's insets (18px), its list scrolling between them. */
   .fl-library-filters :global(.filter-panel > header) {
-    padding: var(--fl-space-4) 18px;
+    padding: var(--fl-space-4) var(--fl-space-5);
     border-bottom: 1px solid var(--fl-border);
   }
   .fl-library-filters :global(.filter-panel > .scroll) {
     flex: 1 1 auto;
-    padding: 0 18px;
+    padding: 0 var(--fl-space-5);
   }
   .fl-library-filters :global(.filter-panel > footer) {
     padding: var(--fl-space-3);

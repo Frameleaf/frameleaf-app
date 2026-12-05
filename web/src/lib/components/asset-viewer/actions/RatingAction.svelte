@@ -240,7 +240,7 @@
   .fl-rating-popover {
     position: fixed;
     z-index: 6;
-    padding: 10px 12px;
+    padding: var(--fl-space-3);
     background: var(--fl-viewer-raised);
     border: 1px solid var(--fl-viewer-border);
     border-radius: var(--fl-radius-card);
@@ -259,7 +259,7 @@
   .fl-stars {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
 
   .fl-stars button {
@@ -287,8 +287,8 @@
 
   .fl-stars .fl-stars-clear {
     width: auto;
-    margin-inline-start: 6px;
-    padding: 0 10px;
+    margin-inline-start: var(--fl-space-2);
+    padding: 0 var(--fl-space-3);
     font: inherit;
     font-size: var(--fl-font-small);
     color: var(--fl-viewer-muted);

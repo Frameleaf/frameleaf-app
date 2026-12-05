@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNamesLine } from '$lib/utils/place-names';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { formatApproximateDate } from '$lib/frameleaf/approximate-date';
   import { SlideshowMetadataOverlayMode, slideshowStore } from '$lib/stores/slideshow.store';
@@ -30,9 +31,7 @@
       formatLuxon(dateTime, DateTime.DATE_MED_WITH_WEEKDAY),
   );
 
-  const locationString = $derived(
-    [asset.exifInfo?.city, asset.exifInfo?.state, asset.exifInfo?.country].filter(Boolean).join(', '),
-  );
+  const locationString = $derived(placeNamesLine(asset.exifInfo));
 
   const shouldShow = $derived.by(() => {
     if (!$slideshowShowMetadataOverlay) {

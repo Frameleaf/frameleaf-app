@@ -6,7 +6,7 @@
 | Directions | none (any stored direction is ignored) |
 | Duration (frames) | default 30, min 10, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 A regular pentagon hole, point up, grows from the frame centre; B is seen through it, A outside.
@@ -32,6 +32,9 @@ Straight edges; clip edges decided at pixel centres [T6].
 
 ## Alpha
 See shared section.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. The opacities of the two layers (B at 0.9 + 0.1p, A dimmed by outgoingDim·p) are weights: they change coverage, not brightness, and the straight colour of each clip is its linear light.
 
 ## Notes
 - Full coverage when s ≥ max(0.293893·W + 0.404508·H, 0.475528·W + 0.154508·H, 0.5·H) / 0.809017; always reached before p = 1 (16:9 → 0.4795; 9:16 → 0.4857; 1:1 → 0.5954).

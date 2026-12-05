@@ -6,7 +6,7 @@
 | Directions | none (any stored direction is ignored) |
 | Duration (frames) | default 30, min 10, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 A horizontal almond / eye-shaped (lens) hole with pointed left and right ends grows from the frame centre; B is seen through it, A outside. Portrait and square frames are not fully cleared at p = 1.
@@ -36,6 +36,9 @@ Clip edges decided at pixel centres [T6]. The two cubics are curved outlines: fl
 
 ## Alpha
 See shared section.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. The opacities of the two layers (B at 0.9 + 0.1p, A dimmed by outgoingDim·p) are weights: they change coverage, not brightness, and the straight colour of each clip is its linear light.
 
 ## Notes
 - **End-state coverage (observed, numeric):** the frame is fully inside the eye once the corner (W/2, H/2) relative to the centre is inside the lens. p_full: 1920×1080 → 0.742; 1440×1080 → 0.921; 2560×1080 → 0.617. Never reached for 1:1 (≈ 11 % of the frame — top and bottom bands — still A at p = 1), 3:4 or 9:16 (≈ 9.5 % still A). Pop at the end where not reached (implementation-defined).

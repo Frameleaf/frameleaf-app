@@ -613,16 +613,6 @@ export class AssetRestorationService {
       }
     }
     const destinations = await this.batchDestinations(photoOperation, eligible);
-    if (allowHandTinted && tinted.count > 0) {
-      // Frameleaf Cloud has no override yet, so a batch with hand-tinted prints in it stays at home.
-      for (const row of destinations) {
-        if (row.kind === MlDestinationKind.FrameleafCloud && row.available) {
-          row.available = false;
-          row.refusal = MlAdmissionRefusal.WorkloadNotServed;
-          row.refusalDetail = 'Frameleaf Cloud cannot include hand-tinted prints yet';
-        }
-      }
-    }
     const summary = {
       batchId: dto.batchId ?? randomUUID(),
       operation: dto.operation,
@@ -633,7 +623,7 @@ export class AssetRestorationService {
       destinations,
     };
     if (!dto.confirm) {
-      await this.quoteCloud(auth, photoOperation, eligible, destinations);
+      await this.quoteCloud(auth, photoOperation, eligible, destinations, allowHandTinted);
       return { ...summary, queued: 0 };
     }
 
@@ -662,6 +652,7 @@ export class AssetRestorationService {
         destinationId: chosen.id,
         maxCostUsd: dto.maxCostUsd,
         consentVersion: dto.consentVersion,
+        allowHandTinted,
       });
       return { ...summary, queued };
     }
@@ -690,6 +681,7 @@ export class AssetRestorationService {
     photoOperation: RestorationPhotoOperation,
     eligible: RestorationSource[],
     destinations: AssetRestorationBatchResponseDto['destinations'],
+    allowHandTinted: boolean,
   ) {
     const cloud = destinations.find((row) => row.kind === MlDestinationKind.FrameleafCloud && row.available);
     if (!cloud) {
@@ -702,6 +694,8 @@ export class AssetRestorationService {
             photoOperation,
             eligible.map(({ id }) => id),
             cloud.id,
+            undefined,
+            allowHandTinted,
           )
         : { refusal: 'None of these photos can be sent' };
     if ('refusal' in quote) {

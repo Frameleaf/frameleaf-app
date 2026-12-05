@@ -6,7 +6,7 @@
 | Directions | from-left, from-right, from-top, from-bottom |
 | Duration (frames) | default 30, min 5, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 A single straight edge sweeps across the frame from the named side; B is revealed behind it starting at that side. Neither image moves; A is only cropped.
@@ -42,6 +42,9 @@ The sweeping edge is a clip edge at a fractional coordinate, decided at pixel ce
 
 ## Alpha
 Background transparent. Opaque inputs → opaque output.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. Every pixel is inside the clip or outside it [T6], so each weight is 0 or 1 and each pixel is one clip's linear light.
 
 ## Notes
 - Default-direction mismatch between editor UI and renderer: see Directions.

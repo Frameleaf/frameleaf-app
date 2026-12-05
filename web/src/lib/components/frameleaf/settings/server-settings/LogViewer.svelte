@@ -636,7 +636,7 @@
     align-items: flex-start;
     gap: var(--fl-space-3);
     margin: 0;
-    padding: 14px 18px;
+    padding: var(--fl-space-4) var(--fl-space-5);
     color: var(--fl-muted);
     line-height: 1.5;
     border: 1px solid var(--fl-border);
@@ -644,7 +644,7 @@
   }
   .promise :global(svg) {
     flex: none;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-accent);
   }
   /* A card like the kit's sections (prototype `bk2-section ops-logs`). */
@@ -789,7 +789,7 @@
     display: grid;
     justify-items: center;
     gap: var(--fl-space-2);
-    padding: 40px var(--fl-space-6);
+    padding: var(--fl-space-10) var(--fl-space-6);
     color: var(--fl-muted);
     text-align: center;
     border: 1px dashed var(--fl-border);
@@ -837,7 +837,7 @@
     }
     .lines button {
       grid-template-columns: auto minmax(0, 1fr);
-      gap: 6px var(--fl-space-3);
+      gap: var(--fl-space-2) var(--fl-space-3);
       padding: var(--fl-space-3);
     }
     .where,

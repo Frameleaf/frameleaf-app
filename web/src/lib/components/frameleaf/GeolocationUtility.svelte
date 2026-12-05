@@ -526,7 +526,7 @@
   }
   .places {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     margin: 0;
     padding: 0;
     list-style: none;

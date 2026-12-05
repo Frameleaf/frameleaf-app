@@ -120,9 +120,9 @@
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    gap: 12px;
-    padding: 16px;
-    margin-bottom: 16px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4);
+    margin-bottom: var(--fl-space-4);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-card);
   }
@@ -130,7 +130,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
     text-align: center;
   }
@@ -164,7 +164,7 @@
     border-radius: 50%;
   }
   .hint {
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
     color: var(--fl-muted);
     line-height: 1.5;
   }

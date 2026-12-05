@@ -144,9 +144,9 @@
   .an-hero {
     display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-    gap: 28px;
-    margin: 18px 0;
-    padding: 28px;
+    gap: var(--fl-space-8);
+    margin: var(--fl-space-5) 0;
+    padding: var(--fl-space-8);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-sheet);
@@ -157,7 +157,7 @@
     }
   }
   .an-kicker {
-    margin: 0 0 6px;
+    margin: 0 0 var(--fl-space-2);
     color: var(--fl-accent);
     font-size: 11px;
     font-weight: 600;
@@ -173,7 +173,7 @@
     line-height: 0.95;
   }
   .line {
-    margin: 12px 0 0;
+    margin: var(--fl-space-3) 0 0;
     color: var(--fl-muted);
     font-size: 15px;
   }
@@ -183,16 +183,16 @@
   .an-facts {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin: 22px 0 0;
+    gap: var(--fl-space-2);
+    margin: var(--fl-space-6) 0 0;
     padding: 0;
     list-style: none;
   }
   .an-facts li {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-3);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-pill);
     font-size: 12px;
@@ -204,14 +204,14 @@
   .kpis {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .kpi {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-width: 0;
-    padding: 16px;
+    padding: var(--fl-space-4);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-card);
   }
@@ -236,12 +236,12 @@
   .kpi-ring {
     flex-direction: row;
     align-items: center;
-    gap: 14px;
+    gap: var(--fl-space-4);
   }
   .kpi-ring > div {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .split {
@@ -264,7 +264,7 @@
   }
   @container (max-width: 520px) {
     .an-hero {
-      padding: 20px;
+      padding: var(--fl-space-5);
     }
     .kpis {
       grid-template-columns: minmax(0, 1fr);

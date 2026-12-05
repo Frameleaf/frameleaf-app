@@ -664,6 +664,25 @@ const nestItem = (context: Context, stack: Stack, trackId: string, from: number,
   return { item, sound };
 };
 
+/** 29.97 and 59.94, the rates drop-frame timecode exists for. */
+const isDropFrameRate = (rate: StudioFrameRate) => rate.den === 1001 && (rate.num === 30_000 || rate.num === 60_000);
+
+/**
+ * The sequence's timecode (FL-1560, protocol 14.3.7): its start in project frames, within a day, and
+ * drop-frame labels where the rate has them. Nothing when it starts at zero without drop-frame.
+ */
+const sequenceTimecode = (timeline: Timeline, rate: StudioFrameRate) => {
+  const start = timeline.startTimecode;
+  if (!start || !Number.isFinite(start.seconds)) {
+    return null;
+  }
+  const nominal = Math.round(rate.num / rate.den);
+  const dropFrame = start.dropFrame === true && isDropFrameRate(rate);
+  const day = nominal * 86_400 - (dropFrame ? (nominal / 15) * (1440 - 144) : 0);
+  const startFrame = ((Math.round((start.seconds * rate.num) / rate.den) % day) + day) % day;
+  return startFrame > 0 || dropFrame ? { startFrame, ...(dropFrame && { dropFrame: true }) } : null;
+};
+
 /** One timeline as a Studio project, and what changed on the way. */
 export const mapInterchangeTimeline = (timeline: Timeline, options: InterchangeMapOptions) => {
   const losses: InterchangeLoss[] = [];
@@ -705,6 +724,7 @@ export const mapInterchangeTimeline = (timeline: Timeline, options: InterchangeM
     markers: context.markers.toSorted((a, b) => (a as { frame: number }).frame - (b as { frame: number }).frame),
     transitions: built.transitions,
     compositions: context.compositions,
+    timecode: sequenceTimecode(timeline, rate),
   });
   return { graph, losses: losses.toSorted((a, b) => a.at - b.at) };
 };

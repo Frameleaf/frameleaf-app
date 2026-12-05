@@ -6,7 +6,7 @@
 | Directions | none |
 | Duration (frames) | default 18, min 6, max 45 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 A short "morph-cut" style dissolve for hiding jump cuts: both clips are warped in opposite directions by a smooth noise field (mostly horizontal, banded), slightly softened and nudged sideways, while a cross-fade centred on the midpoint swaps them. The warp fades out near the frame borders and vanishes at both ends.
@@ -50,6 +50,9 @@ Warped positions are clamped to the frame (edge-extend); the edge fade F brings 
 
 ## Alpha
 All operations are linear on premultiplied values; output converted to straight alpha per [T2].
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. Its noise warp, softening and cross-fade act on the encoding, so an SDR source in an HDR project draws as in an SDR project, decoded.
 
 ## Notes
 - Endpoints (SDR float route): e = 0 at p = 0 and 1, so warp, drift and softening are zero and warpMix = 0. For σ ≤ 16/9 (w ≤ 0.5) t is exactly 0 at p = 0 and 1 at p = 1, giving A and B. For σ > 16/9 the cross-fade window extends beyond [0, 1] and the endpoints are not pure: at σ = 2 (w = 0.54), t(0) = smoothstep(−0.04, 1.04, 0) ≈ 0.0040 and t(1) ≈ 0.9960 (implementation-defined, observed).

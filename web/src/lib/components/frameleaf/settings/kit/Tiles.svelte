@@ -91,7 +91,7 @@
     align-items: center;
     column-gap: var(--fl-space-3);
     min-height: 56px;
-    padding: 10px var(--fl-space-4);
+    padding: var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-control);
   }
   .is-list button[aria-pressed='true'] {

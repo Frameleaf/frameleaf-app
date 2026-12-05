@@ -299,7 +299,7 @@
     gap: 0.5rem;
     padding: 0.25rem 0.625rem;
     border-radius: 999px;
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: rgb(0 0 0 / 45%);
     font-size: var(--fl-font-small);
     white-space: nowrap;
@@ -315,7 +315,7 @@
   .fmh-fill {
     display: block;
     block-size: 100%;
-    background: #fff;
+    background: var(--fl-viewer-text);
     transition: inline-size 200ms linear;
   }
   @media (prefers-reduced-motion: reduce) {
@@ -326,7 +326,7 @@
   .fmh-error {
     flex-basis: 100%;
     margin: 0;
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: var(--fl-font-small);
     text-shadow: 0 1px 2px rgb(0 0 0 / 60%);
   }

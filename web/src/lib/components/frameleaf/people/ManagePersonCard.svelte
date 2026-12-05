@@ -57,8 +57,8 @@
     align-items: center;
     width: 100%;
     height: 100%;
-    gap: 10px;
-    padding: 18px 10px 14px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-5) var(--fl-space-3) var(--fl-space-4);
     background: var(--fl-panel);
     color: var(--fl-text);
     border: 1px solid transparent;

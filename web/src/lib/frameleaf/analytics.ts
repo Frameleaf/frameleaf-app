@@ -91,12 +91,21 @@ export const analyticsTables = (
   metric: GrowthMetric,
   t: Translate,
 ): AnalyticsTable[] => {
+  // FL-1455: a window that reaches back before the first nightly reading says, row by row, which
+  // values were rebuilt from today's items and which were read. Other windows keep their two columns.
+  const rebuilt = hasRebuiltGrowth(report);
+  const source = (row: AnalyticsBucketDto) =>
+    row.rebuilt
+      ? t('frameleaf_analytics_source_rebuilt')
+      : row.observedAt === null
+        ? t('frameleaf_analytics_not_observed')
+        : t('frameleaf_analytics_source_reading');
   const growth: AnalyticsTable = {
     id: 'growth',
     title: t('frameleaf_analytics_growth'),
     measurementScope: selection,
-    columns:
-      metric === 'storage'
+    columns: [
+      ...((metric === 'storage'
         ? [
             { label: t('frameleaf_analytics_col_through'), unit: 'date' },
             { label: t('frameleaf_analytics_physical_originals'), unit: 'GB' },
@@ -105,10 +114,15 @@ export const analyticsTables = (
         : [
             { label: t('frameleaf_analytics_col_through'), unit: 'date' },
             { label: t('frameleaf_analytics_col_items'), unit: 'items' },
-          ],
-    rows: report.series.map((row) =>
-      metric === 'storage' ? [row.through, toGB(row.physicalBytes), toGB(row.logicalBytes)] : [row.through, row.items],
-    ),
+          ]) satisfies AnalyticsColumn[]),
+      ...(rebuilt ? [{ label: t('frameleaf_analytics_col_source'), unit: 'text' } satisfies AnalyticsColumn] : []),
+    ],
+    rows: report.series.map((row) => [
+      ...(metric === 'storage'
+        ? [row.through, toGB(row.physicalBytes), toGB(row.logicalBytes)]
+        : [row.through, row.items]),
+      ...(rebuilt ? [source(row)] : []),
+    ]),
   };
 
   const arrivals: AnalyticsTable = {
@@ -867,6 +881,27 @@ export const calendarWeeks = (days: AnalyticsDayDto[], kind: CalendarKind): Cale
 };
 
 // ── States ────────────────────────────────────────────────────────────────
+
+/** Whether any growth bucket in the window was rebuilt from today's items rather than read (FL-1455). */
+export const hasRebuiltGrowth = (report: AnalyticsReportResponseDto) => report.series.some((row) => row.rebuilt);
+
+/**
+ * The leading run of rebuilt growth buckets, as bucket indexes, and the day the first nightly reading
+ * covers; null when nothing in the window was rebuilt. The server rebuilds only buckets that end
+ * before the first reading, so they always form one run at the start of the window.
+ */
+export const rebuiltGrowthRun = (report: AnalyticsReportResponseDto) => {
+  const first = report.series.findIndex((row) => row.rebuilt);
+  if (first === -1) {
+    return null;
+  }
+  let last = first;
+  while (report.series[last + 1]?.rebuilt) {
+    last++;
+  }
+  const reading = report.series.slice(last + 1).find((row) => row.observedAt !== null && !row.rebuilt);
+  return { from: first, to: last, firstReading: reading?.through ?? null };
+};
 
 /** Whether growth history can be drawn at all, and why not. */
 export const historyNotice = (report: AnalyticsReportResponseDto) => {

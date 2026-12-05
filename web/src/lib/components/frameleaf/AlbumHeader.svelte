@@ -33,6 +33,7 @@
   import { getAssetMediaUrl } from '$lib/utils';
   import {
     canEdit,
+    canTransfer,
     isOwner,
     monthSpan,
     othersOf,
@@ -83,6 +84,7 @@
     mdiAccountClockOutline,
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
+    mdiAccountSwitchOutline,
     mdiAlertOutline,
     mdiCheck,
     mdiChevronDown,
@@ -386,6 +388,11 @@
   let optionsOpen = $state(false);
   let deleteOpen = $state(false);
   let leaveOpen = $state(false);
+  /** FL-846: hand the album or space to someone else. */
+  let transferOpen = $state(false);
+  /** Loaded the first time it is opened, and kept for its closing animation. */
+  let transferRequested = $state(false);
+  const canTransferAlbum = $derived(canTransfer(album, currentUserId));
   let createOpen = $state(false);
   /** Where New album lands: inside a collection, or next to a plain album in its own collection. */
   let createParentId = $state<string | null>(null);
@@ -1170,6 +1177,18 @@
                 {$t('options')}
               </MenuItem>
             {/if}
+            {#if canTransferAlbum}
+              <!-- FL-846 (prototype CollectionHeader "transfer"): to a member or a partner. -->
+              <MenuItem
+                onSelect={() => {
+                  transferRequested = true;
+                  transferOpen = true;
+                }}
+              >
+                <Icon icon={mdiAccountSwitchOutline} size="18" />
+                {$t('frameleaf_album_transfer_menu')}
+              </MenuItem>
+            {/if}
           </div>
         {/if}
         <!-- One separator, above the danger item, and only when something is above it. -->
@@ -1257,6 +1276,13 @@
 {/if}
 
 <AlbumShareDialog {album} bind:open={shareOpen} onChanged={onRefresh} onLeave={() => (leaveOpen = true)} />
+{#if canTransferAlbum}
+  {#if transferRequested}
+    {#await import('$lib/components/frameleaf/AlbumTransferDialog.svelte') then { default: AlbumTransferDialog }}
+      <AlbumTransferDialog {album} bind:open={transferOpen} onTransferred={onRefresh} />
+    {/await}
+  {/if}
+{/if}
 {#if moveOpen}
   <AlbumMoveDialog
     bind:open={moveOpen}
@@ -1446,7 +1472,7 @@
   }
   .consequences li > :global(svg) {
     flex-shrink: 0;
-    margin-block-start: 2px;
+    margin-block-start: var(--fl-space-half);
     color: var(--fl-teal, var(--fl-accent));
   }
   .consequences li.warn > :global(svg) {
@@ -1456,7 +1482,7 @@
   .sub-card {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
     color: var(--fl-text);
     text-decoration: none;
@@ -1490,7 +1516,7 @@
   .sub-name {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
     font-size: 0.8125rem;
   }
@@ -1862,7 +1888,7 @@
     grid-template-rows: auto auto;
     align-content: center;
     column-gap: var(--fl-space-3);
-    row-gap: 2px;
+    row-gap: var(--fl-space-half);
     padding: var(--fl-space-2);
     border: 1px solid var(--fl-border);
   }
@@ -2045,6 +2071,6 @@
   /* FL-707 P1: one top padding above every library-side page heading (28px, 16px on phones);
      the page area already adds 8px. */
   .album-header {
-    padding-top: calc(var(--fl-page-top) - 8px);
+    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
 </style>

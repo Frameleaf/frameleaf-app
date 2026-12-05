@@ -124,6 +124,23 @@ describe('the bulk controller', () => {
     expect(controller.undo).toBeNull();
   });
 
+  it('takes moved items off the album page, and keeps them there when the move is undone (FL-846)', async () => {
+    api.moveAlbumAssets = vi.fn().mockResolvedValue([
+      { id: 'a', success: true },
+      { id: 'b', success: true },
+    ]);
+    await controller.run('move-to-album', ['a', 'b'], { albumId: 'from', targetAlbumId: 'to' });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'mutated', removedIds: ['a', 'b'] });
+
+    dispatch.mockClear();
+    await controller.undo!.run();
+    expect(api.moveAlbumAssets).toHaveBeenLastCalledWith({
+      id: 'to',
+      albumMoveAssetsDto: { targetAlbumId: 'from', assetIds: ['a', 'b'] },
+    });
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'mutated' }));
+  });
+
   it('runs a small selection here, with undo, and never queues a job', async () => {
     const ids = Array.from({ length: DURABLE_BULK_THRESHOLD }, (_, index) => `id-${index}`);
     // Undo reverses only items known to have changed (FL-529).

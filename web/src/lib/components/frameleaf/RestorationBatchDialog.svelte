@@ -318,7 +318,7 @@
   }
   label span:not(.cost) {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .place {
     flex: 1;
