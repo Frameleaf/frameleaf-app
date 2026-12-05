@@ -75,6 +75,7 @@ describe(ICloudSyncService.name, () => {
     defer: vi.fn(),
     transportRecovered: vi.fn(),
     counts: vi.fn(),
+    renew: vi.fn().mockResolvedValue(undefined),
     get: vi.fn(),
     list: vi.fn(),
     create: vi.fn(),

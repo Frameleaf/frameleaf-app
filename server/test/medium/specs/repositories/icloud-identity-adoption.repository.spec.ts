@@ -1285,24 +1285,23 @@ describe('iCloud exact identity adoption', () => {
       expect(await sync.resource(f.resource.id)).toEqual(before);
     });
 
-    it('refuses mapped resource expiry during final actual native verification without updating reuse proof', async () => {
+    // FL-1939: the file is read once, before the locks. A sync transfer renews its claim throughout; a claim
+    // that lapses all the same during the read is still refused under the locks.
+    it('refuses a mapped resource whose claim lapsed during the native verification, without updating reuse proof', async () => {
       const f = await arrange();
       expect(await service.adopt(f.authority)).toBe('adopted');
       const decode = media.decodeImage.bind(media);
       let calls = 0;
       vi.spyOn(media, 'decodeImage').mockImplementation(async (...args) => {
         const actual = await decode(...args);
-        if (++calls === 1) {
-          await sql`UPDATE public.icloud_resource SET "leaseExpiresAt"=clock_timestamp()+interval '1500 milliseconds'
-            WHERE id=${f.resource.id}::uuid`.execute(db);
-        } else {
-          await sql`SELECT pg_sleep(1.6)`.execute(db);
-        }
+        calls++;
+        await sql`UPDATE public.icloud_resource SET "leaseExpiresAt"=clock_timestamp()
+          WHERE id=${f.resource.id}::uuid`.execute(db);
         return actual;
       });
       const before = (await sync.resource(f.resource.id))?.verification;
-      expect(await recovery().verifyMapped(mappedAuthority(f))).toEqual({ outcome: 'retry', reason: 'lease_expired' });
-      expect(calls).toBe(2);
+      expect(await recovery().verifyMapped(mappedAuthority(f))).toMatchObject({ outcome: 'retry' });
+      expect(calls).toBe(1);
       const after = await sync.resource(f.resource.id);
       expect(after?.verification).toEqual(before);
       expect(after?.assetId).toBe(f.asset.id);

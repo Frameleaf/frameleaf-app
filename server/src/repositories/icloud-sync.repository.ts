@@ -926,6 +926,11 @@ export class ICloudSyncRepository {
         .then(({ rows }) => rows[0]);
     });
   }
+  /** Keeps an item's claim while work on it goes on after its download: checking, copying, committing. */
+  async renew(resource: ICloudResource): Promise<void> {
+    await sql`UPDATE public.icloud_resource SET "leaseExpiresAt" = now() + interval '30 minutes'
+      WHERE id = ${resource.id}::uuid AND "leaseToken" = ${resource.leaseToken}::uuid`.execute(this.db);
+  }
   async progress(
     resource: ICloudResource,
     values: Partial<
