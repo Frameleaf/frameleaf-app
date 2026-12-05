@@ -122,7 +122,8 @@ const setup = async () => {
       await writeFile(path, bytes);
       return bytes.length;
     });
-  const row = (id: string) => db.selectFrom('media_operation').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
+  const row = (id: string) =>
+    db.selectFrom('media_operation').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
   return { ctx, user, auth, sut, storage, upload, uploadFile, row, keepEditorOriginal };
 };
 
@@ -169,7 +170,9 @@ describe('Studio editor import job (FL-1542)', () => {
       .select(['id', 'importedFromDigest'])
       .where('importOperationId', '=', jobs[0].id)
       .execute();
-    expect(saved).toEqual([{ id: built.build!.projectId, importedFromDigest: expect.stringMatching(/^editor:finalcut:/) }]);
+    expect(saved).toEqual([
+      { id: built.build!.projectId, importedFromDigest: expect.stringMatching(/^editor:finalcut:/) },
+    ]);
     expect(keepEditorOriginal).toHaveBeenCalledWith(expect.anything(), built.build!.projectId, jobs[0].id, {
       path: expect.any(String),
       size: fcpxml.length,

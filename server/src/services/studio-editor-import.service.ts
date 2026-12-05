@@ -428,7 +428,9 @@ export class StudioEditorImportService {
       fileName,
       notes,
       notices,
-      original: original ? { id: original.id, fileName: original.fileName, sizeBytes: Number(original.sizeBytes) } : null,
+      original: original
+        ? { id: original.id, fileName: original.fileName, sizeBytes: Number(original.sizeBytes) }
+        : null,
     };
   }
 

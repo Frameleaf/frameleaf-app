@@ -554,7 +554,12 @@ describe(StudioEditorImportService.name, () => {
   });
 
   it('still imports a project whose file could not be kept with it', async () => {
-    const { sut, operations, projectImports, storage } = setup({ ...checkSnapshot, stage: 'build', timeline: 0, media: [] });
+    const { sut, operations, projectImports, storage } = setup({
+      ...checkSnapshot,
+      stage: 'build',
+      timeline: 0,
+      media: [],
+    });
     projectImports.keepEditorOriginal.mockRejectedValue(new Error('This file would take you over your storage quota'));
     await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
     expect(operations.fail).not.toHaveBeenCalled();
@@ -570,7 +575,11 @@ describe(StudioEditorImportService.name, () => {
     expect(storage.copyFile).toHaveBeenCalledWith(kept.path, upload.path);
     expect(projects.finalizeUpload).toHaveBeenCalledWith(
       uploadId,
-      expect.objectContaining({ digest: kept.checksum, originalFileName: 'Lake day.fcpxml', manifest: { kind: 'studio-editor-import' } }),
+      expect.objectContaining({
+        digest: kept.checksum,
+        originalFileName: 'Lake day.fcpxml',
+        manifest: { kind: 'studio-editor-import' },
+      }),
     );
     expect(operations.create).toHaveBeenCalledWith(
       expect.objectContaining({ snapshot: expect.objectContaining({ stage: 'check', uploadId }) }),
