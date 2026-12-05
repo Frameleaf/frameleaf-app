@@ -39,6 +39,11 @@ export const bulkActionGroups: readonly BulkActionGroup[] = [
 ];
 
 export type BulkActionId =
+  /**
+   * FL-837: "Add to my library" on someone else's items in a shared album or space. The bar runs it
+   * itself (`$lib/frameleaf/add-to-library`): it makes the person's own copies and has its own toasts.
+   */
+  | 'add-to-library'
   | 'favorite'
   | 'unfavorite'
   | 'add-to-album'
@@ -208,6 +213,12 @@ const asAssets = (context: BulkActionContext): BulkAsset[] =>
 export const ownedAssets = (assets: BulkAsset[], currentUserId?: string): BulkAsset[] =>
   currentUserId ? assets.filter((asset) => !asset.ownerId || asset.ownerId === currentUserId) : assets;
 
+/** FL-837: loaded assets someone else owns, which Add to my library copies. Needs a signed-in user. */
+export const foreignAssets = (assets: BulkAsset[], currentUserId?: string): BulkAsset[] =>
+  currentUserId
+    ? assets.filter((asset) => !!asset.ownerId && asset.ownerId !== currentUserId && !asset.isLocked && !asset.isTrashed)
+    : [];
+
 /** The single photo/video pair that can become a Live Photo, or null. */
 export const livePhotoPair = (assets: BulkAsset[]): { photoId: string; videoId: string } | null => {
   const photos = assets.filter((asset) => !asset.isVideo);
@@ -250,6 +261,15 @@ export const bulkActions = (context: BulkActionContext = {}): BulkAction[] => {
 
   const rows: (Omit<BulkAction, 'danger' | 'dialog' | 'confirm' | 'undoable' | 'albumId'> &
     Partial<Pick<BulkAction, 'danger' | 'dialog' | 'confirm' | 'undoable'>>)[] = [
+    {
+      id: 'add-to-library',
+      labelKey: 'frameleaf_bulk_add_to_library',
+      icon: 'mdiImagePlusOutline',
+      group: 'primary',
+      // FL-837: first on a selection that holds someone else's items, for a signed-in person. It needs
+      // the loaded items to know whose they are; Locked items never travel this way (the server).
+      available: live && resolved && foreignAssets(assets, context.currentUserId).length > 0,
+    },
     {
       id: 'favorite',
       labelKey: 'frameleaf_bulk_favorite',
@@ -551,6 +571,7 @@ export const bulkActionById = (actions: BulkAction[]): Partial<Record<BulkAction
 
 /** The actions the bar shows as buttons; everything else sits in the More menu. */
 export const PRIMARY_BULK_ACTIONS: readonly BulkActionId[] = [
+  'add-to-library',
   'favorite',
   'add-to-album',
   'create-shared-link',

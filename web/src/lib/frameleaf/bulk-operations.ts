@@ -1247,6 +1247,10 @@ export const runBulkAction = async (
     case 'send-copy': {
       throw new Error('send-copy is not a bulk operation: send copies through the selection bar');
     }
+    /* FL-837: Add to my library makes the person's own copies, from the selection bar. */
+    case 'add-to-library': {
+      throw new Error('add-to-library is not a bulk operation: add to the library through the selection bar');
+    }
 
     /* The preservation export dialog creates its own durable job (FL-74); like send-copy, never here. */
     case 'repair-colourise': {

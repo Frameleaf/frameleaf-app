@@ -21,6 +21,7 @@
     livePhotoPair,
     menuBulkActions,
     primaryBulkActions,
+    foreignAssets,
     selectedStackIds,
     type BulkAction,
     type BulkActionContext,
@@ -33,6 +34,7 @@
   import { isTypingTarget } from '$lib/frameleaf/library-shortcuts';
   import { selectionForPreservation } from '$lib/frameleaf/preservation';
   import { canSendCopies, sendCopiesWithFeedback, sendCopyPermitted } from '$lib/frameleaf/send-copy';
+  import { addToLibraryWithFeedback } from '$lib/frameleaf/add-to-library';
   import type { BulkOperationRecord } from '$lib/frameleaf/library-session';
   import { SharedLinkType } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
@@ -56,6 +58,7 @@
     mdiImageEditOutline,
     mdiImageMultipleOutline,
     mdiImageOutline,
+    mdiImagePlusOutline,
     mdiLayersOutline,
     mdiLayersPlus,
     mdiLinkOff,
@@ -99,6 +102,7 @@
     mdiImageEditOutline,
     mdiImageMultipleOutline,
     mdiImageOutline,
+    mdiImagePlusOutline,
     mdiLayersOutline,
     mdiLayersPlus,
     mdiLinkOff,
@@ -139,7 +143,7 @@
    * the same weight.
    */
   /** SelectionBar.jsx `LABELLED`: the everyday actions that keep their name beside the icon. */
-  const LABELLED = new Set<BulkActionId>(['add-to-album', 'create-shared-link', 'restore']);
+  const LABELLED = new Set<BulkActionId>(['add-to-library', 'add-to-album', 'create-shared-link', 'restore']);
   let {
     count = 0,
     /** Total matching the current scope, for the "Select all n" offer. Null while unknown. */
@@ -337,6 +341,12 @@
     if (action.dialog || action.confirm) {
       dialog = id;
       dialogOpen = true;
+      return;
+    }
+    if (id === 'add-to-library') {
+      // FL-837: the person's own copies of someone else's items, with their own toasts. Only the items
+      // the bar knows are someone else's are sent; the person's own are already in their library.
+      void addToLibraryWithFeedback(foreignAssets(assets, context.currentUserId).map((asset) => asset.id));
       return;
     }
     if (id === 'send-copy') {
