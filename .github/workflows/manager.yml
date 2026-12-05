@@ -33,7 +33,7 @@ on:
       tag:
         description: Manager component version matching manager/package.json
         type: string
-        default: manager-v1.3.3
+        default: manager-v1.3.4
 permissions:
   contents: read
 concurrency:
