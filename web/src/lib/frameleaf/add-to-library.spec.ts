@@ -98,6 +98,7 @@ describe('outcomeMessage', () => {
 });
 
 describe('addToLibraryWithFeedback', () => {
+  beforeEach(() => vi.spyOn(toastManager, 'open').mockImplementation(() => {}));
   afterEach(() => vi.restoreAllMocks());
 
   it('offers Show in my library once something was added', async () => {

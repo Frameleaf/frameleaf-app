@@ -79,6 +79,6 @@ export const toastUndo = (message: string, onUndo: () => unknown, timeout = TOAS
  */
 export const stickyToast = (item: ToastShow): (() => void) => {
   const toast = { component: Toast, props: { ...item } as ToastShow & { onClose?: () => void } };
-  toastManager.show(toast as unknown as ToastItem, { timeout: 0, closable: true });
+  toastManager.open(toast as unknown as ToastItem, { timeout: 0, closable: true });
   return () => toast.props.onClose?.();
 };
