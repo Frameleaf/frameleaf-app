@@ -142,7 +142,7 @@
     gap: var(--fl-space-2);
     /* The box hangs out by its inset and border, so the name itself lines up with the line under it. */
     max-inline-size: calc(100% + var(--fl-space-2) + 1px);
-    margin-inline-start: calc(var(--fl-space-2) * -1 - 1px);
+    margin-inline-start: calc(var(--fl-space-2) * -1 - 1px); /* fl-tokens-allow: hairline under the 2px step */
     padding: var(--fl-space-half) var(--fl-space-2);
     text-align: start;
     font: inherit;
@@ -179,7 +179,7 @@
     inline-size: 100%;
     max-inline-size: 36rem;
     /* The same inset and overhang as the heading's button, so the name does not move when it becomes a field. */
-    margin-inline-start: calc(var(--fl-space-2) * -1 - 1px);
+    margin-inline-start: calc(var(--fl-space-2) * -1 - 1px); /* fl-tokens-allow: hairline under the 2px step */
     padding: var(--fl-space-half) var(--fl-space-2);
     font: inherit;
     font-size: 30px;

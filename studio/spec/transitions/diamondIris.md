@@ -6,7 +6,7 @@
 | Directions | none (any stored direction is ignored) |
 | Duration (frames) | default 30, min 10, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 A diamond (square rotated 45°, equal width and height in pixels) hole grows from the frame centre; B is seen through it, A outside.
@@ -32,6 +32,9 @@ See shared section.
 
 ## Alpha
 See shared section.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. The opacities of the two layers (B at 0.9 + 0.1p, A dimmed by outgoingDim·p) are weights: they change coverage, not brightness, and the straight colour of each clip is its linear light.
 
 ## Notes
 - Full coverage when W/2 + H/2 ≤ s: p_full = (W + H) / (2.9 · max(W, H)); always ≤ 1 (16:9 → 0.5388; 1:1 → 0.6897; 9:16 → 0.5388).

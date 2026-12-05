@@ -260,7 +260,7 @@
     /* Four columns and the preview fit a 1440px window without scrolling sideways. */
     flex: 0 0 214px;
     margin: 0;
-    padding: 6px;
+    padding: var(--fl-space-2);
     overflow-y: auto;
     list-style: none;
     scrollbar-width: thin;
@@ -271,9 +271,9 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 48px;
-    padding: 5px var(--fl-space-1) 5px var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-1) var(--fl-space-2) var(--fl-space-2);
     border-radius: var(--fl-radius-control);
     cursor: pointer;
     /* A column can list hundreds of folders; rows out of view are not laid out or painted. */
@@ -321,7 +321,7 @@
     display: flex;
     flex: 0 0 304px;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--fl-space-4);
     padding: var(--fl-space-4);
     overflow-y: auto;
     border-inline-start: 1px solid var(--fl-border);
@@ -342,7 +342,7 @@
     overflow-wrap: anywhere;
   }
   .about {
-    margin: -10px 0 0;
+    margin: calc(-1 * var(--fl-space-3)) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -354,7 +354,7 @@
   .facts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px 14px;
+    gap: var(--fl-space-3) var(--fl-space-4);
     margin: 0;
   }
   .facts dt {
@@ -362,7 +362,7 @@
     font-size: var(--fl-font-micro);
   }
   .facts dd {
-    margin: 1px 0 0;
+    margin: 1px 0 0; /* fl-tokens-allow: hairline under the 2px step */
     font-size: var(--fl-font-callout);
     font-variant-numeric: tabular-nums;
   }
@@ -393,7 +393,7 @@
     }
     .preview {
       flex-basis: 248px;
-      padding: 14px;
+      padding: var(--fl-space-4);
     }
   }
 </style>

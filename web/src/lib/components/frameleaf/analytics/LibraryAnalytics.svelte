@@ -1029,8 +1029,8 @@
   .rebuilt-note {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    margin-top: 12px;
+    gap: var(--fl-space-3);
+    margin-top: var(--fl-space-3);
   }
   .rebuilt-note strong {
     color: var(--fl-text);
@@ -1040,7 +1040,7 @@
     flex: none;
     width: 14px;
     height: 14px;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     border: 1px solid var(--fl-border);
     border-radius: 3px;
     background: repeating-linear-gradient(

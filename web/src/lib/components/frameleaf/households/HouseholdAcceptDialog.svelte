@@ -176,7 +176,7 @@
   }
   .error :global(svg) {
     flex-shrink: 0;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
   }
   .preview {
     display: flex;

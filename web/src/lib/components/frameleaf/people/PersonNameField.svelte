@@ -196,7 +196,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     width: 100%;
     max-width: 320px;
   }
@@ -204,7 +204,7 @@
     flex: 1;
     min-width: 0;
     min-height: 34px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     font-size: var(--fl-font-size);
   }
@@ -230,7 +230,7 @@
     z-index: 31;
     max-height: 240px;
     margin: 0;
-    padding: 6px;
+    padding: var(--fl-space-2);
     overflow: auto;
     list-style: none;
     background: var(--fl-panel);
@@ -241,9 +241,9 @@
   .suggestions li {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 44px;
-    padding: 6px var(--fl-space-2);
+    padding: var(--fl-space-2);
     color: var(--fl-text);
     border-radius: var(--fl-radius-control);
     cursor: pointer;

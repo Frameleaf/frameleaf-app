@@ -6,7 +6,7 @@
 | Directions | none (any stored direction is ignored) |
 | Duration (frames) | default 30, min 10, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 A five-pointed star hole, one point straight up, grows from the frame centre; B is seen through it, A outside.
@@ -43,6 +43,9 @@ Straight edges; clip edges decided at pixel centres [T6].
 
 ## Alpha
 See shared section.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. Every pixel is inside the clip or outside it [T6], so each weight is 0 or 1 and each pixel is one clip's linear light.
 
 ## Notes
 - **End-state coverage (numeric):** full coverage from p_full ≈ 0.863 for 16:9, 9:16, 4:3 and 21:9. Not reached for 1:1 or 3:4 frames: at p = 1 A remains in tiny slivers at the frame boundary between star points (≈ 0.3 % of a square frame) — a small pop at the end (implementation-defined, observed).

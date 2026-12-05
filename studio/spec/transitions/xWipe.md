@@ -6,7 +6,7 @@
 | Directions | none (any stored direction is ignored) |
 | Duration (frames) | default 30, min 5, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 An "X" made of the frame's two diagonals is erased out of A as two thick strokes whose width grows with p; B shows through the X. For most aspect ratios the X does **not** fully cover the frame at p = 1 (see Notes).
@@ -40,6 +40,9 @@ Stroke edges are anti-aliased by coverage [T6, Strokes]: c is the fraction of th
 
 ## Alpha
 Background transparent. Opaque inputs → opaque output.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. The erasing stroke's anti-aliased edge gives partial weights wA there; elsewhere each pixel is one clip's linear light.
 
 ## Notes
 - **Incomplete coverage at p = 1 (implementation-defined, observed):** the frame points farthest from both diagonals are the four edge midpoints, at distance W·H / (2D) from each diagonal. The half-width at p = 1 is 0.18·D. A therefore survives at p = 1 in four small triangles at the edge midpoints unless W·H ≤ 0.36·(W² + H²), i.e. unless the aspect ratio a = W/H satisfies a ≥ 2.3527 or a ≤ 0.42504. Examples at p = 1: 1920×1080 → A remains in triangles spanning x ∈ [808.8, 1111.2] and 85 px deep at the top and bottom edges, and spanning y ∈ [455, 625] and 151 px deep at the left and right edges (≈ 2.5 % of the frame in total); 1:1 → ≈ 7.7 %; 4:3 → ≈ 6.25 %; 2560×1080 → fully covered. The next frame after the transition shows B only, so this is a visible pop. Reproduce it; do not "fix" it.

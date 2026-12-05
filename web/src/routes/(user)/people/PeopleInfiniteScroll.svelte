@@ -181,7 +181,7 @@
   .managed-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 14px;
+    gap: var(--fl-space-4);
   }
   /* FL-1801: the whole list's height, with the mounted rows at their own size at the top of what is left. */
   .windowed {

@@ -173,14 +173,14 @@
   .fl-dr-sheet-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(300px, 40%);
-    gap: 18px;
+    gap: var(--fl-space-5);
     height: 100%;
     min-height: 0;
   }
   .fl-dr-sheet-side {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 0;
   }
   .fl-dr-sheet-toolbar {
@@ -200,7 +200,7 @@
     align-content: start;
     gap: var(--fl-space-2);
     min-height: 0;
-    padding: 3px;
+    padding: var(--fl-space-1);
     overflow: auto;
     scrollbar-width: thin;
   }
@@ -234,7 +234,7 @@
     position: absolute;
     bottom: 5px;
     left: 5px;
-    padding: 1px 6px;
+    padding: 1px var(--fl-space-2); /* fl-tokens-allow: hairline under the 2px step */
     font-size: var(--fl-font-micro);
     color: var(--fl-viewer-text);
     background: color-mix(in srgb, var(--fl-viewer-canvas) 70%, transparent);

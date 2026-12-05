@@ -490,7 +490,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);
-    margin-bottom: 22px;
+    margin-bottom: var(--fl-space-6);
   }
   .raw-care-header p {
     margin: 0;
@@ -507,7 +507,7 @@
   .raw-care h1 {
     font-size: 28px;
     font-weight: 700;
-    margin: 5px 0 6px;
+    margin: var(--fl-space-2) 0;
     letter-spacing: -0.8px;
   }
   .raw-muted {
@@ -520,7 +520,7 @@
     color: var(--fl-accent);
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-small);
     white-space: nowrap;
   }
@@ -539,8 +539,8 @@
   .raw-core-note {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 17px var(--fl-space-5);
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-5);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -555,7 +555,7 @@
   .raw-core-note p {
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
-    margin: 5px 0 0;
+    margin: var(--fl-space-2) 0 0;
     max-width: 640px;
     line-height: 1.6;
   }
@@ -566,7 +566,7 @@
   }
   .raw-tabs {
     display: flex;
-    gap: 22px;
+    gap: var(--fl-space-6);
     align-items: center;
     margin: var(--fl-space-6) 0 var(--fl-space-5);
     border-bottom: 1px solid var(--fl-border);
@@ -604,7 +604,7 @@
   .raw-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
   }
   .raw-list > button {
@@ -616,7 +616,7 @@
     border-radius: var(--fl-radius-card);
     background: transparent;
     color: var(--fl-text);
-    padding: 10px;
+    padding: var(--fl-space-3);
     cursor: pointer;
     font: inherit;
   }
@@ -654,18 +654,18 @@
   }
   .raw-list small {
     color: var(--fl-muted);
-    margin: 5px 0 var(--fl-space-2);
+    margin: var(--fl-space-2) 0;
     font-size: var(--fl-font-micro);
   }
   .raw-list-more {
     font-size: var(--fl-font-micro);
-    padding: var(--fl-space-2) 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
   }
   .raw-status {
     display: inline-flex;
     align-items: center;
     border-radius: var(--fl-radius-sm);
-    padding: var(--fl-space-1) 7px;
+    padding: var(--fl-space-1) var(--fl-space-2);
     font-size: 10px;
     color: var(--fl-muted);
     background: var(--fl-raised);
@@ -698,9 +698,9 @@
     bottom: 14px;
     left: 14px;
     border-radius: var(--fl-radius-sm);
-    background: #111b;
-    color: #fff;
-    padding: 6px 9px;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 73%, transparent);
+    color: var(--fl-viewer-text);
+    padding: var(--fl-space-2) var(--fl-space-3);
     font-size: 10px;
   }
   .raw-zoom-button {
@@ -712,9 +712,9 @@
     gap: var(--fl-space-2);
     padding: 0.4375rem 0.75rem;
     border-radius: var(--fl-radius-control);
-    background: #101416cc;
-    color: #fff;
-    border: 1px solid #ffffff36;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 80%, transparent);
+    color: var(--fl-viewer-text);
+    border: 1px solid color-mix(in srgb, var(--fl-viewer-text) 21%, transparent);
     cursor: pointer;
   }
   .raw-zoom-button:disabled {
@@ -736,7 +736,7 @@
     overflow-wrap: anywhere;
   }
   .raw-provenance p {
-    margin: 5px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-micro);
   }
@@ -744,14 +744,14 @@
     font-size: var(--fl-font-small);
     line-height: 1.6;
     color: var(--fl-muted);
-    margin: 14px 0;
+    margin: var(--fl-space-4) 0;
   }
   .raw-detail dl {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--fl-space-3);
     font-size: var(--fl-font-micro);
-    padding: 0 0 17px;
+    padding: 0 0 var(--fl-space-5);
     margin: 0;
   }
   .raw-detail dl > div {
@@ -767,7 +767,7 @@
     margin: 0;
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--fl-space-2);
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -781,8 +781,8 @@
     border-radius: var(--fl-radius-card);
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 14px 18px;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-4) var(--fl-space-5);
     margin-bottom: var(--fl-space-5);
     background: var(--fl-panel);
   }
@@ -790,7 +790,7 @@
     font-size: var(--fl-font-small);
   }
   .raw-job p {
-    margin: 5px 0 var(--fl-space-2);
+    margin: var(--fl-space-2) 0;
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
   }
@@ -821,12 +821,12 @@
     width: 100%;
     border-collapse: collapse;
     font-size: var(--fl-font-small);
-    margin: 22px 0;
+    margin: var(--fl-space-6) 0;
     text-align: start;
   }
   .raw-formats td,
   .raw-formats th {
-    padding: 15px;
+    padding: var(--fl-space-4);
     border-bottom: 1px solid var(--fl-border);
   }
   .raw-formats th {
@@ -838,13 +838,13 @@
     display: block;
     font-size: 10px;
     color: var(--fl-muted);
-    margin-top: 5px;
+    margin-top: var(--fl-space-2);
   }
   .raw-matrix-note,
   .raw-repair-note {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     color: var(--fl-muted);
   }
   .raw-matrix-note {
@@ -852,7 +852,7 @@
   }
   .raw-repair-note {
     font-size: var(--fl-font-micro);
-    padding: 14px;
+    padding: var(--fl-space-4);
     margin-top: var(--fl-space-4);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-sm);
@@ -892,7 +892,7 @@
       max-width: none;
     }
     .raw-core-note {
-      padding: 14px;
+      padding: var(--fl-space-4);
     }
     .raw-tabs {
       flex-wrap: wrap;

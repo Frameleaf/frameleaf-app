@@ -5,6 +5,7 @@
   import PublicViewerShell from '$lib/components/frameleaf/PublicViewerShell.svelte';
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
   import Portal from '$lib/elements/Portal.svelte';
+  import { addToLibraryWithFeedback, linkSource } from '$lib/frameleaf/add-to-library';
   import { namedArchiveName } from '$lib/frameleaf/archive-name';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { sendCopiesWithFeedback } from '$lib/frameleaf/send-copy';
@@ -173,6 +174,7 @@
   onDownloadAll={() => handlePromiseError(handleDownloadAlbum(album))}
   onDownloadSelected={downloadSelected}
   onSendCopy={() => void sendCopiesWithFeedback([...librarySession.selection])}
+  onAddToLibrary={() => void addToLibraryWithFeedback([...librarySession.selection], linkSource(sharedLink))}
   onSelectAll={() => handlePromiseError(selectAll())}
   onClear={() => librarySession.clearSelection()}
 >

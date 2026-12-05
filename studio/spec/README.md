@@ -70,11 +70,11 @@ Pages cite these by tag.
 
 **[C3] SDR domain.** In an SDR project, colour values are sRGB-encoded (non-linear) BT.709 R′G′B′ with straight (non-premultiplied) alpha, nominally 0 … 1. Production renders effects into binary16 RGBA textures (each pass rounds its output to binary16); a legacy route uses 8-bit textures. The effects of a stack run in array order, each reading the previous output; a disabled entry is skipped. Unless a page says otherwise, an effect's SDR result is stored as computed, and any clamping is the page's own.
 
-**[C4] HDR domain.** In an HDR project, values are **linear** display-referred BT.709, straight alpha, 1.0 = 203 cd/m², signed, limited to ±65504 (the binary16 range). Only 21 effects render: brightness, contrast, exposure, saturation, temperature, vibrance, grayscale, sepia, invert, box blur, gaussian blur, motion blur, pixelate, twirl, wave, bulge, curves, LUT, colour wheels, chroma key and sharpen. If a stack holds any other enabled effect, the engine refuses to render the frame (`HdrRenderUnavailableError`), and a native client must refuse too and not substitute an SDR render. Pages give the exact HDR behaviour. Three helpers recur:
+**[C4] HDR domain.** In an HDR project, values are **linear** display-referred BT.709, straight alpha, 1.0 = 203 cd/m², signed, limited to ±65504 (the binary16 range). Only 24 effects render: brightness, contrast, exposure, saturation, temperature, vibrance, grayscale, sepia, invert, box blur, gaussian blur, motion blur, pixelate, twirl, wave, bulge, curves, LUT, colour wheels, chroma key, sharpen, ASC CDL, lift gamma gain and hue curves (and the LUT files kept with a project, `effects/gpu-lut.md`). If a stack holds any other enabled effect, the engine refuses to render the frame (`HdrRenderUnavailableError`), and a native client must refuse too and not substitute an SDR render. Pages give the exact HDR behaviour. Three helpers recur:
 
 - **PB(q)**, the premultiplied bilinear tap at uv q: x = q.u·W − 0.5, y = q.v·H − 0.5; x0 = floor(x), y0 = floor(y), fx = x − x0, fy = y − y0. For dx, dy ∈ {0, 1}, take texel T = F(clamp(x0 + dx, 0, W−1), clamp(y0 + dy, 0, H−1)) with weight ω = (dx ? fx : 1 − fx)·(dy ? fy : 1 − fy). PB(q) = Σ ω·(T.r·T.a, T.g·T.a, T.b·T.a, T.a), in full float precision.
 - **HDR-OUT(r, g, b, a)** for an accumulated premultiplied colour: α = clamp(a, 0, 1); κ = α rounded to the nearest binary16 value, ties to even, keeping binary16 subnormals (multiples of 2⁻²⁴; anything at or below 2⁻²⁵ becomes 0). If κ ≤ 0 the output is (0, 0, 0, 0); otherwise (clamp(r/a), clamp(g/a), clamp(b/a), κ) with clamp to ±65504, dividing by the unrounded a.
-- **GRADE**, the rule of the grades whose parameters are authored on display-encoded values (curves, LUT, colour wheels and chroma key; FL-1556): each linear channel v is encoded, E = SRGB(v) of `hdr.md` H5 (the extended sRGB curve, odd, so defined for every real), the page's SDR arithmetic runs on E with the changes its HDR section names, and each output channel is SRGB⁻¹ of the result, limited to ±65504. SRGB⁻¹ is the curve every SDR source is decoded with on ingest (H11), so an SDR source in an HDR project is graded as in an SDR project, up to binary32 rounding and the texture unit's weight steps [C2], and then stays in linear light; encoded 1.0 is reference white, and light above it reaches encoded values above 1 (about 5.3 at the PQ peak, working value 49.26). Sharpen is not a GRADE: it filters linear light like the blurs.
+- **GRADE**, the rule of the grades whose parameters are authored on display-encoded values (curves, LUT, colour wheels, chroma key, ASC CDL, lift gamma gain and hue curves; FL-1556): each linear channel v is encoded, E = SRGB(v) of `hdr.md` H5 (the extended sRGB curve, odd, so defined for every real), the page's SDR arithmetic runs on E with the changes its HDR section names, and each output channel is SRGB⁻¹ of the result, limited to ±65504. SRGB⁻¹ is the curve every SDR source is decoded with on ingest (H11), so an SDR source in an HDR project is graded as in an SDR project, up to binary32 rounding and the texture unit's weight steps [C2], and then stays in linear light; encoded 1.0 is reference white, and light above it reaches encoded values above 1 (about 5.3 at the PQ peak, working value 49.26). Sharpen is not a GRADE: it filters linear light like the blurs.
 
 **[C5] Alpha.** Inputs are straight alpha. Each page states how alpha is produced and what RGB is written where alpha is 0. The final output of an effect stack is composited with premultiplied alpha, so RGB under alpha 0 is never visible, although it can bleed into later spatial effects of the same stack.
 
@@ -128,7 +128,7 @@ All of this is computed in binary64 and is exact: `goldens/transitions.json` hol
 
 **[T4] Property sanitising.** A declared numeric property that is not a finite number falls back to its default; a finite one is clamped to [min, max]. A declared colour that is not three finite numbers falls back to its default. An undeclared property is kept only when it is a finite number (some renderers read such hidden properties, and their pages list them with their defaults). Duration: a non-finite value draws as 30 frames; otherwise its whole frames, at least 1. Alignment: non-finite draws as 0.5; otherwise it is clamped to [0, 1].
 
-**[T5] HDR.** In an HDR project 13 transitions render: additiveDissolve, dissolve, fade, nonAdditiveDissolve, dipToColorDissolve, blurDissolve, wipe, slide, iris, clockWipe, flip, pixelate and radialBlur. Each only selects, moves, scales or mixes the two clips' pixels (dipToColorDissolve also mixes in a colour), so each runs its page's arithmetic on the GPU route, on linear working values [C4], with these rules:
+**[T5] HDR.** Every transition renders in an HDR project, by one of three routes: linear (this rule), encoded [T7] or mask [T8]; each page's HDR section names its route. 15 GPU transitions take the linear route: additiveDissolve, dissolve, fade, nonAdditiveDissolve, dipToColorDissolve, blurDissolve, wipe, slide, iris, clockWipe, flip, pixelate, radialBlur, crossZoom and cubeSpin. Each only selects, moves, scales or mixes the two clips' pixels (dipToColorDissolve also mixes in a colour, cubeSpin opaque black), so each runs its page's arithmetic on the GPU route, on linear working values [C4], with these rules:
 
 - A and B are sanitised and premultiplied texel by texel before any filtered sampling, as in T2: alpha is clamped to [0, 1], a texel with alpha 0 becomes (0, 0, 0, 0) whatever its RGB, and the premultiplied texel is stored as binary16.
 - No clamp a page names for SDR applies (to [0, 1], or to at most 1): light above reference white and negative components are kept. A page's clamp of alpha to [0, 1] still applies.
@@ -136,7 +136,24 @@ All of this is computed in binary64 and is exact: `goldens/transitions.json` hol
 - p ≤ 0 draws A and p ≥ 1 draws B, exactly, whatever the page says of its SDR endpoints.
 - Output: κ = the page's alpha rounded to binary16 as in HDR-OUT [C4]; κ ≤ 0 gives (0, 0, 0, 0); otherwise each RGB channel is divided by the unrounded alpha and limited to ±65504, with alpha κ. additiveDissolve follows its own contract (`../additive-hdr-contract.md`), which differs only in not limiting RGB.
 
-Every other transition is refused (`HdrRenderUnavailableError`), and a native client must refuse too: the eight stylised or noise-driven GPU transitions (smoothCut, sparkles, glitch, chromatic, liquidDistort, lensWarpZoom, lightLeakBurn and filmGateSlip), whose glows, edge light, per-channel splits and HASH-driven warps have no defined meaning in linear light yet, and the 23 Canvas 2D transitions, which have no float route. A transition inside a nested composition is refused whatever its id, and so is the instance that holds it. The HDR goldens (`domain: "hdr"` in `goldens/transitions.json`) render every case of the 13 on two linear inputs (`hdrA`, `hdrB`) with highlights to 8, negative components, partial and zero coverage and hidden RGB under zero alpha, and pin each of the eight GPU refusals.
+No transition is refused for its id. A frame still refuses (`hdr.md` H16) when a transition's clips need an operator that has no HDR route, and an HDR project never draws a transition through an 8-bit texture. A transition inside a nested composition is drawn as a cut in either working range (no route draws a transition inside an instance at this revision), so it no longer refuses the instance. The HDR goldens (`domain: "hdr"` in `goldens/transitions.json`) render every case of every transition, by its route, on two linear inputs (`hdrA`, `hdrB`) with highlights to 8, negative components, partial and zero coverage and hidden RGB under zero alpha.
+
+**[T7] HDR, encoded route.** Ten GPU transitions are authored against display-encoded values: the stylised and noise-driven smoothCut, sparkles, glitch, chromatic, liquidDistort, lensWarpZoom, lightLeakBurn and filmGateSlip (glows, edge light, per-channel splits, HASH-driven warps and thresholds measured on the encoding), pagePeel (a paper-white flap and an encoded shade) and filmDissolve (which decodes and re-encodes the sRGB curve itself). In an HDR project each runs its page's arithmetic on the extended sRGB encoding of the working values, like the grades (GRADE [C4]):
+
+- A and B are sanitised as in T5 (alpha clamped to [0, 1]; alpha 0 gives (0, 0, 0, 0)); then each texel is premultiplied as (SRGB(r)·α, SRGB(g)·α, SRGB(b)·α, α), with SRGB of `hdr.md` H5 (odd, so negative components keep their sign), and stored as binary16, before any filtered sampling.
+- The page's fragment runs on those inputs with no SDR clamp (as T5), and with its constants and authored colours unchanged: they keep their display-encoded meaning.
+- Output: κ as in T5; κ ≤ 0 gives (0, 0, 0, 0); otherwise each RGB channel is SRGB⁻¹ of the channel divided by the unrounded alpha, limited to ±65504, with alpha κ.
+- p ≤ 0 draws A and p ≥ 1 draws B, exactly, by the linear route of dissolve (T5).
+
+So an SDR source in an HDR project draws as in an SDR project up to binary16 rounding of its encoding, decoded, and light above reference white keeps its encoded excess (encoded 1 is reference white).
+
+**[T8] HDR, mask route.** The 23 transitions drawn with Canvas 2D (the irises, shapes and wipes other than the GPU ones, barnDoor and split) all draw B and then A over it, each untransformed over the whole frame, with A limited by a clip path or an erasing stroke and each layer by a constant opacity. In an HDR project they mix the linear clips with the weights of that drawing:
+
+- wA(x) is the alpha the page's Canvas 2D drawing leaves at pixel x when A is an opaque white W × H picture and B a transparent one; wB(x) the alpha when B is opaque white and A transparent. Each is the 8-bit value of the drawing divided by 255, so its geometry is the page's, edges by T6.
+- A and B are sanitised and premultiplied as in T5 and read at the pixel, unfiltered: out = wA·A + wB·B·(1 − wA·α_A), premultiplied, on linear light, with no clamp.
+- Output and endpoints as in T5: p ≤ 0 draws A and p ≥ 1 draws B, exactly.
+
+Where both weights are 0 or 1 this is the SDR drawing's choice of clip at that pixel; where a page's opacity ramp makes a weight partial, the mix is of linear light and coverage, not of encoded values.
 
 **Routes.** 25 transitions have a GPU shader and are drawn by it whenever WebGPU is available, in preview and export: fade, wipe, slide, flip, clockWipe, iris, dissolve, additiveDissolve, blurDissolve, dipToColorDissolve, nonAdditiveDissolve, smoothCut, sparkles, glitch, pixelate, chromatic, radialBlur, liquidDistort, lensWarpZoom, lightLeakBurn, filmGateSlip, filmDissolve, crossZoom, cubeSpin and pagePeel. Their Canvas 2D fallbacks (used only without WebGPU) are not the contract. The other 23 are drawn with Canvas 2D in every case, and their pages specify the drawing as layers, transforms and exact clip geometry.
 
@@ -169,8 +186,8 @@ Other canvas backends may anti-alias clip edges; where the two measured backends
 `index.json` is the machine-readable index. Coverage at this revision:
 
 <!-- index:start (generated by render-goldens.browser.mjs --write) -->
-- **Effects:** 57 specified, 55 fully and 2 partly (`gpu-fluted-glass`, `gpu-ascii`). Goldens: 577 cases, of which 456 are pixel, 10 edge and 75 statistical, plus 36 HDR refusals.
-- **Transitions:** 48 specified, 43 fully and 5 partly (`radialWipe`, `eyeIris`, `ovalIris`, `heartShape`, `lensWarpZoom`); 25 on the GPU route and 23 on Canvas 2D; 13 render in linear HDR. Goldens: 478 cases, of which 333 are pixel, 46 edge and 87 statistical, plus 12 HDR refusals and 112 progress-curve values.
+- **Effects:** 57 specified, 55 fully and 2 partly (`gpu-fluted-glass`, `gpu-ascii`). Goldens: 598 cases, of which 480 are pixel, 10 edge and 75 statistical, plus 33 HDR refusals.
+- **Transitions:** 48 specified, 43 fully and 5 partly (`radialWipe`, `eyeIris`, `ovalIris`, `heartShape`, `lensWarpZoom`); 25 on the GPU route and 23 on Canvas 2D; all 48 render in HDR (15 on linear light, 10 on their sRGB encoding, 23 by the mask route). Goldens: 730 cases, of which 460 are pixel, 99 edge and 171 statistical, plus 0 HDR refusals and 112 progress-curve values.
 
 | Effect | Category | HDR | Status | Goldens (pixel / edge / statistical) |
 | --- | --- | --- | --- | --- |
@@ -228,60 +245,60 @@ Other canvas backends may anti-alias clip edges; where the two measured backends
 | [`gpu-pixel-sort`](effects/gpu-pixel-sort.md) | stylize | refused | full | 8 / 0 / 0 |
 | [`gpu-pixel-sort-hq`](effects/gpu-pixel-sort-hq.md) | stylize | refused | full | 5 / 0 / 0 |
 | [`gpu-chroma-key`](effects/gpu-chroma-key.md) | keying | linear | full | 10 / 0 / 0 |
-| [`gpu-cdl`](effects/gpu-cdl.md) | color | refused | full | 11 / 0 / 0 |
-| [`gpu-lift-gamma-gain`](effects/gpu-lift-gamma-gain.md) | color | refused | full | 10 / 0 / 0 |
-| [`gpu-hue-curves`](effects/gpu-hue-curves.md) | color | refused | full | 3 / 0 / 0 |
+| [`gpu-cdl`](effects/gpu-cdl.md) | color | linear | full | 22 / 0 / 0 |
+| [`gpu-lift-gamma-gain`](effects/gpu-lift-gamma-gain.md) | color | linear | full | 20 / 0 / 0 |
+| [`gpu-hue-curves`](effects/gpu-hue-curves.md) | color | linear | full | 6 / 0 / 0 |
 
 | Transition | Category | Route | HDR | Status | Goldens (pixel / edge / statistical) |
 | --- | --- | --- | --- | --- | --- |
 | [`fade`](transitions/fade.md) | basic | GPU | linear | full | 10 / 0 / 0 |
-| [`barnDoor`](transitions/barnDoor.md) | motion | Canvas 2D | refused | full | 5 / 0 / 0 |
-| [`split`](transitions/split.md) | motion | Canvas 2D | refused | full | 2 / 3 / 0 |
+| [`barnDoor`](transitions/barnDoor.md) | motion | Canvas 2D | mask | full | 10 / 0 / 0 |
+| [`split`](transitions/split.md) | motion | Canvas 2D | mask | full | 4 / 6 / 0 |
 | [`wipe`](transitions/wipe.md) | motion | GPU | linear | full | 28 / 0 / 0 |
-| [`bandWipe`](transitions/bandWipe.md) | wipe | Canvas 2D | refused | full | 2 / 1 / 2 |
-| [`centerWipe`](transitions/centerWipe.md) | wipe | Canvas 2D | refused | full | 5 / 0 / 0 |
+| [`bandWipe`](transitions/bandWipe.md) | wipe | Canvas 2D | mask | full | 4 / 1 / 5 |
+| [`centerWipe`](transitions/centerWipe.md) | wipe | Canvas 2D | mask | full | 10 / 0 / 0 |
 | [`clockWipe`](transitions/clockWipe.md) | wipe | GPU | linear | full | 12 / 0 / 0 |
-| [`edgeWipe`](transitions/edgeWipe.md) | wipe | Canvas 2D | refused | full | 14 / 0 / 0 |
-| [`radialWipe`](transitions/radialWipe.md) | wipe | Canvas 2D | refused | partial | 2 / 0 / 3 |
-| [`spiralWipe`](transitions/spiralWipe.md) | wipe | Canvas 2D | refused | full | 1 / 1 / 3 |
-| [`venetianBlindWipe`](transitions/venetianBlindWipe.md) | wipe | Canvas 2D | refused | full | 2 / 0 / 3 |
-| [`xWipe`](transitions/xWipe.md) | wipe | Canvas 2D | refused | full | 0 / 5 / 0 |
+| [`edgeWipe`](transitions/edgeWipe.md) | wipe | Canvas 2D | mask | full | 28 / 0 / 0 |
+| [`radialWipe`](transitions/radialWipe.md) | wipe | Canvas 2D | mask | partial | 4 / 0 / 6 |
+| [`spiralWipe`](transitions/spiralWipe.md) | wipe | Canvas 2D | mask | full | 3 / 3 / 4 |
+| [`venetianBlindWipe`](transitions/venetianBlindWipe.md) | wipe | Canvas 2D | mask | full | 4 / 0 / 6 |
+| [`xWipe`](transitions/xWipe.md) | wipe | Canvas 2D | mask | full | 2 / 8 / 0 |
 | [`slide`](transitions/slide.md) | motion | GPU | linear | full | 28 / 0 / 0 |
 | [`flip`](transitions/flip.md) | custom | GPU | linear | full | 28 / 0 / 0 |
 | [`iris`](transitions/iris.md) | iris | GPU | linear | full | 12 / 0 / 0 |
-| [`arrowIris`](transitions/arrowIris.md) | iris | Canvas 2D | refused | full | 1 / 5 / 0 |
-| [`crossIris`](transitions/crossIris.md) | iris | Canvas 2D | refused | full | 3 / 2 / 1 |
-| [`diamondIris`](transitions/diamondIris.md) | iris | Canvas 2D | refused | full | 3 / 3 / 0 |
-| [`eyeIris`](transitions/eyeIris.md) | iris | Canvas 2D | refused | partial | 3 / 3 / 0 |
-| [`hexagonIris`](transitions/hexagonIris.md) | iris | Canvas 2D | refused | full | 5 / 1 / 0 |
-| [`ovalIris`](transitions/ovalIris.md) | iris | Canvas 2D | refused | partial | 5 / 1 / 0 |
-| [`pentagonIris`](transitions/pentagonIris.md) | iris | Canvas 2D | refused | full | 5 / 1 / 0 |
-| [`squareIris`](transitions/squareIris.md) | iris | Canvas 2D | refused | full | 5 / 1 / 0 |
-| [`triangleIris`](transitions/triangleIris.md) | iris | Canvas 2D | refused | full | 2 / 4 / 0 |
-| [`boxShape`](transitions/boxShape.md) | shape | Canvas 2D | refused | full | 2 / 3 / 0 |
-| [`heartShape`](transitions/heartShape.md) | shape | Canvas 2D | refused | partial | 3 / 2 / 0 |
-| [`starShape`](transitions/starShape.md) | shape | Canvas 2D | refused | full | 2 / 3 / 0 |
-| [`triangleLeftShape`](transitions/triangleLeftShape.md) | shape | Canvas 2D | refused | full | 2 / 3 / 0 |
-| [`triangleRightShape`](transitions/triangleRightShape.md) | shape | Canvas 2D | refused | full | 2 / 3 / 0 |
+| [`arrowIris`](transitions/arrowIris.md) | iris | Canvas 2D | mask | full | 3 / 9 / 0 |
+| [`crossIris`](transitions/crossIris.md) | iris | Canvas 2D | mask | full | 6 / 5 / 1 |
+| [`diamondIris`](transitions/diamondIris.md) | iris | Canvas 2D | mask | full | 6 / 6 / 0 |
+| [`eyeIris`](transitions/eyeIris.md) | iris | Canvas 2D | mask | partial | 6 / 6 / 0 |
+| [`hexagonIris`](transitions/hexagonIris.md) | iris | Canvas 2D | mask | full | 10 / 2 / 0 |
+| [`ovalIris`](transitions/ovalIris.md) | iris | Canvas 2D | mask | partial | 10 / 2 / 0 |
+| [`pentagonIris`](transitions/pentagonIris.md) | iris | Canvas 2D | mask | full | 10 / 2 / 0 |
+| [`squareIris`](transitions/squareIris.md) | iris | Canvas 2D | mask | full | 10 / 2 / 0 |
+| [`triangleIris`](transitions/triangleIris.md) | iris | Canvas 2D | mask | full | 4 / 8 / 0 |
+| [`boxShape`](transitions/boxShape.md) | shape | Canvas 2D | mask | full | 4 / 6 / 0 |
+| [`heartShape`](transitions/heartShape.md) | shape | Canvas 2D | mask | partial | 6 / 4 / 0 |
+| [`starShape`](transitions/starShape.md) | shape | Canvas 2D | mask | full | 4 / 6 / 0 |
+| [`triangleLeftShape`](transitions/triangleLeftShape.md) | shape | Canvas 2D | mask | full | 4 / 6 / 0 |
+| [`triangleRightShape`](transitions/triangleRightShape.md) | shape | Canvas 2D | mask | full | 4 / 6 / 0 |
 | [`dissolve`](transitions/dissolve.md) | dissolve | GPU | linear | full | 10 / 0 / 0 |
 | [`additiveDissolve`](transitions/additiveDissolve.md) | dissolve | GPU | linear | full | 10 / 0 / 0 |
 | [`blurDissolve`](transitions/blurDissolve.md) | dissolve | GPU | linear | full | 12 / 0 / 0 |
 | [`dipToColorDissolve`](transitions/dipToColorDissolve.md) | dissolve | GPU | linear | full | 12 / 0 / 0 |
 | [`nonAdditiveDissolve`](transitions/nonAdditiveDissolve.md) | dissolve | GPU | linear | full | 10 / 0 / 0 |
-| [`smoothCut`](transitions/smoothCut.md) | dissolve | GPU | refused | full | 0 / 0 / 6 |
-| [`sparkles`](transitions/sparkles.md) | custom | GPU | refused | full | 0 / 0 / 9 |
-| [`glitch`](transitions/glitch.md) | custom | GPU | refused | full | 0 / 0 / 8 |
+| [`smoothCut`](transitions/smoothCut.md) | dissolve | GPU | encoded | full | 0 / 0 / 12 |
+| [`sparkles`](transitions/sparkles.md) | custom | GPU | encoded | full | 0 / 0 / 18 |
+| [`glitch`](transitions/glitch.md) | custom | GPU | encoded | full | 0 / 0 / 16 |
 | [`pixelate`](transitions/pixelate.md) | custom | GPU | linear | full | 12 / 0 / 0 |
-| [`chromatic`](transitions/chromatic.md) | custom | GPU | refused | full | 16 / 0 / 0 |
+| [`chromatic`](transitions/chromatic.md) | custom | GPU | encoded | full | 28 / 4 / 0 |
 | [`radialBlur`](transitions/radialBlur.md) | custom | GPU | linear | full | 18 / 0 / 0 |
-| [`liquidDistort`](transitions/liquidDistort.md) | custom | GPU | refused | full | 0 / 0 / 20 |
-| [`lensWarpZoom`](transitions/lensWarpZoom.md) | custom | GPU | refused | partial | 11 / 0 / 0 |
-| [`lightLeakBurn`](transitions/lightLeakBurn.md) | custom | GPU | refused | full | 0 / 0 / 19 |
-| [`filmGateSlip`](transitions/filmGateSlip.md) | custom | GPU | refused | full | 0 / 0 / 12 |
-| [`filmDissolve`](transitions/filmDissolve.md) | dissolve | GPU | refused | full | 5 / 0 / 0 |
-| [`crossZoom`](transitions/crossZoom.md) | motion | GPU | refused | full | 6 / 0 / 0 |
-| [`cubeSpin`](transitions/cubeSpin.md) | flip | GPU | refused | full | 12 / 1 / 1 |
-| [`pagePeel`](transitions/pagePeel.md) | wipe | GPU | refused | full | 5 / 0 / 0 |
+| [`liquidDistort`](transitions/liquidDistort.md) | custom | GPU | encoded | full | 0 / 0 / 40 |
+| [`lensWarpZoom`](transitions/lensWarpZoom.md) | custom | GPU | encoded | partial | 21 / 1 / 0 |
+| [`lightLeakBurn`](transitions/lightLeakBurn.md) | custom | GPU | encoded | full | 0 / 0 / 38 |
+| [`filmGateSlip`](transitions/filmGateSlip.md) | custom | GPU | encoded | full | 0 / 0 / 24 |
+| [`filmDissolve`](transitions/filmDissolve.md) | dissolve | GPU | encoded | full | 10 / 0 / 0 |
+| [`crossZoom`](transitions/crossZoom.md) | motion | GPU | linear | full | 12 / 0 / 0 |
+| [`cubeSpin`](transitions/cubeSpin.md) | flip | GPU | linear | full | 21 / 6 / 1 |
+| [`pagePeel`](transitions/pagePeel.md) | wipe | GPU | encoded | full | 10 / 0 / 0 |
 <!-- index:end -->
 
 ## Checks

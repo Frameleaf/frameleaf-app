@@ -240,7 +240,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     min-width: 0;
-    padding-inline-start: calc(var(--depth, 0) * 22px);
+    padding-inline-start: calc(var(--depth, 0) * var(--fl-space-6));
   }
   .label {
     min-width: 0;

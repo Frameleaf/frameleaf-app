@@ -223,7 +223,7 @@
 <style>
   /* The prototype's family-archive.css `.fa-family`; the side gutter is the person header's. */
   .family {
-    padding: var(--fl-space-6) calc(var(--fl-space-2) + var(--fl-page-inline)) 28px;
+    padding: var(--fl-space-6) calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-8);
     background: var(--fl-canvas);
     border-bottom: 1px solid var(--fl-border);
   }
@@ -291,7 +291,7 @@
   .chip-main > span {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .chip-main strong {

@@ -678,7 +678,7 @@
     flex-direction: column;
     gap: var(--fl-space-1);
     margin: 0;
-    padding: 10px;
+    padding: var(--fl-space-3);
     overflow: auto;
     list-style: none;
   }
@@ -687,7 +687,7 @@
     grid-template-columns: auto auto 1fr auto;
     align-items: center;
     gap: var(--fl-space-3);
-    padding: var(--fl-space-2) 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-card);
     transition: background var(--fl-motion) var(--fl-ease);
   }
@@ -711,7 +711,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-2);
-    padding: 10px var(--fl-space-5);
+    padding: var(--fl-space-3) var(--fl-space-5);
     border-top: 1px solid var(--fl-border);
   }
   .pd-fix-selection strong {
@@ -733,7 +733,7 @@
   .pd-fix-copy {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .pd-fix-copy strong {
@@ -756,7 +756,7 @@
     white-space: nowrap;
   }
   .pd-fix-menu :global([role='menu'] hr) {
-    margin: 6px var(--fl-space-1);
+    margin: var(--fl-space-2) var(--fl-space-1);
     border: 0;
     border-top: 1px solid var(--fl-border);
   }
@@ -786,7 +786,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-3);
-    padding: 14px var(--fl-space-5);
+    padding: var(--fl-space-4) var(--fl-space-5);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     border-top: 1px solid var(--fl-border);

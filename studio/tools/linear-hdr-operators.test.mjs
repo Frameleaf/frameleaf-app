@@ -1,7 +1,8 @@
 // Engine-free check of the linear HDR operators of FL-1556 against studio/spec, written from the
 // pages alone: transition endpoints and the equations of the mix and selection transitions
-// (README T5), the grades' extended-sRGB rule (README C4) against the SDR goldens, and the
-// HDR unsharp mask of gpu-sharpen. The goldens are the engine's; this file is the prose.
+// (README T5), the encoded route (T7) against the SDR goldens, the mask route (T8) from the T6 clip
+// geometry, the grades' extended-sRGB rule (README C4) against the SDR goldens, and the HDR unsharp
+// mask of gpu-sharpen. The goldens are the engine's; this file is the prose.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -9,8 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   decodeBuffer, roundHalf, transitionHdrInputs, effectHdrInput, effectSdrInput, EFFECT_SIZE, TRANSITION_SIZE,
-  LINEAR_HDR_TRANSITIONS,
+  LINEAR_HDR_TRANSITIONS, ENCODED_HDR_TRANSITIONS,
 } from './render-goldens.mjs';
+import { CLIP_TRANSITIONS, CURVED_CLIPS, IRIS_CLIPS, STROKE_TRANSITIONS, outgoingCoverage, strokeCoverage } from './clip-reference.mjs';
 import { chromaKeyReference, colorWheelsReference, sharpenReference } from './grade-reference.mjs';
 
 const studio = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -141,6 +143,80 @@ test('linear HDR transitions keep highlights and signed light, and hidden RGB ne
     }
     assert(above && below, `${id}: light above reference white or a signed component did not survive`);
   }
+});
+
+// Every transition draws A at p = 0 and B at p = 1 in HDR, by any route.
+test('HDR transitions by every route: endpoints are the clips, straight, with binary16 coverage', () => {
+  let checked = 0;
+  for (const c of transitions.cases.filter((x) => x.domain === 'hdr' && (x.progress === 0 || x.progress === 1))) {
+    const got = output(c);
+    const source = c.progress === 0 ? pa : pb;
+    for (let i = 0; i < TW * TH; i++) {
+      const want = straight(source.slice(i * 4, i * 4 + 4));
+      want.forEach((value, k) => assert(within(got[i * 4 + k], value), `${c.name}: pixel ${i} channel ${k} ${got[i * 4 + k]} != ${value}`));
+    }
+    checked++;
+  }
+  assert(checked >= 96, `only ${checked} endpoint cases`);
+});
+
+// T8: the weights are the page's drawing with each clip replaced by opaque white, 8-bit.
+const byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255) / 255;
+function maskReference(c) {
+  const p = Math.min(1, Math.max(0, c.progress));
+  let dim = c.properties?.outgoingDim;
+  if (typeof dim !== 'number' || !Number.isFinite(dim)) dim = 0.06;
+  dim = Math.min(0.12, Math.max(0, dim));
+  const iris = IRIS_CLIPS.includes(c.id);
+  const gA = iris ? 1 - dim * p : 1;
+  const gB = byte(iris ? 0.9 + 0.1 * p : 1);
+  const keep = STROKE_TRANSITIONS.includes(c.id)
+    ? Array.from(strokeCoverage(c.id, p, TW, TH), (v) => 1 - v)
+    : Array.from(outgoingCoverage(c.id, p, TW, TH, c.direction ?? undefined));
+  const out = [];
+  for (let i = 0; i < TW * TH; i++) {
+    const A = texel(pa, i % TW, Math.floor(i / TW));
+    const B = texel(pb, i % TW, Math.floor(i / TW));
+    const wA = byte(keep[i] * gA);
+    out.push(...straight(A.map((v, k) => v * wA + B[k] * gB * (1 - wA * A[3]))));
+  }
+  return out;
+}
+
+test('HDR mask route: the straight-edged clip transitions mix linear light with their T6 weights', () => {
+  let checked = 0;
+  // radialWipe's centre row is implementation-defined (README T6), so it is left out here.
+  for (const id of [...CLIP_TRANSITIONS.filter((x) => !CURVED_CLIPS.includes(x) && x !== 'radialWipe'), ...STROKE_TRANSITIONS]) {
+    for (const c of hdrCases(id).filter((x) => x.progress > 0 && x.progress < 1)) {
+      const got = output(c);
+      const want = maskReference(c);
+      // T6 reproduces the canonical scan conversion; a stroke's coverage is sampled, so its edge
+      // pixels may differ by a step of the 8-bit weight.
+      const off = want.filter((v, k) => !within(got[k], v, STROKE_TRANSITIONS.includes(id) ? 0.02 * Math.abs(v) + 0.02 : 0)).length;
+      assert(off <= (STROKE_TRANSITIONS.includes(id) ? 0.08 : 0.004) * want.length, `${c.name}: ${off} channels differ from the T8 mix`);
+      checked++;
+    }
+  }
+  assert(checked > 50, `only ${checked} mask cases checked`);
+});
+
+test('HDR encoded route: an SDR source draws its SDR golden, decoded', () => {
+  // The HDR inputs are the SDR inputs decoded, except a few highlight, signed, translucent and hidden
+  // texels; most pixels of each encoded-route case are therefore its SDR golden, decoded.
+  const sdr = new Map(transitions.cases.filter((c) => !c.domain).map((c) => [c.name, c]));
+  let checked = 0;
+  for (const id of ENCODED_HDR_TRANSITIONS) {
+    for (const c of hdrCases(id).filter((x) => x.progress > 0 && x.progress < 1)) {
+      const twin = sdr.get(c.name.replace(`${id}/hdr`, id));
+      assert(twin, `${c.name}: no SDR twin`);
+      const got = output(c);
+      const want = output(twin).map((v, k) => (k % 4 === 3 ? v : srgbDecode(v)));
+      const near = want.filter((v, k) => within(got[k], v, 0.01 + 0.01 * Math.abs(v))).length;
+      assert(near >= 0.75 * want.length, `${c.name}: only ${near} of ${want.length} channels match the decoded SDR golden`);
+      checked++;
+    }
+  }
+  assert(checked >= 30, `only ${checked} encoded cases checked`);
 });
 
 // ---- grading effects -----------------------------------------------------------------------

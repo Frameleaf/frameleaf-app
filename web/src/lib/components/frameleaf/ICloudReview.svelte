@@ -644,7 +644,7 @@
     gap: var(--fl-space-3);
     align-items: center;
     margin: 0 0 var(--fl-space-5);
-    padding: 14px var(--fl-space-4);
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -657,7 +657,7 @@
     display: grid;
     gap: var(--fl-space-1);
     margin: 0 0 var(--fl-space-5);
-    padding: 14px var(--fl-space-4);
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -688,7 +688,7 @@
     gap: var(--fl-space-2);
     align-items: center;
     min-height: 36px;
-    padding: 0 14px;
+    padding: 0 var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
@@ -752,7 +752,7 @@
     right: 8px;
     width: 44px;
     height: 44px;
-    border: 2px solid #fff;
+    border: 2px solid var(--fl-viewer-text);
     border-radius: var(--fl-radius-control);
     box-shadow: var(--fl-shadow-2);
   }
@@ -763,7 +763,7 @@
     left: 0;
     padding: var(--fl-space-5) var(--fl-space-2) var(--fl-space-2);
     background: linear-gradient(transparent, rgb(0 0 0 / 0.72));
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: var(--fl-font-micro);
     font-weight: 500;
     text-align: start;
@@ -773,7 +773,7 @@
   }
   .icr-choice {
     display: inline-flex;
-    gap: 6px;
+    gap: var(--fl-space-2);
     align-items: center;
     justify-content: center;
     min-height: 36px;
@@ -838,7 +838,7 @@
   }
   .icr-summary {
     display: grid;
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin: 0 0 var(--fl-space-4);
     padding: 0;
     list-style: none;
@@ -1001,8 +1001,8 @@
     border-top: 1px solid var(--fl-border);
   }
   .icr-actions kbd {
-    margin-inline-start: 6px;
-    padding: 0 6px;
+    margin-inline-start: var(--fl-space-2);
+    padding: 0 var(--fl-space-2);
     border: 1px solid currentColor;
     border-radius: 4px;
     font: inherit;

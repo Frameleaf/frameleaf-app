@@ -1,12 +1,14 @@
 // All registered transitions and directions: pinned SDR boundaries, parity and production cases.
-// Linear display-referred HDR: the migrated transitions (README T5) are measured against independent
-// equations, endpoints, homogeneity and their own arithmetic without SDR clamps; the rest are typed-refused.
+// Linear display-referred HDR (FL-1556: every transition): the linear GPU transitions (README T5) are
+// measured against independent equations, endpoints, homogeneity and their own arithmetic without SDR
+// clamps; the encoded GPU transitions (T7) by exact endpoints and an SDR source matching its SDR
+// render; the Canvas 2D transitions (T8, mask route) by endpoints, homogeneity and the SDR canvas.
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { testedSource, domainObservations } from './lib/working-domain-report.mjs';
 import { chromeLaunchArgs } from '../engine/headless/lib/cli.mjs';
-import { LINEAR_HDR_TRANSITIONS } from './render-goldens.mjs';
+import { LINEAR_HDR_TRANSITIONS, ENCODED_HDR_TRANSITIONS } from './render-goldens.mjs';
 
 const require = createRequire(new URL('../engine/package.json', import.meta.url));
 const { chromium } = require('playwright');
@@ -32,6 +34,10 @@ const hdrRight = sdrRight.map(([r, g, b, a], i) => (i % 4 === 1 ? [3, g * 2, -0.
 // Twice the HDR inputs (exact in binary16): a transition of linear light is homogeneous.
 const hdrDoubleLeft = hdrLeft.map(([r, g, b, a]) => [2 * r, 2 * g, 2 * b, a]);
 const hdrDoubleRight = hdrRight.map(([r, g, b, a]) => [2 * r, 2 * g, 2 * b, a]);
+// The SDR inputs as an SDR source in an HDR project: decoded with the sRGB curve (H5).
+const srgbDecode = (v) => (Math.abs(v) <= 0.04045 ? v / 12.92 : Math.sign(v) * ((Math.abs(v) + 0.055) / 1.055) ** 2.4);
+const sdrLinearLeft = sdrLeft.map(([r, g, b, a]) => [srgbDecode(r), srgbDecode(g), srgbDecode(b), a]);
+const sdrLinearRight = sdrRight.map(([r, g, b, a]) => [srgbDecode(r), srgbDecode(g), srgbDecode(b), a]);
 
 const source = await testedSource(new URL(import.meta.url));
 const browser = await chromium.launch({ headless: true, args: chromeLaunchArgs() });
@@ -42,12 +48,15 @@ try {
     route.fulfill({ contentType: 'text/html', body: '<title>Transition matrix</title>' }),
   );
   await page.goto(origin + '/transition-matrix');
-  report = await page.evaluate(async ({ W, H, PROGRESS, sdrLeft, sdrRight, hdrLeft, hdrRight, hdrDoubleLeft, hdrDoubleRight }) => {
+  report = await page.evaluate(async ({ W, H, PROGRESS, sdrLeft, sdrRight, hdrLeft, hdrRight, hdrDoubleLeft, hdrDoubleRight, sdrLinearLeft, sdrLinearRight }) => {
     const { EffectsPipeline } = await import('/src/infrastructure/gpu-effects/effects-pipeline.ts');
     const { HdrRenderUnavailableError } = await import('/src/shared/graphics/color/managed-color.ts');
     const { TransitionPipeline } = await import('/src/infrastructure/gpu-transitions/transition-pipeline.ts');
     const { GPU_TRANSITION_REGISTRY } = await import('/src/infrastructure/gpu-transitions/registry.ts');
-    const { isLinearHdrTransition, getLinearHdrTransitionIds } = await import('/src/infrastructure/gpu-transitions/linear-additive.ts');
+    const { isLinearHdrTransition, isEncodedHdrTransition, getLinearHdrTransitionIds } = await import('/src/infrastructure/gpu-transitions/linear-additive.ts');
+    const { registerBuiltinTransitions } = await import('/src/shared/timeline/transitions/register-builtins.ts');
+    const { transitionRegistry } = await import('/src/shared/timeline/transitions/registry.ts');
+    registerBuiltinTransitions();
     const device = await EffectsPipeline.requestCachedDevice();
     if (!device) throw new Error('WebGPU unavailable; transition matrix cannot run');
     const pipeline = TransitionPipeline.create(device);
@@ -77,6 +86,7 @@ try {
     };
     const sets = {
       sdr: [sdrLeft, sdrRight], hdr: [hdrLeft, hdrRight], hdrDouble: [hdrDoubleLeft, hdrDoubleRight],
+      sdrLinear: [sdrLinearLeft, sdrLinearRight],
       sdrMirrorX: [mirror(sdrLeft, 'x'), mirror(sdrRight, 'x')],
       sdrMirrorY: [mirror(sdrLeft, 'y'), mirror(sdrRight, 'y')],
     };
@@ -131,6 +141,10 @@ try {
               // The same arithmetic on the same linear input through the SDR project's float route.
               hdrSdrRoute: await render(id, 'hdr', 'rgba16float', 'sdr', progress, direction),
             } : {}),
+            ...(isEncodedHdrTransition(id) ? {
+              // An SDR source in an HDR project: its SDR render, decoded (T7).
+              hdrSdrSource: await render(id, 'sdrLinear', 'rgba16float', 'hdr', progress, direction),
+            } : {}),
             sdrAgain: progress === 0.5 ? await render(id, 'sdr', 'rgba16float', 'sdr', progress, direction) : null,
             sdrFloat: await render(id, 'sdr', 'rgba16float', 'sdr', progress, direction),
             sdr: await render(id, 'sdr', 'rgba8unorm', 'sdr', progress, direction),
@@ -148,12 +162,73 @@ try {
       }
       transitions.push(entry);
     }
+    // Canvas 2D transitions in HDR: the mask route (T8) through the production pipeline, beside
+    // the SDR canvas drawing of the same (opaque) SDR clips.
+    const readFloat = async (texture) => {
+      const buffer = device.createBuffer({ size: 256 * H, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      try {
+        const encoder = device.createCommandEncoder();
+        encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: 256 }, [W, H]);
+        device.queue.submit([encoder.finish()]);
+        await buffer.mapAsync(GPUMapMode.READ);
+        const mapped = buffer.getMappedRange();
+        const pixels = [];
+        for (let y = 0; y < H; y++) pixels.push(...new Float16Array(mapped, y * 256, W * 4));
+        buffer.unmap();
+        return pixels;
+      } finally { buffer.destroy(); }
+    };
+    const maskRender = async (renderer, set, progress, direction) => {
+      pipeline.setWorkingRange('hdr');
+      const [left, right] = sets[set];
+      const output = device.createTexture({ size: [W, H], format: 'rgba16float', usage });
+      try {
+        device.pushErrorScope('validation');
+        const accepted = pipeline.renderCanvasMaskToTexture(renderer.renderCanvas.bind(renderer),
+          input(`${set}L`, left, 'rgba16float'), input(`${set}R`, right, 'rgba16float'), output,
+          progress, W, H, direction, undefined, 'straight');
+        const pixels = await readFloat(output);
+        const error = await device.popErrorScope();
+        if (!accepted) return { error: 'rejected' };
+        if (error) return { error: error.message };
+        return { pixels };
+      } finally { output.destroy(); pipeline.setWorkingRange('sdr'); }
+    };
+    const canvasOf = (texels) => {
+      const canvas = new OffscreenCanvas(W, H);
+      canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(texels.flat().map((v) => Math.round(v * 255))), W, H), 0, 0);
+      return canvas;
+    };
+    const sdrCanvases = [canvasOf(sdrLeft), canvasOf(sdrRight)];
+    const canvasTransitions = [];
+    for (const id of transitionRegistry.getIds()) {
+      const renderer = transitionRegistry.getRenderer(id);
+      if (renderer.gpuTransitionId || !renderer.renderCanvas) continue;
+      const definition = transitionRegistry.getDefinition(id);
+      const directions = definition?.hasDirection ? (definition.directions ?? []) : [undefined];
+      const entry = { id, frames: [] };
+      for (const direction of directions) {
+        for (const progress of PROGRESS) {
+          const out = new OffscreenCanvas(W, H);
+          const ctx = out.getContext('2d');
+          renderer.renderCanvas(ctx, sdrCanvases[0], sdrCanvases[1], progress, direction, { width: W, height: H }, undefined);
+          entry.frames.push({
+            direction: direction ?? null, progress,
+            hdr: await maskRender(renderer, 'hdr', progress, direction),
+            hdrDouble: await maskRender(renderer, 'hdrDouble', progress, direction),
+            hdrSdrSource: await maskRender(renderer, 'sdrLinear', progress, direction),
+            canvas: Array.from(ctx.getImageData(0, 0, W, H).data, (v) => v / 255),
+          });
+        }
+      }
+      canvasTransitions.push(entry);
+    }
     const f16 = (texels) => Array.from(new Float16Array(texels.flat()));
     pipeline.destroy();
     for (const texture of cache.values()) texture.destroy();
-    return { browser: { name: 'chromium', driver: 'playwright', userAgent: navigator.userAgent }, transitions, hdrLeft16: f16(hdrLeft), hdrRight16: f16(hdrRight),
+    return { browser: { name: 'chromium', driver: 'playwright', userAgent: navigator.userAgent }, transitions, canvasTransitions, hdrLeft16: f16(hdrLeft), hdrRight16: f16(hdrRight),
       sdrLeft16: f16(sdrLeft), sdrRight16: f16(sdrRight), linearHdrIds: getLinearHdrTransitionIds() };
-  }, { W, H, PROGRESS, sdrLeft, sdrRight, hdrLeft, hdrRight, hdrDoubleLeft, hdrDoubleRight });
+  }, { W, H, PROGRESS, sdrLeft, sdrRight, hdrLeft, hdrRight, hdrDoubleLeft, hdrDoubleRight, sdrLinearLeft, sdrLinearRight });
 } finally {
   await browser.close();
 }
@@ -512,7 +587,24 @@ for (const transition of report.transitions) {
             `${label}: twice the light does not give twice the result`);
         }
       }
-    } else check(frame.hdr.errorType === 'HdrRenderUnavailableError', `${label}: missing typed HDR refusal`);
+    } else if (ENCODED_HDR_TRANSITIONS.includes(transition.id)) {
+      // T7: exact endpoints; an SDR source in an HDR project is its SDR float render, decoded
+      // (binary16 rounding of the encoding can flip a few HASH or threshold decisions).
+      const got = frame.hdr.pixels;
+      check(Array.isArray(got) && got.length === W * H * 4 && got.every(Number.isFinite), `${label}: missing finite encoded-route output`);
+      if (got && (frame.progress === 0 || frame.progress === 1)) {
+        const want = frame.progress === 0 ? report.hdrLeft16 : report.hdrRight16;
+        check(got.every((v, i) => Math.abs(v - want[i]) <= halfStep(want[i])), `${label}: HDR endpoint is not the ${frame.progress ? 'incoming' : 'outgoing'} clip`);
+      }
+      const source = frame.hdrSdrSource?.pixels;
+      // The SDR route's endpoints are the page's own (not always the clip); compare inside (0, 1).
+      if (frame.progress === 0 || frame.progress === 1) { /* endpoints checked above */ }
+      else if (source && frame.sdrFloat.pixels) {
+        const want = frame.sdrFloat.pixels.map((v, i) => (i % 4 === 3 ? v : srgbDecode(v)));
+        const off = source.filter((v, i) => Math.abs(v - want[i]) > .004 + Math.abs(want[i]) * .004).length;
+        check(off <= 0.04 * source.length, `${label}: ${off} channels of an SDR source differ from its decoded SDR render`);
+      } else check(false, `${label}: missing SDR-source witness`);
+    } else check(false, `${label}: no HDR route`);
     for (const route of ['sdrFloat', 'sdr']) check(!frame[route].error, `${label} ${route}: ${frame[route].error}`);
     if (frame.sdrFloat.error || frame.sdr.error) continue;
     check(frame.sdrFloat.pixels.every(Number.isFinite), `${label}: non-finite SDR output`);
@@ -537,6 +629,48 @@ for (const transition of report.transitions) {
       if (!mirrored || !original || mirrored.error || original.error) continue;
       check(near(mirrorPixels(mirrored.pixels, axis), original.pixels, 2e-3),
         `${transition.id}: ${direction} is not the mirror image of ${base}`);
+    }
+  }
+}
+
+// Canvas 2D transitions in HDR (T8): exact endpoints, homogeneity, and the SDR canvas drawing. On
+// opaque clips each pixel's straight colour is t·A + (1 − t)·B with t = wA / (wA + wB·(1 − wA)):
+// SDR mixes the encodings with t, the mask route mixes linear light with the same t. t is read
+// from the SDR drawing on its most discriminating channel (8-bit, so to about 1/255 of that span).
+assert.equal(report.canvasTransitions.length, 23, 'every Canvas 2D transition must be measured in HDR');
+for (const transition of report.canvasTransitions) {
+  for (const frame of transition.frames) {
+    frameCount++;
+    const label = `${transition.id} ${frame.direction ?? '-'} @${frame.progress} (mask route)`;
+    for (const route of ['hdr', 'hdrDouble', 'hdrSdrSource']) check(!frame[route].error, `${label} ${route}: ${frame[route].error}`);
+    const got = frame.hdr.pixels;
+    if (!got) continue;
+    check(got.length === W * H * 4 && got.every(Number.isFinite), `${label}: missing finite mask-route output`);
+    if (frame.progress === 0 || frame.progress === 1) {
+      const want = frame.progress === 0 ? report.hdrLeft16 : report.hdrRight16;
+      check(got.every((v, i) => Math.abs(v - want[i]) <= halfStep(want[i])), `${label}: HDR endpoint is not the ${frame.progress ? 'incoming' : 'outgoing'} clip`);
+    }
+    const twice = frame.hdrDouble.pixels;
+    check(twice?.every((v, i) => (i % 4 === 3 ? Object.is(v, got[i]) : Math.abs(v - 2 * got[i]) <= 2 * halfStep(got[i]) + 1e-6)),
+      `${label}: twice the light does not give twice the result`);
+    const source = frame.hdrSdrSource.pixels;
+    if (source && frame.progress > 0 && frame.progress < 1) {
+      let off = 0;
+      for (let k = 0; k < source.length; k += 4) {
+        const a = sdrLeft[k / 4];
+        const b = sdrRight[k / 4];
+        const c = [0, 1, 2].reduce((m, ch) => (Math.abs(a[ch] - b[ch]) > Math.abs(a[m] - b[m]) ? ch : m), 0);
+        const span = a[c] - b[c];
+        if (Math.abs(span) < 0.1) continue;
+        const t = Math.min(1, Math.max(0, (frame.canvas[k + c] - b[c]) / span));
+        for (let ch = 0; ch < 3; ch++) {
+          const want = t * srgbDecode(a[ch]) + (1 - t) * srgbDecode(b[ch]);
+          const slack = (1.5 / 255 / Math.abs(span)) * Math.abs(srgbDecode(a[ch]) - srgbDecode(b[ch])) + 0.004;
+          if (Math.abs(source[k + ch] - want) > slack) off++;
+        }
+        if (Math.abs(source[k + 3] - frame.canvas[k + 3]) > 2 / 255 + 1e-3) off++;
+      }
+      check(off <= 0.01 * source.length, `${label}: ${off} channels differ from the SDR canvas drawing's mix, in linear light`);
     }
   }
 }
