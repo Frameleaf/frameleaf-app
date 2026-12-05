@@ -99,7 +99,7 @@
     "/studio/[id]": 476784,
     "messages/boards": 4386,
     "messages/clients": 22054,
-    "messages/core": 177665,
+    "messages/core": 181254,
     "messages/rest": 45509,
     "messages/settings": 270313,
     "messages/studio": 12391
@@ -268,6 +268,17 @@
         "/(user)/albums/cleanup": 14226,
         "/(user)/people": 16528,
         "/(user)/studio/projects": 14038
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 3589,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-874: the category strings in the core messages, in eleven languages",
+      "removed": 0,
+      "routes": {
+        "messages/core": 3589
       }
     }
   ]
