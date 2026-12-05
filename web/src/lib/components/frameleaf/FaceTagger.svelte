@@ -1126,7 +1126,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 18px 22px;
-    gap: 16px;
+    gap: var(--fl-space-4);
     border-bottom: 1px solid var(--fl-border);
     flex-shrink: 0;
   }
@@ -1156,8 +1156,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    padding: 12px 16px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .ft-toolbar > span {
     margin-inline-start: auto;
@@ -1251,7 +1251,7 @@
     bottom: calc(100% + 3px);
     max-width: 220px;
     width: max-content;
-    padding: 4px 6px;
+    padding: var(--fl-space-1) 6px;
     font-size: 10px;
     background: #11161bea;
     color: #fff;
@@ -1285,7 +1285,7 @@
   }
   .ft-help {
     margin: 0;
-    padding: 12px 16px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     font-size: 11px;
     line-height: 1.5;
     color: var(--fl-muted);
@@ -1293,7 +1293,7 @@
   }
   .ft-sidebar {
     border-inline-start: 1px solid var(--fl-border);
-    padding: 16px;
+    padding: var(--fl-space-4);
     overflow: auto;
   }
   .ft-face-list {
@@ -1331,9 +1331,9 @@
   .ft-section-title {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     justify-content: space-between;
-    margin: 18px 0 12px;
+    margin: 18px 0 var(--fl-space-3);
   }
   .ft-sidebar h3 {
     font-size: 12px;
@@ -1419,15 +1419,15 @@
   }
   .ft-new-person {
     display: grid;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .ft-create-person {
     display: grid;
     gap: 10px;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .ft-empty {
-    padding-top: 12px;
+    padding-top: var(--fl-space-3);
   }
   .ft-footer {
     display: flex;
@@ -1469,10 +1469,10 @@
       grid-template-columns: minmax(0, 1fr) 275px;
     }
     .ft-header {
-      padding: 12px 16px;
+      padding: var(--fl-space-3) var(--fl-space-4);
     }
     .ft-sidebar {
-      padding: 12px;
+      padding: var(--fl-space-3);
     }
   }
   @media (max-width: 560px) {
@@ -1501,17 +1501,17 @@
     }
     .ft-footer {
       flex-wrap: wrap;
-      padding: 10px 12px;
+      padding: 10px var(--fl-space-3);
     }
     .ft-footer > span {
       flex-basis: 100%;
     }
     .ft-toolbar {
       gap: 6px;
-      padding: 10px 12px;
+      padding: 10px var(--fl-space-3);
     }
     .ft-help {
-      padding: 8px 12px;
+      padding: var(--fl-space-2) var(--fl-space-3);
     }
   }
 </style>

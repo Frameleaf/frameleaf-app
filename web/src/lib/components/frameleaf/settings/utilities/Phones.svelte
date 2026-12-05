@@ -350,8 +350,8 @@
   }
   .receipt {
     display: grid;
-    gap: 24px;
-    padding: 24px;
+    gap: var(--fl-space-6);
+    padding: var(--fl-space-6);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -462,7 +462,7 @@
   }
   .reasons p {
     margin: 0;
-    padding: 0 var(--fl-space-4) var(--fl-space-4) calc(20px + var(--fl-space-3) + var(--fl-space-4));
+    padding: 0 var(--fl-space-4) var(--fl-space-4) calc(var(--fl-space-5) + var(--fl-space-3) + var(--fl-space-4));
     color: var(--fl-muted);
     line-height: 1.5;
   }

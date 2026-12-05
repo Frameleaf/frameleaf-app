@@ -381,7 +381,7 @@
   }
   .cloud-pill {
     margin-inline-start: auto;
-    padding: 2px 8px;
+    padding: 2px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-accent-soft);
     color: var(--fl-accent);
@@ -488,7 +488,7 @@
     color: var(--fl-accent);
     background: var(--fl-accent-soft);
     border-radius: var(--fl-radius-pill);
-    padding: 2px 8px;
+    padding: 2px var(--fl-space-2);
   }
   hr {
     margin: 0.25rem 0;

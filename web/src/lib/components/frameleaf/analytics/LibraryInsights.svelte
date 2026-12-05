@@ -727,7 +727,7 @@
   }
   .note,
   .quiet {
-    margin: 12px 0 0;
+    margin: var(--fl-space-3) 0 0;
     color: var(--fl-muted);
     font-size: 11.5px;
     line-height: 1.55;
@@ -735,7 +735,7 @@
   .quiet {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
   }
   .an-subhead {
@@ -847,7 +847,7 @@
     display: inline-flex;
     flex-direction: row;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: -6px 0 14px;
     color: var(--fl-muted);
     font-size: 12px;
@@ -863,7 +863,7 @@
     font-size: 12px;
   }
   .an-heat-scroll {
-    padding-bottom: 4px;
+    padding-bottom: var(--fl-space-1);
     overflow-x: auto;
   }
   .an-heat {
@@ -904,7 +904,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: var(--fl-space-1);
     margin-top: 10px;
     color: var(--fl-muted);
     font-size: 11px;
@@ -916,7 +916,7 @@
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
     align-items: end;
-    gap: 8px;
+    gap: var(--fl-space-2);
     height: 110px;
   }
   .an-focal > div {
@@ -948,7 +948,7 @@
   .an-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 14px 0 0;
     padding: 0;
     list-style: none;
@@ -985,7 +985,7 @@
     margin: 22px 0 0;
   }
   .an-mini-stats > div {
-    padding: 12px 14px;
+    padding: var(--fl-space-3) 14px;
     background: var(--fl-raised);
     border-radius: var(--fl-radius-card);
   }
@@ -994,7 +994,7 @@
     font-size: 11.5px;
   }
   .an-mini-stats dd {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
     font-size: 19px;
     font-variant-numeric: var(--fl-numeric);
     font-weight: 650;
@@ -1020,19 +1020,19 @@
   .an-records {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .an-record {
     display: flex;
     flex-direction: column;
     gap: 3px;
     min-width: 0;
-    padding: 16px;
+    padding: var(--fl-space-4);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-card);
   }
   .an-record :global(svg) {
-    margin-bottom: 8px;
+    margin-bottom: var(--fl-space-2);
     color: var(--fl-accent);
   }
   .an-record > span {

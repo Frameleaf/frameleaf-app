@@ -334,7 +334,7 @@
     display: grid;
     grid-template-columns: 72px minmax(0, 1fr) auto;
     align-items: start;
-    gap: var(--fl-space-4) 20px;
+    gap: var(--fl-space-4) var(--fl-space-5);
     padding: 18px 0;
     border-top: 1px solid var(--fl-border);
   }

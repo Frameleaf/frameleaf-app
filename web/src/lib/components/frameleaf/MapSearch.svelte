@@ -520,7 +520,7 @@
     place-items: center;
     min-width: 20px;
     height: 20px;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-xs);
     background: var(--fl-raised);
@@ -564,7 +564,7 @@
   .keys span {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .keys {
     gap: var(--fl-space-3);
@@ -578,7 +578,7 @@
     text-align: center;
   }
   .none strong {
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     color: var(--fl-text);
     font-size: var(--fl-font-size);
     font-weight: 600;

@@ -206,17 +206,17 @@
 <style>
   .report {
     display: grid;
-    gap: 24px;
+    gap: var(--fl-space-6);
   }
   header {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: var(--fl-space-4) 24px;
+    gap: var(--fl-space-4) var(--fl-space-6);
   }
   h2 {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
     font-size: var(--fl-font-title);
     font-weight: 600;
   }
@@ -232,13 +232,13 @@
     gap: var(--fl-space-3);
   }
   section {
-    padding: 24px;
+    padding: var(--fl-space-6);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
   }
   h3 {
-    margin: 0 0 20px;
+    margin: 0 0 var(--fl-space-5);
     font-size: var(--fl-font-callout);
     font-weight: 600;
   }
@@ -280,7 +280,7 @@
   }
   small {
     display: block;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     color: var(--fl-muted);
   }
   dl {
@@ -291,7 +291,7 @@
     display: grid;
     grid-template-columns: 200px minmax(0, 1fr);
     gap: var(--fl-space-4);
-    padding: 12px 0;
+    padding: var(--fl-space-3) 0;
     border-top: 1px solid var(--fl-border);
   }
   dl div:first-child {

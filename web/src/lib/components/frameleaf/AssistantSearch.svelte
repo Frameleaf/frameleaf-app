@@ -334,7 +334,7 @@
   .la-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 20px;
+    gap: var(--fl-space-5);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -363,7 +363,7 @@
   .la-why {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 12px;
+    gap: 6px var(--fl-space-3);
     margin: 0;
     color: var(--fl-muted);
     font: var(--fl-type-callout);

@@ -83,10 +83,10 @@
 
 <style>
   .cloud-background-work {
-    margin: 12px 0 18px;
+    margin: var(--fl-space-3) 0 18px;
   }
   .cloud-background-work h2 {
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     font-size: var(--fl-font-size);
     font-weight: 600;
   }

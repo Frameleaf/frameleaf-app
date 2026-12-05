@@ -828,7 +828,7 @@
    */
   .selection-bar {
     position: fixed;
-    inset-block-end: max(18px, var(--fl-safe-bottom, 0px));
+    inset-block-end: max(18px, var(--fl-safe-bottom));
     inset-inline: calc(var(--fl-left, 0px) + 12px) calc(var(--fl-right, 0px) + 12px);
     z-index: 30;
     display: grid;
@@ -880,7 +880,7 @@
   .divider {
     align-self: stretch;
     width: 1px;
-    margin: 4px;
+    margin: var(--fl-space-1);
     background: var(--fl-material-edge);
   }
   /* Prototype `.sb-action` (selection-bar.css): every action on the capsule is a pill. */
@@ -891,7 +891,7 @@
     white-space: nowrap;
   }
   .action.icon-only {
-    padding-inline: 8px;
+    padding-inline: var(--fl-space-2);
   }
   .action.icon-only span {
     display: none;
@@ -917,7 +917,7 @@
   }
   @media (min-width: 701px) {
     .pill.is-compact .action {
-      padding-inline: 8px;
+      padding-inline: var(--fl-space-2);
     }
     .pill.is-compact .action.is-leading {
       padding-inline: 10px;
@@ -961,11 +961,11 @@
   @media (min-width: 701px) {
     .pill {
       gap: 6px;
-      padding: 6px 8px 6px 16px;
+      padding: 6px var(--fl-space-2) 6px var(--fl-space-4);
       font-size: 13px;
     }
     .count {
-      gap: 4px;
+      gap: var(--fl-space-1);
     }
     .actions {
       gap: 2px;
@@ -1050,7 +1050,7 @@
   @media (max-width: 700px) {
     .selection-bar {
       inset-inline: 12px;
-      inset-block-end: calc(max(10px, var(--fl-safe-bottom, 0px)) + 74px);
+      inset-block-end: calc(max(10px, var(--fl-safe-bottom)) + 74px);
       /* The capsule keeps to the screen; its action row scrolls instead of widening it. */
       grid-template-columns: minmax(0, 1fr);
     }
@@ -1058,8 +1058,8 @@
       inline-size: 100%;
       min-inline-size: 0;
       justify-content: space-between;
-      row-gap: 4px;
-      padding-inline-start: 12px;
+      row-gap: var(--fl-space-1);
+      padding-inline-start: var(--fl-space-3);
     }
     .actions {
       flex: 1 1 100%;
@@ -1076,7 +1076,7 @@
       justify-content: center;
       gap: 2px;
       min-inline-size: 3.5rem;
-      padding: 4px 6px;
+      padding: var(--fl-space-1) 6px;
       /* Icon over name: a pill would stretch into an oval, so the stacked buttons keep the control radius. */
       border-radius: var(--fl-radius-control);
     }

@@ -130,7 +130,7 @@
     grid-template-columns: 22px minmax(0, 1.6fr) minmax(0, 1fr) auto;
     align-items: center;
     gap: 14px;
-    padding: 12px 0;
+    padding: var(--fl-space-3) 0;
     border-top: 1px solid var(--fl-border);
     font-size: var(--fl-font-small);
     color: var(--fl-text);
@@ -172,13 +172,13 @@
   }
   .mt-support summary {
     width: fit-content;
-    padding: 4px 0;
+    padding: var(--fl-space-1) 0;
     cursor: pointer;
   }
   .mt-support dl {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
-    gap: 4px 14px;
+    gap: var(--fl-space-1) 14px;
     margin: 6px 0 2px;
   }
   .mt-support dd {
@@ -189,8 +189,8 @@
     display: inline-flex;
     align-items: center;
     align-self: flex-start;
-    gap: 8px;
-    padding: 4px 10px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-1) 10px;
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     white-space: normal;
@@ -215,7 +215,7 @@
   .mt-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     justify-content: flex-end;
   }
   .mt-actions .button {

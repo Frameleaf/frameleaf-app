@@ -1895,7 +1895,7 @@
     --fl-back-to-top-shell: 8px;
     position: absolute;
     inset-inline-end: max(24px, var(--fl-tl-scrubber-space, 0px) + 8px);
-    bottom: calc(max(22px, var(--fl-safe-bottom, 0px)) - var(--fl-back-to-top-shell));
+    bottom: calc(max(22px, var(--fl-safe-bottom)) - var(--fl-back-to-top-shell));
     z-index: 5;
     display: inline-flex;
     align-items: center;
@@ -2160,7 +2160,7 @@
   .fl-grouping-modes button {
     position: relative;
     min-height: 30px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border: 0;
     border-radius: calc(var(--fl-radius-control-compact) - 2px);
     background: transparent;

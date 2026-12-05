@@ -56,7 +56,7 @@
     align-items: flex-start;
     padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control, 10px);
+    border-radius: var(--fl-radius-control);
     cursor: pointer;
   }
   label.is-on {

@@ -148,7 +148,7 @@
     flex-direction: column;
     align-items: center;
     gap: 10px;
-    padding: 18px 12px 16px;
+    padding: 18px var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     transition: background var(--fl-motion) var(--fl-ease);
   }
@@ -202,14 +202,14 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     width: 100%;
     min-width: 0;
   }
   .pl-name,
   .pl-add-name {
     max-width: 100%;
-    padding: 4px 10px;
+    padding: var(--fl-space-1) 10px;
     overflow: hidden;
     color: var(--fl-text);
     font-size: 16px;
@@ -227,7 +227,7 @@
   .pl-add-name {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     color: var(--fl-muted);
     font-size: var(--fl-font-size);
     border-style: dashed;
@@ -270,7 +270,7 @@
     border-color: transparent;
   }
   .pl-menu :global([role='menu'] hr) {
-    margin: 6px 4px;
+    margin: 6px var(--fl-space-1);
     border: 0;
     border-top: 1px solid var(--fl-border);
   }
@@ -279,7 +279,7 @@
   }
   @media (max-width: 700px) {
     .pl-card {
-      padding: 14px 8px 12px;
+      padding: 14px var(--fl-space-2) var(--fl-space-3);
     }
     /* People.jsx avatarSize: 128px on phones. */
     .pl-face {

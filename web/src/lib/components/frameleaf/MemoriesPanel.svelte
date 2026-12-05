@@ -1075,7 +1075,7 @@
   /* FL-707 P1: one top padding above every library-side page heading (28px, 16px on phones);
      the page area already adds 8px. */
   .fm {
-    padding-top: calc(var(--fl-page-top) - 8px);
+    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
   /* The discovery pages' phone title size (after .fm-header h1, so it wins). */
   @media (max-width: 700px) {

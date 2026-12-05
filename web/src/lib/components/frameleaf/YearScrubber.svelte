@@ -342,7 +342,7 @@
     inset-inline-end: var(--fl-library-gutter-end, 0px);
     z-index: 4;
     width: 34px;
-    padding: calc(max(var(--fl-sticky-offset, 0px), var(--fl-scrub-clear, 0px)) + 8px) 0 8px;
+    padding: calc(max(var(--fl-sticky-offset, 0px), var(--fl-scrub-clear, 0px)) + var(--fl-space-2)) 0 var(--fl-space-2);
     pointer-events: none;
     touch-action: none;
   }
@@ -427,7 +427,7 @@
     inset-inline-end: 28px;
     transform: translateY(-50%);
     display: grid;
-    padding: 4px 8px;
+    padding: var(--fl-space-1) var(--fl-space-2);
     border-radius: var(--fl-radius-control-compact);
     background: var(--fl-raised);
     color: var(--fl-text);

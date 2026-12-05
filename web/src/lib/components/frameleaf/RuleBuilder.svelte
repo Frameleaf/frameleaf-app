@@ -306,15 +306,15 @@
   .rule {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 12px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
   }
   fieldset {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -338,7 +338,7 @@
     align-items: center;
     gap: 6px;
     min-height: 34px;
-    padding: 4px 10px;
+    padding: var(--fl-space-1) 10px;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-panel);
@@ -408,7 +408,7 @@
   .consent {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 4px 10px;
+    gap: var(--fl-space-1) 10px;
     align-items: center;
     cursor: pointer;
   }
@@ -423,7 +423,7 @@
     accent-color: var(--fl-accent);
   }
   .consent {
-    padding: 8px 10px;
+    padding: var(--fl-space-2) 10px;
     border: 1px solid var(--fl-warning);
     border-radius: var(--fl-radius-control);
     font-size: var(--fl-font-small);

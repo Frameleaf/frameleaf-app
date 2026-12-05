@@ -1833,7 +1833,7 @@
     place-items: center;
     min-width: 18px;
     height: 18px;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     border-radius: 5px;
     background: var(--sp-row);
     border: 1px solid var(--sp-edge);
@@ -1856,7 +1856,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 14px 14px 12px 18px;
+    padding: 14px 14px var(--fl-space-3) 18px;
     border-bottom: 1px solid var(--sp-edge);
     color: var(--fl-muted);
   }
@@ -1935,7 +1935,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 10px;
+    padding: var(--fl-space-2) 10px;
     border: 0;
     border-radius: 7px;
     background: transparent;
@@ -1989,7 +1989,7 @@
        target (tokens.css) rather than at its top. */
     flex-wrap: wrap;
     align-content: center;
-    padding: 4px 12px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 0;
     border-radius: calc(var(--fl-radius-control-compact) - 2px);
     background: transparent;
@@ -2011,7 +2011,7 @@
   }
   .sp-understood button {
     display: inline-flex;
-    gap: 4px;
+    gap: var(--fl-space-1);
     padding: 3px 6px 3px 9px;
     border: 1px dashed var(--sp-edge);
     border-radius: 999px;
@@ -2023,7 +2023,7 @@
   }
   .sp-note-row {
     margin: 0;
-    padding: 8px 18px;
+    padding: var(--fl-space-2) 18px;
     font-size: 12px;
     color: var(--fl-muted);
     border-bottom: 1px solid var(--sp-edge);
@@ -2031,24 +2031,24 @@
 
   /* syntax help */
   .sp-help {
-    padding: 12px 18px 14px;
+    padding: var(--fl-space-3) 18px 14px;
     border-bottom: 1px solid var(--sp-edge);
     background: var(--sp-row);
   }
   .sp-help p {
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     color: var(--fl-muted);
   }
   .sp-help > div {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 4px 12px;
+    gap: var(--fl-space-1) var(--fl-space-3);
   }
   .sp-help button {
     display: flex;
     justify-content: space-between;
-    gap: 8px;
-    padding: 5px 8px;
+    gap: var(--fl-space-2);
+    padding: 5px var(--fl-space-2);
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -2105,7 +2105,7 @@
   .sp-saved {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .sp-saved .sp-row {
     flex: 1;
@@ -2243,7 +2243,7 @@
     color: var(--fl-muted);
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: baseline;
   }
   .sp-text-only {
@@ -2277,7 +2277,7 @@
     border: 0;
     background: transparent;
     /* The name keeps its room inside the hover plate; the faces stay as far apart as they were. */
-    padding: 4px var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-2);
     border-radius: 10px;
   }
   .sp-people button:hover {
@@ -2302,7 +2302,7 @@
   .sp-keys {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     color: var(--fl-muted);
     font-size: 12px;
     white-space: nowrap;
@@ -2341,7 +2341,7 @@
   @media (max-width: 760px) {
     .search-palette {
       width: calc(100vw - 16px);
-      margin-top: max(8px, env(safe-area-inset-top));
+      margin-top: max(var(--fl-space-2), env(safe-area-inset-top));
       max-height: calc(100dvh - 16px);
     }
     .sp-body {
@@ -2366,7 +2366,7 @@
     }
     .sp-mode > button {
       gap: 2px;
-      padding: 0 8px;
+      padding: 0 var(--fl-space-2);
     }
   }
 </style>

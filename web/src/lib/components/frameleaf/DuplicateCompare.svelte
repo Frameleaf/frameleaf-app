@@ -245,7 +245,7 @@
     display: flex;
     flex-direction: column;
     align-items: start;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .fl-dr-compare-tools small {
     color: var(--fl-muted);
@@ -257,7 +257,7 @@
     display: grid;
     height: 100%;
     grid-template-rows: minmax(0, 1fr) auto;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-height: 0;
     overflow-x: auto;
     scrollbar-width: thin;
@@ -318,7 +318,7 @@
   .fl-dr-index,
   .fl-dr-suggested {
     position: absolute;
-    padding: 4px var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-2);
     font-size: var(--fl-font-micro);
     font-weight: 600;
     color: var(--fl-viewer-text);
@@ -360,7 +360,7 @@
   .fl-dr-facts dt,
   .fl-dr-facts dd {
     margin: 0;
-    padding: 4px 0;
+    padding: var(--fl-space-1) 0;
     overflow: hidden;
     font-size: var(--fl-font-micro);
     line-height: 18px;

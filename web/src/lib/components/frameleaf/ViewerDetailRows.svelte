@@ -178,7 +178,7 @@
 <style>
   /* review-1110.css B5 `.mv-file-details`: one quiet line that opens the storage facts. */
   .fl-file-details {
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .fl-file-details > summary {
     position: relative;
@@ -212,7 +212,7 @@
     rotate: 90deg;
   }
   .fl-file-details > dl {
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   .fl-info-path {
     display: flex;

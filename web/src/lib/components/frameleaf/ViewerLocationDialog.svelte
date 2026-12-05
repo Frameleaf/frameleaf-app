@@ -262,13 +262,13 @@
 
   .mv-form {
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
 
   .mv-form label {
     display: grid;
     gap: 6px;
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
@@ -291,18 +291,18 @@
   .mv-form-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
 
   .mv-form-error {
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     color: var(--fl-danger);
     font-size: var(--fl-font-small);
   }
 
   .mv-map-wrap {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
 
   .mv-map {

@@ -660,7 +660,7 @@
   .sl-screen {
     color: var(--fl-text);
     /* The page area adds 8px: the 24px desktop gutter and the one heading top of library pages. */
-    padding: calc(var(--fl-page-top) - 8px) var(--fl-space-4) 2.25rem;
+    padding: calc(var(--fl-page-top) - var(--fl-space-2)) var(--fl-space-4) 2.25rem;
     max-width: 1400px;
     width: 100%;
     box-sizing: border-box;
@@ -719,7 +719,7 @@
     font: inherit;
     font-size: 0.8125rem;
     min-height: 32px;
-    padding: 4px var(--fl-space-4);
+    padding: var(--fl-space-1) var(--fl-space-4);
     border-radius: var(--fl-radius-xs);
     cursor: pointer;
     transition:
@@ -816,7 +816,7 @@
     padding: 3px 9px;
   }
   .sl-body {
-    padding: 14px 16px 12px;
+    padding: 14px var(--fl-space-4) var(--fl-space-3);
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -893,7 +893,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-2);
-    padding: 10px 12px;
+    padding: 10px var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
   .sl-manage {
@@ -930,7 +930,7 @@
   @media (max-width: 700px) {
     /* With the page's own 8px, the 16px phone gutter. */
     .sl-screen {
-      padding: 18px var(--fl-space-2) 32px;
+      padding: 18px var(--fl-space-2) var(--fl-space-8);
     }
     .sl-head {
       flex-direction: column;

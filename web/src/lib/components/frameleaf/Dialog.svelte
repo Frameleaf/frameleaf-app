@@ -285,9 +285,9 @@
   .dialog-title {
     display: flex;
     justify-content: space-between;
-    gap: 20px;
+    gap: var(--fl-space-5);
     align-items: center;
-    margin-bottom: 20px;
+    margin-bottom: var(--fl-space-5);
   }
   h2 {
     margin: 0;
@@ -300,7 +300,7 @@
     gap: 10px;
     padding-top: 18px;
     border-top: 1px solid var(--fl-border);
-    margin-top: 20px;
+    margin-top: var(--fl-space-5);
   }
   .dialog.with-actions[open] {
     display: flex;
