@@ -48,9 +48,9 @@
   .as-question {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin: 0 0 16px;
-    padding: 10px 12px 10px 16px;
+    gap: var(--fl-space-3);
+    margin: 0 0 var(--fl-space-4);
+    padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
     box-shadow: inset 0 0 0 1px var(--fl-border);
@@ -76,13 +76,13 @@
   @media (max-width: 760px) {
     .as-question {
       flex-wrap: wrap;
-      padding: 12px 16px;
+      padding: var(--fl-space-3) var(--fl-space-4);
     }
     .as-question p {
       flex: 1 1 calc(100% - 40px);
     }
     .as-question > :global(button:first-of-type) {
-      margin-inline-start: 30px;
+      margin-inline-start: var(--fl-space-8);
     }
   }
 </style>
