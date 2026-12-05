@@ -183,8 +183,13 @@ export class GenerateSession {
       }
     }
   });
-  // not while a Cloud confirmation is still on its way: its job may yet arrive, and belongs to the run asked for then
-  ready = $derived(this.request !== null && this.line.tone !== 'warn' && this.loaded && !this.confirming);
+  /** Save, Discard or a leave's cleanup in progress: what it removes is decided when it ends. */
+  settling = $state(0);
+  // not while a Cloud confirmation is still on its way, nor while tries are being kept or removed: a run made then
+  // would be counted with the tries on their way out
+  ready = $derived(
+    this.request !== null && this.line.tone !== 'warn' && this.loaded && !this.confirming && this.settling === 0,
+  );
 
   async load() {
     // Generate is open again: the page is in use, so a run settling from an earlier leave must not discard what is
@@ -310,6 +315,12 @@ export class GenerateSession {
     // confirmed after Generate was left: stopped once found, and cleaned up once it settles
     this.closing ||= this.away;
     await this.locate();
+  }
+
+  /** The Cloud dialog closed without a job: a leave that waited for it cleans up now. */
+  confirmDismissed() {
+    this.confirming = false;
+    this.afterSettle();
   }
 
   /** Find the confirmed Cloud job's edit; the job exists, so a failed lookup is asked again, never sent again. */
@@ -480,7 +491,8 @@ export class GenerateSession {
   }
 
   private serial<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(task);
+    this.settling += 1;
+    const run = this.queue.then(task).finally(() => (this.settling -= 1));
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -577,7 +589,8 @@ export class GenerateSession {
         await this.stop();
         return;
       }
-      if (this.cloudRevision || this.creating) {
+      // a run still being asked for (here or on Frameleaf Cloud) is cleaned up once its answer is in
+      if (this.cloudRevision || this.creating || this.confirming) {
         return;
       }
       this.closing = false;
@@ -588,7 +601,7 @@ export class GenerateSession {
   }
 
   private afterSettle() {
-    if (this.closing && !this.running && !this.cloudRevision && !this.creating) {
+    if (this.closing && !this.running && !this.cloudRevision && !this.creating && !this.confirming) {
       this.closing = false;
       // nobody is left to press Retry: what fails is left to the server's cleanup. Checked when its turn comes:
       // Generate may have opened again since this leave (or while it waited behind a Save or Discard), and what is

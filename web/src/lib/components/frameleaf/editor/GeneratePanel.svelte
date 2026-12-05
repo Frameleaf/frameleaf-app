@@ -571,7 +571,8 @@
     workName={$t('frameleaf_generate_work_name')}
     estimateWith={(sku) => session.estimate(sku)}
     onSubmitted={(job) => guarded(() => session.cloudConfirmed(job.restorationId))()}
-    onDismissed={() => (session.confirming = false)}
+    onDismissed={() => session.confirmDismissed()}
+    dismissOnDestroy
   />
 {/if}
 
