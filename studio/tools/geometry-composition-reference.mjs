@@ -121,7 +121,11 @@ export function compositionSourcesFor(sourceSha256) {
   // FL-1556 every transition and grade in HDR: client-render-engine.ts admits every transition on the
   // linear HDR route and gpu.ts no longer refuses a nested instance for its transitions; SDR composition
   // and the raster producer are unchanged.
+<<<<<<< HEAD
   if (sourceSha256 === '0defc51bcc1077b9deb0f90f6a457ee4f419cf32bfa3a67797ab3b63afc4434d')
+=======
+  if (sourceSha256 === '9b1e2dc08a2d6311f772dcb02e797edfa9acd3f53329f6130a13bf93cf78756d')
+>>>>>>> d4923220d2 (FL-1556 fix(studio): review fixes: hue curves mix as SDR before the HDR offset, spec claims narrowed, mask weights released)
     return {
       ...COMPOSITION_SOURCES,
       'src/features/export/utils/canvas-item-renderer/gpu.ts':

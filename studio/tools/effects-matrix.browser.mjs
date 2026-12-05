@@ -219,6 +219,8 @@ const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.
       // FL-1556: hue curves need points to reach the picture (every curve is empty by default).
       if (definition.id === 'gpu-hue-curves') list.push({ name: 'curves', params: { ...defaults,
         hueHuePoints: '[[0,0.1],[0.5,-0.1]]', hueSatPoints: '[[0,1.5],[0.66,0.5]]', hueLumaPoints: '[[0.33,1.4]]' } });
+      if (definition.id === 'gpu-hue-curves') list.push({ name: 'curves-half-mix', params: { ...defaults, mix: 0.5,
+        hueHuePoints: '[[0,0.1],[0.5,-0.1]]', hueSatPoints: '[[0,1.5],[0.66,0.5]]', hueLumaPoints: '[[0.33,1.4]]' } });
       if (definition.id === 'gpu-temperature') {
         for (const temperature of [-1, 1]) for (const tint of [-1, 1]) {
           list.push({ name: `temperature=${temperature},tint=${tint}`, params: { temperature, tint } });

@@ -360,7 +360,11 @@ export function validateBaseRaster(capture, envelope, binding) {
             '64a30364b2e48e6ed24ae7ce1d93f1f7e39a3cea69a11bf7754d69b647334420' ||
           // FL-1556 every transition and grade in HDR; raster producer bytes unchanged.
           binding.sourceSha256 ===
+<<<<<<< HEAD
             '0defc51bcc1077b9deb0f90f6a457ee4f419cf32bfa3a67797ab3b63afc4434d')),
+=======
+            '9b1e2dc08a2d6311f772dcb02e797edfa9acd3f53329f6130a13bf93cf78756d')),
+>>>>>>> d4923220d2 (FL-1556 fix(studio): review fixes: hue curves mix as SDR before the HDR offset, spec claims narrowed, mask weights released)
     'SOURCE_BROWSER',
   )
   check(

@@ -253,19 +253,20 @@ diff --git a/src/infrastructure/gpu-effects/effects/grade.ts b/src/infrastructur
    let entry = textureSampleLevel(hueTable, texSampler, vec2f((hsv.x * 255.0 + 0.5) / 256.0, 0.5), 0.0);
    let bytes = entry.rgb * 255.0;
    let shift = (bytes.r - 127.0) / 254.0;
-@@ -239,7 +252,10 @@
+@@ -239,6 +252,12 @@
      clamp(hsv.y * satGain, 0.0, 1.0),
      hsv.z * mix(1.0, lumaGain, hsv.y)
    ));
--  return vec4f(fl_range3(mix(color.rgb, graded, params.mixAmount)), color.a);
-+  // HDR: the table's result is clamped as SDR's output is, then the encoded excess is added back.
-+  let table = select(graded, clamp(graded, vec3f(0.0), vec3f(1.0)), FL_EXTENDED_RANGE);
-+  let mixed = mix(e, table + fl_domain_offset3(e), params.mixAmount);
-+  return vec4f(fl_range3(fl_grade_decode3(mixed)), color.a);
++  // HDR: the SDR result on the clamped encoding (mix, then clamp, as SDR), plus the encoded excess.
++  if (FL_EXTENDED_RANGE) {
++    let inRange = clamp(e, vec3f(0.0), vec3f(1.0));
++    let sdr = clamp(mix(inRange, graded, params.mixAmount), vec3f(0.0), vec3f(1.0));
++    return vec4f(fl_range3(fl_grade_decode3(sdr + fl_domain_offset3(e))), color.a);
++  }
+   return vec4f(fl_range3(mix(color.rgb, graded, params.mixAmount)), color.a);
  }`,
    params: {
-     hueHuePoints: { type: 'json', label: 'Hue vs hue', default: '', animatable: false },
-@@ -251,6 +267,11 @@
+@@ -251,6 +270,11 @@
    dataTexture: {
      dimension: '2d',
      key: (p) => HUE_CURVE_KEYS.map((key) => String(p[key] ?? '')).join('|'),
@@ -648,7 +649,7 @@ diff --git a/src/infrastructure/gpu-transitions/linear-mask.ts b/src/infrastruct
 new file mode 100644
 --- /dev/null
 +++ b/src/infrastructure/gpu-transitions/linear-mask.ts
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,161 @@
 +import { effectRangeWgsl } from '@/infrastructure/gpu-effects/common'
 +
 +/**
@@ -731,6 +732,11 @@ new file mode 100644
 +    properties,
 +  )
 +  ctx.restore()
++}
++
++/** Drop the cached weight canvases (the pipeline's destroy). */
++export function releaseTransitionMaskWeights(): void {
++  cachedWeights = null
 +}
 +
 +/**
@@ -819,19 +825,20 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
    isLinearHdrTransition,
    LINEAR_TRANSITION_COMMON_WGSL,
    LINEAR_TRANSITION_INPUT_WGSL,
-@@ -8,6 +12,11 @@
+@@ -8,6 +12,12 @@
    linearHdrTransitionWgsl,
    packLinearHdrUniforms,
  } from './linear-additive'
 +import {
 +  type CanvasTransitionDrawing,
 +  LINEAR_MASK_TRANSITION_WGSL,
++  releaseTransitionMaskWeights,
 +  renderTransitionMaskWeights,
 +} from './linear-mask'
  import type { GpuTransitionDefinition } from './types'
  import { GPU_TRANSITION_REGISTRY, getGpuTransition } from './registry'
  import { HdrRenderUnavailableError, type WorkingRange } from '@/shared/graphics/color/managed-color'
-@@ -55,6 +64,10 @@
+@@ -55,6 +65,10 @@
    private premultiplyPipeline: GPURenderPipeline | null = null
    private hdrInputPipelines = new Map<string, GPURenderPipeline>()
    private premultipliedInputs: GPUTexture[] = []
@@ -842,7 +849,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
    private initialized = false
  
    private constructor(device: GPUDevice) {
-@@ -71,6 +84,10 @@
+@@ -71,6 +85,10 @@
      this.workingRange = range
    }
  
@@ -853,7 +860,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
    private floatPipelineFor(record: TransitionPipelineRecord): GPURenderPipeline {
      if (this.workingRange === 'sdr') return record.floatSdrPipeline
      if (!record.floatPipeline)
-@@ -180,12 +197,18 @@
+@@ -180,12 +198,18 @@
  }`,
        })
        // Linear implementation (FL-97, FL-1556); never run the historical encoded HDR wrapper.
@@ -873,7 +880,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
        const floatPipeline = hdrShader
          ? this.device.createRenderPipeline({
              label: `transition-${id}-linear-hdr-pipeline`,
-@@ -193,7 +216,9 @@
+@@ -193,7 +217,9 @@
              vertex: { module: hdrShader, entryPoint: 'vertexMain' },
              fragment: {
                module: hdrShader,
@@ -884,7 +891,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
                targets: [{ format: 'rgba16float' }],
              },
              primitive: { topology: 'triangle-list' },
-@@ -550,7 +575,7 @@
+@@ -550,7 +576,7 @@
      outputAlpha: 'straight' | 'premultiplied' = 'premultiplied',
    ): boolean {
      if (this.workingRange === 'hdr') {
@@ -893,7 +900,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
          throw new HdrRenderUnavailableError(
            'Transitions are not migrated to linear HDR working colour',
          )
-@@ -580,6 +605,26 @@
+@@ -580,6 +606,26 @@
        return false
      }
  
@@ -920,7 +927,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
      const uniformBuffer = this.writeUniforms(
        transitionId,
        def,
-@@ -594,7 +639,13 @@
+@@ -594,7 +640,13 @@
      const commandEncoder = this.device.createCommandEncoder()
      const inputs =
        inputAlpha === 'straight' || this.workingRange === 'hdr'
@@ -935,7 +942,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
          : [leftTexture, rightTexture]
      const bindGroup = this.createBindGroup(
        record.bindGroupLayout,
-@@ -627,20 +678,136 @@
+@@ -627,20 +679,136 @@
      return true
    }
  
@@ -1075,7 +1082,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
            : `${TRANSITION_COMMON_WGSL}
  @group(0) @binding(0) var source: texture_2d<f32>;
  @fragment
-@@ -663,7 +830,7 @@
+@@ -663,7 +831,7 @@
          },
          primitive: { topology: 'triangle-list' },
        })
@@ -1084,7 +1091,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
        else this.premultiplyPipeline = pipeline
      }
      if (
-@@ -710,6 +877,11 @@
+@@ -710,6 +878,12 @@
    destroy(): void {
      for (const texture of this.premultipliedInputs) texture.destroy()
      this.premultipliedInputs = []
@@ -1093,6 +1100,7 @@ diff --git a/src/infrastructure/gpu-transitions/transition-pipeline.ts b/src/inf
 +    this.maskUniformBuffer?.destroy()
 +    this.maskUniformBuffer = null
 +    this.maskPipeline = null
++    releaseTransitionMaskWeights()
      this.premultiplyPipeline = null
      this.hdrInputPipelines.clear()
      this.leftTexture?.destroy()

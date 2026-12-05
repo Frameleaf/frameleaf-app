@@ -36,7 +36,7 @@ Passed through unchanged.
 
 ## SDR and HDR
 - SDR: as above; negative values before the power become 0 and the result is clamped to [0, 1].
-- HDR [C4], GRADE (FL-1556): c.rgb is replaced by E = SRGB of each linear channel (hdr.md H5, odd), the definition above runs on E without its final clamp01, and out.rgb is SRGB⁻¹ of the result, limited to ±65504. Alpha is unchanged. Lift, gamma and gain keep their display-encoded meaning: an SDR source grades as in an SDR project, and light above reference white (E above 1) is scaled by gain and raised by 1/gamma like any other value; lift then pulls it towards 1 by lift · (1 − E).
+- HDR [C4], GRADE (FL-1556): c.rgb is replaced by E = SRGB of each linear channel (hdr.md H5, odd), the definition above runs on E without its final clamp01, and out.rgb is SRGB⁻¹ of the result, limited to ±65504. Alpha is unchanged. Lift, gamma and gain keep their display-encoded meaning: an SDR source grades as in an SDR project wherever the SDR result lies in [0, 1] (where SDR clips at 1, HDR keeps the light above reference white), and light above reference white (E above 1) is scaled by gain and raised by 1/gamma like any other value; lift then pulls it towards 1 by lift · (1 − E).
 
 ## Notes
 The defaults are the identity (within GPU `pow` precision at gamma 1). The colour wheels' single lift, gamma and gain (gpu-color-wheels) act on all channels at once with a different formula; this effect is the per-channel form other editors export.

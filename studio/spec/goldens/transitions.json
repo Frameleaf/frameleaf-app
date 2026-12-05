@@ -9,7 +9,7 @@
     "patches": 206,
     "sourceDigest": {
       "files": 68,
-      "sha256": "4f35052e2d2351c161fcf0ae7a2e074ffa9999d9aad1821444439f65c98fc915"
+      "sha256": "1a7ae5041d0e72c66e9a1eb0808fb73698e65282a90c9af3ccd6b33c98640535"
     }
   },
   "generatedBy": "studio/tools/render-goldens.browser.mjs --write",

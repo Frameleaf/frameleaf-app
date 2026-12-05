@@ -49,7 +49,7 @@ Passed through unchanged.
 
 ## SDR and HDR
 - SDR: as above.
-- HDR [C4], GRADE (FL-1556): with E = SRGB of each linear channel (hdr.md H5, odd), the definition above runs on clamp01(E) as on c.rgb, then x is clamped to [0, 1], as the SDR output is, and each channel's encoded excess E − clamp01(E) is added to it before the mix: out.rgb = SRGB⁻¹(mix(E, clamp01(x) + E − clamp01(E), mix)), limited to ±65504, with no other clamp. Alpha is unchanged. So an SDR source grades as in an SDR project and light above reference white keeps its encoded excess, as with the curves and the LUT.
+- HDR [C4], GRADE (FL-1556): with E = SRGB of each linear channel (hdr.md H5, odd), the definition above runs on clamp01(E) as on c.rgb, giving the SDR result on the clamped encoding, R = clamp01(mix(clamp01(E), x, mix)); each channel's encoded excess E − clamp01(E) is then added back: out.rgb = SRGB⁻¹(R + E − clamp01(E)), limited to ±65504. Alpha is unchanged. So an SDR source grades as in an SDR project and light above reference white keeps its encoded excess, as with the curves and the LUT.
 
 ## Notes
 - With no points the effect is the identity within the HSV round trip.
