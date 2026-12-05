@@ -3,7 +3,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { IEntityJob } from 'src/types.js';
-import { isLockContention } from 'src/queue/catalogue.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import {
   ICLOUD_MAX_CONCURRENCY,
@@ -33,6 +32,7 @@ import {
   Permission,
   QueueName,
 } from 'src/enum.js';
+import { isLockContention } from 'src/queue/catalogue.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { editAuthorityReviewReason } from 'src/repositories/icloud-edit-authority.repository.js';
