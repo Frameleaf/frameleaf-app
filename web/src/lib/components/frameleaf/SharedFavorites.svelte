@@ -95,7 +95,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--fl-space-4);
-    padding: var(--fl-space-6) 0 48px;
+    padding: var(--fl-space-6) 0 var(--fl-space-12);
   }
   .fl-shared-favorites-heading {
     display: flex;
@@ -124,7 +124,7 @@
   .fl-shared-favorites-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 4px;
+    gap: var(--fl-space-1);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -151,7 +151,7 @@
     bottom: 8px;
     inset-inline-start: 8px;
     display: inline-flex;
-    padding: 3px;
+    padding: var(--fl-space-1);
     border-radius: var(--fl-radius-xs);
     background: rgb(0 0 0 / 0.45);
     color: var(--fl-tile-favorite);
