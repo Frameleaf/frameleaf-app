@@ -19,6 +19,8 @@ describe(AutoStackService.name, () => {
     mocks.stack.getAutoStackCandidates.mockResolvedValue([]);
     mocks.stack.getAutoPickedStacks.mockResolvedValue([]);
     mocks.stack.createAutomatic.mockResolvedValue({ id: 'stack-1' });
+    mocks.stack.setAutoPrimary.mockResolvedValue(true);
+    mocks.stack.deleteAll.mockResolvedValue();
   });
 
   it('queues a run for each account', async () => {

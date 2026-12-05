@@ -36,7 +36,7 @@ describe('AutoStackQuestion', () => {
   it.each([
     ['Turn on', { ask: false, enabled: true }],
     ['Not now', { ask: false }],
-  ])('%s answers it for good', async (button, autoStack) => {
+  ])('%s answers it for good', async (button, autoStack: { ask: boolean; enabled?: boolean }) => {
     signIn(true);
     sdkMock.updateMyPreferences.mockResolvedValue(
       preferencesFactory.build({ autoStack: { enabled: !!autoStack.enabled, ask: false } }),

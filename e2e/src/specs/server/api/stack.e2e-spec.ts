@@ -115,7 +115,10 @@ describe('/stacks', () => {
       .set('Authorization', `Bearer ${user1.accessToken}`)
       .send({ albumIds: [album.id] })
       .expect(200);
-    expect(inAlbum.assets.items.map(({ id }: { id: string }) => id).sort()).toEqual([asset1.id, asset2.id].sort());
+    expect(inAlbum.assets.items.map(({ id }: { id: string }) => id)).toEqual(
+      expect.arrayContaining([asset1.id, asset2.id]),
+    );
+    expect(inAlbum.assets.items).toHaveLength(2);
 
     const { body: found } = await request(app)
       .post('/search/metadata')
