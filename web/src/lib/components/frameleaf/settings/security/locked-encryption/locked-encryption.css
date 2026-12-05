@@ -216,12 +216,12 @@
 .le-hint {
   max-width: 720px;
   margin: 0;
-  padding: var(--fl-space-4) 0 20px;
+  padding: var(--fl-space-4) 0 var(--fl-space-5);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
 .le-section-notice {
-  padding-bottom: 20px;
+  padding-bottom: var(--fl-space-5);
 }
 /* "If this server stops working" (prototype cl2-steps): a plain numbered list, the command under step 2. */
 .le-steps {

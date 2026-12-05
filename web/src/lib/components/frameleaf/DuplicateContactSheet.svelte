@@ -186,7 +186,7 @@
   .fl-dr-sheet-toolbar {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .fl-dr-sheet-toolbar strong {
     margin-inline-end: auto;
@@ -198,7 +198,7 @@
     grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
     grid-auto-rows: max-content;
     align-content: start;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-height: 0;
     padding: 3px;
     overflow: auto;
@@ -254,7 +254,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-content: start;
     align-items: start;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-height: 0;
   }
   .fl-dr-preview-image {
@@ -272,7 +272,7 @@
   }
   .fl-dr-preview-text {
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-width: 0;
   }
   .fl-dr-preview-text strong {
@@ -290,7 +290,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 16px;
+    gap: var(--fl-space-4);
     font-size: var(--fl-font-micro);
   }
   @media (max-width: 900px) {

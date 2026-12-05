@@ -275,8 +275,8 @@
 <style>
   .selfie {
     display: grid;
-    gap: 20px;
-    padding: 8px 0;
+    gap: var(--fl-space-5);
+    padding: var(--fl-space-2) 0;
   }
   .selfie p,
   .selfie h3 {
@@ -285,11 +285,11 @@
   .sources {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .upload {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 14px;
@@ -310,7 +310,7 @@
   }
   .actions {
     display: flex;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   video {
     width: 100%;

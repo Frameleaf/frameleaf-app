@@ -338,7 +338,7 @@
     display: flex;
     align-items: center;
     gap: 0.625rem;
-    padding: 14px 18px 12px;
+    padding: 14px 18px var(--fl-space-3);
     color: var(--fl-muted);
     border-bottom: 1px solid color-mix(in srgb, var(--fl-text) 14%, transparent);
   }
@@ -451,7 +451,7 @@
   @media (max-width: 760px) {
     .command-palette {
       width: calc(100vw - 16px);
-      margin-top: max(8px, env(safe-area-inset-top));
+      margin-top: max(var(--fl-space-2), env(safe-area-inset-top));
       max-height: calc(100dvh - 16px);
     }
   }

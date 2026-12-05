@@ -870,19 +870,19 @@
   .gc-lead.is-done {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     color: var(--fl-text);
     font-weight: 600;
   }
   .gc-link-step {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin-bottom: 14px;
   }
   .gc-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .gc-steps {
     list-style: none;
@@ -896,8 +896,8 @@
   .gc-steps > li {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 12px;
-    padding: 14px 16px;
+    gap: var(--fl-space-3);
+    padding: 14px var(--fl-space-4);
   }
   .gc-steps > li + li {
     border-top: 1px solid var(--fl-border);
@@ -921,14 +921,14 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 4px 12px;
+    gap: var(--fl-space-1) var(--fl-space-3);
     min-height: 24px;
     font-size: var(--fl-font-size);
     font-weight: 600;
   }
   .gc-steps small {
     display: block;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.45;
@@ -951,17 +951,17 @@
   }
   .gc-choice {
     display: grid;
-    gap: 8px;
-    margin-top: 12px;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-3);
   }
   .gc-choice label {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 52px;
     margin: 0;
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
@@ -989,13 +989,13 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    margin-top: 8px;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
   .gc-who button {
-    padding: 4px 12px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-panel);
@@ -1015,7 +1015,7 @@
   }
   .cs-steps {
     display: grid;
-    gap: 16px;
+    gap: var(--fl-space-4);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -1023,7 +1023,7 @@
   .cs-steps > li {
     display: grid;
     grid-template-columns: 28px minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--fl-space-3);
     color: var(--fl-muted);
   }
   .cs-steps > li.is-now,
@@ -1036,7 +1036,7 @@
     font-weight: 600;
   }
   .cs-steps p {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.5;
@@ -1059,8 +1059,8 @@
   .cs-agree {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-top: 12px;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-3);
     color: var(--fl-text);
     font-size: var(--fl-font-small);
     cursor: pointer;
@@ -1073,11 +1073,11 @@
     accent-color: var(--fl-accent);
   }
   .cs-steps .gc-link-step {
-    margin: 12px 0 0;
+    margin: var(--fl-space-3) 0 0;
   }
   .cs-steps .gc-link {
     display: inline-block;
-    margin-top: 8px;
+    margin-top: var(--fl-space-2);
     font-size: var(--fl-font-small);
   }
   .gc-to-pay {

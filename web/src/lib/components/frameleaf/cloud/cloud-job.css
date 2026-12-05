@@ -7,7 +7,7 @@
 }
 .fcj-summary {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: center;
   margin: 0;
   color: var(--fl-muted);
@@ -27,7 +27,7 @@
   margin: 0;
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 8px 16px;
+  gap: var(--fl-space-2) var(--fl-space-4);
   font-size: var(--fl-font-small);
 }
 .fcj-facts dt {
@@ -50,10 +50,10 @@
 }
 .fcj-refusal {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: flex-start;
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px var(--fl-space-3);
   border-radius: var(--fl-radius-control);
   background: color-mix(in srgb, var(--fl-danger), transparent 88%);
   font-size: var(--fl-font-small);
@@ -72,12 +72,12 @@
 }
 .fcj-run {
   display: grid;
-  gap: 12px;
+  gap: var(--fl-space-3);
 }
 .fcj-run-head {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--fl-space-3);
   flex-wrap: wrap;
 }
 .fcj-run-head span {
@@ -134,8 +134,8 @@
 .fcj-batch li {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-2) var(--fl-space-3);
   color: var(--fl-muted);
 }
 .fcj-batch li + li {

@@ -810,7 +810,7 @@
   }
   .fl-locked-toggle {
     min-width: 36px;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
   }
   /*
    * FL-1390: the bar's buttons are their click area, the full 44px target, with the 34px box drawn
@@ -880,7 +880,7 @@
     right: 2px;
     min-width: 16px;
     height: 16px;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-accent);
     color: var(--fl-accent-text);

@@ -248,7 +248,7 @@
   .fl-album-folders-dialog {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     color: var(--fl-text);
   }
   .lead,
@@ -269,8 +269,8 @@
   .rows li {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .rows li + li {
     border-block-start: 1px solid var(--fl-border);
@@ -283,20 +283,20 @@
     min-width: 0;
   }
   h3 {
-    margin: 12px 0 0;
+    margin: var(--fl-space-3) 0 0;
     font-size: var(--fl-font-small);
     font-weight: 600;
   }
   .choices {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .choice {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
-    padding: 12px 16px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius);
     cursor: pointer;
@@ -313,10 +313,10 @@
   .prefer {
     display: flex;
     align-items: flex-start;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .prefer-label {
-    padding-block-start: 8px;
+    padding-block-start: var(--fl-space-2);
     font-size: var(--fl-font-small);
     font-weight: 600;
     white-space: nowrap;
@@ -325,7 +325,7 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -333,8 +333,8 @@
   .prefer li {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 4px 8px 4px 12px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-1) var(--fl-space-2) var(--fl-space-1) var(--fl-space-3);
     background: var(--fl-raised);
     border-radius: var(--fl-radius);
   }
@@ -349,7 +349,7 @@
   }
   .prefer-move {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin-inline-start: auto;
   }
   .prefer-move button {
@@ -368,9 +368,9 @@
   .apply {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
-    margin-block-start: 12px;
-    padding-block-start: 24px;
+    gap: var(--fl-space-3);
+    margin-block-start: var(--fl-space-3);
+    padding-block-start: var(--fl-space-6);
     border-block-start: 1px solid var(--fl-border);
   }
   @media (max-width: 700px) {
@@ -379,7 +379,7 @@
     }
     .prefer {
       flex-direction: column;
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
   }
 </style>

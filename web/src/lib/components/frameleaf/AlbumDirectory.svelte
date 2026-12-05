@@ -1479,12 +1479,12 @@
    */
   /* With the page area's 8px, the gutter every library page uses (24px desktop, 16px phone). */
   .albums {
-    padding: 18px var(--fl-page-inline, var(--fl-space-4)) 64px;
+    padding: 18px var(--fl-page-inline, var(--fl-space-4)) var(--fl-space-16);
     color: var(--fl-text);
   }
   /* The line under the filters takes no room while it has nothing to say (it stays a live region). */
   .status {
-    margin-block: -8px 16px;
+    margin-block: -8px var(--fl-space-4);
     font-size: var(--fl-font-small);
   }
   .status:not(.has-message) {
@@ -1602,7 +1602,7 @@
   }
   .tile-placeholder.grid {
     aspect-ratio: 1;
-    margin-block-end: calc(8px + 1.3 * var(--fl-font-size) + var(--fl-space-1) + 28px);
+    margin-block-end: calc(var(--fl-space-2) + 1.3 * var(--fl-font-size) + var(--fl-space-1) + 28px);
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
   }
@@ -2209,6 +2209,6 @@
   /* FL-707 P1: one top padding above every library-side page heading (28px, 16px on phones);
      the page area already adds 8px. */
   .albums {
-    padding-top: calc(var(--fl-page-top) - 8px);
+    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
 </style>

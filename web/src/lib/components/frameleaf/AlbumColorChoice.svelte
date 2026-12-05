@@ -78,9 +78,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-width: 44px;
-    padding: 4px 2px;
+    padding: var(--fl-space-1) 2px;
     border-radius: var(--fl-radius);
     cursor: pointer;
   }

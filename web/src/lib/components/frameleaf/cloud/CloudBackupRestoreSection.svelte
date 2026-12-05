@@ -620,7 +620,7 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1rem;
-    margin: 4px 0 18px;
+    margin: var(--fl-space-1) 0 18px;
   }
   .fc-restore-stats div {
     padding-inline-start: 1.125rem;
@@ -641,7 +641,7 @@
     font-variant-numeric: tabular-nums;
   }
   .fc-restore-modes {
-    margin: 4px 0 16px;
+    margin: var(--fl-space-1) 0 var(--fl-space-4);
   }
   .fc-restore-search {
     margin-top: 0;

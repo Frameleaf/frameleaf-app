@@ -191,7 +191,7 @@
   .check {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 4px 10px;
+    gap: var(--fl-space-1) 10px;
     align-items: center;
     cursor: pointer;
   }

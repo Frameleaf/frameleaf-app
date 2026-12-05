@@ -587,17 +587,17 @@
   .sheet {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: var(--fl-space-6);
   }
   .source {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .source > div {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-width: 0;
   }
   .muted {
@@ -636,12 +636,12 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
   }
   legend {
     padding: 0;
-    margin-bottom: 12px;
+    margin-bottom: var(--fl-space-3);
     font-size: var(--fl-font-micro);
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -674,7 +674,7 @@
   .choices {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .choice,
   .mood,
@@ -697,14 +697,14 @@
   .choice {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
-    padding: 12px 14px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) 14px;
   }
   .choice > span,
   .song > span {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-width: 0;
   }
   small {
@@ -714,12 +714,12 @@
   .moods {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .mood {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 12px;
+    column-gap: var(--fl-space-3);
     row-gap: 2px;
     align-items: center;
     padding: 10px 14px;
@@ -735,7 +735,7 @@
   .search,
   .field input {
     min-height: 36px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
@@ -748,7 +748,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     max-height: 240px;
     overflow-y: auto;
   }
@@ -756,7 +756,7 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     padding: 10px 14px;
   }
   .song > span:nth-of-type(1) {
@@ -770,14 +770,14 @@
   .field {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
   .note {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -790,8 +790,8 @@
   .progress {
     display: flex;
     flex-direction: column;
-    gap: 24px;
-    padding: 8px 0;
+    gap: var(--fl-space-6);
+    padding: var(--fl-space-2) 0;
   }
   .progress progress {
     width: 100%;
@@ -804,12 +804,12 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .steps li {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 14px;
   }
@@ -830,13 +830,13 @@
   .result {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 240px;
-    gap: 24px;
+    gap: var(--fl-space-6);
     align-items: start;
   }
   .preview {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
   }
   .stage {
@@ -870,7 +870,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: var(--fl-space-6);
     text-align: center;
     color: #fff;
     font:
@@ -907,7 +907,7 @@
     position: absolute;
     right: 16px;
     bottom: 16px;
-    padding: 4px 10px;
+    padding: var(--fl-space-1) 10px;
     border-radius: var(--fl-radius-pill);
     background: #0008;
     color: #fff;
@@ -917,7 +917,7 @@
   .beatstrip {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .shots {
     position: relative;
@@ -967,12 +967,12 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .facts div {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .facts dt {
     font-size: var(--fl-font-micro);

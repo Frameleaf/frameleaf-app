@@ -679,7 +679,7 @@
 
 <style>
   .inspector {
-    padding: 20px 16px;
+    padding: var(--fl-space-5) var(--fl-space-4);
     color: var(--fl-text);
     font-size: 13px;
     animation: fl-inspector-in var(--fl-motion) var(--fl-ease);
@@ -703,7 +703,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
+    margin-bottom: var(--fl-space-3);
     font-weight: 600;
   }
   .icon {
@@ -801,7 +801,7 @@
   dl {
     display: grid;
     grid-template-columns: 96px 1fr;
-    gap: 6px 8px;
+    gap: 6px var(--fl-space-2);
     margin: 0;
     padding: 19px 0;
     border-bottom: 1px solid var(--fl-border);
@@ -815,9 +815,9 @@
   .location {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--fl-space-4);
     margin-top: 18px;
-    padding: 16px;
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
   }
@@ -830,7 +830,7 @@
     font-size: 12px;
   }
   .part {
-    margin-top: 16px;
+    margin-top: var(--fl-space-4);
     padding-top: 14px;
     border-top: 1px solid var(--fl-border);
   }
@@ -855,7 +855,7 @@
     font-size: 12px;
   }
   .boards .part.first {
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     padding-top: 0;
     border-top: 0;
   }
@@ -868,14 +868,14 @@
     color: var(--fl-muted);
   }
   .file-name {
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
     overflow-wrap: anywhere;
     font-size: var(--fl-font-small);
   }
   .licence {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     overflow-wrap: anywhere;
   }
   .licence a {
@@ -884,7 +884,7 @@
   .faces {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;

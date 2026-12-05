@@ -789,7 +789,7 @@
     display: grid;
     justify-items: center;
     gap: var(--fl-space-2);
-    padding: 40px var(--fl-space-6);
+    padding: var(--fl-space-10) var(--fl-space-6);
     color: var(--fl-muted);
     text-align: center;
     border: 1px dashed var(--fl-border);

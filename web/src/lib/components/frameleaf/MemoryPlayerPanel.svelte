@@ -2028,7 +2028,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-block-start: 4px;
+    margin-block-start: var(--fl-space-1);
   }
   .fmp-people :global(.avatar) {
     margin-inline-end: -8px;
@@ -2044,7 +2044,7 @@
     inset: 0;
     z-index: 5;
     overflow: auto;
-    padding: 18px 20px 24px;
+    padding: 18px var(--fl-space-5) var(--fl-space-6);
     background: var(--fl-viewer-canvas);
   }
   @supports (backdrop-filter: blur(10px)) {
@@ -2098,7 +2098,7 @@
   .fmp-gallery-cell {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .fmp-gallery-item {
     position: relative;
@@ -2145,7 +2145,7 @@
   .fmp-gallery-move {
     display: flex;
     justify-content: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .fmp-gallery-move button {
     display: inline-grid;

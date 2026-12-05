@@ -405,10 +405,10 @@
     grid-template-areas: 'back avatar identity' 'back actions actions';
     grid-template-columns: auto auto 1fr;
     align-items: center;
-    gap: 16px 22px;
+    gap: var(--fl-space-4) 22px;
     /* The hero runs edge to edge; its content keeps to the one page gutter (8px page area +
        --fl-page-inline = 24px desktop, 16px phone), in line with the toolbar and grid below. */
-    padding: 22px calc(var(--fl-space-2) + var(--fl-page-inline)) 20px;
+    padding: 22px calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-5);
   }
   .pd-back {
     grid-area: back;
@@ -480,7 +480,7 @@
     display: flex;
     flex-direction: column;
     grid-area: identity;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
   }
   .pd-name {
@@ -524,7 +524,7 @@
   .pd-facts {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 16px;
+    gap: 6px var(--fl-space-4);
     color: var(--fl-muted);
   }
   .pd-fact {
@@ -614,7 +614,7 @@
   }
   @media (max-width: 1000px) {
     .pd-hero-content {
-      padding-block: 20px 18px;
+      padding-block: var(--fl-space-5) 18px;
     }
   }
   @media (max-width: 700px) {
@@ -624,7 +624,7 @@
     .pd-hero-content {
       grid-template-areas: 'back back' 'avatar identity' 'actions actions';
       grid-template-columns: auto 1fr;
-      gap: 12px 14px;
+      gap: var(--fl-space-3) 14px;
       padding-block: 14px;
     }
     .pd-avatar :global(.avatar) {

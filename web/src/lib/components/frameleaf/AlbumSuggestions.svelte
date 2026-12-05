@@ -726,10 +726,10 @@
   .pl-notice {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     /* 12px from the header's buttons above it: stacked rows of controls (spacing review). */
-    margin: 12px 0;
-    padding: 12px 14px;
+    margin: var(--fl-space-3) 0;
+    padding: var(--fl-space-3) 14px;
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -755,15 +755,15 @@
     color: var(--fl-muted);
   }
   .lead {
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
     max-width: 72ch;
     color: var(--fl-muted);
   }
   .tabs {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin: 0 0 24px;
+    gap: var(--fl-space-2);
+    margin: 0 0 var(--fl-space-6);
   }
   .tabs button {
     min-height: 32px;
@@ -782,14 +782,14 @@
     color: var(--fl-canvas);
   }
   .group + .group {
-    margin-top: 24px;
+    margin-top: var(--fl-space-6);
   }
   .group h3 {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 12px;
-    margin: 0 0 12px;
+    gap: var(--fl-space-1) var(--fl-space-3);
+    margin: 0 0 var(--fl-space-3);
     font-size: 15px;
   }
   .group h3 small {
@@ -806,17 +806,17 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .tile {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-content: start;
   }
   .tile label {
     position: relative;
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     cursor: pointer;
   }
   .tile img,
@@ -853,13 +853,13 @@
   }
   .reasons {
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
     font-size: 12px;
   }
   .reasons li {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .reasons :global(svg) {
     flex: 0 0 auto;
@@ -869,12 +869,12 @@
     justify-self: start;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-height: 32px;
     margin-inline-start: -8px;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     border: 0;
-    border-radius: var(--fl-radius-control, 8px);
+    border-radius: var(--fl-radius-control);
     background: none;
     color: var(--fl-muted);
     font: inherit;
@@ -888,9 +888,9 @@
   .note {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
-    margin: 0 0 16px;
-    padding: 12px 16px;
+    gap: var(--fl-space-2);
+    margin: 0 0 var(--fl-space-4);
+    padding: var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
     color: var(--fl-muted);
@@ -902,19 +902,19 @@
   }
   .dates {
     display: grid;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .dates > li {
     display: grid;
     grid-template-columns: 200px minmax(0, 1fr);
-    gap: 16px;
-    padding: 16px;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
   }
   .date-body {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
     align-content: start;
     min-width: 0;
   }
@@ -927,7 +927,7 @@
   .date-body dl {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: 0;
     font-size: 13px;
   }
@@ -939,11 +939,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 8px;
+    gap: var(--fl-space-1) var(--fl-space-2);
     margin: 0;
   }
   .precision {
-    padding: 2px 8px;
+    padding: 2px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     font-size: 12px;
@@ -958,7 +958,7 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     cursor: pointer;
   }
@@ -987,7 +987,7 @@
     font-size: 12px;
   }
   .empty {
-    margin: 24px 0;
+    margin: var(--fl-space-6) 0;
   }
   .pl-notice p .notice-text {
     color: var(--fl-text);
@@ -999,9 +999,9 @@
   .alert {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin: 0 0 16px;
-    padding: 12px 16px;
+    gap: var(--fl-space-3);
+    margin: 0 0 var(--fl-space-4);
+    padding: var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: color-mix(in srgb, var(--fl-danger), transparent 88%);
     color: var(--fl-text);
@@ -1046,8 +1046,8 @@
     .pl-notice {
       flex-wrap: wrap;
       align-items: flex-start;
-      row-gap: 12px;
-      padding: 12px 16px;
+      row-gap: var(--fl-space-3);
+      padding: var(--fl-space-3) var(--fl-space-4);
     }
     .pl-notice p {
       flex: 1 1 calc(100% - 30px);
@@ -1067,7 +1067,7 @@
     }
     .grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
+      gap: var(--fl-space-3);
     }
     .dates > li,
     .date-body dl {

@@ -324,7 +324,7 @@
   .sp-preview {
     margin: 0;
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .sp-preview img {
     width: 100%;
@@ -367,7 +367,7 @@
   .sp-histogram-axis {
     display: flex;
     justify-content: space-between;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     color: var(--fl-muted);
     font-size: 11px;
   }
@@ -390,13 +390,13 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 11px;
+    padding: var(--fl-space-1) 11px;
     border: 1px solid var(--sp-edge);
     border-radius: 999px;
     background: transparent;
   }
   .sp-facet-people button {
-    padding: 3px 8px 3px 3px;
+    padding: 3px var(--fl-space-2) 3px 3px;
   }
   .sp-facets button:hover,
   .sp-facet-people button:hover {

@@ -38,7 +38,7 @@
     justify-content: flex-end;
     gap: 1rem;
     /* apple-style.css:1031-1034 `.cc-page-tools` */
-    padding: 12px 0;
+    padding: var(--fl-space-3) 0;
     border-top: 1px solid var(--fl-border);
   }
   .page-tools :global(button) {

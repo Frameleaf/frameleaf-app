@@ -114,7 +114,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--fl-space-4);
     padding: 6px 0;
     border-bottom: 1px solid var(--fl-border);
     font-size: var(--fl-font-small);
@@ -128,7 +128,7 @@
   dd {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     margin: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-micro);
