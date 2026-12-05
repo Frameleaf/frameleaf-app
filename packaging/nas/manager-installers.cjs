@@ -19,6 +19,7 @@ const INSTALLERS = [
     "hexos/frameleaf-manager.hexos.json",
   ],
 ];
+const HEXOS_ASSETS = fs.readdirSync(path.join(__dirname, "hexos/frameleaf")).sort();
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function renderManagerInstallers(manifest) {
@@ -46,7 +47,20 @@ function renderHexosCatalog(manifest, assets) {
   const body = asset.bytes.toString("utf8");
   const latest = '"tag": "latest"';
   assert.equal(body.split(latest).length, 2, "One HexOS image tag required");
-  return Buffer.from(body.replace(latest, `"tag": "${manifest.tag}"`), "utf8");
+  let catalog = body.replace(latest, `"tag": "${manifest.tag}"`);
+  // The catalog serves pictures only from its own repository: point the icon and screenshots at
+  // the copies in hexos/frameleaf/, which build-manager.cjs ships next to frameleaf.json.
+  const { metadata } = JSON.parse(body);
+  for (const url of [metadata.icon, ...metadata.screenshots]) {
+    const name = url === metadata.icon ? "icon.png" : path.posix.basename(url);
+    assert(
+      HEXOS_ASSETS.includes(name),
+      `HexOS catalog asset ${name} missing from hexos/frameleaf/`,
+    );
+    assert.equal(catalog.split(`"${url}"`).length, 2, `One HexOS ${name} reference required`);
+    catalog = catalog.replace(`"${url}"`, `"frameleaf/${name}"`);
+  }
+  return Buffer.from(catalog, "utf8");
 }
 
 function validateInstallerBinding(manifest, assets) {
@@ -122,6 +136,7 @@ module.exports = {
   INSTALLERS,
   renderManagerInstallers,
   renderHexosCatalog,
+  HEXOS_ASSETS,
   validateInstallerBinding,
   assembleManagerInstallers,
 };
