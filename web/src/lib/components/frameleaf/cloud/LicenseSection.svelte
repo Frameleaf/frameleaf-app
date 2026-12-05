@@ -458,7 +458,7 @@
   .hint.closing {
     margin: 0;
     /* FL-1870: the rule above the line runs the card's width; only the text keeps its measure. */
-    padding: var(--fl-space-4) max(0px, calc(100% - 720px)) var(--fl-space-5) 0;
+    padding: var(--fl-space-4) max(0, calc(100% - 720px)) var(--fl-space-5) 0; /* fl-tokens-allow: layout offset larger than the spacing scale */
     border-top: 1px solid var(--fl-border);
   }
   /* FL-1870: the key row and its rule run the card's width, and the field shows a whole example key. */

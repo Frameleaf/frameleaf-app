@@ -135,7 +135,7 @@
     display: flex;
     gap: var(--fl-space-3);
     align-items: flex-start;
-    padding: 13px;
+    padding: var(--fl-space-4);
     border: 1px solid transparent;
     border-bottom-color: var(--fl-border);
     cursor: pointer;
@@ -162,7 +162,7 @@
   .jm-manual-list small {
     font-size: 11px;
     color: var(--fl-muted);
-    margin-top: 3px;
+    margin-top: var(--fl-space-1);
   }
   .jm-manual-list em {
     font-size: 11px;
@@ -174,6 +174,6 @@
     display: flex;
     justify-content: flex-end;
     gap: var(--fl-space-2);
-    margin-top: 18px;
+    margin-top: var(--fl-space-5);
   }
 </style>

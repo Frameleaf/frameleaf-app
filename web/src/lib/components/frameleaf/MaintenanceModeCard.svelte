@@ -142,7 +142,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--fl-space-4);
-    margin-bottom: 14px;
+    margin-bottom: var(--fl-space-4);
   }
   .mt-card-title h2 {
     margin: 0 0 var(--fl-space-2);
@@ -161,7 +161,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--fl-space-2);
-    padding: var(--fl-space-1) 10px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     font-size: var(--fl-font-small);
@@ -214,7 +214,7 @@
   .mt-preview {
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
-    padding: 22px var(--fl-space-5);
+    padding: var(--fl-space-6) var(--fl-space-5);
     text-align: center;
     background: var(--fl-canvas);
     color: var(--fl-muted);
@@ -242,7 +242,7 @@
     font-size: var(--fl-font-micro);
   }
   .dialog-copy {
-    margin: 0 0 14px;
+    margin: 0 0 var(--fl-space-4);
     color: var(--fl-text);
   }
   .mt-dialog-field {
@@ -257,7 +257,7 @@
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
-    padding: 6px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     font: inherit;
   }
   @media (max-width: 700px) {

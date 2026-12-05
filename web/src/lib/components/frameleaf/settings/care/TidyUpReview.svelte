@@ -479,7 +479,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     min-height: 36px;
-    padding: 0 14px;
+    padding: 0 var(--fl-space-4);
     color: var(--fl-text);
     font: inherit;
     font-size: var(--fl-font-small);
@@ -549,7 +549,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 36px;
     color: var(--fl-text);
     font: inherit;
@@ -626,8 +626,8 @@
     gap: var(--fl-space-3);
   }
   kbd {
-    margin-inline-start: 6px;
-    padding: 0 6px;
+    margin-inline-start: var(--fl-space-2);
+    padding: 0 var(--fl-space-2);
     font: inherit;
     font-size: var(--fl-font-micro);
     border: 1px solid currentColor;

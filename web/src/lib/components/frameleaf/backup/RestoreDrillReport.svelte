@@ -318,7 +318,7 @@
     }
     dl div {
       grid-template-columns: minmax(0, 1fr);
-      gap: 2px;
+      gap: var(--fl-space-half);
     }
   }
   /* Print: the report alone, on white. */
@@ -333,15 +333,15 @@
     .report {
       position: absolute;
       inset: 0;
-      color: #000;
-      background: #fff;
+      color: #000; /* fl-tokens-allow: print sheet, black on white paper */
+      background: #fff; /* fl-tokens-allow: print sheet, black on white paper */
     }
     .no-print {
       display: none;
     }
     section {
-      background: #fff;
-      border-color: #ccc;
+      background: #fff; /* fl-tokens-allow: print sheet, black on white paper */
+      border-color: #ccc; /* fl-tokens-allow: print sheet, black on white paper */
     }
   }
 </style>

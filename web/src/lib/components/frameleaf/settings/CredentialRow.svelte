@@ -101,7 +101,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-2) var(--fl-space-3);
-    padding: 14px 0;
+    padding: var(--fl-space-4) 0;
     border-top: 1px solid var(--fl-border);
   }
   .credential:first-child {

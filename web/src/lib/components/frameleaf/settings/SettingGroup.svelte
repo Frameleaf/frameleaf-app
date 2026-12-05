@@ -150,7 +150,7 @@
   }
   .panel {
     margin: 0 0 var(--fl-space-3);
-    padding: 0 0 0 14px;
+    padding: 0 0 0 var(--fl-space-4);
     border-inline-start: 2px solid var(--fl-border);
   }
 </style>

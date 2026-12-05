@@ -40,7 +40,7 @@
 <style>
   .an-board {
     display: grid;
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin: 0;
     padding: 0;
     list-style: none;
