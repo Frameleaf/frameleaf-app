@@ -52,6 +52,7 @@ import { AlbumCleanupSnapshotTable } from 'src/schema/tables/album-cleanup-snaps
 import { AlbumClosureTable } from 'src/schema/tables/album-closure.table.js';
 import { AlbumFolderVersionTable } from 'src/schema/tables/album-folder-version.table.js';
 import { AlbumRecentUseTable } from 'src/schema/tables/album-recent-use.table.js';
+import { AutoStackExclusionTable } from 'src/schema/tables/auto-stack-exclusion.table.js';
 import {
   AlbumSuggestionAutoAddTable,
   AlbumSuggestionDismissalTable,
@@ -472,6 +473,7 @@ export class ImmichDatabase {
     BookmarkTable,
     AlbumBookmarkTable,
     AlbumRecentUseTable,
+    AutoStackExclusionTable,
     AlbumChangeRunTable,
     AlbumChangeTable,
     AlbumCleanupApplyTable,
@@ -864,6 +866,7 @@ export interface DB extends QueueDatabase {
   bookmark: BookmarkTable;
   album_bookmark: AlbumBookmarkTable;
   album_recent_use: AlbumRecentUseTable;
+  auto_stack_exclusion: AutoStackExclusionTable;
   album_change_run: AlbumChangeRunTable;
   album_change: AlbumChangeTable;
   album_cleanup_apply: AlbumCleanupApplyTable;

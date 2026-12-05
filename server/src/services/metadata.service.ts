@@ -53,6 +53,8 @@ import { ImmichTags, SidecarTags } from 'src/repositories/metadata.repository.js
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
+import { AUTO_STACK_VERSION } from 'src/utils/auto-stack.js';
+import { getPreferences } from 'src/utils/preferences.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getAssetFiles } from 'src/utils/asset.util.js';
 import { resolveCameraIdentification } from 'src/utils/camera-identification.js';
@@ -856,9 +858,16 @@ export class MetadataService extends BaseService {
    * FL-1284: stacks this frame with the rest of its burst (same owner, same camera burst id), earliest
    * frame on top. A frame already in a stack, a Locked frame, or a burst the owner split over several
    * stacks is left alone: joining a stack that holds a Locked photo would lock this one too (FL-53).
+   * FL-953: only while the owner stacks bursts automatically, never a frame they took out of a stack, and the
+   * stack is automatic, so turning the setting off removes it; the nightly run puts the best frame on top.
    */
   private async groupBurst(asset: { id: string; ownerId: string }, autoStackId: string) {
-    const frames = await this.assetRepository.getBurstFrames(asset.ownerId, autoStackId);
+    if (!getPreferences(await this.userRepository.getMetadata(asset.ownerId)).autoStack.enabled) {
+      return;
+    }
+    const all = await this.assetRepository.getBurstFrames(asset.ownerId, autoStackId);
+    const unstacked = new Set(await this.stackRepository.getUnstackedAssetIds(all.map(({ id }) => id)));
+    const frames = all.filter((frame) => frame.stackId || !unstacked.has(frame.id));
     const self = frames.find((frame) => frame.id === asset.id);
     if (!self || self.stackId || self.isLocked || frames.some((frame) => frame.stackId && frame.isLocked)) {
       return;
@@ -870,6 +879,8 @@ export class MetadataService extends BaseService {
       return;
     }
     const existingPrimary = stacks.values().next().value;
+    // joining a stack the owner made keeps it theirs
+    const isAutomatic = !existingPrimary || frames.some((frame) => frame.stackId && frame.stackIsAutomatic);
     const assetIds = existingPrimary
       ? [existingPrimary, asset.id]
       : frames.filter((frame) => !frame.stackId && !frame.isLocked).map((frame) => frame.id);
@@ -877,9 +888,14 @@ export class MetadataService extends BaseService {
       return;
     }
     let sequenced = false;
-    const stack = await this.stackRepository.create({ ownerId: asset.ownerId }, assetIds, undefined, (value) => {
-      sequenced = value;
-    });
+    const stack = await this.stackRepository.create(
+      { ownerId: asset.ownerId, ...(isAutomatic && { isAutomatic, autoVersion: AUTO_STACK_VERSION }) },
+      assetIds,
+      undefined,
+      (value) => {
+        sequenced = value;
+      },
+    );
     if (sequenced) {
       await this.stackRepository.enqueueLocalEffects();
     } else {

@@ -33,6 +33,7 @@ describe('/stacks', () => {
         id: expect.any(String),
         primaryAssetId: asset1.id,
         assets: [expect.objectContaining({ id: asset1.id }), expect.objectContaining({ id: asset2.id })],
+        isAutomatic: false,
       });
     });
 
@@ -88,11 +89,40 @@ describe('/stacks', () => {
           expect.objectContaining({ id: asset2.id }),
           expect.objectContaining({ id: asset3.id }),
         ]),
+        isAutomatic: false,
       });
 
       const stacksAfter = await searchStacks({}, { headers: asBearerAuth(user1.accessToken) });
       expect(stacksAfter.length).toBe(stacksBefore.length);
     });
+  });
+
+  // FL-953: a stack, automatic or not, only folds the timeline; search and albums still list every photo in it
+  it('keeps every photo of a stack in search and albums', async () => {
+    const [asset1, asset2] = await Promise.all([
+      utils.createAsset(user1.accessToken),
+      utils.createAsset(user1.accessToken),
+    ]);
+    await request(app)
+      .post('/stacks')
+      .set('Authorization', `Bearer ${user1.accessToken}`)
+      .send({ assetIds: [asset1.id, asset2.id] })
+      .expect(201);
+    const album = await utils.createAlbum(user1.accessToken, { albumName: 'Burst', assetIds: [asset1.id, asset2.id] });
+
+    const { body: inAlbum } = await request(app)
+      .post('/search/metadata')
+      .set('Authorization', `Bearer ${user1.accessToken}`)
+      .send({ albumIds: [album.id] })
+      .expect(200);
+    expect(inAlbum.assets.items.map(({ id }: { id: string }) => id).sort()).toEqual([asset1.id, asset2.id].sort());
+
+    const { body: found } = await request(app)
+      .post('/search/metadata')
+      .set('Authorization', `Bearer ${user1.accessToken}`)
+      .send({ id: asset2.id })
+      .expect(200);
+    expect(found.assets.items).toEqual([expect.objectContaining({ id: asset2.id })]);
   });
 
   describe('GET /assets/:id', () => {

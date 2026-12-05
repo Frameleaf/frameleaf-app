@@ -206,6 +206,7 @@ import { SmartInfoService } from 'src/services/smart-info.service.js';
 import { SourceResourceAuthService } from 'src/services/source-resource-auth.service.js';
 import { SpeechService } from 'src/services/speech.service.js';
 import { StackService } from 'src/services/stack.service.js';
+import { AutoStackService } from 'src/services/auto-stack.service.js';
 import { StorageTemplateService } from 'src/services/storage-template.service.js';
 import { StorageService } from 'src/services/storage.service.js';
 import { StudioBundleService } from 'src/services/studio-bundle.service.js';
@@ -462,6 +463,7 @@ export const services = [
   SmartInfoService,
   ZeroShotTaggingService,
   StackService,
+  AutoStackService,
   StudioExportService,
   StudioCutoutService,
   StudioReframeService,

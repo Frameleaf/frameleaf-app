@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
-import { type ExpressionBuilder, type Insertable, type Kysely, type Transaction, type Updateable } from 'kysely';
+import { type ExpressionBuilder, type Insertable, type Kysely, type Transaction, type Updateable, sql } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
@@ -8,7 +8,7 @@ import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
-import { AssetStatus } from 'src/enum.js';
+import { AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import { currentAuth } from 'src/repositories/icloud-audit.repository.js';
 import {
@@ -29,6 +29,45 @@ import {
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
 import { isLocked, isNotLocked } from 'src/utils/locked.js';
+
+/** FL-953: an unstacked photo automatic stacking may group: a neighbour within the gap, or a camera burst frame. */
+export type AutoStackCandidate = {
+  id: string;
+  fileCreatedAt: Date;
+  autoStackId: string | null;
+  /** Same camera, library, visibility and lock: only frames that share it may stack together. */
+  partitionKey: string;
+  /** CLIP cosine similarity to the frame before it in its partition; null without both embeddings. */
+  prevSimilarity: number | null;
+};
+
+/** FL-953: the scores the best-of-burst pick weighs. */
+export type AutoStackScores = {
+  id: string;
+  fileCreatedAt: Date;
+  technicalScore: number | null;
+  aestheticScore: number | null;
+  /** The worst eyes in the photo: min over its faces of the lower of eyes open and eye sharpness. */
+  eyeScore: number | null;
+};
+
+/**
+ * FL-953: a photo taken out of a stack by its owner is remembered, so automatic stacking never puts it back.
+ * `assetIds` narrows it to the photos taken out; without it, every member of `stackIds` is remembered.
+ */
+const rememberUnstacked = (tx: Transaction<DB>, stackIds: string[], assetIds?: string[]) =>
+  tx
+    .insertInto('auto_stack_exclusion')
+    .columns(['assetId'])
+    .expression((eb) =>
+      eb
+        .selectFrom('asset')
+        .select('asset.id')
+        .where('asset.stackId', 'in', stackIds)
+        .$if(!!assetIds, (qb) => qb.where('asset.id', 'in', assetIds!)),
+    )
+    .onConflict((oc) => oc.column('assetId').doNothing())
+    .execute();
 
 export interface StackSearch extends HiddenContentQueryOptions, LockedVisibilityOptions {
   ownerId: string;
@@ -340,7 +379,13 @@ export class StackRepository {
     await this.deleteAll([id], auth, capture);
   }
 
-  async deleteAll(ids: string[], auth?: AuthDto, capture?: (sequenced: boolean) => void): Promise<void> {
+  /** `remember` (FL-953): false when automatic stacking removes its own stacks, so they may stack again later. */
+  async deleteAll(
+    ids: string[],
+    auth?: AuthDto,
+    capture?: (sequenced: boolean) => void,
+    remember = true,
+  ): Promise<void> {
     if (ids.length === 0) return;
     const rows = await this.db.selectFrom('stack').select(['id', 'ownerId']).where('id', 'in', ids).execute();
     if (rows.length === 0) {
@@ -354,6 +399,7 @@ export class StackRepository {
       [],
       rows.map((row) => row.id).sort(),
       async (tx) => {
+        if (remember) await rememberUnstacked(tx, ids);
         await tx.deleteFrom('stack').where('id', 'in', ids).execute();
       },
       auth,
@@ -394,7 +440,10 @@ export class StackRepository {
         const requested = new Set(members.filter((row) => selected.has(row.id)).map((row) => row.stackId!));
         const blocked = new Set(elevated ? [] : members.filter((row) => row.isLocked).map((row) => row.stackId!));
         const deletedStackIds = [...requested].filter((id) => !blocked.has(id));
-        if (deletedStackIds.length > 0) await tx.deleteFrom('stack').where('id', 'in', deletedStackIds).execute();
+        if (deletedStackIds.length > 0) {
+          await rememberUnstacked(tx, deletedStackIds);
+          await tx.deleteFrom('stack').where('id', 'in', deletedStackIds).execute();
+        }
         return {
           deletedStackIds,
           unstackedAssetIds: members
@@ -467,6 +516,7 @@ export class StackRepository {
           .executeTakeFirstOrThrow();
         if (member.stackId !== stackId || stack.primaryAssetId === assetId)
           throw new BadRequestException('Asset cannot be removed from stack');
+        await rememberUnstacked(tx, [stackId], [assetId]);
         await tx.updateTable('asset').set({ stackId: null }).where('id', '=', assetId).execute();
       },
       auth,
@@ -565,5 +615,104 @@ export class StackRepository {
       await tx.updateTable('asset').set({ stackId: targetId }).where('stackId', '=', sourceId).execute();
       await onStacksJoined(tx, [targetId]);
     });
+  }
+
+  /**
+   * FL-953: the owner's unstacked photos automatic stacking may group. Same camera, library, visibility and
+   * lock only (partition), never a partner copy (it follows its source's stacks), never a photo the owner took
+   * out of a stack. Only frames with a neighbour within `gapMs`, or with a camera burst id, are returned.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, 2000] })
+  async getAutoStackCandidates(ownerId: string, gapMs: number): Promise<AutoStackCandidate[]> {
+    // ponytail: one pass over the owner's photos each night; narrow to photos changed since the last run if it gets slow
+    const { rows } = await sql<AutoStackCandidate>`
+      WITH frame AS (
+        SELECT a.id, a."fileCreatedAt", e."autoStackId", s.embedding,
+          concat_ws(':', e.make, e.model, a."libraryId", a.visibility, ${isLocked('a')}) AS "partitionKey"
+        FROM asset a
+        JOIN asset_exif e ON e."assetId" = a.id
+        LEFT JOIN smart_search s ON s."assetId" = a.id
+        WHERE a."ownerId" = ${ownerId}::uuid
+          AND a.type = ${AssetType.Image}
+          AND a.status = ${AssetStatus.Active}
+          AND a."deletedAt" IS NULL
+          AND a."stackId" IS NULL
+          AND a.visibility <> ${AssetVisibility.Hidden}
+          AND e.make IS NOT NULL
+          AND e.model IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = a.id)
+          AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = a.id)
+      ), chained AS (
+        SELECT frame.*,
+          lag("fileCreatedAt") OVER w AS "prevAt",
+          lead("fileCreatedAt") OVER w AS "nextAt",
+          lag(embedding) OVER w AS "prevEmbedding"
+        FROM frame
+        WINDOW w AS (PARTITION BY "partitionKey" ORDER BY "fileCreatedAt", id)
+      )
+      SELECT id, "fileCreatedAt", "autoStackId", "partitionKey",
+        CASE WHEN embedding IS NULL OR "prevEmbedding" IS NULL THEN NULL
+          ELSE (1 - (embedding <=> "prevEmbedding"))::float8 END AS "prevSimilarity"
+      FROM chained
+      WHERE "autoStackId" IS NOT NULL
+        OR "fileCreatedAt" - "prevAt" <= ${gapMs} * interval '1 millisecond'
+        OR "nextAt" - "fileCreatedAt" <= ${gapMs} * interval '1 millisecond'
+      ORDER BY "partitionKey", "fileCreatedAt", id
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** FL-953: what the best-of-burst pick weighs, for these photos. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  async getAutoStackScores(assetIds: string[]): Promise<AutoStackScores[]> {
+    if (assetIds.length === 0) return [];
+    const { rows } = await sql<AutoStackScores>`
+      SELECT a.id, a."fileCreatedAt", score."technicalScore", score."aestheticScore",
+        (SELECT min(least(f."eyesOpen", coalesce(f."eyeSharpness", f."eyesOpen")))::float8
+          FROM asset_face f
+          WHERE f."assetId" = a.id AND f."deletedAt" IS NULL AND f."isVisible" AND f."eyesOpen" IS NOT NULL) AS "eyeScore"
+      FROM asset a
+      LEFT JOIN asset_best_photo_score score ON score."assetId" = a.id
+      WHERE a.id = ANY(${assetIds}::uuid[])
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** FL-953: the owner's automatic stacks whose top photo automatic stacking still picks (the owner has not). */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getAutoPickedStacks(ownerId: string): Promise<Array<{ id: string; primaryAssetId: string; assetIds: string[] }>> {
+    const { rows } = await sql<{ id: string; primaryAssetId: string; assetIds: string[] }>`
+      SELECT st.id, st."primaryAssetId", json_agg(a.id ORDER BY a."fileCreatedAt", a.id) AS "assetIds"
+      FROM stack st
+      JOIN asset a ON a."stackId" = st.id AND a."deletedAt" IS NULL
+      WHERE st."ownerId" = ${ownerId}::uuid AND st."isAutomatic" AND st."autoVersion" IS NOT NULL
+      GROUP BY st.id
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** FL-953: the owner's automatic stacks, removed when they turn automatic stacking off. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getAutomaticStackIds(ownerId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('stack')
+      .select('id')
+      .where('ownerId', '=', ownerId)
+      .where('isAutomatic', '=', true)
+      .orderBy('id')
+      .execute();
+    return rows.map((row) => row.id);
+  }
+
+  /** FL-953: which of these photos their owner took out of a stack. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  async getUnstackedAssetIds(assetIds: string[]): Promise<string[]> {
+    if (assetIds.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('auto_stack_exclusion')
+      .select('assetId')
+      .where('assetId', 'in', assetIds)
+      .execute();
+    return rows.map((row) => row.assetId);
   }
 }

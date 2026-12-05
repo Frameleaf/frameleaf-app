@@ -191,6 +191,7 @@ const TOOLS: Record<string, string> = {
   sharedLinks: 'shared_links',
   tags: 'tags',
   ratings: 'ratings',
+  autoStack: 'autostack',
   recentlyAdded: 'recent',
   pets: 'pets',
   bestPhotos: 'best',

@@ -251,6 +251,10 @@ export class UserService extends BaseService {
       await this.eventRepository.emit('LockedRulesChanged', { userId: auth.user.id });
     }
     await this.recordPreferenceHistory(auth, previous, updated);
+    // FL-953: turned on, bursts stack now; turned off, the automatic stacks (and only those) are removed
+    if (previous.autoStack.enabled !== updated.autoStack.enabled) {
+      await this.jobRepository.queue({ name: JobName.AutoStack, data: { userId: auth.user.id } });
+    }
     this.websocketRepository.clientSend('on_speech_index_change', auth.user.id);
 
     return mapPreferences(updated, preferencesAudience(auth));
