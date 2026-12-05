@@ -330,15 +330,15 @@
   .checks {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .check {
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 34px;
-    padding: var(--fl-space-1) 10px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-panel);
@@ -346,7 +346,7 @@
     cursor: pointer;
   }
   .check.person {
-    padding-inline-start: 6px;
+    padding-inline-start: var(--fl-space-2);
   }
   .check img {
     width: 24px;
@@ -370,7 +370,7 @@
   .row {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .row.visual,
   .row.actions {
@@ -408,7 +408,7 @@
   .consent {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: var(--fl-space-1) 10px;
+    gap: var(--fl-space-1) var(--fl-space-3);
     align-items: center;
     cursor: pointer;
   }
@@ -423,7 +423,7 @@
     accent-color: var(--fl-accent);
   }
   .consent {
-    padding: var(--fl-space-2) 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-warning);
     border-radius: var(--fl-radius-control);
     font-size: var(--fl-font-small);

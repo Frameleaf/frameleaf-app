@@ -727,8 +727,8 @@
   .filter-panel.embedded .scroll {
     overflow: visible;
     columns: 2 300px;
-    column-gap: 28px;
-    padding: var(--fl-space-1) 18px;
+    column-gap: var(--fl-space-8);
+    padding: var(--fl-space-1) var(--fl-space-5);
   }
   .filter-panel.embedded .scroll > :global(*) {
     break-inside: avoid;
@@ -737,7 +737,7 @@
     position: sticky;
     bottom: 0;
     justify-content: flex-start;
-    padding-inline: 18px;
+    padding-inline: var(--fl-space-5);
     /* FL-1870 (EXP-30): a grey close to the dialog's glass with a hairline above, not a white strip across
        it. It stays opaque so the filters scrolling under it cannot be read through it. */
     background: color-mix(in srgb, var(--fl-panel) 88%, var(--fl-text));

@@ -296,7 +296,7 @@
       flex-basis: 100%;
     }
     .np-row-actions {
-      padding-inline-start: 60px;
+      padding-inline-start: 60px; /* fl-tokens-allow: lines up with the text after the 44px icon column and its 16px gap */
     }
   }
 </style>

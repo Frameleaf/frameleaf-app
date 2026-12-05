@@ -101,10 +101,10 @@
   .fl-menu-option {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 34px;
-    padding: 7px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     color: var(--fl-viewer-text);
     font-size: var(--fl-font-small);

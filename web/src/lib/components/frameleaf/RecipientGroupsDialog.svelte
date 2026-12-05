@@ -236,12 +236,12 @@
   .cl-invite {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .cl-field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
   }
   .cl-field > span {
@@ -257,7 +257,7 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     min-height: 34px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     width: 100%;
     box-sizing: border-box;
   }
@@ -282,10 +282,10 @@
   .cl-people button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 40px;
-    padding: 5px var(--fl-space-2);
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: none;
@@ -314,7 +314,7 @@
   .cl-members li {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 44px;
     padding: var(--fl-space-1) 0;
     border-bottom: 1px solid var(--fl-border);
