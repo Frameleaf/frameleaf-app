@@ -56,6 +56,7 @@
     mdiHeartOutline,
     mdiImageAlbum,
     mdiImageEditOutline,
+    mdiImageMove,
     mdiImageMultipleOutline,
     mdiImageOutline,
     mdiImagePlusOutline,
@@ -100,6 +101,7 @@
     mdiHeartOutline,
     mdiImageAlbum,
     mdiImageEditOutline,
+    mdiImageMove,
     mdiImageMultipleOutline,
     mdiImageOutline,
     mdiImagePlusOutline,
@@ -781,6 +783,15 @@
 {:else if dialog === 'add-to-album'}
   {#await import('$lib/components/frameleaf/BulkAlbumDialog.svelte') then { default: BulkAlbumDialog }}
     <BulkAlbumDialog {count} bind:open={dialogOpen} onSubmit={(payload) => submitDialog('add-to-album', payload)} />
+  {/await}
+{:else if dialog === 'move-to-album' && context.albumId}
+  {#await import('$lib/components/frameleaf/BulkAlbumDialog.svelte') then { default: BulkAlbumDialog }}
+    <BulkAlbumDialog
+      {count}
+      moveFrom={context.albumId}
+      bind:open={dialogOpen}
+      onSubmit={(payload) => submitDialog('move-to-album', payload)}
+    />
   {/await}
 {:else if dialog === 'delete-permanently'}
   <ConfirmDialog

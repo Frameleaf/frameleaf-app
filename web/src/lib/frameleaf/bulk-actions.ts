@@ -81,6 +81,8 @@ export type BulkActionId =
   | 'mark-sensitive'
   | 'unmark-sensitive'
   | 'remove-from-album'
+  /** FL-846: out of this album and into another in one step; nothing leaves the library. */
+  | 'move-to-album'
   | 'set-album-cover'
   | 'remove-from-shared-link'
   | 'refresh-thumbnails'
@@ -484,6 +486,16 @@ export const bulkActions = (context: BulkActionContext = {}): BulkAction[] => {
       available: live && has && !!albumId,
     },
     {
+      // FL-846 (prototype `move-to-album`): pick one album; the items leave this one and go into it.
+      id: 'move-to-album',
+      labelKey: 'frameleaf_bulk_move_to_album',
+      icon: 'mdiImageMove',
+      group: 'album',
+      dialog: true,
+      undoable: true,
+      available: live && has && !!albumId,
+    },
+    {
       id: 'set-album-cover',
       labelKey: 'frameleaf_bulk_set_album_cover',
       icon: 'mdiImageOutline',
@@ -641,6 +653,7 @@ export const CONTEXT_BULK_ACTIONS: readonly BulkActionId[] = [
   'unarchive',
   'stack',
   'set-album-cover',
+  'move-to-album',
   'remove-from-album',
 ];
 

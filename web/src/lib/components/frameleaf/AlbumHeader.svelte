@@ -33,6 +33,7 @@
   import { getAssetMediaUrl } from '$lib/utils';
   import {
     canEdit,
+    canTransfer,
     isOwner,
     monthSpan,
     othersOf,
@@ -83,6 +84,7 @@
     mdiAccountClockOutline,
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
+    mdiAccountSwitchOutline,
     mdiAlertOutline,
     mdiCheck,
     mdiChevronDown,
@@ -386,6 +388,11 @@
   let optionsOpen = $state(false);
   let deleteOpen = $state(false);
   let leaveOpen = $state(false);
+  /** FL-846: hand the album or space to someone else. */
+  let transferOpen = $state(false);
+  /** Loaded the first time it is opened, and kept for its closing animation. */
+  let transferRequested = $state(false);
+  const canTransferAlbum = $derived(canTransfer(album, currentUserId));
   let createOpen = $state(false);
   /** Where New album lands: inside a collection, or next to a plain album in its own collection. */
   let createParentId = $state<string | null>(null);
@@ -1170,6 +1177,18 @@
                 {$t('options')}
               </MenuItem>
             {/if}
+            {#if canTransferAlbum}
+              <!-- FL-846 (prototype CollectionHeader "transfer"): to a member or a partner. -->
+              <MenuItem
+                onSelect={() => {
+                  transferRequested = true;
+                  transferOpen = true;
+                }}
+              >
+                <Icon icon={mdiAccountSwitchOutline} size="18" />
+                {$t('frameleaf_album_transfer_menu')}
+              </MenuItem>
+            {/if}
           </div>
         {/if}
         <!-- One separator, above the danger item, and only when something is above it. -->
@@ -1257,6 +1276,13 @@
 {/if}
 
 <AlbumShareDialog {album} bind:open={shareOpen} onChanged={onRefresh} onLeave={() => (leaveOpen = true)} />
+{#if canTransferAlbum}
+  {#if transferRequested}
+    {#await import('$lib/components/frameleaf/AlbumTransferDialog.svelte') then { default: AlbumTransferDialog }}
+      <AlbumTransferDialog {album} bind:open={transferOpen} onTransferred={onRefresh} />
+    {/await}
+  {/if}
+{/if}
 {#if moveOpen}
   <AlbumMoveDialog
     bind:open={moveOpen}
