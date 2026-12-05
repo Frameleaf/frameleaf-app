@@ -259,6 +259,8 @@ describe(StackService.name, () => {
         {
           id: stack.id,
           primaryAssetId: asset.id,
+          // FL-953: the owner's pick is kept; automatic stacking stops choosing the top photo
+          autoVersion: null,
         },
         undefined,
         auth,
@@ -317,6 +319,8 @@ describe(StackService.name, () => {
         {
           id: stack.id,
           primaryAssetId: asset.id,
+          // FL-953: the owner's pick is kept; automatic stacking stops choosing the top photo
+          autoVersion: null,
         },
         { excludeNsfw: true },
         auth,
