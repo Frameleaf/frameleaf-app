@@ -51,12 +51,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  gap: var(--fl-space-5);
   flex-wrap: wrap;
 }
 .phd-actions {
   display: flex;
-  gap: 10px;
+  gap: var(--fl-space-3);
   align-items: center;
   flex-wrap: wrap;
 }
@@ -97,12 +97,12 @@
    before, and checkboxes that follow each other are divided. */
 .phd-card > :where(label, .phd-fields, .phd-order, p) + :where(.phd-row, .phd-actions, .fl-control),
 .phd-order > .fl-control {
-  margin-top: 18px;
+  margin-top: var(--fl-space-5);
 }
 .phd-order-total {
   display: grid;
   justify-items: end;
-  gap: 2px;
+  gap: var(--fl-space-half);
   margin: 0 0 0 auto;
 }
 .phd-order-total small {
@@ -120,7 +120,7 @@
 }
 .phd :where(input:not([type='checkbox'], [type='range'], [type='color']), select, textarea) {
   width: 100%;
-  padding: 10px var(--fl-space-3);
+  padding: var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   background: var(--fl-canvas);
@@ -141,7 +141,7 @@
   flex: none;
   width: 56px;
   height: 36px;
-  padding: 3px;
+  padding: var(--fl-space-1);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
@@ -172,7 +172,7 @@
   margin-bottom: var(--fl-space-4);
 }
 .phd-metrics div {
-  padding: 22px;
+  padding: var(--fl-space-6);
   border-inline-end: 1px solid var(--fl-border);
 }
 .phd-metrics div:last-child {
@@ -188,7 +188,7 @@
   font-size: var(--fl-font-small);
 }
 .phd-project-filters {
-  margin-bottom: 18px;
+  margin-bottom: var(--fl-space-5);
 }
 .phd-chapter {
   display: grid;
@@ -228,7 +228,7 @@
 }
 .phd-capture .phd-fields {
   grid-template-columns: 1fr;
-  margin: 10px 0;
+  margin: var(--fl-space-3) 0;
 }
 .phd-capture label {
   margin-top: var(--fl-space-3);
@@ -311,7 +311,7 @@
   text-align: center;
 }
 .phd .phd-template-cover > small {
-  padding: 10px 0;
+  padding: var(--fl-space-3) 0;
   font-size: var(--fl-font-micro);
   letter-spacing: 1px;
   color: inherit;
@@ -344,7 +344,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--fl-space-1);
   width: 100%;
-  padding: 0 10px;
+  padding: 0 var(--fl-space-3);
 }
 .phd-cover-thumbs > span {
   display: block;
@@ -353,7 +353,7 @@
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .phd-template-cover.wedding > .phd-cover-title {
-  padding: 7px;
+  padding: var(--fl-space-2);
   font-family: 'Studio Script', cursive;
   font-size: var(--fl-font-title);
 }
@@ -366,7 +366,7 @@
   height: 110px;
 }
 .phd-template-cover.fine-art > .phd-cover-thumbs {
-  padding: var(--fl-space-1) 28px;
+  padding: var(--fl-space-1) var(--fl-space-8);
 }
 .phd-template-cover.proofing {
   font-family: inherit;
@@ -488,7 +488,7 @@
 }
 .phw a {
   display: inline-flex;
-  gap: 7px;
+  gap: var(--fl-space-2);
   align-items: center;
 }
 .phw :where(button, input, select) {
@@ -505,7 +505,7 @@
   /* On a short window the rail scrolls, so its closing note is never cut off mid-line. */
   min-height: 0;
   overflow: hidden auto;
-  padding: 14px 10px;
+  padding: var(--fl-space-4) var(--fl-space-3);
   border-inline-end: 1px solid var(--fl-border);
   background: var(--fl-panel);
 }
@@ -516,9 +516,9 @@
 }
 .phw-studio-brand {
   display: flex;
-  gap: 10px;
+  gap: var(--fl-space-3);
   align-items: center;
-  padding: var(--fl-space-5) var(--fl-space-2) 26px;
+  padding: var(--fl-space-5) var(--fl-space-2) var(--fl-space-8);
 }
 .phw-brand-mark {
   display: grid;
@@ -548,7 +548,7 @@
   font-weight: 600;
 }
 .phw-studio-brand small {
-  margin-top: 3px;
+  margin-top: var(--fl-space-1);
   font-size: var(--fl-font-micro);
   color: var(--fl-muted);
 }
@@ -561,9 +561,9 @@
 }
 .phw-rail nav button {
   display: flex;
-  gap: 10px;
+  gap: var(--fl-space-3);
   align-items: center;
-  padding: 10px;
+  padding: var(--fl-space-3);
   text-align: start;
   border-radius: var(--fl-radius-control);
   color: var(--fl-muted);
@@ -584,9 +584,9 @@
 .phw-rail-heading {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
   min-width: 0;
-  margin: 14px 10px var(--fl-space-1);
+  margin: var(--fl-space-4) var(--fl-space-3) var(--fl-space-1);
   color: var(--fl-muted);
   font-size: var(--fl-font-micro);
   font-weight: 600;
@@ -622,7 +622,7 @@
 }
 .phw-rail-bottom small {
   display: block;
-  margin-top: 5px;
+  margin-top: var(--fl-space-2);
   font-size: var(--fl-font-micro);
   line-height: 1.5;
 }
@@ -638,7 +638,7 @@
   align-items: center;
   gap: var(--fl-space-5);
   justify-content: space-between;
-  padding: 17px var(--fl-space-6);
+  padding: var(--fl-space-5) var(--fl-space-6);
   flex-shrink: 0;
   border-bottom: 1px solid var(--fl-border);
   background: var(--fl-panel);
@@ -661,7 +661,7 @@
 }
 .phw-header-actions {
   display: flex;
-  gap: 14px;
+  gap: var(--fl-space-4);
   align-items: center;
 }
 .phw-save {
@@ -674,20 +674,20 @@
   gap: var(--fl-space-3);
   align-items: center;
   justify-content: space-between;
-  padding: 10px var(--fl-space-6);
+  padding: var(--fl-space-3) var(--fl-space-6);
   border-bottom: 1px solid var(--fl-border);
 }
 .phw-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 22px var(--fl-space-6) var(--fl-space-8);
+  padding: var(--fl-space-6) var(--fl-space-6) var(--fl-space-8);
   scrollbar-gutter: stable;
 }
 .phw-list-tools {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--fl-space-4);
   margin-bottom: var(--fl-space-5);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
@@ -700,7 +700,7 @@
   display: flex;
   align-items: center;
   gap: var(--fl-space-2);
-  padding: 7px var(--fl-space-3);
+  padding: var(--fl-space-2) var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   background: var(--fl-panel);
@@ -784,17 +784,17 @@
   left: 12px;
   bottom: 12px;
   padding: var(--fl-space-1) var(--fl-space-2);
-  border: 1px solid #ffffff30;
+  border: 1px solid color-mix(in srgb, var(--fl-viewer-text) 19%, transparent);
   border-radius: 6px;
   font-size: var(--fl-font-micro);
   white-space: nowrap;
   /* A dark chip over the cover, as in the prototype, so it reads on any photo in both themes. */
-  background: #171d21db;
-  color: #fff;
+  background: color-mix(in srgb, var(--fl-viewer-panel) 86%, transparent);
+  color: var(--fl-viewer-text);
   backdrop-filter: var(--fl-material-blur);
 }
 .phw-shoot-text {
-  padding: 15px;
+  padding: var(--fl-space-4);
 }
 .phw-shoot-text strong,
 .phw-shoot-text > span {
@@ -812,8 +812,8 @@
 .phw-shoot-text footer {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 15px;
+  gap: var(--fl-space-3);
+  margin-top: var(--fl-space-4);
   padding-top: var(--fl-space-3);
   border-top: 1px solid var(--fl-border);
   color: var(--fl-muted);
@@ -825,7 +825,7 @@
   gap: var(--fl-space-1);
 }
 .phw-list-footer {
-  padding-top: 26px;
+  padding-top: var(--fl-space-8);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
@@ -856,14 +856,14 @@
 }
 .phw-stages {
   display: flex;
-  gap: 14px;
+  gap: var(--fl-space-4);
   color: var(--fl-muted);
   font-size: var(--fl-font-micro);
 }
 .phw-stages span {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
 }
 .phw-stages i {
   display: grid;
@@ -896,7 +896,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--fl-space-3);
-  margin-bottom: 14px;
+  margin-bottom: var(--fl-space-4);
 }
 /* A bordered button, as the prototype's "Add sample set" beside the filter tabs. */
 .phw-contact-toolbar > a.phw-add-photos {
@@ -925,7 +925,7 @@
   border-radius: var(--fl-radius-control);
 }
 .phw-tabs button {
-  padding: 7px var(--fl-space-4);
+  padding: var(--fl-space-2) var(--fl-space-4);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
   border-radius: var(--fl-radius-control);
@@ -935,7 +935,7 @@
   background: var(--fl-raised);
 }
 .phw-tabs small {
-  margin-inline-start: 5px;
+  margin-inline-start: var(--fl-space-2);
   font-size: 10px;
 }
 .phw-selection-tools {
@@ -943,12 +943,12 @@
   align-items: center;
   gap: var(--fl-space-2);
   min-height: 36px;
-  margin-bottom: 14px;
+  margin-bottom: var(--fl-space-4);
   font-size: var(--fl-font-small);
 }
 .phw-selection-tools label {
   display: flex;
-  gap: 7px;
+  gap: var(--fl-space-2);
   align-items: center;
   margin-inline-end: auto;
 }
@@ -956,7 +956,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
   gap: var(--fl-space-3);
-  margin-bottom: 18px;
+  margin-bottom: var(--fl-space-5);
 }
 .phw-photo {
   min-width: 0;
@@ -1036,10 +1036,10 @@
   left: 7px;
   font-size: 9px;
   font-weight: 600;
-  padding: 2px 5px;
-  border: 1px solid #ffffff25;
-  color: #fff;
-  background: #171d21d9;
+  padding: var(--fl-space-half) var(--fl-space-2);
+  border: 1px solid color-mix(in srgb, var(--fl-viewer-text) 15%, transparent);
+  color: var(--fl-viewer-text);
+  background: color-mix(in srgb, var(--fl-viewer-panel) 85%, transparent);
   border-radius: var(--fl-radius-xs);
   pointer-events: none;
 }
@@ -1056,12 +1056,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 10px;
-  margin-bottom: 7px;
+  margin-bottom: var(--fl-space-2);
 }
 .phw-stars {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--fl-space-1);
 }
 .phw-stars button {
   display: grid;
@@ -1095,7 +1095,7 @@
   object-fit: cover;
 }
 .phw-inspector-body {
-  padding: 18px;
+  padding: var(--fl-space-5);
 }
 .phw-inspector-body h2 {
   font-size: 15px;
@@ -1104,7 +1104,7 @@
 }
 .phw-inspector-body h3 {
   font-size: var(--fl-font-small);
-  margin: 14px 0 var(--fl-space-2);
+  margin: var(--fl-space-4) 0 var(--fl-space-2);
   overflow-wrap: anywhere;
 }
 .phw-inspector-body > p,
@@ -1115,7 +1115,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--fl-space-2);
-  margin-bottom: 14px;
+  margin-bottom: var(--fl-space-4);
   font-size: var(--fl-font-small);
 }
 .phw-field > span {
@@ -1127,15 +1127,15 @@
   width: 100%;
 }
 .phw-stats {
-  margin: 18px 0;
+  margin: var(--fl-space-5) 0;
   border-top: 1px solid var(--fl-border);
   border-bottom: 1px solid var(--fl-border);
-  padding: 10px 0;
+  padding: var(--fl-space-3) 0;
 }
 .phw-stats > div {
   display: flex;
   justify-content: space-between;
-  padding: 5px 0;
+  padding: var(--fl-space-2) 0;
   font-size: var(--fl-font-micro);
 }
 .phw-stats dt {
@@ -1164,7 +1164,7 @@
   font-size: var(--fl-font-micro);
   color: var(--fl-muted);
   line-height: 1.5;
-  margin-top: 14px;
+  margin-top: var(--fl-space-4);
 }
 /* The culling hint sits between the selection row and the contact sheet: clear of the grid below. */
 .phw-selection-tools + .phw-small {
@@ -1180,13 +1180,13 @@
   font-size: var(--fl-font-micro);
 }
 .phw-new-shoot {
-  padding: 18px;
+  padding: var(--fl-space-5);
 }
 .phw-dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  margin-top: 18px;
+  gap: var(--fl-space-3);
+  margin-top: var(--fl-space-5);
 }
 @media (max-width: 1100px) {
   .phw-detail-layout {
@@ -1218,10 +1218,10 @@
     flex-wrap: wrap;
   }
   .phw-header {
-    padding: 14px 18px;
+    padding: var(--fl-space-4) var(--fl-space-5);
   }
   .phw-scroll {
-    padding: 18px;
+    padding: var(--fl-space-5);
   }
 }
 @media (max-width: 600px) {
@@ -1244,9 +1244,9 @@
   }
   .phw-rail nav {
     flex-direction: row;
-    gap: 6px;
-    margin: 0 -12px;
-    padding: 2px var(--fl-space-3) var(--fl-space-1);
+    gap: var(--fl-space-2);
+    margin: 0 calc(-1 * var(--fl-space-3));
+    padding: var(--fl-space-half) var(--fl-space-3) var(--fl-space-1);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -1258,9 +1258,9 @@
   }
   .phw-rail nav button {
     flex: none;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 34px;
-    padding: 7px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     font-size: var(--fl-font-small);
@@ -1270,13 +1270,13 @@
     border-color: color-mix(in srgb, var(--fl-accent) 45%, var(--fl-border));
   }
   .phw-return {
-    padding: var(--fl-space-1) 3px;
+    padding: var(--fl-space-1);
     min-height: 32px;
   }
   .phw-header {
     flex-wrap: wrap;
-    gap: var(--fl-space-3) 10px;
-    padding: 14px var(--fl-space-4);
+    gap: var(--fl-space-3) var(--fl-space-3);
+    padding: var(--fl-space-4);
   }
   .phw-scroll {
     padding: var(--fl-space-4) var(--fl-space-4) var(--fl-space-6);
@@ -1302,7 +1302,7 @@
   .phw-stages {
     width: 100%;
     justify-content: space-between;
-    gap: 5px;
+    gap: var(--fl-space-2);
   }
   .phw-stages span {
     font-size: 9px;
@@ -1358,7 +1358,7 @@
   justify-content: center;
   align-items: center;
   min-height: 220px;
-  padding: 26px;
+  padding: var(--fl-space-8);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -1368,7 +1368,7 @@
 .phw-brand-mark.large {
   width: 56px;
   height: 64px;
-  margin-bottom: 15px;
+  margin-bottom: var(--fl-space-4);
   overflow: hidden;
   font-family: Georgia, serif;
   font-size: 26px;
@@ -1404,12 +1404,12 @@
   background: var(--fl-panel);
 }
 .phw-brand-watermark h2 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--fl-space-2);
   font-size: var(--fl-font-size);
   font-weight: 600;
 }
 .phw-brand-watermark p {
-  margin: 0 0 14px;
+  margin: 0 0 var(--fl-space-4);
   color: var(--fl-muted);
   font-size: var(--fl-font-callout);
 }
@@ -1424,7 +1424,7 @@
   /* A mid grey standing in for a photograph, so light and dark marks both show. */
   background: color-mix(in srgb, var(--fl-text) 45%, var(--fl-canvas));
   border-radius: var(--fl-radius-card);
-  margin-bottom: 28px;
+  margin-bottom: var(--fl-space-8);
   overflow: hidden;
 }
 /* The preview on one of the photographer's own photos, as in the prototype (STUDIO-P8). */
@@ -1455,7 +1455,7 @@
 }
 .phw-branding-mark .phw-watermark-guide {
   max-width: 560px;
-  margin: 18px 0 0;
+  margin: var(--fl-space-5) 0 0;
 }
 .phw-watermark-guide > img,
 .phw-watermark-guide > .ph-thumb-missing {
@@ -1512,7 +1512,7 @@
   border-radius: var(--fl-radius-sm);
 }
 .phw-brand-swatches p {
-  margin: 0 0 0 7px;
+  margin: 0 0 0 var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
@@ -1552,7 +1552,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
   gap: var(--fl-space-3);
-  margin: 18px 0;
+  margin: var(--fl-space-5) 0;
 }
 .phw-logo-grid button {
   border: 1px solid var(--fl-border);
@@ -1597,7 +1597,7 @@
   flex-wrap: wrap;
   gap: var(--fl-space-3);
   justify-content: space-between;
-  padding-top: 10px;
+  padding-top: var(--fl-space-3);
 }
 @media (max-width: 650px) {
   .phd-owner-compare {
@@ -1669,7 +1669,7 @@
 }
 .phx-metrics > div {
   min-width: 0;
-  padding: 19px 22px;
+  padding: var(--fl-space-5) var(--fl-space-6);
   border-inline-end: 1px solid var(--fl-border);
 }
 .phx-metrics > div:last-child {
@@ -1704,12 +1704,12 @@
 .phx-action-list > div:last-child {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--fl-space-3);
 }
 .phx-action-list button {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--fl-space-3);
   min-width: 0;
   padding: var(--fl-space-3);
   border: 1px solid var(--fl-border);
@@ -1751,7 +1751,7 @@
 .phx-card-action {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
   margin-top: var(--fl-space-3);
   color: var(--fl-muted);
   font-size: var(--fl-font-micro);
@@ -1797,7 +1797,7 @@
   font-weight: 600;
 }
 .phx-project-text small {
-  margin-top: 5px;
+  margin-top: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
@@ -1807,14 +1807,14 @@
 }
 .phx-project-nav {
   display: flex;
-  gap: 22px;
+  gap: var(--fl-space-6);
   margin-bottom: var(--fl-space-6);
   overflow-x: auto;
   border-bottom: 1px solid var(--fl-border);
   scrollbar-width: none;
 }
 .phx-project-nav button {
-  padding: 10px 0 13px;
+  padding: var(--fl-space-3) 0 var(--fl-space-4);
   border-bottom: 2px solid transparent;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
@@ -1831,8 +1831,8 @@
 .phx-mode-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 22px;
+  gap: var(--fl-space-4);
+  margin-top: var(--fl-space-6);
 }
 .phx-mode-grid > button {
   display: flex;
@@ -1868,7 +1868,7 @@
 .phd .phx-mode-grid small {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--fl-space-2);
   margin-top: auto;
   color: var(--fl-accent);
   font-size: var(--fl-font-micro);
@@ -1925,7 +1925,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .phx-metrics > div {
-    padding: 14px;
+    padding: var(--fl-space-4);
   }
   .phx-metrics > div:nth-child(2) {
     border-inline-end: 0;
@@ -1937,7 +1937,7 @@
     grid-template-columns: 1fr;
   }
   .phx-project-nav {
-    gap: 18px;
+    gap: var(--fl-space-5);
   }
 }
 @media (max-width: 600px) {
@@ -1985,9 +1985,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 5px;
+  gap: var(--fl-space-2);
   margin: var(--fl-space-5) 0 0;
-  padding: 15px var(--fl-space-3);
+  padding: var(--fl-space-4) var(--fl-space-3);
   list-style: none;
   border-radius: var(--fl-radius-control);
   background: var(--fl-canvas);
@@ -1997,7 +1997,7 @@
 .phx-flow-strip li {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--fl-space-2);
 }
 /* Intake: the two cards side by side are the same height (prototype `.phx-two-column .phx-panel`). */
 .phx-intake-top {
@@ -2041,14 +2041,14 @@
 /* Watermarks › See it on the photograph. */
 .phw-see-tabs {
   display: inline-flex;
-  gap: 2px;
+  gap: var(--fl-space-half);
   margin: var(--fl-space-3) 0;
-  padding: 3px;
+  padding: var(--fl-space-1);
   border-radius: var(--fl-radius-control);
   background: var(--fl-canvas);
 }
 .phw-see-tabs button {
-  padding: 6px var(--fl-space-3);
+  padding: var(--fl-space-2) var(--fl-space-3);
   border: 0;
   border-radius: calc(var(--fl-radius-control) - 2px);
   background: transparent;
@@ -2164,7 +2164,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--fl-space-3);
-  margin-bottom: 14px;
+  margin-bottom: var(--fl-space-4);
 }
 .phx-order-header h3 {
   margin: var(--fl-space-1) 0 0;
@@ -2206,9 +2206,9 @@
   width: 100%;
   font: inherit;
   background: none;
-  gap: 6px;
-  margin-top: 14px;
-  padding: 26px var(--fl-space-4);
+  gap: var(--fl-space-2);
+  margin-top: var(--fl-space-4);
+  padding: var(--fl-space-8) var(--fl-space-4);
   border: 1px dashed var(--fl-border);
   border-radius: var(--fl-radius-card);
   color: var(--fl-muted);
@@ -2228,8 +2228,8 @@
 .phw-gallery-tools {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
+  gap: var(--fl-space-3);
+  margin-bottom: var(--fl-space-4);
   color: var(--fl-muted);
   font-size: var(--fl-font-callout);
 }
@@ -2273,7 +2273,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--fl-viewer-text);
   font-size: 44px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -2284,8 +2284,8 @@
 .phw-gallery-cover-text {
   position: absolute;
   inset: auto 0 0;
-  padding: 45px var(--fl-space-6) 22px;
-  color: #fff;
+  padding: var(--fl-space-12) var(--fl-space-6) var(--fl-space-6);
+  color: var(--fl-viewer-text);
   background: linear-gradient(transparent, rgb(0 0 0 / 50%));
   pointer-events: none;
 }
@@ -2295,7 +2295,7 @@
   font-size: var(--fl-font-small);
 }
 .phw-gallery-cover-text h2 {
-  margin: 3px 0 0;
+  margin: var(--fl-space-1) 0 0;
   font-size: var(--fl-font-display);
 }
 .phw-gallery-summary {
@@ -2312,14 +2312,14 @@
 .phw-gallery-summary li {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--fl-space-2);
 }
 .phw-section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--fl-space-4);
-  margin: var(--fl-space-6) 0 14px;
+  margin: var(--fl-space-6) 0 var(--fl-space-4);
 }
 .phw-section-heading h3 {
   margin: 0;
@@ -2349,8 +2349,8 @@
 .phw-client-picks li > span:not(.ph-thumb-missing) {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 7px;
+  gap: var(--fl-space-2);
+  margin-top: var(--fl-space-2);
   overflow: hidden;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
@@ -2409,7 +2409,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: var(--fl-space-3);
 }
 /* Publishing (approved design, 2026-11-04): Self-hosted or Cloud Pro, then the studio's publishing space. */
 .phw-publishing {
@@ -2418,13 +2418,13 @@
 .phw-publish-paths {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: var(--fl-space-5);
   margin-bottom: var(--fl-space-6);
 }
 .phw-publish-paths > button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: var(--fl-space-3);
   padding: var(--fl-space-5);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
@@ -2454,7 +2454,7 @@
 }
 .phw-publish-paths small {
   grid-column: 1;
-  margin-top: 5px;
+  margin-top: var(--fl-space-2);
   font-size: var(--fl-font-callout);
 }
 .phw-publish-paths > button > svg:last-child {
@@ -2471,8 +2471,8 @@
 .phw-publishing-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 22px;
+  gap: var(--fl-space-5);
+  padding: var(--fl-space-6);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -2487,7 +2487,7 @@
 }
 .phw-publishing-form label {
   display: grid;
-  gap: 6px;
+  gap: var(--fl-space-2);
 }
 .phw-publishing-form label small,
 .phw-small {
@@ -2510,7 +2510,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--fl-space-3);
-  padding: var(--fl-space-3) 14px;
+  padding: var(--fl-space-3) var(--fl-space-4);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: linear-gradient(90deg, var(--fl-accent-soft), transparent 75%), var(--fl-raised);
@@ -2530,13 +2530,13 @@
   display: grid;
   gap: var(--fl-space-2);
   margin: 0;
-  padding-inline-start: 18px;
+  padding-inline-start: var(--fl-space-5);
 }
 .phw-server-address {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px var(--fl-space-3);
+  gap: var(--fl-space-2) var(--fl-space-3);
   font-size: var(--fl-font-callout);
 }
 .phw-server-address span {
@@ -2551,27 +2551,27 @@
 }
 .phw-publish-parts {
   display: grid;
-  gap: 10px;
+  gap: var(--fl-space-3);
   margin: 0;
-  padding: 14px 0 0;
+  padding: var(--fl-space-4) 0 0;
   list-style: none;
   border-top: 1px solid var(--fl-border);
 }
 .phw-publish-parts li {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--fl-space-3);
   align-items: start;
 }
 .phw-publish-parts span {
   display: grid;
-  gap: 2px;
+  gap: var(--fl-space-half);
 }
 .phw-privacy {
   padding: var(--fl-space-2) 0;
 }
 .phw-privacy > svg {
-  margin-bottom: 10px;
+  margin-bottom: var(--fl-space-3);
   color: var(--fl-accent);
 }
 .phw-privacy h2 {
@@ -2588,7 +2588,7 @@
 .phw-pro-includes {
   display: grid;
   gap: var(--fl-space-2);
-  padding-inline-start: 18px;
+  padding-inline-start: var(--fl-space-5);
   list-style: disc;
 }
 /* The list is its own block under the paragraph (prototype: 16px), not a run-on. */
@@ -2621,20 +2621,20 @@
 }
 .phw-eye-tools button svg {
   vertical-align: -3px;
-  margin-inline-end: 6px;
+  margin-inline-end: var(--fl-space-2);
 }
 .phw-eye-sort {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px;
+  gap: var(--fl-space-2);
+  padding: 0 var(--fl-space-3);
   background: var(--fl-panel);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
 }
 .phw-eye-sort select {
   width: auto;
-  padding: 7px var(--fl-space-1);
+  padding: var(--fl-space-2) var(--fl-space-1);
   border: 0;
   background: transparent;
   color: var(--fl-text);
@@ -2645,17 +2645,17 @@
   top: 8px;
   right: 8px;
   z-index: 1;
-  color: #fff;
+  color: var(--fl-viewer-text);
   font-size: var(--fl-font-xs, 11px);
 }
 .phw-eye > button {
   display: flex;
   align-items: center;
   gap: var(--fl-space-1);
-  padding: 5px var(--fl-space-2);
+  padding: var(--fl-space-2);
   border: 0;
   border-radius: 7px;
-  background: #22221eeb;
+  background: color-mix(in srgb, var(--fl-viewer-panel) 92%, transparent);
   color: inherit;
   font: inherit;
   cursor: pointer;
@@ -2670,9 +2670,9 @@
   top: calc(100% + 4px);
   right: 0;
   min-width: 150px;
-  padding: var(--fl-space-2) 10px;
+  padding: var(--fl-space-2) var(--fl-space-3);
   border-radius: 7px;
-  background: #22221e;
+  background: var(--fl-viewer-panel);
 }
 .phw-eye:is(:hover, :focus-within, [data-open='true']) .phw-eye-faces {
   display: block;

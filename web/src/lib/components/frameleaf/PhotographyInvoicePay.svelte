@@ -176,11 +176,11 @@
 <style>
   .invoice {
     min-height: 100dvh;
-    padding-block: clamp(var(--fl-space-5), 8vh, 80px) 30px;
-    background: #f3f5f0;
-    color: #1d1d1f;
-    --fl-panel: #fff;
-    --fl-raised: #f2f5ef;
+    padding-block: clamp(var(--fl-space-5), 8vh, 80px) var(--fl-space-8); /* fl-tokens-allow: layout offset larger than the spacing scale */
+    background: #f3f5f0; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    color: #1d1d1f; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    --fl-panel: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    --fl-raised: #f2f5ef; /* fl-tokens-allow: fixed studio palette, not the app theme */
   }
   .inner {
     max-width: 560px;
@@ -192,7 +192,7 @@
   header {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: var(--fl-space-3);
     font:
       1.25rem Georgia,
       serif;
@@ -208,11 +208,11 @@
   }
   .card {
     display: grid;
-    gap: 18px;
+    gap: var(--fl-space-5);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
-    padding: clamp(var(--fl-space-5), 5vw, 36px);
+    padding: clamp(var(--fl-space-5), 5vw, var(--fl-space-10));
   }
   h1 {
     margin: 0;
@@ -276,6 +276,6 @@
     justify-self: center;
   }
   .error {
-    color: var(--fl-error, #c23442);
+    color: var(--fl-error, #c23442); /* fl-tokens-allow: fixed studio palette, not the app theme */
   }
 </style>
