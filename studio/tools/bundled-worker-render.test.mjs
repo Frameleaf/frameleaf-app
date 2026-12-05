@@ -181,8 +181,17 @@ async function decodeFrames(file) {
   const { streams } = await probeMedia(file);
   const video = streams.find((stream) => stream.codec_type === 'video');
   assert.ok(video, 'the export has a picture');
-  const matrix = ['bt470bg', 'smpte170m'].includes(video.color_space) ? 'bt601' : 'bt709';
-  const range = video.color_range === 'pc' ? 'pc' : 'tv';
+  // probeMedia does not ask for the colour fields; read them, and refuse a stream that does not
+  // declare them rather than guess (the engine tags its H.264 as BT.709, full range).
+  const { stdout: colour } = await execFileAsync('ffprobe', [
+    '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_space,color_range', '-of', 'json', file,
+  ]);
+  const declared = JSON.parse(colour).streams?.[0] ?? {};
+  const matrices = { bt709: 'bt709', bt470bg: 'bt601', smpte170m: 'bt601' };
+  const matrix = matrices[declared.color_space];
+  assert.ok(matrix, `the export declares no supported colour matrix: ${JSON.stringify(declared)}`);
+  const range = declared.color_range;
+  assert.ok(range === 'pc' || range === 'tv', `the export declares no colour range: ${JSON.stringify(declared)}`);
   const { stdout } = await execFileAsync(
     'ffmpeg',
     [
