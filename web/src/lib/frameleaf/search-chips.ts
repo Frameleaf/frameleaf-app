@@ -19,6 +19,7 @@ import type { FilterEntityKind } from '$lib/frameleaf/filter-entity-names';
 export const FILTER_ENTITY_FIELDS: Readonly<Record<string, FilterEntityKind>> = {
   personIds: 'person',
   petIds: 'pet',
+  personCategoryIds: 'personCategory',
   tagIds: 'tag',
   albumIds: 'album',
   landmarkIds: 'landmark',
@@ -29,6 +30,7 @@ export const FILTER_ENTITY_FIELDS: Readonly<Record<string, FilterEntityKind>> = 
 export const FILTER_ENTITY_FALLBACK_KEYS: Readonly<Record<FilterEntityKind, Translations>> = {
   person: 'no_name',
   pet: 'frameleaf_pets_unnamed',
+  personCategory: 'frameleaf_person_categories_title',
   tag: 'tag',
   album: 'album',
   landmark: 'frameleaf_landmark_kind_landmark',
