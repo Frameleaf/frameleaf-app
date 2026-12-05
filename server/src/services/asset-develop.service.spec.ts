@@ -162,7 +162,8 @@ describe(AssetDevelopService.name, () => {
       attachCloudGenerativeMaster: vi.fn().mockResolvedValue(true),
       settleCloudGenerative: vi.fn().mockResolvedValue(true),
       deleteGenerativeTry: vi.fn().mockResolvedValue([]),
-      getAbandonedGenerativeTries: vi.fn().mockResolvedValue([]),
+      getAbandonedGenerativeAssets: vi.fn().mockResolvedValue([]),
+      removeAbandonedGenerativeTries: vi.fn().mockResolvedValue({ changed: false, removed: 0 }),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
       syncUsage: vi.fn().mockResolvedValue(true),
@@ -2577,6 +2578,14 @@ describe(AssetDevelopService.name, () => {
       expect(developRepository.createGenerativeEdit.mock.calls[0][1]).toEqual(['ab'.repeat(32)]);
       expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
       expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('removes a try whose render could not be queued, so no unsaved try is left that cleanup cannot remove (FL-1903)', async () => {
+      developRepository.update.mockRejectedValueOnce(new Error('database down'));
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'instruct', prompt: 'Remove the cars' }),
+      ).rejects.toThrow('database down');
+      expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
     });
 
     it('chooses a seed when none is given, so a retry makes the same picture', async () => {

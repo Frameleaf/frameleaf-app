@@ -210,4 +210,49 @@ describe('unsaved generative tries (FL-1903)', () => {
     await sut.removeAbandonedGenerativeTries();
     await expect(current(asset.id)).resolves.toBeNull();
   });
+
+  it("puts back the current try's baseline, not an older session's", async () => {
+    const { ctx, sut, revisions, version, ask, render, current, age } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const x = await version(asset.id, user.id, AssetDevelopRevisionStatus.Rendered);
+    await revisions.setCurrent(asset.id, x.id);
+    // A, left unsaved from an earlier session whose B was saved
+    const a = await ask(asset.id, user.id);
+    await render(asset.id, a.revision.id);
+    const b = await ask(asset.id, user.id);
+    await render(asset.id, b.revision.id);
+    await revisions.setCurrent(asset.id, b.revision.id, undefined, true);
+    // C, started from the saved B and left current
+    const c = await ask(asset.id, user.id);
+    expect(c.edit.baselineRevisionId).toBe(b.revision.id);
+    await render(asset.id, c.revision.id);
+
+    await age(asset.id);
+    await sut.removeAbandonedGenerativeTries();
+    await expect(current(asset.id)).resolves.toBe(b.revision.id);
+    await expect(revisions.get(a.revision.id)).resolves.toBeUndefined();
+    await expect(revisions.get(c.revision.id)).resolves.toBeUndefined();
+  });
+
+  it('never removes a try saved after the photo was picked for cleanup', async () => {
+    const { ctx, revisions, ask, render, current, age } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const one = await ask(asset.id, user.id);
+    await render(asset.id, one.revision.id);
+    await age(asset.id);
+    const before = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    await expect(revisions.getAbandonedGenerativeAssets(before, 1000)).resolves.toContain(asset.id);
+    // Save lands between the listing and the photo's turn
+    await revisions.setCurrent(asset.id, one.revision.id, undefined, true);
+
+    const queue = vi.fn().mockResolvedValue(undefined);
+    await expect(revisions.removeAbandonedGenerativeTries(asset.id, before, queue)).resolves.toEqual({
+      changed: false,
+      removed: 0,
+    });
+    await expect(current(asset.id)).resolves.toBe(one.revision.id);
+    expect(queue).not.toHaveBeenCalled();
+  });
 });

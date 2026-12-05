@@ -1047,30 +1047,22 @@ export class AssetDevelopService {
    * batch; it only crowds others out past GENERATIVE_CLEANUP_BATCH stuck photos.
    */
   async removeAbandonedGenerativeTries(now = new Date()): Promise<number> {
-    const left = await this.assetDevelopRepository.getAbandonedGenerativeTries(
-      new Date(now.getTime() - GENERATIVE_TRY_GRACE_MS),
-      GENERATIVE_CLEANUP_BATCH,
-    );
+    const before = new Date(now.getTime() - GENERATIVE_TRY_GRACE_MS);
+    const assetIds = await this.assetDevelopRepository.getAbandonedGenerativeAssets(before, GENERATIVE_CLEANUP_BATCH);
     let removed = 0;
-    for (const { assetId, revisionIds, baselineRevisionId } of left) {
-      const result = await this.assetDevelopRepository.setCurrent(assetId, baselineRevisionId, revisionIds);
-      // the baseline was removed or is no longer rendered: the original is put back instead
-      const changed =
-        result === false || result === 'not-rendered'
-          ? await this.assetDevelopRepository.setCurrent(assetId, null, revisionIds)
-          : result;
-      if (changed === true) {
+    for (const assetId of assetIds) {
+      // one photo at a time, decided under its version lock, so a Save in between is never undone
+      const result = await this.assetDevelopRepository.removeAbandonedGenerativeTries(assetId, before, (paths) =>
+        this.queueFileDelete(paths),
+      );
+      if (result.changed) {
         await this.eventRepository.emit('AssetDevelopCurrentChanged', { assetId });
       }
-      for (const revisionId of revisionIds) {
-        const files = await this.assetDevelopRepository.deleteGenerativeTry(assetId, revisionId, (paths) =>
-          this.queueFileDelete(paths),
-        );
-        if (Array.isArray(files)) removed += 1;
-      }
+      removed += result.removed;
     }
-    if (removed > 0)
+    if (removed > 0) {
       this.logger.log(`Removed ${removed} unsaved generative tr${removed === 1 ? 'y' : 'ies'} left behind`);
+    }
     return removed;
   }
 
@@ -1539,7 +1531,12 @@ export class AssetDevelopService {
       await this.assetDevelopRepository.discardUnstartedRevision(revision.id);
       throw missingArtifact();
     }
-    const queued = await this.queueRender(revision, asset.originalFileName);
+    const queued = await this.queueRender(revision, asset.originalFileName).catch(async (error: unknown) => {
+      // FL-1903: never queued, it could never be made or cleaned up: it goes. One already queued stays (its render is
+      // recovered at startup); only a version still waiting unqueued is removed.
+      await this.assetDevelopRepository.discardUnstartedRevision(revision.id);
+      throw error;
+    });
     return this.toGenerativeDto(edit, queued);
   }
 

@@ -7761,7 +7761,7 @@ export type AssetGenerativeEditResponseDto = {
     revisionId: string;
     /** The seed the result was made with; 0 for an edit made on Frameleaf Cloud, which keeps its own */
     seed: number;
-    /** FL-1903: true until the try is kept (made the working version outright, as Save does); an unsaved try left a day is removed by the server, with its baseline put back */
+    /** FL-1903: true until the try is kept (made the working version outright, as Save does). Once every unsaved try of the photo is a day old, the server removes them; if one of them is the working version, its baseline is put back first, while a version made current elsewhere stays */
     unsaved: boolean;
 };
 export type AssetGenerativeDestinationDto = {
