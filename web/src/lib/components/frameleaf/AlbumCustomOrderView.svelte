@@ -754,7 +754,7 @@
     }
   }
   .danger {
-    color: var(--fl-danger, #d92d20);
+    color: var(--fl-danger);
   }
   .fl-order-handle {
     position: absolute;
@@ -766,7 +766,7 @@
     height: 28px;
     border-radius: 50%;
     background: rgb(0 0 0 / 45%);
-    color: #fff;
+    color: rgb(255 255 255);
     cursor: grab;
     opacity: 0;
     pointer-events: auto;
@@ -814,8 +814,7 @@
     color: var(--fl-text);
   }
   .buttons .danger {
-    background: var(--fl-danger, #d92d20);
-    border-color: var(--fl-danger, #d92d20);
-    color: #fff;
+    border-color: var(--fl-danger);
+    color: var(--fl-danger);
   }
 </style>
