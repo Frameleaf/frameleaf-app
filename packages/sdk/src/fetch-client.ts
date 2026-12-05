@@ -20819,6 +20819,8 @@ export type SharedSpaceAssetUpdateDto = {
     latitude?: number | null;
     /** Longitude; null together with a null latitude removes the place */
     longitude?: number | null;
+    /** With dateTimeOriginal: its time zone by name, such as Europe/Paris, kept instead of a bare offset */
+    timeZone?: string;
 };
 export type SharedSpaceChangeValueDto = {
     /** Date and time taken */
@@ -20831,6 +20833,8 @@ export type SharedSpaceChangeValueDto = {
     longitude?: number | null;
     /** The space's name for the person */
     name?: string;
+    /** The time zone by name, with a date */
+    timeZone?: string | null;
 };
 export type SharedSpaceChangeResponseDto = {
     /** Who made it; null once that account is gone */
