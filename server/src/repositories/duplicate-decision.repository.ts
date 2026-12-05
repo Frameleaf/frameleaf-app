@@ -90,6 +90,46 @@ export class DuplicateDecisionRepository {
     );
   }
 
+  /** FL-1907: what each of the owner's duplicate groups adds to the review's figures, as last built. */
+  getReviewSummaries(ownerId: string) {
+    return this.db
+      .selectFrom('duplicate_review_summary')
+      .select(['duplicateId', 'memberKey', 'same', 'suggestable', 'removeCount', 'removeBytes'])
+      .where('ownerId', '=', asUuid(ownerId))
+      .execute();
+  }
+
+  /** FL-1907: store what these groups add to the review's figures, as just built. */
+  async saveReviewSummaries(rows: Insertable<DB['duplicate_review_summary']>[]): Promise<void> {
+    if (rows.length === 0) {
+      return;
+    }
+    await this.db
+      .insertInto('duplicate_review_summary')
+      .values(rows)
+      .onConflict((oc) =>
+        oc.column('duplicateId').doUpdateSet((eb) => ({
+          ownerId: eb.ref('excluded.ownerId'),
+          memberKey: eb.ref('excluded.memberKey'),
+          same: eb.ref('excluded.same'),
+          suggestable: eb.ref('excluded.suggestable'),
+          removeCount: eb.ref('excluded.removeCount'),
+          removeBytes: eb.ref('excluded.removeBytes'),
+          computedAt: eb.ref('excluded.computedAt'),
+        })),
+      )
+      .execute();
+  }
+
+  /** FL-1907: forget the stored figures of the owner's groups that are no longer reviewed. */
+  async deleteReviewSummariesExcept(ownerId: string, duplicateIds: string[]): Promise<void> {
+    await this.db
+      .deleteFrom('duplicate_review_summary')
+      .where('ownerId', '=', asUuid(ownerId))
+      .$if(duplicateIds.length > 0, (qb) => qb.where('duplicateId', '!=', sql<string>`all(${duplicateIds}::uuid[])`))
+      .execute();
+  }
+
   /**
    * The display names of these accounts, for the review's "Only … can decide" line (UT-20). Only the
    * name leaves the server; the ids are how the service matches them.

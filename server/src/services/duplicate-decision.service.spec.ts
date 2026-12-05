@@ -41,7 +41,7 @@ describe(DuplicateDecisionService.name, () => {
   let sut: DuplicateDecisionService;
   let repository: Record<string, any>;
   let access: Record<string, any>;
-  let duplicates: { getDuplicates: any; resolve: any; delete: any };
+  let duplicates: { getDuplicates: any; resolve: any; delete: any; getKeepRulesKey: any; getReviewGroupMembers: any };
   let assets: { updateAll: any; notifyVisibilityChanged: any };
   let albums: { removeAssets: any };
   let tags: { removeAssets: any };
@@ -111,12 +111,17 @@ describe(DuplicateDecisionService.name, () => {
       listRecent: vi.fn().mockResolvedValue([]),
       getAutomaticOperationIds: vi.fn().mockResolvedValue(new Set()),
       listActiveOperations: vi.fn().mockResolvedValue([]),
+      getReviewSummaries: vi.fn().mockResolvedValue([]),
+      saveReviewSummaries: vi.fn().mockResolvedValue(undefined),
+      deleteReviewSummariesExcept: vi.fn().mockResolvedValue(undefined),
     };
     access = { asset: { checkOwnerAccess: vi.fn().mockResolvedValue(new Set()) } };
     duplicates = {
       getDuplicates: vi.fn().mockResolvedValue([]),
       resolve: vi.fn().mockResolvedValue([{ id: duplicateId, success: true }]),
       delete: vi.fn().mockResolvedValue(undefined),
+      getKeepRulesKey: vi.fn().mockResolvedValue('[]'),
+      getReviewGroupMembers: vi.fn().mockResolvedValue([]),
     };
     assets = {
       updateAll: vi.fn().mockResolvedValue(undefined),
@@ -138,6 +143,104 @@ describe(DuplicateDecisionService.name, () => {
       stacks as never,
       trash as never,
     );
+  });
+
+  describe('getReviewSummary (FL-1907)', () => {
+    const [second, secondKeeper, secondCopy] = [newUuid(), newUuid(), newUuid()];
+    const copies = { duplicateId, assets: members.map((id) => asset(id)), suggestedKeepAssetIds: [keeper] };
+    const burst = {
+      duplicateId: second,
+      assets: [asset(secondKeeper, '2026-09-06T16:24:12.000Z'), asset(secondCopy, '2026-09-06T16:24:13.000Z')],
+      suggestedKeepAssetIds: [],
+    };
+
+    beforeEach(() => {
+      duplicates.getReviewGroupMembers.mockResolvedValue([
+        { duplicateId, assetIds: members },
+        { duplicateId: second, assetIds: [secondKeeper, secondCopy] },
+      ]);
+      repository.getGroupMembers.mockResolvedValue([
+        ...groupMembers(members),
+        ...[secondKeeper, secondCopy].map((id) => ({ id, duplicateId: second, ownerId })),
+      ]);
+    });
+
+    it('counts each lane and the best-copy totals, building only the groups it has no figures for', async () => {
+      duplicates.getDuplicates.mockResolvedValue([copies, burst]);
+
+      await expect(sut.getReviewSummary(owner)).resolves.toEqual({
+        same: { groups: 1, editable: 1 },
+        alike: { groups: 1, editable: 1 },
+        bestGroups: 1,
+        bestCopies: 2,
+        bestBytes: 2000,
+      });
+      expect(duplicates.getDuplicates).toHaveBeenCalledWith(owner, { ids: [duplicateId, second] });
+      const stored = repository.saveReviewSummaries.mock.calls[0][0];
+      expect(stored).toEqual([
+        expect.objectContaining({ duplicateId, same: true, suggestable: true, removeCount: 2, removeBytes: 2000 }),
+        expect.objectContaining({ duplicateId: second, same: false, suggestable: false, removeCount: 0 }),
+      ]);
+      expect(repository.deleteReviewSummariesExcept).toHaveBeenCalledWith(ownerId, [duplicateId, second]);
+
+      // the next count reads the stored figures and builds nothing
+      repository.getReviewSummaries.mockResolvedValue(stored);
+      duplicates.getDuplicates.mockClear();
+      await expect(sut.getReviewSummary(owner)).resolves.toEqual(expect.objectContaining({ bestCopies: 2 }));
+      expect(duplicates.getDuplicates).not.toHaveBeenCalled();
+
+      // a group whose photos changed, or new keep rules, is built again
+      duplicates.getReviewGroupMembers.mockResolvedValue([
+        { duplicateId, assetIds: [keeper, copy] },
+        { duplicateId: second, assetIds: [secondKeeper, secondCopy] },
+      ]);
+      duplicates.getDuplicates.mockResolvedValue([]);
+      await sut.getReviewSummary(owner);
+      expect(duplicates.getDuplicates).toHaveBeenLastCalledWith(owner, { ids: [duplicateId] });
+      duplicates.getReviewGroupMembers.mockResolvedValue([
+        { duplicateId, assetIds: members },
+        { duplicateId: second, assetIds: [secondKeeper, secondCopy] },
+      ]);
+      duplicates.getKeepRulesKey.mockResolvedValue('["inAlbum"]');
+      await sut.getReviewSummary(owner);
+      expect(duplicates.getDuplicates).toHaveBeenLastCalledWith(owner, { ids: [duplicateId, second] });
+    });
+
+    it('counts a group it may not decide in its lane but never in what can be decided', async () => {
+      duplicates.getDuplicates.mockResolvedValue([copies, burst]);
+      repository.getGroupMembers.mockResolvedValue([
+        ...groupMembers(members, (id) => (id === other ? 'someone-else' : ownerId)),
+        ...[secondKeeper, secondCopy].map((id) => ({ id, duplicateId: second, ownerId })),
+        // one of the owner's photos this session does not see
+        { id: newUuid(), duplicateId: second, ownerId },
+      ]);
+
+      await expect(sut.getReviewSummary(owner)).resolves.toEqual({
+        same: { groups: 1, editable: 0 },
+        alike: { groups: 1, editable: 0 },
+        bestGroups: 0,
+        bestCopies: 0,
+        bestBytes: 0,
+      });
+    });
+
+    it('leaves a copy that asks for a closer look out of the best-copy totals', async () => {
+      duplicates.getDuplicates.mockResolvedValue([{ ...copies, reviewRequiredReasons: ['evidence-unavailable'] }]);
+      duplicates.getReviewGroupMembers.mockResolvedValue([{ duplicateId, assetIds: members }]);
+      repository.getGroupMembers.mockResolvedValue(groupMembers(members));
+
+      await expect(sut.getReviewSummary(owner)).resolves.toEqual(
+        expect.objectContaining({ same: { groups: 1, editable: 1 }, bestGroups: 0, bestCopies: 0 }),
+      );
+    });
+
+    it('stores the figures of every group a review page builds', async () => {
+      duplicates.getDuplicates.mockResolvedValue([copies]);
+      await sut.getReview(owner, { take: 250 });
+      expect(repository.saveReviewSummaries).toHaveBeenCalledWith([
+        expect.objectContaining({ duplicateId, ownerId, same: true, suggestable: true, removeCount: 2 }),
+      ]);
+    });
   });
 
   describe('getReview', () => {

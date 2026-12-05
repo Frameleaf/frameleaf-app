@@ -4,7 +4,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { eventManager } from '$lib/managers/event-manager.svelte';
-import { foldersStore as folders } from '$lib/stores/folders.svelte';
+import { FOLDER_FILES_PAGE, foldersStore as folders } from '$lib/stores/folders.svelte';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import FolderFilesTest from '@test-data/frameleaf/FolderFilesTest.svelte';
@@ -61,7 +61,7 @@ describe('folder file requests', () => {
       request.resolve([]);
       await Promise.all(readers);
     }
-    expect(sdkMock.getAssetsByOriginalPath).toHaveBeenCalledWith({ path: '/a' });
+    expect(sdkMock.getAssetsByOriginalPath).toHaveBeenCalledWith({ path: '/a', take: FOLDER_FILES_PAGE });
   });
 
   it('keeps different paths independent and caches empty folders', async () => {

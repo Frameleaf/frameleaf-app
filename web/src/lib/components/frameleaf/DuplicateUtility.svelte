@@ -89,6 +89,7 @@
 <div class="fl-duplicates-page">
   <DuplicateReview
     groups={data.groups}
+    figures={data.figures}
     history={data.history}
     trashEnabled={featureFlagsManager.value.trash}
     keyboardPaused={assetViewerManager.isViewing}

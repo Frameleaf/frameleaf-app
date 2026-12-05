@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DuplicateUndoClaim } from 'src/repositories/duplicate-undo-authority.js';
 import { AssetBulkUpdateDto } from 'src/dtos/asset.dto.js';
@@ -9,6 +10,7 @@ import {
   DuplicateDecisionHistoryDto,
   DuplicateReviewGroupDto,
   DuplicateReviewPageDto,
+  DuplicateReviewSummaryDto,
 } from 'src/dtos/duplicate-review.dto.js';
 import {
   AssetStatus,
@@ -48,6 +50,46 @@ import { isActiveMediaOperation } from 'src/utils/media-operation.js';
 
 /** How many recent decision jobs the review keeps undoable across a reload. */
 export const DUPLICATE_DECISION_HISTORY = 10;
+
+/** FL-1907: groups built at a time when the review's figures find stale ones. */
+const REVIEW_SUMMARY_CHUNK = 250;
+
+/** FL-1907: the photos a group was built from and the keep rules it was built under. */
+const memberKeyOf = (assetIds: readonly string[], rulesKey: string) =>
+  createHash('sha256')
+    .update([...assetIds].toSorted().join(','))
+    .update('|')
+    .update(rulesKey)
+    .digest('hex');
+
+/**
+ * FL-1907: what one group adds to the review's figures: its lane, and what "Keep best copy in all"
+ * removes from it. The web's rule (`canSuggest`): copies of one photo, one suggested keeper among the
+ * photos shown, and no reason to look closer.
+ */
+const reviewSummaryOf = (ownerId: string, group: DuplicateReviewGroupDto, rulesKey: string) => {
+  const same = group.kind === DuplicateGroupKind.Duplicates && !group.lookAlike;
+  const [keeper] = group.suggestedKeepAssetIds;
+  const suggestable =
+    same &&
+    group.suggestedKeepAssetIds.length === 1 &&
+    group.assets.some(({ id }) => id === keeper) &&
+    !group.reviewRequiredReasons?.length;
+  const removed = suggestable ? group.assets.filter(({ id }) => id !== keeper) : [];
+  return {
+    duplicateId: group.duplicateId,
+    ownerId,
+    memberKey: memberKeyOf(
+      group.assets.map(({ id }) => id),
+      rulesKey,
+    ),
+    same,
+    suggestable,
+    removeCount: removed.length,
+    removeBytes: removed.reduce((sum, asset) => sum + (asset.exifInfo?.fileSizeInByte ?? 0), 0),
+    computedAt: new Date(),
+  };
+};
 
 /** Stable reasons the client translates. Never a raw server message. */
 export const DuplicateDecisionReason = {
@@ -153,9 +195,95 @@ export class DuplicateDecisionService {
    */
   async getReview(auth: AuthDto, { take, after }: DuplicateReviewPageDto = {}): Promise<DuplicateReviewGroupDto[]> {
     // FL-1795: with `take`, one page; everything below reads only what its groups need
-    const groups = await (take === undefined
-      ? this.duplicates.getDuplicates(auth)
-      : this.duplicates.getDuplicates(auth, { take, after }));
+    const [groups, rulesKey] = await Promise.all([
+      take === undefined ? this.duplicates.getDuplicates(auth) : this.duplicates.getDuplicates(auth, { take, after }),
+      this.duplicates.getKeepRulesKey(auth),
+    ]);
+    const review = await this.buildReview(auth, groups);
+    try {
+      await this.repository.saveReviewSummaries(review.map((group) => reviewSummaryOf(auth.user.id, group, rulesKey)));
+    } catch (error) {
+      // the figures are built again from the groups when they are next counted
+      this.logger.warn(`Could not store duplicate review figures: ${error}`);
+    }
+    return review;
+  }
+
+  /**
+   * FL-1907: the review's lane counts and "Keep best copy in all" totals over every group, so a client
+   * reading the review a page at a time shows the right figures from the first page. Each group's
+   * share is stored when the group is built (`getReview`); only groups whose photos or keep rules have
+   * changed since are built again here.
+   */
+  async getReviewSummary(auth: AuthDto): Promise<DuplicateReviewSummaryDto> {
+    const [groups, rulesKey, stored] = await Promise.all([
+      this.duplicates.getReviewGroupMembers(auth),
+      this.duplicates.getKeepRulesKey(auth),
+      this.repository.getReviewSummaries(auth.user.id),
+    ]);
+    const shares = new Map(stored.map((row) => [row.duplicateId, row]));
+    const stale = groups
+      .filter(({ duplicateId, assetIds }) => shares.get(duplicateId)?.memberKey !== memberKeyOf(assetIds, rulesKey))
+      .map(({ duplicateId }) => duplicateId);
+    for (let index = 0; index < stale.length; index += REVIEW_SUMMARY_CHUNK) {
+      const built = await this.buildReview(
+        auth,
+        await this.duplicates.getDuplicates(auth, { ids: stale.slice(index, index + REVIEW_SUMMARY_CHUNK) }),
+      );
+      const rows = built.map((group) => reviewSummaryOf(auth.user.id, group, rulesKey));
+      await this.repository.saveReviewSummaries(rows);
+      for (const row of rows) {
+        shares.set(row.duplicateId, row);
+      }
+    }
+    await this.repository.deleteReviewSummariesExcept(
+      auth.user.id,
+      groups.map(({ duplicateId }) => duplicateId),
+    );
+
+    const members = await this.repository.getGroupMembers(groups.map(({ duplicateId }) => duplicateId));
+    const blocked = new Set<string>();
+    const shown = new Map(groups.map(({ duplicateId, assetIds }) => [duplicateId, new Set(assetIds)]));
+    for (const member of members) {
+      // the review's own rule (`buildReview`): another account's photo, or one of the owner's not shown
+      if (member.ownerId !== auth.user.id || !shown.get(member.duplicateId)?.has(member.id)) {
+        blocked.add(member.duplicateId);
+      }
+    }
+
+    const summary: DuplicateReviewSummaryDto = {
+      same: { groups: 0, editable: 0 },
+      alike: { groups: 0, editable: 0 },
+      bestGroups: 0,
+      bestCopies: 0,
+      bestBytes: 0,
+    };
+    for (const { duplicateId } of groups) {
+      const share = shares.get(duplicateId);
+      if (!share) {
+        // it left the review while this was counted
+        continue;
+      }
+      const lane = share.same ? summary.same : summary.alike;
+      lane.groups++;
+      if (blocked.has(duplicateId)) {
+        continue;
+      }
+      lane.editable++;
+      if (share.suggestable) {
+        summary.bestGroups++;
+        summary.bestCopies += share.removeCount;
+        summary.bestBytes += Number(share.removeBytes);
+      }
+    }
+    return summary;
+  }
+
+  /** How the review reads each group: kind, evidence, albums and whether this session may decide it. */
+  private async buildReview(
+    auth: AuthDto,
+    groups: Awaited<ReturnType<DuplicateService['getDuplicates']>>,
+  ): Promise<DuplicateReviewGroupDto[]> {
     const members = await this.repository.getGroupMembers(groups.map(({ duplicateId }) => duplicateId));
     const byGroup = new Map<string, typeof members>();
     for (const member of members) {

@@ -297,9 +297,27 @@
 
   const removed = new SvelteSet<string>();
   let changed = $state<Record<string, AssetResponseDto>>({});
+  // FL-1907: the folder's files are read a page at a time, in name order; the store holds the pages read so far
+  const loaded = $derived(foldersStore.cachedFiles(path) ?? assets);
+  const complete = $derived(assetsFailed || assetsDeferred || foldersStore.isComplete(path));
+  /** The folder's file count while pages are still to come: the tree's, less what left it here. */
+  const fileTotal = $derived(Math.max(0, folder.directCount - removed.size));
+  const readMore = async (all = false) => {
+    try {
+      await (all ? foldersStore.loadAllByPath(path) : foldersStore.loadMoreByPath(path));
+    } catch (error) {
+      handleError(error, $t('errors.frameleaf_folders_unable_to_load'));
+    }
+  };
+  // Only name order comes from the server a page at a time; the other orders need every file first.
+  $effect(() => {
+    if (!complete && sort !== 'name' && sort !== 'items') {
+      void readMore(true);
+    }
+  });
   const files = $derived(
     sortFolderFiles(
-      assets
+      loaded
         .filter((asset) => !removed.has(asset.id))
         .map((asset) => ({
           ...(changed[asset.id] ?? asset),
@@ -530,7 +548,7 @@
         <div class="group-head">
           <h2>
             {$t('frameleaf_folders_in_this_folder')}
-            <small>{itemCount(assetsFailed || assetsDeferred ? folder.directCount : files.length)}</small>
+            <small>{itemCount(assetsFailed || assetsDeferred ? folder.directCount : complete ? files.length : fileTotal)}</small>
           </h2>
           {#if !assetsFailed && files.length > 0}
             <button
@@ -554,7 +572,13 @@
               offlineFor={(asset) => byId.get(asset.id)?.isOffline ?? false}
               onOpen={(asset) => void navigateToAsset(asset)}
               {onRemoved}
-              onSelectAll={() => librarySession.selectAll(files.map((asset) => asset.id))}
+              knownTotal={complete ? undefined : fileTotal}
+              onEndReached={complete ? undefined : () => void readMore()}
+              onSelectAll={async () => {
+                // every file of the folder, not only the pages read so far
+                await readMore(true);
+                librarySession.selectAll(files.map((asset) => asset.id));
+              }}
               caption={fileNames ? fileCaption : undefined}
             />
           </div>

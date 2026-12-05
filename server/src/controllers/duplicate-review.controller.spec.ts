@@ -47,6 +47,19 @@ describe(DuplicateReviewController.name, () => {
     });
   });
 
+  describe('GET /duplicates/review/summary (FL-1907)', () => {
+    it('should be an authenticated route that needs duplicate read permission', async () => {
+      await request(ctx.getHttpServer()).get('/duplicates/review/summary');
+
+      expect(ctx.authenticate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({ permission: Permission.DuplicateRead, sharedLinkRoute: false }),
+        }),
+      );
+      expect(service.getReviewSummary).toHaveBeenCalled();
+    });
+  });
+
   describe('GET /duplicates/decisions', () => {
     it('should be an authenticated route that needs duplicate read permission', async () => {
       await request(ctx.getHttpServer()).get('/duplicates/decisions');

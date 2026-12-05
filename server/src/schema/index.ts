@@ -162,6 +162,7 @@ import {
 } from 'src/schema/tables/develop-batch.table.js';
 import { DevelopStyleProfileTable } from 'src/schema/tables/develop-style-profile.table.js';
 import { DuplicateDecisionTable } from 'src/schema/tables/duplicate-decision.table.js';
+import { DuplicateReviewSummaryTable } from 'src/schema/tables/duplicate-review-summary.table.js';
 import { EagleImportItemTable, EagleImportTable } from 'src/schema/tables/eagle-import.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { FoundFileTable } from 'src/schema/tables/found-file.table.js';
@@ -545,6 +546,7 @@ export class ImmichDatabase {
     ClusterGroupTable,
     ClusterGroupRequestTable,
     DuplicateDecisionTable,
+    DuplicateReviewSummaryTable,
     FaceSearchTable,
     GeodataPlacesTable,
     GeodataPlaceNameTable,
@@ -896,6 +898,7 @@ export interface DB extends QueueDatabase {
   ocr_search: OcrSearchTable;
 
   duplicate_decision: DuplicateDecisionTable;
+  duplicate_review_summary: DuplicateReviewSummaryTable;
 
   face_search: FaceSearchTable;
 

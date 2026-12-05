@@ -46,7 +46,7 @@ export class ViewController {
       .added('v1')
       .beta('v1')
       .stable('v2')
-      .updated('v3.5.0', 'Added take and after, to read a folder a page at a time'),
+      .updated('v3.5.0', 'Added take and after, to read a folder a page at a time, in file name order'),
   })
   getAssetsByOriginalPath(@Auth() auth: AuthDto, @Query() dto: FolderAssetsDto): Promise<AssetResponseDto[]> {
     return this.service.getAssetsByOriginalPath(auth, dto.path, dto);

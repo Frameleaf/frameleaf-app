@@ -128,7 +128,29 @@ const DuplicateReviewPageSchema = z
   })
   .meta({ id: 'DuplicateReviewPageDto' });
 
+// FL-1907
+const DuplicateReviewLaneSchema = z
+  .object({
+    groups: z.int().min(0).describe('Groups in the lane'),
+    editable: z.int().min(0).describe('Groups in the lane this session may decide'),
+  })
+  .meta({ id: 'DuplicateReviewLaneDto' });
+
+const DuplicateReviewSummarySchema = z
+  .object({
+    same: DuplicateReviewLaneSchema.describe('Copies of one photo'),
+    alike: DuplicateReviewLaneSchema.describe('Bursts and look-alikes'),
+    bestGroups: z
+      .int()
+      .min(0)
+      .describe('Groups "Keep best copy in all" decides: copies with one suggested keeper and nothing to look at closer'),
+    bestCopies: z.int().min(0).describe('Copies those groups would remove'),
+    bestBytes: z.int().min(0).describe('Size of those copies, in bytes'),
+  })
+  .meta({ id: 'DuplicateReviewSummaryDto' });
+
 export class DuplicateReviewPageDto extends createZodDto(DuplicateReviewPageSchema) {}
+export class DuplicateReviewSummaryDto extends createZodDto(DuplicateReviewSummarySchema) {}
 export class DuplicateReviewGroupDto extends createZodDto(DuplicateReviewGroupSchema) {}
 export class DuplicateReviewQualityDto extends createZodDto(DuplicateReviewQualitySchema) {}
 export class DuplicateDecisionGroupDto extends createZodDto(DuplicateDecisionGroupSchema) {}

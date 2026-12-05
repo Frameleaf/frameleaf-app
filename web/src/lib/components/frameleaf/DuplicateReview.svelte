@@ -46,6 +46,7 @@
     isBurst,
     isIdenticalGroup,
     laneOf,
+    noReviewFigures,
     matchReviewShortcut,
     nextGroupId,
     suggestedKeeper,
@@ -55,6 +56,7 @@
     type ReviewDecision,
     type ReviewFilter,
     type ReviewGroup,
+    type ReviewFigures,
     type ReviewLane,
   } from '$lib/frameleaf/duplicate-review';
   import { DuplicateReviewSession, type DuplicateReviewGateway } from '$lib/frameleaf/duplicate-review-session.svelte';
@@ -97,7 +99,10 @@
 
   type Props = {
     /** The review and its decision history as the page loaded them; the session keeps them current. */
+    /** The review's first page (FL-1907); the queue reads the rest as its end scrolls into view. */
     groups: ReviewGroup[];
+    /** The lane counts and best-copy totals over every group; null when they could not be read. */
+    figures?: ReviewFigures | null;
     history: DuplicateDecisionHistoryDto;
     /** For tests: the endpoints the session calls. */
     gateway?: DuplicateReviewGateway;
@@ -114,6 +119,7 @@
 
   let {
     groups: initialGroups,
+    figures = null,
     history,
     gateway,
     trashEnabled,
@@ -126,7 +132,11 @@
   // the lane with work in it first: copies are quick, so they lead when there are any
   // svelte-ignore state_referenced_locally
   let lane = $state<ReviewLane>(
-    initialGroups.some((group) => laneOf(group) === 'same') || initialGroups.length === 0 ? 'same' : 'alike',
+    (figures ? figures.same.groups > 0 || figures.alike.groups === 0 : false) ||
+      initialGroups.some((group) => laneOf(group) === 'same') ||
+      initialGroups.length === 0
+      ? 'same'
+      : 'alike',
   );
   let query = $state('');
   let filter = $state<ReviewFilter>('open');
@@ -159,7 +169,7 @@
   // the page's data is the starting point; from here on the session reads the server itself
   // svelte-ignore state_referenced_locally
   const session = new DuplicateReviewSession(
-    { groups: initialGroups, history },
+    { groups: initialGroups, figures, history },
     {
       ...(gateway && { gateway }),
       onSettled: ({ action, failed }) => {
@@ -195,6 +205,10 @@
   const focused = $derived(active?.assets.find((asset) => asset.id === focusedId) ?? active?.assets[0]);
   const actionableOf = (group: ReviewGroup) => isActionable(group, progressView.get(group.duplicateId));
   const eligible = $derived(groups.filter((group) => actionableOf(group)));
+  /** FL-1907: the queue's length and what can be decided in it, counting the pages still to come. */
+  const searching = $derived(query.trim() !== '');
+  const queueTotal = $derived(groups.length + (searching ? 0 : session.remaining[lane].groups));
+  const eligibleTotal = $derived(eligible.length + (searching ? 0 : session.remaining[lane].editable));
   /** What is left to decide in each lane, for the lane switch. */
   const laneCounts = $derived(
     Object.fromEntries(
@@ -202,7 +216,7 @@
         id,
         filterReviewGroups(session.allGroups, { lane: id, progress: progressView }).filter((group) =>
           actionableOf(group),
-        ).length,
+        ).length + session.remaining[id].editable,
       ]),
     ) as Record<ReviewLane, number>,
   );
@@ -222,7 +236,14 @@
         }
       }
     }
-    return { removed, bytes, left: eligible.length - bestTargets.length };
+    // FL-1907: and what the pages still to come hold, in the lane and search the bulk button acts in
+    const remaining = lane === 'same' && !searching ? session.remaining : noReviewFigures();
+    return {
+      count: bestTargets.length + remaining.bestGroups,
+      removed: removed + remaining.bestCopies,
+      bytes: bytes + remaining.bestBytes,
+      left: eligibleTotal - bestTargets.length - remaining.bestGroups,
+    };
   });
   const reviewed = $derived(session.reviewed.size);
   const currentIndex = $derived(active ? groups.findIndex((group) => group.duplicateId === active.duplicateId) : -1);
@@ -239,7 +260,7 @@
   let tally = $state({ kept: 0, removed: 0, bytes: 0 });
 
   const progressShare = $derived(
-    reviewed + eligible.length > 0 ? Math.round((reviewed / (reviewed + eligible.length)) * 100) : 0,
+    reviewed + eligibleTotal > 0 ? Math.round((reviewed / (reviewed + eligibleTotal)) * 100) : 0,
   );
 
   /**
@@ -285,6 +306,20 @@
     scrollTop = 0;
     if (list) {
       list.scrollTop = 0;
+    }
+  });
+
+  // FL-1907: the next page as the queue's end, or the group in front, comes near; a search reads every page
+  $effect(() => {
+    if (session.complete) {
+      return;
+    }
+    if (searching) {
+      void readAll();
+    } else if (visibleEnd >= groups.length - 5 || currentIndex >= groups.length - 5) {
+      void session.loadMore().catch((error_: unknown) => {
+        error = error_ instanceof Error ? error_.message : String(error_);
+      });
     }
   });
 
@@ -490,8 +525,18 @@
     }
   };
 
-  const keepBestEverywhere = () => {
+  const readAll = async () => {
+    try {
+      await session.loadAll();
+    } catch (error_) {
+      error = error_ instanceof Error ? error_.message : String(error_);
+    }
+  };
+
+  const keepBestEverywhere = async () => {
     bulkOpen = false;
+    // FL-1907: every group it counts, not only the pages read so far
+    await readAll();
     decide('suggested', bestTargets);
   };
 
@@ -659,7 +704,7 @@
       >
         <span style:width="{progressShare}%"></span>
       </div>
-      <small>{$t('frameleaf_duplicates_progress', { values: { reviewed, ready: eligible.length } })}</small>
+      <small>{$t('frameleaf_duplicates_progress', { values: { reviewed, ready: eligibleTotal } })}</small>
     </div>
     <input
       type="search"
@@ -676,10 +721,15 @@
     <p>
       {lane === 'same' ? $t('frameleaf_duplicates_lane_same_intro') : $t('frameleaf_duplicates_lane_alike_intro')}
     </p>
-    {#if bestTargets.length > 0}
-      <Button onclick={() => (bulkOpen = true)}>
+    {#if bestSummary.count > 0}
+      <Button
+        onclick={() => {
+          bulkOpen = true;
+          void readAll();
+        }}
+      >
         <Icon icon={mdiLightningBolt} size="16" aria-hidden={true} />
-        {$t('frameleaf_duplicates_keep_best_all', { values: { count: bestTargets.length } })}
+        {$t('frameleaf_duplicates_keep_best_all', { values: { count: bestSummary.count } })}
       </Button>
     {/if}
   </div>
@@ -692,12 +742,12 @@
         aria-expanded={queueOpen}
         onclick={() => (queueOpen = !queueOpen)}
       >
-        {$t('frameleaf_duplicates_queue_toggle', { values: { count: groups.length } })}
+        {$t('frameleaf_duplicates_queue_toggle', { values: { count: queueTotal } })}
         <Icon icon={mdiChevronDown} size="16" aria-hidden={true} />
       </button>
       <header>
         <strong>{$t('frameleaf_duplicates_queue')}</strong>
-        <span>{groups.length.toLocaleString($locale)}</span>
+        <span>{queueTotal.toLocaleString($locale)}</span>
       </header>
       <div
         class="fl-dr-queue-scroll"
@@ -753,7 +803,7 @@
                   <h2 bind:this={heading} tabindex="-1">{groupTitle(active)}</h2>
                   <p>
                     {$t('frameleaf_duplicates_group_position', {
-                      values: { index: currentIndex + 1, total: groups.length },
+                      values: { index: currentIndex + 1, total: queueTotal },
                     })} ·
                     {countLabel(active)} ·
                     {$t('frameleaf_duplicates_in_originals', {
@@ -1016,7 +1066,7 @@
   </p>
   <div class="fl-dr-confirm-actions">
     <Button onclick={() => (bulkOpen = false)}>{$t('frameleaf_duplicates_cancel')}</Button>
-    <Button variant="primary" initialFocus onclick={keepBestEverywhere}>
+    <Button variant="primary" initialFocus onclick={() => void keepBestEverywhere()}>
       {$t('frameleaf_duplicates_keep_best_all_confirm', { values: { count: bestTargets.length } })}
     </Button>
   </div>

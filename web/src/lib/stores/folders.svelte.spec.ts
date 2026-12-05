@@ -5,7 +5,7 @@ import {
   type FolderSummaryResponseDto,
 } from '@frameleaf/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FOLDER_FILES_KEPT, foldersStore } from '$lib/stores/folders.svelte';
+import { FOLDER_FILES_KEPT, FOLDER_FILES_PAGE, foldersStore } from '$lib/stores/folders.svelte';
 
 vi.mock('$lib/managers/event-manager.svelte', () => ({
   eventManager: {
@@ -86,11 +86,57 @@ describe('foldersStore', () => {
     expect(getAssetsByOriginalPath).toHaveBeenCalledTimes(2);
   });
 
-  it('reads a folder in one request (FL-1795 review)', async () => {
-    vi.mocked(getAssetsByOriginalPath).mockResolvedValue([{ id: 'one' } as AssetResponseDto]);
+  it('reads a folder a page at a time, in name order, and only when asked for more (FL-1907)', async () => {
+    const page = (from: number, count: number) =>
+      Array.from({ length: count }, (_, index) => ({ id: `file-${from + index}` }) as AssetResponseDto);
+    vi.mocked(getAssetsByOriginalPath)
+      .mockResolvedValueOnce(page(0, FOLDER_FILES_PAGE))
+      .mockResolvedValueOnce(page(FOLDER_FILES_PAGE, FOLDER_FILES_PAGE))
+      .mockResolvedValueOnce(page(FOLDER_FILES_PAGE * 2, 3));
 
-    await expect(foldersStore.fetchAssetsByPath('/big')).resolves.toHaveLength(1);
-    expect(getAssetsByOriginalPath).toHaveBeenCalledExactlyOnceWith({ path: '/big' });
+    await expect(foldersStore.fetchAssetsByPath('/big')).resolves.toHaveLength(FOLDER_FILES_PAGE);
+    expect(getAssetsByOriginalPath).toHaveBeenCalledExactlyOnceWith({ path: '/big', take: FOLDER_FILES_PAGE });
+    expect(foldersStore.isComplete('/big')).toBe(false);
+
+    // two readers at the end of the grid share one read of the next page
+    await Promise.all([foldersStore.loadMoreByPath('/big'), foldersStore.loadMoreByPath('/big')]);
+    expect(getAssetsByOriginalPath).toHaveBeenLastCalledWith({
+      path: '/big',
+      take: FOLDER_FILES_PAGE,
+      after: `file-${FOLDER_FILES_PAGE - 1}`,
+    });
+    expect(foldersStore.cachedFiles('/big')).toHaveLength(FOLDER_FILES_PAGE * 2);
+
+    // Select all reads the rest; a short page is the last one
+    await foldersStore.loadAllByPath('/big');
+    expect(foldersStore.cachedFiles('/big')).toHaveLength(FOLDER_FILES_PAGE * 2 + 3);
+    expect(foldersStore.isComplete('/big')).toBe(true);
+    await foldersStore.loadMoreByPath('/big');
+    expect(getAssetsByOriginalPath).toHaveBeenCalledTimes(3);
+
+    // the cached folder comes back whole, every page read so far
+    await expect(foldersStore.fetchAssetsByPath('/big')).resolves.toHaveLength(FOLDER_FILES_PAGE * 2 + 3);
+  });
+
+  it('drops a page that answers after the folder was read afresh (FL-1907)', async () => {
+    vi.mocked(getAssetsByOriginalPath).mockResolvedValueOnce(
+      Array.from({ length: FOLDER_FILES_PAGE }, (_, index) => ({ id: `old-${index}` }) as AssetResponseDto),
+    );
+    await foldersStore.fetchAssetsByPath('/a');
+    let answer: (value: AssetResponseDto[]) => void;
+    vi.mocked(getAssetsByOriginalPath).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const more = foldersStore.loadMoreByPath('/a');
+    vi.mocked(getAssetsByOriginalPath).mockResolvedValueOnce([{ id: 'fresh' } as AssetResponseDto]);
+    await foldersStore.refreshAssetsByPath('/a');
+    answer!([{ id: 'stale' } as AssetResponseDto]);
+    await more;
+
+    expect(foldersStore.cachedFiles('/a')?.map(({ id }) => id)).toEqual(['fresh']);
+    expect(foldersStore.isComplete('/a')).toBe(true);
   });
 
   it('keeps the files of the last few folders only, the ones opened most recently (FL-1795)', async () => {

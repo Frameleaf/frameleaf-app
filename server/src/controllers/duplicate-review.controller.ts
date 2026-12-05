@@ -6,6 +6,7 @@ import {
   DuplicateDecisionHistoryDto,
   DuplicateReviewGroupDto,
   DuplicateReviewPageDto,
+  DuplicateReviewSummaryDto,
 } from 'src/dtos/duplicate-review.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
@@ -37,6 +38,18 @@ export class DuplicateReviewController {
   })
   getDuplicateReview(@Auth() auth: AuthDto, @Query() dto: DuplicateReviewPageDto): Promise<DuplicateReviewGroupDto[]> {
     return this.service.getReview(auth, dto);
+  }
+
+  @Get('review/summary')
+  @Authenticated({ permission: Permission.DuplicateRead })
+  @Endpoint({
+    summary: 'Retrieve the duplicate review figures',
+    description:
+      'How many groups each lane of the review holds and how many this session may decide, and what "Keep best copy in all" would decide and remove, over every group: for a client that reads the review a page at a time.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  getDuplicateReviewSummary(@Auth() auth: AuthDto): Promise<DuplicateReviewSummaryDto> {
+    return this.service.getReviewSummary(auth);
   }
 
   @Get('decisions')

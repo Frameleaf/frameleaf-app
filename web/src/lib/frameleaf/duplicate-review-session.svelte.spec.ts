@@ -2,6 +2,7 @@ import {
   DuplicateDecisionKind,
   DuplicateGroupKind,
   getDuplicateReview,
+  getDuplicateReviewSummary,
   MediaOperationBulkAction,
   MediaOperationStatus,
   type DuplicateDecisionHistoryDto,
@@ -11,6 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReviewGroup } from '$lib/frameleaf/duplicate-review';
 import {
+  DUPLICATE_REVIEW_PAGE,
   DuplicateReviewSession,
   newRequestId,
   readDuplicateReview,
@@ -20,6 +22,7 @@ import {
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
   getDuplicateReview: vi.fn(),
+  getDuplicateReviewSummary: vi.fn(),
 }));
 
 const group = (id: string, members: string[]): ReviewGroup => ({
@@ -57,13 +60,14 @@ describe('the duplicate review session', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     gateway = {
-      getReview: vi.fn().mockResolvedValue([forest]),
+      getPage: vi.fn().mockResolvedValue([forest]),
+      getFigures: vi.fn().mockResolvedValue(null),
       getHistory: vi.fn().mockResolvedValue(emptyHistory()),
       submit: vi.fn().mockResolvedValue({ id: 'job-1' } as MediaOperationDto),
       getOperation: vi.fn(),
     };
     session = new DuplicateReviewSession(
-      { groups: [lake, forest], history: emptyHistory() },
+      { groups: [lake, forest], figures: null, history: emptyHistory() },
       { gateway: gateway as unknown as DuplicateReviewGateway, pollMs: 1000 },
     );
   });
@@ -107,7 +111,7 @@ describe('the duplicate review session', () => {
 
     await session.poll();
 
-    expect(gateway.getReview).not.toHaveBeenCalled();
+    expect(gateway.getPage).not.toHaveBeenCalled();
     // the undo it now offers comes from the history, which is read again
     expect(gateway.getHistory).toHaveBeenCalledTimes(1);
     expect(session.groups.map(({ duplicateId }) => duplicateId)).toEqual(['forest']);
@@ -128,13 +132,13 @@ describe('the duplicate review session', () => {
     answer(detail({ status: MediaOperationStatus.Completed, processedUnits: '2' }));
     await polling;
 
-    expect(gateway.getReview).not.toHaveBeenCalled();
+    expect(gateway.getPage).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('shows why a group was not decided, and leaves it in the review', async () => {
     await session.decide([lakeDecision]);
-    gateway.getReview.mockResolvedValue([lake, forest]);
+    gateway.getPage.mockResolvedValue([lake, forest]);
     gateway.getOperation.mockResolvedValue(
       detail({
         status: MediaOperationStatus.Completed,
@@ -153,12 +157,12 @@ describe('the duplicate review session', () => {
       reasonKey: 'frameleaf_bulk_reason_group_changed',
     });
     // a group that failed may have lost some of its photos: the review is read again (FL-1795 review)
-    expect(gateway.getReview).toHaveBeenCalledTimes(1);
+    expect(gateway.getPage).toHaveBeenCalledTimes(1);
   });
 
   it('reads the review again after an undo, which brings groups back (FL-1795)', async () => {
     gateway.submit.mockResolvedValue({ id: 'undo-1' } as MediaOperationDto);
-    gateway.getReview.mockResolvedValue([lake, forest]);
+    gateway.getPage.mockResolvedValue([lake, forest]);
     const batch = {
       operationId: 'job-1',
       createdAt: '2026-09-23T10:00:00.000Z',
@@ -179,7 +183,7 @@ describe('the duplicate review session', () => {
       ],
     };
     const afterUndo = new DuplicateReviewSession(
-      { groups: [forest], history: { active: [], recent: [batch] } },
+      { groups: [forest], figures: null, history: { active: [], recent: [batch] } },
       { gateway: gateway as unknown as DuplicateReviewGateway, pollMs: 1000 },
     );
     await afterUndo.undo();
@@ -187,7 +191,7 @@ describe('the duplicate review session', () => {
 
     await afterUndo.poll();
 
-    expect(gateway.getReview).toHaveBeenCalledTimes(1);
+    expect(gateway.getPage).toHaveBeenCalledTimes(1);
     expect(afterUndo.groups.map(({ duplicateId }) => duplicateId)).toEqual(['lake', 'forest']);
     expect(afterUndo.undoing).toBe(false);
     afterUndo.destroy();
@@ -195,13 +199,13 @@ describe('the duplicate review session', () => {
 
   it('reads the review again when a finished job does not say what became of a group (FL-1795 review)', async () => {
     await session.decide([lakeDecision]);
-    gateway.getReview.mockResolvedValue([forest]);
+    gateway.getPage.mockResolvedValue([forest]);
     // cancelled before it reached the group: neither done, failed nor pending
     gateway.getOperation.mockResolvedValue(detail({ status: MediaOperationStatus.Cancelled, processedUnits: '0' }));
 
     await session.poll();
 
-    expect(gateway.getReview).toHaveBeenCalledTimes(1);
+    expect(gateway.getPage).toHaveBeenCalledTimes(1);
     expect(session.groups.map(({ duplicateId }) => duplicateId)).toEqual(['forest']);
   });
 
@@ -209,23 +213,24 @@ describe('the duplicate review session', () => {
     gateway.submit.mockResolvedValueOnce({ id: 'job-1' } as MediaOperationDto);
     gateway.submit.mockResolvedValueOnce({ id: 'job-2' } as MediaOperationDto);
     await session.decide([lakeDecision]);
-    gateway.getReview.mockRejectedValueOnce(new Error('offline'));
+    gateway.getPage.mockRejectedValueOnce(new Error('offline'));
     gateway.getOperation.mockResolvedValue(detail({ status: MediaOperationStatus.Cancelled, processedUnits: '0' }));
     await session.poll();
-    expect(gateway.getReview).toHaveBeenCalledTimes(1);
+    expect(gateway.getPage).toHaveBeenCalledTimes(1);
 
     await session.decide([{ ...lakeDecision, duplicateId: 'forest', memberIds: ['c', 'd'] }]);
     gateway.getOperation.mockResolvedValue(detail({ status: MediaOperationStatus.Completed, processedUnits: '2' }));
-    gateway.getReview.mockResolvedValue([lake]);
+    gateway.getPage.mockResolvedValue([lake]);
     await session.poll();
 
-    expect(gateway.getReview).toHaveBeenCalledTimes(2);
+    expect(gateway.getPage).toHaveBeenCalledTimes(2);
   });
 
   it('keeps loaders on the groups of a job still running after a reload', () => {
     const resumed = new DuplicateReviewSession(
       {
         groups: [lake, forest],
+        figures: null,
         history: {
           recent: [],
           active: [
@@ -249,6 +254,7 @@ describe('the duplicate review session', () => {
     const withHistory = new DuplicateReviewSession(
       {
         groups: [forest],
+        figures: null,
         history: {
           active: [],
           recent: [
@@ -301,13 +307,85 @@ describe('the duplicate review session', () => {
   });
 });
 
-describe('reading the review (FL-1795)', () => {
-  it('reads the whole review in one request', async () => {
+describe('reading the review a page at a time (FL-1907)', () => {
+  const page = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => group(`g${String(from + index).padStart(4, '0')}`, ['a', 'b']));
+  const figures = {
+    same: { groups: DUPLICATE_REVIEW_PAGE + 3, editable: DUPLICATE_REVIEW_PAGE + 3 },
+    alike: { groups: 0, editable: 0 },
+    bestGroups: DUPLICATE_REVIEW_PAGE + 3,
+    bestCopies: DUPLICATE_REVIEW_PAGE + 3,
+    bestBytes: 0,
+  };
+  const gatewayFor = () => ({
+    getPage: vi.fn(),
+    getFigures: vi.fn().mockResolvedValue(figures),
+    getHistory: vi.fn().mockResolvedValue(emptyHistory()),
+    submit: vi.fn(),
+    getOperation: vi.fn(),
+  });
+
+  it('reads the first page and the figures over every group together', async () => {
     vi.mocked(getDuplicateReview).mockResolvedValueOnce([group('lake', ['a', 'b'])]);
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValueOnce(figures);
 
-    const groups = await readDuplicateReview();
+    await expect(readDuplicateReview()).resolves.toEqual({ groups: [expect.objectContaining({ duplicateId: 'lake' })], figures });
+    expect(getDuplicateReview).toHaveBeenCalledExactlyOnceWith({ take: DUPLICATE_REVIEW_PAGE, after: undefined });
+  });
 
-    expect(groups.map(({ duplicateId }) => duplicateId)).toEqual(['lake']);
-    expect(getDuplicateReview).toHaveBeenCalledExactlyOnceWith({});
+  it('counts the pages still to come from the figures, and reads them as asked', async () => {
+    const gateway = gatewayFor();
+    const first = page(0, DUPLICATE_REVIEW_PAGE);
+    const session = new DuplicateReviewSession(
+      { groups: first, figures, history: emptyHistory() },
+      { gateway: gateway as unknown as DuplicateReviewGateway },
+    );
+    expect(session.complete).toBe(false);
+    expect(session.remaining.same).toEqual({ groups: 3, editable: 3 });
+    expect(session.remaining.bestCopies).toBe(3);
+
+    gateway.getPage.mockResolvedValueOnce(page(DUPLICATE_REVIEW_PAGE, 3));
+    await Promise.all([session.loadMore(), session.loadMore()]);
+    expect(gateway.getPage).toHaveBeenCalledExactlyOnceWith(first.at(-1)!.duplicateId);
+    expect(session.groups).toHaveLength(DUPLICATE_REVIEW_PAGE + 3);
+    expect(session.complete).toBe(true);
+    expect(session.remaining.same).toEqual({ groups: 0, editable: 0 });
+    session.destroy();
+  });
+
+  it('reads every page when the figures could not be read', async () => {
+    const gateway = gatewayFor();
+    gateway.getPage.mockResolvedValueOnce(page(DUPLICATE_REVIEW_PAGE, 1));
+    const session = new DuplicateReviewSession(
+      { groups: page(0, DUPLICATE_REVIEW_PAGE), figures: null, history: emptyHistory() },
+      { gateway: gateway as unknown as DuplicateReviewGateway },
+    );
+    await vi.waitFor(() => expect(session.complete).toBe(true));
+    expect(session.groups).toHaveLength(DUPLICATE_REVIEW_PAGE + 1);
+    session.destroy();
+  });
+
+  it('reads as many pages again as it had read, and drops a page asked for before', async () => {
+    const gateway = gatewayFor();
+    const session = new DuplicateReviewSession(
+      { groups: page(0, DUPLICATE_REVIEW_PAGE), figures, history: emptyHistory() },
+      { gateway: gateway as unknown as DuplicateReviewGateway },
+    );
+    gateway.getPage.mockResolvedValueOnce(page(DUPLICATE_REVIEW_PAGE, DUPLICATE_REVIEW_PAGE));
+    await session.loadMore();
+
+    let late: (groups: ReviewGroup[]) => void = () => {};
+    gateway.getPage.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    const more = session.loadMore();
+    gateway.getPage
+      .mockResolvedValueOnce(page(0, DUPLICATE_REVIEW_PAGE))
+      .mockResolvedValueOnce(page(DUPLICATE_REVIEW_PAGE, 2));
+    await session.refresh();
+    late(page(DUPLICATE_REVIEW_PAGE * 2, 5));
+    await more;
+
+    expect(session.groups).toHaveLength(DUPLICATE_REVIEW_PAGE + 2);
+    expect(session.complete).toBe(true);
+    session.destroy();
   });
 });
