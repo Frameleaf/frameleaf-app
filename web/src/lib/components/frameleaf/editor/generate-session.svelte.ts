@@ -187,6 +187,9 @@ export class GenerateSession {
   ready = $derived(this.request !== null && this.line.tone !== 'warn' && this.loaded && !this.confirming);
 
   async load() {
+    // Generate is open again: the page is in use, so a pending exit retry must not discard what is made now; the
+    // next leave cleans up whatever is still unsaved
+    clearTimeout(this.exitTimer);
     try {
       const { generativeDestinations } = await getAssetGenerativeEdits({ id: this.asset.id });
       this.destinations = generativeDestinations;

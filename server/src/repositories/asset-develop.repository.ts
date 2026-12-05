@@ -642,9 +642,14 @@ export class AssetDevelopRepository {
    */
   /**
    * Make `revisionId` (null: the original) the working version; false when it was removed meanwhile. With
-   * `onlyIfCurrent`, only while one of those versions is the working version; otherwise nothing changes ('kept').
+   * `onlyIfCurrent`, only while one of those versions is the working version; otherwise nothing changes ('kept'), and
+   * only to a rendered version ('not-rendered' otherwise).
    */
-  async setCurrent(assetId: string, revisionId: string | null, onlyIfCurrent?: string[]): Promise<boolean | 'kept'> {
+  async setCurrent(
+    assetId: string,
+    revisionId: string | null,
+    onlyIfCurrent?: string[],
+  ): Promise<boolean | 'kept' | 'not-rendered'> {
     return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
       const current = await sql<{
@@ -655,10 +660,11 @@ export class AssetDevelopRepository {
       if (onlyIfCurrent && !(currentId && onlyIfCurrent.includes(currentId))) return 'kept';
       // FL-945: a version removed meanwhile (a discarded generative try) is never made current; nothing changes
       if (revisionId) {
-        const target = await sql`
-          SELECT 1 FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
+        const target = await sql<{ status: string }>`
+          SELECT status FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
         `.execute(trx);
         if (target.rows.length === 0) return false;
+        if (onlyIfCurrent && target.rows[0].status !== AssetDevelopRevisionStatus.Rendered) return 'not-rendered';
       }
       if (currentId !== revisionId) await this.invalidateBatchConfirmations(trx, assetId);
       await sql`

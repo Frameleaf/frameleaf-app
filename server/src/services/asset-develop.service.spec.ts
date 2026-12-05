@@ -692,10 +692,17 @@ describe(AssetDevelopService.name, () => {
       developRepository.setCurrent.mockResolvedValue('kept');
       await sut.revert(authStub.user1, asset.id, { onlyIfCurrent: ['try'] });
       expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, ['try']);
-      // the version to put back was removed meanwhile: decided under the lock, not refused up front
-      developRepository.get.mockResolvedValue(undefined);
-      await sut.revert(authStub.user1, asset.id, { revisionId: 'gone', onlyIfCurrent: ['try'] });
-      expect(developRepository.setCurrent).toHaveBeenLastCalledWith(asset.id, 'gone', ['try']);
+      // the version to put back was removed or requeued meanwhile: decided under the lock, not refused up front
+      developRepository.get.mockResolvedValue(
+        revisionStub({ id: 'requeued', assetId: asset.id, status: AssetDevelopRevisionStatus.Queued }),
+      );
+      await sut.revert(authStub.user1, asset.id, { revisionId: 'requeued', onlyIfCurrent: ['try'] });
+      expect(developRepository.setCurrent).toHaveBeenLastCalledWith(asset.id, 'requeued', ['try']);
+      // but never made current when it is not rendered
+      developRepository.setCurrent.mockResolvedValue('not-rendered');
+      await expect(
+        sut.revert(authStub.user1, asset.id, { revisionId: 'requeued', onlyIfCurrent: ['try'] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
       expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
     });
   });

@@ -587,6 +587,9 @@ describe('generative edit masks (FL-871)', () => {
     };
     // still being made
     await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBe('in-use');
+    // a version to put back that is not rendered yet does not matter while another version is current: it is kept
+    await expect(sut.setCurrent(asset.id, tryVersion.id, [randomUUID()])).resolves.toBe('kept');
+    await expect(sut.setCurrent(asset.id, tryVersion.id, [])).resolves.toBe('kept');
     await sut.update(tryVersion.id, {
       status: AssetDevelopRevisionStatus.Rendered,
       masterPath: '/thumbs/try.png',

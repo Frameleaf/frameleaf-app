@@ -228,6 +228,17 @@ describe('GenerateSession (FL-945)', () => {
     expect(session.unsaved).toBe(false);
   });
 
+  it('opening Generate again stops a pending exit retry from removing what is made now', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    vi.mocked(revertAssetDevelop).mockRejectedValueOnce(new Error('offline'));
+    await expect(session.close()).rejects.toThrow('offline');
+    await session.load();
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 20);
+    expect(revertAssetDevelop).toHaveBeenCalledTimes(1);
+    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+    expect(session.tries.map((item) => item.id)).toEqual(['one']);
+  });
+
   it('keeps the baseline of the first accepted try, not of a refused one', async () => {
     vi.mocked(createAssetGenerativeEdit).mockRejectedValueOnce(new Error('refused'));
     await expect(session.start('a')).rejects.toThrow('refused');
