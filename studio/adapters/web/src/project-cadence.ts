@@ -20,7 +20,8 @@ export function handoffProjectFps(
   if (rates.size !== 1) return 30
   const [rate] = rates
   const matched = resolveAutoMatchProjectFps(rate)
-  return matched.exact && Number.isInteger(rate) ? matched.fps : 30
+  // FL-1560: the x/1001 rates are project rates, so a 29.97 handoff makes a 30000/1001 project.
+  return matched.exact ? matched.fps : 30
 }
 
 /**

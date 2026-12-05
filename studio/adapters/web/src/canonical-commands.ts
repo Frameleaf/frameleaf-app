@@ -1,6 +1,7 @@
 import { relinkMediaGraph } from '@frameleaf/host/media-relink'
 import { canPartitionSourceEdit, partitionSourceEditAt } from '@/features/timeline/stores/actions/source-edit-partitions'
 import { validateMasterGainEnvelope } from '@/shared/utils/master-audio'
+import { readProjectTimecode, retimeProjectTimecode } from '@/shared/utils/smpte-timecode'
 import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
 /**
  * Canonical Studio commands applied by the real engine (FL-92, `STU-205`).
@@ -1498,6 +1499,13 @@ async function applySequenceSettings(
       ...(settings.height !== undefined && { height: settings.height }),
       ...(settings.rate && { fps: toFps!, frameRate: { ...settings.rate } }),
     } as typeof metadata
+    // FL-1560 (protocol 14.3.7): a new rate keeps the sequence start's label, not its frame count.
+    const timecode = readProjectTimecode(metadata.timecode)
+    if (timecode && toFps !== undefined && !sameRate(toFps, fromFps)) {
+      const { timecode: _previous, ...rest } = metadata
+      const next = retimeProjectTimecode(timecode, fromFps, toFps)
+      metadata = (next ? { ...rest, timecode: next } : rest) as typeof metadata
+    }
   } else {
     if (!composition) invalid(`sequenceId: sequence "${sequenceId}" does not exist`)
     const fromFps = storedRate(composition!.fps, `sequence "${sequenceId}"`)

@@ -341,12 +341,22 @@ export const readFcp7Xml = (bytes: Buffer | string): InterchangeProject => {
       canvasHeight: canvas.height,
     };
     const markers = markersOf(sequence, 0, context.fps);
+    // FL-1560: the sequence's start timecode, as a frame count, and whether it shows drop-frame.
+    const timecode = child(sequence, 'timecode');
+    const startFrame = Number(childText(timecode, 'frame') ?? 0);
+    const dropFrame = childText(timecode, 'displayformat')?.toUpperCase() === 'DF';
     timelines.push({
       name: childText(sequence, 'name') ?? 'Sequence',
       rate,
       canvas,
       tracks: readSequenceTracks(context, sequence),
       ...(markers.length > 0 && { markers }),
+      ...(((Number.isFinite(startFrame) && startFrame > 0) || dropFrame) && {
+        startTimecode: {
+          seconds: Number.isFinite(startFrame) ? startFrame / context.fps : 0,
+          ...(dropFrame && { dropFrame: true }),
+        },
+      }),
     });
   }
   if (timelines.length === 0) {

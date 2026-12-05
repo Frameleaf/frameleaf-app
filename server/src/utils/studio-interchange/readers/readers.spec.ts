@@ -119,6 +119,10 @@ describe('readFcpxml', () => {
   const project = readFcpxml(fixture('lake-day.fcpxml'));
   const timeline = project.timelines[0];
 
+  it("keeps the project's start timecode (FL-1560)", () => {
+    expect(timeline.startTimecode).toEqual({ seconds: 3600 });
+  });
+
   it('reads times as FCPXML writes them', () => {
     expect(fcpxmlSeconds('1001/30000s')).toBeCloseTo(0.0333667, 6);
     expect(fcpxmlSeconds('10s')).toBe(10);
@@ -344,6 +348,15 @@ describe('readEdl', () => {
       num: 30_000,
       den: 1001,
     });
+  });
+
+  it('starts the timeline at the first record timecode, drop-frame as the list says (FL-1560)', () => {
+    expect(timeline.startTimecode).toEqual({ seconds: 3600 });
+    const drop = readEdl('FCM: DROP FRAME\n001  A  V  C  00:00:00;00 00:00:01;00 01:00:00;00 01:00:01;00\n');
+    expect(drop.timelines[0].startTimecode).toEqual({ seconds: 107_892 / (30_000 / 1001), dropFrame: true });
+    // Written with colons, the record timecode is counted non-drop, so it is labelled non-drop.
+    const colons = readEdl('FCM: DROP FRAME\n001  A  V  C  00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00\n');
+    expect(colons.timelines[0].startTimecode).toEqual({ seconds: 108_000 / (30_000 / 1001) });
   });
 
   it('refuses a list with no events', () => {
