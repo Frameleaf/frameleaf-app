@@ -183,7 +183,8 @@ export class GenerateSession {
       }
     }
   });
-  ready = $derived(this.request !== null && this.line.tone !== 'warn' && this.loaded);
+  // not while a Cloud confirmation is still on its way: its job may yet arrive, and belongs to the run asked for then
+  ready = $derived(this.request !== null && this.line.tone !== 'warn' && this.loaded && !this.confirming);
 
   async load() {
     try {
@@ -333,7 +334,7 @@ export class GenerateSession {
         this.follow(edit);
         return;
       }
-      // the list was read and the job is not on it: a few times in a row, and it was removed elsewhere
+      // the list was read and the job is not on it: five reads in a row, and it was removed elsewhere
       if (!edit && this.cloudRevision === revisionId && ++this.absent >= 5) {
         this.cloudRevision = null;
         this.cloudUnknown = false;
@@ -343,7 +344,8 @@ export class GenerateSession {
         return;
       }
     } catch {
-      // asked again below
+      // asked again below; a failed read says nothing about whether the job is listed
+      this.absent = 0;
     }
     if (this.cloudRevision !== revisionId) {
       return;
@@ -509,13 +511,19 @@ export class GenerateSession {
     if (this.tries.length > 0) {
       // first, so no try is the working version when it is removed; only while one of them is, so a version made
       // current elsewhere meanwhile stays the working version
-      await revertAssetDevelop({
-        id: this.asset.id,
-        assetDevelopRevertDto: {
-          ...(this.before && { revisionId: this.before }),
-          onlyIfCurrent: this.tries.map((item) => item.revisionId),
-        },
-      });
+      const onlyIfCurrent = this.tries.map((item) => item.revisionId);
+      try {
+        await revertAssetDevelop({
+          id: this.asset.id,
+          assetDevelopRevertDto: { ...(this.before && { revisionId: this.before }), onlyIfCurrent },
+        });
+      } catch (error) {
+        // the version before was removed meanwhile: the original is put back instead
+        if (!this.before || (error as { status?: number })?.status !== 404) {
+          throw error;
+        }
+        await revertAssetDevelop({ id: this.asset.id, assetDevelopRevertDto: { onlyIfCurrent } });
+      }
     }
     this.spent.push(...this.tries.map((item) => item.id));
     this.reset();

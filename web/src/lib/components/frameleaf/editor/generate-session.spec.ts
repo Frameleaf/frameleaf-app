@@ -158,6 +158,24 @@ describe('GenerateSession (FL-945)', () => {
     expect(session.unsaved).toBe(false);
   });
 
+  it('starts nothing new while a Cloud confirmation is still on its way', async () => {
+    session.confirming = true;
+    expect(session.ready).toBe(false);
+    await session.start('before');
+    expect(createAssetGenerativeEdit).not.toHaveBeenCalled();
+  });
+
+  it('puts the original back when the version before was removed meanwhile', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    vi.mocked(revertAssetDevelop).mockRejectedValueOnce(Object.assign(new Error('gone'), { status: 404 }));
+    await session.discard();
+    expect(revertAssetDevelop).toHaveBeenLastCalledWith({
+      id: 'asset',
+      assetDevelopRevertDto: { onlyIfCurrent: ['rev-one'] },
+    });
+    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
+  });
+
   it('keeps the baseline of the first accepted try, not of a refused one', async () => {
     vi.mocked(createAssetGenerativeEdit).mockRejectedValueOnce(new Error('refused'));
     await expect(session.start('a')).rejects.toThrow('refused');

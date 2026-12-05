@@ -1143,6 +1143,10 @@
       develop = await revertAssetDevelop({ id: asset.id, assetDevelopRevertDto: { revisionId: revision?.id } });
       baseCurrentRevisionId = develop.currentRevisionId ?? null;
       saveChangedCurrent = true;
+      // a version made by Generate or another app has no settings to load, but the stage goes on from it, as made
+      if (revision?.kind === AssetDevelopRevisionKind.External) {
+        loadRevision(revision);
+      }
       toastManager.primary(
         revision
           ? $t('frameleaf_editor_version_made_current', { values: { revision: revision.revision } })

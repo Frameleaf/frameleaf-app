@@ -647,6 +647,12 @@ export class AssetDevelopRepository {
   async setCurrent(assetId: string, revisionId: string | null, onlyIfCurrent?: string[]): Promise<boolean | 'kept'> {
     return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
+      const current = await sql<{
+        id: string;
+      }>`SELECT id FROM ${TABLE} WHERE "assetId"=${assetId}::uuid AND "isCurrent"`.execute(trx);
+      const currentId = current.rows[0]?.id ?? null;
+      // first: a version made current elsewhere is kept, whether or not the one to put back still exists
+      if (onlyIfCurrent && !(currentId && onlyIfCurrent.includes(currentId))) return 'kept';
       // FL-945: a version removed meanwhile (a discarded generative try) is never made current; nothing changes
       if (revisionId) {
         const target = await sql`
@@ -654,11 +660,6 @@ export class AssetDevelopRepository {
         `.execute(trx);
         if (target.rows.length === 0) return false;
       }
-      const current = await sql<{
-        id: string;
-      }>`SELECT id FROM ${TABLE} WHERE "assetId"=${assetId}::uuid AND "isCurrent"`.execute(trx);
-      const currentId = current.rows[0]?.id ?? null;
-      if (onlyIfCurrent && !(currentId && onlyIfCurrent.includes(currentId))) return 'kept';
       if (currentId !== revisionId) await this.invalidateBatchConfirmations(trx, assetId);
       await sql`
         UPDATE ${TABLE} SET "isCurrent" = false, "updatedAt" = now()

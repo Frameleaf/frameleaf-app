@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { AssetDevelopRevisionKind, AssetDevelopRevisionStatus } from 'src/dtos/asset-develop.dto.js';
@@ -597,6 +598,8 @@ describe('generative edit masks (FL-871)', () => {
     // put back only while a try is current: with the try current it is, with the original current nothing changes
     await expect(sut.setCurrent(asset.id, null, [tryVersion.id])).resolves.toBe(true);
     await expect(sut.setCurrent(asset.id, tryVersion.id, [tryVersion.id])).resolves.toBe('kept');
+    // a version to put back that is gone does not matter while another version is current: it is kept
+    await expect(sut.setCurrent(asset.id, randomUUID(), [tryVersion.id])).resolves.toBe('kept');
     await expect(sut.get(tryVersion.id)).resolves.toMatchObject({ isCurrent: false });
 
     // a failure to queue its files keeps the try for another attempt

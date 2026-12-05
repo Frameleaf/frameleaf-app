@@ -411,6 +411,54 @@ describe('QuickEditor', () => {
     expect(sent.recipe).not.toHaveProperty('future');
   });
 
+  it('goes on from an older Generate version made current, showing it as made (FL-945)', async () => {
+    const current = revision({ id: 'recipe-current', assetId: photo.id, isCurrent: true });
+    const generated = revision({
+      id: 'gen-older',
+      assetId: photo.id,
+      kind: AssetDevelopRevisionKind.External,
+      status: AssetDevelopRevisionStatus.Rendered,
+      hasPreview: true,
+      isCurrent: false,
+    });
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: current.id,
+      revisions: [current, generated],
+    });
+    vi.mocked(revertAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: generated.id,
+      revisions: [
+        { ...current, isCurrent: false },
+        { ...generated, isCurrent: true },
+      ],
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 600,
+      bottom: 400,
+      width: 600,
+      height: 400,
+      toJSON: () => ({}),
+    });
+    render(QuickEditor, { asset: photo, onClose: vi.fn() });
+    await ready();
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_tool_versions' }));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: /frameleaf_editor_manage_versions/ }));
+    // Original's comes first; the older Generate version's is the last one (the current version has none)
+    const makeCurrentButtons = await screen.findAllByRole('button', { name: /frameleaf_editor_make_current/ });
+    await fireEvent.click(makeCurrentButtons.at(-1)!);
+    await waitFor(() =>
+      expect(document.querySelector<HTMLImageElement>('.ed-frame.after img')?.getAttribute('src')).toContain(
+        'gen-older',
+      ),
+    );
+  });
+
   it('does not retry a Save transport failure', async () => {
     vi.mocked(saveAssetDevelop).mockRejectedValueOnce(new TypeError('Failed to fetch'));
     render(QuickEditor, { asset: photo, onClose: vi.fn() });

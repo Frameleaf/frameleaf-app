@@ -425,8 +425,11 @@ export class AssetDevelopService {
   async revert(auth: AuthDto, assetId: string, dto: AssetDevelopRevertDto): Promise<AssetDevelopResponseDto> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     if (dto.revisionId) {
-      const revision = await this.requireRevision(assetId, dto.revisionId);
-      if (revision.status !== AssetDevelopRevisionStatus.Rendered) {
+      // FL-945: with onlyIfCurrent, a version removed meanwhile is decided under the lock, after the current one
+      const revision = dto.onlyIfCurrent
+        ? await this.assetDevelopRepository.get(dto.revisionId)
+        : await this.requireRevision(assetId, dto.revisionId);
+      if (revision?.assetId === assetId && revision.status !== AssetDevelopRevisionStatus.Rendered) {
         throw new BadRequestException('Only a rendered version can be made current');
       }
     }

@@ -692,6 +692,10 @@ describe(AssetDevelopService.name, () => {
       developRepository.setCurrent.mockResolvedValue('kept');
       await sut.revert(authStub.user1, asset.id, { onlyIfCurrent: ['try'] });
       expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, ['try']);
+      // the version to put back was removed meanwhile: decided under the lock, not refused up front
+      developRepository.get.mockResolvedValue(undefined);
+      await sut.revert(authStub.user1, asset.id, { revisionId: 'gone', onlyIfCurrent: ['try'] });
+      expect(developRepository.setCurrent).toHaveBeenLastCalledWith(asset.id, 'gone', ['try']);
       expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
     });
   });
