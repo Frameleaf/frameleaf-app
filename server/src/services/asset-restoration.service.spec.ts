@@ -1546,7 +1546,6 @@ describe(AssetRestorationService.name, () => {
           );
           expect(result.eligible).toBe(40);
         });
-
       });
 
       it('needs edit access to every photo', async () => {

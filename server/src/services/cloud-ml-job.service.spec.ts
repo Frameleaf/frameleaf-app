@@ -2710,9 +2710,14 @@ describe(CloudMlJobService.name, () => {
       await expect(sut.estimate(owner, colourise(), now)).rejects.toThrow('coloured by hand');
       expect(mocks.frameleafCloudMl.createEstimate).not.toHaveBeenCalled();
 
+      mocks.frameleafCloudMl.createEstimate.mockResolvedValue({
+        ...(priced as object),
+        modelSku: 'ms_AYG80R46',
+      } as never);
       await sut.estimate(owner, colourise({ allowHandTinted: true }), now);
       const body = mocks.frameleafCloudMl.createEstimate.mock.calls[0][1];
       expect(body.request).toMatchObject({ operation: 'colourise', allowHandTinted: true });
+      expect(estimateRequestSchema.safeParse(body).success).toBe(true);
     });
 
     it('leaves a plain photo upscale request without an operation', async () => {
