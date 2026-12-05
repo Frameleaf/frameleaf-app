@@ -221,7 +221,8 @@
     inset: 0;
     margin: auto;
     width: 100%;
-    max-width: min(510px, calc(100vw - 32px));
+    /* 524px: the 510px design width plus what the 24px padding and the share options' 16px padding and 12px gap added, so their text keeps its width. */
+    max-width: min(524px, calc(100vw - 32px));
     max-height: calc(100dvh - 44px);
     overflow: auto;
     box-shadow: var(--fl-shadow-4);
