@@ -385,8 +385,10 @@ export class AssetDevelopRepository {
         baselineRevisionId: string | null;
         unsavedAt: Date;
         isCurrent: boolean | null;
+        destination: string | null;
       }>`
-        SELECT g."revisionId", g."baselineRevisionId", g."unsavedAt", r."isCurrent" FROM ${GENERATIVE} g
+        SELECT g."revisionId", g."baselineRevisionId", g."unsavedAt", r."isCurrent", g.destination
+        FROM ${GENERATIVE} g
           LEFT JOIN ${TABLE} r ON r.id = g."revisionId"
         WHERE g."assetId" = ${assetId}::uuid AND g."unsavedAt" IS NOT NULL
       `.execute(trx);
@@ -404,10 +406,22 @@ export class AssetDevelopRepository {
         changed = result === true;
       }
       let removed = 0;
-      for (const revisionId of ids) {
+      for (const { revisionId, destination } of tries) {
         const files = await this.deleteGenerativeTryIn(trx, assetId, revisionId, queue);
         if (Array.isArray(files)) {
           removed += 1;
+        } else if (files === 'in-use' && destination !== 'cloud') {
+          // a try made here whose render was never queued (its queueing and its removal both failed) waits as a saved
+          // version with nothing to make it: it goes now. Queued work, and Frameleaf Cloud tries, which wait saved
+          // until Cloud's result arrives, stay.
+          const { rows: unqueued } = await sql`
+            DELETE FROM ${TABLE} WHERE id = ${revisionId}::uuid AND status = ${AssetDevelopRevisionStatus.Saved}
+              AND NOT "isCurrent" AND "masterPath" IS NULL RETURNING id
+          `.execute(trx);
+          if (unqueued.length > 0) {
+            await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
+            removed += 1;
+          }
         } else if (files === 'missing') {
           // its version is gone already: the request left behind goes too, or every pass would see it again
           await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);

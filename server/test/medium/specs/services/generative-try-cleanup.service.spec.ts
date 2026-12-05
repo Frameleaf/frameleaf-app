@@ -76,8 +76,13 @@ const setup = () => {
       kind: AssetDevelopRevisionKind.External,
     });
   /** A try asked for: its version and its edit, as the create endpoint (here or on Frameleaf Cloud) records them. */
-  const ask = async (assetId: string, ownerId: string) => {
-    const revision = await version(assetId, ownerId, AssetDevelopRevisionStatus.Queued);
+  const ask = async (
+    assetId: string,
+    ownerId: string,
+    status = AssetDevelopRevisionStatus.Queued,
+    destination?: string,
+  ) => {
+    const revision = await version(assetId, ownerId, status);
     const edit = await revisions.createGenerativeEdit(
       {
         assetId,
@@ -88,6 +93,7 @@ const setup = () => {
         params: {},
         seed: 1,
         referenceAssetId: null,
+        destination,
       },
       [],
     );
@@ -254,5 +260,21 @@ describe('unsaved generative tries (FL-1903)', () => {
     });
     await expect(current(asset.id)).resolves.toBe(one.revision.id);
     expect(queue).not.toHaveBeenCalled();
+  });
+
+  it('removes a try made here that was never queued, and leaves a Frameleaf Cloud try still waiting for its result', async () => {
+    const { ctx, sut, revisions, ask, age } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    // queueing its render and removing it both failed while the database was away: it waits saved, unqueued
+    const stranded = await ask(asset.id, user.id, AssetDevelopRevisionStatus.Saved);
+    // confirmed on Frameleaf Cloud: saved until Cloud's result arrives
+    const cloud = await ask(asset.id, user.id, AssetDevelopRevisionStatus.Saved, 'cloud');
+
+    await age(asset.id);
+    await sut.removeAbandonedGenerativeTries();
+    await expect(revisions.get(stranded.revision.id)).resolves.toBeUndefined();
+    await expect(revisions.getGenerativeEditOfRevision(stranded.revision.id)).resolves.toBeUndefined();
+    await expect(revisions.get(cloud.revision.id)).resolves.toMatchObject({ id: cloud.revision.id });
   });
 });

@@ -2588,6 +2588,15 @@ describe(AssetDevelopService.name, () => {
       expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
     });
 
+    it('leaves a try whose queueing and removal both failed to the hourly cleanup (FL-1903)', async () => {
+      developRepository.update.mockRejectedValueOnce(new Error('database down'));
+      developRepository.discardUnstartedRevision.mockRejectedValueOnce(new Error('still down'));
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'instruct', prompt: 'Remove the cars' }),
+      ).rejects.toThrow('still down');
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
     it('chooses a seed when none is given, so a retry makes the same picture', async () => {
       await sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'relight', prompt: '' });
       const { seed } = developRepository.createGenerativeEdit.mock.calls[0][0];
