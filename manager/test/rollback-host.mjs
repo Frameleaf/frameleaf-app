@@ -137,16 +137,33 @@ function manager(path, body) {
 }
 /** Every Manager refusal is recorded: each one is a bug or a missing piece of documentation. */
 async function call(path, body, { expect = [200, 201] } = {}) {
-  const response = await manager(path, body);
+  let response = await manager(path, body);
+  // Shared CI runners often find GitHub's anonymous hourly allowance used up by others: wait for it, once.
+  const wait = rateLimitMinutes(response.body?.code, response.body?.detail);
+  if (wait) {
+    report.rateLimitWaits = (report.rateLimitWaits ?? 0) + 1;
+    log(`  GitHub's hourly allowance is used up on this network address; waiting ${wait} minutes`);
+    await sleep(wait * 60_000);
+    response = await manager(path, body);
+  }
   if (!expect.includes(response.status)) {
     report.refusals.push({ path, status: response.status, code: response.body?.code, detail: response.body?.detail });
     throw new Error(`${path} refused: ${response.status} ${JSON.stringify(response.body)}`);
   }
   return response.body;
 }
-/** Waits for a Manager operation to finish; a failed or interrupted one stops the run with its step and reason. */
+/** Minutes until GitHub's anonymous allowance comes back, from Manager's refusal; null for any other refusal. */
+function rateLimitMinutes(code, detail) {
+  if (code !== 'release_service_unavailable' || !/hourly allowance/.test(detail ?? '')) return null;
+  return Math.min(Number(/in about (\d+) minute/.exec(detail)?.[1] ?? 60), 60) + 1;
+}
+/**
+ * Waits for a Manager operation to finish; a failed or interrupted one stops the run with its step and reason. One
+ * that stopped only because GitHub's anonymous allowance ran out is resumed once the allowance is back.
+ */
 async function finished(id, what) {
   let last = '';
+  let resumed = false;
   return until(
     what,
     async () => {
@@ -154,6 +171,15 @@ async function finished(id, what) {
       if (!op) return false;
       if (op.step !== last) log(`  step: ${(last = op.step)}`);
       if (['failed', 'interrupted'].includes(op.state)) {
+        const wait = !resumed && rateLimitMinutes(op.error, op.detail);
+        if (wait) {
+          resumed = true;
+          report.rateLimitWaits = (report.rateLimitWaits ?? 0) + 1;
+          log(`  ${what} stopped at ${op.step}: GitHub's hourly allowance is used up; resuming in ${wait} minutes`);
+          await sleep(wait * 60_000);
+          await call('resume', { id });
+          return false;
+        }
         report.refusals.push({ path: `${what}:${op.step}`, code: op.error, detail: op.detail });
         throw Object.assign(new Error(`${what} failed at ${op.step}: ${op.error} ${op.detail ?? ''}`), { fatal: true });
       }

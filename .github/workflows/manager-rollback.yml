@@ -28,7 +28,8 @@ jobs:
     name: Rollback (${{ matrix.host }})
     if: github.repository == 'Frameleaf/frameleaf-app'
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    # Room to wait once for GitHub's anonymous hourly allowance on a busy shared runner.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
