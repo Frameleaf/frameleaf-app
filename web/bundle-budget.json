@@ -9,7 +9,7 @@
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 871646,
     "/(user)/buy": 655461,
     "/(user)/develop-batches": 686871,
-    "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 778638,
+    "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 794737,
     "/(user)/explore": 692178,
     "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 867303,
     "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 791236,
@@ -279,6 +279,17 @@
       "removed": 0,
       "routes": {
         "messages/core": 3589
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 16099,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-874: the category filter in search reaches the Documents page too",
+      "removed": 0,
+      "routes": {
+        "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 16099
       }
     }
   ]
