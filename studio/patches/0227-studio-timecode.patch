@@ -597,10 +597,10 @@ index 07e955e..aca71a4 100644
  setProjectFontWriter(async (fonts) => {
    const { currentProject, updateProject } = useProjectStore.getState()
 diff --git a/src/features/projects/utils/project-fps.test.ts b/src/features/projects/utils/project-fps.test.ts
-index 79679c8..70c4dbd 100644
+index 79679c8..3cdb0d6 100644
 --- a/src/features/projects/utils/project-fps.test.ts
 +++ b/src/features/projects/utils/project-fps.test.ts
-@@ -1,23 +1,51 @@
+@@ -1,23 +1,48 @@
  // @vitest-environment node
  
  import { describe, expect, it } from 'vite-plus/test'
@@ -623,8 +623,6 @@ index 79679c8..70c4dbd 100644
 +      25,
 +      30_000 / 1001,
 +      30,
-+      48_000 / 1001,
-+      48,
 +      50,
 +      60_000 / 1001,
 +      60,
@@ -639,7 +637,6 @@ index 79679c8..70c4dbd 100644
 +    expect(resolveAutoMatchProjectFps(29.97)).toEqual({ fps: 30_000 / 1001, exact: true })
 +    expect(resolveAutoMatchProjectFps(30_000 / 1001)).toEqual({ fps: 30_000 / 1001, exact: true })
 +    expect(resolveAutoMatchProjectFps(59.94)).toEqual({ fps: 60_000 / 1001, exact: true })
-+    expect(resolveAutoMatchProjectFps(47.952)).toEqual({ fps: 48_000 / 1001, exact: true })
 +    expect(resolveAutoMatchProjectFps(29.5)).toEqual({ fps: 30_000 / 1001, exact: false })
      expect(resolveAutoMatchProjectFps(120)).toEqual({ fps: 60, exact: false })
      expect(resolveAutoMatchProjectFps(240)).toEqual({ fps: 60, exact: false })
@@ -648,7 +645,7 @@ index 79679c8..70c4dbd 100644
 +  it('lists the broadcast x/1001 rates, read from their three-place decimals too (FL-1560)', () => {
 +    expect(isAllowedProjectFps(24_000 / 1001)).toBe(true)
 +    expect(isAllowedProjectFps(23.976)).toBe(true)
-+    expect(isAllowedProjectFps(48_000 / 1001)).toBe(true)
++    expect(isAllowedProjectFps(48_000 / 1001)).toBe(false)
 +    expect(isAllowedProjectFps(29.5)).toBe(false)
 +    expect(getProjectFpsOptions(119.88).at(-1)?.value).toBe(120_000 / 1001)
 +  })
@@ -657,23 +654,21 @@ index 79679c8..70c4dbd 100644
      expect(formatFpsValue(60)).toBe('60')
      expect(formatFpsValue(59.94)).toBe('59.94')
 diff --git a/src/features/projects/utils/project-fps.ts b/src/features/projects/utils/project-fps.ts
-index 602a15d..3d5af95 100644
+index 602a15d..edc0e4d 100644
 --- a/src/features/projects/utils/project-fps.ts
 +++ b/src/features/projects/utils/project-fps.ts
-@@ -3,15 +3,23 @@ export interface ProjectFpsOption {
+@@ -3,15 +3,21 @@ export interface ProjectFpsOption {
    value: number
  }
  
-+// Frameleaf (FL-1560): the broadcast x/1001 rates as their exact float (as library media and
-+// imported projects carry them), beside the whole-number rates.
++// Frameleaf (FL-1560): the broadcast x/1001 rates of the project rates (graph protocol 14.6.1) as
++// their exact float, as library media and imported projects carry them, beside the whole rates.
  const DEFAULT_PROJECT_FPS_OPTIONS: readonly ProjectFpsOption[] = [
 +  { label: '23.976 fps (Film, NTSC)', value: 24_000 / 1001 },
    { label: '24 fps (Film)', value: 24 },
    { label: '25 fps (PAL)', value: 25 },
 +  { label: '29.97 fps (NTSC)', value: 30_000 / 1001 },
    { label: '30 fps (Standard)', value: 30 },
-+  { label: '47.952 fps (High frame rate, NTSC)', value: 48_000 / 1001 },
-+  { label: '48 fps (High frame rate)', value: 48 },
    { label: '50 fps (PAL High)', value: 50 },
 +  { label: '59.94 fps (NTSC High)', value: 60_000 / 1001 },
    { label: '60 fps (Smooth)', value: 60 },
@@ -684,7 +679,7 @@ index 602a15d..3d5af95 100644
    { label: '120 fps (Legacy)', value: 120 },
    { label: '240 fps (Legacy)', value: 240 },
  ] as const
-@@ -25,22 +33,31 @@ const AUTO_MATCH_PROJECT_FPS_VALUES = [
+@@ -25,22 +31,31 @@ const AUTO_MATCH_PROJECT_FPS_VALUES = [
    ...DEFAULT_PROJECT_FPS_OPTIONS.map((option) => option.value),
  ] as const
  
@@ -720,7 +715,7 @@ index 602a15d..3d5af95 100644
    return legacyOption ? [...options, legacyOption] : options
  }
  
-@@ -75,6 +92,7 @@ export function resolveAutoMatchProjectFps(sourceFps: number): {
+@@ -75,6 +90,7 @@ export function resolveAutoMatchProjectFps(sourceFps: number): {
      }
    }
  

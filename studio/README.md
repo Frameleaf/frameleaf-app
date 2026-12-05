@@ -354,9 +354,10 @@ drop-frame display at 29.97 and 59.94 fps, the source timecode in clip info, and
 place of timecode (the click that used to switch to frame numbers). The playhead and the ruler label
 frames from the sequence's start on the rate's nominal base; durations keep their compact form. A
 video clip's Playback section shows its media's own timecode (`sourceTimecode` on the media record,
-from the host's `StudioAssetRef`) for the frame under the playhead. Projects offer 23.976, 29.97,
-47.952 and 59.94 fps as their exact x/1001 rates, with 119.88 kept for legacy projects, so matching a
-project to a first 29.97 video keeps that rate, and media probing keeps 47.952 fps exact.
+from the host's `StudioAssetRef`) for the frame under the playhead. Projects offer 23.976, 29.97 and
+59.94 fps as their exact x/1001 rates (the x/1001 rates of the protocol's project rates), with 119.88
+kept for legacy projects, so matching a project to a first 29.97 video keeps that rate; media probing
+keeps 47.952 fps exact.
 
 Patch 0185 (FL-1564) adds four transitions other editors use: Film Dissolve (a cross dissolve mixed in
 linear light), Cross Zoom (both clips zoom with a radial blur, `strength`), Cube Spin (the clips are two

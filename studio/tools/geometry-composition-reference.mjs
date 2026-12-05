@@ -204,7 +204,7 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-1822 polish leftovers across the restyled editor (sizes, theme borders, routed words); changes no composition or raster producer.
     sourceSha256 === '31b0ea48ac87cbd9117ab1b225ea7fb0bcaab4601333675c5a386685f3b73a87' ||
     // FL-1560 timecode settings, source timecode and x/1001 project rates; changes no composition or raster producer.
-    sourceSha256 === '517aeb45a56e6e7fe01bf706a208500a54db0e6f4c9376d43b20071e5ff72bb9'
+    sourceSha256 === '64a30364b2e48e6ed24ae7ce1d93f1f7e39a3cea69a11bf7754d69b647334420'
   )
     return {
       ...COMPOSITION_SOURCES,

@@ -3821,7 +3821,7 @@
           "fe9650d552",
           "0227-studio-timecode.patch"
         ],
-        "note": "Templates and keyboard shortcuts are upstream; first-media matching asks for a timing policy (0035). FL-1560 (0227): projects offer 23.976, 29.97, 47.952 and 59.94 fps as their exact x/1001 rates (119.88 for legacy projects), so matching to a first 29.97 video keeps its exact rate.",
+        "note": "Templates and keyboard shortcuts are upstream; first-media matching asks for a timing policy (0035). FL-1560 (0227): projects offer 23.976, 29.97 and 59.94 fps as their exact x/1001 rates (119.88 for legacy projects), so matching to a first 29.97 video keeps its exact rate.",
         "status": "shipped"
       },
       "id": "readme.timeline-editing.8",

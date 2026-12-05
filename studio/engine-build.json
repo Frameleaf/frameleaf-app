@@ -1033,8 +1033,8 @@
     {
       "path": "patches/0227-studio-timecode.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
-      "sha256": "f5c09409e771c6aa89129d7112aac67f807ad4a4a34de3fa3b568133b1356451"
+      "sha256": "d423581965b9862972f0493658f4a53acb25695e68819ee779106c21058caee4"
     }
   ],
-  "sourceSha256": "517aeb45a56e6e7fe01bf706a208500a54db0e6f4c9376d43b20071e5ff72bb9"
+  "sourceSha256": "64a30364b2e48e6ed24ae7ce1d93f1f7e39a3cea69a11bf7754d69b647334420"
 }
