@@ -19,8 +19,9 @@ export const findUserByAddress = async (typed: string): Promise<UserResponseDto 
   }
 };
 
-/** Puts the account found by address into a picker's list, replacing its name-only entry. */
-export const withAddressMatch = (candidates: UserResponseDto[], found: UserResponseDto) => [
-  ...candidates.filter((user) => user.id !== found.id),
-  found,
-];
+/**
+ * Gives the matching entry of a picker's list its address, so the typed address matches it. Only people
+ * already in the list can appear: the picker's own exclusions (yourself, current members) still hold.
+ */
+export const withAddressMatch = (candidates: UserResponseDto[], found: UserResponseDto) =>
+  candidates.map((user) => (user.id === found.id ? found : user));

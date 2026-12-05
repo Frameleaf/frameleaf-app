@@ -148,7 +148,7 @@
   const openInvite = async () => {
     inviting = true;
     try {
-      [candidates] = await Promise.all([searchUsers(), loadGroups()]);
+      [candidates] = await Promise.all([searchUsers({}), loadGroups()]);
     } catch (error) {
       handleError(error, $t('frameleaf_spaces_error_members'));
     }

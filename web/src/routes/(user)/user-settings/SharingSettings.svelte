@@ -285,7 +285,7 @@
     const current = () => isCurrentView() && request === accountsRequest;
     accountsStatus = 'loading';
     try {
-      const result = await searchUsers();
+      const result = await searchUsers({});
       if (current()) {
         accounts = result;
         accountsStatus = 'loaded';

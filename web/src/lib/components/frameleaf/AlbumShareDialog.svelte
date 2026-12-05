@@ -205,7 +205,7 @@
     }
     loading = true;
     try {
-      candidates = (await searchUsers()).filter((user) => user.id !== currentUserId);
+      candidates = (await searchUsers({})).filter((user) => user.id !== currentUserId);
     } catch {
       candidates = [];
     } finally {

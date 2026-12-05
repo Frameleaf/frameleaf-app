@@ -118,7 +118,7 @@
     loadFailed = false;
     try {
       const [users, shares, groups] = await Promise.all([
-        searchUsers().catch(() => []),
+        searchUsers({}).catch(() => []),
         getItemShares({ itemShareQueryDto: { assetIds } }),
         // Saved people are optional; their availability must never prevent revoking an existing share.
         getRecipientGroups().catch(() => []),
