@@ -20,19 +20,19 @@
 .phd {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--fl-space-5);
   max-width: 1440px;
   margin: auto;
 }
 .phd h2 {
   font-size: 25px;
   font-weight: 600;
-  margin: 4px 0;
+  margin: var(--fl-space-1) 0;
 }
 .phd h3 {
   font-size: var(--fl-font-headline);
   font-weight: 600;
-  margin: 0 0 12px;
+  margin: 0 0 var(--fl-space-3);
 }
 .phd h4 {
   font-weight: 600;
@@ -40,7 +40,7 @@
 .phd p {
   color: var(--fl-muted);
   line-height: 1.6;
-  margin: 8px 0 16px;
+  margin: var(--fl-space-2) 0 var(--fl-space-4);
 }
 .phd-eyebrow {
   color: var(--fl-muted);
@@ -64,18 +64,18 @@
   background: var(--fl-panel);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
-  padding: 24px;
+  padding: var(--fl-space-6);
 }
 .phd-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
-  margin: 16px 0;
+  gap: var(--fl-space-4);
+  margin: var(--fl-space-4) 0;
 }
 .phd label {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--fl-space-2);
   font-size: var(--fl-font-callout);
   min-width: 0;
 }
@@ -83,7 +83,7 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  margin: 12px 0;
+  margin: var(--fl-space-3) 0;
 }
 /* A field under a row of controls (Watermarks › Preset, then Preset name) is a new row, not part of it. */
 .phd-card > .phd-row + label {
@@ -115,7 +115,7 @@
 }
 .phd-card > label:has(> input[type='checkbox']) + label:has(> input[type='checkbox']) {
   margin-top: 0;
-  padding-top: 12px;
+  padding-top: var(--fl-space-3);
   border-top: 1px solid var(--fl-border);
 }
 .phd :where(input:not([type='checkbox'], [type='range'], [type='color']), select, textarea) {
@@ -169,7 +169,7 @@
   grid-template-columns: repeat(4, 1fr);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
-  margin-bottom: 16px;
+  margin-bottom: var(--fl-space-4);
 }
 .phd-metrics div {
   padding: 22px;
@@ -193,22 +193,22 @@
 .phd-chapter {
   display: grid;
   grid-template-columns: 1fr 2fr 1fr 90px;
-  gap: 12px;
-  padding: 16px 0;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-4) 0;
   border-bottom: 1px solid var(--fl-border);
-  margin-bottom: 12px;
+  margin-bottom: var(--fl-space-3);
 }
 .phd-captures {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .phd-capture {
   display: grid;
   grid-template-columns: 120px 1fr;
-  gap: 16px;
+  gap: var(--fl-space-4);
   border: 1px solid var(--fl-border);
-  padding: 16px;
+  padding: var(--fl-space-4);
   border-radius: var(--fl-radius-control);
   background: var(--fl-panel);
 }
@@ -231,13 +231,13 @@
   margin: 10px 0;
 }
 .phd-capture label {
-  margin-top: 12px;
+  margin-top: var(--fl-space-3);
 }
 .phd-watermark-editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 0.8fr);
-  gap: 24px;
-  margin: 20px 0;
+  gap: var(--fl-space-6);
+  margin: var(--fl-space-5) 0;
 }
 .phd-watermark-editor fieldset {
   min-width: 0;
@@ -250,7 +250,7 @@
 }
 .phd-preview img {
   width: 100%;
-  margin-top: 20px;
+  margin-top: var(--fl-space-5);
   object-fit: contain;
   max-height: 440px;
   border: 1px solid var(--fl-border);
@@ -366,7 +366,7 @@
   height: 110px;
 }
 .phd-template-cover.fine-art > .phd-cover-thumbs {
-  padding: 4px 28px;
+  padding: var(--fl-space-1) 28px;
 }
 .phd-template-cover.proofing {
   font-family: inherit;
@@ -424,13 +424,13 @@
 }
 .phd-order {
   border-top: 1px solid var(--fl-border);
-  padding: 20px 0;
+  padding: var(--fl-space-5) 0;
 }
 .phd-portfolio-choices {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 16px;
-  margin: 20px 0;
+  gap: var(--fl-space-4);
+  margin: var(--fl-space-5) 0;
 }
 .phd-portfolio-choices img,
 .phd-portfolio-choices label > .ph-thumb-missing {
@@ -452,7 +452,7 @@
     grid-template-columns: repeat(2, 1fr);
   }
   .phd-metrics div {
-    padding: 16px;
+    padding: var(--fl-space-4);
   }
   .phd-captures {
     grid-template-columns: 1fr;
@@ -464,7 +464,7 @@
     grid-template-columns: 1fr;
   }
   .phd-card {
-    padding: 16px;
+    padding: var(--fl-space-4);
   }
   .phd-template-cover {
     height: 210px;
@@ -510,7 +510,7 @@
   background: var(--fl-panel);
 }
 .phw-return {
-  padding: 8px;
+  padding: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
@@ -518,7 +518,7 @@
   display: flex;
   gap: 10px;
   align-items: center;
-  padding: 20px 8px 26px;
+  padding: var(--fl-space-5) var(--fl-space-2) 26px;
 }
 .phw-brand-mark {
   display: grid;
@@ -555,7 +555,7 @@
 .phw-rail nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--fl-space-1);
   /* Keeps the last entry clear of the note's rule when the rail is only as tall as its content. */
   margin-bottom: var(--fl-space-3);
 }
@@ -586,7 +586,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin: 14px 10px 4px;
+  margin: 14px 10px var(--fl-space-1);
   color: var(--fl-muted);
   font-size: var(--fl-font-micro);
   font-weight: 600;
@@ -612,12 +612,12 @@
 }
 .phw-rail-bottom {
   margin-top: auto;
-  padding: 16px 8px 0;
+  padding: var(--fl-space-4) var(--fl-space-2) 0;
   border-top: 1px solid var(--fl-border);
   color: var(--fl-muted);
 }
 .phw-rail-bottom p {
-  margin: 8px 0 12px;
+  margin: var(--fl-space-2) 0 var(--fl-space-3);
   font-size: var(--fl-font-small);
 }
 .phw-rail-bottom small {
@@ -636,9 +636,9 @@
 .phw-header {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: var(--fl-space-5);
   justify-content: space-between;
-  padding: 17px 24px;
+  padding: 17px var(--fl-space-6);
   flex-shrink: 0;
   border-bottom: 1px solid var(--fl-border);
   background: var(--fl-panel);
@@ -648,7 +648,7 @@
   font-size: var(--fl-font-micro);
 }
 .phw-header h1 {
-  margin: 4px 0;
+  margin: var(--fl-space-1) 0;
   font-size: 24px;
   line-height: 1.25;
   font-weight: 600;
@@ -671,24 +671,24 @@
 .phw-notice {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--fl-space-3);
   align-items: center;
   justify-content: space-between;
-  padding: 10px 24px;
+  padding: 10px var(--fl-space-6);
   border-bottom: 1px solid var(--fl-border);
 }
 .phw-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 22px 24px 32px;
+  padding: 22px var(--fl-space-6) var(--fl-space-8);
   scrollbar-gutter: stable;
 }
 .phw-list-tools {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-bottom: 20px;
+  margin-bottom: var(--fl-space-5);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
@@ -699,7 +699,7 @@
 .phw-search {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   padding: 7px var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
@@ -718,7 +718,7 @@
   background: var(--fl-panel);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
-  padding: 8px var(--fl-space-3);
+  padding: var(--fl-space-2) var(--fl-space-3);
 }
 .phw-search input {
   border: 0;
@@ -731,7 +731,7 @@
   display: grid;
   /* The prototype's three columns; two below 950px with the newest shoot across both. */
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  gap: var(--fl-space-5);
 }
 @media (max-width: 950px) {
   .phw-shoot-grid {
@@ -783,7 +783,7 @@
   position: absolute;
   left: 12px;
   bottom: 12px;
-  padding: 4px 8px;
+  padding: var(--fl-space-1) var(--fl-space-2);
   border: 1px solid #ffffff30;
   border-radius: 6px;
   font-size: var(--fl-font-micro);
@@ -803,7 +803,7 @@
 .phw-shoot-text strong {
   font-size: 15px;
   font-weight: 600;
-  margin-bottom: 4px;
+  margin-bottom: var(--fl-space-1);
 }
 .phw-shoot-text > span {
   color: var(--fl-muted);
@@ -814,7 +814,7 @@
   justify-content: space-between;
   gap: 10px;
   margin-top: 15px;
-  padding-top: 12px;
+  padding-top: var(--fl-space-3);
   border-top: 1px solid var(--fl-border);
   color: var(--fl-muted);
   font-size: var(--fl-font-micro);
@@ -822,7 +822,7 @@
 .phw-shoot-text footer > span {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .phw-list-footer {
   padding-top: 26px;
@@ -834,8 +834,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 48px 20px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-12) var(--fl-space-5);
   text-align: center;
   color: var(--fl-muted);
 }
@@ -851,8 +851,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 20px;
+  gap: var(--fl-space-4);
+  margin-bottom: var(--fl-space-5);
 }
 .phw-stages {
   display: flex;
@@ -885,7 +885,7 @@
 .phw-detail-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
-  gap: 20px;
+  gap: var(--fl-space-5);
   align-items: start;
 }
 .phw-contact-sheet {
@@ -895,7 +895,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--fl-space-3);
   margin-bottom: 14px;
 }
 /* A bordered button, as the prototype's "Add sample set" beside the filter tabs. */
@@ -941,7 +941,7 @@
 .phw-selection-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   min-height: 36px;
   margin-bottom: 14px;
   font-size: var(--fl-font-small);
@@ -955,7 +955,7 @@
 .phw-photo-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
-  gap: 12px;
+  gap: var(--fl-space-3);
   margin-bottom: 18px;
 }
 .phw-photo {
@@ -1048,7 +1048,7 @@
   right: 8px;
 }
 .phw-photo-meta {
-  padding: 8px;
+  padding: var(--fl-space-2);
 }
 .phw-photo-meta > span {
   display: block;
@@ -1099,12 +1099,12 @@
 }
 .phw-inspector-body h2 {
   font-size: 15px;
-  margin-bottom: 16px;
+  margin-bottom: var(--fl-space-4);
   font-weight: 600;
 }
 .phw-inspector-body h3 {
   font-size: var(--fl-font-small);
-  margin: 14px 0 8px;
+  margin: 14px 0 var(--fl-space-2);
   overflow-wrap: anywhere;
 }
 .phw-inspector-body > p,
@@ -1148,7 +1148,7 @@
   justify-content: center;
   gap: var(--fl-space-2);
   width: 100%;
-  min-height: var(--fl-control-height-compact, 34px);
+  min-height: var(--fl-control-height-compact);
   padding: 0.4375rem 0.75rem;
   border: 1px solid var(--fl-accent);
   border-radius: var(--fl-radius-control);
@@ -1193,7 +1193,7 @@
     grid-template-columns: minmax(0, 1fr) 240px;
   }
   .phw-stages {
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .phw-contact-toolbar {
     flex-wrap: wrap;
@@ -1234,7 +1234,7 @@
     flex-basis: auto;
     flex-shrink: 0;
     overflow: visible;
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-inline-end: 0;
     border-bottom: 1px solid var(--fl-border);
   }
@@ -1246,7 +1246,7 @@
     flex-direction: row;
     gap: 6px;
     margin: 0 -12px;
-    padding: 2px 12px 4px;
+    padding: 2px var(--fl-space-3) var(--fl-space-1);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -1260,7 +1260,7 @@
     flex: none;
     gap: 6px;
     min-height: 34px;
-    padding: 7px 12px;
+    padding: 7px var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     font-size: var(--fl-font-small);
@@ -1270,7 +1270,7 @@
     border-color: color-mix(in srgb, var(--fl-accent) 45%, var(--fl-border));
   }
   .phw-return {
-    padding: 4px 3px;
+    padding: var(--fl-space-1) 3px;
     min-height: 32px;
   }
   .phw-header {
@@ -1384,7 +1384,7 @@
   font-weight: 400;
 }
 .phw-brand-preview p {
-  margin: 8px 0 12px;
+  margin: var(--fl-space-2) 0 var(--fl-space-3);
   color: var(--fl-muted);
   font-size: var(--fl-font-callout);
 }
@@ -1395,10 +1395,10 @@
 .phw-brand-watermark {
   display: grid;
   grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-  gap: 20px;
+  gap: var(--fl-space-5);
   align-items: center;
-  margin-top: 24px;
-  padding: 16px;
+  margin-top: var(--fl-space-6);
+  padding: var(--fl-space-4);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -1500,9 +1500,9 @@
 }
 .phw-brand-swatches {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: center;
-  margin-top: 20px;
+  margin-top: var(--fl-space-5);
 }
 .phw-brand-swatches > span {
   flex-shrink: 0;
@@ -1551,7 +1551,7 @@
 .phw-logo-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-  gap: 12px;
+  gap: var(--fl-space-3);
   margin: 18px 0;
 }
 .phw-logo-grid button {
@@ -1569,7 +1569,7 @@
 .phw-logo-grid span {
   display: block;
   font-size: var(--fl-font-micro);
-  padding: 8px;
+  padding: var(--fl-space-2);
   overflow-wrap: anywhere;
 }
 @media (max-width: 800px) {
@@ -1580,7 +1580,7 @@
 .phd-owner-compare {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .phd-owner-compare figure {
   margin: 0;
@@ -1595,7 +1595,7 @@
 .phd-owner-compare figcaption {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--fl-space-3);
   justify-content: space-between;
   padding-top: 10px;
 }
@@ -1744,7 +1744,7 @@
   font-weight: 550;
 }
 .phx-action-list small {
-  margin-top: 4px;
+  margin-top: var(--fl-space-1);
   color: var(--fl-muted);
   font-size: var(--fl-font-micro);
 }
@@ -1764,7 +1764,7 @@
   display: flex;
   align-items: center;
   gap: var(--fl-space-3);
-  margin-bottom: 20px;
+  margin-bottom: var(--fl-space-5);
 }
 .phx-project-cover {
   display: grid;
@@ -1840,7 +1840,7 @@
   align-items: start;
   gap: var(--fl-space-3);
   min-height: 170px;
-  padding: 20px;
+  padding: var(--fl-space-5);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   background: var(--fl-canvas);
@@ -1876,7 +1876,7 @@
 .phx-two-column {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 20px;
+  gap: var(--fl-space-5);
   align-items: start;
 }
 .phx-protection-part {
@@ -1986,8 +1986,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 5px;
-  margin: 20px 0 0;
-  padding: 15px 12px;
+  margin: var(--fl-space-5) 0 0;
+  padding: 15px var(--fl-space-3);
   list-style: none;
   border-radius: var(--fl-radius-control);
   background: var(--fl-canvas);
@@ -2042,13 +2042,13 @@
 .phw-see-tabs {
   display: inline-flex;
   gap: 2px;
-  margin: 12px 0;
+  margin: var(--fl-space-3) 0;
   padding: 3px;
   border-radius: var(--fl-radius-control);
   background: var(--fl-canvas);
 }
 .phw-see-tabs button {
-  padding: 6px 12px;
+  padding: 6px var(--fl-space-3);
   border: 0;
   border-radius: calc(var(--fl-radius-control) - 2px);
   background: transparent;
@@ -2109,7 +2109,7 @@
   width: auto;
 }
 .phw-see .phd-row p {
-  margin: 4px 0 0;
+  margin: var(--fl-space-1) 0 0;
 }
 .phw-see-canvas {
   position: relative;
@@ -2163,11 +2163,11 @@
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--fl-space-3);
   margin-bottom: 14px;
 }
 .phx-order-header h3 {
-  margin: 4px 0 0;
+  margin: var(--fl-space-1) 0 0;
 }
 .phx-order-header .phd-order-total strong {
   font-size: var(--fl-font-title);
@@ -2178,7 +2178,7 @@
   display: grid;
   justify-items: center;
   gap: var(--fl-space-3);
-  padding: 64px var(--fl-space-6);
+  padding: var(--fl-space-16) var(--fl-space-6);
   text-align: center;
 }
 .phx-orders-empty > svg {
@@ -2208,7 +2208,7 @@
   background: none;
   gap: 6px;
   margin-top: 14px;
-  padding: 26px 16px;
+  padding: 26px var(--fl-space-4);
   border: 1px dashed var(--fl-border);
   border-radius: var(--fl-radius-card);
   color: var(--fl-muted);
@@ -2284,14 +2284,14 @@
 .phw-gallery-cover-text {
   position: absolute;
   inset: auto 0 0;
-  padding: 45px 24px 22px;
+  padding: 45px var(--fl-space-6) 22px;
   color: #fff;
   background: linear-gradient(transparent, rgb(0 0 0 / 50%));
   pointer-events: none;
 }
 .phw-gallery-cover-text span,
 .phw-gallery-cover-text p {
-  margin: 4px 0 0;
+  margin: var(--fl-space-1) 0 0;
   font-size: var(--fl-font-small);
 }
 .phw-gallery-cover-text h2 {
@@ -2301,9 +2301,9 @@
 .phw-gallery-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: var(--fl-space-4);
   margin: 0;
-  padding: 16px 0 20px;
+  padding: var(--fl-space-4) 0 var(--fl-space-5);
   list-style: none;
   border-bottom: 1px solid var(--fl-border);
   color: var(--fl-muted);
@@ -2318,22 +2318,22 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin: 24px 0 14px;
+  gap: var(--fl-space-4);
+  margin: var(--fl-space-6) 0 14px;
 }
 .phw-section-heading h3 {
   margin: 0;
 }
 .phw-section-heading p {
-  margin: 4px 0 0;
+  margin: var(--fl-space-1) 0 0;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
 .phw-client-picks {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 0 0 20px;
+  gap: var(--fl-space-3);
+  margin: 0 0 var(--fl-space-5);
   padding: 0;
   list-style: none;
 }
@@ -2380,12 +2380,12 @@
   margin: 0;
 }
 .phx-gallery .phw-inspector-body h3 {
-  margin: 8px 0 0;
+  margin: var(--fl-space-2) 0 0;
   font-size: var(--fl-font-callout);
 }
 .phx-gallery .phw-inspector-body .phd-fields {
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--fl-space-3);
   margin: 0;
 }
 .phx-gallery .phw-inspector-body button {
@@ -2419,13 +2419,13 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
-  margin-bottom: 24px;
+  margin-bottom: var(--fl-space-6);
 }
 .phw-publish-paths > button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
-  padding: 20px;
+  padding: var(--fl-space-5);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -2465,7 +2465,7 @@
 .phw-publish-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 270px;
-  gap: 24px;
+  gap: var(--fl-space-6);
   align-items: start;
 }
 .phw-publishing-form {
@@ -2495,7 +2495,7 @@
   font-size: var(--fl-font-small);
 }
 .phw-publish-state {
-  padding: 4px 8px;
+  padding: var(--fl-space-1) var(--fl-space-2);
   border: 1px solid var(--fl-border);
   border-radius: 6px;
   font-size: var(--fl-font-small);
@@ -2509,8 +2509,8 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-3) 14px;
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: linear-gradient(90deg, var(--fl-accent-soft), transparent 75%), var(--fl-raised);
@@ -2528,7 +2528,7 @@
 }
 .phw-pro-includes {
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
   margin: 0;
   padding-inline-start: 18px;
 }
@@ -2536,7 +2536,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 12px;
+  gap: 6px var(--fl-space-3);
   font-size: var(--fl-font-callout);
 }
 .phw-server-address span {
@@ -2568,14 +2568,14 @@
   gap: 2px;
 }
 .phw-privacy {
-  padding: 8px 0;
+  padding: var(--fl-space-2) 0;
 }
 .phw-privacy > svg {
   margin-bottom: 10px;
   color: var(--fl-accent);
 }
 .phw-privacy h2 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--fl-space-2);
   font-size: var(--fl-font-headline);
 }
 .phw-privacy p,
@@ -2587,7 +2587,7 @@
 .phw-privacy ul,
 .phw-pro-includes {
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
   padding-inline-start: 18px;
   list-style: disc;
 }
@@ -2616,8 +2616,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--fl-space-3, 12px);
-  margin: var(--fl-space-3, 12px) 0 var(--fl-space-1, 4px);
+  gap: var(--fl-space-3);
+  margin: var(--fl-space-3) 0 var(--fl-space-1);
 }
 .phw-eye-tools button svg {
   vertical-align: -3px;
@@ -2634,7 +2634,7 @@
 }
 .phw-eye-sort select {
   width: auto;
-  padding: 7px 4px;
+  padding: 7px var(--fl-space-1);
   border: 0;
   background: transparent;
   color: var(--fl-text);
@@ -2651,8 +2651,8 @@
 .phw-eye > button {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 8px;
+  gap: var(--fl-space-1);
+  padding: 5px var(--fl-space-2);
   border: 0;
   border-radius: 7px;
   background: #22221eeb;
@@ -2670,7 +2670,7 @@
   top: calc(100% + 4px);
   right: 0;
   min-width: 150px;
-  padding: 8px 10px;
+  padding: var(--fl-space-2) 10px;
   border-radius: 7px;
   background: #22221e;
 }
@@ -2679,6 +2679,6 @@
 }
 .phw-eye-faces ol {
   list-style: none;
-  margin: 4px 0 0;
+  margin: var(--fl-space-1) 0 0;
   padding: 0;
 }

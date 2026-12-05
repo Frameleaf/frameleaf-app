@@ -177,11 +177,11 @@
     min-height: 30px;
     padding: 0 10px;
     border: 0;
-    border-radius: var(--fl-radius-control, 10px);
+    border-radius: var(--fl-radius-control);
     background: none;
     color: var(--fl-viewer-muted);
     font: inherit;
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
     cursor: pointer;
   }
 

@@ -433,7 +433,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: var(--fl-space-5);
     flex-wrap: wrap;
     padding-bottom: 28px;
     border-bottom: 1px solid var(--fl-border);
@@ -449,7 +449,7 @@
     font-weight: 600;
   }
   .pm-title p {
-    margin: 8px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
   }
   .pm-toolbar {
@@ -462,7 +462,7 @@
     min-width: 0;
     /* As tall as the Hide all / Show all buttons beside it. */
     min-height: var(--fl-control-height);
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     color: var(--fl-text);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
@@ -490,7 +490,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: auto calc(-1 * var(--fl-space-6)) 0;
     padding: 14px var(--fl-space-6);
     background: color-mix(in srgb, var(--fl-canvas), transparent 8%);
@@ -503,7 +503,7 @@
   }
   .pm-footer-actions {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   @media (max-width: 700px) {
     /* With the layout's own 8px, the 16px phone gutter. */
