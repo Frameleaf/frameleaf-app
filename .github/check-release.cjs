@@ -100,7 +100,8 @@ for (const [id, job] of Object.entries(workflow.jobs)) {
     for (const [name, value] of Object.entries(job.secrets ?? {}))
       if (name.startsWith("COSIGN_"))
         assert(
-          job.uses === "./.github/workflows/mirror-images.yml" && value === `\${{ secrets.${name} }}`,
+          job.uses === "./.github/workflows/mirror-images.yml" &&
+            value === `\${{ secrets.${name} }}`,
           `${id}: passes the signing key only to the mirror, by name`,
         );
     assert.doesNotMatch(
