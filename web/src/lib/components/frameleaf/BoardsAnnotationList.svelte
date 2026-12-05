@@ -131,7 +131,7 @@
   }
   .pick > :global(svg) {
     flex: none;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-muted);
   }
   .num {
@@ -142,7 +142,7 @@
     height: 20px;
     border-radius: 50%;
     background: var(--fl-warning);
-    color: #111;
+    color: var(--fl-warning-text);
     font-size: var(--fl-font-micro);
     font-weight: 700;
   }
@@ -152,7 +152,7 @@
   .text {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -175,7 +175,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--fl-space-2);
-    padding: var(--fl-space-2) 0 var(--fl-space-1) 28px;
+    padding: var(--fl-space-2) 0 var(--fl-space-1) var(--fl-space-8);
   }
   .edit label {
     display: flex;

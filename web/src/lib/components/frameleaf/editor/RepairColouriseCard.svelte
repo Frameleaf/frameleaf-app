@@ -160,6 +160,7 @@
       stage: CloudMlJobStage.Preview,
       operation,
       region: WHOLE_PHOTO,
+      ...(operation === AssetRestorationOperation.Colourise && handTinted && anyway && { allowHandTinted: true }),
     };
     askingCloud = true;
     try {
@@ -299,7 +300,7 @@
           {$t('frameleaf_repair_cloud_unavailable')}
         {/if}
       </div>
-      {#if cloudRow && !cloudRefused && !(handTinted && anyway)}
+      {#if cloudRow && !cloudRefused}
         <div class="rc-actions">
           <button type="button" class="ed-button" disabled={askingCloud || blocked} onclick={previewOnCloud}>
             {$t('frameleaf_repair_try_cloud')}
@@ -354,7 +355,7 @@
   }
   .rc-choice span {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .rc-choice small {
     color: var(--fl-muted);

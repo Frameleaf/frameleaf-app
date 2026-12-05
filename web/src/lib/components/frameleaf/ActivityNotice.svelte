@@ -109,7 +109,7 @@
     }
     .act-notice-actions {
       flex-wrap: wrap;
-      margin-inline-start: 56px;
+      margin-inline-start: 56px; /* fl-tokens-allow: lines up with the text after the 40px icon and its 16px gap */
     }
   }
 </style>

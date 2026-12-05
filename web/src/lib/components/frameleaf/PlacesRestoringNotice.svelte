@@ -69,7 +69,7 @@
     width: 100%;
     max-width: 1400px;
     margin: 0 auto;
-    padding: var(--fl-space-6) 30px 0;
+    padding: var(--fl-space-6) var(--fl-space-8) 0;
     box-sizing: border-box;
   }
   .places-restoring-wrap.map {

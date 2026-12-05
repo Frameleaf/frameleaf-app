@@ -534,12 +534,12 @@
   .path {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--fl-space-2);
     align-items: center;
     color: var(--fl-muted);
   }
   .path b {
-    padding: var(--fl-space-1) 10px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     color: var(--fl-text);
     font-weight: 600;
     background: var(--fl-panel);

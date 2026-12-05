@@ -212,6 +212,8 @@ export const readEdl = (bytes: Buffer | string, options: { rate?: Rate } = {}): 
   const fps = rate.num / rate.den;
   const frames = (timecode: string) => timecodeFrames(timecode, rate);
   const origin = Math.min(...events.map((event) => frames(event.recordIn)));
+  const startsDropFrame =
+    dropFrame && events.some((event) => frames(event.recordIn) === origin && event.recordIn.includes(';'));
 
   const video: Placed[] = [];
   const audio = new Map<string, Placed[]>();
@@ -300,6 +302,11 @@ export const readEdl = (bytes: Buffer | string, options: { rate?: Rate } = {}): 
         rate,
         canvas: { width: 1920, height: 1080 },
         tracks,
+        // FL-1560: the record timecode of the first event is where the edit's timecode starts. It is
+        // counted drop-frame only when written with `;`, so only then is it labelled drop-frame.
+        ...((origin > 0 || startsDropFrame) && {
+          startTimecode: { seconds: origin / fps, ...(startsDropFrame && { dropFrame: true }) },
+        }),
         ...(markers.length > 0 && { markers }),
       },
     ],

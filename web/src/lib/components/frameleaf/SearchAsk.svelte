@@ -248,15 +248,15 @@
   .sa-field {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 14px 14px var(--fl-space-3) 18px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4) var(--fl-space-4) var(--fl-space-3) var(--fl-space-5);
     color: var(--fl-muted);
     border-bottom: 1px solid var(--fl-material-edge);
   }
   .sa-field input {
     flex: 1;
     min-width: 0;
-    padding: 6px 0;
+    padding: var(--fl-space-2) 0;
     color: var(--fl-text);
     font-family: inherit;
     font-size: 21px;
@@ -296,14 +296,14 @@
   }
   .sa-body {
     display: grid;
-    gap: 18px;
-    padding: 14px 18px;
+    gap: var(--fl-space-5);
+    padding: var(--fl-space-4) var(--fl-space-5);
   }
   .sa h3 {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin: 0 0 6px;
+    gap: var(--fl-space-2);
+    margin: 0 0 var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 11px;
     font-weight: 600;
@@ -352,9 +352,9 @@
   .sa-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 36px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: 8px;
     cursor: pointer;
   }

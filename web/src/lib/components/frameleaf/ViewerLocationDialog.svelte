@@ -255,7 +255,7 @@
   .mv-location-grid {
     display: grid;
     grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--fl-space-6);
     align-items: start;
   }
 
@@ -266,7 +266,7 @@
 
   .mv-form label {
     display: grid;
-    gap: 6px;
+    gap: var(--fl-space-2);
     margin: 0 0 var(--fl-space-3);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
@@ -274,7 +274,7 @@
 
   .mv-form input {
     min-height: 36px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-canvas);

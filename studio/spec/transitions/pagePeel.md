@@ -6,7 +6,7 @@
 | Directions | none |
 | Duration (frames) | default 30, min 10, max 90 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 The outgoing clip peels away from the bottom-right corner like a page, folding back over itself along a straight crease that moves towards the top-left corner (FL-1564). The back of the folded flap shows the outgoing picture mirrored and paled; the incoming clip is revealed underneath, with a soft shadow along the crease.
@@ -35,6 +35,9 @@ The crease, the flap's far edge and the flap's outline (the frame's edge reflect
 
 ## Alpha
 As in the blend. Converted to straight alpha per [T2].
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. The flap's paper mixes toward encoded 1, reference white, and the shadow and shade scale encoded values, so the peel looks as in an SDR project.
 
 ## Notes
 - Endpoints: p = 0 gives A exactly (λ = 0). At p = 1, f = L: every pixel centre is at least about 0.7 px inside the crease, so k_p = 1 and k_f = 0, and the shadow factor is 0: the output is B.

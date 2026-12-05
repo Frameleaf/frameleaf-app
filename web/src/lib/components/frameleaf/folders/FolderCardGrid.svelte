@@ -96,7 +96,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 22px 18px;
+    gap: var(--fl-space-6) var(--fl-space-5);
     align-items: start;
   }
   .more {
@@ -105,7 +105,7 @@
   @media (max-width: 700px) {
     .grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px 14px;
+      gap: var(--fl-space-5) var(--fl-space-4);
     }
   }
 </style>

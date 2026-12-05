@@ -6,7 +6,7 @@
 | Directions | from-left, from-right, from-top, from-bottom [T3] |
 | Duration (frames) | default 26, min 8, max 90 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 A film light-leak / burn wipe: a ragged soft front advances from the named side, surrounded by a warm halo and a white-hot core that over-expose the image (soft exponential roll-off) with a little grain. Neither clip moves.
@@ -53,6 +53,9 @@ No geometric edges; the front is soft (width 2ε) and ragged by org. Grain is va
 
 ## Alpha
 All light is added to premultiplied RGB with α unchanged (base.α): it is discarded where α = 0 and amplified by un-premultiplying where 0 < α < 1. RGB clamped to [0, 1], not to α. Output converted to straight alpha per [T2].
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. The warm halo, white-hot core, roll-off and grain act on the encoding, so the leak keeps its SDR colour; with no clamp after the roll-off, light above reference white keeps its encoded excess.
 
 ## Notes
 - **Endpoints are not identity (SDR float route, observed):** env = 0 at both ends, so m = 0 and RGB = clamp(base.rgb, 0, 1), but base itself is a blend: at p = 0, reveal = smoothstep(−ε, ε, s') with s' ragged by ±0.14 · spread, so pixels with s' < ε near the entering edge already show B (fully B where s' ≤ −ε). At p = 1, reveal = smoothstep(1 − ε, 1 + ε, s') > 0 where s' > 1 − ε, so some A remains near the far edge. The transition-semantics file flags this ("sdrEndpointOffset").

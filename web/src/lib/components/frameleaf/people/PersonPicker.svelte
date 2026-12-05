@@ -188,7 +188,7 @@
   .list {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     max-height: 288px;
     margin: 0;
     padding: 0;

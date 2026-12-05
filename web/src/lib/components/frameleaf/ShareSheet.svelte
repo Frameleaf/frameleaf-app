@@ -521,7 +521,7 @@
   .ss-strip {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: var(--fl-space-4);
     margin-bottom: var(--fl-space-4);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -536,7 +536,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--fl-space-2);
-    padding-top: 14px;
+    padding-top: var(--fl-space-4);
     border-top: 1px solid var(--fl-border);
   }
   .ss-link-form {
@@ -551,7 +551,7 @@
   .ss-options {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin-bottom: var(--fl-space-4);
     /* Use the approved bundled fallback on non-Apple hosts: system-ui varies by OS and can
      * wrap these compact descriptions to three lines before Inter is ever considered. */
@@ -561,13 +561,13 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 6px;
+    gap: var(--fl-space-2);
     text-align: start;
     background: var(--fl-panel);
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
-    padding: 14px;
+    padding: var(--fl-space-4);
     font: inherit;
     cursor: pointer;
     transition:
@@ -600,7 +600,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
     gap: var(--fl-space-2);
-    margin: 18px 0 6px;
+    margin: var(--fl-space-5) 0 var(--fl-space-2);
     max-height: 16rem;
     overflow-y: auto;
   }
@@ -611,8 +611,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 9px;
-    padding: var(--fl-space-3) var(--fl-space-2) 10px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-2);
   }
   .ss-load-failed {
     margin: 0 0 var(--fl-space-3);
@@ -621,8 +621,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 9px;
-    padding: var(--fl-space-3) var(--fl-space-2) 10px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-2);
     border-radius: var(--fl-radius-card);
     border: 1px solid transparent;
     background: transparent;

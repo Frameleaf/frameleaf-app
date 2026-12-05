@@ -114,7 +114,7 @@
   }
   .fl-layout {
     position: relative;
-    padding: 0 15px;
+    padding: 0 var(--fl-space-4);
     border: 0;
     background: transparent;
     color: var(--fl-muted);

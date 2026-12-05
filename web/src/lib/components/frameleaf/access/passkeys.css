@@ -51,7 +51,7 @@
 }
 .pk-error svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--fl-space-half);
   color: var(--fl-danger);
 }
 .pk-quiet {
@@ -83,7 +83,7 @@
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
   column-gap: var(--fl-space-3);
-  row-gap: 2px;
+  row-gap: var(--fl-space-half);
   counter-increment: pk;
 }
 .pk-browser li::before {

@@ -951,6 +951,36 @@ describe(ICloudSyncService.name, () => {
       expect(staging.download).not.toHaveBeenCalled();
     });
 
+    it('waits out a database lock timeout instead of stopping the connection', async () => {
+      repository.withSession.mockRejectedValueOnce(Object.assign(new Error('lock timeout'), { code: '55P03' }));
+      operations.requeue.mockResolvedValue(true);
+      await sut.run(operation(), 'token');
+      expect(repository.block).not.toHaveBeenCalled();
+      expect(repository.defer).not.toHaveBeenCalled();
+      expect(operations.fail).not.toHaveBeenCalled();
+      expect(operations.requeue).toHaveBeenCalledWith('run', 'token', { delayMs: 60_000, returnAttempt: true });
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('while finding the next listing page'));
+    });
+
+    it('says what a run is doing once it has made no progress for five minutes', async () => {
+      vi.useFakeTimers();
+      try {
+        let release!: () => void;
+        repository.claim.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve(undefined))));
+        const run = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+        expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('no progress'));
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(logger.warn).toHaveBeenCalledWith(
+          'iCloud sync run run: no progress for 5 min while claiming a download (0 downloads in flight)',
+        );
+        release();
+        await run;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('reports an operational failure once its automatic retry is spent, with the code only', async () => {
       repository.withSession.mockRejectedValueOnce(new Error('bridge said: secret-token-123'));
       repository.get

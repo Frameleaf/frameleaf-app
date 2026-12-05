@@ -335,7 +335,7 @@
     grid-template-columns: 72px minmax(0, 1fr) auto;
     align-items: start;
     gap: var(--fl-space-4) var(--fl-space-5);
-    padding: 18px 0;
+    padding: var(--fl-space-5) 0;
     border-top: 1px solid var(--fl-border);
   }
   .failures li:first-child {
@@ -376,7 +376,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-1) var(--fl-space-3);
-    margin-top: 6px;
+    margin-top: var(--fl-space-2);
   }
   .actions {
     display: flex;

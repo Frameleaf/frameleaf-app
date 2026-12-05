@@ -85,6 +85,66 @@ describe('LibraryAnalytics', () => {
     expect(screen.getByText(/was last collected/)).toBeInTheDocument();
   });
 
+  it('FL-1455: hatches and labels rebuilt growth, explains it, and names the source in the table', () => {
+    const bucket = analyticsReportFixture().series[1];
+    const { container } = render(LibraryAnalytics, {
+      report: analyticsReportFixture({
+        series: [
+          {
+            ...bucket,
+            key: 'a',
+            through: '2026-07-31',
+            items: 40,
+            observedAt: '2026-07-31T23:59:59.999Z',
+            rebuilt: true,
+          },
+          {
+            ...bucket,
+            key: 'b',
+            through: '2026-08-31',
+            items: 60,
+            observedAt: '2026-08-31T23:59:59.999Z',
+            rebuilt: true,
+          },
+          {
+            ...bucket,
+            key: 'c',
+            through: '2026-09-15',
+            items: 80,
+            observedAt: '2026-09-15T00:05:00.000Z',
+            rebuilt: false,
+          },
+          {
+            ...bucket,
+            key: 'd',
+            through: '2026-09-19',
+            items: 100,
+            observedAt: '2026-09-19T00:05:00.000Z',
+            rebuilt: false,
+          },
+        ],
+      }),
+    });
+    const band = container.querySelector(':scope #an-growth .band');
+    expect(band).toHaveAttribute('data-band-from', '0');
+    expect(band).toHaveAttribute('data-band-to', '1');
+    expect(band).toHaveTextContent('Rebuilt');
+    const note = screen.getByTestId('growth-rebuilt-note');
+    expect(note).toHaveTextContent('Rebuilt history.');
+    expect(note).toHaveTextContent('Frameleaf started counting your library on Sep 15, 2026.');
+
+    const growthTable = container.querySelector('[data-table-id="growth"]') as HTMLElement;
+    expect(within(growthTable).getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
+    expect(within(growthTable).getAllByText('Rebuilt from today’s items')).toHaveLength(2);
+    expect(within(growthTable).getAllByText('Nightly reading')).toHaveLength(2);
+  });
+
+  it('draws no rebuilt band or note when every bucket is a reading', () => {
+    const { container } = render(LibraryAnalytics, { report: analyticsReportFixture() });
+    expect(container.querySelector(':scope #an-growth .band')).toBeNull();
+    expect(screen.queryByTestId('growth-rebuilt-note')).not.toBeInTheDocument();
+  });
+
   it('leaves processing out for an account instead of drawing zeros', () => {
     render(LibraryAnalytics, {
       report: analyticsReportFixture({

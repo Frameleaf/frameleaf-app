@@ -936,7 +936,7 @@
     flex-wrap: wrap;
     align-items: end;
     gap: var(--fl-space-3);
-    padding: 14px 0;
+    padding: var(--fl-space-4) 0;
   }
   .ic-toolbar > label {
     flex: 1;
@@ -953,7 +953,7 @@
   input:not([type='checkbox']),
   select {
     width: 100%;
-    padding: 10px;
+    padding: var(--fl-space-3);
     font-size: var(--fl-font-small);
     color: var(--fl-text);
     background: var(--fl-panel);
@@ -973,7 +973,7 @@
   .ic-check {
     flex-direction: row;
     align-items: center;
-    gap: 9px;
+    gap: var(--fl-space-3);
     margin: var(--fl-space-2) 0;
     font-size: var(--fl-font-small);
     color: var(--fl-text);
@@ -988,7 +988,7 @@
     align-items: center;
     gap: var(--fl-space-3);
     margin: 0 0 var(--fl-space-3);
-    padding: var(--fl-space-3) 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     background: var(--fl-panel);
     border-inline-start: 2px solid var(--fl-accent);
   }
@@ -999,7 +999,7 @@
     border-color: var(--fl-warning);
   }
   .ic-empty {
-    padding: 45px var(--fl-space-5);
+    padding: var(--fl-space-12) var(--fl-space-5);
     text-align: center;
     color: var(--fl-muted);
   }
@@ -1013,7 +1013,7 @@
   .ic-connection {
     display: flex;
     align-items: center;
-    gap: 18px;
+    gap: var(--fl-space-5);
     margin-bottom: var(--fl-space-6);
     padding: var(--fl-space-5) 0;
     border-block: 1px solid var(--fl-border);
@@ -1027,7 +1027,7 @@
     font-weight: 550;
   }
   .ic-connection p {
-    margin: 6px 0 var(--fl-space-3);
+    margin: var(--fl-space-2) 0 var(--fl-space-3);
     color: var(--fl-muted);
   }
   .ic-connection > :global(svg) {
@@ -1035,7 +1035,7 @@
   }
   .ic-badge {
     display: inline-flex;
-    padding: 5px var(--fl-space-2);
+    padding: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     color: var(--fl-accent);
     border: 1px solid var(--fl-border);
@@ -1064,7 +1064,7 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--fl-space-2) var(--fl-space-4);
-    margin-bottom: 10px;
+    margin-bottom: var(--fl-space-3);
   }
   .ic-run-head > span {
     flex: 1;
@@ -1106,7 +1106,7 @@
     border-radius: var(--fl-radius-card);
   }
   .ic-work-grid h3 {
-    margin: 18px 0 var(--fl-space-2);
+    margin: var(--fl-space-5) 0 var(--fl-space-2);
     font-size: var(--fl-font-small);
     font-weight: 600;
   }
@@ -1114,7 +1114,7 @@
     margin-top: 0;
   }
   .ic-work-grid > section > label {
-    margin: 15px 0;
+    margin: var(--fl-space-4) 0;
   }
   .ic-albums {
     max-height: 16rem;
@@ -1133,7 +1133,7 @@
   }
   .ic-result-panel {
     margin: var(--fl-space-5) 0;
-    padding: 22px;
+    padding: var(--fl-space-6);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -1146,8 +1146,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 15px;
-    padding: 14px 0;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-4) 0;
     border-top: 1px solid var(--fl-border);
   }
   .ic-result-row > span:first-child {
@@ -1167,7 +1167,7 @@
   }
   .ic-policy {
     margin: var(--fl-space-4) 0 0;
-    padding: 13px var(--fl-space-4);
+    padding: var(--fl-space-4);
     font-size: var(--fl-font-micro);
     line-height: 1.7;
     color: var(--fl-muted);
@@ -1177,13 +1177,13 @@
   .ic-dialog {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--fl-space-4);
     min-width: min(28rem, 100%);
   }
   .ic-dialog form {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--fl-space-4);
   }
   .ic-dialog-actions {
     display: flex;
@@ -1196,7 +1196,7 @@
       grid-template-columns: 1fr;
     }
     .ic-work-grid > section {
-      padding: 18px;
+      padding: var(--fl-space-5);
     }
     .ic-toolbar > label {
       max-width: none;

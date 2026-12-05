@@ -55,7 +55,7 @@
     max-width: none;
     height: 44px;
     min-height: 0;
-    margin-inline-start: -48px;
+    margin-inline-start: calc(-1 * var(--fl-space-12));
   }
   @media (prefers-reduced-motion: reduce) {
     .frs-logo-glow {

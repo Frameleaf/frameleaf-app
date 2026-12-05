@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PublicDownloadStrip from '$lib/components/frameleaf/PublicDownloadStrip.svelte';
   import PublicShellFrame from '$lib/components/frameleaf/PublicShellFrame.svelte';
+  import { linkAddOffer, signInToAddHref } from '$lib/frameleaf/add-to-library';
   import { canSendCopies, sendCopyPermitted } from '$lib/frameleaf/send-copy';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import type { SharedLinkResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -10,6 +14,8 @@
     mdiCheckboxMultipleMarkedOutline,
     mdiDownloadOutline,
     mdiExportVariant,
+    mdiImagePlusOutline,
+    mdiLogin,
     mdiSelectOff,
     mdiUpload,
   } from '@mdi/js';
@@ -33,6 +39,11 @@
    *
    * "Shared by" reads the link's own `owner`, which carries only the owner's display name (FL-83). The
    * avatar is the name's initial: a public visitor cannot fetch the owner's profile image.
+   *
+   * FL-837 (prototype `PublicViewer.jsx`, Add to my library): a signed-in visitor who does not own the
+   * link gets Add to my library in the Select mode bar, after Select all and Clear, when the link
+   * allows downloads; with downloads off the bar says why it isn't there. A visitor who isn't signed
+   * in gets "Sign in to add to your library" in the header, which comes back here afterwards.
    */
   interface Props {
     sharedLink: SharedLinkResponseDto;
@@ -49,6 +60,8 @@
     onSendCopy?: () => void;
     onSelectAll: () => void;
     onClear: () => void;
+    /** FL-837: add the selected items to the signed-in visitor's own library. */
+    onAddToLibrary?: () => void;
     /**
      * Leave the Select mode bar out: the owner of an individual link prunes it from the library's own
      * selection bar, which already counts the selection, so a second counter would repeat it.
@@ -70,9 +83,14 @@
     onSendCopy,
     onSelectAll,
     onClear,
+    onAddToLibrary,
     noSelectBar = false,
     children,
   }: Props = $props();
+
+  const addOffer = $derived(
+    onAddToLibrary ? linkAddOffer(sharedLink, authManager.authenticated ? authManager.user.id : undefined) : 'none',
+  );
 
   const ownerName = $derived(sharedLink.owner?.name?.trim() || undefined);
   const expires = $derived(
@@ -103,6 +121,12 @@
     <!-- SHARING-P6: on phones the secondary actions show only their icons (the words stay for screen
          readers), so they fit beside the brand and the header takes two rows. -->
     <div class="pv-actions">
+      {#if addOffer === 'sign-in'}
+        <Button variant="quiet" onclick={() => void goto(signInToAddHref(page.url))}>
+          <Icon icon={mdiLogin} size="18" aria-hidden={true} />
+          <span class="pv-label">{$t('frameleaf_add_to_library_sign_in')}</span>
+        </Button>
+      {/if}
       {#if sharedLink.allowUpload}
         <Button onclick={onUpload}>
           <Icon icon={mdiUpload} size="18" aria-hidden={true} />
@@ -142,6 +166,14 @@
         >
         <Button onclick={onSelectAll}>{$t('select_all')}</Button>
         <Button disabled={selectedCount === 0} onclick={onClear}>{$t('clear')}</Button>
+        {#if addOffer === 'add'}
+          <Button disabled={selectedCount === 0} onclick={onAddToLibrary}>
+            <Icon icon={mdiImagePlusOutline} size="18" aria-hidden={true} />
+            {$t('frameleaf_bulk_add_to_library')}
+          </Button>
+        {:else if addOffer === 'downloads-off'}
+          <p class="pv-note">{$t('frameleaf_add_to_library_downloads_off')}</p>
+        {/if}
       </div>
     {/if}
     {#if sharedLink.allowDownload}
@@ -217,6 +249,7 @@
   }
   .pv-selectbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem 1rem;
@@ -226,5 +259,10 @@
   }
   .pv-selectbar > span {
     flex: 1;
+  }
+  .pv-note {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--fl-muted);
   }
 </style>

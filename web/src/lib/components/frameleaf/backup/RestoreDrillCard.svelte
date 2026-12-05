@@ -239,7 +239,7 @@
     font-weight: 600;
   }
   .head p {
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
     line-height: 1.55;
   }
@@ -267,7 +267,7 @@
     margin: 0;
   }
   .facts div {
-    padding: 14px var(--fl-space-4);
+    padding: var(--fl-space-4);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-control);
   }

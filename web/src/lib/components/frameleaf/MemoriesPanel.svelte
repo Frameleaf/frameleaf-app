@@ -638,7 +638,7 @@
     max-width: 1400px;
     margin: 0 auto;
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
-    padding: 26px var(--fl-page-inline) 36px;
+    padding: var(--fl-space-8) var(--fl-page-inline) var(--fl-space-10);
     color: var(--fl-text);
     font-size: var(--fl-font-size);
   }
@@ -731,7 +731,7 @@
     flex-shrink: 0;
     width: 2rem;
     height: 1.125rem;
-    margin-block-start: 1px;
+    margin-block-start: 1px; /* fl-tokens-allow: hairline under the 2px step */
     background: var(--fl-border);
     border-radius: 0.75rem;
     transition: background var(--fl-motion) var(--fl-ease);
@@ -892,7 +892,7 @@
     inset: 0;
     display: block;
     overflow: hidden;
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-card);
   }
@@ -945,7 +945,7 @@
     align-items: center;
     gap: 0.375rem;
     margin-block-end: 0.25rem;
-    color: #e3e7e5;
+    color: var(--fl-viewer-text);
     font-size: var(--fl-font-micro);
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -959,7 +959,7 @@
     font-size: 1.5rem;
   }
   .fm-card-copy small {
-    color: #e3e7e5;
+    color: var(--fl-viewer-text);
     font-size: var(--fl-font-small);
   }
   .fm-card-count {
@@ -1000,7 +1000,7 @@
   .fm-card-menu :global(button[aria-haspopup]) {
     min-width: var(--fl-control-height);
     min-height: var(--fl-control-height);
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: rgb(0 0 0 / 55%);
     border-color: transparent;
   }

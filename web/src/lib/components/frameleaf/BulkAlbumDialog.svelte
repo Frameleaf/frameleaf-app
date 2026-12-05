@@ -23,6 +23,7 @@
   import { onMount, onDestroy, tick } from 'svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import {
+    AlbumKind,
     createAlbum,
     getAllAlbums,
     getRecentlyAddedAlbums,
@@ -48,6 +49,9 @@
    * are only made on Add, so Cancel never leaves an empty one behind. "Used lately" leads the list:
    * the five albums this account itself last added to (FL-1814; the server keeps that record, so it
    * follows the person between devices and never shows anyone else's adds).
+   *
+   * FL-846 Move to album (`moveFrom`): the same picker, choosing one album. The items leave `moveFrom`
+   * and go into it; shared spaces and the album itself are not offered, and no album is made here.
    */
   const PAGE = 60;
   const RECENT_ALBUMS = 5;
@@ -60,8 +64,11 @@
     onSubmit,
     onClosed,
     libraryScope,
+    moveFrom,
   }: {
     count: number;
+    /** FL-846: move out of this album instead of adding; one album is chosen. */
+    moveFrom?: string;
     libraryScope?: LibraryViewScope;
     open?: boolean;
     /** Giving false keeps the dialog open with its choices, for a retry. */
@@ -109,7 +116,11 @@
       }
       albums = loaded;
       recentIds = recent;
-      directory = buildAlbumTargets(loaded, authManager.user.id, $t('unnamed_album'));
+      directory = buildAlbumTargets(
+        moveFrom ? loaded.filter((album) => album.id !== moveFrom && album.kind !== AlbumKind.Space) : loaded,
+        authManager.user.id,
+        $t('unnamed_album'),
+      );
       status = 'ready';
     } catch {
       if (!current() || version !== generation) {
@@ -165,12 +176,19 @@
 
   const typed = $derived(query.trim());
   const exact = $derived(typed ? targets.find((target) => sameName(target.name, typed)) : undefined);
-  const canCreate = $derived(status === 'ready' && !!typed && !exact && drafts.every((name) => !sameName(name, typed)));
+  const canCreate = $derived(
+    !moveFrom && status === 'ready' && !!typed && !exact && drafts.every((name) => !sameName(name, typed)),
+  );
+  const sourceName = $derived(moveFrom ? byId.get(moveFrom)?.albumName || $t('unnamed_album') : '');
   const shownDrafts = $derived(drafts.filter((name) => name.toLowerCase().includes(typed.toLowerCase())));
   const total = $derived(chosen.length + drafts.length);
   const chosenNames = $derived([...targets.filter(({ id }) => chosen.includes(id)).map(({ name }) => name), ...drafts]);
 
   const toggle = (id: string) => {
+    if (moveFrom) {
+      chosen = [id];
+      return;
+    }
     chosen = chosen.includes(id) ? chosen.filter((item) => item !== id) : [...chosen, id];
   };
   const addDraft = () => {
@@ -197,13 +215,21 @@
   const createdNames: Record<string, string> = {};
   const send = () =>
     onSubmit(
-      chosen.length === 1
-        ? { albumId: chosen[0] }
-        : {
-            albumId: chosen[0],
-            albumIds: chosen,
-            albumNames: { ...Object.fromEntries(targets.map(({ id, name }) => [id, name])), ...createdNames },
-          },
+      moveFrom
+        ? {
+            albumId: moveFrom,
+            targetAlbumId: chosen[0],
+            albumNames: Object.fromEntries(
+              targets.filter(({ id }) => id === chosen[0]).map(({ id, name }) => [id, name]),
+            ),
+          }
+        : chosen.length === 1
+          ? { albumId: chosen[0] }
+          : {
+              albumId: chosen[0],
+              albumIds: chosen,
+              albumNames: { ...Object.fromEntries(targets.map(({ id, name }) => [id, name])), ...createdNames },
+            },
     );
 
   /** Makes the new albums, then adds. A failure keeps the dialog open, and a retry won't remake any album. */
@@ -249,7 +275,12 @@
   {@const album = byId.get(target.id)}
   <li class:nested>
     <label class="row">
-      <input type="checkbox" checked={chosen.includes(target.id)} onchange={() => toggle(target.id)} />
+      <input
+        type={moveFrom ? 'radio' : 'checkbox'}
+        name={moveFrom ? 'move-target' : undefined}
+        checked={chosen.includes(target.id)}
+        onchange={() => toggle(target.id)}
+      />
       {#if album?.albumThumbnailAssetId}
         <img class="thumb" src={getAssetMediaUrl({ id: album.albumThumbnailAssetId })} alt="" loading="lazy" />
       {:else}
@@ -269,10 +300,12 @@
 
 <BulkFormDialog
   bind:open
-  title={$t('frameleaf_bulk_add_to_album')}
-  submitLabel={total > 1
-    ? $t('frameleaf_bulk_add_to_albums_apply', { values: { count, albums: total } })
-    : $t('frameleaf_bulk_add_to_album_apply', { values: { count } })}
+  title={moveFrom ? $t('frameleaf_bulk_move_to_album_title', { values: { count } }) : $t('frameleaf_bulk_add_to_album')}
+  submitLabel={moveFrom
+    ? $t('frameleaf_bulk_move_to_album_apply', { values: { count } })
+    : total > 1
+      ? $t('frameleaf_bulk_add_to_albums_apply', { values: { count, albums: total } })
+      : $t('frameleaf_bulk_add_to_album_apply', { values: { count } })}
   valid={total > 0}
   {preview}
   waitForSubmit
@@ -288,8 +321,8 @@
       bind:this={searchInput}
       oninput={onSearch}
       onkeydown={onSearchKeydown}
-      placeholder={$t('frameleaf_bulk_album_search_or_new')}
-      aria-label={$t('frameleaf_bulk_album_search_or_new')}
+      placeholder={moveFrom ? $t('frameleaf_album_merge_search') : $t('frameleaf_bulk_album_search_or_new')}
+      aria-label={moveFrom ? $t('frameleaf_album_merge_search') : $t('frameleaf_bulk_album_search_or_new')}
       autocomplete="off"
       disabled={status === 'failed'}
       data-initial-focus
@@ -310,7 +343,7 @@
             <span class="name">{$t('frameleaf_bulk_album_new', { values: { name: typed } })}</span>
           </button>
         </li>
-      {:else if !typed}
+      {:else if !typed && !moveFrom}
         <!-- FL-1814: New album is always offered, as the approved picker does; it asks for the name in the search field. -->
         <li>
           <button type="button" class="row create" onclick={() => searchInput?.focus()}>
@@ -363,9 +396,15 @@
     {/if}
   </ul>
   <p class="summary" aria-live="polite">
-    {total > 0
-      ? $t('frameleaf_bulk_album_adding_to', { values: { names: chosenNames.join(', ') } })
-      : $t('frameleaf_bulk_album_choose')}
+    {#if moveFrom}
+      {total > 0
+        ? $t('frameleaf_bulk_move_to_album_summary', { values: { from: sourceName, to: chosenNames[0] } })
+        : $t('frameleaf_bulk_move_to_album_choose')}
+    {:else}
+      {total > 0
+        ? $t('frameleaf_bulk_album_adding_to', { values: { names: chosenNames.join(', ') } })
+        : $t('frameleaf_bulk_album_choose')}
+    {/if}
   </p>
 </BulkFormDialog>
 
@@ -398,7 +437,7 @@
   ul {
     display: grid;
     align-content: start;
-    gap: 2px;
+    gap: var(--fl-space-half);
     list-style: none;
     margin: 0;
     padding: var(--fl-space-1);

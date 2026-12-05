@@ -265,7 +265,7 @@
   .fl-dr-table-grid {
     display: grid;
     grid-template-columns: 88px repeat(var(--copies), minmax(200px, 1fr));
-    column-gap: 14px;
+    column-gap: var(--fl-space-4);
     min-height: 0;
     margin: 0;
   }
@@ -341,7 +341,7 @@
     background: var(--fl-accent);
   }
   .fl-dr-copy.trash .fl-dr-mark {
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: var(--fl-danger);
   }
   .fl-dr-index {

@@ -646,7 +646,7 @@
     padding: 0 0.25rem;
     font-size: 11px;
     line-height: 1.4;
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: rgb(0 0 0 / 60%);
     border-radius: 4px;
   }

@@ -759,7 +759,7 @@
     width: 18px;
     height: 18px;
     min-height: 0;
-    margin: 2px 0 0;
+    margin: var(--fl-space-half) 0 0;
     accent-color: var(--fl-accent);
   }
   .choice strong,

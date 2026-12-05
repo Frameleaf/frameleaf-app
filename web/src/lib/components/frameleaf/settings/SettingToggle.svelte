@@ -72,14 +72,14 @@
     justify-content: space-between;
     gap: var(--fl-space-4);
     width: 100%;
-    padding: 14px 0;
+    padding: var(--fl-space-4) 0;
     border-top: 1px solid var(--fl-border);
   }
   .field:first-child {
     border-top: 0;
   }
   .field.edited {
-    margin-inline-start: -12px;
+    margin-inline-start: calc(-1 * var(--fl-space-3));
     padding-inline-start: var(--fl-space-3);
     box-shadow: inset 3px 0 var(--fl-warning);
   }
@@ -98,12 +98,12 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .unsaved {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--fl-space-2);
     color: var(--fl-warning);
     font-size: 11px;
     font-weight: 600;

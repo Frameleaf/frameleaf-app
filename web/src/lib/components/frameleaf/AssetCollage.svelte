@@ -48,7 +48,7 @@
     grid-template-columns: 1fr 1fr;
     grid-auto-rows: 1fr;
     aspect-ratio: var(--fl-collage-aspect, 4 / 3);
-    gap: 2px;
+    gap: var(--fl-space-half);
     overflow: hidden;
     background: var(--fl-collage-gap, var(--fl-border));
   }
@@ -79,7 +79,7 @@
     position: absolute;
     right: 8px;
     bottom: 8px;
-    padding: 3px var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: color-mix(in srgb, black, transparent 33%);
     color: white;

@@ -6,7 +6,7 @@
 | Directions | none |
 | Duration (frames) | default 30, min 10, max 90 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 A cross dissolve computed in linear light (FL-1564), the way film and the "film dissolve" of other editors blend: bright areas of the incoming clip come through sooner and dark areas linger less than in the ordinary cross dissolve. Nothing moves.
@@ -34,6 +34,9 @@ None.
 
 ## Alpha
 Alpha mixes linearly with t. The result is converted to straight alpha per [T2].
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. Its own DEC and ENC then act on that encoding, so the mix is of linear light, as the page intends; DEC still applies max(x, 0), so a negative (wide-gamut) component becomes 0 during the dissolve.
 
 ## Notes
 - Endpoints (SDR float route): p = 0 gives A and p = 1 gives B, within the binary32 round trip of DEC and ENC (about 10⁻⁶).

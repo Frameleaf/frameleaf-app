@@ -238,7 +238,7 @@
     display: grid;
     /* The column is the list's own width, so a long name is cut with an ellipsis and its count stays in view. */
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    gap: var(--fl-space-half);
     max-height: 360px;
     margin: 0;
     padding: 0;
@@ -304,7 +304,7 @@
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-sm);
     background: var(--fl-raised);
     color: var(--fl-muted);

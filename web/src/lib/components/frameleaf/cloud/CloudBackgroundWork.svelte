@@ -83,7 +83,7 @@
 
 <style>
   .cloud-background-work {
-    margin: var(--fl-space-3) 0 18px;
+    margin: var(--fl-space-3) 0 var(--fl-space-5);
   }
   .cloud-background-work h2 {
     margin: 0 0 var(--fl-space-2);

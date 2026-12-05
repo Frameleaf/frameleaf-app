@@ -3332,6 +3332,12 @@ function applySettings(state, sequenceId, settings, timing) {
       ...(settings.height === undefined ? {} : { height: settings.height }),
       ...(settings.rate ? { fps: to, frameRate: { ...settings.rate } } : {}),
     };
+    const timecode = state.metadata.timecode;
+    if (timecode && Number.isSafeInteger(timecode.startFrame) && timecode.startFrame >= 0 && to !== undefined && !sameRate(to, from)) {
+      const { timecode: _previous, ...rest } = state.metadata;
+      const next = retimeSequenceTimecode(timecode, from, to);
+      state.metadata = next ? { ...rest, timecode: next } : rest;
+    }
   } else {
     if (!composition) invalid(`sequenceId: sequence "${sequenceId}" does not exist`);
     const from = composition.fps;
@@ -3766,6 +3772,41 @@ Object.assign(commands, {
  * Apply a batch of envelopes to a graph in normal form, as section 7.2 says: all or nothing,
  * with the first failing envelope's index and reason.
  */
+/**
+ * Protocol 14.3.7: the sequence start at a new rate keeps its label. Labels count on round(fps); a
+ * drop-frame label (29.97, 59.94) skips frame numbers below `drop` in each minute but every tenth.
+ */
+const timecodeDrop = (fps, dropFrame) =>
+  dropFrame && [30_000, 60_000].some((num) => Math.abs(fps - num / 1001) < 1e-6) ? (Math.round(fps) / 30) * 2 : 0;
+function timecodeLabel(frames, fps, dropFrame) {
+  const nominal = Math.round(fps);
+  const drop = timecodeDrop(fps, dropFrame);
+  const day = nominal * 86_400 - drop * 1296;
+  let count = ((frames % day) + day) % day;
+  if (drop > 0) {
+    const ten = nominal * 600 - drop * 9;
+    const minute = nominal * 60 - drop;
+    const rest = count % ten;
+    count += drop * 9 * Math.floor(count / ten) + (rest > drop ? drop * Math.floor((rest - drop) / minute) : 0);
+  }
+  const seconds = Math.floor(count / nominal);
+  return [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60, count % nominal];
+}
+function timecodeFrames([hours, minutes, seconds, frame], fps, dropFrame) {
+  const drop = timecodeDrop(fps, dropFrame);
+  const total = hours * 60 + minutes;
+  return (hours * 3600 + minutes * 60 + seconds) * Math.round(fps) + frame - drop * (total - Math.floor(total / 10));
+}
+export function retimeSequenceTimecode(timecode, from, to) {
+  const keep = timecode.dropFrame === true;
+  const [hours, minutes, seconds, frames] = timecodeLabel(timecode.startFrame, from, keep);
+  let frame = Math.floor((frames * Math.round(to)) / Math.round(from));
+  const drop = timecodeDrop(to, keep);
+  if (drop > 0 && seconds === 0 && minutes % 10 !== 0 && frame < drop) frame = drop;
+  const startFrame = timecodeFrames([hours, minutes, seconds, frame], to, keep);
+  return startFrame === 0 && !keep ? null : { startFrame, ...(keep ? { dropFrame: true } : {}) };
+}
+
 export function applyBatch(graph, envelopes, media = []) {
   const state = open(graph, media);
   for (const [index, envelope] of envelopes.entries()) {

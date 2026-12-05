@@ -2,8 +2,8 @@
   "limits": {
     "/": 457510,
     "/(user)/activity": 712914,
-    "/(user)/albums": 762656,
-    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1018316,
+    "/(user)/albums": 778056,
+    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1019099,
     "/(user)/albums/cleanup": 691203,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 867333,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 871646,
@@ -99,7 +99,7 @@
     "/studio/[id]": 476784,
     "messages/boards": 4386,
     "messages/clients": 22054,
-    "messages/core": 181688,
+    "messages/core": 182105,
     "messages/rest": 45509,
     "messages/settings": 270313,
     "messages/studio": 12391
@@ -257,14 +257,37 @@
     },
     {
       "added": 0,
-      "bytes": 24627,
+      "bytes": 36133,
+      "date": "2026-12-05",
+      "raised": 2,
+      "reason": "FL-846: Move to album and Transfer ownership in the album menus and selection bar (dialogs load lazily)",
+      "removed": 0,
+      "routes": {
+        "/(user)/albums": 15400,
+        "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 20733
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 3917,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-846: Move to album and Transfer ownership strings in the core messages",
+      "removed": 0,
+      "routes": {
+        "messages/core": 3917
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 1177,
       "date": "2026-12-05",
       "raised": 2,
       "reason": "FL-934: folder cards gain a menu with \"Don't look for faces here\" and its question; the core messages gain the Folders and Faces & identity strings",
       "removed": 0,
       "routes": {
-        "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 20604,
-        "messages/core": 4023
+        "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 654,
+        "messages/core": 523
       }
     }
   ]
