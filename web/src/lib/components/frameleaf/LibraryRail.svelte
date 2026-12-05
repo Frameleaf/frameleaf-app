@@ -1827,7 +1827,7 @@
     padding-inline-start: var(--fl-space-2);
   }
   .fl-album-rows .nested-branch > .fl-nested {
-    padding-inline-start: var(--fl-space-16);
+    padding-inline-start: 58px; /* fl-tokens-allow: the icon column, 42px plus one 16px level */
   }
   .fl-album-rows .nested-branch .nested-branch {
     margin-inline-start: var(--fl-space-4);
@@ -2171,7 +2171,7 @@
     box-shadow: inset -3px 0 var(--fl-accent);
   }
   .fl-nested {
-    padding-inline-start: var(--fl-space-12);
+    padding-inline-start: 42px; /* fl-tokens-allow: the icon column, lined up with rows that have a twisty (8 + 28 + 2 + 4) */
   }
   /* Rename in place (approved design, 2026-11-04): the row keeps its height and icon. */
   .fl-renaming,

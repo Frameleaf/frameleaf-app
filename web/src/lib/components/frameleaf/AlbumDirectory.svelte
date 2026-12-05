@@ -1602,7 +1602,7 @@
   }
   .tile-placeholder.grid {
     aspect-ratio: 1;
-    margin-block-end: calc(var(--fl-space-2) + 1.3 * var(--fl-font-size) + var(--fl-space-1) + var(--fl-space-8));
+    margin-block-end: calc(var(--fl-space-2) + 1.3 * var(--fl-font-size) + var(--fl-space-1) + 28px); /* fl-tokens-allow: AlbumTile meta row height, not spacing */
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
   }
@@ -1684,7 +1684,7 @@
     }
   }
   /* The prototype's segmented pill (collections.css .al-view): raised track, the chosen view lifted. */
-  /* 44px overall like every control beside it (48 on touch): the track's 3px inset plus 38px segments. */
+  /* 44px overall like every control beside it (48 on touch): the track's 4px inset plus 36px segments. */
   .view {
     display: inline-flex;
     box-sizing: border-box;
@@ -1697,8 +1697,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    /* The track is the control height: its buttons are that less its 3px padding either side. */
-    min-height: calc(var(--fl-control-height) - 6px);
+    /* The track is the control height: its buttons are that less its padding either side. */
+    min-height: calc(var(--fl-control-height) - 2 * var(--fl-space-1));
     padding: 0 0.625rem;
     border: 0;
     border-radius: var(--fl-radius-pill);
@@ -1707,7 +1707,7 @@
   }
   @media (pointer: coarse) {
     .view button {
-      min-height: 42px;
+      min-height: 40px;
     }
   }
   .view button:hover {

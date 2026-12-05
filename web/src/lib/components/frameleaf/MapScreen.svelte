@@ -1686,7 +1686,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);
-    min-height: 30px;
+    min-height: 32px;
     padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-panel);
@@ -1730,8 +1730,8 @@
     }
     .tools {
       top: auto;
-      /* The legend's foot, its 30px and 8px between them. */
-      bottom: calc(var(--fl-space-3) + var(--fl-space-8) + 30px + var(--fl-space-2));
+      /* The legend's foot, its 32px and 8px between them. */
+      bottom: calc(var(--fl-space-3) + var(--fl-space-8) + 32px + var(--fl-space-2));
       flex-direction: row;
     }
     /* With the column gone, "Search this area" sits under the in-view chip instead of over it. */

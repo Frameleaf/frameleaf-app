@@ -197,7 +197,7 @@
     place-items: center;
     width: 32px;
     height: 32px;
-    margin-inline-start: calc(-1 * var(--fl-space-2));
+    margin-inline-start: -6px; /* fl-tokens-allow: cancels the 20px circle's inset in its 32px box, (32 - 20) / 2 */
     cursor: pointer;
     opacity: 0;
     transition: opacity var(--fl-motion-fast) var(--fl-ease);

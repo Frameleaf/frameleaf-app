@@ -154,7 +154,7 @@
     }
     .dates {
       flex: 1 1 100%;
-      padding-inline-start: var(--fl-space-16);
+      padding-inline-start: 52px; /* fl-tokens-allow: lines up with the text after the 40px thumbnail and its 12px gap */
     }
   }
 </style>

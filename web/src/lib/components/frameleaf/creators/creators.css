@@ -321,7 +321,7 @@
   max-width: 180px;
   height: 36px;
   min-height: 36px;
-  margin-inline-start: var(--fl-space-8);
+  margin-inline-start: 26px; /* fl-tokens-allow: lines up with the label after the 18px radio and its 8px gap */
   padding: 0 var(--fl-space-2);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);

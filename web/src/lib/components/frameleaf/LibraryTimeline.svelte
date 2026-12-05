@@ -2116,7 +2116,7 @@
       flex: 1 1 calc(100% - 40px);
     }
     .fl-dates-notice > :global(button) {
-      margin-inline-start: var(--fl-space-8);
+      margin-inline-start: 30px; /* fl-tokens-allow: lines up with the text after the 18px icon and its 12px gap */
     }
   }
   .fl-grouping-hint {
