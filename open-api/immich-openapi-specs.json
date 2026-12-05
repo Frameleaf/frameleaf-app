@@ -25291,7 +25291,7 @@
         "x-immich-state": "Beta"
       },
       "post": {
-        "description": "Work out what making an album, adding to one, tagging, favouriting or culling bursts would change for a frozen list of items, and store it as a proposal. Nothing in the library changes: the answer is the count, a sample of the items and what was left out. Locked items and other people’s items are always left out; no change deletes or trashes anything.",
+        "description": "Work out what making an album, adding to one, tagging, favouriting, culling bursts, moving to Locked, sharing with a partner or making a movie would change for a frozen list of items, and store it as a proposal. Nothing in the library changes: the answer is the count, a sample of the items and what was left out. Locked items and other people’s items are always left out; no change deletes or trashes library items. A move to Locked answers `needsUnlock` while the session is not unlocked with the PIN.",
         "operationId": "proposeAssistantAction",
         "parameters": [],
         "requestBody": {
@@ -25347,7 +25347,7 @@
     },
     "/assistant/actions/{id}/apply": {
       "post": {
-        "description": "Carry out a proposal. Only the account that owns the proposal can confirm it, and only with `confirm: true`. The change runs as a background job listed in Activity; what each item was before is recorded so the change can be undone.",
+        "description": "Carry out a proposal. Only the account that owns the proposal can confirm it, and only with `confirm: true`. The change runs as a background job listed in Activity; what each item was before is recorded so the change can be undone. A move to Locked is confirmed only from a session unlocked with the PIN (401 otherwise). A share with a partner is written at once, with no job; a movie is the Make a movie job (`/studio/movies/{id}`).",
         "operationId": "applyAssistantAction",
         "parameters": [
           {
@@ -25414,7 +25414,7 @@
     },
     "/assistant/actions/{id}/undo": {
       "post": {
-        "description": "Put back what a confirmed change did, within 30 days. Each item is restored only if it is still as the change left it; anything changed since is left alone and reported in `undo.skipped`. An album the change made is removed only when it holds nothing else.",
+        "description": "Put back what a confirmed change did, within 30 days. Each item is restored only if it is still as the change left it; anything changed since is left alone and reported in `undo.skipped`. An album the change made is removed only when it holds nothing else. Undoing a move to Locked needs a session unlocked with the PIN; undoing a share removes only the shares it added, and needs the PIN when one of the items is Locked now; undoing a movie stops it, or moves it to the Studio trash unless it was edited since.",
         "operationId": "undoAssistantAction",
         "parameters": [
           {
@@ -100663,6 +100663,18 @@
             "minLength": 1,
             "type": "string"
           },
+          "person": {
+            "description": "`share_with`: the partner, by name",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "song": {
+            "description": "`make_movie`: a song from the library, by name. Without one, music is made for the movie",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "tags": {
             "description": "`tag`: the tags, by name. A name no tag has yet becomes a new tag when the change is confirmed",
             "items": {
@@ -100673,6 +100685,11 @@
             "maxItems": 5,
             "minItems": 1,
             "type": "array"
+          },
+          "title": {
+            "description": "`make_movie`: the title at the start of the movie",
+            "maxLength": 80,
+            "type": "string"
           }
         },
         "type": "object"
@@ -100784,15 +100801,24 @@
             "type": "array"
           },
           "kind": {
-            "description": "`create_album`, `add_to_album`, `tag`, `favourite` or `cull`. Plain string; new kinds may appear",
+            "description": "`create_album`, `add_to_album`, `tag`, `favourite`, `cull`, `move_to_locked`, `share_with` or `make_movie`. Plain string; new kinds may appear",
             "type": "string"
           },
           "mediaOperationId": {
-            "description": "The background job applying the change",
+            "description": "The background job applying the change. For `make_movie` it is the movie job (`/studio/movies/{id}`); `share_with` has none",
             "format": "uuid",
             "nullable": true,
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "movieTitle": {
+            "description": "`make_movie`: the title of the movie",
+            "nullable": true,
+            "type": "string"
+          },
+          "needsUnlock": {
+            "description": "`move_to_locked`: confirming it, or undoing it, needs this session unlocked with the PIN first. Never applied without it",
+            "type": "boolean"
           },
           "question": {
             "description": "The question the change came from",
@@ -100808,6 +100834,11 @@
             },
             "type": "array"
           },
+          "sharedWith": {
+            "description": "`share_with`: the partner the items are shared with",
+            "nullable": true,
+            "type": "string"
+          },
           "skipped": {
             "description": "Items that were asked for and left out, and why",
             "items": {
@@ -100817,6 +100848,13 @@
           },
           "status": {
             "description": "`proposed`, `applied`, `undone` or `expired`. Plain string; new values may appear",
+            "type": "string"
+          },
+          "studioProjectId": {
+            "description": "`make_movie`: the Studio project the movie is saved in, once it is made",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
           "tags": {
@@ -100905,7 +100943,7 @@
             "type": "integer"
           },
           "reason": {
-            "description": "Why items were left out: `not_found` (not yours, in the trash or gone), `locked` (Locked or hidden by a Locked rule), `already_done`, `kept` (the best of a burst), `not_in_burst`, `not_scored`, `not_applied` (the change never reached it), `changed_since` (changed after the change was applied) or `album_gone`. Plain string; new reasons may appear",
+            "description": "Why items were left out: `not_found` (not yours, in the trash or gone), `locked` (Locked or hidden by a Locked rule), `already_done`, `kept` (the best of a burst), `not_in_burst`, `not_scored`, `not_applied` (the change never reached it), `changed_since` (changed after the change was applied), `album_gone`, `too_many` (past the most one movie is made from) or `edited_since` (the movie was edited after it was made, so undo kept it). Plain string; new reasons may appear",
             "type": "string"
           },
           "sampleAssetIds": {
@@ -100926,13 +100964,16 @@
         "type": "object"
       },
       "AssistantActionTool": {
-        "description": "The change to propose: make an album, add to an album, tag, favourite, or cull bursts",
+        "description": "The change to propose: make an album, add to an album, tag, favourite, cull bursts, move to Locked, share with a partner, or make a movie",
         "enum": [
           "create_album",
           "add_to_album",
           "tag",
           "favourite",
-          "cull"
+          "cull",
+          "move_to_locked",
+          "share_with",
+          "make_movie"
         ],
         "type": "string"
       },
@@ -100950,6 +100991,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "movieRemoved": {
+            "description": "`make_movie`: the movie was stopped or moved to the Studio trash, because nobody had edited it",
+            "type": "boolean"
           },
           "restored": {
             "description": "How many items are being put back exactly as they were",

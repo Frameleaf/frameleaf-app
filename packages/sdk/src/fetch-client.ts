@@ -8672,7 +8672,7 @@ export type AssetWaveformResponseDto = {
 export type AssistantActionSkippedDto = {
     /** How many items */
     count: number;
-    /** Why items were left out: `not_found` (not yours, in the trash or gone), `locked` (Locked or hidden by a Locked rule), `already_done`, `kept` (the best of a burst), `not_in_burst`, `not_scored`, `not_applied` (the change never reached it), `changed_since` (changed after the change was applied) or `album_gone`. Plain string; new reasons may appear */
+    /** Why items were left out: `not_found` (not yours, in the trash or gone), `locked` (Locked or hidden by a Locked rule), `already_done`, `kept` (the best of a burst), `not_in_burst`, `not_scored`, `not_applied` (the change never reached it), `changed_since` (changed after the change was applied), `album_gone`, `too_many` (past the most one movie is made from) or `edited_since` (the movie was edited after it was made, so undo kept it). Plain string; new reasons may appear */
     reason: string;
     /** A few of them */
     sampleAssetIds: string[];
@@ -8682,6 +8682,8 @@ export type AssistantActionUndoDto = {
     albumRemoved: boolean;
     /** The background jobs putting the items back */
     mediaOperationIds: string[];
+    /** `make_movie`: the movie was stopped or moved to the Studio trash, because nobody had edited it */
+    movieRemoved?: boolean;
     /** How many items are being put back exactly as they were */
     restored: number;
     /** What undo left alone, and why */
@@ -8706,18 +8708,26 @@ export type AssistantActionResponseDto = {
     id: string;
     /** `cull`: a few of the frames that are kept */
     keptAssetIds: string[];
-    /** `create_album`, `add_to_album`, `tag`, `favourite` or `cull`. Plain string; new kinds may appear */
+    /** `create_album`, `add_to_album`, `tag`, `favourite`, `cull`, `move_to_locked`, `share_with` or `make_movie`. Plain string; new kinds may appear */
     kind: string;
-    /** The background job applying the change */
+    /** The background job applying the change. For `make_movie` it is the movie job (`/studio/movies/{id}`); `share_with` has none */
     mediaOperationId: string | null;
+    /** `make_movie`: the title of the movie */
+    movieTitle?: string | null;
+    /** `move_to_locked`: confirming it, or undoing it, needs this session unlocked with the PIN first. Never applied without it */
+    needsUnlock?: boolean;
     /** The question the change came from */
     question: string | null;
     /** A few of the items the change covers */
     sampleAssetIds: string[];
+    /** `share_with`: the partner the items are shared with */
+    sharedWith?: string | null;
     /** Items that were asked for and left out, and why */
     skipped: AssistantActionSkippedDto[];
     /** `proposed`, `applied`, `undone` or `expired`. Plain string; new values may appear */
     status: string;
+    /** `make_movie`: the Studio project the movie is saved in, once it is made */
+    studioProjectId?: string | null;
     /** The tags written */
     tags: string[];
     /** How many items the change covers */
@@ -8744,8 +8754,14 @@ export type AssistantActionArgumentsDto = {
     description?: string;
     /** `create_album`: the name of the new album */
     name?: string;
+    /** `share_with`: the partner, by name */
+    person?: string;
+    /** `make_movie`: a song from the library, by name. Without one, music is made for the movie */
+    song?: string;
     /** `tag`: the tags, by name. A name no tag has yet becomes a new tag when the change is confirmed */
     tags?: string[];
+    /** `make_movie`: the title at the start of the movie */
+    title?: string;
 };
 export type AssistantActionProposeDto = {
     arguments?: AssistantActionArgumentsDto;
@@ -49407,7 +49423,10 @@ export enum AssistantActionTool {
     AddToAlbum = "add_to_album",
     Tag = "tag",
     Favourite = "favourite",
-    Cull = "cull"
+    Cull = "cull",
+    MoveToLocked = "move_to_locked",
+    ShareWith = "share_with",
+    MakeMovie = "make_movie"
 }
 export enum AssistantMediaType {
     Image = "IMAGE",

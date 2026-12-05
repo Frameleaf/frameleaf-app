@@ -9,6 +9,7 @@ import {
   AssistantActionSkipped,
   AssistantActionUndo,
 } from 'src/dtos/assistant.dto.js';
+import { StudioMovieResultSchema } from 'src/dtos/studio-movie.dto.js';
 import {
   AccountEventAction,
   AssetType,
@@ -26,19 +27,28 @@ import {
   AssistantActionItem,
   AssistantActionRepository,
 } from 'src/repositories/assistant-action.repository.js';
+import { ItemShareRepository } from 'src/repositories/item-share.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
+import { PartnerRepository } from 'src/repositories/partner.repository.js';
+import { StudioProjectRepository } from 'src/repositories/studio-project.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { AssistantService } from 'src/services/assistant.service.js';
+import { ItemShareService } from 'src/services/item-share.service.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
+import { StudioMovieService, studioMovieClientId } from 'src/services/studio-movie.service.js';
+import { StudioProjectService } from 'src/services/studio-project.service.js';
 import { TagService } from 'src/services/tag.service.js';
-import { checkAccess, isGranted } from 'src/utils/access.js';
+import { checkAccess, isGranted, requireElevatedPermission } from 'src/utils/access.js';
 import {
   ASSISTANT_ACTION_PROPOSAL_HOURS,
   ASSISTANT_ACTION_SAMPLE_SIZE,
   ASSISTANT_ACTION_UNDO_DAYS,
+  ASSISTANT_MOVIE_LENGTH_SECONDS,
+  ASSISTANT_MOVIE_MAX_ITEMS,
+  ASSISTANT_MOVIE_MOOD,
   ASSISTANT_REJECTED_RATING,
   AssistantActionStatus,
   AssistantActionTool,
@@ -74,7 +84,20 @@ type ActionPlan = {
   /** `cull`: the frames kept, and how many bursts are thinned out. */
   keepIds?: string[];
   bursts?: number;
+  /** `share_with`: the partner the items are shared with. */
+  partner?: { id: string; name: string };
+  /** `make_movie`: its title and the song it is cut to; music is made for it when there is none. */
+  movie?: { title: string | null; song: { id: string; name: string } | null };
 };
+
+/** What a change is made to, besides its items. */
+type Target = Pick<ActionPlan, 'album' | 'tags' | 'partner' | 'movie'>;
+
+/** What undo and the answers need of a finished movie job's result. */
+const MovieMadeSchema = StudioMovieResultSchema.pick({ projectId: true, revision: true });
+
+/** The tools whose change is not one durable bulk job. */
+const isBulkTool = (tool: AssistantActionTool) => tool !== 'share_with' && tool !== 'make_movie';
 
 /** What the items were before the change, as stored in `assistant_action.before`. */
 type ActionBefore = {
@@ -97,6 +120,10 @@ const APPLY_PERMISSIONS: Record<AssistantActionTool, Permission[]> = {
   tag: [Permission.TagAsset, Permission.AssetUpdate],
   favourite: [Permission.AssetUpdate],
   cull: [Permission.AssetUpdate],
+  move_to_locked: [Permission.AssetUpdate],
+  share_with: [Permission.AssetShare],
+  // `POST /studio/movies` has no permission of its own, so only a key with every permission makes one
+  make_movie: [Permission.All],
 };
 
 /** What undoing it needs. */
@@ -106,6 +133,9 @@ const UNDO_PERMISSIONS: Record<AssistantActionTool, Permission[]> = {
   tag: [Permission.TagAsset],
   favourite: [Permission.AssetUpdate],
   cull: [Permission.AssetUpdate],
+  move_to_locked: [Permission.AssetUpdate],
+  share_with: [Permission.AssetShare],
+  make_movie: [Permission.All],
 };
 
 const fold = (value: string) =>
@@ -159,6 +189,18 @@ class SkipList {
  *   between is left alone and reported. A new album is removed only when it holds nothing else.
  * - **Locked stays out.** Locked items, items hidden by a Locked rule, Locked albums and Locked tags
  *   are never proposed, applied or undone here. No tool deletes or trashes.
+ *
+ * FL-965 adds three tools on the same rules:
+ *
+ * - `move_to_locked` locks the items (the bulk Lock). It is confirmed, and undone, only from a session
+ *   unlocked with the PIN; until then the answer says `needsUnlock`. Undo unlocks through the bulk
+ *   Unlock, which decrypts what Locked encryption sealed. An answer to a session that is not unlocked
+ *   never names a Locked item, whatever the tool.
+ * - `share_with` shares the items with one partner (either direction of a partnership) as item shares;
+ *   the partnership and its scope are not touched. Locked and rule-hidden items were left out above, so
+ *   they are shared with nobody. Undo removes only the shares this change added.
+ * - `make_movie` queues Make a movie from the items. Undo stops it if it is still being made, or moves
+ *   the Studio project to the Studio trash if nobody saved an edit to it since; otherwise it keeps it.
  */
 @Injectable()
 export class AssistantActionService {
@@ -175,6 +217,12 @@ export class AssistantActionService {
     private assets: AssetService,
     private albums: AlbumService,
     private tags: TagService,
+    private itemShares: ItemShareService,
+    private itemShareRepository: ItemShareRepository,
+    private partnerRepository: PartnerRepository,
+    private movies: StudioMovieService,
+    private studio: StudioProjectService,
+    private studioProjects: StudioProjectRepository,
   ) {
     this.logger.setContext(AssistantActionService.name);
   }
@@ -187,7 +235,7 @@ export class AssistantActionService {
     const target = await this.resolveTarget(auth, dto);
     const skipped = new SkipList();
     const items = await this.readItems(auth, [...new Set(dto.assetIds)], skipped);
-    const change = await this.changeSet(dto.tool, target, items, skipped);
+    const change = await this.changeSet(auth, dto.tool, target, items, skipped);
     const plan: ActionPlan = { tool: dto.tool, ...target, ...change, skipped: skipped.toJSON() };
 
     const action = await this.actions.create({
@@ -197,7 +245,7 @@ export class AssistantActionService {
       status: AssistantActionStatus.Proposed,
       plan,
     });
-    return this.present(action);
+    return this.presentOne(auth, action);
   }
 
   /** Carry out a proposal, for the person who owns it and only on their explicit confirmation. */
@@ -206,6 +254,10 @@ export class AssistantActionService {
     const action = await this.findOwned(auth, id);
     const plan = this.planOf(action);
     this.requirePermissions(auth, APPLY_PERMISSIONS[plan.tool]);
+    if (plan.tool === 'move_to_locked') {
+      // never applied without the PIN; the proposal said `needsUnlock`, so the client asks for it first
+      requireElevatedPermission(auth);
+    }
     if (action.status !== AssistantActionStatus.Proposed) {
       throw new BadRequestException('This change was already confirmed or has expired');
     }
@@ -221,7 +273,9 @@ export class AssistantActionService {
     const items = await this.readItems(auth, plan.assetIds, skipped);
     const target = await this.confirmTarget(auth, plan);
     const change =
-      plan.tool === 'cull' ? this.confirmCull(items, skipped) : await this.changeSet(plan.tool, target, items, skipped);
+      plan.tool === 'cull'
+        ? this.confirmCull(items, skipped)
+        : await this.changeSet(auth, plan.tool, target, items, skipped);
     if (change.assetIds.length === 0) {
       throw new BadRequestException('Nothing is left to change; every item changed since this was proposed');
     }
@@ -244,6 +298,8 @@ export class AssistantActionService {
     let createdAlbumId: string | null = null;
     const createdTagIds: string[] = [];
     let mediaOperationId: string | null = null;
+    // something reached the library: from here the change stays applied, so it can be undone
+    let started = false;
     try {
       if (plan.tool === 'create_album') {
         const album = await this.albums.create(auth, {
@@ -282,12 +338,30 @@ export class AssistantActionService {
         },
       });
 
-      const job = await this.queue(auth, id, this.applyAction(plan.tool), change.assetIds, {
-        ...(albumId && { albumId }),
-        ...(plan.tool === 'tag' && { tagIds: tags.map((tag) => tag.id!) }),
-      });
-      mediaOperationId = job;
-      await this.actions.update(id, auth.user.id, { mediaOperationId });
+      if (plan.tool === 'share_with') {
+        // one call: one transaction, so `before` is exactly what it added, and one notification
+        await this.itemShares.share(auth, { assetIds: change.assetIds, userIds: [target.partner!.id] });
+        started = true;
+      } else if (plan.tool === 'make_movie') {
+        const { title, song } = target.movie!;
+        const movie = await this.movies.create(auth, {
+          assetIds: change.assetIds,
+          lengthSeconds: ASSISTANT_MOVIE_LENGTH_SECONDS,
+          ...(song ? { music: 'song', songAssetId: song.id } : { music: 'generated', mood: ASSISTANT_MOVIE_MOOD }),
+          ...(title && { title }),
+        });
+        mediaOperationId = movie.id;
+        started = true;
+        await this.actions.update(id, auth.user.id, { mediaOperationId });
+      } else {
+        const job = await this.queue(auth, id, this.applyAction(plan.tool), change.assetIds, {
+          ...(albumId && { albumId }),
+          ...(plan.tool === 'tag' && { tagIds: tags.map((tag) => tag.id!) }),
+        });
+        mediaOperationId = job;
+        started = true;
+        await this.actions.update(id, auth.user.id, { mediaOperationId });
+      }
 
       if (plan.tool === 'cull') {
         // Rejected is a rating, which no bulk action writes; it goes through the same asset update.
@@ -296,7 +370,7 @@ export class AssistantActionService {
         }
       }
     } catch (error) {
-      if (!mediaOperationId) {
+      if (!started) {
         // Nothing was queued: take back what was made for it and leave the proposal as it was.
         await this.discardCreated(auth, createdAlbumId, createdTagIds);
         await this.actions.transition(id, auth.user.id, AssistantActionStatus.Applied, {
@@ -312,7 +386,7 @@ export class AssistantActionService {
 
     await this.record(auth, AccountEventAction.AssistantActionApplied, plan, target, change.assetIds.length);
     this.logger.log(`Assistant action ${id} (${plan.tool}) applied to ${change.assetIds.length} items`);
-    return this.present((await this.actions.get(id, auth.user.id)) ?? claimed);
+    return this.presentOne(auth, (await this.actions.get(id, auth.user.id)) ?? claimed);
   }
 
   /**
@@ -327,6 +401,10 @@ export class AssistantActionService {
     const action = await this.findOwned(auth, id);
     const plan = this.planOf(action);
     this.requirePermissions(auth, UNDO_PERMISSIONS[plan.tool]);
+    if (plan.tool === 'move_to_locked') {
+      // taking items out of Locked needs the PIN, as Unlock always does
+      requireElevatedPermission(auth);
+    }
     if (action.status !== AssistantActionStatus.Applied || !action.appliedAt || !isRecord(action.before)) {
       throw new BadRequestException('Only a change that was confirmed and not yet undone can be undone');
     }
@@ -339,13 +417,22 @@ export class AssistantActionService {
     const before = action.before as ActionBefore;
 
     const skipped = new SkipList();
-    const unreached = await this.unreachedBy(auth, action.mediaOperationId);
+    const unreached = isBulkTool(plan.tool) ? await this.unreachedBy(auth, action.mediaOperationId) : new Set<string>();
     skipped.add(
       'not_applied',
       before.assetIds.filter((assetId) => unreached.has(assetId)),
     );
     const reached = before.assetIds.filter((assetId) => !unreached.has(assetId));
-    const items = await this.readItems(auth, reached, skipped);
+    // what this change itself Locked or shared is read whether or not it is Locked now
+    const withLocked = plan.tool === 'move_to_locked' || plan.tool === 'share_with';
+    const items = await this.readItems(auth, reached, skipped, withLocked);
+    if (plan.tool === 'share_with' && !auth.session?.hasElevatedPermission) {
+      // a share of an item Locked since is taken back only from a session that may see Locked items
+      const locked = await this.assetRepository.getLockedAssetIds(items.keys().toArray());
+      if (locked.size > 0) {
+        requireElevatedPermission(auth);
+      }
+    }
 
     const claimed = await this.actions.transition(id, auth.user.id, AssistantActionStatus.Applied, {
       status: AssistantActionStatus.Undone,
@@ -476,6 +563,40 @@ export class AssistantActionService {
           await job(MediaOperationBulkAction.Unarchive, unarchive);
           break;
         }
+
+        case 'move_to_locked': {
+          const stillLocked = await this.assetRepository.getLockedAssetIds(items.keys().toArray());
+          const restore = items
+            .keys()
+            .filter((assetId) => stillLocked.has(assetId))
+            .toArray();
+          this.addChanged(skipped, items, restore);
+          await job(MediaOperationBulkAction.UnmarkSensitive, restore);
+          undo.restored = restore.length;
+          break;
+        }
+
+        case 'share_with': {
+          const partnerId = plan.partner!.id;
+          const shared = await this.sharedWith(auth.user.id, partnerId, items.keys().toArray());
+          const restore = items
+            .keys()
+            .filter((assetId) => shared.has(assetId))
+            .toArray();
+          this.addChanged(skipped, items, restore);
+          if (restore.length > 0) {
+            await this.itemShares.unshare(auth, { assetIds: restore, userIds: [partnerId] });
+            wrote = true;
+          }
+          undo.restored = restore.length;
+          break;
+        }
+
+        case 'make_movie': {
+          undo.movieRemoved = await this.removeMovie(auth, action.mediaOperationId, before.assetIds, skipped);
+          wrote = undo.movieRemoved;
+          break;
+        }
       }
     } catch (error) {
       if (!wrote) {
@@ -491,7 +612,7 @@ export class AssistantActionService {
     await this.actions.update(id, auth.user.id, { undo });
     await this.record(auth, AccountEventAction.AssistantActionUndone, plan, plan, undo.restored);
     this.logger.log(`Assistant action ${id} (${plan.tool}) undone for ${undo.restored} items`);
-    return this.present({ ...claimed, undo });
+    return this.presentOne(auth, { ...claimed, undo });
   }
 
   /** The person's own actions, newest first. */
@@ -502,7 +623,7 @@ export class AssistantActionService {
     const take = dto.take ?? PAGE_SIZE;
     // one extra row says whether an older page exists
     const rows = await this.actions.getAll(auth.user.id, { before: dto.before, take: take + 1 });
-    return { actions: rows.slice(0, take).map((row) => this.present(row)), hasMore: rows.length > take };
+    return { actions: await this.presentAll(auth, rows.slice(0, take)), hasMore: rows.length > take };
   }
 
   @OnEvent({ name: 'NightlyDatabaseCleanup' })
@@ -545,9 +666,15 @@ export class AssistantActionService {
   /**
    * These items as they are now, keyed by id: the person's own, on the timeline or archived, not in
    * the trash, not Locked and not hidden by a Locked rule (whether or not this session is unlocked).
-   * Everything else is added to `skipped`. A partner's item is never the person's own.
+   * Everything else is added to `skipped`. A partner's item is never the person's own. `withLocked` keeps
+   * Locked and rule-hidden items in: an undo reads what its own change Locked or shared.
    */
-  private async readItems(auth: AuthDto, ids: string[], skipped: SkipList): Promise<Map<string, AssistantActionItem>> {
+  private async readItems(
+    auth: AuthDto,
+    ids: string[],
+    skipped: SkipList,
+    withLocked = false,
+  ): Promise<Map<string, AssistantActionItem>> {
     const rows = await this.actions.getItems(auth.user.id, ids);
     const found = rows.map(({ id }) => id);
     const [locked, hidden] = await Promise.all([
@@ -565,7 +692,7 @@ export class AssistantActionService {
       const item = byId.get(id);
       if (!item) {
         missing.push(id);
-      } else if (locked.has(id) || hidden.has(id)) {
+      } else if (!withLocked && (locked.has(id) || hidden.has(id))) {
         withheld.push(id);
       } else {
         items.set(id, item);
@@ -577,10 +704,7 @@ export class AssistantActionService {
   }
 
   /** The album or tags a proposal names, resolved against what this person may see and write to. */
-  private async resolveTarget(
-    auth: AuthDto,
-    dto: AssistantActionProposeDto,
-  ): Promise<Pick<ActionPlan, 'album' | 'tags'>> {
+  private async resolveTarget(auth: AuthDto, dto: AssistantActionProposeDto): Promise<Target> {
     const { albumId, ...raw } = dto.arguments ?? {};
     const parsed = assistantActionToolArguments[dto.tool].safeParse(
       dto.tool === 'add_to_album' && albumId && !raw.album ? { album: albumId } : raw,
@@ -645,6 +769,39 @@ export class AssistantActionService {
         return { tags };
       }
 
+      case 'share_with': {
+        const { person } = parsed.data as { person: string };
+        const matches = (await this.partners(auth)).filter((partner) => fold(partner.name) === fold(person));
+        if (matches.length === 0) {
+          throw new BadRequestException('No partner of yours has that name');
+        }
+        if (matches.length > 1) {
+          throw new BadRequestException('More than one partner has that name');
+        }
+        return { partner: matches[0] };
+      }
+
+      case 'make_movie': {
+        const { title, song } = parsed.data as { title?: string; song?: string };
+        let chosen: { id: string; name: string } | null = null;
+        if (song) {
+          // a song is named as the person sees it, with or without its file extension
+          const stem = (value: string) => fold(value).replace(/\.[a-z0-9]{1,5}$/, '');
+          const found = await this.movies.getSongs(auth, song);
+          const exact = found.filter((candidate) => fold(candidate.name) === fold(song));
+          const matches =
+            exact.length > 0 ? exact : found.filter((candidate) => stem(candidate.name) === stem(song));
+          if (matches.length === 0) {
+            throw new BadRequestException('No song in your library has that name');
+          }
+          if (matches.length > 1) {
+            throw new BadRequestException('More than one song has that name');
+          }
+          chosen = { id: matches[0].id, name: matches[0].name };
+        }
+        return { movie: { title: title || null, song: chosen } };
+      }
+
       default: {
         return {};
       }
@@ -652,7 +809,7 @@ export class AssistantActionService {
   }
 
   /** At confirmation: the album or tags of the plan are still there and still writable. */
-  private async confirmTarget(auth: AuthDto, plan: ActionPlan): Promise<Pick<ActionPlan, 'album' | 'tags'>> {
+  private async confirmTarget(auth: AuthDto, plan: ActionPlan): Promise<Target> {
     if (plan.tool === 'add_to_album') {
       const album = plan.album?.id ? await this.albums.get(auth, plan.album.id).catch(() => null) : null;
       if (!album) {
@@ -677,7 +834,84 @@ export class AssistantActionService {
         }
       }
     }
-    return { ...(plan.album && { album: { ...plan.album } }), ...(tags.length > 0 && { tags }) };
+    if (plan.tool === 'share_with') {
+      const partners = await this.partners(auth);
+      if (!plan.partner || !partners.some(({ id }) => id === plan.partner!.id)) {
+        throw new BadRequestException('That person is no longer your partner');
+      }
+    }
+    return {
+      ...(plan.album && { album: { ...plan.album } }),
+      ...(tags.length > 0 && { tags }),
+      ...(plan.partner && { partner: { ...plan.partner } }),
+      ...(plan.movie && { movie: { ...plan.movie } }),
+    };
+  }
+
+  /** The people in a partnership with this person, either way round, by id. */
+  private async partners(auth: AuthDto): Promise<{ id: string; name: string }[]> {
+    const people = new Map<string, string>();
+    for (const row of await this.partnerRepository.getAll(auth.user.id)) {
+      // a partnership with a deleted account is not one
+      if (!row.sharedBy || !row.sharedWith) {
+        continue;
+      }
+      const other = row.sharedById === auth.user.id ? row.sharedWith : row.sharedBy;
+      people.set(other.id, other.name);
+    }
+    return [...people].map(([id, name]) => ({ id, name }));
+  }
+
+  /** Which of these items of the owner are shared with this person already. */
+  private async sharedWith(ownerId: string, userId: string, assetIds: string[]): Promise<Set<string>> {
+    const shares = await this.itemShareRepository.getForAssets(ownerId, assetIds);
+    return new Set(shares.filter((share) => share.sharedWithId === userId).map((share) => share.assetId));
+  }
+
+  /**
+   * `make_movie` undo: stop the movie if it is still being made, or move its project to the Studio
+   * trash if nobody saved an edit to it since it was made. An edited movie is kept and reported.
+   */
+  private async removeMovie(
+    auth: AuthDto,
+    jobId: string | null,
+    assetIds: string[],
+    skipped: SkipList,
+  ): Promise<boolean> {
+    let job = jobId ? await this.operationRepository.getForOwner(jobId, auth.user.id) : undefined;
+    if (job && isActiveMediaOperation(job.status as MediaOperationStatus)) {
+      // `cancel` answers the settled state when the movie finished in the meantime
+      await this.operations.cancel(auth, job.id).catch((error: unknown) => {
+        this.logger.debug(`Movie ${job!.id} was not stopped before undo: ${error}`);
+      });
+      job = await this.operationRepository.getForOwner(job.id, auth.user.id);
+      if (job && job.status !== MediaOperationStatus.Completed) {
+        // stopped: the worker makes the project first, so one it began holds no saved movie yet
+        // ponytail: a worker that creates it after this read leaves an empty project on the shelf
+        const begun = await this.studioProjects.getByCreateRequestKey(auth.user.id, studioMovieClientId(job.id));
+        if (begun && !begun.deletedAt && begun.currentRevision === 0) {
+          await this.studio.remove(auth, begun.id);
+        }
+        return true;
+      }
+    }
+    const result =
+      job?.status === MediaOperationStatus.Completed ? MovieMadeSchema.safeParse(job.result) : undefined;
+    if (!result?.success) {
+      // never made (failed or stopped), or gone: there is nothing to take away
+      return false;
+    }
+    const { projectId, revision } = result.data;
+    const project = await this.studio.requireOwnedProject(auth, projectId, 'Not your movie').catch(() => null);
+    if (!project || project.deletedAt) {
+      return false;
+    }
+    if (project.currentRevision !== revision) {
+      skipped.add('edited_since', assetIds);
+      return false;
+    }
+    await this.studio.remove(auth, projectId);
+    return true;
   }
 
   /** A Locked album locks what is added to it and a smart album fills itself: neither is written to here. */
@@ -700,16 +934,30 @@ export class AssistantActionService {
 
   /** Which of the readable items the change would actually change; the rest are added to `skipped`. */
   private async changeSet(
+    auth: AuthDto,
     tool: AssistantActionTool,
-    target: Pick<ActionPlan, 'album' | 'tags'>,
+    target: Target,
     items: Map<string, AssistantActionItem>,
     skipped: SkipList,
   ): Promise<Pick<ActionPlan, 'assetIds' | 'keepIds' | 'bursts'>> {
     const ids = items.keys().toArray();
     let change: Set<string>;
     switch (tool) {
-      case 'create_album': {
+      case 'create_album':
+      case 'move_to_locked': {
+        // what is Locked already, or hidden by a Locked rule, was left out by `readItems`
         return { assetIds: ids };
+      }
+
+      case 'make_movie': {
+        skipped.add('too_many', ids.slice(ASSISTANT_MOVIE_MAX_ITEMS));
+        return { assetIds: ids.slice(0, ASSISTANT_MOVIE_MAX_ITEMS) };
+      }
+
+      case 'share_with': {
+        const shared = await this.sharedWith(auth.user.id, target.partner!.id, ids);
+        change = new Set(ids.filter((id) => !shared.has(id)));
+        break;
       }
 
       case 'favourite': {
@@ -805,6 +1053,12 @@ export class AssistantActionService {
       case 'cull': {
         return MediaOperationBulkAction.Archive;
       }
+      case 'move_to_locked': {
+        return MediaOperationBulkAction.MarkSensitive;
+      }
+      default: {
+        throw new Error(`${tool} is not a bulk change`);
+      }
     }
   }
 
@@ -878,11 +1132,14 @@ export class AssistantActionService {
     auth: AuthDto,
     action: AccountEventAction,
     plan: ActionPlan,
-    target: Pick<ActionPlan, 'album' | 'tags'>,
+    target: Target,
     count: number,
   ) {
     const subject =
-      target.album?.name ?? (target.tags?.length ? target.tags.map(({ name }) => name).join(', ') : auth.user.name);
+      target.album?.name ??
+      target.partner?.name ??
+      target.movie?.title ??
+      (target.tags?.length ? target.tags.map(({ name }) => name).join(', ') : auth.user.name);
     try {
       await this.accountEvents.create({
         userId: auth.user.id,
@@ -896,7 +1153,62 @@ export class AssistantActionService {
     }
   }
 
-  private present(action: AssistantAction): AssistantActionResponseDto {
+  private async presentOne(auth: AuthDto, action: AssistantAction): Promise<AssistantActionResponseDto> {
+    const [response] = await this.presentAll(auth, [action]);
+    return response;
+  }
+
+  /**
+   * The answers, for this session. One not unlocked with the PIN is never told which items are Locked
+   * or hidden by a Locked rule now: they leave every sample (the counts stay). A movie names its Studio
+   * project once it is made.
+   */
+  private async presentAll(auth: AuthDto, actions: AssistantAction[]): Promise<AssistantActionResponseDto[]> {
+    const elevated = auth.session?.hasElevatedPermission === true;
+    const responses = actions.map((action) => this.present(action, elevated));
+
+    if (!elevated) {
+      const ids = [
+        ...new Set(
+          responses.flatMap((response) => [
+            ...response.sampleAssetIds,
+            ...response.keptAssetIds,
+            ...response.skipped.flatMap(({ sampleAssetIds }) => sampleAssetIds),
+            ...(response.undo?.skipped ?? []).flatMap(({ sampleAssetIds }) => sampleAssetIds),
+          ]),
+        ),
+      ];
+      if (ids.length > 0) {
+        const [locked, hidden] = await Promise.all([
+          this.assetRepository.getLockedAssetIds(ids),
+          this.assetRepository.getHiddenContentAssetIds(ids, {
+            hiddenContent: auth.suppressedContent,
+            ...everyOwnersRules,
+          }),
+        ]);
+        const shown = (list: string[]) => list.filter((id) => !locked.has(id) && !hidden.has(id));
+        for (const response of responses) {
+          response.sampleAssetIds = shown(response.sampleAssetIds);
+          response.keptAssetIds = shown(response.keptAssetIds);
+          for (const entry of [...response.skipped, ...(response.undo?.skipped ?? [])]) {
+            entry.sampleAssetIds = shown(entry.sampleAssetIds);
+          }
+        }
+      }
+    }
+
+    for (const response of responses) {
+      if (response.kind === 'make_movie' && response.mediaOperationId) {
+        const job = await this.operationRepository.getForOwner(response.mediaOperationId, auth.user.id);
+        const result =
+          job?.status === MediaOperationStatus.Completed ? MovieMadeSchema.safeParse(job.result) : undefined;
+        response.studioProjectId = result?.success ? result.data.projectId : null;
+      }
+    }
+    return responses;
+  }
+
+  private present(action: AssistantAction, elevated: boolean): AssistantActionResponseDto {
     const plan = (isRecord(action.plan) ? action.plan : {}) as Partial<ActionPlan>;
     const before = (isRecord(action.before) ? action.before : undefined) as Partial<ActionBefore> | undefined;
     const undo = (isRecord(action.undo) ? action.undo : undefined) as AssistantActionUndo | undefined;
@@ -917,7 +1229,7 @@ export class AssistantActionService {
       question: action.question,
       total: assetIds.length,
       sampleAssetIds: assetIds.slice(0, ASSISTANT_ACTION_SAMPLE_SIZE),
-      skipped: before?.skipped ?? plan.skipped ?? [],
+      skipped: (before?.skipped ?? plan.skipped ?? []).map((entry) => ({ ...entry })),
       albumId: action.createdAlbumId ?? plan.album?.id ?? null,
       albumName: plan.album?.name ?? null,
       tags: (plan.tags ?? []).map(({ name }) => name),
@@ -929,7 +1241,13 @@ export class AssistantActionService {
       undoneAt: toIso(action.undoneAt),
       undoExpiresAt: toIso(undoExpiresAt),
       canUndo: status === AssistantActionStatus.Applied,
-      undo: undo ?? null,
+      undo: undo ? { ...undo, skipped: undo.skipped.map((entry) => ({ ...entry })) } : null,
+      ...(action.kind === 'move_to_locked' && {
+        needsUnlock:
+          !elevated && (status === AssistantActionStatus.Proposed || status === AssistantActionStatus.Applied),
+      }),
+      ...(action.kind === 'share_with' && { sharedWith: plan.partner?.name ?? null }),
+      ...(action.kind === 'make_movie' && { movieTitle: plan.movie?.title ?? null, studioProjectId: null }),
     };
   }
 }
