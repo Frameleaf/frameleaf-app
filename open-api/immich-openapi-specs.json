@@ -78994,7 +78994,19 @@
       "get": {
         "description": "Retrieve a list of all users on the server.",
         "operationId": "searchUsers",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "email",
+            "required": false,
+            "in": "query",
+            "description": "Find the one account with this full email address; the result keeps the address the caller typed",
+            "schema": {
+              "format": "email",
+              "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -196663,6 +196675,17 @@
           "profileChangedAt",
           "profileImagePath"
         ],
+        "type": "object"
+      },
+      "UserSearchDto": {
+        "properties": {
+          "email": {
+            "description": "Find the one account with this full email address; the result keeps the address the caller typed",
+            "format": "email",
+            "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "UserStatus": {

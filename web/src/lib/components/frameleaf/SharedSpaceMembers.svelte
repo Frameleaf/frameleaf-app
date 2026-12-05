@@ -32,6 +32,7 @@
     type SharedSpaceMemberResponseDto,
     type UserResponseDto,
   } from '@frameleaf/sdk';
+  import { findUserByAddress, withAddressMatch } from '$lib/utils/user-address-search';
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountGroupOutline, mdiAccountPlusOutline, mdiClockOutline, mdiClose } from '@mdi/js';
   import { untrack } from 'svelte';
@@ -109,6 +110,16 @@
       .filter((user) => user.id !== currentUserId && !involved.has(user.id))
       .filter((user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle),
   );
+
+  // FL-1871: an address typed in full is looked up on the server; the list itself has no addresses.
+  $effect(() => {
+    const typed = needle;
+    void findUserByAddress(typed).then((found) => {
+      if (found && typed === needle) {
+        candidates = withAddressMatch(candidates, found);
+      }
+    });
+  });
 
   const roleLabel = (role: AlbumUserRole) => {
     switch (role) {
