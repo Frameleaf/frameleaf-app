@@ -565,7 +565,7 @@ export class AlbumUserRepository {
     const { rows } = await sql<SpaceChangeRow>`
       insert into shared_space_change ("albumId", "actorId", "assetId", "personLinkId", before, after, "undoOfId")
       values (${change.albumId}, ${change.actorId ?? null}, ${change.assetId ?? null}, ${change.personLinkId ?? null},
-        ${JSON.stringify(change.before)}::jsonb, ${JSON.stringify(change.after)}::jsonb, ${change.undoOfId ?? null})
+        ${JSON.stringify(change.before)}::text::jsonb, ${JSON.stringify(change.after)}::text::jsonb, ${change.undoOfId ?? null})
       returning *`.execute(this.db);
     return rows[0];
   }

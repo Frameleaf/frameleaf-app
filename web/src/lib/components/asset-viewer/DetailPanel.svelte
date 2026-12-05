@@ -17,7 +17,6 @@
   import DocumentTextSection from '$lib/components/frameleaf/DocumentTextSection.svelte';
   import VideoMomentsPanel from '$lib/components/frameleaf/VideoMomentsPanel.svelte';
   import ViewerDetailRows from '$lib/components/frameleaf/ViewerDetailRows.svelte';
-  import SharedSpaceChanges from '$lib/components/frameleaf/SharedSpaceChanges.svelte';
   import { canEditAssetDetails, spaceDetails } from '$lib/frameleaf/space-details.svelte';
   import { timeToLoadTheMap } from '$lib/constants';
   import { coordinatesOf, ownerLine, type DescriptionReview } from '$lib/frameleaf/info-panel';
@@ -216,13 +215,15 @@
   </section>
 
   {#if spaceDetails.spaceId}
-    <SharedSpaceChanges
-      spaceId={spaceDetails.spaceId}
-      assetId={asset.id}
-      title={$t('frameleaf_space_changes_item')}
-      version={changesVersion}
-      onUndone={async () => onAssetUpdate?.(await getAssetInfo({ id: asset.id }))}
-    />
+    {#await import('$lib/components/frameleaf/SharedSpaceChanges.svelte') then { default: SharedSpaceChanges }}
+      <SharedSpaceChanges
+        spaceId={spaceDetails.spaceId}
+        assetId={asset.id}
+        title={$t('frameleaf_space_changes_item')}
+        version={changesVersion}
+        onUndone={async () => onAssetUpdate?.(await getAssetInfo({ id: asset.id }))}
+      />
+    {/await}
   {/if}
 
   <!-- FL-1811: the rating sits directly under Captured (owner, 2026-11-26). -->

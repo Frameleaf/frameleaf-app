@@ -1,6 +1,5 @@
 <script lang="ts">
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
-  import SharedSpaceChanges from '$lib/components/frameleaf/SharedSpaceChanges.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { defaultSpacePersonName, spacePersonCandidates } from '$lib/frameleaf/shared-space';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -195,12 +194,15 @@
     </ul>
   {/if}
 
-  <SharedSpaceChanges
-    spaceId={space.id}
-    title={$t('frameleaf_space_changes_space', { values: { space: space.albumName } })}
-    version={changesVersion}
-    onUndone={() => onChanged()}
-  />
+  <!-- loaded on demand, so the space page stays within its bundle budget -->
+  {#await import('$lib/components/frameleaf/SharedSpaceChanges.svelte') then { default: SharedSpaceChanges }}
+    <SharedSpaceChanges
+      spaceId={space.id}
+      title={$t('frameleaf_space_changes_space', { values: { space: space.albumName } })}
+      version={changesVersion}
+      onUndone={() => onChanged()}
+    />
+  {/await}
 
   <h3>{$t('frameleaf_spaces_people_seen')}</h3>
   <p class="hint">{$t('frameleaf_spaces_people_seen_hint')}</p>

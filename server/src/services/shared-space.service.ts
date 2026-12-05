@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -50,6 +51,7 @@ import { RecipientGroup, SharedSpaceEvent, SharedSpaceInvite } from 'src/reposit
 import { SharedSpaceChangeValue } from 'src/schema/tables/shared-space-change.table.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { requireEntityAccess } from 'src/utils/access.js';
 import { asDateString, asDateTimeString, withDateTimeOffset } from 'src/utils/date.js';
 import { FileDownloadResponse, getFilenameExtension } from 'src/utils/file.js';
@@ -192,6 +194,10 @@ type CommentRow = {
  */
 @Injectable()
 export class SharedSpaceService extends BaseService {
+  /** FL-794: for the AssetService this builds by hand, as Nest gives one to its own (FL-721, see `BaseService.create`). */
+  @Inject(LockedEncryptionService)
+  private lockedEncryption!: LockedEncryptionService;
+
   /* ------------------------------------------------------------------------ */
   /* Named recipient shortcuts (FL-55)                                         */
   /* ------------------------------------------------------------------------ */
