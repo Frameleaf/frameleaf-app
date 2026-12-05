@@ -78,7 +78,7 @@ export class ImportSignInService {
 
   async availability(provider: string): Promise<ImportSignInAvailabilityResponseDto> {
     const signIn = this.signInOf(provider);
-    return { ...(await this.broker.availability(signIn.service)), picks: !!signIn.pick };
+    return { ...(await this.broker.availability(signIn.service)), picks: !!signIn.pick, picker: null };
   }
 
   /**
@@ -110,23 +110,26 @@ export class ImportSignInService {
     this.requireSession(auth);
     const { service } = this.signInOf(provider);
     return this.answering(async () => {
-      const result = await this.broker.finishPick(service, auth.user.id, dto.pickToken);
+      // Checked before Cloud hands the pick over, so a connection that is gone doesn't lose it silently.
+      const result = await this.broker.finishPick(service, auth.user.id, dto.pickToken, async (connectionId) => {
+        await this.findOwned(auth, connectionId, provider);
+      });
       if (result.state !== 'picked') {
         return { state: result.state, connectionId: null, added: 0 };
       }
-      const connection = await this.findOwned(auth, result.connectionId, provider);
-      const known = new Set(connection.roots);
-      const fresh = [...new Set(result.items.map((item) => item.id))].filter((id) => !known.has(id));
-      if (connection.roots.length + fresh.length > MAX_ROOTS) {
+      const added = await this.repository.addRoots(
+        result.connectionId,
+        auth.user.id,
+        result.items.map((item) => item.id),
+        MAX_ROOTS,
+      );
+      if (added === null) {
         throw new RemoteSourceError(
-          `A connection can hold ${MAX_ROOTS} picked items. Pick folders instead of single files.`,
+          `A connection can hold ${MAX_ROOTS} picked items, so nothing was added. Pick folders instead of single files.`,
         );
       }
-      if (fresh.length > 0) {
-        await this.repository.update(connection.id, { roots: [...connection.roots, ...fresh] });
-      }
-      this.logger.log(`Import connection ${connection.id} (${provider}): ${fresh.length} picked item(s) added`);
-      return { state: 'picked', connectionId: connection.id, added: fresh.length };
+      this.logger.log(`Import connection ${result.connectionId} (${provider}): ${added} picked item(s) added`);
+      return { state: 'picked', connectionId: result.connectionId, added };
     });
   }
 

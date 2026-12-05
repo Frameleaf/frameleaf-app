@@ -126946,6 +126946,26 @@
             "description": "Whether signing in can be started from this server now",
             "type": "boolean"
           },
+          "picker": {
+            "deprecated": true,
+            "description": "Always null: the provider's window is now on Frameleaf Cloud's page (see `picks`). Kept so older clients still read this answer",
+            "nullable": true,
+            "properties": {
+              "apiKey": {
+                "description": "Unused",
+                "type": "string"
+              },
+              "appId": {
+                "description": "Unused",
+                "type": "string"
+              }
+            },
+            "required": [
+              "apiKey",
+              "appId"
+            ],
+            "type": "object"
+          },
           "picks": {
             "description": "Whether what a connection reads is chosen in the provider's own window (Google Drive), started with `POST /import-connections/{provider}/pick`",
             "type": "boolean"
@@ -126958,6 +126978,7 @@
         },
         "required": [
           "available",
+          "picker",
           "picks",
           "reason"
         ],

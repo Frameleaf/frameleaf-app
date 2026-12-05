@@ -215,6 +215,15 @@ describe('ProviderSignInBroker picks (FL-974)', () => {
     );
   });
 
+  it('leaves the pick with Cloud when the check before claiming fails', async () => {
+    const context = setup();
+    const { answer } = await picking(context);
+    const ready = vi.fn().mockRejectedValue(new RemoteSourceError('gone'));
+    await expect(context.broker.finishPick('google-drive', userId, answer.pickToken, ready)).rejects.toThrow('gone');
+    expect(ready).toHaveBeenCalledWith(connectionId);
+    expect(context.requestJson).toHaveBeenCalledTimes(1);
+  });
+
   it('answers expired once Cloud no longer knows the pick', async () => {
     const context = setup();
     const { answer } = await picking(context);

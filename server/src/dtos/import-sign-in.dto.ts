@@ -43,6 +43,16 @@ export class ImportSignInAvailabilityResponseDto extends createZodDto(
         .describe(
           "Whether what a connection reads is chosen in the provider's own window (Google Drive), started with `POST /import-connections/{provider}/pick`",
         ),
+      picker: z
+        .object({
+          apiKey: z.string().describe('Unused'),
+          appId: z.string().describe('Unused'),
+        })
+        .nullable()
+        .describe(
+          "Always null: the provider's window is now on Frameleaf Cloud's page (see `picks`). Kept so older clients still read this answer",
+        )
+        .meta({ deprecated: true }),
     })
     .meta({ id: 'ImportSignInAvailabilityResponseDto' }),
 ) {}

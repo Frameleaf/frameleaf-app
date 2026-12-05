@@ -329,7 +329,7 @@ export class ProviderSignInBroker {
       );
     }
     // The page is Cloud's own: an address anywhere else is never handed to the browser.
-    if (new URL(started.pickerUrl).origin !== new URL(target.api).origin) {
+    if (!URL.canParse(target.api) || new URL(started.pickerUrl).origin !== new URL(target.api).origin) {
       throw new RemoteSourceError(CLOUD_DOWN);
     }
     const sealed: SealedPick = {
@@ -347,8 +347,16 @@ export class ProviderSignInBroker {
     };
   }
 
-  /** Ask whether the person has picked. What was picked is handed out once. */
-  async finishPick(service: BrokerService, userId: string, pickToken: string): Promise<BrokerPickResult> {
+  /**
+   * Ask whether the person has picked. What was picked is handed out once, so `ready` runs first with the connection
+   * the pick is for: a check that fails there leaves the pick with Cloud.
+   */
+  async finishPick(
+    service: BrokerService,
+    userId: string,
+    pickToken: string,
+    ready: (connectionId: string) => Promise<void> = async () => {},
+  ): Promise<BrokerPickResult> {
     const pending = await openImportSignIn<SealedPick>(this.seal, userId, pickToken);
     if (!pending || pending.kind !== 'pick' || pending.service !== service) {
       throw new RemoteSourceError('This choice was not started here. Start again.');
@@ -356,6 +364,7 @@ export class ProviderSignInBroker {
     if (Date.parse(pending.expiresAt) <= Date.now()) {
       return { state: 'expired' };
     }
+    await ready(pending.connectionId);
     const target = await this.target();
     let claim;
     try {

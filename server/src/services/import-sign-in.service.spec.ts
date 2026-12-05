@@ -28,7 +28,7 @@ describe(ImportSignInService.name, () => {
   let revoke: Mock<(credentials: Record<string, unknown>) => Promise<void>>;
 
   beforeEach(() => {
-    repository = { create: vi.fn(), update: vi.fn(), get: vi.fn() };
+    repository = { create: vi.fn(), update: vi.fn(), get: vi.fn(), addRoots: vi.fn() };
     broker = {
       availability: vi.fn(),
       start: vi.fn(),
@@ -84,9 +84,19 @@ describe(ImportSignInService.name, () => {
 
   it('says whether a provider is chosen in its own picker', async () => {
     broker.availability.mockResolvedValue({ available: true, reason: null });
-    await expect(sut.availability('dropbox')).resolves.toEqual({ available: true, reason: null, picks: false });
+    await expect(sut.availability('dropbox')).resolves.toEqual({
+      available: true,
+      reason: null,
+      picks: false,
+      picker: null,
+    });
     registerGoogle();
-    await expect(sut.availability('google-drive')).resolves.toEqual({ available: true, reason: null, picks: true });
+    await expect(sut.availability('google-drive')).resolves.toEqual({
+      available: true,
+      reason: null,
+      picks: true,
+      picker: null,
+    });
   });
 
   describe('choosing in the provider’s own window (FL-974)', () => {
@@ -153,39 +163,49 @@ describe(ImportSignInService.name, () => {
           added: 0,
         });
       }
-      expect(repository.update).not.toHaveBeenCalled();
+      expect(repository.addRoots).not.toHaveBeenCalled();
     });
 
-    it('adds what was picked to the connection, keeping what was chosen before', async () => {
+    const picked = (items: Array<{ id: string; name: string; mimeType: string }>) =>
+      broker.finishPick.mockImplementation(
+        async (_service: string, _user: string, _token: string, ready: (id: string) => Promise<void>) => {
+          await ready(connectionId);
+          return { state: 'picked', connectionId, items };
+        },
+      );
+
+    it('adds what was picked to the connection in one step', async () => {
       repository.get.mockResolvedValue(await owned());
-      broker.finishPick.mockResolvedValue({
-        state: 'picked',
-        connectionId,
-        items: [
-          { id: 'folder-a', name: 'Old', mimeType: 'application/vnd.google-apps.folder' },
-          { id: 'folder-b', name: 'New', mimeType: 'application/vnd.google-apps.folder' },
-          { id: 'file-c', name: 'IMG.jpg', mimeType: 'image/jpeg' },
-        ],
-      });
+      repository.addRoots.mockResolvedValue(2);
+      picked([
+        { id: 'folder-a', name: 'Old', mimeType: 'application/vnd.google-apps.folder' },
+        { id: 'folder-b', name: 'New', mimeType: 'application/vnd.google-apps.folder' },
+        { id: 'file-c', name: 'IMG.jpg', mimeType: 'image/jpeg' },
+      ]);
       await expect(sut.completePick(authStub.user1, 'google-drive', { pickToken: 't' })).resolves.toEqual({
         state: 'picked',
         connectionId,
         added: 2,
       });
-      expect(repository.update).toHaveBeenCalledWith(connectionId, { roots: ['folder-a', 'folder-b', 'file-c'] });
+      expect(repository.addRoots).toHaveBeenCalledWith(connectionId, ownerId, ['folder-a', 'folder-b', 'file-c'], 1000);
     });
 
-    it('does not add to a connection that is no longer the person’s', async () => {
+    it('says so when the connection would hold too many', async () => {
+      repository.get.mockResolvedValue(await owned());
+      repository.addRoots.mockResolvedValue(null);
+      picked([{ id: 'file-c', name: 'IMG.jpg', mimeType: 'image/jpeg' }]);
+      await expect(sut.completePick(authStub.user1, 'google-drive', { pickToken: 't' })).rejects.toThrow(
+        'nothing was added',
+      );
+    });
+
+    it('checks the connection is still the person’s before Cloud hands the pick over', async () => {
       repository.get.mockResolvedValue(undefined);
-      broker.finishPick.mockResolvedValue({
-        state: 'picked',
-        connectionId,
-        items: [{ id: 'folder-b', name: 'New', mimeType: 'application/vnd.google-apps.folder' }],
-      });
+      picked([{ id: 'folder-b', name: 'New', mimeType: 'application/vnd.google-apps.folder' }]);
       await expect(sut.completePick(authStub.user1, 'google-drive', { pickToken: 't' })).rejects.toBeInstanceOf(
         NotFoundException,
       );
-      expect(repository.update).not.toHaveBeenCalled();
+      expect(repository.addRoots).not.toHaveBeenCalled();
     });
   });
 

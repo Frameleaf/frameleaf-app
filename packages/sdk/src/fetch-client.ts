@@ -12354,6 +12354,13 @@ export type ImportPickCompleteResponseDto = {
 export type ImportSignInAvailabilityResponseDto = {
     /** Whether signing in can be started from this server now */
     available: boolean;
+    /** Always null: the provider's window is now on Frameleaf Cloud's page (see `picks`). Kept so older clients still read this answer */
+    picker: {
+        /** Unused */
+        apiKey: string;
+        /** Unused */
+        appId: string;
+    } | null;
     /** Whether what a connection reads is chosen in the provider's own window (Google Drive), started with `POST /import-connections/{provider}/pick` */
     picks: boolean;
     /** Why not: `not-linked`, `not-configured`, `not-offered` or `cloud-unreachable` */
