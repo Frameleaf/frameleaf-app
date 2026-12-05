@@ -28,7 +28,44 @@ test("colour codes are flagged, including token fallbacks", () => {
 });
 
 test("an allow comment opts a line out", () => {
-  assert.deepEqual(checkLine("  margin-top: -1px; /* fl-tokens-allow: hairline overlap */"), []);
+  assert.deepEqual(
+    checkLine("  margin-top: -1px; /* fl-tokens-allow: hairline overlap */"),
+    [],
+  );
+});
+
+test("an allow comment needs a reason", () => {
+  assert.equal(checkLine("  padding: 12px; /* fl-tokens-allow */").length, 1);
+  assert.equal(
+    checkLine("  content: 'fl-tokens-allow'; padding: 12px;").length,
+    1,
+  );
+});
+
+test("universal selectors and url fragments", () => {
+  assert.equal(checkLine("* { margin: 12px; color: #fff; }").length, 2);
+  assert.deepEqual(checkLine("  filter: url(#fade);"), []);
+  assert.equal(checkLine("  fill: url(#a) #fff;").length, 1);
+});
+
+test("comments and declarations carry across lines", () => {
+  const text = [
+    "/*",
+    "  padding: 12px;",
+    "*/ .a { gap: 6px; }",
+    ".b {",
+    "  box-shadow:",
+    "    0 30px 120px #000a;",
+    "}",
+  ].join("\n");
+  const found = scanFile("web/src/x.css", text, [2, 3, 6]);
+  assert.deepEqual(
+    found.map((v) => [v.line, v.message.split(" ")[0]]),
+    [
+      [3, "gap"],
+      [6, "colour"],
+    ],
+  );
 });
 
 test("svelte files are checked only inside <style>", () => {
@@ -49,5 +86,8 @@ test("svelte files are checked only inside <style>", () => {
 });
 
 test("token definition files are exempt", () => {
-  assert.deepEqual(scanFile("web/src/lib/frameleaf/tokens.css", "--fl-x: #fff;", [1]), []);
+  assert.deepEqual(
+    scanFile("web/src/lib/frameleaf/tokens.css", "--fl-x: #fff;", [1]),
+    [],
+  );
 });

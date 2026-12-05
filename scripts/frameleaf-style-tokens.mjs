@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // FL-1816: new and changed web styles use the spacing scale (--fl-space-*) and the colour role
 // tokens, never literal px gaps or colour codes. Only added lines are checked, so the existing
-// sweep backlog does not block unrelated work. A line can opt out with `fl-tokens-allow` in a
-// comment and a reason (a 1px hairline offset, a third-party override).
+// sweep backlog does not block unrelated work. A line can opt out with a comment that gives a
+// reason, `/* fl-tokens-allow: <reason> */` (a 1px hairline offset, a third-party override).
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -16,12 +16,67 @@ const tokenFiles = new Set([
   "web/src/lib/frameleaf/base.css",
   "web/src/app.css",
 ]);
-const spacing =
-  /(?:^|[\s;{])((?:padding|margin)(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?|gap|row-gap|column-gap)\s*:([^;}]*)/gi;
+const spacingProperty =
+  /^(?:(?:padding|margin)(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?|gap|row-gap|column-gap)$/i;
 const nonZeroPx = /(?<![\w.])(?!0+(?:\.0+)?px)\d*\.?\d+px\b/i;
-// Declaration values only, so ID selectors (`#fade {`) and comments are not read as colours.
-const declaration = /(?:^|[\s;{])[\w-]+\s*:([^;{}]*)(?=;|}|$)/g;
 const hex = /(?<![\w&-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/i;
+const allow = /\/\*\s*fl-tokens-allow:\s*[^\s*][^*]*\*\//;
+
+// Per line of style text: the declaration pieces it holds, as { property, value }. Comments are
+// dropped (block-comment state carries across lines), and a value that runs onto later lines keeps
+// its property, so `box-shadow:\n  0 2px #000a;` still reads the colour on the second line.
+function declarations(lines) {
+  const out = [];
+  let inComment = false;
+  let property = null;
+  for (const raw of lines) {
+    let code = "";
+    for (let i = 0; i < raw.length; i++) {
+      if (inComment) {
+        if (raw.startsWith("*/", i)) ((inComment = false), i++);
+      } else if (raw.startsWith("/*", i)) ((inComment = true), i++);
+      else code += raw[i];
+    }
+    const pieces = [];
+    let rest = code;
+    while (rest.length > 0) {
+      if (property === null) {
+        const m = rest.match(/(?:^|[\s;{])([\w-]+)\s*:(?![\w-]*\s*[^;{}]*\{)/);
+        if (!m) break;
+        property = m[1];
+        rest = rest.slice(m.index + m[0].length);
+      }
+      const stop = rest.search(/[;{}]/);
+      pieces.push({
+        property,
+        value: stop === -1 ? rest : rest.slice(0, stop),
+      });
+      if (stop === -1) break;
+      property = null;
+      rest = rest.slice(stop + 1);
+    }
+    out.push(pieces);
+  }
+  return out;
+}
+
+function problemsIn(pieces) {
+  const problems = [];
+  for (const { property, value } of pieces) {
+    if (spacingProperty.test(property) && nonZeroPx.test(value)) {
+      problems.push(`${property} uses px; use var(--fl-space-*)`);
+    }
+    // `url(#id)` names an SVG resource, not a colour.
+    if (hex.test(value.replace(/url\([^)]*\)/gi, ""))) {
+      problems.push("colour code; use a colour role token");
+    }
+  }
+  return problems;
+}
+
+export function checkLine(line) {
+  return line.match(allow) ? [] : problemsIn(declarations([line])[0]);
+}
 
 // Line numbers (1-based) that sit inside a <style> block of a .svelte file.
 function styleLines(text) {
@@ -35,30 +90,19 @@ function styleLines(text) {
   return lines;
 }
 
-export function checkLine(line) {
-  if (line.includes("fl-tokens-allow")) return [];
-  line = line.replace(/\/\*.*?(\*\/|$)/g, "");
-  if (/^\s*\*/.test(line)) return [];
-  const problems = [];
-  for (const match of line.matchAll(spacing)) {
-    if (nonZeroPx.test(match[2])) {
-      problems.push(`${match[1]} uses px; use var(--fl-space-*)`);
-    }
-  }
-  if ([...line.matchAll(declaration)].some((m) => hex.test(m[1]))) {
-    problems.push("colour code; use a colour role token");
-  }
-  return problems;
-}
-
 export function scanFile(file, text, changedLines) {
   if (tokenFiles.has(file)) return [];
+  const all = text.split("\n");
   const inStyle = file.endsWith(".svelte") ? styleLines(text) : null;
-  const lines = text.split("\n");
+  // Outside <style> a .svelte line is markup or script: blank it so it parses as nothing.
+  const pieces = declarations(
+    all.map((line, i) => (!inStyle || inStyle.has(i + 1) ? line : "")),
+  );
   const violations = [];
   for (const number of changedLines) {
     if (inStyle && !inStyle.has(number)) continue;
-    for (const message of checkLine(lines[number - 1] ?? "")) {
+    if (allow.test(all[number - 1] ?? "")) continue;
+    for (const message of problemsIn(pieces[number - 1] ?? [])) {
       violations.push({ file, line: number, message });
     }
   }
@@ -69,7 +113,15 @@ export function scanFile(file, text, changedLines) {
 export function changedLines(base, root = repository) {
   const diff = execFileSync(
     "git",
-    ["diff", "--unified=0", "--no-color", base, "--", "web/src/*.svelte", "web/src/*.css"],
+    [
+      "diff",
+      "--unified=0",
+      "--no-color",
+      base,
+      "--",
+      "web/src/*.svelte",
+      "web/src/*.css",
+    ],
     { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
   const files = new Map();
