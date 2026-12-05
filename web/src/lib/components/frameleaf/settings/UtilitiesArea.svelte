@@ -194,7 +194,7 @@
 
 <style>
   .heading {
-    margin: 0 0 22px;
+    margin: 0 0 var(--fl-space-6);
   }
   /* SettingsHost `.cc-page-heading`: the same title and description as every settings page. */
   .heading h1 {
@@ -206,7 +206,7 @@
   }
   .heading > p:last-child {
     max-width: 72ch;
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
     line-height: 1.5;

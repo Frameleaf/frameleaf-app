@@ -246,8 +246,8 @@ window.__vite_plugin_react_preamble_installed__=true;</script>`,
         "sdr",
       );
       pipeline.setWorkingRange("hdr");
-      const refusals = [];
-      // Stylised transitions stay refused; the mix and selection ones render since FL-1556.
+      const stylised = [];
+      // FL-1556: the stylised transitions render too, on the encoded route (README T7).
       for (const id of [
         "smoothCut",
         "lightLeakBurn",
@@ -258,9 +258,8 @@ window.__vite_plugin_react_preamble_installed__=true;</script>`,
         "liquidDistort",
         "glitch",
       ]) {
-        let error;
-        try {
-          pipeline.renderTexturesToTexture(
+        if (
+          !pipeline.renderTexturesToTexture(
             id,
             texture(opaque),
             texture(opaque),
@@ -268,13 +267,10 @@ window.__vite_plugin_react_preamble_installed__=true;</script>`,
             0.5,
             2,
             2,
-          );
-        } catch (e) {
-          error = e;
-        }
-        if (!(error instanceof HdrRenderUnavailableError))
-          throw new Error("Missing typed refusal " + id);
-        refusals.push(id);
+          )
+        )
+          throw new Error("HDR stylised transition rejected " + id);
+        stylised.push(id);
       }
       for (const route of ["canvas", "rgba8-output"]) {
         let error;
@@ -385,8 +381,8 @@ window.__vite_plugin_react_preamble_installed__=true;</script>`,
       } finally {
         renderer.dispose();
       }
-      // FL-1556: every linear transition passes the same caller admission; a stylised GPU
-      // transition and a Canvas 2D one are refused there with the shared typed error.
+      // FL-1556: every transition passes the same caller admission: the linear ones, a stylised
+      // GPU transition on the encoded route (T7) and a Canvas 2D one by the mask route (T8).
       const admission = {};
       for (const presentation of [
         "dissolve",
@@ -523,7 +519,7 @@ window.__vite_plugin_react_preamble_installed__=true;</script>`,
         spatial,
         shiftedPasses,
         sdr,
-        refusals,
+        stylised,
         composed,
         admission,
         failureRefusal,
@@ -565,14 +561,12 @@ window.__vite_plugin_react_preamble_installed__=true;</script>`,
     result.composed.slice(0, 3).every((v) => v > 0.6 && v < 0.64),
     `top-level HDR transition ${result.composed}`,
   );
+  assert.equal(result.stylised.length, 8);
   for (const [presentation, outcome] of Object.entries(result.admission)) {
-    if (["glitch", "barnDoor"].includes(presentation))
-      assert.equal(outcome.errorType, "HdrRenderUnavailableError", presentation);
-    else
-      // White over white: every linear transition of two opaque clips keeps PQ 203 cd/m² (.5807)
-      // where it covers fully; iris and clock wipe ramp coverage over the black background, and
-      // the dip passes through its default black.
-      assert(
+    // White over white: every transition of two opaque clips keeps PQ 203 cd/m² (.5807) where
+    // it covers fully; iris and clock wipe ramp coverage over the black background, the dip
+    // passes through its default black, and glitch's encoded route returns reference white.
+    assert(
         outcome.pixel
           ?.slice(0, 3)
           .every((v) => v > (presentation === "dipToColorDissolve" ? 0 : 0.5) && v < 0.5808) &&

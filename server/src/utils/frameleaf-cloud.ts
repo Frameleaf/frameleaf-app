@@ -853,6 +853,12 @@ export const CLOUD_WORKLOAD_REQUESTS = {
         .optional(),
       // FL-961: a same-size photo operation on this workload's own models; no new workload value
       operation: z.enum(['repair', 'colourise']).optional(),
+      // FL-961: the owner's "Suggest colours anyway" for a hand-tinted print; colourise only
+      allowHandTinted: z.boolean().optional(),
+    })
+    .refine((request) => request.allowHandTinted === undefined || request.operation === 'colourise', {
+      path: ['allowHandTinted'],
+      message: 'only colourise has a hand-tinted override',
     })
     .refine(
       (request) => !request.items || new Set(request.items.map((item) => item.inputId)).size === request.items.length,

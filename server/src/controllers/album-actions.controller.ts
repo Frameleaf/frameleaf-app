@@ -23,7 +23,7 @@ export class AlbumActionsController {
   @Endpoint({
     summary: 'Move assets to another album',
     description:
-      'Move photos and videos from this album into another album in one step. Only album membership changes: nothing is trashed or deleted. Needs permission to remove assets from this album and to add assets to the target, which must be an album, not a collection or shared space. Each asset is reported on its own; one already in the target simply leaves this album.',
+      'Move photos and videos from this album into another album in one step. Only album membership changes: nothing is trashed or deleted. Needs permission to remove assets from this album and to add assets to the target, which must be an album, not a collection or shared space. Each asset is reported on its own; one already in the target simply leaves this album, and is reported as a success with the `duplicate` error so an undo can leave it in the target.',
     history: history(),
   })
   moveAlbumAssets(

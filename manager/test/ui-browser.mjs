@@ -734,6 +734,34 @@ try {
     await screenshot('restore-review');
     assert.equal(await page.locator('.nav-item.active > span').first().innerText(), 'Recovery points');
   });
+  await check('a problem the library check found after the update leads with going back, on Updates and Overview', async () => {
+    // FL-973 with FL-954: the server's library check after the update found a drive away and fewer photos.
+    dashboard.rollback = {
+      from: installation.release,
+      to: 'frameleaf-v3.1.9',
+      updatedAt: Date.now() - 86_400_000,
+      until: Date.now() + 13 * 86_400_000,
+      check: {
+        state: 'attention',
+        findings: [
+          { reason: 'drive-missing', path: '/mnt/disks/usb', name: 'Photos 2018–2020 (USB)', before: 3648, after: null },
+          { reason: 'photos-fewer', path: null, name: null, before: 12000, after: 8352 },
+        ],
+      },
+    };
+    await nav('Updates');
+    const card = page.locator('section.up-back');
+    await card.getByText('Something looks different since the update', { exact: true }).waitFor();
+    const text = await card.innerText();
+    assert.ok(text.includes('3,648 photos and videos aren’t showing and “Photos 2018–2020 (USB)” can’t be reached.'), text);
+    assert.ok(text.includes('Check that the drive is connected first'), text);
+    assert.ok(!/immich/i.test(text));
+    assert.equal(await card.getByRole('button', { name: 'Go back to 3.1.9…' }).isVisible(), true);
+    await screenshot('rollback-offer-check-failed');
+    await nav('Overview');
+    await page.getByText('Something looks different since the update', { exact: true }).first().waitFor();
+    dashboard.rollback = null;
+  });
   await check('going back to the version before the last update reviews what is undone and asks to type go back', async () => {
     // FL-973: offered for 14 days after an update.
     dashboard.rollback = { from: installation.release, to: 'frameleaf-v3.1.9', updatedAt: Date.now() - 86_400_000, until: Date.now() + 13 * 86_400_000 };
@@ -884,10 +912,10 @@ try {
     await page.getByRole('heading', { name: 'What Noodle Gallery adds Beta' }).waitFor();
     assert.match(await page.locator('.setup-eyebrow').innerText(), /^Import from Noodle Gallery · Step 1 of/iu);
     assert.deepEqual(await page.locator('.gip-carried li').evaluateAll((items) => items.map((item) => item.innerText.replaceAll('\n', ' | '))), [
-      '4 | Spaces | 11 members · 6,120 photos',
+      '4 | Spaces | 11 members · 6,120 photos across Spaces',
       '23 | People named in Spaces | Their names stay on each Space’s photos',
       '3 | Pets | Named pets, with the photos they are in',
-      '1,284 | Favourites | Everyone keeps their own, on shared photos too',
+      '1,284 | Favourites on shared photos | Everyone keeps their own, on shared photos too',
     ]);
     assert.equal(await page.locator('.gip-spaces li').first().isVisible(), false);
     await page.locator('.gip-spaces summary').click();
@@ -908,7 +936,7 @@ try {
     await chooser();
     await mainButton('Review import').click();
     await page.getByRole('heading', { name: 'Manager can’t read this Noodle Gallery release yet' }).waitFor();
-    await page.getByText('Release v5.9.0 keeps favourites in a way Manager doesn’t know.', { exact: false }).waitFor();
+    await page.getByText('Release v5.9.0 stores its library in a way Manager doesn’t know.', { exact: false }).waitFor();
     assert.equal(await mainButton('Review library & settings').isDisabled(), true);
     await screenshot('import-gallery-unreadable');
     sources = [{ ...source, version: 'v5.11.1', gallery }];
@@ -920,6 +948,7 @@ try {
     await chooser();
     await mainButton('Review import').click();
     await page.getByText('Some Noodle Gallery features stay behind', { exact: true }).waitFor();
+    await page.getByText('Manager couldn’t count what Noodle Gallery adds. It will check the release before anything is stopped', { exact: false }).waitFor();
     // After the import: what the importer reported, with a part it could not read.
     dashboard.installation = installation;
     dashboard.importedGallery = { counts: { ...gallery.counts, pets: null }, notImported: [...gallery.notImported, 'pets'] };
@@ -929,7 +958,8 @@ try {
     // Setup resumes where it stopped; "Your server is ready" is its first page.
     while (!(await page.getByRole('heading', { name: 'Your import is in Frameleaf' }).count())) await mainButton('Back').click();
     await page.getByText('Came across from Noodle Gallery', { exact: true }).waitFor();
-    assert.deepEqual((await page.locator('.gip-chips li').allInnerTexts()).map((text) => text.replaceAll(/\s+/gu, ' ')), ['4 Spaces', '23 People named in Spaces', '1,284 Favourites']);
+    await page.getByText('Your accounts, albums, Spaces and settings are in Frameleaf.', { exact: false }).waitFor();
+    assert.deepEqual((await page.locator('.gip-chips li').allInnerTexts()).map((text) => text.replaceAll(/\s+/gu, ' ')), ['4 Spaces', '23 People found in Gallery’s Spaces', '1,284 Favourites on shared photos']);
     await page.getByText('Pets could not be read, so they were left out.', { exact: true }).waitFor();
     await page.getByText('Nothing was deleted at the source. Your Noodle Gallery database is kept, stopped, for recovery.', { exact: true }).waitFor();
     await screenshot('import-gallery-done');

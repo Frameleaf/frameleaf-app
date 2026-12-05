@@ -1643,9 +1643,9 @@
   .chip {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--fl-space-2);
     min-height: 34px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-1);
@@ -1685,9 +1685,9 @@
     left: 12px;
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-height: 30px;
-    padding: 6px 12px;
+    gap: var(--fl-space-3);
+    min-height: 32px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-1);
@@ -1697,7 +1697,7 @@
   .legend span {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--fl-space-2);
   }
   .dot {
     display: inline-block;
@@ -1713,7 +1713,7 @@
     font-variant-numeric: tabular-nums;
   }
   .legend-counts {
-    padding-inline-start: 12px;
+    padding-inline-start: var(--fl-space-3);
     border-inline-start: 1px solid var(--fl-border);
   }
   /*
@@ -1730,8 +1730,8 @@
     }
     .tools {
       top: auto;
-      /* The legend's foot, its 30px and 8px between them. */
-      bottom: calc(var(--fl-space-3) + var(--fl-space-8) + 30px + var(--fl-space-2));
+      /* The legend's foot, its 32px and 8px between them. */
+      bottom: calc(var(--fl-space-3) + var(--fl-space-8) + 32px + var(--fl-space-2));
       flex-direction: row;
     }
     /* With the column gone, "Search this area" sits under the in-view chip instead of over it. */
@@ -1774,9 +1774,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     width: min(320px, calc(100% - 32px));
-    padding: 18px;
+    padding: var(--fl-space-5);
     transform: translateX(-50%);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -1804,8 +1804,8 @@
   }
   .offline-actions {
     display: flex;
-    gap: 8px;
-    margin-top: 6px;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-2);
   }
   .dot.small {
     width: 9px;
@@ -1824,7 +1824,7 @@
     place-items: center;
     border: 2px solid var(--fl-text);
     border-radius: 50%;
-    box-shadow: 0 2px 6px #0006;
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--fl-viewer-canvas) 40%, transparent);
     color: var(--fl-text);
     transition: border-color var(--fl-motion) var(--fl-ease);
   }
@@ -1853,11 +1853,11 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 4px 11px 4px 4px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-1) var(--fl-space-1);
     border-radius: 999px;
     background: rgba(244, 247, 245, 0.96);
-    color: #10201a;
+    color: var(--fl-viewer-canvas);
     font-size: 12px;
     font-weight: 650;
     white-space: nowrap;
@@ -1876,15 +1876,15 @@
     border-radius: 2px;
   }
   .lm-pin.branded {
-    padding: 3px 13px 3px 3px;
-    gap: 9px;
+    padding: var(--fl-space-1) var(--fl-space-4) var(--fl-space-1) var(--fl-space-1);
+    gap: var(--fl-space-3);
     font-size: 13px;
   }
   .lm-pin.compact {
-    padding: 4px;
+    padding: var(--fl-space-1);
   }
   .lm-pin.branded.compact {
-    padding: 3px;
+    padding: var(--fl-space-1);
   }
   /* The name runs right from the pin instead of being centred on it. */
   .lm-pin.side {
@@ -1910,9 +1910,9 @@
     z-index: 3;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: 180px;
-    padding: 8px;
+    padding: var(--fl-space-2);
     transform: translateX(-50%);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -1997,7 +1997,7 @@
     white-space: nowrap;
   }
   button.np-name {
-    padding: 2px var(--fl-space-1);
+    padding: var(--fl-space-half) var(--fl-space-1);
     border-radius: var(--fl-radius-control);
     cursor: pointer;
   }
@@ -2103,7 +2103,7 @@
     max-width: calc(100% - 92px);
     max-height: calc(100% - 24px);
     overflow: auto;
-    padding: 14px 16px 16px;
+    padding: var(--fl-space-4) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-2);
@@ -2125,19 +2125,19 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 8px;
+    margin-bottom: var(--fl-space-2);
   }
   .settings header strong {
     font-weight: 600;
   }
   .settings fieldset {
     margin: 0 0 var(--fl-space-2);
-    padding: 10px 0 0;
+    padding: var(--fl-space-3) 0 0;
     border: 0;
     border-top: 1px solid var(--fl-border);
   }
   .settings legend {
-    padding: 10px 0 8px;
+    padding: var(--fl-space-3) 0 var(--fl-space-2);
     font-size: var(--fl-font-micro);
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -2166,8 +2166,8 @@
   .dates {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-top: 8px;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-2);
   }
   .dates label {
     display: flex;
@@ -2178,7 +2178,7 @@
   }
   .dates input {
     min-height: 34px;
-    padding: 5px 8px;
+    padding: var(--fl-space-2);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-canvas);
@@ -2188,7 +2188,7 @@
   .switch {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 36px;
     padding: 0;
@@ -2232,9 +2232,9 @@
   }
   .counts {
     display: flex;
-    gap: 14px;
-    margin: 8px 0 0;
-    padding-top: 12px;
+    gap: var(--fl-space-4);
+    margin: var(--fl-space-2) 0 0;
+    padding-top: var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
   .counts div {
@@ -2264,9 +2264,9 @@
   .list header {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-height: 52px;
-    padding: 10px 10px 10px 16px;
+    padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-3) var(--fl-space-4);
     border-bottom: 1px solid var(--fl-border);
   }
   .list header strong {
@@ -2280,22 +2280,22 @@
   .list ul {
     min-height: 0;
     margin: 0;
-    padding: 6px;
+    padding: var(--fl-space-2);
     overflow: auto;
     list-style: none;
   }
   .list li {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .row {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-width: 0;
-    padding: 6px;
+    padding: var(--fl-space-2);
     border: 0;
     border-radius: var(--fl-radius-control);
     background: none;

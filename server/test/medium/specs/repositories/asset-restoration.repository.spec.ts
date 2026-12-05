@@ -525,3 +525,51 @@ describe('restoration sweep', () => {
     await expect(sut.get(cloud.id)).resolves.toMatchObject({ status: AssetRestorationStatus.Accepted });
   });
 });
+
+describe('batch items (FL-955)', () => {
+  it('lets only one of two concurrent confirmations queue a photo', async () => {
+    const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const sut = new AssetRestorationRepository(db);
+    const batchId = randomUUID();
+    const queue = () =>
+      db.transaction().execute(async (trx) => {
+        if (await sut.hasBatchItem(batchId, asset.id, trx)) {
+          return false;
+        }
+        // hold the lock a moment so the other confirmation has to wait for this one
+        await sql`SELECT pg_sleep(0.2)`.execute(trx);
+        await sut.create(
+          {
+            assetId: asset.id,
+            ownerId: user.id,
+            status: AssetRestorationStatus.Accepted,
+            mode: AssetRestorationMode.Faithful,
+            workload: MlWorkload.RestorationFaithful,
+            destinationKind: MlDestinationKind.Local,
+            destinationName: 'Local',
+            sourceType: 'image',
+            sourceChecksum: asset.checksum,
+            sourceWidth: 100,
+            sourceHeight: 100,
+            previewRegion: { x: 0, y: 0, w: 1, h: 1 },
+            provenance: { operation: 'repair', batchId },
+          },
+          trx,
+        );
+        return true;
+      });
+    try {
+      const results = await Promise.all([queue(), queue()]);
+
+      expect(results.filter(Boolean)).toHaveLength(1);
+      await expect(sut.hasBatchItem(batchId, asset.id)).resolves.toBe(true);
+      await expect(sut.hasBatchItem(randomUUID(), asset.id)).resolves.toBe(false);
+    } finally {
+      await db.deleteFrom('asset_restoration').where('assetId', '=', asset.id).execute();
+      await db.deleteFrom('asset').where('id', '=', asset.id).execute();
+      await db.deleteFrom('user').where('id', '=', user.id).execute();
+    }
+  });
+});

@@ -156,7 +156,12 @@ export class BulkController {
   }
 
   /** Assets that left the page, so the session can drop its references to them. */
-  #removed(action: BulkActionId, result: BulkResult): string[] {
+  #removed(action: BulkActionId, result: BulkResult, payload?: BulkPayload): string[] {
+    // FL-846: the undo of a move (the only run that carries `alreadyInSource`) brings items back into the
+    // album on screen, so nothing leaves it.
+    if (action === 'move-to-album' && payload?.alreadyInSource) {
+      return [];
+    }
     return removesFromView(action, this.#context().view) ? result.succeeded : [];
   }
 
@@ -208,7 +213,7 @@ export class BulkController {
       toastManager.primary(message);
     }
 
-    const removed = this.#removed(action, result);
+    const removed = this.#removed(action, result, payload);
     if (removed.length > 0) {
       this.#dispatch({ type: 'mutated', removedIds: removed });
     }
@@ -352,7 +357,7 @@ export class BulkController {
         await this.#report(action, outcome, payload);
         return;
       }
-      const removed = this.#removed(action, outcome);
+      const removed = this.#removed(action, outcome, payload);
       if (removed.length > 0) {
         this.#dispatch({ type: 'mutated', removedIds: removed });
       }

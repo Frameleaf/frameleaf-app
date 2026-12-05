@@ -118,6 +118,17 @@ export function compositionSourcesFor(sourceSha256) {
       'src/features/export/utils/canvas-item-renderer/gpu.ts':
         '7a44c73997ea4d1471916e3304504519b0b84ce11156c9f8092d46e9877e31c5',
     }
+  // FL-1556 every transition and grade in HDR: client-render-engine.ts admits every transition on the
+  // linear HDR route and gpu.ts no longer refuses a nested instance for its transitions; SDR composition
+  // and the raster producer are unchanged.
+  if (sourceSha256 === 'a6974ad6b356f58bf78b51f9768fd234f0206d68c1a96f6c059dcaeb7486c1c0')
+    return {
+      ...COMPOSITION_SOURCES,
+      'src/features/export/utils/canvas-item-renderer/gpu.ts':
+        '7590f0a5437771435ef319950ca302006238dae1c3b019366626554b1cf210e5',
+      'src/features/export/utils/client-render-engine.ts':
+        '4de6d9b3439f58809c7b0ef571d109cd555ab719e33ee43038919b80a90cb59b',
+    }
   // FL-639 Cut out the subject: client-render-engine.ts refuses cut-outs on the linear HDR route; raster unchanged.
   if (
     sourceSha256 === 'fbcf007e30b50cb076f5be5ed4b159b4da91a5e8fbedd092f663fb33268f71c2' ||
@@ -202,7 +213,9 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-1822 Basic Color keeps the primaries' sliders; changes no composition or raster producer.
     sourceSha256 === 'e541a40fbf2e404ace9df8dcef9a1c8d5fe7c02d4564dbcc43ff75dfb32b3c3b' ||
     // FL-1822 polish leftovers across the restyled editor (sizes, theme borders, routed words); changes no composition or raster producer.
-    sourceSha256 === '31b0ea48ac87cbd9117ab1b225ea7fb0bcaab4601333675c5a386685f3b73a87'
+    sourceSha256 === '31b0ea48ac87cbd9117ab1b225ea7fb0bcaab4601333675c5a386685f3b73a87' ||
+    // FL-1560 timecode settings, source timecode and x/1001 project rates; changes no composition or raster producer.
+    sourceSha256 === '64a30364b2e48e6ed24ae7ce1d93f1f7e39a3cea69a11bf7754d69b647334420'
   )
     return {
       ...COMPOSITION_SOURCES,

@@ -63,17 +63,17 @@
     text-decoration: underline;
   }
   .versions {
-    margin: 14px 0 0;
+    margin: var(--fl-space-4) 0 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 16px;
-    padding: 14px;
+    gap: var(--fl-space-3) var(--fl-space-4);
+    padding: var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
   }
   .versions div {
     display: grid;
-    gap: 1px;
+    gap: 1px; /* fl-tokens-allow: hairline under the 2px step */
   }
   .versions dt {
     color: var(--fl-muted);

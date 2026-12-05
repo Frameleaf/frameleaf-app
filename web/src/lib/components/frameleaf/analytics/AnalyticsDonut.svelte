@@ -73,7 +73,7 @@
   .an-donut-row {
     display: flex;
     align-items: center;
-    gap: 24px;
+    gap: var(--fl-space-6);
   }
   .an-donut {
     position: relative;
@@ -109,7 +109,7 @@
   .an-legend {
     display: grid;
     flex: 1;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -119,7 +119,7 @@
     display: grid;
     grid-template-columns: 10px minmax(0, 1fr) auto 46px;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     font-size: 12.5px;
   }
   i {

@@ -173,25 +173,25 @@
 
 <style>
   .local-description {
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
     font-size: 12px;
   }
   label {
     display: block;
-    margin: 8px 0;
+    margin: var(--fl-space-2) 0;
   }
   textarea {
     display: block;
     width: 100%;
-    margin-top: 4px;
-    padding: 8px;
+    margin-top: var(--fl-space-1);
+    padding: var(--fl-space-2);
     color: inherit;
     background: var(--fl-viewer-panel);
     border: 1px solid currentColor;
     border-radius: 6px;
   }
   button {
-    padding: 4px 8px;
+    padding: var(--fl-space-1) var(--fl-space-2);
     border: 1px solid currentColor;
     border-radius: 6px;
   }
@@ -201,6 +201,6 @@
   .local-description > div {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
 </style>

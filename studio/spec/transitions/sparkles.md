@@ -6,7 +6,7 @@
 | Directions | none |
 | Duration (frames) | default 24, min 8, max 72 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 A noise-threshold dissolve driven by two layers of procedurally placed, twinkling four/eight-point star sparkles. Each sparkle ignites at its own moment, drifts and orbits, leaves a trail and dust, and locally pushes the dissolve ahead; warm glow is added along the dissolve front, and the whole result is passed through a soft highlight compression.
@@ -85,6 +85,9 @@ No geometric displacement of the clips. Cells are anchored at the top-left of th
 
 ## Alpha
 Glows are added to premultiplied RGB without changing α, so on semi-transparent pixels the straight colour is boosted more, and on fully transparent pixels (α = 0) all glow is discarded by [T2]. RGB is clamped to [0, 1], not to α.
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. The sparkle flashes, trails and edge glow are added on the encoding and the highlight compression acts on it (with no clamp after it), so an SDR source draws the same sparkles as in an SDR project, decoded; over light above reference white they add to its encoded excess.
 
 ## Notes
 - **Endpoints are not identity (SDR float route, observed):** at p = 0 every sparkle is dormant (ip = 0), dp = 0 and λA = 1, so col = A, but the highlight compression still applies: RGB = clamp(0.54 · a + 0.46 · (1 − exp(−a)), 0, 1) (a mid-grey 0.5 becomes ≈ 0.451). At p = 1, dp = 1 but λA > 0 wherever thr > 1 − edge, and late-igniting sparkles (ig up to 0.94) can still be alive, so the result is a compressed B with possible residual A, glow and sparkles. The transition-semantics file flags this as "sdrEndpointOffset".

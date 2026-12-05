@@ -117,6 +117,11 @@ export interface StudioAssetRef {
    * HDR pixels; until then the engine reads the SDR playback stream.
    */
   hdrSourceUrl?: string;
+  /**
+   * FL-1560: the original's own timecode, its first frame's label as the camera wrote it
+   * (`HH:MM:SS:FF`, `;` before the frames for drop-frame), when the file carries one.
+   */
+  sourceTimecode?: string | null;
 }
 
 /* ------------------------------------------------------------------ */

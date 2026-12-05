@@ -18,7 +18,7 @@
   place-items: center;
   width: 52px;
   height: 52px;
-  margin-bottom: 6px;
+  margin-bottom: var(--fl-space-2);
   border-radius: var(--fl-radius-card);
   color: var(--fl-accent);
   background: var(--fl-accent-soft);
@@ -33,14 +33,14 @@
 }
 .auth-screen .auth-card.ts-card {
   display: grid;
-  gap: 22px;
+  gap: var(--fl-space-6);
   padding: var(--fl-space-8);
 }
 .auth-screen .ts-who {
   display: flex;
   align-items: center;
   gap: var(--fl-space-3);
-  padding: var(--fl-space-3) 14px;
+  padding: var(--fl-space-3) var(--fl-space-4);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   font-size: var(--fl-font-callout);
@@ -80,7 +80,7 @@
 }
 .auth-screen .auth-check.ts-trust input {
   flex: none;
-  margin-top: 3px;
+  margin-top: var(--fl-space-1);
 }
 .auth-screen .ts-trust small {
   display: block;
@@ -106,7 +106,7 @@
 }
 @media (max-width: 640px) {
   .auth-screen .auth-card.ts-card {
-    padding: 22px;
+    padding: var(--fl-space-6);
   }
 }
 
@@ -171,13 +171,13 @@
   gap: var(--fl-space-3);
   align-items: flex-start;
   margin: 0;
-  padding: var(--fl-space-3) 14px;
+  padding: var(--fl-space-3) var(--fl-space-4);
   border-radius: var(--fl-radius-control);
   background: color-mix(in srgb, var(--fl-danger) 12%, var(--fl-panel));
 }
 .ts-error svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--fl-space-half);
   color: var(--fl-danger);
 }
 .ts-scan {
@@ -209,7 +209,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--fl-space-3) var(--fl-space-8);
   margin: 0;
-  padding: var(--fl-space-6) 28px;
+  padding: var(--fl-space-6) var(--fl-space-8);
   list-style: none;
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
@@ -219,7 +219,7 @@
 .ts-codes li {
   display: flex;
   align-items: baseline;
-  gap: 14px;
+  gap: var(--fl-space-4);
   font-size: var(--fl-font-title);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -243,7 +243,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--fl-space-3);
-  padding: var(--fl-space-4) 18px;
+  padding: var(--fl-space-4) var(--fl-space-5);
   border-radius: var(--fl-radius-card);
   background: var(--fl-raised);
   cursor: pointer;
@@ -253,7 +253,7 @@
   flex: none;
   width: 18px;
   height: 18px;
-  margin: 2px 0 0;
+  margin: var(--fl-space-half) 0 0;
   accent-color: var(--fl-accent);
 }
 .ts-saved small {

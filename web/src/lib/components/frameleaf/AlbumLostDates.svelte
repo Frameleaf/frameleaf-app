@@ -68,7 +68,7 @@
   .note,
   .summary,
   .more {
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
     font-size: 13px;
   }
   .note,
@@ -80,13 +80,13 @@
     font-weight: 500;
   }
   .more {
-    margin: 12px 0 0;
+    margin: var(--fl-space-3) 0 0;
   }
   .heal {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
-    padding: 12px 16px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     list-style: none;
@@ -94,7 +94,7 @@
   .heal li {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
   }
   .heal img {
@@ -102,13 +102,13 @@
     width: 40px;
     height: 40px;
     object-fit: cover;
-    border-radius: var(--fl-radius-xs, 4px);
+    border-radius: var(--fl-radius-xs);
     background: var(--fl-raised);
   }
   .text {
     display: grid;
     flex: 1;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .text strong,
@@ -129,7 +129,7 @@
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     font-size: 13px;
   }
   .dates s,
@@ -154,7 +154,7 @@
     }
     .dates {
       flex: 1 1 100%;
-      padding-inline-start: 52px;
+      padding-inline-start: 52px; /* fl-tokens-allow: lines up with the text after the 40px thumbnail and its 12px gap */
     }
   }
 </style>

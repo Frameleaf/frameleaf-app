@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { placeNames } from '$lib/utils/place-names';
   import { SvelteSet } from 'svelte/reactivity';
 
   /**
@@ -599,7 +600,7 @@
       locked: asset.visibility === AssetVisibility.Locked,
       title: asset.originalFileName,
       artist: MEDIA_SESSION_ARTIST,
-      album: asset.exifInfo?.city ?? undefined,
+      album: placeNames(asset.exifInfo).city ?? undefined,
       artwork: getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey }),
       controls: {
         play: () => void player.play().catch(() => {}),
@@ -1022,9 +1023,9 @@
     z-index: 7;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     max-width: min(650px, calc(100% - 36px));
-    padding: 5px 8px 5px 14px;
+    padding: var(--fl-space-2) var(--fl-space-2) var(--fl-space-2) var(--fl-space-4);
     background: color-mix(in srgb, var(--fl-warning) 18%, var(--fl-viewer-panel));
     color: var(--fl-viewer-text);
     border: 1px solid color-mix(in srgb, var(--fl-warning) 45%, transparent);
@@ -1037,7 +1038,7 @@
     flex-shrink: 0;
     min-width: 38px;
     height: 38px;
-    padding: 7px;
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: transparent;

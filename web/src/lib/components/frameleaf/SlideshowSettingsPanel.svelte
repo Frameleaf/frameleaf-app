@@ -219,7 +219,7 @@
     max-width: calc(100% - 36px);
     max-height: calc(100dvh - 152px);
     overflow-y: auto;
-    padding: var(--fl-space-4) 18px;
+    padding: var(--fl-space-4) var(--fl-space-5);
     color: var(--fl-viewer-text);
     /* The viewer is dark in both themes; the native lists and checkboxes follow it. */
     color-scheme: dark;
@@ -254,7 +254,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-4);
-    margin: 10px 0;
+    margin: var(--fl-space-3) 0;
     font-size: var(--fl-font-small);
   }
   /* The one chevron every dropdown has comes from base.css; the browser's own arrow is not added to it. */
@@ -262,7 +262,7 @@
     min-width: 156px;
     max-width: 190px;
     min-height: 34px;
-    padding: 6px var(--fl-space-2);
+    padding: var(--fl-space-2);
     color: var(--fl-viewer-text);
     background: var(--fl-viewer-panel);
     border: 1px solid var(--fl-viewer-border);
@@ -280,7 +280,7 @@
   .slideshow-settings-check {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: var(--fl-space-3);
     min-height: 34px;
     font-size: var(--fl-font-small);
     cursor: pointer;
@@ -294,7 +294,7 @@
   }
   /* MediaViewer.jsx:2191 / media-viewer.css:888-893 */
   .slideshow-settings-help {
-    margin: 14px 0 0;
+    margin: var(--fl-space-4) 0 0;
     color: var(--fl-viewer-muted);
     font-size: var(--fl-font-micro);
     line-height: 1.5;

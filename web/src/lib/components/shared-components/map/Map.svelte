@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { placeNames } from '$lib/utils/place-names';
   import { locale } from '$lib/stores/preferences.store';
   import { setWorkerUrl } from 'maplibre-gl';
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
@@ -190,7 +191,18 @@
     }
   }
 
-  type FeaturePoint = Feature<Point, { id: string; city: string | null; state: string | null; country: string | null }>;
+  type FeaturePoint = Feature<
+    Point,
+    {
+      id: string;
+      city: string | null;
+      state: string | null;
+      country: string | null;
+      /** FL-987: the city and country to show, in the viewer's language when translated */
+      shownCity: string | null;
+      shownCountry: string | null;
+    }
+  >;
 
   const asFeature = (marker: MapMarkerResponseDto): FeaturePoint => {
     return {
@@ -201,6 +213,8 @@
         city: marker.city,
         state: marker.state,
         country: marker.country,
+        shownCity: placeNames(marker).city,
+        shownCountry: placeNames(marker).country,
       },
     };
   };
@@ -341,9 +355,9 @@
               <img
                 src={getAssetMediaUrl({ id: feature.properties?.id })}
                 class="size-15 rounded-full border-2 border-immich-primary bg-immich-primary object-cover shadow-lg transition-all duration-200 hover:scale-150 hover:border-immich-dark-primary"
-                alt={feature.properties?.city && feature.properties.country
+                alt={feature.properties?.shownCity && feature.properties.shownCountry
                   ? $t('map_marker_for_image', {
-                      values: { city: feature.properties.city, country: feature.properties.country },
+                      values: { city: feature.properties.shownCity, country: feature.properties.shownCountry },
                     })
                   : $t('map_marker_with_image')}
               />

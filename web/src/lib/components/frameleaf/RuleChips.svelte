@@ -67,7 +67,7 @@
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -75,9 +75,9 @@
   li {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 26px;
-    padding: 3px 10px 3px 8px;
+    padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-1) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     font-size: var(--fl-font-small);

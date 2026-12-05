@@ -275,8 +275,8 @@
 <style>
   .selfie {
     display: grid;
-    gap: 20px;
-    padding: 8px 0;
+    gap: var(--fl-space-5);
+    padding: var(--fl-space-2) 0;
   }
   .selfie p,
   .selfie h3 {
@@ -285,14 +285,14 @@
   .sources {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .upload {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
     border: 1px solid var(--border);
     border-radius: 12px;
-    padding: 14px;
+    padding: var(--fl-space-4);
   }
   .upload input {
     max-width: 100%;
@@ -301,22 +301,22 @@
   .consent {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: var(--fl-space-3);
     line-height: 1.5;
   }
   .consent input {
     flex: none;
-    margin-top: 5px;
+    margin-top: var(--fl-space-2);
   }
   .actions {
     display: flex;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   video {
     width: 100%;
     max-height: 340px;
     border-radius: 16px;
-    background: #111;
+    background: var(--fl-viewer-canvas);
   }
   @media (max-width: 540px) {
     .sources {

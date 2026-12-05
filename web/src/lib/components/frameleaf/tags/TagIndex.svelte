@@ -320,7 +320,7 @@
    */
   .tags {
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
-    padding: 18px var(--fl-page-inline) 64px;
+    padding: var(--fl-space-5) var(--fl-page-inline) var(--fl-space-16);
     color: var(--fl-text);
   }
   .tags > :global(*) {
@@ -392,8 +392,8 @@
      clear border so the prototype's segment spacing (3px around, 2px between) is kept. */
   .view {
     display: inline-flex;
-    gap: 2px;
-    padding: 0 3px;
+    gap: var(--fl-space-half);
+    padding: 0 var(--fl-space-1);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
   }
@@ -496,6 +496,6 @@
   /* FL-707 P1: one top padding above every library-side page heading (28px, 16px on phones);
      the page area already adds 8px. */
   .tags {
-    padding-top: calc(var(--fl-page-top) - 8px);
+    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
 </style>

@@ -223,7 +223,7 @@
 <style>
   /* The prototype's family-archive.css `.fa-family`; the side gutter is the person header's. */
   .family {
-    padding: 24px calc(var(--fl-space-2) + var(--fl-page-inline)) 28px;
+    padding: var(--fl-space-6) calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-8);
     background: var(--fl-canvas);
     border-bottom: 1px solid var(--fl-border);
   }
@@ -231,9 +231,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--fl-space-4);
     min-height: 34px;
-    margin-bottom: 20px;
+    margin-bottom: var(--fl-space-5);
   }
   .head h2 {
     margin: 0;
@@ -241,17 +241,17 @@
     font-weight: 600;
   }
   .head p {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
   .groups {
     display: flex;
     flex-wrap: wrap;
-    gap: 24px 40px;
+    gap: var(--fl-space-6) var(--fl-space-10);
   }
   .group h3 {
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 11px;
     font-weight: 600;
@@ -261,7 +261,7 @@
   .group ul {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -281,9 +281,9 @@
   .chip-main {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 148px;
-    padding: 8px;
+    padding: var(--fl-space-2);
     color: var(--fl-text);
     text-decoration: none;
     border-radius: var(--fl-radius-card);
@@ -291,7 +291,7 @@
   .chip-main > span {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .chip-main strong {
@@ -307,7 +307,7 @@
     justify-content: center;
     width: 32px;
     height: 32px;
-    margin-inline-end: 8px;
+    margin-inline-end: var(--fl-space-2);
     color: var(--fl-muted);
     background: none;
     border: 0;
@@ -324,14 +324,14 @@
   }
   @media (max-width: 640px) {
     .family {
-      padding: 20px 16px 24px;
+      padding: var(--fl-space-5) var(--fl-space-4) var(--fl-space-6);
     }
     .head {
       flex-wrap: wrap;
     }
     .groups {
       flex-direction: column;
-      gap: 20px;
+      gap: var(--fl-space-5);
     }
     .group ul {
       flex-direction: column;

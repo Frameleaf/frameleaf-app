@@ -37,8 +37,8 @@
     display: flex;
     flex-direction: column;
     flex: 0 0 280px;
-    gap: 14px;
-    padding: 22px 22px 0;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-6) var(--fl-space-6) 0;
     border-inline-end: 1px solid var(--fl-border);
     background: var(--fl-panel);
   }
@@ -49,12 +49,12 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--fl-space-4);
     max-width: 980px;
-    padding: 40px 48px;
+    padding: var(--fl-space-10) var(--fl-space-12);
   }
   .card {
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   @media (max-width: 700px) {
     .fl-settings-skeleton {
@@ -64,7 +64,7 @@
       display: none;
     }
     .page {
-      padding: 24px 16px;
+      padding: var(--fl-space-6) var(--fl-space-4);
     }
   }
 </style>

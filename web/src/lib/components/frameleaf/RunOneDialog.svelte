@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   /**
    * Run one task on one photo or video, now (approved design, 2026-11-04, `RunOneDialog.jsx`). Shared
    * by Background work › Advanced and Library care. Pick the item from the library by name, or paste
@@ -149,7 +150,9 @@
               <small
                 >{asset.type === AssetTypeEnum.Video
                   ? $t('frameleaf_run_one_video')
-                  : $t('frameleaf_run_one_photo')}{asset.exifInfo?.city ? ` · ${asset.exifInfo.city}` : ''}</small
+                  : $t('frameleaf_run_one_photo')}{placeNames(asset.exifInfo).city
+                  ? ` · ${placeNames(asset.exifInfo).city}`
+                  : ''}</small
               >
             </span>
           </label>
@@ -179,7 +182,7 @@
 <style>
   .run-one {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .run-one-note {
     margin: 0;
@@ -189,8 +192,8 @@
   .run-one-find {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 10px;
+    gap: var(--fl-space-2);
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
@@ -214,10 +217,10 @@
   }
   .run-one-list {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     max-height: 320px;
     margin: 0;
-    padding: 4px;
+    padding: var(--fl-space-1);
     overflow-y: auto;
     list-style: none;
     border: 1px solid var(--fl-border);
@@ -228,8 +231,8 @@
     display: grid;
     grid-template-columns: auto 44px minmax(0, 1fr);
     align-items: center;
-    gap: 10px;
-    padding: 6px 8px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-2);
     border-radius: var(--fl-radius-sm);
     cursor: pointer;
   }
@@ -262,20 +265,20 @@
     font-size: var(--fl-font-small);
   }
   .run-one-empty {
-    padding: 16px;
+    padding: var(--fl-space-4);
     color: var(--fl-muted);
     text-align: center;
   }
   .run-one-error {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     color: var(--fl-warning);
   }
   .run-one footer {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
 </style>

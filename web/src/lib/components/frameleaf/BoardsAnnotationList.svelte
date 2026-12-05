@@ -99,7 +99,7 @@
   .list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -107,15 +107,15 @@
   .row {
     display: flex;
     align-items: flex-start;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .pick {
     flex: 1;
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-height: 36px;
-    padding: 8px;
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
@@ -131,7 +131,7 @@
   }
   .pick > :global(svg) {
     flex: none;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-muted);
   }
   .num {
@@ -142,7 +142,7 @@
     height: 20px;
     border-radius: 50%;
     background: var(--fl-warning);
-    color: #111;
+    color: var(--fl-warning-text);
     font-size: var(--fl-font-micro);
     font-weight: 700;
   }
@@ -152,7 +152,7 @@
   .text {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -168,19 +168,19 @@
     place-items: center;
     min-width: 36px;
     min-height: 36px;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     color: var(--fl-muted);
   }
   .edit {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 8px 0 4px 28px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) 0 var(--fl-space-1) var(--fl-space-8);
   }
   .edit label {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }

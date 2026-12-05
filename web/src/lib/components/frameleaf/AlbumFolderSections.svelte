@@ -61,19 +61,19 @@
 <style>
   /* albums-v2.css: sections 24px apart, the heading 12px above its grid, tiles 2px apart as the timeline's. */
   .fl-album-folder-section {
-    padding-block: 24px 12px;
+    padding-block: var(--fl-space-6) var(--fl-space-3);
   }
   h2 {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 0 0 12px;
+    gap: var(--fl-space-2);
+    margin: 0 0 var(--fl-space-3);
     font-size: var(--fl-font-headline);
     font-weight: 600;
     color: var(--fl-text);
   }
   .count {
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     font-size: var(--fl-font-small);
     font-weight: 500;
     color: var(--fl-muted);
@@ -83,7 +83,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .tile {
     position: relative;
@@ -111,13 +111,13 @@
     inset-block-start: 8px;
     inset-inline-start: 8px;
     display: inline-flex;
-    padding: 2px 6px;
-    color: #fff;
+    padding: var(--fl-space-half) var(--fl-space-2);
+    color: var(--fl-viewer-text);
     background: rgb(0 0 0 / 0.55);
     border-radius: 999px;
   }
   .more {
-    margin-block-start: 12px;
+    margin-block-start: var(--fl-space-3);
     padding: 0;
     color: var(--fl-muted);
     background: none;

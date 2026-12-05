@@ -57,16 +57,16 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding-block: 12px;
+    gap: var(--fl-space-2);
+    padding-block: var(--fl-space-3);
   }
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .chip-count {
-    margin-inline-start: 6px;
+    margin-inline-start: var(--fl-space-2);
     color: var(--fl-muted);
     font-variant-numeric: tabular-nums;
   }

@@ -120,6 +120,16 @@
               "style": { "enum": ["normal", "italic"] }
             }
           }
+        },
+        "timecode": {
+          "description": "Where the sequence's timecode starts, in project frames, and drop-frame labels (14.3.7, FL-1560). Absent means 00:00:00:00, non-drop.",
+          "type": "object",
+          "required": ["startFrame"],
+          "additionalProperties": false,
+          "properties": {
+            "startFrame": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+            "dropFrame": { "type": "boolean" }
+          }
         }
       },
       "additionalProperties": true
@@ -785,7 +795,12 @@
         "height": { "type": "integer", "minimum": 0 },
         "fps": { "type": "number", "minimum": 0 },
         "audioCodec": { "type": "string" },
-        "colorTransfer": { "enum": ["sdr", "pq", "hlg", "hdr"] }
+        "colorTransfer": { "enum": ["sdr", "pq", "hlg", "hdr"] },
+        "sourceTimecode": {
+          "description": "The media's own timecode: its first frame's label, `;` before the frames for drop-frame (14.3.7, FL-1560). Not stored in the graph.",
+          "type": "string",
+          "pattern": "^[0-9]{2}:[0-9]{2}:[0-9]{2}[:;.][0-9]{2}$"
+        }
       },
       "additionalProperties": true
     }

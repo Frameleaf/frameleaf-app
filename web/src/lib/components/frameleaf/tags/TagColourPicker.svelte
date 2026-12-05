@@ -136,11 +136,11 @@
     inline-size: 3rem;
     block-size: 3rem;
     padding: 0;
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: var(--tag-color);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-card);
-    box-shadow: inset 0 0 0 0.5px #ffffff40;
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--fl-viewer-text) 25%, transparent);
   }
   .badge {
     position: absolute;

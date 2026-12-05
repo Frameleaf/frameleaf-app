@@ -21,7 +21,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--fl-space-2);
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 12px;
     font-weight: 400;

@@ -130,15 +130,15 @@
 
 <style>
   .best-moments {
-    margin: 0 0 28px;
+    margin: 0 0 var(--fl-space-8);
     color: var(--fl-text);
   }
   .heading {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 10px;
-    margin-bottom: 14px;
+    gap: var(--fl-space-1) var(--fl-space-3);
+    margin-bottom: var(--fl-space-4);
   }
   h2 {
     margin: 0;
@@ -154,9 +154,9 @@
     display: grid;
     grid-auto-columns: minmax(180px, 220px);
     grid-auto-flow: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: 0;
-    padding: 0 0 6px;
+    padding: 0 0 var(--fl-space-2);
     overflow-x: auto;
     list-style: none;
     scroll-snap-type: x mandatory;
@@ -201,16 +201,16 @@
     left: 8px;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    padding: 2px 6px;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: rgb(0 0 0 / 60%);
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
   }
   .name {
-    margin: 7px 2px 0;
+    margin: var(--fl-space-2) var(--fl-space-half) 0;
     overflow: hidden;
     font-size: 12px;
     font-weight: 560;
@@ -220,13 +220,13 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 12px;
-    margin: 2px 2px 0;
+    gap: var(--fl-space-half) var(--fl-space-3);
+    margin: var(--fl-space-half) var(--fl-space-half) 0;
   }
   .link {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-height: 28px;
     padding: 0;
     border: 0;
@@ -239,7 +239,7 @@
   .is-cover {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-height: 28px;
     color: var(--fl-muted);
     font-size: 12px;

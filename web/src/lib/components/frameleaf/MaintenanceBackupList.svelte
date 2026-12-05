@@ -104,9 +104,9 @@
   .mt-upload {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    margin-bottom: 8px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3);
+    margin-bottom: var(--fl-space-2);
     border: 1px dashed var(--fl-border);
     border-radius: var(--fl-radius-control);
     color: var(--fl-muted);

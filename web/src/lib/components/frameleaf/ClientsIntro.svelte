@@ -72,9 +72,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 16px;
+    gap: var(--fl-space-4);
     min-height: 100%;
-    padding: 48px 24px;
+    padding: var(--fl-space-12) var(--fl-space-6);
     text-align: center;
     color: var(--fl-text);
   }
@@ -82,7 +82,7 @@
     align-self: flex-start;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 2.75rem;
     padding: 0 var(--fl-space-2);
     border-radius: var(--fl-radius-control);
@@ -122,17 +122,17 @@
     display: grid;
     /* Four cards as two rows of two, so none is left alone on a third row. */
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
     width: min(640px, 100%);
-    margin: 8px 0;
+    margin: var(--fl-space-2) 0;
     padding: 0;
     list-style: none;
     text-align: start;
   }
   li {
     display: flex;
-    gap: 12px;
-    padding: 16px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -144,7 +144,7 @@
   li span {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   li small {
     color: var(--fl-muted);

@@ -1,7 +1,7 @@
 /**
  * The words of the editor controls added in one engine pass (FL-1562 "Your fonts", FL-1555 the
  * transition's sound and alignment, FL-1561 a sound clip's channels, FL-1563 marker ranges, notes and
- * clip markers, FL-1559 the grade panels), translated by the host.
+ * clip markers, FL-1559 the grade panels, FL-1560 the timecode settings), translated by the host.
  *
  * The controls live in the engine, whose locale files carry only its English for strings Frameleaf
  * adds. The host sends its own translation of each in `context.strings`, and the adapter writes it
@@ -225,6 +225,60 @@ export const ENGINE_CONTROLS_STRINGS = {
     engine: 'preview.scopes.floatUnavailable',
   },
   controlsScopeStale: { host: 'frameleaf_studio_controls_scope_stale', engine: 'preview.scopes.stale' },
+  // Timecode settings and a clip's source timecode (FL-1560).
+  controlsTimecodeTitle: {
+    host: 'frameleaf_studio_controls_timecode_title',
+    engine: 'engineControls.timecode.title',
+  },
+  controlsTimecodeStartsAt: {
+    host: 'frameleaf_studio_controls_timecode_starts_at',
+    engine: 'engineControls.timecode.startsAt',
+  },
+  controlsTimecodeInvalid: {
+    host: 'frameleaf_studio_controls_timecode_invalid',
+    engine: 'engineControls.timecode.invalid',
+  },
+  controlsTimecodeDropFrame: {
+    host: 'frameleaf_studio_controls_timecode_drop_frame',
+    engine: 'engineControls.timecode.dropFrame',
+  },
+  controlsTimecodeDropFrameHint: {
+    host: 'frameleaf_studio_controls_timecode_drop_frame_hint',
+    engine: 'engineControls.timecode.dropFrameHint',
+  },
+  controlsTimecodeDropFrameUnavailable: {
+    host: 'frameleaf_studio_controls_timecode_drop_frame_unavailable',
+    engine: 'engineControls.timecode.dropFrameUnavailable',
+  },
+  controlsTimecodeSourceInClipInfo: {
+    host: 'frameleaf_studio_controls_timecode_source_in_clip_info',
+    engine: 'engineControls.timecode.sourceInClipInfo',
+  },
+  controlsTimecodeSourceInClipInfoHint: {
+    host: 'frameleaf_studio_controls_timecode_source_in_clip_info_hint',
+    engine: 'engineControls.timecode.sourceInClipInfoHint',
+  },
+  controlsTimecodeFrameNumbers: {
+    host: 'frameleaf_studio_controls_timecode_frame_numbers',
+    engine: 'engineControls.timecode.frameNumbers',
+  },
+  controlsTimecodeFrameNumbersHint: {
+    host: 'frameleaf_studio_controls_timecode_frame_numbers_hint',
+    engine: 'engineControls.timecode.frameNumbersHint',
+  },
+  controlsTimecodePlayheadReads: {
+    host: 'frameleaf_studio_controls_timecode_playhead_reads',
+    engine: 'engineControls.timecode.playheadReads',
+    values: ['timecode'],
+  },
+  controlsTimecodeSaveFailed: {
+    host: 'frameleaf_studio_controls_timecode_save_failed',
+    engine: 'engineControls.timecode.saveFailed',
+  },
+  controlsTimecodeSourceTimecode: {
+    host: 'frameleaf_studio_controls_timecode_source_timecode',
+    engine: 'engineControls.timecode.sourceTimecode',
+  },
 } as const satisfies Record<string, { host: string; engine: string; values?: readonly string[] }>;
 
 export type EngineControlsString = keyof typeof ENGINE_CONTROLS_STRINGS;

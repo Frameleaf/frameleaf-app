@@ -339,7 +339,7 @@
     stroke-width: 2px;
   }
   .badge-text {
-    fill: #111;
+    fill: var(--fl-warning-text);
     font-weight: 700;
   }
   .ann.on .line > :global(*),

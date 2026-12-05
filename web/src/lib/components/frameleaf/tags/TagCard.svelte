@@ -108,7 +108,7 @@
     flex-direction: column;
     gap: var(--fl-space-1);
     min-width: 0;
-    padding: 0 2px;
+    padding: 0 var(--fl-space-half);
   }
   .name {
     display: flex;
@@ -158,7 +158,7 @@
   .actions :global(.menu-root > button) {
     min-width: 30px;
     min-height: 30px;
-    padding: 4px;
+    padding: var(--fl-space-1);
     color: var(--fl-viewer-text);
     background: color-mix(in srgb, var(--fl-viewer-canvas), transparent 30%);
     border-color: transparent;

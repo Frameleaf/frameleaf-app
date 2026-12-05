@@ -18,6 +18,7 @@
   import { leave, prefersReducedMotion } from '$lib/frameleaf/motion';
   import { openSupportDialog } from '$lib/frameleaf/system-dialogs';
   import '$lib/frameleaf/tokens.css';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { searchStore } from '$lib/stores/search.svelte';
   import { handlePromiseError } from '$lib/utils';
@@ -98,7 +99,7 @@
 
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
   const reducedMotion = $derived(prefersReducedMotion());
-  const screen = $derived(helpScreenFor(page.url, authManager.user?.isAdmin ?? false));
+  const screen = $derived(helpScreenFor(page.url, authManager.user?.isAdmin ?? false, assetViewerManager.isShowEditor));
   const screenName = $derived($t(screenNameKey(screen)));
   const forScreen = $derived(index ? screenArticles(index, screen) : []);
   const query = $derived(text.trim());
@@ -853,8 +854,8 @@
     border: 1px solid var(--sp-edge);
     border-radius: 20px;
     box-shadow:
-      0 30px 120px #000a,
-      inset 0 1px 0 #ffffff14;
+      0 30px 120px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--fl-viewer-text) 8%, transparent);
     font-size: 13px;
     animation: sp-in var(--fl-duration-dock) var(--fl-spring) both;
   }
@@ -885,7 +886,7 @@
     }
   }
   .search-palette::backdrop {
-    background: #0005;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 33%, transparent);
     backdrop-filter: blur(10px);
   }
   @supports (corner-shape: squircle) {
@@ -929,7 +930,7 @@
     place-items: center;
     min-width: 18px;
     height: 18px;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     border-radius: 5px;
     background: var(--sp-row);
     border: 1px solid var(--sp-edge);
@@ -943,8 +944,8 @@
   .sp-field {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 14px 14px 12px 18px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4) var(--fl-space-4) var(--fl-space-3) var(--fl-space-5);
     border-bottom: 1px solid var(--sp-edge);
     color: var(--fl-muted);
   }
@@ -957,7 +958,7 @@
   .sp-tokens input {
     flex: 1;
     min-width: 180px;
-    padding: 6px 0;
+    padding: var(--fl-space-2) 0;
     border: 0;
     border-radius: 0;
     outline: 0;
@@ -984,21 +985,21 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px 14px;
-    padding: 10px 18px;
+    gap: var(--fl-space-3) var(--fl-space-4);
+    padding: var(--fl-space-3) var(--fl-space-5);
     border-bottom: 1px solid var(--sp-edge);
   }
   .sp-scope {
     display: inline-flex;
-    padding: 2px;
+    padding: var(--fl-space-half);
     border-radius: var(--fl-radius-control-compact);
     background: var(--sp-row);
   }
   .sp-scope button {
     display: flex;
-    gap: 6px;
+    gap: var(--fl-space-2);
     align-items: center;
-    padding: 4px 12px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 0;
     border-radius: calc(var(--fl-radius-control-compact) - 2px);
     background: transparent;
@@ -1024,10 +1025,10 @@
   .sp-results,
   .sp-side {
     overflow: auto;
-    padding: 14px 18px;
+    padding: var(--fl-space-4) var(--fl-space-5);
     display: grid;
     align-content: start;
-    gap: 18px;
+    gap: var(--fl-space-5);
   }
   .sp-side {
     border-inline-start: 1px solid var(--sp-edge);
@@ -1036,9 +1037,9 @@
   .sp-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 36px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: 8px;
     cursor: pointer;
   }
@@ -1055,7 +1056,7 @@
   .sp-link {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     border: 0;
     background: transparent;
     color: var(--fl-accent) !important;
@@ -1069,20 +1070,20 @@
     color: var(--fl-muted);
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
   }
   .sp-footer {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 10px 14px 10px 18px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4) var(--fl-space-3) var(--fl-space-5);
     border-top: 1px solid var(--sp-edge);
   }
   .sp-keys {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     color: var(--fl-muted);
     font-size: 12px;
     white-space: nowrap;
@@ -1100,10 +1101,10 @@
   .sp-primary {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     /* Every action in a row is one control height (Read beside "frameleaf.app", Ask beside the field). */
     height: var(--fl-control-height);
-    padding: 0 14px;
+    padding: 0 var(--fl-space-4);
     border-radius: 10px;
     font-weight: 600;
     white-space: nowrap;
@@ -1131,26 +1132,26 @@
   .hp-context {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     color: var(--fl-muted);
   }
   .hp-notice {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin: 0;
-    padding: 10px 18px;
+    padding: var(--fl-space-3) var(--fl-space-5);
     border-bottom: 1px solid var(--sp-edge);
-    background: color-mix(in srgb, var(--fl-warning, #ff9f0a) 14%, transparent);
+    background: color-mix(in srgb, var(--fl-warning) 14%, transparent);
   }
   .hp-notice > :global(svg) {
     flex: none;
-    margin-top: 1px;
-    color: var(--fl-warning, #ff9f0a);
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
+    color: var(--fl-warning);
   }
   .sp-row > .hp-two {
     display: grid;
-    gap: 1px;
+    gap: 1px; /* fl-tokens-allow: hairline under the 2px step */
     white-space: normal;
   }
   .hp-two strong,
@@ -1175,11 +1176,11 @@
   .hp-topics {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .hp-topics button {
     height: 32px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--sp-edge);
     border-radius: 9px;
     background: transparent;
@@ -1189,7 +1190,7 @@
   }
   .hp-preview {
     display: grid;
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-content: start;
   }
   .hp-preview h2,
@@ -1216,14 +1217,14 @@
   }
   .hp-toc {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .hp-toc button {
     width: 100%;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 0;
     border-radius: 7px;
     background: transparent;
@@ -1238,7 +1239,7 @@
   .hp-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin-top: var(--fl-space-2);
   }
   .hp-small {
@@ -1247,20 +1248,20 @@
   }
   .hp-hardware {
     display: flex;
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-items: flex-start;
-    padding: 10px 12px;
+    padding: var(--fl-space-3);
     border: 1px solid var(--sp-edge);
     border-radius: 10px;
   }
   .hp-hardware > :global(svg) {
     flex: none;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-muted);
   }
   .hp-hardware span {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .hp-hardware strong {
     font-weight: 500;
@@ -1269,7 +1270,7 @@
   /* reader */
   .hp-reader {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
     /* a long code line or a wide table scrolls inside itself, never the panel */
     min-width: 0;
     max-width: 68ch;
@@ -1291,13 +1292,13 @@
     min-width: 0;
   }
   .hp-markdown :global(:is(p, ul, ol, table, pre)) {
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
   }
   .hp-markdown :global(:is(table, pre)) {
     max-width: 100%;
   }
   .hp-markdown :global(:is(h2, h3)) {
-    margin: 18px 0 6px;
+    margin: var(--fl-space-5) 0 var(--fl-space-2);
     font-size: 15px;
     font-weight: 600;
     letter-spacing: 0;
@@ -1306,7 +1307,7 @@
     scroll-margin-top: 14px;
   }
   .hp-markdown :global(:is(ul, ol)) {
-    padding-inline-start: 20px;
+    padding-inline-start: var(--fl-space-5);
   }
   .hp-markdown :global(ul) {
     list-style: disc;
@@ -1315,7 +1316,7 @@
     list-style: decimal;
   }
   .hp-markdown :global(li + li) {
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   .hp-markdown :global(a) {
     color: var(--fl-accent);
@@ -1328,13 +1329,13 @@
   .hp-markdown :global(code) {
     font: 12px var(--fl-family-ui);
     font-variant-numeric: tabular-nums;
-    padding: 1px 4px;
+    padding: 1px var(--fl-space-1); /* fl-tokens-allow: hairline under the 2px step */
     border-radius: 4px;
     background: var(--sp-row);
   }
   .hp-markdown :global(pre) {
     overflow: auto;
-    padding: 10px 12px;
+    padding: var(--fl-space-3);
     border-radius: 8px;
     background: var(--sp-row);
   }
@@ -1349,27 +1350,27 @@
     font-size: 13px;
   }
   .hp-markdown :global(:is(th, td)) {
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--sp-edge);
     text-align: start;
     vertical-align: top;
   }
   .hp-markdown :global(aside) {
-    margin: 0 0 12px;
-    padding: 10px 14px;
+    margin: 0 0 var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4);
     border-inline-start: 3px solid var(--fl-accent);
     border-radius: 8px;
     background: var(--sp-row);
   }
   .hp-markdown :global(aside[data-kind='caution']),
   .hp-markdown :global(aside[data-kind='danger']) {
-    border-inline-start-color: var(--fl-warning, #ff9f0a);
+    border-inline-start-color: var(--fl-warning);
   }
   .hp-markdown :global(aside > :last-child) {
     margin-bottom: 0;
   }
   .hp-source {
-    padding-top: 12px;
+    padding-top: var(--fl-space-3);
     border-top: 1px solid var(--sp-edge);
     font-size: 12px;
     color: var(--fl-muted);
@@ -1378,7 +1379,7 @@
   /* Ask Frameleaf */
   .hp-conversation {
     display: grid;
-    gap: 14px;
+    gap: var(--fl-space-4);
     line-height: 1.55;
     font-size: 14px;
   }
@@ -1386,14 +1387,14 @@
     justify-self: end;
     max-width: 80%;
     margin: 0;
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: 14px 14px 4px 14px;
     background: var(--sp-active);
   }
   .hp-answer {
     display: grid;
-    gap: 10px;
-    padding: 12px 14px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4);
     border: 1px solid var(--sp-edge);
     border-radius: 14px;
     background: var(--sp-row);
@@ -1407,8 +1408,8 @@
   .hp-answer sup button {
     min-width: 16px;
     height: 16px;
-    margin-inline-start: 2px;
-    padding: 0 4px;
+    margin-inline-start: var(--fl-space-half);
+    padding: 0 var(--fl-space-1);
     border: 0;
     border-radius: 5px;
     background: var(--sp-active);
@@ -1418,13 +1419,13 @@
   }
   .hp-questions {
     margin: 0;
-    padding-inline-start: 20px;
+    padding-inline-start: var(--fl-space-5);
   }
   .hp-sources {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin: 2px 0 0;
+    gap: var(--fl-space-2);
+    margin: var(--fl-space-half) 0 0;
     padding: 0;
     list-style: none;
     counter-reset: source;
@@ -1435,9 +1436,9 @@
   .hp-sources :is(button, a) {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     height: 28px;
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--sp-edge);
     border-radius: 8px;
     background: transparent;
@@ -1453,7 +1454,7 @@
   .hp-thinking {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin: 0;
     color: var(--fl-muted);
   }
@@ -1480,7 +1481,7 @@
   @media (max-width: 760px) {
     .search-palette {
       width: calc(100vw - 16px);
-      margin-top: max(8px, env(safe-area-inset-top));
+      margin-top: max(var(--fl-space-2), env(safe-area-inset-top));
       max-height: calc(100dvh - 16px);
     }
     .sp-body {

@@ -13,6 +13,7 @@ import {
 } from './clip-reference.mjs';
 import {
   validateGoldens, compareCase, decodeBuffer, effectCases, transitionCases, GPU_TRANSITIONS, LINEAR_HDR_EFFECTS, LINEAR_HDR_TRANSITIONS,
+  ENCODED_HDR_TRANSITIONS, TRANSITION_HDR_INDEX, transitionHdrRoute,
   toHalfBits, fromHalfBits, encodeBuffer, buildIndex, renderIndexMarkdown, replaceIndexMarkdown,
   effectSdrInput, transitionInputs, EFFECT_SIZE, TRANSITION_SIZE, EFFECT_EXTRA_CASES, TRANSITION_EXTRA_CASES,
 } from './render-goldens.mjs';
@@ -41,14 +42,18 @@ test('HDR goldens: the linear effects render, every other effect is refused', ()
   assert.equal(effects.cases.filter((c) => c.domain === 'hdr' && c.outcome === 'rendered').length > 0, true);
 });
 
-test('HDR goldens: the linear transitions render, every other GPU transition is refused', () => {
+test('HDR goldens: every transition renders in HDR, each by its route', () => {
   const hdr = transitions.cases.filter((x) => x.domain === 'hdr');
-  for (const c of hdr) assert.equal(c.outcome, LINEAR_HDR_TRANSITIONS.includes(c.id) ? 'rendered' : 'refused', c.name);
-  assert.deepEqual([...new Set(hdr.filter((c) => c.outcome === 'rendered').map((c) => c.id))].sort(), [...LINEAR_HDR_TRANSITIONS].sort());
-  assert.deepEqual(hdr.filter((c) => c.outcome === 'refused').map((c) => c.id).sort(),
-    GPU_TRANSITIONS.filter((id) => !LINEAR_HDR_TRANSITIONS.includes(id)).sort());
-  assert(LINEAR_HDR_TRANSITIONS.every((id) => GPU_TRANSITIONS.includes(id)), 'a Canvas 2D transition has no HDR route');
-  for (const entry of index.transitions) assert.equal(entry.hdr, LINEAR_HDR_TRANSITIONS.includes(entry.id) ? 'linear-display-bt709-v1' : 'refused', entry.id);
+  for (const c of hdr) assert.equal(c.outcome, 'rendered', c.name);
+  assert.deepEqual([...new Set(hdr.map((c) => c.id))].sort(), catalogue.transitions.map((t) => t.id).sort());
+  // T5 and T7 split the GPU transitions; T8 takes exactly the Canvas 2D ones.
+  assert(LINEAR_HDR_TRANSITIONS.every((id) => GPU_TRANSITIONS.includes(id)));
+  assert(ENCODED_HDR_TRANSITIONS.every((id) => GPU_TRANSITIONS.includes(id) && !LINEAR_HDR_TRANSITIONS.includes(id)));
+  assert.deepEqual([...LINEAR_HDR_TRANSITIONS, ...ENCODED_HDR_TRANSITIONS].sort(), [...GPU_TRANSITIONS].sort());
+  for (const entry of index.transitions) {
+    assert.equal(entry.hdr, TRANSITION_HDR_INDEX[transitionHdrRoute(entry.id)], entry.id);
+    assert.equal(transitionHdrRoute(entry.id) === 'mask', entry.route === 'canvas', entry.id);
+  }
 });
 
 test('the GPU and Canvas 2D transition routes match the index and the catalogue', () => {
@@ -197,7 +202,7 @@ const differingPixels = (expected, actual) => {
 };
 
 test('T6: the fixed-point scan conversion reproduces every straight-edged clip golden exactly', () => {
-  const cases = transitions.cases.filter((c) => CLIP_TRANSITIONS.includes(c.id) && !CURVED_CLIPS.includes(c.id));
+  const cases = transitions.cases.filter((c) => !c.domain && CLIP_TRANSITIONS.includes(c.id) && !CURVED_CLIPS.includes(c.id));
   assert.equal(new Set(cases.map((c) => c.id)).size, 18);
   assert(cases.length >= 100, 'straight-edged clip cases unexpectedly few');
   for (const c of cases) {
@@ -226,7 +231,7 @@ test('T6: the centre row of radialWipe follows the native rule except where the 
 
 test('T6: curved clip outlines, tested as true curves, stay inside the measured pixel counts and the tolerances', () => {
   const worst = { ovalIris: 0, eyeIris: 0, heartShape: 0 };
-  for (const c of transitions.cases.filter((x) => CURVED_CLIPS.includes(x.id))) {
+  for (const c of transitions.cases.filter((x) => !x.domain && CURVED_CLIPS.includes(x.id))) {
     const expected = decodeBuffer(c.output.data, c.output.encoding);
     const actual = renderClipTransition(c, clipInputs.a, clipInputs.b, TW, TH);
     worst[c.id] = Math.max(worst[c.id], differingPixels(expected, actual));
@@ -236,7 +241,7 @@ test('T6: curved clip outlines, tested as true curves, stay inside the measured 
 });
 
 test('T6: stroke coverage as area fraction passes every spiralWipe and xWipe golden', () => {
-  const cases = transitions.cases.filter((c) => STROKE_TRANSITIONS.includes(c.id));
+  const cases = transitions.cases.filter((c) => !c.domain && STROKE_TRANSITIONS.includes(c.id));
   assert.equal(cases.length, 10);
   for (const c of cases) {
     const expected = decodeBuffer(c.output.data, c.output.encoding);

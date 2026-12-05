@@ -381,7 +381,8 @@
       "file": "infrastructure/gpu-transitions/transition-pipeline.ts",
       "code": "format: 'rgba8unorm',",
       "class": "sdr-source-ingest",
-      "reason": "Upload of Canvas2D participants for the legacy canvas transition."
+      "reason": "Upload of Canvas2D participants for the legacy canvas transition, and the 8-bit layer weights of the HDR mask route (coverage, no colour).",
+      "count": 2
     },
     {
       "file": "infrastructure/gpu-transitions/transition-pipeline.ts",
@@ -395,6 +396,18 @@
       "class": "format-dispatch",
       "reason": "Format check.",
       "count": 2
+    },
+    {
+      "file": "infrastructure/gpu-transitions/linear-mask.ts",
+      "code": "const whiteCtx = white.getContext('2d')",
+      "class": "coverage",
+      "reason": "Opaque white stand-in for a clip while the HDR mask route measures a Canvas 2D transition's layer weights; carries no colour."
+    },
+    {
+      "file": "infrastructure/gpu-transitions/linear-mask.ts",
+      "code": "const ctx = target.getContext('2d')",
+      "class": "coverage",
+      "reason": "The page's Canvas 2D drawing with white and transparent stand-ins: its alpha is the 8-bit layer weight of the HDR mask route."
     },
     {
       "file": "features/export/utils/canvas-item-renderer/gpu.ts",

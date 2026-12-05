@@ -45,6 +45,7 @@ const gateway = () =>
     unlockAssets: vi.fn().mockResolvedValue(undefined),
     addAssetsToAlbum: vi.fn(),
     removeAssetFromAlbum: vi.fn(),
+    moveAlbumAssets: vi.fn(),
     updateAlbumInfo: vi.fn().mockResolvedValue(undefined),
     deleteAssets: vi.fn().mockResolvedValue(undefined),
     restoreAssets: vi.fn().mockResolvedValue(undefined),
@@ -505,6 +506,53 @@ describe('partial failures are reported per item', () => {
     expect(api.deleteAssets).not.toHaveBeenCalled();
     expect(result.undo).toEqual({ action: 'add-to-album', ids: ['a'], payload: { albumId: 'album-1' } });
     expect(bulkResultSummary(result).key).toBe('frameleaf_bulk_summary_partial');
+  });
+
+  it('moves to another album in one call per batch, and its undo moves them back (FL-846)', async () => {
+    vi.mocked(api.moveAlbumAssets).mockResolvedValue([
+      { id: 'a', success: true },
+      // Already in the target: it only left the source.
+      { id: 'b', success: true, error: 'duplicate' },
+      { id: 'c', success: false, error: 'no_permission' },
+    ] as never);
+
+    const result = await runBulkAction('move-to-album', ['a', 'b', 'c'], {
+      gateway: api,
+      payload: { albumId: 'from', targetAlbumId: 'to' },
+    });
+
+    expect(api.moveAlbumAssets).toHaveBeenCalledWith({
+      id: 'from',
+      albumMoveAssetsDto: { targetAlbumId: 'to', assetIds: ['a', 'b', 'c'] },
+    });
+    expect(result.succeeded).toEqual(['a', 'b']);
+    expect(result.failed.map(({ id }) => id)).toEqual(['c']);
+    // Membership only: nothing is trashed or removed.
+    expect(api.deleteAssets).not.toHaveBeenCalled();
+    expect(api.removeAssetFromAlbum).not.toHaveBeenCalled();
+    expect(result.undo).toEqual({
+      action: 'move-to-album',
+      ids: ['a', 'b'],
+      payload: { albumId: 'to', targetAlbumId: 'from', alreadyInSource: ['b'] },
+    });
+    expect(removesFromView('move-to-album')).toBe(true);
+
+    // The undo: 'a' moves back; 'b' was in both albums, so it only goes back into the one it left.
+    vi.mocked(api.moveAlbumAssets)
+      .mockReset()
+      .mockResolvedValue([{ id: 'a', success: true }] as never);
+    vi.mocked(api.addAssetsToAlbum).mockResolvedValue([{ id: 'b', success: true }] as never);
+    const undone = await runBulkAction(result.undo!.action, result.undo!.ids, {
+      gateway: api,
+      payload: result.undo!.payload,
+    });
+    expect(api.moveAlbumAssets).toHaveBeenCalledWith({
+      id: 'to',
+      albumMoveAssetsDto: { targetAlbumId: 'from', assetIds: ['a'] },
+    });
+    expect(api.addAssetsToAlbum).toHaveBeenCalledWith({ id: 'from', bulkIdsDto: { ids: ['b'] } });
+    expect(undone.succeeded).toEqual(['b', 'a']);
+    expect(undone.undo).toBeUndefined();
   });
 
   it('keeps what was added when a later batch of an album add fails outright (FL-53)', async () => {

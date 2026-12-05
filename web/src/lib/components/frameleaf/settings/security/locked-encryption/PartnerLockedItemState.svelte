@@ -56,7 +56,7 @@
     max-width: 420px;
     margin: 0 auto;
     padding: var(--fl-space-6) var(--fl-space-4);
-    color: #fff;
+    color: var(--fl-viewer-text);
     text-align: center;
   }
   .le-partner-icon {

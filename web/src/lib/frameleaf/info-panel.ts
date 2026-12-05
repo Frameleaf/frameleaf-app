@@ -25,6 +25,7 @@ import {
   formatFileSize,
   megapixels,
 } from '$lib/frameleaf/viewer-headline';
+import { placeNamesLine } from '$lib/utils/place-names';
 
 /* ---------------------------------------------------------------- coordinates */
 
@@ -63,8 +64,7 @@ export const osmLink = (point: Coordinates | null): string | null =>
     : null;
 
 /** City, state and country as one line, skipping the parts the asset does not carry. */
-export const locationLabel = (exif: ExifResponseDto | undefined): string | null =>
-  [exif?.city, exif?.state, exif?.country].filter(Boolean).join(', ') || null;
+export const locationLabel = (exif: ExifResponseDto | undefined): string | null => placeNamesLine(exif) || null;
 
 /* ---------------------------------------------------------------- description */
 
