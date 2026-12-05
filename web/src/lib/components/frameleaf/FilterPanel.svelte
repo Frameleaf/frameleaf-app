@@ -295,7 +295,7 @@
     ...(options.personCategories ?? []).map((category) => asOption(category.id, category.name)),
     ...(categoryValue &&
     categoryValue !== CUSTOM_CONDITION &&
-    !(options.personCategories ?? []).some((category) => category.id === categoryValue)
+    (options.personCategories ?? []).every((category) => category.id !== categoryValue)
       ? [asOption(categoryValue, $t('frameleaf_person_categories_title'))]
       : []),
   ]);

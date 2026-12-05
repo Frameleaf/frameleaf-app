@@ -206,7 +206,8 @@
     align-items: center;
     gap: 8px;
     min-height: 40px;
-    padding: 0 8px 0 12px;
+    padding-block: 0;
+    padding-inline: 12px 8px;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-canvas);
@@ -229,7 +230,7 @@
     min-width: 64px;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
-    text-align: right;
+    text-align: end;
   }
   @media (max-width: 560px) {
     .list {
@@ -245,8 +246,8 @@
       order: -1;
     }
     .used {
-      margin-right: auto;
-      text-align: left;
+      margin-inline-end: auto;
+      text-align: start;
     }
   }
 </style>

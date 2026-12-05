@@ -60,13 +60,17 @@ class PersonCategoriesState {
 /** What the People page, the person page and the filter panel draw; `refreshPersonCategories` fills it. */
 export const personCategories = new PersonCategoriesState();
 
-// Another account (or a lock change) never sees the categories read before it.
-onLibraryAccessChange(() => {
-  personCategories.list = [];
-  personCategories.loaded = false;
-});
+let watchesAccess = false;
 
 export const refreshPersonCategories = async ({ force = false }: { force?: boolean } = {}) => {
+  if (!watchesAccess) {
+    watchesAccess = true;
+    // Another account (or a lock change) never sees the categories read before it.
+    onLibraryAccessChange(() => {
+      personCategories.list = [];
+      personCategories.loaded = false;
+    });
+  }
   if (force) {
     cache.invalidate();
   }
@@ -111,7 +115,10 @@ export const saveCategoryEdits = async (
       });
     }
   }
-  for (const row of draft.filter((entry) => !entry.id)) {
+  for (const row of draft) {
+    if (row.id) {
+      continue;
+    }
     await createPersonCategory({
       personCategoryCreateDto: { name: row.name.trim(), color: colourHex(row.colour) },
     });

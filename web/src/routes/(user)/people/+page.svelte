@@ -191,7 +191,15 @@
       ? chosenCategories.filter((other) => other !== id)
       : [...chosenCategories, id];
   };
-  const cards = $derived(sortPeopleForGrid(filterPeopleByName(visible.filter(inChosen), search), sort));
+  const cards = $derived(
+    sortPeopleForGrid(
+      filterPeopleByName(
+        visible.filter((person) => inChosen(person)),
+        search,
+      ),
+      sort,
+    ),
+  );
   /** FL-1412 (M13): nobody at all, so nothing to find, sort or hide: the page is its empty state. */
   const nobody = $derived(!nextPage && people.length === 0);
   const summary = $derived(

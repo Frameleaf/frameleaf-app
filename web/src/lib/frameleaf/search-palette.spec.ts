@@ -328,7 +328,7 @@ describe('suggestSearchTokens', () => {
   it('keeps the exclusion and offers operators for a typed key', () => {
     expect(suggestSearchTokens('-ja', catalog)[0].insert).toBe('-person:Jamie ');
     const operators = suggestSearchTokens('ca', catalog).filter((item) => item.kind === 'operator');
-    expect(operators.map((item) => item.insert)).toEqual(['camera:']);
+    expect(operators.map((item) => item.insert)).toEqual(['camera:', 'category:']);
   });
 
   it('suggests nothing for an empty word', () => {
