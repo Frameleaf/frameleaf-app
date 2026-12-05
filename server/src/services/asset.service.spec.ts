@@ -11,6 +11,7 @@ import { AssetBulkUpdateDto, AssetJobName, AssetStatsResponseDto, UpdateAssetDto
 import { defaults } from 'src/dtos/config.dto.js';
 import { AssetEditAction, type AssetEditActionItem, VideoTrimMode } from 'src/dtos/editing.dto.js';
 import {
+  AlbumKind,
   AssetFileType,
   AssetLockReason,
   AssetMetadataKey,
@@ -1850,6 +1851,40 @@ describe(AssetService.name, () => {
       );
       expect(mocks.asset.setSharedFavorites).not.toHaveBeenCalled();
       expect(mocks.asset.updateAll).not.toHaveBeenCalled();
+    });
+
+    it('groups hearts on shared items by space, then album, listing each item once', async () => {
+      const [space, album, otherAlbum] = [newUuid(), newUuid(), newUuid()];
+      const [a, b, c] = [newUuid(), newUuid(), newUuid()];
+      const place = (assetId: string, albumId: string, name: string, kind: AlbumKind, ownerName: string) => ({
+        assetId,
+        albumId,
+        name,
+        kind,
+        ownerName,
+      });
+      mocks.asset.getSharedFavoritePlaces.mockResolvedValue([
+        place(a, album, 'Summer in the Rockies', AlbumKind.Album, 'Jamie'),
+        place(a, space, 'Family Space', AlbumKind.Space, 'Taylor'),
+        place(b, space, 'Family Space', AlbumKind.Space, 'Taylor'),
+        place(c, otherAlbum, 'Lake days', AlbumKind.Album, 'Jamie'),
+        place(b, otherAlbum, 'Lake days', AlbumKind.Album, 'Jamie'),
+      ]);
+
+      await expect(sut.getSharedFavorites(authStub.user1)).resolves.toEqual({
+        total: 3,
+        groups: [
+          { albumId: space, name: 'Family Space', isSpace: true, ownerName: 'Taylor', assetIds: [a, b] },
+          { albumId: otherAlbum, name: 'Lake days', isSpace: false, ownerName: 'Jamie', assetIds: [c] },
+        ],
+      });
+      expect(mocks.asset.getSharedFavoritePlaces).toHaveBeenCalledWith(authStub.user1.user.id);
+    });
+
+    it('lists nothing when the caller has no hearts on shared items', async () => {
+      mocks.asset.getSharedFavoritePlaces.mockResolvedValue([]);
+
+      await expect(sut.getSharedFavorites(authStub.user1)).resolves.toEqual({ total: 0, groups: [] });
     });
   });
 

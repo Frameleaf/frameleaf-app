@@ -49,7 +49,9 @@ import {
   VideoTrimMode,
 } from 'src/dtos/editing.dto.js';
 import { AssetOcrResponseDto } from 'src/dtos/ocr.dto.js';
+import { SharedFavoriteGroupDto, SharedFavoritesResponseDto } from 'src/dtos/shared-favorite.dto.js';
 import {
+  AlbumKind,
   AssetFileType,
   AssetLockReason,
   AssetMetadataKey,
@@ -175,6 +177,53 @@ export class AssetService extends BaseService {
       ...getHiddenContentQueryOptions(auth),
     });
     return mapStats(stats);
+  }
+
+  /**
+   * FL-786: the Favourites page's "Shared with you": the caller's own hearts on items someone else owns, by the space
+   * or album they see each through. Spaces come first, then albums, each by name; an item in several shows in the first.
+   */
+  async getSharedFavorites(auth: AuthDto): Promise<SharedFavoritesResponseDto> {
+    const rows = await this.assetRepository.getSharedFavoritePlaces(auth.user.id);
+    const groups = new Map<string, SharedFavoriteGroupDto & { ids: string[] }>();
+    for (const row of rows) {
+      let group = groups.get(row.albumId);
+      if (!group) {
+        group = {
+          albumId: row.albumId,
+          name: row.name,
+          isSpace: row.kind === AlbumKind.Space,
+          ownerName: row.ownerName,
+          assetIds: [],
+          ids: [],
+        };
+        groups.set(row.albumId, group);
+      }
+      group.ids.push(row.assetId);
+    }
+    const ordered = groups
+      .values()
+      .toArray()
+      .sort(
+        (a, b) =>
+          Number(b.isSpace) - Number(a.isSpace) ||
+          a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
+          a.albumId.localeCompare(b.albumId),
+      );
+    const listed = new Set<string>();
+    const result: SharedFavoriteGroupDto[] = [];
+    for (const { ids, ...group } of ordered) {
+      for (const id of ids) {
+        if (!listed.has(id)) {
+          listed.add(id);
+          group.assetIds.push(id);
+        }
+      }
+      if (group.assetIds.length > 0) {
+        result.push(group);
+      }
+    }
+    return { total: listed.size, groups: result };
   }
 
   async get(auth: AuthDto, id: string): Promise<AssetResponseDto | SanitizedAssetResponseDto> {

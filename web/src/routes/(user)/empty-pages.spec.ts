@@ -39,7 +39,10 @@ describe('empty library pages', () => {
 
   it('Favorites says what will be here and how it gets here, and offers nothing', () => {
     render(FavoritesPage, { data: { meta: { title: 'Favorites' } } as never });
-    expectEmptyPage('No favorites yet', 'Mark a photo with the heart and it appears here.');
+    expectEmptyPage(
+      'No favorites yet',
+      'Heart a photo or video to keep it here. Hearts you add in shared spaces and albums show here too, and only you see them.',
+    );
   });
 
   it('Best Photos says what will be here and how it gets here, and offers nothing', () => {

@@ -75,4 +75,43 @@ describe('personal favourites on shared items (FL-786)', () => {
     await ctx.get(AssetRepository).setSharedFavorites(member.id, [photo.id], false);
     await expect(favourites(memberAuth)).resolves.toEqual([]);
   });
+
+  it("splits Favourites into the viewer's own and their hearts on shared items, by album or space", async () => {
+    const { sut, ctx } = setup();
+    const { user: owner } = await ctx.newUser({ name: 'Taylor' });
+    const { user: member } = await ctx.newUser();
+    const { asset: theirs } = await ctx.newAsset({ ownerId: owner.id, fileCreatedAt: TAKEN, localDateTime: TAKEN });
+    const { asset: mine } = await ctx.newAsset({
+      ownerId: member.id,
+      isFavorite: true,
+      fileCreatedAt: TAKEN,
+      localDateTime: TAKEN,
+    });
+    await ctx.newExif({ assetId: theirs.id, make: 'Canon' });
+    await ctx.newExif({ assetId: mine.id, make: 'Canon' });
+    const { album } = await ctx.newAlbum({ ownerId: owner.id, albumName: 'Family' }, [theirs.id]);
+    await ctx.newAlbumUser({ albumId: album.id, userId: member.id });
+    const assets = ctx.get(AssetRepository);
+    await assets.setSharedFavorites(member.id, [theirs.id], true);
+    const memberAuth = factory.auth({ user: member });
+    const favourites = async (withSharedFavorites?: boolean) =>
+      JSON.parse(
+        await sut.getTimeBucket(memberAuth, {
+          userId: member.id,
+          isFavorite: true,
+          timeBucket: BUCKET,
+          ...(withSharedFavorites !== undefined && { withSharedFavorites }),
+        }),
+      ).id ?? [];
+
+    await expect(favourites()).resolves.toEqual(expect.arrayContaining([mine.id, theirs.id]));
+    await expect(favourites(false)).resolves.toEqual([mine.id]);
+    await expect(assets.getSharedFavoritePlaces(member.id)).resolves.toEqual([
+      expect.objectContaining({ assetId: theirs.id, albumId: album.id, name: 'Family', ownerName: 'Taylor' }),
+    ]);
+    // the owner has no hearts on shared items; a member who leaves sees none
+    await expect(assets.getSharedFavoritePlaces(owner.id)).resolves.toEqual([]);
+    await db.deleteFrom('album_user').where('albumId', '=', album.id).where('userId', '=', member.id).execute();
+    await expect(assets.getSharedFavoritePlaces(member.id)).resolves.toEqual([]);
+  });
 });

@@ -26,6 +26,7 @@ import { AssetFile, LockableProperty, Stack } from 'src/database.js';
 import { Chunked, ChunkedArray, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetDevelopRevisionStatus } from 'src/dtos/asset-develop.dto.js';
 import {
+  AlbumUserRole,
   AssetFileType,
   AssetLockReason,
   AssetMetadataKey,
@@ -76,6 +77,7 @@ import {
   hiddenByOwnerRules,
   hiddenContentAssetIdExists,
   hiddenContentOrOthersRules,
+  hiddenFromOthers,
   inSharedAlbum,
   isMotionOfLockedStill,
   removeUndefinedKeys,
@@ -272,6 +274,8 @@ interface LivePhotoSearchOptions {
 interface AssetBuilderOptions extends HiddenContentQueryOptions {
   libraryScope?: LibraryViewScope;
   isFavorite?: boolean;
+  /** FL-786: with `isFavorite`, false keeps the viewer's hearts on items others own out of their Favourites */
+  withSharedFavorites?: boolean;
   isTrashed?: boolean;
   isDuplicate?: boolean;
   albumId?: string;
@@ -2996,6 +3000,43 @@ export class AssetRepository {
     return new Set(rows.map(({ assetId }) => assetId));
   }
 
+  /**
+   * FL-786: `userId`'s own hearts on items someone else owns, with each shared space or album (one `userId` is a member
+   * of) that holds them, newest first. Only what Favourites lists: not trashed, not Locked, and never an item that
+   * matches its owner's Locked rules (FL-446). An item in several of them comes once per place.
+   */
+  getSharedFavoritePlaces(userId: string) {
+    return this.db
+      .selectFrom('asset_favorite')
+      .innerJoin('asset', 'asset.id', 'asset_favorite.assetId')
+      .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
+      .innerJoin('album', (join) =>
+        join.onRef('album.id', '=', 'album_asset.albumId').on('album.deletedAt', 'is', null),
+      )
+      .innerJoin('album_user', (join) =>
+        join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', asUuid(userId)),
+      )
+      .innerJoin('album_user as album_owner_user', (join) =>
+        join.onRef('album_owner_user.albumId', '=', 'album.id').on('album_owner_user.role', '=', AlbumUserRole.Owner),
+      )
+      .innerJoin('user as album_owner', 'album_owner.id', 'album_owner_user.userId')
+      .select([
+        'asset.id as assetId',
+        'album.id as albumId',
+        'album.albumName as name',
+        'album.kind as kind',
+        'album_owner.name as ownerName',
+      ])
+      .where('asset_favorite.userId', '=', asUuid(userId))
+      .where('asset.ownerId', '!=', asUuid(userId))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
+      .where(sql<boolean>`not ${hiddenFromOthers(userId)}`)
+      .orderBy('asset.fileCreatedAt', 'desc')
+      .orderBy('asset.id', 'desc')
+      .execute();
+  }
+
   /** FL-786: set or clear `userId`'s own heart on items someone else owns. */
   async setSharedFavorites(userId: string, assetIds: string[], isFavorite: boolean): Promise<void> {
     if (assetIds.length === 0) {
@@ -3161,7 +3202,11 @@ export class AssetRepository {
               return eb.or([isOwner, inSharedAlbum(eb, auth.user.id)]);
             }
             // FL-786: Favourites also lists the viewer's own hearts on items shared with them, while still shared
-            return auth && !auth.sharedLink && options.isFavorite === true && !options.isTrashed
+            return auth &&
+              !auth.sharedLink &&
+              options.isFavorite === true &&
+              options.withSharedFavorites !== false &&
+              !options.isTrashed
               ? eb.or([isOwner, eb.and([favoriteFor(auth.user.id), inSharedAlbum(eb, auth.user.id)])])
               : isOwner;
           }),
@@ -3816,7 +3861,10 @@ export class AssetRepository {
                 return eb.or([isOwner, inSharedAlbum(eb, auth.user.id)]);
               }
               // FL-786: as getTimeBuckets, Favourites also lists the viewer's hearts on items shared with them
-              return !auth.sharedLink && options.isFavorite === true && !options.isTrashed
+              return !auth.sharedLink &&
+                options.isFavorite === true &&
+                options.withSharedFavorites !== false &&
+                !options.isTrashed
                 ? eb.or([isOwner, eb.and([favoriteFor(auth.user.id), inSharedAlbum(eb, auth.user.id)])])
                 : isOwner;
             }),

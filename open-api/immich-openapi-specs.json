@@ -18330,6 +18330,47 @@
         "x-immich-permission": "asset.upload"
       }
     },
+    "/assets/favorites/shared": {
+      "get": {
+        "description": "Your own hearts on items someone else owns, grouped by the shared space or album you see them through. Not available through a shared link.",
+        "operationId": "getSharedFavorites",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedFavoritesResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Favorites shared with you",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "asset.read"
+      }
+    },
     "/assets/info": {
       "post": {
         "description": "Retrieve detailed information about up to 200 assets in one request, each exactly as the single-asset read returns it and with the same access check. Assets the caller may not read, or that do not exist, are left out instead of failing the request.",
@@ -77063,6 +77104,15 @@
             }
           },
           {
+            "name": "withSharedFavorites",
+            "required": false,
+            "in": "query",
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "withStacked",
             "required": false,
             "in": "query",
@@ -77420,6 +77470,15 @@
             }
           },
           {
+            "name": "withSharedFavorites",
+            "required": false,
+            "in": "query",
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "withStacked",
             "required": false,
             "in": "query",
@@ -77740,6 +77799,15 @@
             "required": false,
             "in": "query",
             "description": "Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "withSharedFavorites",
+            "required": false,
+            "in": "query",
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "schema": {
               "type": "boolean"
             }
@@ -78079,6 +78147,15 @@
             "required": false,
             "in": "query",
             "description": "Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "withSharedFavorites",
+            "required": false,
+            "in": "query",
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "schema": {
               "type": "boolean"
             }
@@ -78454,6 +78531,15 @@
             "required": false,
             "in": "query",
             "description": "Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "withSharedFavorites",
+            "required": false,
+            "in": "query",
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "schema": {
               "type": "boolean"
             }
@@ -177248,6 +177334,67 @@
         ],
         "type": "object"
       },
+      "SharedFavoriteGroupDto": {
+        "properties": {
+          "albumId": {
+            "description": "The shared space or album the items are seen through",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "assetIds": {
+            "description": "The items hearted here, newest first. Each item is listed in one group only",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "isSpace": {
+            "description": "True for a shared space, false for a shared album",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Its name",
+            "type": "string"
+          },
+          "ownerName": {
+            "description": "Name of the person who shares it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "albumId",
+          "assetIds",
+          "isSpace",
+          "name",
+          "ownerName"
+        ],
+        "type": "object"
+      },
+      "SharedFavoritesResponseDto": {
+        "properties": {
+          "groups": {
+            "description": "Spaces first, then albums, each by name",
+            "items": {
+              "$ref": "#/components/schemas/SharedFavoriteGroupDto"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many different items the groups hold",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "groups",
+          "total"
+        ],
+        "type": "object"
+      },
       "SharedLinkCreateDto": {
         "properties": {
           "albumId": {
@@ -192636,6 +192783,10 @@
             "description": "Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show",
             "type": "boolean"
           },
+          "withSharedFavorites": {
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "type": "boolean"
+          },
           "withStacked": {
             "description": "Include stacked assets in the response. When true, only primary assets from stacks are returned.",
             "type": "boolean"
@@ -193090,6 +193241,10 @@
             "description": "Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show",
             "type": "boolean"
           },
+          "withSharedFavorites": {
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "type": "boolean"
+          },
           "withStacked": {
             "description": "Include stacked assets in the response. When true, only primary assets from stacks are returned.",
             "type": "boolean"
@@ -193305,6 +193460,10 @@
           },
           "withPartners": {
             "description": "Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show",
+            "type": "boolean"
+          },
+          "withSharedFavorites": {
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "type": "boolean"
           },
           "withStacked": {
@@ -193548,6 +193707,10 @@
             "description": "Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show",
             "type": "boolean"
           },
+          "withSharedFavorites": {
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "type": "boolean"
+          },
           "withStacked": {
             "description": "Include stacked assets in the response. When true, only primary assets from stacks are returned.",
             "type": "boolean"
@@ -193711,6 +193874,10 @@
           },
           "withPartners": {
             "description": "Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show",
+            "type": "boolean"
+          },
+          "withSharedFavorites": {
+            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "type": "boolean"
           },
           "withStacked": {
