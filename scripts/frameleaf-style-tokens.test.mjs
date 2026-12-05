@@ -6,6 +6,8 @@ test("px spacing is flagged, tokens and zero are not", () => {
   assert.equal(checkLine("  padding: 12px 16px;").length, 1);
   assert.equal(checkLine("  margin-inline-start: 6px;").length, 1);
   assert.equal(checkLine("  gap: 0.5px;").length, 1);
+  assert.equal(checkLine("  margin-top: -8px;").length, 1);
+  assert.equal(checkLine("  margin: 0 -12px;").length, 1);
   assert.deepEqual(checkLine("  gap: var(--fl-space-3);"), []);
   assert.deepEqual(checkLine("  margin: 0px auto;"), []);
   assert.deepEqual(checkLine("  margin: 0;"), []);
@@ -18,6 +20,11 @@ test("colour codes are flagged, including token fallbacks", () => {
   assert.equal(checkLine("  background: #fff;").length, 1);
   assert.deepEqual(checkLine("  color: var(--fl-danger);"), []);
   assert.deepEqual(checkLine("  content: '&#123;';"), []);
+  assert.deepEqual(checkLine("  #fade, #add {"), []);
+  assert.deepEqual(checkLine("  a:hover #c0ffee {"), []);
+  assert.deepEqual(checkLine("  /* see PR #133 */"), []);
+  assert.deepEqual(checkLine("   * see #fade"), []);
+  assert.equal(checkLine(".x { color: #fff; } /* #add */").length, 1);
 });
 
 test("an allow comment opts a line out", () => {

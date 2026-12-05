@@ -18,7 +18,9 @@ const tokenFiles = new Set([
 ]);
 const spacing =
   /(?:^|[\s;{])((?:padding|margin)(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?|gap|row-gap|column-gap)\s*:([^;}]*)/gi;
-const nonZeroPx = /(?<![\w.-])(?!0+(?:\.0+)?px)\d*\.?\d+px\b/i;
+const nonZeroPx = /(?<![\w.])(?!0+(?:\.0+)?px)\d*\.?\d+px\b/i;
+// Declaration values only, so ID selectors (`#fade {`) and comments are not read as colours.
+const declaration = /(?:^|[\s;{])[\w-]+\s*:([^;{}]*)(?=;|}|$)/g;
 const hex = /(?<![\w&-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/i;
 
 // Line numbers (1-based) that sit inside a <style> block of a .svelte file.
@@ -35,13 +37,17 @@ function styleLines(text) {
 
 export function checkLine(line) {
   if (line.includes("fl-tokens-allow")) return [];
+  line = line.replace(/\/\*.*?(\*\/|$)/g, "");
+  if (/^\s*\*/.test(line)) return [];
   const problems = [];
   for (const match of line.matchAll(spacing)) {
     if (nonZeroPx.test(match[2])) {
       problems.push(`${match[1]} uses px; use var(--fl-space-*)`);
     }
   }
-  if (hex.test(line)) problems.push("colour code; use a colour role token");
+  if ([...line.matchAll(declaration)].some((m) => hex.test(m[1]))) {
+    problems.push("colour code; use a colour role token");
+  }
   return problems;
 }
 
