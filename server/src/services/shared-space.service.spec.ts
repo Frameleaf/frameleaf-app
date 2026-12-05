@@ -1520,7 +1520,7 @@ describe(SharedSpaceService.name, () => {
         albumId: space.id,
         actorId: editor.id,
         assetId,
-        before: { dateTimeOriginal: '2026-08-14T10:00:00.000Z' },
+        before: { dateTimeOriginal: '2026-08-14T10:00:00.000Z', timeZone: 'UTC' },
         after: { dateTimeOriginal: '2026-08-15T10:00:00.000Z' },
       });
       expect(change.canUndo).toBe(true);
@@ -1640,6 +1640,54 @@ describe(SharedSpaceService.name, () => {
           before: { latitude: 51.050_001, longitude: -114.07 },
           after: { latitude: null, longitude: null },
         }),
+      );
+    });
+
+    it('undoes a date in its own named time zone, whatever offset the new date was written with', async () => {
+      const { space, editor } = spaceWith();
+      const changeId = newUuid();
+      inSpace(assetId);
+      mocks.albumUser.getSpaceChange.mockResolvedValue({
+        id: changeId,
+        albumId: space.id,
+        actorId: editor.id,
+        assetId,
+        personLinkId: null,
+        before: { dateTimeOriginal: '2026-08-14T12:00:00.000+02:00', timeZone: 'Europe/Paris' },
+        after: { dateTimeOriginal: '2026-08-15T10:00:00' },
+        undoOfId: null,
+        createdAt: newDate(),
+      });
+      currently({ dateTimeOriginal: new Date('2026-08-15T10:00:00.000Z'), timeZone: 'UTC+0' });
+
+      await sut.undoChange(AuthFactory.create(editor), space.id, changeId);
+
+      expect(applied).toHaveBeenCalledWith(assetOwnerId, assetId, {
+        dateTimeOriginal: '2026-08-14T12:00:00.000+02:00',
+        timeZone: 'Europe/Paris',
+      });
+    });
+
+    it('answers 409 when another undo of the same change was recorded first', async () => {
+      const { space, editor } = spaceWith();
+      const changeId = newUuid();
+      inSpace(assetId);
+      mocks.albumUser.getSpaceChange.mockResolvedValue({
+        id: changeId,
+        albumId: space.id,
+        actorId: editor.id,
+        assetId,
+        personLinkId: null,
+        before: { description: 'Beach' },
+        after: { description: 'Lake' },
+        undoOfId: null,
+        createdAt: newDate(),
+      });
+      currently({ description: 'Lake' });
+      mocks.albumUser.createSpaceChange.mockRejectedValue(Object.assign(new Error('duplicate'), { code: '23505' }));
+
+      await expect(sut.undoChange(AuthFactory.create(editor), space.id, changeId)).rejects.toBeInstanceOf(
+        ConflictException,
       );
     });
 

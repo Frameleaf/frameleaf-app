@@ -119,7 +119,7 @@
     saving = true;
     try {
       // FL-794: through a shared space only the date itself is changed; how sure it is stays the owner's
-      if (dateTimeOriginal && (await saveThroughSpace(asset.id, { dateTimeOriginal }))) {
+      if (dateTimeOriginal && (await saveThroughSpace(asset, { dateTimeOriginal }))) {
         saved = true;
         open = false;
         return;
@@ -155,7 +155,11 @@
     }
     saving = true;
     try {
-      if (await saveThroughSpace(asset.id, { dateTimeOriginal: toIsoDate(takenAt, targetZone) })) {
+      const throughSpace = await saveThroughSpace(asset, {
+        dateTimeOriginal: toIsoDate(takenAt, targetZone),
+        timeZone: zone || initialTimeZone || targetZone.value,
+      });
+      if (throughSpace) {
         saved = true;
         open = false;
         return;

@@ -86,7 +86,7 @@
     const isCurrent = captureView();
     isSaving = true;
     try {
-      if (!(await saveThroughSpace(asset.id, { description: value }))) {
+      if (!(await saveThroughSpace(asset, { description: value }))) {
         await updateAsset({ id: asset.id, updateAssetDto: { description: value } });
       }
       if (!isCurrent()) {

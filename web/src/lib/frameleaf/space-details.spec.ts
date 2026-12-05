@@ -19,17 +19,27 @@ describe('space details (FL-794)', () => {
   });
 
   it('saves as the owner does outside a space, and through the space inside one', async () => {
-    expect(await saveThroughSpace('asset-1', { description: 'x' })).toBeNull();
+    expect(await saveThroughSpace({ id: 'asset-1', ownerId: 'someone' }, { description: 'x' })).toBeNull();
     expect(updateSharedSpaceAsset).not.toHaveBeenCalled();
 
     spaceDetails.spaceId = 'space-1';
     spaceDetails.canEditDetails = true;
     vi.mocked(getAssetInfo).mockResolvedValue({ id: 'asset-1' } as never);
-    expect(await saveThroughSpace('asset-1', { latitude: 1, longitude: 2 })).toEqual({ id: 'asset-1' });
+    // the person's own item keeps the owner's own save, with everything it carries
+    expect(await saveThroughSpace({ id: 'asset-1', ownerId: 'me' }, { latitude: 1, longitude: 2 })).toBeNull();
+    expect(await saveThroughSpace({ id: 'asset-1', ownerId: 'someone' }, { latitude: 1, longitude: 2 })).toEqual({
+      id: 'asset-1',
+    });
     expect(updateSharedSpaceAsset).toHaveBeenCalledWith({
       id: 'space-1',
       assetId: 'asset-1',
-      sharedSpaceAssetUpdateDto: { dateTimeOriginal: undefined, description: undefined, latitude: 1, longitude: 2 },
+      sharedSpaceAssetUpdateDto: {
+        dateTimeOriginal: undefined,
+        timeZone: undefined,
+        description: undefined,
+        latitude: 1,
+        longitude: 2,
+      },
     });
   });
 

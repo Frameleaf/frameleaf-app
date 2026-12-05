@@ -167,7 +167,7 @@
 
     <DetailPanelDate {asset} onAssetRefresh={onDetailsChanged} />
 
-    <DetailPanelLocation isOwner={canEditDetails} {asset} onAssetRefresh={onDetailsChanged} />
+    <DetailPanelLocation {isOwner} canEdit={canEditDetails} {asset} onAssetRefresh={onDetailsChanged} />
 
     {#if latlng && featureFlagsManager.value.map}
       <div class="fl-info-map h-90">

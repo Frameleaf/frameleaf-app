@@ -9,6 +9,8 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 /** The fields one change touched, as they were (`before`) or became (`after`). Only the fields sent are present. */
 export type SharedSpaceChangeValue = {
   dateTimeOriginal?: string | null;
+  /** The time zone by name, with a date. */
+  timeZone?: string | null;
   description?: string;
   latitude?: number | null;
   longitude?: number | null;
@@ -25,6 +27,12 @@ export type SharedSpaceChangeValue = {
  * the item or the link it changed.
  */
 @Index({ name: 'shared_space_change_albumId_createdAt_idx', columns: ['albumId', 'createdAt'] })
+@Index({
+  name: 'shared_space_change_undoOfId_uq',
+  columns: ['undoOfId'],
+  where: '("undoOfId" IS NOT NULL)',
+  unique: true,
+})
 @Table({ name: 'shared_space_change' })
 export class SharedSpaceChangeTable {
   @PrimaryGeneratedUuidV7Column()
@@ -50,8 +58,8 @@ export class SharedSpaceChangeTable {
   @Column({ type: 'jsonb' })
   after!: SharedSpaceChangeValue;
 
-  /** The change this one undid. */
-  @Column({ type: 'uuid', nullable: true, index: true })
+  /** The change this one undid. A change is undone once at most. */
+  @Column({ type: 'uuid', nullable: true })
   undoOfId!: string | null;
 
   @CreateDateColumn()

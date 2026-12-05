@@ -29,11 +29,19 @@
   let changes = $state<SharedSpaceChangeResponseDto[]>([]);
   let busyId = $state<string | null>(null);
 
+  let request = 0;
   const load = async () => {
+    // paging quickly through the viewer: only the newest request's answer is shown
+    const mine = ++request;
     try {
-      ({ changes } = await getSharedSpaceChanges({ id: spaceId, assetId }));
+      const result = await getSharedSpaceChanges({ id: spaceId, assetId });
+      if (mine === request) {
+        changes = result.changes;
+      }
     } catch (error) {
-      handleError(error, $t('frameleaf_space_changes_error'));
+      if (mine === request) {
+        handleError(error, $t('frameleaf_space_changes_error'));
+      }
     }
   };
 

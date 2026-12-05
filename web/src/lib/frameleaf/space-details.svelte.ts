@@ -23,31 +23,32 @@ export const canEditAssetDetails = (asset: Pick<AssetResponseDto, 'ownerId'>): b
 
 type DetailPatch = {
   dateTimeOriginal?: string;
+  timeZone?: string;
   description?: string;
   latitude?: number | null;
   longitude?: number | null;
 };
 
 /**
- * Save through the space when the item was opened from one where the person may change details, and
- * answer with the item as it is now. Null means "not in a space": the caller saves as the owner does.
- * Only the fields a space change carries are sent (a typed place name or a year-only date is the
- * owner's to keep).
+ * Save through the space when the item was opened from one where the person may change details and the item is
+ * somebody else's, and answer with the item as it is now. Null means "save as the owner does": outside a space,
+ * and for the person's own items, which keep everything the owner's own save carries (typed place names, a
+ * year-only date). Only the fields a space change carries are sent.
  */
 export const saveThroughSpace = async (
-  assetId: string,
-  { dateTimeOriginal, description, latitude, longitude }: DetailPatch,
+  asset: Pick<AssetResponseDto, 'id' | 'ownerId'>,
+  { dateTimeOriginal, timeZone, description, latitude, longitude }: DetailPatch,
 ): Promise<AssetResponseDto | null> => {
   const spaceId = detailSpaceId();
-  if (!spaceId) {
+  if (!spaceId || (authManager.authenticated && asset.ownerId === authManager.user.id)) {
     return null;
   }
   await updateSharedSpaceAsset({
     id: spaceId,
-    assetId,
-    sharedSpaceAssetUpdateDto: { dateTimeOriginal, description, latitude, longitude },
+    assetId: asset.id,
+    sharedSpaceAssetUpdateDto: { dateTimeOriginal, timeZone, description, latitude, longitude },
   });
-  return getAssetInfo({ id: assetId });
+  return getAssetInfo({ id: asset.id });
 };
 
 /** What one listed change did, so it can be put into words. */

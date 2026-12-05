@@ -238,7 +238,7 @@ const SharedSpacePersonLinkSchema = z
 
 const SharedSpacePersonParamSchema = z.object({
   id: z.uuidv4().describe('Shared space ID'),
-  linkId: z.uuidv4().describe('The person link'),
+  linkId: z.uuid().describe('The person link'),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -421,6 +421,11 @@ const SharedSpaceSettingsSchema = z
 const SharedSpaceAssetUpdateSchema = z
   .object({
     dateTimeOriginal: captureDateSchema.optional().describe('The date and time the item was taken'),
+    timeZone: z
+      .string()
+      .max(100)
+      .optional()
+      .describe('With dateTimeOriginal: its time zone by name, such as Europe/Paris, kept instead of a bare offset'),
     description: z.string().max(10_000).optional().describe('The description'),
     latitude: latitudeSchema
       .nullable()
@@ -438,6 +443,10 @@ const SharedSpaceAssetUpdateSchema = z
       (typeof data.latitude === 'number' && typeof data.longitude === 'number'),
     { message: 'Latitude and longitude must be provided together, both as numbers or both as null' },
   )
+  .refine((data) => !data.timeZone || data.dateTimeOriginal !== undefined, {
+    message: 'timeZone goes with dateTimeOriginal',
+    path: ['timeZone'],
+  })
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: 'Nothing to change',
   })
@@ -457,6 +466,7 @@ const SharedSpacePersonRenameSchema = z
 const SharedSpaceChangeValueSchema = z
   .object({
     dateTimeOriginal: z.string().nullable().optional().describe('Date and time taken'),
+    timeZone: z.string().nullable().optional().describe('The time zone by name, with a date'),
     description: z.string().optional().describe('Description'),
     latitude: z
       .number()
@@ -481,14 +491,14 @@ const SharedSpaceChangeValueSchema = z
  */
 const SharedSpaceChangeResponseSchema = z
   .object({
-    id: z.uuidv4().describe('Change ID'),
+    id: z.uuid().describe('Change ID'),
     createdAt: z.string().meta({ format: 'date-time' }).describe('When it was made'),
     actor: UserResponseSchema.nullable().describe('Who made it; null once that account is gone'),
     assetId: z.uuidv4().nullable().describe('The item changed, for a date, place or description change'),
-    personLinkId: z.uuidv4().nullable().describe('The linked person renamed, for a name change'),
+    personLinkId: z.uuid().nullable().describe('The linked person renamed, for a name change'),
     before: SharedSpaceChangeValueSchema,
     after: SharedSpaceChangeValueSchema,
-    undoOfId: z.uuidv4().nullable().describe('The change this one undid'),
+    undoOfId: z.uuid().nullable().describe('The change this one undid'),
     undone: z.boolean().describe('True once this change has been undone'),
     canUndo: z.boolean().describe('True when the caller may undo it now'),
   })
@@ -506,7 +516,7 @@ const SharedSpaceChangeSearchSchema = z.object({
 
 const SharedSpaceChangeParamSchema = z.object({
   id: z.uuidv4().describe('Shared space ID'),
-  changeId: z.uuidv4().describe('The change'),
+  changeId: z.uuid().describe('The change'),
 });
 
 export class SharedSpaceSettingsDto extends createZodDto(SharedSpaceSettingsSchema) {}

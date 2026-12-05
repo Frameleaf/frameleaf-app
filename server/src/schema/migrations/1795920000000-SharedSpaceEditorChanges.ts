@@ -27,7 +27,9 @@ export async function up(db: Kysely<any>): Promise<void> {
   await sql`CREATE INDEX "shared_space_change_actorId_idx" ON shared_space_change ("actorId")`.execute(db);
   await sql`CREATE INDEX "shared_space_change_assetId_idx" ON shared_space_change ("assetId")`.execute(db);
   await sql`CREATE INDEX "shared_space_change_personLinkId_idx" ON shared_space_change ("personLinkId")`.execute(db);
-  await sql`CREATE INDEX "shared_space_change_undoOfId_idx" ON shared_space_change ("undoOfId")`.execute(db);
+  await sql`CREATE UNIQUE INDEX "shared_space_change_undoOfId_uq" ON shared_space_change ("undoOfId") WHERE ("undoOfId" IS NOT NULL)`.execute(
+    db,
+  );
 }
 
 export async function down(db: Kysely<any>): Promise<void> {

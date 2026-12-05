@@ -445,11 +445,19 @@ export class AssetService extends BaseService {
   async updateSpaceDetails(
     ownerId: string,
     id: string,
-    dto: { dateTimeOriginal?: string; description?: string; latitude?: number | null; longitude?: number | null },
+    dto: {
+      dateTimeOriginal?: string;
+      timeZone?: string | null;
+      description?: string;
+      latitude?: number | null;
+      longitude?: number | null;
+    },
   ): Promise<void> {
     const fields = getAssetEditFields(dto);
     const sidecarIds = await this.partnerOriginRepository.withOriginEdit('asset', [id], [], async () => {
       const sidecarIds = await this.updateExif({ id, ...dto });
+      // the edit is the owner's own from now on: a partner copy stops following its source for these fields
+      await this.partnerOriginRepository.markOverridden('asset', [id], fields, ownerId);
       await this.assetRepository.update({ id, ...getAssetDateTimeUpdates(dto.dateTimeOriginal) });
       return sidecarIds;
     });
@@ -1776,6 +1784,8 @@ export class AssetService extends BaseService {
       country?: string | null;
       /** FL-1299: this date was estimated, and is marked so. Any later date change ends the estimate. */
       dateEstimated?: boolean;
+      /** FL-794: with dateTimeOriginal, its zone by name; otherwise the zone is read from the date's offset. */
+      timeZone?: string | null;
     },
     assets = this.assetRepository,
     motionIds?: string[],
@@ -1804,7 +1814,7 @@ export class AssetService extends BaseService {
         copyright: dto.copyright,
         dateTimeOriginal: withDateTimeOffset(dateTimeOriginal),
         estimatedDateTimeOriginal: dto.dateEstimated ? withDateTimeOffset(dateTimeOriginal) : undefined,
-        timeZone: extractTimeZone(dateTimeOriginal)?.name,
+        timeZone: dateTimeOriginal ? (dto.timeZone ?? extractTimeZone(dateTimeOriginal)?.name) : undefined,
         latitude: clearLocation ? undefined : (latitude ?? undefined),
         longitude: clearLocation ? undefined : (longitude ?? undefined),
         rating,

@@ -37,12 +37,14 @@
 
   type Props = {
     isOwner: boolean;
+    /** FL-794: may change the place (the owner, or someone changing details through a shared space). */
+    canEdit?: boolean;
     asset: AssetResponseDto;
     /** Lets the viewer take the updated asset, so the change is not stranded in the panel. */
     onAssetRefresh?: (asset: AssetResponseDto) => void;
   };
 
-  let { isOwner, asset = $bindable(), onAssetRefresh }: Props = $props();
+  let { isOwner, canEdit = isOwner, asset = $bindable(), onAssetRefresh }: Props = $props();
 
   let failure = $state<InlineEditFailure | null>(null);
   let isSaving = $state(false);
@@ -167,7 +169,7 @@
     isSaving = true;
     try {
       const updated =
-        (await saveThroughSpace(asset.id, change)) ?? (await updateAsset({ id: asset.id, updateAssetDto: change }));
+        (await saveThroughSpace(asset, change)) ?? (await updateAsset({ id: asset.id, updateAssetDto: change }));
       if (!isCurrent()) {
         return;
       }
@@ -234,9 +236,9 @@
     <button
       type="button"
       class="flex w-full place-items-start justify-between gap-4 py-4 text-start"
-      onclick={isOwner ? onAction : undefined}
-      title={isOwner ? $t('edit_location') : ''}
-      class:hover:text-primary={isOwner}
+      onclick={canEdit ? onAction : undefined}
+      title={canEdit ? $t('edit_location') : ''}
+      class:hover:text-primary={canEdit}
     >
       <div class="flex gap-4">
         <div><Icon icon={mdiMapMarkerOutline} size="24" /></div>
@@ -250,14 +252,14 @@
           {/if}
           {#if coordinates}
             <p class="text-sm text-gray-500 dark:text-gray-400">{coordinates}</p>
-          {:else if isOwner}
+          {:else if canEdit}
             <!-- No GPS, only an inferred landmark: keep the way to add one in view (prototype MediaViewer). -->
             <p class="text-sm text-gray-500 dark:text-gray-400">{$t('add_a_location')}</p>
           {/if}
         </div>
       </div>
 
-      {#if isOwner}
+      {#if canEdit}
         <div>
           <Icon icon={mdiPencil} size="20" />
         </div>
@@ -314,7 +316,7 @@
         {$t('open_in_openstreetmap')}
       </a>
     {/if}
-  {:else if isOwner}
+  {:else if canEdit}
     <button
       type="button"
       class="flex w-full place-items-start justify-between gap-4 rounded-lg py-4 text-start hover:text-primary"

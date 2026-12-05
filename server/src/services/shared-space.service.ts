@@ -51,7 +51,7 @@ import { SharedSpaceChangeValue } from 'src/schema/tables/shared-space-change.ta
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireEntityAccess } from 'src/utils/access.js';
-import { asDateString, asDateTimeString } from 'src/utils/date.js';
+import { asDateString, asDateTimeString, withDateTimeOffset } from 'src/utils/date.js';
 import { FileDownloadResponse, getFilenameExtension } from 'src/utils/file.js';
 import { everyOwnersRules, getOthersRulesQueryOptions, isSuppressedWhileLocked } from 'src/utils/hidden-content.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -127,17 +127,18 @@ type SpaceChange = {
   undoOfId: string | null;
 };
 
-/** Whether two values of the same field are the same: dates by instant, places to about a metre. */
+/** Whether two values of the same field are the same: dates by instant (offsets read as the server stores them), places to about a metre. */
 const sameValue = (field: string, left: unknown, right: unknown): boolean => {
   if (field === 'dateTimeOriginal' && typeof left === 'string' && typeof right === 'string') {
-    return (
-      DateTime.fromISO(left, { setZone: true }).toMillis() === DateTime.fromISO(right, { setZone: true }).toMillis()
-    );
+    const instant = (value: string) =>
+      DateTime.fromISO(withDateTimeOffset(value)!.split('[', 1)[0], { setZone: true, zone: 'UTC' }).toMillis();
+    return instant(left) === instant(right);
   }
   if ((field === 'latitude' || field === 'longitude') && typeof left === 'number' && typeof right === 'number') {
     return Math.abs(left - right) < 1e-5;
   }
-  return left === right;
+  // the zone travels with the date, which is compared by instant above
+  return field === 'timeZone' || left === right;
 };
 
 /**
@@ -840,9 +841,13 @@ export class SharedSpaceService extends BaseService {
       const details = await this.currentDetails(change.assetId, change.after);
       current = details.before;
       this.requireUnchangedSince(change, current);
+      const { dateTimeOriginal, timeZone, description, latitude, longitude } = change.before;
       await BaseService.create(AssetService, this).updateSpaceDetails(details.ownerId, change.assetId, {
-        ...change.before,
-        dateTimeOriginal: change.before.dateTimeOriginal ?? undefined,
+        dateTimeOriginal: dateTimeOriginal ?? undefined,
+        timeZone,
+        description,
+        latitude,
+        longitude,
       });
     } else {
       const link = change.personLinkId
@@ -857,15 +862,24 @@ export class SharedSpaceService extends BaseService {
       await this.eventRepository.emit('HouseholdFeedPerson', { albumId: id, personLinkId: link.id });
     }
 
-    const reverted = await this.albumUserRepository.createSpaceChange({
-      albumId: id,
-      actorId: auth.user.id,
-      assetId: change.assetId,
-      personLinkId: change.personLinkId,
-      before: current,
-      after: change.before,
-      undoOfId: change.id,
-    });
+    // ponytail: the undo is applied before it is recorded; two undos at the same moment both write the old
+    // value back (harmless, it is the same value) but only one is recorded, the other answers 409.
+    const reverted = await this.albumUserRepository
+      .createSpaceChange({
+        albumId: id,
+        actorId: auth.user.id,
+        assetId: change.assetId,
+        personLinkId: change.personLinkId,
+        before: current,
+        after: change.before,
+        undoOfId: change.id,
+      })
+      .catch((error: unknown) => {
+        if ((error as { code?: string }).code === '23505') {
+          throw new ConflictException('This change has already been undone');
+        }
+        throw error;
+      });
     return this.mapChange(reverted, { canEdit: true, undone: new Set(), users: this.userMemo() });
   }
 
@@ -880,7 +894,7 @@ export class SharedSpaceService extends BaseService {
     }
     const exif = asset.exifInfo;
     const taken = exif?.dateTimeOriginal ? new Date(exif.dateTimeOriginal) : null;
-    const current: Required<Omit<SharedSpaceChangeValue, 'name'>> = {
+    const current: Required<Omit<SharedSpaceChangeValue, 'name' | 'timeZone'>> = {
       dateTimeOriginal: taken
         ? (DateTime.fromJSDate(taken, { zone: exif?.timeZone ?? 'UTC' }).toISO() ?? taken.toISOString())
         : null,
@@ -889,8 +903,13 @@ export class SharedSpaceService extends BaseService {
       longitude: exif?.longitude ?? null,
     };
     const before: SharedSpaceChangeValue = Object.fromEntries(
-      Object.keys(fields).map((field) => [field, current[field as keyof typeof current]]),
+      Object.keys(fields)
+        .filter((field) => field in current)
+        .map((field) => [field, current[field as keyof typeof current]]),
     );
+    if ('dateTimeOriginal' in fields) {
+      before.timeZone = exif?.timeZone ?? null;
+    }
     return { ownerId: asset.ownerId, before };
   }
 

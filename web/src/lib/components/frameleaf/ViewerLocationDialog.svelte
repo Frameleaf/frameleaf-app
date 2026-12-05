@@ -132,8 +132,7 @@
     }
     saving = true;
     try {
-      updated =
-        (await saveThroughSpace(asset.id, patch)) ?? (await updateAsset({ id: asset.id, updateAssetDto: patch }));
+      updated = (await saveThroughSpace(asset, patch)) ?? (await updateAsset({ id: asset.id, updateAssetDto: patch }));
       // A removal sends null coordinates; only a real point becomes the next dialog's starting point.
       if (typeof patch.latitude === 'number' && typeof patch.longitude === 'number') {
         geolocationManager.onSelected({ lat: patch.latitude, lng: patch.longitude }, privateGeneration);
