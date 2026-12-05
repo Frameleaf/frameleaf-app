@@ -3,7 +3,7 @@
 // Runs on a simulated host: one privileged docker:dind container with its own volumes, so the shared Docker
 // engine's containers are never seen, stopped or touched by Manager.
 //   HOST_KIND      unraid (default: Unraid layout, Manager as the Unraid template renders it) or docker (a plain Linux
-//                  Docker host, Manager with one broad folder, as on TrueNAS or any Linux server)
+//                  Docker host with a data pool at /mnt/tank, Manager given /mnt, as on TrueNAS or any Linux server)
 //   MANAGER_IMAGE  Manager image on the outer engine (default frameleaf-manager:rollback-qa; build it with
 //                  `docker build -f manager/Dockerfile -t frameleaf-manager:rollback-qa .`)
 //   FROM_TAG / TO_TAG  releases to install and update to (default: the second newest and the newest Manager offers)
@@ -27,7 +27,8 @@ const APP_PORT = MANAGER_PORT + 1;
 const MANAGER_IMAGE = process.env.MANAGER_IMAGE ?? 'frameleaf-manager:rollback-qa';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 // Where the host keeps everything Manager is given: Unraid's share tree, or one broad folder on a Linux host.
-const BASE = KIND === 'unraid' ? '/mnt/user' : '/srv';
+// Manager refuses a folder directly in a broad folder (/mnt/tank is a whole pool), so the Linux host has a pool too.
+const BASE = KIND === 'unraid' ? '/mnt/user' : '/mnt/tank';
 const STATE = KIND === 'unraid' ? `${BASE}/appdata/frameleaf-manager` : `${BASE}/frameleaf/manager`;
 const FOLDERS = {
   media: `${BASE}/photos`,
@@ -235,16 +236,16 @@ EOF
     if (KIND === 'unraid') {
       run = renderTemplate(readFileSync(join(ROOT, 'packaging/nas/unraid/frameleaf-manager.xml.in'), 'utf8'), MANAGER_IMAGE);
     } else {
-      // A plain Linux host: one broad folder for everything Manager keeps, the way the TrueNAS compose maps /mnt.
+      // A plain Linux host: the broad folder /mnt holds a data pool, the way the TrueNAS compose maps /mnt.
       host(`mkdir -p ${STATE}`);
       run = [
         'run', '-d', '--name=Frameleaf', '--restart', 'unless-stopped',
         '--label', 'app.frameleaf.manager.role=controller', '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL',
         '--cap-add', 'CHOWN', '--cap-add', 'DAC_OVERRIDE', '--cap-add', 'FOWNER',
         '-p', '2282:9443',
-        '-e', 'MANAGER_BIND_ADDRESS=0.0.0.0', '-e', `MANAGER_FOLDER_ROOT=${BASE}`, '-e', `MANAGER_DATA=${STATE}`,
+        '-e', 'MANAGER_BIND_ADDRESS=0.0.0.0', '-e', 'MANAGER_FOLDER_ROOT=/mnt', '-e', `MANAGER_DATA=${STATE}`,
         '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', '/proc/1/mountinfo:/run/frameleaf-host/mountinfo:ro',
-        '-v', `${BASE}:${BASE}`,
+        '-v', '/mnt:/mnt',
         MANAGER_IMAGE,
       ];
     }
@@ -334,9 +335,9 @@ EOF
   });
   // The library check after the update (FL-954) found nothing on an untouched library, and Manager reads it.
   await step('library check after the update reaches Manager', async () => {
-    const rollback = await until('library check', async () => (await call('dashboard')).rollback?.check, 180);
-    report.check = rollback.check;
-    assert.equal(rollback.check.state, 'ok', JSON.stringify(rollback.check));
+    const check = await until('library check', async () => (await call('dashboard')).rollback?.check, 180);
+    report.check = check;
+    assert.equal(check.state, 'ok', JSON.stringify(check));
   });
 
   // ---------- 6. Go back ----------
