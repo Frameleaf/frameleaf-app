@@ -61759,6 +61759,102 @@
       "synchronize": true
     },
     {
+      "name": "caption_window",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "sourceId",
+          "tableName": "caption_window",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "sequence",
+          "tableName": "caption_window",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "tsvector",
+          "primary": false,
+          "name": "vector",
+          "tableName": "caption_window",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "tokens",
+          "tableName": "caption_window",
+          "nullable": false,
+          "isArray": true,
+          "synchronize": true
+        },
+        {
+          "type": "jsonb",
+          "primary": false,
+          "name": "words",
+          "tableName": "caption_window",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "IDX_caption_window_vector",
+          "definition": "CREATE INDEX \"IDX_caption_window_vector\" ON public.caption_window USING gin (vector)",
+          "tableName": "caption_window",
+          "columnNames": [
+            "vector"
+          ],
+          "using": "gin",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "caption_window_pkey",
+          "definition": "PRIMARY KEY (\"sourceId\", sequence)",
+          "tableName": "caption_window",
+          "columnNames": [
+            "sourceId",
+            "sequence"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "caption_window_sourceId_fkey",
+          "definition": "FOREIGN KEY (\"sourceId\") REFERENCES asset_source(id) ON DELETE CASCADE",
+          "tableName": "caption_window",
+          "columnNames": [
+            "sourceId"
+          ],
+          "referenceTableName": "asset_source",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
       "name": "asset_generative_edit",
       "columns": [
         {
@@ -61872,6 +61968,24 @@
           "isArray": false,
           "default": "now()",
           "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "unsavedAt",
+          "tableName": "asset_generative_edit",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "baselineRevisionId",
+          "tableName": "asset_generative_edit",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
         }
       ],
       "indexes": [
@@ -61894,6 +62008,18 @@
             "assetId"
           ],
           "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_generative_edit_unsavedAt_idx",
+          "definition": "CREATE INDEX \"asset_generative_edit_unsavedAt_idx\" ON public.asset_generative_edit USING btree (\"unsavedAt\") WHERE (\"unsavedAt\" IS NOT NULL)",
+          "tableName": "asset_generative_edit",
+          "columnNames": [
+            "unsavedAt"
+          ],
+          "using": "btree",
+          "where": "(\"unsavedAt\" IS NOT NULL)",
           "unique": false,
           "synchronize": true
         },
@@ -61954,102 +62080,6 @@
             "ownerId"
           ],
           "referenceTableName": "user",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "NO ACTION",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
-      "name": "caption_window",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "sourceId",
-          "tableName": "caption_window",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "sequence",
-          "tableName": "caption_window",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
-          "synchronize": true
-        },
-        {
-          "type": "tsvector",
-          "primary": false,
-          "name": "vector",
-          "tableName": "caption_window",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "tokens",
-          "tableName": "caption_window",
-          "nullable": false,
-          "isArray": true,
-          "synchronize": true
-        },
-        {
-          "type": "jsonb",
-          "primary": false,
-          "name": "words",
-          "tableName": "caption_window",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "IDX_caption_window_vector",
-          "definition": "CREATE INDEX \"IDX_caption_window_vector\" ON public.caption_window USING gin (vector)",
-          "tableName": "caption_window",
-          "columnNames": [
-            "vector"
-          ],
-          "using": "gin",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
-      "triggers": [],
-      "constraints": [
-        {
-          "type": "primary-key",
-          "name": "caption_window_pkey",
-          "definition": "PRIMARY KEY (\"sourceId\", sequence)",
-          "tableName": "caption_window",
-          "columnNames": [
-            "sourceId",
-            "sequence"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "caption_window_sourceId_fkey",
-          "definition": "FOREIGN KEY (\"sourceId\") REFERENCES asset_source(id) ON DELETE CASCADE",
-          "tableName": "caption_window",
-          "columnNames": [
-            "sourceId"
-          ],
-          "referenceTableName": "asset_source",
           "referenceColumnNames": [
             "id"
           ],

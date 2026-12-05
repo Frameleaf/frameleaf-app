@@ -1120,6 +1120,17 @@ const AssetGenerativeEditResponseSchema = z
         'FL-906: the Frameleaf Cloud job making this edit (in Activity, `GET /cloud/ml/jobs/{id}`), for an edit made there; null otherwise',
       ),
     createdAt: z.string().meta({ format: 'date-time' }).describe('When the edit was asked for'),
+    unsaved: z
+      .boolean()
+      .describe(
+        'FL-1903: true until the try is kept (made the working version outright, as Save does). Once every unsaved try of the photo is a day old, the server removes them; if one of them is the working version, its baseline is put back first, while a version made current elsewhere stays',
+      ),
+    baselineRevisionId: z
+      .uuidv4()
+      .nullable()
+      .describe(
+        "FL-1903: the working version from before this try's session began, which Discard puts back; null is the original",
+      ),
     revision: AssetDevelopRevisionResponseSchema.nullable().describe(
       'The version and its render state (queued, rendering, rendered, failed or cancelled); null once deleted',
     ),

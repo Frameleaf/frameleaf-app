@@ -1,6 +1,6 @@
 /**
  * Frameleaf
- * 1.3.3
+ * 1.3.4
  * DO NOT MODIFY - This file has been generated using oazapfts.
  * See https://www.npmjs.com/package/oazapfts
  */
@@ -7737,6 +7737,8 @@ export type AssetDevelopFillGenerateDto = {
 export type AssetGenerativeEditResponseDto = {
     /** The photo that was edited */
     assetId: string;
+    /** FL-1903: the working version from before this try's session began, which Discard puts back; null is the original */
+    baselineRevisionId: string | null;
     /** FL-906: the Frameleaf Cloud job making this edit (in Activity, `GET /cloud/ml/jobs/{id}`), for an edit made there; null otherwise */
     cloudJobId: string | null;
     /** When the edit was asked for */
@@ -7759,6 +7761,8 @@ export type AssetGenerativeEditResponseDto = {
     revisionId: string;
     /** The seed the result was made with; 0 for an edit made on Frameleaf Cloud, which keeps its own */
     seed: number;
+    /** FL-1903: true until the try is kept (made the working version outright, as Save does). Once every unsaved try of the photo is a day old, the server removes them; if one of them is the working version, its baseline is put back first, while a version made current elsewhere stays */
+    unsaved: boolean;
 };
 export type AssetGenerativeDestinationDto = {
     /** True when generative edits can run there now */

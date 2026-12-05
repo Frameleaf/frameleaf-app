@@ -162,6 +162,8 @@ describe(AssetDevelopService.name, () => {
       attachCloudGenerativeMaster: vi.fn().mockResolvedValue(true),
       settleCloudGenerative: vi.fn().mockResolvedValue(true),
       deleteGenerativeTry: vi.fn().mockResolvedValue([]),
+      getAbandonedGenerativeAssets: vi.fn().mockResolvedValue([]),
+      removeAbandonedGenerativeTries: vi.fn().mockResolvedValue({ changed: false, removed: 0 }),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
       syncUsage: vi.fn().mockResolvedValue(true),
@@ -659,7 +661,7 @@ describe(AssetDevelopService.name, () => {
   describe('revert', () => {
     it('makes the original current when no revision is named', async () => {
       await sut.revert(authStub.user1, asset.id, {});
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, undefined);
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, undefined, true);
       expect(mocks.event.emit).toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
     });
 
@@ -674,7 +676,7 @@ describe(AssetDevelopService.name, () => {
         revisionStub({ id: 'rev', assetId: asset.id, status: AssetDevelopRevisionStatus.Rendered }),
       );
       await sut.revert(authStub.user1, asset.id, { revisionId: 'rev' });
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'rev', undefined);
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'rev', undefined, true);
     });
 
     it('changes nothing when the version was removed meanwhile (FL-945)', async () => {
@@ -691,13 +693,13 @@ describe(AssetDevelopService.name, () => {
     it('keeps a version made current elsewhere when asked to change only while a try is current (FL-945)', async () => {
       developRepository.setCurrent.mockResolvedValue('kept');
       await sut.revert(authStub.user1, asset.id, { onlyIfCurrent: ['try'] });
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, ['try']);
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, ['try'], false);
       // the version to put back was removed or requeued meanwhile: decided under the lock, not refused up front
       developRepository.get.mockResolvedValue(
         revisionStub({ id: 'requeued', assetId: asset.id, status: AssetDevelopRevisionStatus.Queued }),
       );
       await sut.revert(authStub.user1, asset.id, { revisionId: 'requeued', onlyIfCurrent: ['try'] });
-      expect(developRepository.setCurrent).toHaveBeenLastCalledWith(asset.id, 'requeued', ['try']);
+      expect(developRepository.setCurrent).toHaveBeenLastCalledWith(asset.id, 'requeued', ['try'], false);
       // but never made current when it is not rendered
       developRepository.setCurrent.mockResolvedValue('not-rendered');
       await expect(
@@ -2491,6 +2493,8 @@ describe(AssetDevelopService.name, () => {
       destination: null,
       referenceAssetId: null,
       createdAt: new Date('2026-12-04T10:00:00Z'),
+      unsavedAt: new Date('2026-12-04T10:00:00Z'),
+      baselineRevisionId: 'before',
       ...overrides,
     });
     const png = (width: number, height: number) =>
@@ -2541,7 +2545,14 @@ describe(AssetDevelopService.name, () => {
         name: JobName.AssetDevelopRender,
         data: { id: 'generated', operationId: 'op-1' },
       });
-      expect(result).toMatchObject({ revisionId: 'generated', seed: 42, model: null });
+      // FL-1903: unsaved until kept, with the version to put back
+      expect(result).toMatchObject({
+        revisionId: 'generated',
+        seed: 42,
+        model: null,
+        unsaved: true,
+        baselineRevisionId: 'before',
+      });
       expect(result.revision?.status).toBe(AssetDevelopRevisionStatus.Queued);
     });
 
@@ -2566,6 +2577,23 @@ describe(AssetDevelopService.name, () => {
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(developRepository.createGenerativeEdit.mock.calls[0][1]).toEqual(['ab'.repeat(32)]);
       expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('removes a try whose render could not be queued, so no unsaved try is left that cleanup cannot remove (FL-1903)', async () => {
+      developRepository.update.mockRejectedValueOnce(new Error('database down'));
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'instruct', prompt: 'Remove the cars' }),
+      ).rejects.toThrow('database down');
+      expect(developRepository.discardUnstartedRevision).toHaveBeenCalledWith('generated');
+    });
+
+    it('leaves a try whose queueing and removal both failed to the hourly cleanup (FL-1903)', async () => {
+      developRepository.update.mockRejectedValueOnce(new Error('database down'));
+      developRepository.discardUnstartedRevision.mockRejectedValueOnce(new Error('still down'));
+      await expect(
+        sut.createGenerativeEdit(authStub.user1, asset.id, { mode: 'instruct', prompt: 'Remove the cars' }),
+      ).rejects.toThrow('still down');
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
 

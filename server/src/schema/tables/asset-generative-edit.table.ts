@@ -21,6 +21,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
  */
 @Table('asset_generative_edit')
 @Index({ name: 'asset_generative_edit_revisionId_idx', columns: ['revisionId'], unique: true })
+@Index({ name: 'asset_generative_edit_unsavedAt_idx', columns: ['unsavedAt'], where: '("unsavedAt" IS NOT NULL)' })
 @Check({
   name: 'asset_generative_edit_mode_check',
   expression: "mode IN ('instruct','extend','relight','sky','transfer')",
@@ -38,4 +39,8 @@ export class AssetGenerativeEditTable {
   @Column({ type: 'text', nullable: true }) destination!: string | null;
   @Column({ type: 'uuid', nullable: true }) referenceAssetId!: string | null;
   @CreateDateColumn() createdAt!: Generated<Timestamp>;
+  /** FL-1903: set while the try is unsaved (Generate panel); Save clears it, and the cleanup removes it once stale. */
+  @Column({ type: 'timestamp with time zone', nullable: true }) unsavedAt!: Timestamp | null;
+  /** FL-1903: the working version from before its session's first try, put back by the cleanup; null is the original. */
+  @Column({ type: 'uuid', nullable: true }) baselineRevisionId!: string | null;
 }

@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "910de8ac7da735c76c1f82bc4be101dc928dd7f8",
+  "sourceCommit": "69d9637bec4208c0949f66f99a9b6ae75c724cea",
   "sourceHashes": {
     "src/enum.ts": "3ae9134b12467772d407dee97ba6845499b1aef88daf21a5cebce1f8df585cae",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -46,7 +46,7 @@
     "src/schema/tables/asset-favorite.table.ts": "a636d2a7b840db75a30ce0d26d3af4d9c1db8d4b8d9fba96ff7bf396b3ef06d1",
     "src/schema/tables/asset-file.table.ts": "b08da0e7770f06fd6eee681ef3cce70ecfc0354709105b06aaeabfb02e0e4e34",
     "src/schema/tables/asset-font.table.ts": "282da11abac6c38f29d8bf215dabafca0bb645eef62063c013f082da7a744ee7",
-    "src/schema/tables/asset-generative-edit.table.ts": "feda261f44206a76777f4dbc7783ad927a819a7fe34003e2e1c2c0ea585e85df",
+    "src/schema/tables/asset-generative-edit.table.ts": "a5eb92ca5e934ace3a9e313c8e9564c2f4971902c91a5d77f48803f193e5d16e",
     "src/schema/tables/asset-geoname.table.ts": "34c7b567f2caa47d6ac707750b81565df846de5f9b942902ec39e00729998092",
     "src/schema/tables/asset-health.table.ts": "7ff758f764539a7dd51d38ebd28bfc9c4bdccb35e9d9444d2c8751fd4b1bae88",
     "src/schema/tables/asset-job-status.table.ts": "51e6242d5e9f29fbd13d1c47ab78e86c47202c80dfcd489e361da3b5095540aa",
@@ -218,6 +218,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "79123e19cda64cc0bf92c22a6a219e164c50c2f40375159b17947142da23c9b7",
+  "dumpSha256": "d999f79e2809c9de76aa4c59254eecd7e9a9809a35ab472b8b475273715e006e",
   "rawMetadataSha256": "13e51dd8418b98b153b5d0770539d2c2c0afdec9541c1179975db41db8597e15"
 }

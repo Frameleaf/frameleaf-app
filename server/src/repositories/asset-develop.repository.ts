@@ -89,6 +89,10 @@ export type AssetGenerativeEdit = {
   destination: string | null;
   referenceAssetId: string | null;
   createdAt: Date;
+  /** FL-1903: set while the try is unsaved; null once saved (and for edits from before the mark existed). */
+  unsavedAt: Date | null;
+  /** FL-1903: the working version from before its session's first try; null is the original. */
+  baselineRevisionId: string | null;
 };
 const TABLE = sql`public.asset_develop_revision`;
 const ARTIFACTS = sql`public.asset_develop_artifact`;
@@ -172,7 +176,10 @@ export class AssetDevelopRepository {
    * undefined) or it runs after and sees the edit that keeps them.
    */
   async createGenerativeEdit(
-    input: Omit<AssetGenerativeEdit, 'id' | 'model' | 'destination' | 'createdAt'> & {
+    input: Omit<
+      AssetGenerativeEdit,
+      'id' | 'model' | 'destination' | 'createdAt' | 'unsavedAt' | 'baselineRevisionId'
+    > & {
       /** FL-906: `cloud` for an edit Frameleaf Cloud makes, set when it is asked for; the local worker sets its own. */
       destination?: string | null;
     },
@@ -187,12 +194,20 @@ export class AssetDevelopRepository {
         `.execute(trx);
         if (found.length !== new Set(masks).size) return;
       }
+      // FL-1903: unsaved from the start, with the working version from before its session's first try: the one
+      // current now, or, while an unsaved try is current (a later try of the same session), that try's baseline
       const { rows } = await sql<AssetGenerativeEdit>`
+        WITH current AS (
+          SELECT r.id, g."unsavedAt", g."baselineRevisionId" FROM ${TABLE} r
+            LEFT JOIN ${GENERATIVE} g ON g."revisionId" = r.id
+          WHERE r."assetId" = ${input.assetId}::uuid AND r."isCurrent"
+        )
         INSERT INTO ${GENERATIVE} ("assetId", "ownerId", "revisionId", mode, prompt, params, seed, "referenceAssetId",
-          destination)
+          destination, "unsavedAt", "baselineRevisionId")
         VALUES (${input.assetId}::uuid, ${input.ownerId}::uuid, ${input.revisionId}::uuid, ${input.mode}, ${input.prompt},
           ${JSON.stringify(input.params)}::text::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid,
-          ${input.destination ?? null})
+          ${input.destination ?? null}, now(),
+          (SELECT CASE WHEN "unsavedAt" IS NULL THEN id ELSE "baselineRevisionId" END FROM current))
         RETURNING *
       `.execute(trx);
       return rows[0];
@@ -303,40 +318,129 @@ export class AssetDevelopRepository {
   ): Promise<string[] | 'missing' | 'in-use'> {
     return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
-      const { rows } = await sql<
-        Pick<AssetDevelopRevision, 'masterPath' | 'previewPath' | 'hdrMasterPath' | 'hdrPreviewPath'>
-      >`
-        DELETE FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid AND NOT "isCurrent"
-          AND status IN (${AssetDevelopRevisionStatus.Rendered}, ${AssetDevelopRevisionStatus.Failed},
-            ${AssetDevelopRevisionStatus.Cancelled})
-          AND EXISTS (SELECT 1 FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid)
-        RETURNING "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath"
+      return this.deleteGenerativeTryIn(trx, assetId, revisionId, queue);
+    });
+  }
+  /** `deleteGenerativeTry` inside a transaction that already holds the photo's version lock. */
+  private async deleteGenerativeTryIn(
+    trx: Kysely<DB>,
+    assetId: string,
+    revisionId: string,
+    queue: (files: string[]) => Promise<void>,
+  ): Promise<string[] | 'missing' | 'in-use'> {
+    const { rows } = await sql<
+      Pick<AssetDevelopRevision, 'masterPath' | 'previewPath' | 'hdrMasterPath' | 'hdrPreviewPath'>
+    >`
+      DELETE FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid AND NOT "isCurrent"
+        AND status IN (${AssetDevelopRevisionStatus.Rendered}, ${AssetDevelopRevisionStatus.Failed},
+          ${AssetDevelopRevisionStatus.Cancelled})
+        AND EXISTS (SELECT 1 FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid)
+      RETURNING "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath"
+    `.execute(trx);
+    if (rows.length === 0) {
+      // under the lock: a try removed meanwhile is gone, one that is current or still being made is in use
+      const { rows: left } = await sql`
+        SELECT 1 FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
       `.execute(trx);
-      if (rows.length === 0) {
-        // under the lock: a try removed meanwhile is gone, one that is current or still being made is in use
-        const { rows: left } = await sql`
-          SELECT 1 FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
-        `.execute(trx);
-        return left.length > 0 ? 'in-use' : 'missing';
+      return left.length > 0 ? 'in-use' : 'missing';
+    }
+    await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
+    const row = rows[0];
+    const files = [...new Set([row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath])]
+      .filter((file): file is string => !!file)
+      .toSorted();
+    if (files.length > 0) {
+      for (const file of files) await lockFilePath(trx, file);
+      await queue(files);
+    }
+    return files;
+  }
+  /**
+   * FL-1903: photos whose unsaved generative tries were all asked for before `before` (none newer, so no session is
+   * still trying), oldest first, at most `limit`.
+   */
+  async getAbandonedGenerativeAssets(before: Date, limit: number): Promise<string[]> {
+    const { rows } = await sql<{ assetId: string }>`
+      SELECT "assetId" FROM ${GENERATIVE} WHERE "unsavedAt" IS NOT NULL
+      GROUP BY "assetId" HAVING max("unsavedAt") < ${before}
+      ORDER BY min("unsavedAt") LIMIT ${limit}
+    `.execute(this.db);
+    return rows.map(({ assetId }) => assetId);
+  }
+  /**
+   * FL-1903: remove a photo's unsaved tries left since before `before`, in one transaction under its version lock, so
+   * a Save in between is seen: only tries still unsaved count, and none if any is newer (a session is trying again).
+   * While one of them is the working version, that try's baseline goes back first (the original when the baseline is
+   * gone or not rendered); a version made current elsewhere stays. A try still being made stays for a later pass.
+   */
+  async removeAbandonedGenerativeTries(
+    assetId: string,
+    before: Date,
+    queue: (files: string[]) => Promise<void>,
+  ): Promise<{ changed: boolean; removed: number }> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
+      const { rows: tries } = await sql<{
+        revisionId: string;
+        baselineRevisionId: string | null;
+        unsavedAt: Date;
+        isCurrent: boolean | null;
+        destination: string | null;
+      }>`
+        SELECT g."revisionId", g."baselineRevisionId", g."unsavedAt", r."isCurrent", g.destination
+        FROM ${GENERATIVE} g
+          LEFT JOIN ${TABLE} r ON r.id = g."revisionId"
+        WHERE g."assetId" = ${assetId}::uuid AND g."unsavedAt" IS NOT NULL
+      `.execute(trx);
+      if (tries.length === 0 || tries.some(({ unsavedAt }) => new Date(unsavedAt) >= before)) {
+        return { changed: false, removed: 0 };
       }
-      await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
-      const row = rows[0];
-      const files = [...new Set([row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath])]
-        .filter((file): file is string => !!file)
-        .toSorted();
-      if (files.length > 0) {
-        for (const file of files) await lockFilePath(trx, file);
-        await queue(files);
+      const ids = tries.map(({ revisionId }) => revisionId);
+      const current = tries.find(({ isCurrent }) => isCurrent);
+      let changed = false;
+      if (current) {
+        let result = await this.setCurrentIn(trx, assetId, current.baselineRevisionId, ids);
+        if (result === false || result === 'not-rendered') {
+          result = await this.setCurrentIn(trx, assetId, null, ids);
+        }
+        changed = result === true;
       }
-      return files;
+      let removed = 0;
+      for (const { revisionId, destination } of tries) {
+        const files = await this.deleteGenerativeTryIn(trx, assetId, revisionId, queue);
+        if (Array.isArray(files)) {
+          removed += 1;
+        } else if (files === 'in-use' && destination !== 'cloud') {
+          // a try made here whose render was never queued (its queueing and its removal both failed) waits as a saved
+          // version with nothing to make it: it goes now. Queued work, and Frameleaf Cloud tries, which wait saved
+          // until Cloud's result arrives, stay.
+          const { rows: unqueued } = await sql`
+            DELETE FROM ${TABLE} WHERE id = ${revisionId}::uuid AND status = ${AssetDevelopRevisionStatus.Saved}
+              AND NOT "isCurrent" AND "masterPath" IS NULL RETURNING id
+          `.execute(trx);
+          if (unqueued.length > 0) {
+            await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
+            removed += 1;
+          }
+        } else if (files === 'missing') {
+          // its version is gone already: the request left behind goes too, or every pass would see it again
+          await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
+        }
+      }
+      return { changed, removed };
     });
   }
   /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
   async discardUnstartedRevision(id: string): Promise<void> {
     await this.db.transaction().execute(async (trx) => {
-      await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${id}::uuid`.execute(trx);
-      await sql`DELETE FROM ${TABLE} WHERE id = ${id}::uuid AND status = ${AssetDevelopRevisionStatus.Saved}
-        AND NOT "isCurrent" AND "masterPath" IS NULL`.execute(trx);
+      // FL-1903: only a version still waiting unqueued goes, with its request; one queued meanwhile keeps both
+      const { rows } =
+        await sql`DELETE FROM ${TABLE} WHERE id = ${id}::uuid AND status = ${AssetDevelopRevisionStatus.Saved}
+        AND NOT "isCurrent" AND "masterPath" IS NULL RETURNING id`.execute(trx);
+      const { rows: version } = await sql`SELECT 1 FROM ${TABLE} WHERE id = ${id}::uuid`.execute(trx);
+      if (rows.length > 0 || version.length === 0) {
+        await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${id}::uuid`.execute(trx);
+      }
     });
   }
   /**
@@ -643,42 +747,57 @@ export class AssetDevelopRepository {
   /**
    * Make `revisionId` (null: the original) the working version; false when it was removed meanwhile. With
    * `onlyIfCurrent`, only while one of those versions is the working version; otherwise nothing changes ('kept'), and
-   * only to a rendered version ('not-rendered' otherwise).
+   * only to a rendered version ('not-rendered' otherwise). `keep` (FL-1903): the person chose this version, so a
+   * generative try it is stops being unsaved, in the same lock.
    */
   async setCurrent(
     assetId: string,
     revisionId: string | null,
     onlyIfCurrent?: string[],
+    keep = false,
   ): Promise<boolean | 'kept' | 'not-rendered'> {
     return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
-      const current = await sql<{
-        id: string;
-      }>`SELECT id FROM ${TABLE} WHERE "assetId"=${assetId}::uuid AND "isCurrent"`.execute(trx);
-      const currentId = current.rows[0]?.id ?? null;
-      // first: a version made current elsewhere is kept, whether or not the one to put back still exists
-      if (onlyIfCurrent && !(currentId && onlyIfCurrent.includes(currentId))) return 'kept';
-      // FL-945: a version removed meanwhile (a discarded generative try) is never made current; nothing changes
-      if (revisionId) {
-        const target = await sql<{ status: string }>`
-          SELECT status FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
-        `.execute(trx);
-        if (target.rows.length === 0) return false;
-        if (onlyIfCurrent && target.rows[0].status !== AssetDevelopRevisionStatus.Rendered) return 'not-rendered';
-      }
-      if (currentId !== revisionId) await this.invalidateBatchConfirmations(trx, assetId);
-      await sql`
-        UPDATE ${TABLE} SET "isCurrent" = false, "updatedAt" = now()
-        WHERE "assetId" = ${assetId}::uuid AND "isCurrent"
-      `.execute(trx);
-      if (revisionId) {
-        await sql`
-          UPDATE ${TABLE} SET "isCurrent" = true, "updatedAt" = now()
-          WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
-        `.execute(trx);
-      }
-      return true;
+      return this.setCurrentIn(trx, assetId, revisionId, onlyIfCurrent, keep);
     });
+  }
+  /** `setCurrent` inside a transaction that already holds the photo's version lock. */
+  private async setCurrentIn(
+    trx: Kysely<DB>,
+    assetId: string,
+    revisionId: string | null,
+    onlyIfCurrent?: string[],
+    keep = false,
+  ): Promise<boolean | 'kept' | 'not-rendered'> {
+    const current = await sql<{
+      id: string;
+    }>`SELECT id FROM ${TABLE} WHERE "assetId"=${assetId}::uuid AND "isCurrent"`.execute(trx);
+    const currentId = current.rows[0]?.id ?? null;
+    // first: a version made current elsewhere is kept, whether or not the one to put back still exists
+    if (onlyIfCurrent && !(currentId && onlyIfCurrent.includes(currentId))) return 'kept';
+    // FL-945: a version removed meanwhile (a discarded generative try) is never made current; nothing changes
+    if (revisionId) {
+      const target = await sql<{ status: string }>`
+        SELECT status FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
+      `.execute(trx);
+      if (target.rows.length === 0) return false;
+      if (onlyIfCurrent && target.rows[0].status !== AssetDevelopRevisionStatus.Rendered) return 'not-rendered';
+    }
+    if (currentId !== revisionId) await this.invalidateBatchConfirmations(trx, assetId);
+    await sql`
+      UPDATE ${TABLE} SET "isCurrent" = false, "updatedAt" = now()
+      WHERE "assetId" = ${assetId}::uuid AND "isCurrent"
+    `.execute(trx);
+    if (revisionId) {
+      await sql`
+        UPDATE ${TABLE} SET "isCurrent" = true, "updatedAt" = now()
+        WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
+      `.execute(trx);
+      if (keep) {
+        await sql`UPDATE ${GENERATIVE} SET "unsavedAt" = NULL WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
+      }
+    }
+    return true;
   }
   private async invalidateBatchConfirmations(tx: Kysely<DB>, assetId: string, except?: string) {
     await sql`UPDATE develop_batch_return r SET "activationInvalidated"=true FROM develop_batch_item item WHERE item.id=r."itemId" AND item."assetId"=${assetId}::uuid AND r.status IN ('confirmed','imported','failed') ${except ? sql`AND r.id<>${except}::uuid` : sql``}`.execute(

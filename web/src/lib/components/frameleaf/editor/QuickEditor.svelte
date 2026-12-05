@@ -1973,12 +1973,7 @@
               onChange={(masks) => change({ masks })}
             />
           {:else if tool === 'generate' && recipe.version === RECIPE_VERSION}
-            <GeneratePanel
-              session={generate}
-              fileName={asset.originalFileName}
-              currentRevisionId={develop?.currentRevisionId ?? null}
-              onSaved={generatedSaved}
-            >
+            <GeneratePanel session={generate} fileName={asset.originalFileName} onSaved={generatedSaved}>
               {#snippet redact()}
                 <RedactPanel
                   embedded
