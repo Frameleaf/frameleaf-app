@@ -304,6 +304,21 @@ jobs:
           npm --prefix studio/engine run build -- --config ../tools/engine-build.config.mjs
           node studio/tools/engine.mjs attest
           cp studio/engine/frameleaf-build.json "$RUNNER_TEMP/frameleaf-build-first.json"
+      # FL-1557: the bundled worker exports a project with a title, a composition and a Lottie clip
+      # through its executor and the engine just built, and every decoded frame matches its golden.
+      - name: Bundled worker real render matches its goldens (FL-1557)
+        env:
+          STUDIO_BUNDLED_RENDER: '1'
+          STUDIO_BUNDLED_RENDER_EVIDENCE: ${{ runner.temp }}/bundled-worker-render.mp4
+          FREECUT_CHROME_ARGS_REPLACE: --enable-unsafe-webgpu --use-angle=swiftshader --use-vulkan=swiftshader --enable-features=Vulkan --disable-accelerated-2d-canvas
+        run: node --test studio/tools/bundled-worker-render.test.mjs
+      - name: Retain the bundled worker render (FL-1557)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundled-worker-render
+          path: ${{ runner.temp }}/bundled-worker-render.mp4
+          if-no-files-found: warn
       # Includes FL-403's long-timeline budget (long-timeline-performance.test.ts) and VFR
       # correspondence (vfr-source-correspondence.test.ts); the budget's measurements are retained.
       - name: Frameleaf adapter tests (FL-88, FL-92, FL-403)
