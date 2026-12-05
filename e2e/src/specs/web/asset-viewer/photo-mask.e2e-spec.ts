@@ -61,7 +61,7 @@ test('renders a radial exposure mask selectively and preserves it across save, r
   // Normal clicks also guard the shared desktop wrapper: every tool keeps a full inspector.
   for (const tool of ['Crop', 'Presets', 'Enhance', 'Generate', 'Adjust']) {
     await editor.getByRole('tab', { name: tool, exact: true }).click();
-    const panel = editor.getByRole('tabpanel');
+    const panel = editor.locator('#fl-editor-panel');
     await expect(panel).toBeVisible();
     await expect
       .poll(async () => {
@@ -172,7 +172,7 @@ test('renders a radial exposure mask selectively and preserves it across save, r
   await page.setViewportSize({ width: 390, height: 844 });
   for (const tool of ['Crop', 'Presets', 'Enhance', 'Generate', 'Adjust']) {
     await editor.getByRole('tab', { name: tool, exact: true }).click();
-    const panel = editor.getByRole('tabpanel');
+    const panel = editor.locator('#fl-editor-panel');
     await expect(panel).toBeVisible();
     await expect
       .poll(async () => {
