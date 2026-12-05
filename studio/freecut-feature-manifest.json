@@ -3378,9 +3378,10 @@
           "0066-timeline-toolbar-scrollport.patch",
           "e6bca4d7d8",
           "0187-marker-ranges.patch",
-          "0202-marker-ranges-notes-clip-markers.patch"
+          "0202-marker-ranges-notes-clip-markers.patch",
+          "0227-studio-timecode.patch"
         ],
-        "note": "Markers and undo/redo are canonical commands; filmstrips, waveforms and snap guides are upstream. Real-media browser journeys are not measured here. FL-1563 (0202): the marker panel edits a range length and a note, the ruler draws the range, and a clip's own markers are listed, added, edited and drawn on the clip.",
+        "note": "Markers and undo/redo are canonical commands; filmstrips, waveforms and snap guides are upstream. Real-media browser journeys are not measured here. FL-1563 (0202): the marker panel edits a range length and a note, the ruler draws the range, and a clip's own markers are listed, added, edited and drawn on the clip. FL-1560 (0227): the playhead timecode opens Timecode settings (sequence start, drop-frame display at 29.97 and 59.94, source timecode in clip info, frame numbers); the playhead and ruler label from the start kept in metadata.timecode (graph protocol 14.3.7), and a clip's info shows its media's own timecode.",
         "status": "shipped"
       },
       "id": "readme.timeline-editing.6",
@@ -3817,9 +3818,10 @@
           "0035-retime-policy.patch",
           "0136-project-colour-policy-disclosure.patch",
           "0058-preview-layout-keyboard-accessibility.patch",
-          "fe9650d552"
+          "fe9650d552",
+          "0227-studio-timecode.patch"
         ],
-        "note": "Templates and keyboard shortcuts are upstream; first-media matching asks for a timing policy (0035).",
+        "note": "Templates and keyboard shortcuts are upstream; first-media matching asks for a timing policy (0035). FL-1560 (0227): projects offer 23.976, 29.97 and 59.94 fps as their exact x/1001 rates (119.88 for legacy projects), so matching to a first 29.97 video keeps its exact rate.",
         "status": "shipped"
       },
       "id": "readme.timeline-editing.8",

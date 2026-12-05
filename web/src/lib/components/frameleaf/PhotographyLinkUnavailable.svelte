@@ -33,8 +33,8 @@
     min-height: 100dvh;
     width: 100%;
     padding: clamp(1.25rem, 8vh, 5rem) 1rem 1.875rem;
-    background: #f3f5f0;
-    color: #252e29;
+    background: #f3f5f0; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    color: #252e29; /* fl-tokens-allow: fixed studio palette, not the app theme */
   }
   .card {
     display: grid;
@@ -42,9 +42,9 @@
     gap: 0.75rem;
     max-width: 31.25rem;
     margin: 0 auto;
-    border: 1px solid #d6ded4;
+    border: 1px solid #d6ded4; /* fl-tokens-allow: fixed studio palette, not the app theme */
     border-radius: 1rem;
-    background: #fff;
+    background: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
     padding: clamp(1.25rem, 5vw, 2.25rem);
   }
   .mark {
@@ -54,8 +54,8 @@
     height: 2.75rem;
     margin-bottom: 0.25rem;
     border-radius: 50%;
-    background: #f3f5f0;
-    color: #33483f;
+    background: #f3f5f0; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    color: #33483f; /* fl-tokens-allow: fixed studio palette, not the app theme */
   }
   h1 {
     margin: 0;
@@ -65,7 +65,7 @@
   }
   p {
     margin: 0;
-    color: #525d54;
+    color: #525d54; /* fl-tokens-allow: fixed studio palette, not the app theme */
     line-height: 1.5;
   }
 </style>

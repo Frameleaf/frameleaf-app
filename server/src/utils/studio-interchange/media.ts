@@ -5,7 +5,8 @@
  *
  * Tiers: exact bytes when the file came inside the archive (the job checks those by checksum before
  * calling this); then the file name with its length, size and picture dimensions; then the same name
- * with another extension (a re-encoded copy). Only "found" is used without asking.
+ * with another extension (a re-encoded copy); then, for a video carried in the archive, the same
+ * footage by its pictures ({@link matchByPictures}). Only "found" is used without asking.
  */
 import type { InterchangeProject, MediaReference, Stack, Track } from 'src/utils/studio-interchange/model.js';
 import { seconds } from 'src/utils/studio-interchange/model.js';
@@ -176,4 +177,29 @@ export const matchInterchangeFile = (
   return status === 'missing'
     ? { status, assetId: null, assetName: null, confidence: best.score }
     : { status, assetId: best.candidate.id, assetName: best.candidate.name, confidence: best.score };
+};
+
+/**
+ * Tier 3: a carried video found in the library by its pictures (FL-651 fingerprints), renamed or
+ * re-encoded. `hits` are the confirmed look-alikes with the share of frames that line up; `usable`
+ * the ones the owner may be offered. Never "found": the person confirms it. Two look-alikes nearly
+ * as good as each other are offered as "likely" at most.
+ */
+export const matchByPictures = (
+  hits: ReadonlyArray<{ assetId: string; matchFraction: number }>,
+  usable: ReadonlyMap<string, InterchangeCandidate>,
+): InterchangeMatch | null => {
+  const ranked = hits
+    .filter((hit) => usable.has(hit.assetId))
+    .toSorted((a, b) => b.matchFraction - a.matchFraction || a.assetId.localeCompare(b.assetId));
+  const best = ranked[0];
+  if (!best) {
+    return null;
+  }
+  const confidence = Math.min(0.94, Math.round((0.5 + 0.45 * best.matchFraction) * 100) / 100);
+  let status = statusFor(confidence);
+  if (ranked[1] && best.matchFraction - ranked[1].matchFraction < 0.05 && status === 'very-likely') {
+    status = 'likely';
+  }
+  return { status, assetId: best.assetId, assetName: usable.get(best.assetId)!.name, confidence };
 };

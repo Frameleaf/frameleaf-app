@@ -81,13 +81,13 @@
 <style>
   .annotations {
     display: grid;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   h3 {
     margin: 0;
@@ -97,7 +97,7 @@
   .link {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 32px;
     color: var(--fl-accent);
     font-size: 13px;
@@ -106,7 +106,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     font-size: 13px;
   }
   .switch strong {

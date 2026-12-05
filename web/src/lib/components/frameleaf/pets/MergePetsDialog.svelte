@@ -134,7 +134,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
     text-align: center;
   }
@@ -175,7 +175,7 @@
   .search {
     width: 100%;
     min-height: var(--fl-control-height);
-    margin-bottom: 10px;
+    margin-bottom: var(--fl-space-3);
     padding: 0 var(--fl-space-3);
     color: var(--fl-text);
     font-size: var(--fl-font-size);
@@ -199,7 +199,7 @@
     gap: var(--fl-space-3);
     width: 100%;
     min-height: 52px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     color: var(--fl-text);
     text-align: start;
     background: none;

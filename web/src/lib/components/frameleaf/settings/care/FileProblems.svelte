@@ -434,7 +434,7 @@
     bottom: 3px;
     display: grid;
     place-items: center;
-    padding: 2px;
+    padding: var(--fl-space-half);
     color: var(--fl-warning);
     background: var(--fl-panel);
     border-radius: 50%;

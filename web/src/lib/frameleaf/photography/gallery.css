@@ -9,8 +9,8 @@
   font-display: swap;
 }
 .pc {
-  --pc-bg: var(--pc-studio-bg, #f6f3ed);
-  --pc-text: var(--pc-studio-text, #2d332d);
+  --pc-bg: var(--pc-studio-bg, #f6f3ed); /* fl-tokens-allow: fixed studio palette, not the app theme */
+  --pc-text: var(--pc-studio-text, #2d332d); /* fl-tokens-allow: fixed studio palette, not the app theme */
   --pc-line: color-mix(in srgb, var(--pc-text) 18%, transparent);
   background: var(--pc-bg);
   color: var(--pc-text);
@@ -28,12 +28,12 @@
   margin-top: auto;
 }
 .pc[data-palette='ivory'] {
-  --pc-bg: #f6f3ed;
-  --pc-text: #2d332d;
+  --pc-bg: #f6f3ed; /* fl-tokens-allow: fixed studio palette, not the app theme */
+  --pc-text: #2d332d; /* fl-tokens-allow: fixed studio palette, not the app theme */
 }
 .pc[data-palette='charcoal'] {
-  --pc-bg: #171b19;
-  --pc-text: #e9e6df;
+  --pc-bg: #171b19; /* fl-tokens-allow: fixed studio palette, not the app theme */
+  --pc-text: #e9e6df; /* fl-tokens-allow: fixed studio palette, not the app theme */
 }
 .pc :where(h1, h2, h3) {
   font-family: 'Studio Serif', Georgia, serif;
@@ -48,11 +48,11 @@
 }
 .pc h1 {
   font-size: clamp(42px, 6vw, 88px);
-  margin: 20px 0;
+  margin: var(--fl-space-5) 0;
 }
 .pc h2 {
   font-size: clamp(26px, 3vw, 42px);
-  margin: 12px 0;
+  margin: var(--fl-space-3) 0;
 }
 .pc p {
   line-height: 1.75;
@@ -68,8 +68,8 @@
 .pc button,
 .pc-access button {
   color: inherit;
-  padding: 10px 16px;
-  border: 1px solid var(--pc-line, #b9beb9);
+  padding: var(--fl-space-3) var(--fl-space-4);
+  border: 1px solid var(--pc-line, #b9beb9); /* fl-tokens-allow: fixed studio palette, not the app theme */
   border-radius: 3px;
   min-height: 44px;
   cursor: pointer;
@@ -80,8 +80,8 @@
 }
 .pc .pc-primary,
 .pc-access button {
-  background: var(--pc-accent, #496e53);
-  color: #fff;
+  background: var(--pc-accent, #496e53); /* fl-tokens-allow: fixed studio palette, not the app theme */
+  color: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
   border-color: transparent;
 }
 .pc button[aria-pressed='true'] {
@@ -89,26 +89,26 @@
   border-color: currentColor;
 }
 .pc :where(button, a, input, textarea):focus-visible {
-  outline: 2px solid var(--pc-accent, #496e53);
+  outline: 2px solid var(--pc-accent, #496e53); /* fl-tokens-allow: fixed studio palette, not the app theme */
   outline-offset: var(--fl-focus-offset);
 }
 .pc-download-choices,
 .pc-version-outputs {
   display: grid;
-  gap: 14px;
+  gap: var(--fl-space-4);
 }
 .pc-download-choices label {
   display: flex;
-  gap: 12px;
+  gap: var(--fl-space-3);
   align-items: center;
 }
 .pc-output {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--fl-space-3);
   align-items: center;
   border-top: 1px solid var(--pc-line);
-  padding-top: 14px;
+  padding-top: var(--fl-space-4);
 }
 .pc .pc-annotated-image {
   position: relative;
@@ -130,33 +130,33 @@
 }
 .pc-annotation {
   position: absolute;
-  border: 2px solid #f7cd4d;
-  background: #f7cd4d18;
+  border: 2px solid #f7cd4d; /* fl-tokens-allow: fixed studio palette, not the app theme */
+  background: #f7cd4d18; /* fl-tokens-allow: fixed studio palette, not the app theme */
   pointer-events: none;
 }
 .pc-annotation > span {
   position: absolute;
   left: 0;
   top: 0;
-  color: #161b17;
-  background: #f7cd4d;
-  padding: 2px 6px;
+  color: #161b17; /* fl-tokens-allow: fixed studio palette, not the app theme */
+  background: #f7cd4d; /* fl-tokens-allow: fixed studio palette, not the app theme */
+  padding: var(--fl-space-half) var(--fl-space-2);
 }
 .pc-area-controls {
   border-top: 1px solid var(--pc-line);
-  padding: 16px 0;
+  padding: var(--fl-space-4) 0;
 }
 .pc-area-bounds {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin: 12px 0;
+  gap: var(--fl-space-3);
+  margin: var(--fl-space-3) 0;
 }
 .pc-area-bounds input {
   width: 100%;
 }
 .pc-block {
-  margin: 48px 0;
+  margin: var(--fl-space-12) 0;
 }
 .pc-block[data-kind='full'] .pc-grid,
 .pc-block[data-kind='slideshow'] .pc-grid {
@@ -184,13 +184,13 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 28px 5vw;
+  padding: var(--fl-space-8) 5vw;
   border-bottom: 1px solid var(--pc-line);
-  gap: 20px;
+  gap: var(--fl-space-5);
 }
 .pc-header nav {
   display: flex;
-  gap: 30px;
+  gap: var(--fl-space-8);
   align-items: center;
   font-size: var(--fl-font-small);
 }
@@ -239,13 +239,13 @@
   width: 100%;
   height: 70dvh;
   object-fit: contain;
-  margin: 24px 0;
+  margin: var(--fl-space-6) 0;
 }
 .pc-prose {
   white-space: pre-line;
 }
 .pc-contact {
-  padding-bottom: 70px;
+  padding-bottom: 70px; /* fl-tokens-allow: layout offset larger than the spacing scale */
 }
 .pc-cover {
   min-height: 650px;
@@ -265,7 +265,7 @@
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
-  padding: 70px 6vw;
+  padding: 70px 6vw; /* fl-tokens-allow: layout offset larger than the spacing scale */
 }
 .pc-cover-copy > span,
 .pc-eyebrow {
@@ -289,7 +289,7 @@
 .pc-cover[data-treatment='full'] {
   display: block;
   min-height: 75dvh;
-  background: #1d2520;
+  background: #1d2520; /* fl-tokens-allow: fixed studio palette, not the app theme */
 }
 .pc-cover[data-treatment='full'] img {
   position: absolute;
@@ -299,8 +299,8 @@
 .pc-cover[data-treatment='full'] .pc-cover-copy {
   position: relative;
   min-height: 75dvh;
-  color: #fff;
-  background: linear-gradient(0deg, #000b, transparent);
+  color: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
+  background: linear-gradient(0deg, #000b, transparent); /* fl-tokens-allow: fixed studio palette, not the app theme */
   justify-content: flex-end;
 }
 .pc-cover[data-treatment='quiet'] {
@@ -318,14 +318,14 @@
   align-items: center;
   gap: 5vw;
   min-height: 0;
-  padding: 40px 5vw 48px;
+  padding: var(--fl-space-10) 5vw var(--fl-space-12);
 }
 .pc-cover[data-treatment='split'] img {
   height: 420px;
   max-height: none;
 }
 .pc-cover[data-treatment='split'] .pc-cover-copy {
-  padding: 25px 0;
+  padding: var(--fl-space-8) 0;
 }
 .pc-cover:not([data-treatment='full']) h1 {
   color: var(--pc-accent, inherit);
@@ -335,15 +335,15 @@
   width: 100%;
   margin: 0 auto;
   max-width: 1500px;
-  padding: 0 5vw 70px;
+  padding: 0 5vw 70px; /* fl-tokens-allow: layout offset larger than the spacing scale */
 }
 /* The tabs row starts under a rule that closes the cover (prototype `pc-gallery-tools`). */
 .pc-main > .pc-toolbar {
-  padding-top: 20px;
+  padding-top: var(--fl-space-5);
   border-top: 1px solid var(--pc-line);
 }
 .pc-cover[data-treatment='full'] + .pc-main > .pc-toolbar {
-  margin-top: 40px;
+  margin-top: var(--fl-space-10);
 }
 .pc-tabs {
   display: flex;
@@ -351,7 +351,7 @@
   gap: var(--fl-space-6);
 }
 .pc .pc-tabs button {
-  padding: 0 6px;
+  padding: 0 var(--fl-space-2);
   border: 0;
   border-bottom: 1px solid transparent;
   border-radius: 0;
@@ -372,10 +372,10 @@
 /* The save status takes no room until there is something to say, so Send lines up with the edge. */
 .pc-toolbar .phs[data-state='idle'] {
   width: 0;
-  margin-inline-end: -12px;
+  margin-inline-end: calc(-1 * var(--fl-space-3));
 }
 .pc .pc-toolbar-note {
-  margin: -24px 0 24px;
+  margin: calc(-1 * var(--fl-space-6)) 0 var(--fl-space-6);
   font-size: var(--fl-font-small);
   opacity: 0.75;
 }
@@ -383,28 +383,28 @@
 .pc-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   flex-wrap: wrap;
 }
 .pc-toolbar {
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 36px;
+  gap: var(--fl-space-6);
+  margin-bottom: var(--fl-space-10);
 }
 .pc-chapters {
   display: flex;
-  gap: 10px;
+  gap: var(--fl-space-3);
   flex-wrap: wrap;
   border-top: 1px solid var(--pc-line);
-  padding: 24px 0;
+  padding: var(--fl-space-6) 0;
 }
 .pc-chapter-intro {
-  margin: 40px 0;
+  margin: var(--fl-space-10) 0;
 }
 .pc-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px;
+  gap: var(--fl-space-8);
 }
 .pc-photo {
   min-width: 0;
@@ -431,26 +431,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 14px 0;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-4) 0;
   font-size: var(--fl-font-small);
 }
 .pc-photo-caption small {
   display: block;
   opacity: 0.65;
-  margin-top: 4px;
+  margin-top: var(--fl-space-1);
 }
 .pc-photo-caption button {
-  padding: 5px 10px;
+  padding: var(--fl-space-2) var(--fl-space-3);
 }
 .pc-photo-caption label {
   display: flex;
-  gap: 5px;
+  gap: var(--fl-space-2);
   align-items: center;
 }
 .pc[data-template='wedding'] .pc-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 60px;
+  gap: var(--fl-space-16);
 }
 .pc[data-template='wedding'] .pc-photo:nth-child(5n + 1) {
   grid-column: 1/-1;
@@ -459,11 +459,11 @@
   aspect-ratio: 16/9;
 }
 .pc[data-template='portrait'] .pc-photo:nth-child(3n + 2) {
-  padding-top: 50px;
+  padding-top: var(--fl-space-16);
 }
 .pc[data-template='fine-art'] .pc-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 90px;
+  gap: 90px; /* fl-tokens-allow: layout offset larger than the spacing scale */
 }
 .pc[data-template='fine-art'] .pc-image {
   aspect-ratio: auto;
@@ -481,10 +481,10 @@
 /* Proofing keeps the cover small so the contact sheet comes first (prototype `pc-family-proofing`). */
 .pc[data-template='proofing'] .pc-cover[data-treatment='split'] {
   grid-template-columns: 160px 1fr;
-  gap: 25px;
+  gap: var(--fl-space-8);
   min-height: 0;
   max-height: none;
-  padding: 35px 5vw 30px;
+  padding: var(--fl-space-10) 5vw var(--fl-space-8);
 }
 .pc[data-template='proofing'] .pc-cover[data-treatment='split'] img {
   height: 160px;
@@ -494,52 +494,52 @@
 }
 .pc[data-template='proofing'] .pc-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .pc[data-template='proofing'] .pc-image {
   aspect-ratio: 3/2;
 }
 /* Proofing's caption stays one row: the number on the left, compare and heart on the right (prototype). */
 .pc[data-template='proofing'] .pc-photo-caption {
-  padding: 10px 0;
+  padding: var(--fl-space-3) 0;
 }
 .pc[data-spacing='compact'] .pc-grid {
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .pc[data-spacing='airy'] .pc-grid {
-  gap: 64px;
+  gap: var(--fl-space-16);
 }
 .pc-notice {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  padding: 20px;
+  gap: var(--fl-space-4);
+  padding: var(--fl-space-5);
   border: 1px solid var(--pc-line);
-  margin: 16px 0;
+  margin: var(--fl-space-4) 0;
 }
 .pc-compare-tools {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--fl-space-4);
   position: sticky;
   top: 0;
   background: var(--pc-bg);
-  padding: 14px;
+  padding: var(--fl-space-4);
   z-index: 1;
   border: 1px solid var(--pc-line);
-  margin-bottom: 24px;
+  margin-bottom: var(--fl-space-6);
 }
 .pc-orders {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 60px;
-  padding: 60px 0;
+  gap: var(--fl-space-16);
+  padding: var(--fl-space-16) 0;
   border-top: 1px solid var(--pc-line);
-  margin-top: 80px;
+  margin-top: 80px; /* fl-tokens-allow: layout offset larger than the spacing scale */
 }
 .pc-order {
-  padding: 20px 0;
+  padding: var(--fl-space-5) 0;
   border-bottom: 1px solid var(--pc-line);
 }
 /* PhotographyClient.jsx `pc-selection-tray`: what's chosen, what it adds, and the next step, kept at
@@ -550,15 +550,15 @@
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: 28px;
-  padding: 16px 5vw;
+  gap: var(--fl-space-8);
+  padding: var(--fl-space-4) 5vw;
   border-top: 1px solid var(--pc-line);
   background: var(--pc-bg);
 }
 .pc-selection-tray > span {
   display: grid;
   grid-template-columns: 25px 1fr;
-  gap: 4px 10px;
+  gap: var(--fl-space-1) var(--fl-space-3);
   flex: 1;
   min-width: 0;
 }
@@ -576,7 +576,7 @@
 }
 .pc-tray-total {
   display: grid;
-  gap: 4px;
+  gap: var(--fl-space-1);
   text-align: end;
 }
 .pc-tray-total strong {
@@ -588,10 +588,10 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  padding: 10px 16px;
+  padding: var(--fl-space-3) var(--fl-space-4);
   border-radius: 3px;
-  background: var(--pc-accent, #496e53);
-  color: #fff;
+  background: var(--pc-accent, #496e53); /* fl-tokens-allow: fixed studio palette, not the app theme */
+  color: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
 }
 /* PhotographyClient.jsx `pc-footer`: the studio on the left, a quiet note, then how to reach them. */
 .pc-footer {
@@ -600,7 +600,7 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--fl-space-4);
-  padding: 28px 5vw;
+  padding: var(--fl-space-8) 5vw;
   border-top: 1px solid var(--pc-line);
   color: color-mix(in srgb, var(--pc-text) 65%, transparent);
   font-size: var(--fl-font-micro);
@@ -618,9 +618,9 @@
   gap: var(--fl-space-2);
   max-width: none !important;
   margin: 0;
-  padding: 10px var(--fl-space-4);
-  background: var(--pc-accent, #496e53);
-  color: #fff;
+  padding: var(--fl-space-3) var(--fl-space-4);
+  background: var(--pc-accent, #496e53); /* fl-tokens-allow: fixed studio palette, not the app theme */
+  color: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
   font-size: var(--fl-font-small);
   line-height: 1.4 !important;
   text-align: center;
@@ -628,8 +628,8 @@
 .pc-dialog {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 20px;
+  gap: var(--fl-space-5);
+  padding: var(--fl-space-5);
   color: var(--fl-text);
 }
 .pc-dialog img {
@@ -641,10 +641,10 @@
 .pc-access label {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--fl-space-3);
 }
 .pc-dialog textarea {
-  padding: 12px;
+  padding: var(--fl-space-3);
   border: 1px solid var(--fl-border);
   background: var(--fl-canvas);
   border-radius: var(--fl-radius-xs);
@@ -653,8 +653,8 @@
 .pc-comparison {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  padding: 20px;
+  gap: var(--fl-space-4);
+  padding: var(--fl-space-5);
   color: var(--fl-text);
 }
 .pc-comparison img {
@@ -663,7 +663,7 @@
   object-fit: contain;
 }
 .pc-comparison button {
-  margin-top: 16px;
+  margin-top: var(--fl-space-4);
 }
 /* The entrance sits between the studio's header and footer, in the studio's colours. */
 .pc-access {
@@ -674,13 +674,13 @@
   justify-content: center;
   align-items: center;
   gap: var(--fl-space-3);
-  padding: 45px 24px;
+  padding: var(--fl-space-12) var(--fl-space-6);
   text-align: center;
 }
 .pc .pc-access h1 {
   max-width: 600px;
-  margin: 4px 0;
-  color: var(--pc-accent, #263329);
+  margin: var(--fl-space-1) 0;
+  color: var(--pc-accent, #263329); /* fl-tokens-allow: fixed studio palette, not the app theme */
   font-family: 'Studio Serif', Georgia, serif;
   font-size: clamp(28px, 3vw, 32px);
   font-weight: 600;
@@ -703,14 +703,14 @@
   font-size: var(--fl-font-small);
 }
 .pc-access input {
-  padding: 10px var(--fl-space-3);
-  border: 1px solid #c6cec1;
+  padding: var(--fl-space-3);
+  border: 1px solid #c6cec1; /* fl-tokens-allow: fixed studio palette, not the app theme */
   border-radius: 6px;
-  color: #292e2a;
-  background: #fff;
+  color: #292e2a; /* fl-tokens-allow: fixed studio palette, not the app theme */
+  background: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
 }
 .pc-access a {
-  margin: 10px 0;
+  margin: var(--fl-space-3) 0;
   color: var(--pc-accent, inherit);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -728,11 +728,11 @@
 }
 @media (max-width: 650px) {
   .pc-header {
-    padding: 20px;
+    padding: var(--fl-space-5);
     align-items: flex-start;
   }
   .pc-header nav {
-    gap: 16px;
+    gap: var(--fl-space-4);
     flex-wrap: wrap;
     font-size: var(--fl-font-small);
   }
@@ -745,7 +745,7 @@
   .pc-footer {
     flex-direction: column;
     align-items: flex-start;
-    padding: 24px 20px;
+    padding: var(--fl-space-6) var(--fl-space-5);
   }
   .pc-cover {
     display: block;
@@ -755,32 +755,32 @@
     height: 380px;
   }
   .pc-cover-copy {
-    padding: 40px 24px;
+    padding: var(--fl-space-10) var(--fl-space-6);
   }
   .pc-cover[data-treatment='split'] {
-    padding: 20px;
+    padding: var(--fl-space-5);
   }
   .pc-cover[data-treatment='split'] img {
     height: 280px;
   }
   .pc-cover[data-treatment='split'] .pc-cover-copy {
-    padding: 24px 0 0;
+    padding: var(--fl-space-6) 0 0;
   }
   .pc[data-template='proofing'] .pc-cover[data-treatment='split'] {
     display: block;
-    padding: 20px;
+    padding: var(--fl-space-5);
   }
   .pc[data-template='proofing'] .pc-cover[data-treatment='split'] img {
     height: 200px;
   }
   .pc-main {
-    padding: 0 20px 40px;
+    padding: 0 var(--fl-space-5) var(--fl-space-10);
   }
   .pc-grid,
   .pc[data-template='wedding'] .pc-grid,
   .pc[data-template='fine-art'] .pc-grid {
     grid-template-columns: 1fr;
-    gap: 32px;
+    gap: var(--fl-space-8);
   }
   .pc[data-template='proofing'] .pc-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -790,14 +790,14 @@
   }
   .pc-orders {
     grid-template-columns: 1fr;
-    gap: 30px;
+    gap: var(--fl-space-8);
   }
   /* Two short rows, so the tray never covers a third of the phone: what's chosen and its split on one
      line, then the estimate beside the button. Long notes truncate rather than wrap. */
   .pc-selection-tray {
     flex-wrap: wrap;
-    gap: 8px 16px;
-    padding: 12px var(--fl-space-4);
+    gap: var(--fl-space-2) var(--fl-space-4);
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .pc-selection-tray > span {
     flex: 1 1 100%;
@@ -815,7 +815,7 @@
   .pc-tray-total {
     flex: 1;
     min-width: 0;
-    gap: 2px;
+    gap: var(--fl-space-half);
     text-align: start;
   }
   .pc-tray-total strong {
@@ -885,7 +885,7 @@
   opacity: 1;
 }
 .pc-compare:has(input:focus-visible) {
-  outline: 2px solid var(--pc-accent, #496e53);
+  outline: 2px solid var(--pc-accent, #496e53); /* fl-tokens-allow: fixed studio palette, not the app theme */
   outline-offset: var(--fl-focus-offset);
 }
 .pc .pc-photo-caption label.pc-compare:has(input:disabled) {
@@ -911,7 +911,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--fl-space-3);
   font-size: var(--fl-font-callout);
 }
 .pc-stepper button {
@@ -938,8 +938,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  padding: 24px 0;
+  gap: var(--fl-space-4);
+  padding: var(--fl-space-6) 0;
   border-bottom: 1px solid currentColor;
 }
 .pc-selfie-results p {

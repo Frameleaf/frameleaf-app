@@ -13,19 +13,36 @@ export const TRANSITION_SIZE = { width: 48, height: 27 };
 export const TRANSITION_PROGRESS = [0.25, 0.5, 0.75];
 export const TRANSITION_ENDPOINTS = [0, 1];
 export const EFFECT_CLOCKS = [0.75, 2.5];
-// The 21 effects that render in linear HDR (effect-hdr-semantics.json); every other effect is refused.
+// The 24 effects that render in linear HDR (effect-hdr-semantics.json); every other effect is refused.
 export const LINEAR_HDR_EFFECTS = [
   'gpu-brightness', 'gpu-contrast', 'gpu-exposure', 'gpu-saturation', 'gpu-temperature', 'gpu-vibrance',
   'gpu-grayscale', 'gpu-sepia', 'gpu-invert', 'gpu-box-blur', 'gpu-gaussian-blur', 'gpu-motion-blur',
   'gpu-pixelate', 'gpu-twirl', 'gpu-wave', 'gpu-bulge',
   'gpu-curves', 'gpu-lut', 'gpu-color-wheels', 'gpu-chroma-key', 'gpu-sharpen',
+  'gpu-cdl', 'gpu-lift-gamma-gain', 'gpu-hue-curves',
 ];
-// The 13 transitions that render in linear HDR (transition-semantics.json, README T5); the other
-// GPU transitions are refused, and the Canvas 2D transitions have no HDR route at all.
+// Every transition renders in HDR (transition-semantics.json). These 15 GPU transitions run their
+// page on linear light (README T5).
 export const LINEAR_HDR_TRANSITIONS = [
   'additiveDissolve', 'dissolve', 'fade', 'nonAdditiveDissolve', 'dipToColorDissolve', 'blurDissolve',
-  'wipe', 'slide', 'iris', 'clockWipe', 'flip', 'pixelate', 'radialBlur',
+  'wipe', 'slide', 'iris', 'clockWipe', 'flip', 'pixelate', 'radialBlur', 'crossZoom', 'cubeSpin',
 ];
+// These 10 GPU transitions run their page on the extended sRGB encoding of linear light (README T7).
+export const ENCODED_HDR_TRANSITIONS = [
+  'smoothCut', 'sparkles', 'glitch', 'chromatic', 'liquidDistort', 'lensWarpZoom', 'lightLeakBurn',
+  'filmGateSlip', 'filmDissolve', 'pagePeel',
+];
+// The Canvas 2D transitions (every id outside GPU_TRANSITIONS) take the mask route (README T8).
+/** The HDR route of a transition id: 'linear', 'encoded' or 'mask'. */
+export function transitionHdrRoute(id) {
+  if (LINEAR_HDR_TRANSITIONS.includes(id)) return 'linear';
+  if (ENCODED_HDR_TRANSITIONS.includes(id)) return 'encoded';
+  return 'mask';
+}
+// The index's HDR value for each route.
+export const TRANSITION_HDR_INDEX = {
+  linear: 'linear-display-bt709-v1', encoded: 'encoded-srgb-on-linear-bt709-v1', mask: 'mask-on-linear-bt709-v1',
+};
 // Transitions drawn by the GPU transition pipeline; the rest are drawn with Canvas 2D.
 export const GPU_TRANSITIONS = [
   'fade', 'wipe', 'slide', 'flip', 'clockWipe', 'iris', 'dissolve', 'additiveDissolve', 'blurDissolve',
@@ -241,9 +258,9 @@ export function effectCases(catalogue) {
 /**
  * Transition cases. SDR (the cases without a `domain`): every direction at p = 0.25, 0.5 and
  * 0.75, the first direction at p = 0 and 1, each parameter halfway towards its maximum at
- * p = 0.5, and the extra cases. Then, after every SDR case, the linear HDR cases (`domain:
- * 'hdr'`): the same list for each transition of LINEAR_HDR_TRANSITIONS on the HDR inputs,
- * and one refusal for each other GPU transition (the Canvas 2D ones have no HDR route).
+ * p = 0.5, and the extra cases. Then, after every SDR case, the HDR cases (`domain: 'hdr'`):
+ * the same list for every transition on the linear HDR inputs, each by its HDR route
+ * (transitionHdrRoute: linear T5, encoded T7 or mask T8).
  */
 export function transitionCases(catalogue) {
   const cases = [];
@@ -274,11 +291,7 @@ export function transitionCases(catalogue) {
     const shape = (entry, name, domain) => ({ name, id: t.id, route, ...(domain ? { domain } : {}),
       direction: entry.direction, progress: entry.progress, properties: entry.properties });
     for (const entry of list) cases.push(shape(entry, `${t.id}${entry.name}`));
-    if (LINEAR_HDR_TRANSITIONS.includes(t.id)) {
-      for (const entry of list) hdrCases.push(shape(entry, `${t.id}/hdr${entry.name}`, 'hdr'));
-    } else if (route === 'gpu') {
-      hdrCases.push({ name: `${t.id}/hdr/refused`, id: t.id, route, domain: 'hdr', direction: directions[0], progress: 0.5, properties: null, refused: true });
-    }
+    for (const entry of list) hdrCases.push(shape(entry, `${t.id}/hdr${entry.name}`, 'hdr'));
   }
   return [...cases, ...hdrCases];
 }
@@ -526,7 +539,7 @@ export function buildIndex(catalogue, effectGoldens, transitionGoldens, previous
       return {
         id: t.id, category: t.category, directions: t.directions ?? [], spec: `transitions/${t.id}.md`,
         route: GPU_TRANSITIONS.includes(t.id) ? 'gpu' : 'canvas',
-        hdr: LINEAR_HDR_TRANSITIONS.includes(t.id) ? 'linear-display-bt709-v1' : 'refused',
+        hdr: TRANSITION_HDR_INDEX[transitionHdrRoute(t.id)],
         status: old.status ?? 'full', notSpecifiable: old.notSpecifiable ?? [],
         goldens: counts(transitionGoldens.cases.filter((c) => c.id === t.id)),
       };
@@ -543,7 +556,7 @@ export function renderIndexMarkdown(index, progressValues) {
   const counts = (x) => `${x.goldens.pixel} / ${x.goldens.edge} / ${x.goldens.statistical}`;
   const lines = [
     `- **Effects:** ${E.length} specified, ${E.filter((x) => x.status === 'full').length} fully and ${E.filter((x) => x.status === 'partial').length} partly (${ids(E)}). Goldens: ${sum(E, 'cases')} cases, of which ${sum(E, 'pixel')} are pixel, ${sum(E, 'edge')} edge and ${sum(E, 'statistical')} statistical, plus ${sum(E, 'refused')} HDR refusals.`,
-    `- **Transitions:** ${T.length} specified, ${T.filter((x) => x.status === 'full').length} fully and ${T.filter((x) => x.status === 'partial').length} partly (${ids(T)}); ${T.filter((x) => x.route === 'gpu').length} on the GPU route and ${T.filter((x) => x.route === 'canvas').length} on Canvas 2D; ${T.filter((x) => x.hdr !== 'refused').length} render in linear HDR. Goldens: ${sum(T, 'cases')} cases, of which ${sum(T, 'pixel')} are pixel, ${sum(T, 'edge')} edge and ${sum(T, 'statistical')} statistical, plus ${sum(T, 'refused')} HDR refusals and ${progressValues} progress-curve values.`,
+    `- **Transitions:** ${T.length} specified, ${T.filter((x) => x.status === 'full').length} fully and ${T.filter((x) => x.status === 'partial').length} partly (${ids(T)}); ${T.filter((x) => x.route === 'gpu').length} on the GPU route and ${T.filter((x) => x.route === 'canvas').length} on Canvas 2D; all ${T.filter((x) => x.hdr !== 'refused').length} render in HDR (${T.filter((x) => x.hdr === TRANSITION_HDR_INDEX.linear).length} on linear light, ${T.filter((x) => x.hdr === TRANSITION_HDR_INDEX.encoded).length} on their sRGB encoding, ${T.filter((x) => x.hdr === TRANSITION_HDR_INDEX.mask).length} by the mask route). Goldens: ${sum(T, 'cases')} cases, of which ${sum(T, 'pixel')} are pixel, ${sum(T, 'edge')} edge and ${sum(T, 'statistical')} statistical, plus ${sum(T, 'refused')} HDR refusals and ${progressValues} progress-curve values.`,
     '',
     '| Effect | Category | HDR | Status | Goldens (pixel / edge / statistical) |',
     '| --- | --- | --- | --- | --- |',
@@ -551,7 +564,7 @@ export function renderIndexMarkdown(index, progressValues) {
     '',
     '| Transition | Category | Route | HDR | Status | Goldens (pixel / edge / statistical) |',
     '| --- | --- | --- | --- | --- | --- |',
-    ...T.map((x) => `| [\`${x.id}\`](${x.spec}) | ${x.category} | ${x.route === 'gpu' ? 'GPU' : 'Canvas 2D'} | ${x.hdr === 'refused' ? 'refused' : 'linear'} | ${x.status} | ${counts(x)} |`),
+    ...T.map((x) => `| [\`${x.id}\`](${x.spec}) | ${x.category} | ${x.route === 'gpu' ? 'GPU' : 'Canvas 2D'} | ${Object.keys(TRANSITION_HDR_INDEX).find((k) => TRANSITION_HDR_INDEX[k] === x.hdr) ?? 'refused'} | ${x.status} | ${counts(x)} |`),
   ];
   return `${INDEX_START}\n${lines.join('\n')}\n${INDEX_END}`;
 }

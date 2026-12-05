@@ -653,14 +653,14 @@
   /* Takes no room: the page is exactly as tall as without it. */
   .sl-end {
     height: 1px;
-    margin-top: -1px;
+    margin-top: -1px; /* fl-tokens-allow: hairline under the 2px step */
   }
 
   /* Ported from the design's sharing.css (Shared links screen, lines 4-300 and 1297-1330). */
   .sl-screen {
     color: var(--fl-text);
     /* The page area adds 8px: the 24px desktop gutter and the one heading top of library pages. */
-    padding: calc(var(--fl-page-top) - 8px) var(--fl-space-4) 2.25rem;
+    padding: calc(var(--fl-page-top) - var(--fl-space-2)) var(--fl-space-4) 2.25rem;
     max-width: 1400px;
     width: 100%;
     box-sizing: border-box;
@@ -719,7 +719,7 @@
     font: inherit;
     font-size: 0.8125rem;
     min-height: 32px;
-    padding: 4px var(--fl-space-4);
+    padding: var(--fl-space-1) var(--fl-space-4);
     border-radius: var(--fl-radius-xs);
     cursor: pointer;
     transition:
@@ -738,7 +738,7 @@
     color: var(--fl-muted);
     background: color-mix(in srgb, var(--fl-text), transparent 90%);
     border-radius: var(--fl-radius-pill);
-    padding: 1px 7px;
+    padding: 1px var(--fl-space-2); /* fl-tokens-allow: hairline under the 2px step */
     min-width: 18px;
     text-align: center;
   }
@@ -757,7 +757,7 @@
   }
   .sl-search input {
     width: 100%;
-    padding-inline-start: 34px;
+    padding-inline-start: var(--fl-space-10);
     min-height: 34px;
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -813,10 +813,10 @@
     color: var(--fl-danger-text);
     background: var(--fl-danger);
     border-radius: var(--fl-radius-pill);
-    padding: 3px 9px;
+    padding: var(--fl-space-1) var(--fl-space-3);
   }
   .sl-body {
-    padding: 14px 16px 12px;
+    padding: var(--fl-space-4) var(--fl-space-4) var(--fl-space-3);
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -871,13 +871,13 @@
   .sl-badge {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     line-height: 1;
     color: var(--fl-muted);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-pill);
-    padding: 5px 9px;
+    padding: var(--fl-space-2) var(--fl-space-3);
   }
   .sl-badge[data-tone='danger'] {
     color: var(--fl-danger);
@@ -893,7 +893,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-2);
-    padding: 10px 12px;
+    padding: var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
   .sl-manage {
@@ -920,7 +920,7 @@
     position: absolute;
     width: 1px;
     height: 1px;
-    margin: -1px;
+    margin: -1px; /* fl-tokens-allow: hairline under the 2px step */
     padding: 0;
     overflow: hidden;
     clip: rect(0 0 0 0);
@@ -930,7 +930,7 @@
   @media (max-width: 700px) {
     /* With the page's own 8px, the 16px phone gutter. */
     .sl-screen {
-      padding: 18px var(--fl-space-2) 32px;
+      padding: var(--fl-space-5) var(--fl-space-2) var(--fl-space-8);
     }
     .sl-head {
       flex-direction: column;

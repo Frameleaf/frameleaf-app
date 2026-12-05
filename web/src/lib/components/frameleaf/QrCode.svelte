@@ -130,7 +130,7 @@
     display: block;
     max-width: 100%;
     height: auto;
-    background: #ffffff;
+    background: #fff; /* fl-tokens-allow: a QR code needs a pure white quiet zone to scan */
     border-radius: var(--fl-radius-card);
     box-shadow: var(--fl-shadow-1);
   }

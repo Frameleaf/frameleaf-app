@@ -209,7 +209,7 @@
 
 <style>
   .fl-compare {
-    padding: 22px;
+    padding: var(--fl-space-6);
     color: var(--fl-text);
     background: var(--fl-canvas);
   }
@@ -217,8 +217,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-    margin-bottom: 20px;
+    gap: var(--fl-space-3);
+    margin-bottom: var(--fl-space-5);
   }
   .fl-compare-heading h2 {
     margin: 0;
@@ -235,8 +235,8 @@
   .fl-compare-images {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 18px;
-    margin: 18px 0;
+    gap: var(--fl-space-5);
+    margin: var(--fl-space-5) 0;
   }
   .fl-compare-image {
     display: block;
@@ -261,8 +261,8 @@
   h3 {
     display: flex;
     align-items: center;
-    gap: 7px;
-    margin: 12px 0;
+    gap: var(--fl-space-2);
+    margin: var(--fl-space-3) 0;
     font-size: var(--fl-font-size);
     font-weight: 600;
     overflow-wrap: anywhere;
@@ -270,20 +270,20 @@
   .fl-compare-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   small {
     display: block;
-    margin-top: 6px;
+    margin-top: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
   }
   @media (max-width: 700px) {
     .fl-compare {
-      padding: 14px;
+      padding: var(--fl-space-4);
     }
     .fl-compare-images {
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
   }
   @media (prefers-reduced-motion: reduce) {

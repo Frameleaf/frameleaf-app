@@ -4,6 +4,7 @@ import {
   bulkActionById,
   bulkActions,
   contextBulkActions,
+  foreignAssets,
   livePhotoPair,
   menuBulkActions,
   primaryBulkActions,
@@ -73,6 +74,9 @@ describe('bulk action descriptors', () => {
     const inAlbum = contextBulkActions(bulkActions({ assets: [photo('a')], albumId: 'album-1' }), false);
     expect(inAlbum.find((action) => action.id === 'remove-from-album')?.albumId).toBe('album-1');
     expect(inAlbum.map((action) => action.id)).toContain('set-album-cover');
+    // FL-846: Move to album sits beside Remove from album.
+    expect(inAlbum.find((action) => action.id === 'move-to-album')?.albumId).toBe('album-1');
+    expect(ids({ assets: [photo('a')] })).not.toContain('move-to-album');
   });
 
   it('makes Delete the confirmed permanent delete when the server has no trash', () => {
@@ -265,6 +269,33 @@ describe('bulk action descriptors', () => {
     expect(available({ assets, canSendCopy: true, readOnly: true })).toContain('send-copy');
     const primary = primaryBulkActions(bulkActions({ assets, canSendCopy: true }), false).map((action) => action.id);
     expect(primary).toEqual(['favorite', 'add-to-album', 'create-shared-link', 'send-copy', 'download', 'delete']);
+  });
+
+  // FL-837: "Add to my library" on someone else's items in a shared album or space.
+  it('offers Add to my library first, for a signed-in person, on someone else’s loaded items', () => {
+    const mine = photo('a', { ownerId: 'me' });
+    const theirs = photo('b', { ownerId: 'them' });
+    expect(available({ assets: [mine], currentUserId: 'me' })).not.toContain('add-to-library');
+    expect(available({ assets: [mine, theirs], currentUserId: 'me' })).toContain('add-to-library');
+    // Not signed in (a public link has its own button), a snapshot, trash, Locked or a read-only view.
+    expect(available({ assets: [theirs] })).not.toContain('add-to-library');
+    expect(available({ count: 3, snapshot: true, currentUserId: 'me' })).not.toContain('add-to-library');
+    expect(available({ assets: [theirs], currentUserId: 'me', trash: true })).not.toContain('add-to-library');
+    expect(available({ assets: [theirs], currentUserId: 'me', locked: true })).not.toContain('add-to-library');
+    expect(available({ assets: [theirs], currentUserId: 'me', readOnly: true })).not.toContain('add-to-library');
+    const primary = primaryBulkActions(bulkActions({ assets: [theirs], currentUserId: 'me' }), false);
+    expect(primary[0].id).toBe('add-to-library');
+  });
+
+  it('copies only the items someone else owns', () => {
+    const assets = [
+      photo('a', { ownerId: 'me' }),
+      photo('b', { ownerId: 'them' }),
+      photo('c', { ownerId: 'them', isLocked: true }),
+      photo('d'),
+    ];
+    expect(foreignAssets(assets, 'me').map((asset) => asset.id)).toEqual(['b']);
+    expect(foreignAssets(assets, undefined)).toEqual([]);
   });
 
   it('draws the primary buttons and never repeats them in the menu', () => {

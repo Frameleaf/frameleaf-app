@@ -43,7 +43,7 @@
 <style>
   .an-panel {
     min-width: 0;
-    padding: 22px;
+    padding: var(--fl-space-6);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -60,11 +60,11 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 16px;
-    margin-bottom: 18px;
+    gap: var(--fl-space-4);
+    margin-bottom: var(--fl-space-5);
   }
   .an-kicker {
-    margin: 0 0 6px;
+    margin: 0 0 var(--fl-space-2);
     color: var(--fl-accent);
     font-size: 11px;
     font-weight: 600;
@@ -80,7 +80,7 @@
   }
   .an-caption {
     max-width: 62ch;
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
     font-size: 12.5px;
     line-height: 1.5;
@@ -89,8 +89,8 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 4px;
-    padding: 2px 0;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-half) 0;
     color: var(--fl-muted);
     font-size: 11px;
     white-space: nowrap;
@@ -106,7 +106,7 @@
   }
   @container (max-width: 520px) {
     .an-panel {
-      padding: 16px 14px;
+      padding: var(--fl-space-4);
     }
   }
 </style>

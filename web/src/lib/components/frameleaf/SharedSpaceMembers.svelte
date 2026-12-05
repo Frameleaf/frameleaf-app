@@ -591,7 +591,7 @@
   .cl-invite {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--fl-space-3);
     padding: 0.75rem;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -600,7 +600,7 @@
   .cl-field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
   }
   .cl-field > span,
@@ -626,10 +626,10 @@
   .review-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 40px;
-    padding: 5px 8px;
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: none;
@@ -652,20 +652,20 @@
     font-size: var(--fl-font-micro);
   }
   .cl-empty-row {
-    padding: 8px;
+    padding: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
   .cl-invite-row {
     display: flex;
     align-items: end;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .cl-invite-row label {
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
@@ -714,7 +714,7 @@
     position: absolute;
     width: 1px;
     height: 1px;
-    margin: -1px;
+    margin: -1px; /* fl-tokens-allow: hairline under the 2px step */
     padding: 0;
     overflow: hidden;
     clip: rect(0 0 0 0);

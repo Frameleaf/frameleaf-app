@@ -417,8 +417,8 @@
   }
   .run {
     display: grid;
-    gap: 10px;
-    padding: var(--fl-space-4) 18px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4) var(--fl-space-5);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -481,7 +481,7 @@
   }
   /* `.rw-over`: what is left over, on a faint warning wash, with Review what failed at its end. */
   .over {
-    padding: 10px var(--fl-space-3);
+    padding: var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     background: color-mix(in srgb, var(--fl-warning) 9%, transparent);
     font-size: var(--fl-font-callout);
@@ -489,7 +489,7 @@
   .over-icon {
     display: grid;
     align-self: flex-start;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-warning);
   }
   .over p {
@@ -542,7 +542,7 @@
   }
   .nights th,
   .nights td {
-    padding: 7px 0;
+    padding: var(--fl-space-2) 0;
     border-top: 1px solid var(--fl-border);
     font-weight: inherit;
     text-align: start;
@@ -563,7 +563,7 @@
   }
   @media (max-width: 600px) {
     .run {
-      padding: 14px;
+      padding: var(--fl-space-4);
     }
     .over :global(button),
     .over > a {

@@ -204,6 +204,7 @@ export const readResolve = async (source: ZipByteSource): Promise<InterchangePro
             rate: exactRate(Math.round(sequence.fps * 1000) / 1000),
             canvas: { width: sequence.width, height: sequence.height },
             tracks,
+            ...(sequence.startSeconds > 0 && { startTimecode: { seconds: sequence.startSeconds } }),
           },
         ]
       : [];

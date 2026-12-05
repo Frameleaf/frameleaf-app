@@ -2,7 +2,7 @@
   // FL-1476 (proposed): Updates says which version is running and, when one is ready, what's in it and exactly
   // what happens when it's installed. Reviewing it still goes through Manager's verified review-update.
   import Icon from './Icon.svelte';
-  import { releaseNotesText } from './presentation';
+  import { libraryCheckSummary, releaseNotesText, type LibraryCheckFinding } from './presentation';
   import { when } from './OverviewPage.svelte';
 
   let { current, available, checkedAt, autoUpdate, autoUpdateFailure, disabled, check, review, setAuto, rollback = null, goBack } = $props<{
@@ -16,7 +16,14 @@
     review: (tag: string) => void;
     setAuto: (enabled: boolean) => void;
     /** FL-973: the last update, while it can still be undone. */
-    rollback?: { from: string; to: string; updatedAt: number; until: number } | null;
+    rollback?: {
+      from: string;
+      to: string;
+      updatedAt: number;
+      until: number;
+      /** The server's library check after the update (FL-954); null until it has run. */
+      check?: { state: 'ok' | 'attention'; findings: LibraryCheckFinding[] } | null;
+    } | null;
     goBack?: () => void;
   }>();
   const day = (time: number) => new Date(time).toLocaleDateString([], { month: 'short', day: 'numeric' });
@@ -38,7 +45,20 @@
   </div>
 </section>
 
-{#if rollback}
+{#if rollback?.check?.state === 'attention'}
+  <!-- FL-973: the library check after the update found something, so going back leads (FL-773 design). -->
+  <section class="card mt16 up-back" data-tone="warning" role="alert" aria-labelledby="up-back-title">
+    <div class="list-row">
+      <Icon name="warning" />
+      <div>
+        <strong id="up-back-title">Something looks different since the update</strong>
+        <p>{libraryCheckSummary(rollback.check.findings)}</p>
+        <p class="meta">If it isn’t that, Manager can put back {version(rollback.to)} and the database as it was just before the update, until {day(rollback.until)}.</p>
+      </div>
+      <button class="button primary" {disabled} onclick={goBack}>Go back to {version(rollback.to)}…</button>
+    </div>
+  </section>
+{:else if rollback}
   <section class="card mt16" aria-labelledby="up-back-title">
     <div class="list-row">
       <Icon name="restore" />
@@ -93,6 +113,9 @@
   .up-mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
   .up-mark :global(svg) { width: 22px; height: 22px; }
   .up-status[data-tone='info'] { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+  .up-back[data-tone='warning'] { border-color: color-mix(in srgb, var(--amber) 30%, var(--border)); }
+  .up-back[data-tone='warning'] .list-row > :global(svg) { color: var(--amber); }
+  .up-back .meta { margin-top: 6px; font-size: 13px; }
   .up-eyebrow { font-size: 12px; color: var(--muted); }
   .up-status h2 { font-size: 22px; letter-spacing: -0.4px; margin: 2px 0 4px; }
   .up-status .meta { font-size: 14px; }
