@@ -312,6 +312,38 @@ describe('GenerateSession (FL-945)', () => {
     expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
   });
 
+  it('a leave waits for a Cloud confirmation still on its way, then stops its job and cleans up', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    session.confirming = true;
+    await session.close();
+    expect(revertAssetDevelop).not.toHaveBeenCalled();
+    vi.mocked(getAssetGenerativeEdits).mockResolvedValue({
+      generativeDestinations: [],
+      edits: [
+        { ...edit('cloud', AssetDevelopRevisionStatus.Rendering), revisionId: 'rev-cloud', destination: 'cloud' },
+      ],
+    });
+    vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('cloud', AssetDevelopRevisionStatus.Rendering));
+    vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('cloud', AssetDevelopRevisionStatus.Cancelled));
+    await session.cloudConfirmed('rev-cloud');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cancelAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'cloud' });
+    expect(revertAssetDevelop).toHaveBeenCalledTimes(1);
+    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
+    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'cloud' });
+    expect(session.unsaved).toBe(false);
+  });
+
+  it('a leave that waited for a Cloud dialog cleans up once it closes without a job', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    session.confirming = true;
+    await session.close();
+    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+    session.confirmDismissed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
+  });
+
   it('keeps the baseline of the first accepted try, not of a refused one', async () => {
     vi.mocked(createAssetGenerativeEdit).mockRejectedValueOnce(new Error('refused'));
     await expect(session.start('a')).rejects.toThrow('refused');

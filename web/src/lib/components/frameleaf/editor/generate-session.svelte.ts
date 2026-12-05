@@ -326,6 +326,12 @@ export class GenerateSession {
     await this.locate();
   }
 
+  /** The Cloud dialog closed without a job: a leave that waited for it cleans up now. */
+  confirmDismissed() {
+    this.confirming = false;
+    this.afterSettle();
+  }
+
   private accepted() {
     if (this.before === undefined) {
       this.before = this.candidate;
@@ -596,7 +602,8 @@ export class GenerateSession {
         await this.stop();
         return;
       }
-      if (this.cloudRevision || this.creating) {
+      // a run still being asked for (here or on Frameleaf Cloud) is cleaned up once its answer is in
+      if (this.cloudRevision || this.creating || this.confirming) {
         return;
       }
       this.closing = false;
@@ -625,7 +632,7 @@ export class GenerateSession {
   }
 
   private afterSettle() {
-    if (this.closing && !this.running && !this.cloudRevision && !this.creating) {
+    if (this.closing && !this.running && !this.cloudRevision && !this.creating && !this.confirming) {
       this.closing = false;
       this.discardOnExit(this.closedAt);
     }
