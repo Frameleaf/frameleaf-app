@@ -2,8 +2,8 @@
 // Studio worker (the recipe, the executor against a fake server, and the engine's headless render core
 // in Chromium) and compared frame by frame with the goldens of bundled-worker-goldens.mjs.
 //
-// The real render needs the built engine (`npm --prefix studio/engine run build`), its Playwright
-// Chromium and ffmpeg. Without the engine it is skipped, unless STUDIO_BUNDLED_RENDER=1 (CI) makes a
+// The real render needs the built engine (`npm --prefix studio/engine run build`), a browser with
+// H.264 WebCodecs (FRAMELEAF_STUDIO_CHROMIUM, as in the machine-learning image) and ffmpeg. Without the engine it is skipped, unless STUDIO_BUNDLED_RENDER=1 (CI) makes a
 // missing engine a failure.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -262,9 +262,12 @@ describe('bundled worker real render: title, composition and Lottie (FL-1557)', 
   before(async () => {
     assert.ok(engineBuilt, 'STUDIO_BUNDLED_RENDER=1 needs the built engine (npm --prefix studio/engine run build)');
     folder = await mkdtemp(path.join(os.tmpdir(), 'fl1557-render-'));
-    renderer = await createEngineRenderer({ engineDir });
-    // The worker admits only the formats its own conformance render wrote and read back.
-    await renderer.conformance();
+    renderer = await createEngineRenderer({ engineDir, log: (line) => console.log(line) });
+    // The worker admits only the formats its own conformance render wrote and read back. That needs a
+    // browser whose WebCodecs encode H.264 (the container's Chromium or Google Chrome,
+    // FRAMELEAF_STUDIO_CHROMIUM); Playwright's own Chromium has no H.264 encoder.
+    const admitted = await renderer.conformance();
+    assert.ok(admitted.formats.includes('mp4-h264'), `this browser and ffmpeg cannot write MP4 · H.264: ${JSON.stringify(admitted)}`);
   });
   after(async () => {
     if (folder) await rm(folder, { recursive: true, force: true });

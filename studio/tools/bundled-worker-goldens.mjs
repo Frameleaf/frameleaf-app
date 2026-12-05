@@ -28,8 +28,11 @@ export const LOTTIE_MEDIA_ID = '55555555-5555-4555-8555-555555555555';
 
 const NBSP_LINE = ' '.repeat(40);
 
-/** The band (whole rows) where the glyph title draws; compared for ink, not pixel by pixel. */
-export const GLYPH_BAND = { top: 50, bottom: 64 };
+/**
+ * The band (whole rows) where the glyph title draws (its box is rows 50 to 63), with two rows of margin
+ * for the encoder's ringing above the glyphs; compared for ink, not pixel by pixel.
+ */
+export const GLYPH_BAND = { top: 48, bottom: 64 };
 
 /**
  * A 96 x 64 Lottie with one solid layer (ty 1) of 32 x 48 at (56, 8), still for its 10 frames.
