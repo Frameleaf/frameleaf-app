@@ -165,17 +165,17 @@
 <style>
   /* The prototype's quick-wins.css `.qw-cat-list`, `.qw-cat-add`, `.qw-colour`, `.qw-cat-used`. */
   .hint {
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
     color: var(--fl-muted);
     line-height: 1.5;
   }
   .hint.after {
-    margin: 16px 0 0;
+    margin: var(--fl-space-4) 0 0;
   }
   .list {
     display: grid;
-    gap: 8px;
-    margin: 0 0 16px;
+    gap: var(--fl-space-2);
+    margin: 0 0 var(--fl-space-4);
     padding: 0;
     list-style: none;
   }
@@ -183,13 +183,13 @@
   .add {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   input {
     flex: 1;
     min-width: 0;
     min-height: 40px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     color: var(--fl-text);
     background: var(--fl-canvas);
     border: 1px solid var(--fl-border);
@@ -204,10 +204,10 @@
   .colour {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-height: 40px;
     padding-block: 0;
-    padding-inline: 12px 8px;
+    padding-inline: var(--fl-space-3) var(--fl-space-2);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-canvas);
@@ -234,11 +234,11 @@
   }
   @media (max-width: 560px) {
     .list {
-      gap: 12px;
+      gap: var(--fl-space-3);
     }
     .list li {
       flex-wrap: wrap;
-      padding-bottom: 12px;
+      padding-bottom: var(--fl-space-3);
       border-bottom: 1px solid var(--fl-border);
     }
     .list input {

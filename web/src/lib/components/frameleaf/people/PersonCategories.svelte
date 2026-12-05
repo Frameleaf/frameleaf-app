@@ -127,8 +127,8 @@
   .card {
     display: grid;
     align-content: start;
-    gap: 12px;
-    padding: 20px 24px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-5) var(--fl-space-6);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -137,7 +137,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 40px;
   }
   h2 {
@@ -161,7 +161,7 @@
   .tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -169,22 +169,22 @@
   .tags li {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-height: 32px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
   }
   .pick {
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .option {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 40px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     cursor: pointer;
   }
@@ -194,7 +194,7 @@
   .text-button {
     justify-self: start;
     min-height: 40px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     color: var(--fl-accent);
     background: none;
     border: 0;

@@ -29,10 +29,10 @@
   /* The prototype's quick-wins.css `.qw-about`; the side gutter is the person header's. */
   .about {
     display: grid;
-    gap: 16px;
+    gap: var(--fl-space-4);
     max-width: calc(1200px + 2 * (var(--fl-space-2) + var(--fl-page-inline)));
     /* The header's band overlaps the next section by about 12px, so 36px leaves the prototype's 24px. */
-    padding: 36px calc(var(--fl-space-2) + var(--fl-page-inline)) 8px;
+    padding: calc(var(--fl-space-8) + var(--fl-space-1)) calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-2);
     background: var(--fl-canvas);
   }
   .about.both {
