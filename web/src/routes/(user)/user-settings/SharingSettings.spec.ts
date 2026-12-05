@@ -252,6 +252,25 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     });
 
     expect(await screen.findByText(en.frameleaf_sharing_exact_email_none)).toBeInTheDocument();
+    // nobody stays chosen from the list, so the dialog cannot share with the wrong person
+    expect(screen.getByRole('button', { name: /^Share my library with/ })).toBeDisabled();
+  });
+
+  it('does not offer someone already a partner when their email is typed (FL-865)', async () => {
+    sdkMock.searchUsers.mockImplementation((options?: { email?: string }) =>
+      Promise.resolve(options?.email ? [{ ...user('me', 'Taylor'), email: 'me@example.test' }] : [user('sam', 'Sam')]),
+    );
+    render(SharingSettings);
+
+    const add = await screen.findByRole('button', { name: 'Add a partner' });
+    await waitFor(() => expect(add).toBeEnabled());
+    await fireEvent.click(add);
+    await fireEvent.input(screen.getByLabelText(en.frameleaf_sharing_exact_email), {
+      target: { value: 'me@example.test' },
+    });
+
+    expect(await screen.findByText(en.frameleaf_sharing_exact_email_taken)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Share my library with/ })).toBeDisabled();
   });
 
   it('still offers Add a partner when the recognition group cannot be loaded', async () => {
@@ -286,6 +305,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
   });
 
   it('says why Add a partner cannot be used when everyone already has your library', async () => {
+    server.visibility = 'everyone';
     sdkMock.getPartners.mockImplementation(({ direction }) =>
       Promise.resolve(direction === PartnerDirection.SharedBy ? [user('sam', 'Sam')] : []),
     );

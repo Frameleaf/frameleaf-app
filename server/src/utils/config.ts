@@ -470,16 +470,23 @@ const keepFormattedWelcome = (partial: object) => {
  * FL-865: before "Who people can see when sharing", the publicUsers switch decided the share lists. A
  * configuration (stored or in a config file) that chose publicUsers and not the new setting keeps what
  * it did: on lists everyone, off lists nobody. Existing servers that never chose get "everyone" stored
- * by migration 1795920000000; new servers start on "only people they already share with".
+ * by migration 1795920000000; new servers start on "only people they already share with". A config file
+ * is not touched by the migration, so one that names neither keeps the old default, everyone.
  */
-const keepPublicUsersChoice = (partial: object) => {
-  const server = (partial as { server?: unknown }).server;
+const keepPublicUsersChoice = (partial: object, fromFile: boolean) => {
+  const holder = partial as { server?: unknown };
+  if (fromFile && (holder.server === undefined || holder.server === null)) {
+    holder.server = {};
+  }
+  const server = holder.server;
   if (!server || typeof server !== 'object') {
     return;
   }
   const saved = server as { publicUsers?: unknown; userVisibility?: unknown };
   if (saved.userVisibility === undefined && typeof saved.publicUsers === 'boolean') {
     saved.userVisibility = saved.publicUsers ? UserVisibility.Everyone : UserVisibility.Nobody;
+  } else if (saved.userVisibility === undefined && fromFile) {
+    saved.userVisibility = UserVisibility.Everyone;
   }
 };
 
@@ -497,7 +504,7 @@ const buildConfig = async (repos: RepoDeps, privateErrors = false) => {
       delete (partial as Record<string, unknown>)[key];
     }
     keepFormattedWelcome(partial);
-    keepPublicUsersChoice(partial);
+    keepPublicUsersChoice(partial, !!configFile);
   }
 
   // merge with defaults

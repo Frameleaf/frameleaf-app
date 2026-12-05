@@ -19687,6 +19687,7 @@
   "frameleaf_sharing_erase_who_group": "voor {names}",
   "frameleaf_sharing_exact_email": "Staat iemand er niet bij? Typ het exacte e-mailadres",
   "frameleaf_sharing_exact_email_none": "Niemand gevonden. Controleer de spelling van het e-mailadres.",
+  "frameleaf_sharing_exact_email_taken": "Niemand nieuws om toe te voegen: dat ben jij, of iemand die er al bij is.",
   "frameleaf_sharing_family_description": "Mensen die je toevoegt, zien dezelfde benoemde gezichten als jij, zodat niemand oma twee keer een naam geeft. Het geeft hen geen toegang tot je foto’s.",
   "frameleaf_sharing_family_title": "Gezichtsherkenning delen met familie",
   "frameleaf_sharing_groups_count": "{count, plural, one {# persoon} other {# mensen}}",

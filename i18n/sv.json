@@ -19683,6 +19683,7 @@
   "frameleaf_sharing_erase_who_group": "för {names}",
   "frameleaf_sharing_exact_email": "Finns personen inte med? Skriv den exakta e-postadressen",
   "frameleaf_sharing_exact_email_none": "Ingen träff. Kontrollera stavningen av e-postadressen.",
+  "frameleaf_sharing_exact_email_taken": "Ingen ny att lägga till: det är du, eller någon som redan är med.",
   "frameleaf_sharing_family_description": "Personer du lägger till ser samma namngivna ansikten som du, så ingen behöver namnge mormor två gånger. Det låter dem inte se dina bilder.",
   "frameleaf_sharing_family_title": "Dela ansiktsigenkänning med familjen",
   "frameleaf_sharing_groups_count": "{count, plural, one {# person} other {# personer}}",

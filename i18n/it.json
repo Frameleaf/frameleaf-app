@@ -19687,6 +19687,7 @@
   "frameleaf_sharing_erase_who_group": "per {names}",
   "frameleaf_sharing_exact_email": "Non è nell’elenco? Digita il suo indirizzo email esatto",
   "frameleaf_sharing_exact_email_none": "Nessuna corrispondenza. Controlla come è scritto il suo indirizzo email.",
+  "frameleaf_sharing_exact_email_taken": "Nessuno di nuovo da aggiungere: sei tu o qualcuno che è già qui.",
   "frameleaf_sharing_family_description": "Le persone che aggiungi vedono gli stessi volti con nome che vedi tu, così nessuno dà due volte un nome alla nonna. Non permette loro di vedere le tue foto.",
   "frameleaf_sharing_family_title": "Condividi il riconoscimento dei volti con la famiglia",
   "frameleaf_sharing_groups_count": "{count, plural, one {# persona} other {# persone}}",

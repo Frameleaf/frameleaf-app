@@ -89,7 +89,7 @@
     mdiImageMultipleOutline,
     mdiLinkVariant,
   } from '@mdi/js';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { locale, t, type Translations } from 'svelte-i18n';
 
   type PartnerSharing = {
@@ -142,9 +142,13 @@
    */
   const visibility = $derived(serverConfigManager.value.userVisibility ?? UserVisibility.SharedWith);
   const nobodyListed = $derived(!authManager.user.isAdmin && visibility === UserVisibility.Nobody);
-  /** Why nobody is offered to add as a partner, said under the section's heading. */
+  /**
+   * Why nobody is offered to add as a partner, said under the section's heading. Only where the list
+   * holds everyone: otherwise an empty list says nothing about who else has an account.
+   */
+  const listsEveryone = $derived(authManager.user.isAdmin || visibility === UserVisibility.Everyone);
   const partnerAddReason = $derived(
-    nobodyListed || accountsStatus !== 'loaded' || partnerChoices.length > 0
+    !listsEveryone || accountsStatus !== 'loaded' || partnerChoices.length > 0
       ? ''
       : accounts.some((user) => user.id !== me)
         ? $t('frameleaf_sharing_partner_add_none')
@@ -181,34 +185,44 @@
   const dialogChoices = $derived(
     dialog?.kind === 'invite' ? inviteChoices : dialog?.kind === 'partner-add' ? partnerChoices : [],
   );
-  // FL-865: the dialog's "exact email" field. A whole address is looked up on the server; the person it
-  // finds joins the list and is chosen, when the dialog can pick them (not you, a member or a partner).
+  // FL-865: the dialog's "exact email" field. While it holds text, nobody is chosen until a whole address
+  // finds someone the dialog can pick (not you, a member or a partner), so Confirm never acts on whoever
+  // the list had chosen before. The person found joins the list.
   let address = $state('');
-  let addressNotFound = $state(false);
+  let addressNote = $state<'' | 'none' | 'taken'>('');
+  const pickingDialog = () => (dialog?.kind === 'invite' || dialog?.kind === 'partner-add' ? dialog : undefined);
   $effect(() => {
     const typed = address.trim().toLowerCase();
-    addressNotFound = false;
-    if (!isFullAddress(typed)) {
-      return;
-    }
-    void findUserByAddress(typed).then((found) => {
-      if (typed !== address.trim().toLowerCase()) {
+    untrack(() => {
+      addressNote = '';
+      if (!typed) {
         return;
       }
-      if (!found) {
-        addressNotFound = true;
+      const picking = pickingDialog();
+      if (picking) {
+        picking.userId = '';
+      }
+      if (!isFullAddress(typed)) {
         return;
       }
-      if (found.id === me) {
-        return;
-      }
-      accounts = withAddressMatch(accounts, found);
-      if (
-        (dialog?.kind === 'invite' || dialog?.kind === 'partner-add') &&
-        dialogChoices.some(({ id }) => id === found.id)
-      ) {
-        dialog.userId = found.id;
-      }
+      void findUserByAddress(typed).then((found) => {
+        if (typed !== address.trim().toLowerCase()) {
+          return;
+        }
+        if (!found) {
+          addressNote = 'none';
+          return;
+        }
+        if (found.id !== me) {
+          accounts = withAddressMatch(accounts, found);
+        }
+        const open = pickingDialog();
+        if (open && dialogChoices.some(({ id }) => id === found.id)) {
+          open.userId = found.id;
+        } else {
+          addressNote = 'taken';
+        }
+      });
     });
   });
 
@@ -944,8 +958,12 @@
           data-initial-focus={choices.length === 0 ? true : undefined}
         />
       </label>
-      {#if addressNotFound}
-        <p class="hint" role="status">{$t('frameleaf_sharing_exact_email_none')}</p>
+      {#if addressNote}
+        <p class="hint" role="status">
+          {addressNote === 'none'
+            ? $t('frameleaf_sharing_exact_email_none')
+            : $t('frameleaf_sharing_exact_email_taken')}
+        </p>
       {/if}
       <p class="hint">
         {dialog.kind === 'partner-add'

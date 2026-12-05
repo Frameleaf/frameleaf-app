@@ -19687,6 +19687,7 @@
   "frameleaf_sharing_erase_who_group": "para {names}",
   "frameleaf_sharing_exact_email": "Não aparece na lista? Escreva o endereço de email exato",
   "frameleaf_sharing_exact_email_none": "Nenhuma correspondência. Verifique como está escrito o endereço de email.",
+  "frameleaf_sharing_exact_email_taken": "Ninguém novo para adicionar: é o próprio ou alguém que já está aqui.",
   "frameleaf_sharing_family_description": "As pessoas que adicionar veem os mesmos rostos com nome que si, para que ninguém dê nome à avó duas vezes. Isto não lhes permite ver as suas fotografias.",
   "frameleaf_sharing_family_title": "Partilhar o reconhecimento facial com a família",
   "frameleaf_sharing_groups_count": "{count, plural, one {# pessoa} other {# pessoas}}",

@@ -19590,6 +19590,7 @@
   "frameleaf_sharing_erase_who_group": "for {names}",
   "frameleaf_sharing_exact_email": "Someone not listed? Type their exact email",
   "frameleaf_sharing_exact_email_none": "No one matches. Check the spelling of their email.",
+  "frameleaf_sharing_exact_email_taken": "Nobody new to add: that’s you, or someone already here.",
   "frameleaf_sharing_family_description": "People you add see the same named faces you do, so nobody names Grandma twice. It does not let them see your photos.",
   "frameleaf_sharing_family_title": "Share face recognition with family",
   "frameleaf_sharing_groups_count": "{count, plural, one {# person} other {# people}}",

@@ -19681,6 +19681,7 @@
   "frameleaf_sharing_erase_who_group": "for {names}",
   "frameleaf_sharing_exact_email": "Er personen ikke på listen? Skriv den nøjagtige e-mailadresse",
   "frameleaf_sharing_exact_email_none": "Ingen match. Tjek stavningen af e-mailadressen.",
+  "frameleaf_sharing_exact_email_taken": "Ingen ny at tilføje: det er dig, eller en, der allerede er med.",
   "frameleaf_sharing_family_description": "Personer, du tilføjer, ser de samme navngivne ansigter som dig, så ingen navngiver farmor to gange. Det giver dem ikke adgang til dine billeder.",
   "frameleaf_sharing_family_title": "Del ansigtsgenkendelse med familien",
   "frameleaf_sharing_groups_count": "{count, plural, one {# person} other {# personer}}",
