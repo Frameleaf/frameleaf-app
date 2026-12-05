@@ -999,7 +999,7 @@
     justify-content: center;
     gap: 6px;
     min-height: 30px;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     color: var(--fl-muted);
     font: inherit;
     font-size: var(--fl-font-small);
@@ -1038,7 +1038,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     margin: var(--fl-space-3) 0;
-    padding: 10px 12px;
+    padding: 10px var(--fl-space-3);
     background: var(--fl-material);
     border: 1px solid var(--fl-material-edge);
     border-radius: var(--fl-radius-card);

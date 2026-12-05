@@ -615,7 +615,7 @@
     list-style: none;
   }
   .why li {
-    padding: 4px 12px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     font-size: var(--fl-font-small);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-pill);

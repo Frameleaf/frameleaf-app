@@ -55,7 +55,7 @@
 
 <style>
   .um-history {
-    margin-top: 24px;
+    margin-top: var(--fl-space-6);
     padding: 18px 0;
     border-top: 1px solid var(--fl-border);
   }
@@ -66,7 +66,7 @@
   .um-history p {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: 0.375rem 0 0;
   }
   .um-history time {

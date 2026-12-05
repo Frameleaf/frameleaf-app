@@ -617,7 +617,7 @@
     grid-template-columns: auto minmax(96px, 1fr) auto;
     grid-template-rows: auto auto;
     align-items: center;
-    gap: 10px 12px;
+    gap: 10px var(--fl-space-3);
     padding: var(--fl-space-4);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);

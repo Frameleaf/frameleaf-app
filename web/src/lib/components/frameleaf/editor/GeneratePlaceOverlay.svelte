@@ -138,7 +138,7 @@
     position: absolute;
     left: 8px;
     top: 8px;
-    padding: 2px 8px;
+    padding: 2px var(--fl-space-2);
     border-radius: 999px;
     background: rgb(0 0 0 / 60%);
     color: #fff;

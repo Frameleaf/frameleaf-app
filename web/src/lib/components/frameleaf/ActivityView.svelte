@@ -1181,7 +1181,7 @@
     flex: 1;
     min-width: 0;
     /* With the page's own 8px, the prototype's 32px above the eyebrow. */
-    padding: var(--fl-space-6) 36px 48px;
+    padding: var(--fl-space-6) 36px var(--fl-space-12);
     color: var(--fl-text);
   }
   /* P4 (review-1030-shell.css): the filters sit on their own row, in line with the content. */
@@ -1189,13 +1189,13 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 16px;
-    margin-bottom: 20px;
+    gap: var(--fl-space-4);
+    margin-bottom: var(--fl-space-5);
     max-width: 900px;
   }
   /* styles.css `.eyebrow`. */
   .eyebrow {
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     font-size: var(--fl-font-micro);
     letter-spacing: 1.2px;
     text-transform: uppercase;
@@ -1274,13 +1274,13 @@
   .fla-offline {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px 14px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) 14px;
     background: var(--fl-raised);
     border-inline-start: 3px solid var(--fl-warning);
     border-radius: 0 6px 6px 0;
     font-size: var(--fl-font-small);
-    margin-bottom: 16px;
+    margin-bottom: var(--fl-space-4);
     max-width: 900px;
     flex-wrap: wrap;
   }
@@ -1303,7 +1303,7 @@
     align-items: center;
     gap: var(--fl-space-4);
     margin: 0 0 28px;
-    padding: 18px 20px;
+    padding: 18px var(--fl-space-5);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -1485,7 +1485,7 @@
     font-weight: 600;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0 0 var(--fl-space-3);
   }
   .fla-count {
@@ -1499,23 +1499,23 @@
     font-variant-numeric: tabular-nums;
   }
   .fla-group {
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
   }
   /* A stage group right under the arrivals/feature list, which has no bottom margin of its own. */
   .fla-section > .fla-group:not(:first-child) {
-    margin-top: 20px;
+    margin-top: var(--fl-space-5);
   }
   .fla-group-title {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 4px 8px;
+    gap: var(--fl-space-1) var(--fl-space-2);
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.02em;
     text-transform: uppercase;
     color: var(--fl-muted);
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
   }
   .fla-group-hint {
     font-weight: 400;
@@ -1525,15 +1525,15 @@
   .fla-list {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     max-width: 900px;
   }
   .fla-job {
     display: grid;
     grid-template-columns: 112px minmax(0, 1fr) auto;
-    gap: 16px;
+    gap: var(--fl-space-4);
     align-items: center;
-    padding: 14px 16px;
+    padding: 14px var(--fl-space-4);
     background: var(--fl-panel);
     border-radius: var(--fl-radius-card);
     border: 1px solid transparent;
@@ -1581,7 +1581,7 @@
   }
   .fla-chip {
     font-size: var(--fl-font-micro);
-    padding: 2px 8px;
+    padding: 2px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     color: var(--fl-muted);
@@ -1621,7 +1621,7 @@
     align-items: center;
     gap: 6px;
     min-height: 32px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: transparent;
@@ -1678,7 +1678,7 @@
   .fla-cost {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 16px;
+    gap: var(--fl-space-1) var(--fl-space-4);
     margin: 2px 0 6px;
     font-size: var(--fl-font-small);
     font-variant-numeric: tabular-nums;
@@ -1742,7 +1742,7 @@
   .fla-footer {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin-top: 28px;
     max-width: 900px;
     flex-wrap: wrap;
@@ -1765,11 +1765,11 @@
   @media (max-width: 700px) {
     /* With the page's own 8px, the 16px phone gutter. */
     .fla {
-      padding: var(--fl-space-2) var(--fl-space-2) 40px;
+      padding: var(--fl-space-2) var(--fl-space-2) var(--fl-space-10);
     }
     .fla-job {
       grid-template-columns: 84px minmax(0, 1fr);
-      padding: 12px;
+      padding: var(--fl-space-3);
     }
     .fla-thumb {
       width: 84px;
@@ -1811,7 +1811,7 @@
     .fla-filters button {
       flex: 1 1 auto;
       justify-content: center;
-      padding: 0 8px;
+      padding: 0 var(--fl-space-2);
     }
   }
 </style>

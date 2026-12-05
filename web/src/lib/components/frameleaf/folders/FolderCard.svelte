@@ -74,7 +74,7 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     color: var(--fl-text);
   }

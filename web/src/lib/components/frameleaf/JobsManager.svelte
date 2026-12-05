@@ -1903,7 +1903,7 @@
     --jm-amber: var(--fl-warning);
     color: var(--fl-text);
     min-width: 0;
-    padding: 0 0 20px;
+    padding: 0 0 var(--fl-space-5);
     font-size: 13px;
     line-height: 1.5;
   }
@@ -1982,7 +1982,7 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 18px 20px;
+    padding: 18px var(--fl-space-5);
     color: var(--fl-muted);
   }
   .jm-changing {
@@ -2027,7 +2027,7 @@
   .jm-search {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -2073,7 +2073,7 @@
   }
   .jobs-manager th,
   .jobs-manager td {
-    padding: 12px 15px;
+    padding: var(--fl-space-3) 15px;
     border-bottom: 1px solid var(--fl-border);
     vertical-align: middle;
   }
@@ -2168,7 +2168,7 @@
     display: flex;
     justify-content: space-between;
     gap: 15px;
-    padding: 16px 0;
+    padding: var(--fl-space-4) 0;
     border-top: 1px solid var(--fl-border);
   }
   .jm-queue-actions > div {
@@ -2186,7 +2186,7 @@
     display: flex;
     gap: 19px;
     border-bottom: 1px solid var(--fl-border);
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   .jm-tabs button {
     background: none;
@@ -2213,7 +2213,7 @@
   .jm-tab-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     justify-content: space-between;
     min-height: 64px;
     padding: 10px 0;
@@ -2257,7 +2257,7 @@
   }
   .jm-message {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
     padding: 11px 13px;
     margin: 10px 0;
@@ -2283,7 +2283,7 @@
   }
   .jm-history {
     border-top: 1px solid var(--fl-border);
-    margin-top: 24px;
+    margin-top: var(--fl-space-6);
     padding-top: 15px;
   }
   .jm-history summary > span {
@@ -2336,14 +2336,14 @@
     border-radius: var(--fl-radius-card);
   }
   .jm-failure h3 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     font-size: 13px;
     color: var(--jm-red);
   }
   /* FL-1785: a failure in plain words is information, not an alarm */
   .jm-job-plain {
     display: block;
-    margin-top: 8px;
+    margin-top: var(--fl-space-2);
     max-width: 420px;
     color: var(--fl-muted);
     font-size: 12px;
@@ -2388,7 +2388,7 @@
   .jm-said code {
     display: block;
     margin-top: var(--fl-space-2);
-    padding: 10px 12px;
+    padding: 10px var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-sm);
     background: var(--fl-canvas);
@@ -2408,7 +2408,7 @@
     cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     font-weight: 550;
   }
   .jm-history > p {
@@ -2479,7 +2479,7 @@
   .jm-job-detail footer {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin-top: 18px;
   }
   @media (max-width: 1150px) {
@@ -2491,7 +2491,7 @@
       justify-content: flex-start;
     }
     .jm-metric {
-      padding: 15px 12px;
+      padding: 15px var(--fl-space-3);
       gap: 9px;
     }
     .jm-metric strong {

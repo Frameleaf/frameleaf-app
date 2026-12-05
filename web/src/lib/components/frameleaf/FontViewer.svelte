@@ -367,16 +367,16 @@
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px 24px 12px 12px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-6) var(--fl-space-3) var(--fl-space-3);
     border-bottom: 1px solid var(--fl-border);
     background: var(--fl-panel);
   }
   .bar > button {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 12px;
+    gap: var(--fl-space-2);
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
@@ -407,20 +407,20 @@
   .stage {
     min-height: 0;
     overflow: auto;
-    padding: 32px;
+    padding: var(--fl-space-8);
   }
   .column {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: var(--fl-space-6);
     max-width: 880px;
     margin: 0 auto;
   }
   .card {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 24px;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-6);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -429,12 +429,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .card-head {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   h3 {
     margin: 0;
@@ -452,7 +452,7 @@
     align-items: center;
     gap: 6px;
     min-height: 32px;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     border: 0;
     background: none;
     color: var(--fl-accent);
@@ -461,12 +461,12 @@
   .controls {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 16px 32px;
+    gap: var(--fl-space-4) var(--fl-space-8);
   }
   .slider {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -492,7 +492,7 @@
     display: block;
     width: 100%;
     min-height: 180px;
-    padding: 24px;
+    padding: var(--fl-space-6);
     border: 0;
     background: none;
     color: var(--fl-text);
@@ -502,11 +502,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .chip {
     min-height: 32px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
@@ -525,13 +525,13 @@
   .features {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 12px 32px;
+    gap: var(--fl-space-3) var(--fl-space-8);
   }
   .feature {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 44px;
   }
   .feature span {
@@ -551,7 +551,7 @@
   .glyphs {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
-    gap: 4px;
+    gap: var(--fl-space-1);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -566,9 +566,9 @@
   }
   .note {
     display: flex;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: 0;
-    padding: 12px 16px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
     line-height: 1.5;
@@ -602,10 +602,10 @@
     }
     .stage {
       overflow: visible;
-      padding: 16px;
+      padding: var(--fl-space-4);
     }
     .card {
-      padding: 16px;
+      padding: var(--fl-space-4);
     }
     .wide {
       display: none;

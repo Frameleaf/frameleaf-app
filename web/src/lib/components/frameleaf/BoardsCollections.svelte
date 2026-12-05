@@ -168,7 +168,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     min-height: 32px;
-    padding: 4px var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-2);
     border-radius: var(--fl-radius-sm);
     color: var(--fl-text);
     font-size: var(--fl-font-small);

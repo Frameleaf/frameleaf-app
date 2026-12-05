@@ -51,10 +51,10 @@
     flex-direction: column;
     gap: 14px;
     max-width: 980px;
-    padding: 40px 48px;
+    padding: var(--fl-space-10) var(--fl-space-12);
   }
   .card {
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   @media (max-width: 700px) {
     .fl-settings-skeleton {
@@ -64,7 +64,7 @@
       display: none;
     }
     .page {
-      padding: 24px 16px;
+      padding: var(--fl-space-6) var(--fl-space-4);
     }
   }
 </style>

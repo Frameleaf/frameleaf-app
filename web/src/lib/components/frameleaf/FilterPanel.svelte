@@ -728,7 +728,7 @@
     overflow: visible;
     columns: 2 300px;
     column-gap: 28px;
-    padding: 4px 18px;
+    padding: var(--fl-space-1) 18px;
   }
   .filter-panel.embedded .scroll > :global(*) {
     break-inside: avoid;

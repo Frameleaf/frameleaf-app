@@ -787,7 +787,7 @@
   .stepper .done > span {
     border-color: var(--fl-accent);
     background: var(--fl-accent);
-    color: var(--fl-accent-text, #fff);
+    color: var(--fl-accent-text);
   }
   /* A heading reads above the bold row names under it: 16px over it, 8px under. */
   h3 {

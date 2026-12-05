@@ -93,7 +93,7 @@
   }
   @media (max-width: 767px) {
     .fl-empty-state {
-      padding: var(--fl-empty-padding, 40px var(--fl-space-4));
+      padding: var(--fl-empty-padding, var(--fl-space-10) var(--fl-space-4));
     }
   }
   /* A panel that draws the compact form roomier (the notifications panel) sets this. */

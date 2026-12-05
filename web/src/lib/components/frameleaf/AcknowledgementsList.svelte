@@ -154,11 +154,11 @@
 <style>
   /* design/frameleaf/template/src/system.css `.help-notices` rows. */
   .ack {
-    padding: 4px 12px 12px;
+    padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-3);
     font-size: var(--fl-font-small);
   }
   h4 {
-    margin: 12px 0 6px;
+    margin: var(--fl-space-3) 0 6px;
     color: var(--fl-muted);
     font-weight: 600;
   }
@@ -167,10 +167,10 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   li {
-    padding-top: 8px;
+    padding-top: var(--fl-space-2);
     border-top: 1px solid var(--fl-border);
   }
   .ack-row {
@@ -186,22 +186,22 @@
     color: var(--fl-muted);
   }
   .ack-notice {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
   }
   p {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
   }
   .ack-text summary {
     cursor: pointer;
     color: var(--fl-muted);
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   pre {
     max-height: 240px;
     overflow: auto;
     white-space: pre-wrap;
     margin: 6px 0 0;
-    padding: 8px;
+    padding: var(--fl-space-2);
     border-radius: var(--fl-radius-card);
     background: var(--fl-canvas);
     font-size: 11px;
@@ -211,7 +211,7 @@
     border-collapse: collapse;
   }
   td {
-    padding: 4px 0;
+    padding: var(--fl-space-1) 0;
     border-top: 1px solid var(--fl-border);
     vertical-align: top;
   }

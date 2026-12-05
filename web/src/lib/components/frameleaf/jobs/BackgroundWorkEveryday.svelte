@@ -441,7 +441,7 @@
     grid-template-columns: auto minmax(0, 1fr) 140px 150px auto;
     align-items: center;
     gap: 14px;
-    padding: 12px 0;
+    padding: var(--fl-space-3) 0;
   }
   .feature + .feature {
     border-top: 1px solid var(--fl-border);

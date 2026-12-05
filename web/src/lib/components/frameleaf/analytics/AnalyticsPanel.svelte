@@ -60,7 +60,7 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 16px;
+    gap: var(--fl-space-4);
     margin-bottom: 18px;
   }
   .an-kicker {
@@ -89,7 +89,7 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     padding: 2px 0;
     color: var(--fl-muted);
     font-size: 11px;
@@ -106,7 +106,7 @@
   }
   @container (max-width: 520px) {
     .an-panel {
-      padding: 16px 14px;
+      padding: var(--fl-space-4) 14px;
     }
   }
 </style>

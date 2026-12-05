@@ -79,7 +79,7 @@
     position: absolute;
     right: 8px;
     bottom: 8px;
-    padding: 3px 8px;
+    padding: 3px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: color-mix(in srgb, black, transparent 33%);
     color: white;

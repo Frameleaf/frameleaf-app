@@ -273,7 +273,7 @@
     align-items: center;
     gap: 10px;
     min-height: 48px;
-    padding: 5px 4px 5px 8px;
+    padding: 5px var(--fl-space-1) 5px var(--fl-space-2);
     border-radius: var(--fl-radius-control);
     cursor: pointer;
     /* A column can list hundreds of folders; rows out of view are not laid out or painted. */
@@ -322,7 +322,7 @@
     flex: 0 0 304px;
     flex-direction: column;
     gap: 14px;
-    padding: 16px;
+    padding: var(--fl-space-4);
     overflow-y: auto;
     border-inline-start: 1px solid var(--fl-border);
     scrollbar-width: thin;
@@ -349,7 +349,7 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .facts {
     display: grid;
@@ -369,8 +369,8 @@
   .disk {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding-top: 12px;
+    gap: var(--fl-space-1);
+    padding-top: var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
   .disk small {
@@ -384,7 +384,7 @@
   }
   .disk :global(.fl-control) {
     align-self: flex-start;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   /* Between the phone layout and a full window the columns and the preview share less room. */
   @media (max-width: 1100px) {

@@ -234,8 +234,8 @@
   .reframe {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding-bottom: 24px;
+    gap: var(--fl-space-4);
+    padding-bottom: var(--fl-space-6);
     border-bottom: 1px solid var(--fl-border);
   }
   .main {
@@ -243,7 +243,7 @@
     grid-template-columns: minmax(0, 560px) auto;
     justify-content: start;
     align-items: center;
-    gap: 24px;
+    gap: var(--fl-space-6);
   }
   .frame {
     position: relative;
@@ -277,7 +277,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: center;
-    padding-bottom: 12px;
+    padding-bottom: var(--fl-space-3);
     border: 2px solid #fff;
     border-radius: 4px;
     box-shadow: 0 0 0 1px #0006;
@@ -287,7 +287,7 @@
   .box :global(svg) {
     width: 30px;
     height: 30px;
-    padding: 4px;
+    padding: var(--fl-space-1);
     border-radius: 50%;
     background: #0008;
   }
@@ -328,7 +328,7 @@
     position: absolute;
     left: 8px;
     bottom: 8px;
-    padding: 2px 8px;
+    padding: 2px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: #0009;
     color: #fff;
@@ -337,7 +337,7 @@
   }
   .scrub {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
@@ -347,16 +347,16 @@
   }
   .shots {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     overflow-x: auto;
-    padding: 2px 2px 4px;
+    padding: 2px 2px var(--fl-space-1);
   }
   .shot {
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     padding: 0;
     border: 0;
     background: none;
@@ -397,7 +397,7 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .muted {
     color: var(--fl-muted);

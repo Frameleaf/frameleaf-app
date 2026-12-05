@@ -124,7 +124,7 @@
   .relate {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: var(--fl-space-5);
   }
   .field {
     display: flex;
@@ -135,7 +135,7 @@
     border: 0;
   }
   .field-label {
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     padding: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -143,7 +143,7 @@
   .choices {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .choice {
     position: relative;
@@ -151,7 +151,7 @@
     align-items: center;
     justify-content: center;
     min-height: 36px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     color: var(--fl-text);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
@@ -182,9 +182,9 @@
   }
   .alert {
     display: flex;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: 0;
-    padding: 12px 16px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     line-height: 1.5;
     background: color-mix(in srgb, var(--fl-danger) 10%, transparent);
     border: 1px solid color-mix(in srgb, var(--fl-danger) 45%, var(--fl-border));

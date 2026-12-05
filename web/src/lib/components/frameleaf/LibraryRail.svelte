@@ -1817,20 +1817,20 @@
     opacity: 0.5;
   }
   .nested-branch .nested-branch {
-    margin-inline-start: 12px;
+    margin-inline-start: var(--fl-space-3);
   }
   /*
    * The Library's album rows (the tree, and a pinned album with what is inside it): every icon at a level shares one column (42px at the top, with the
    * pinned rows), a twisty sits in the column before it, and each level steps in 16px.
    */
   .fl-album-rows .nested-branch > .fl-branch {
-    padding-inline-start: 8px;
+    padding-inline-start: var(--fl-space-2);
   }
   .fl-album-rows .nested-branch > .fl-nested {
     padding-inline-start: 58px;
   }
   .fl-album-rows .nested-branch .nested-branch {
-    margin-inline-start: 16px;
+    margin-inline-start: var(--fl-space-4);
   }
   /*
    * FL-1836 sub-headings (prototype .rail-subhead): text on the rail's 22px inset, in line with the
@@ -1877,13 +1877,13 @@
    * collection with nothing inside lines its icon up with one that has a twisty.
    */
   .fl-boards-tree .fl-nested {
-    padding-inline-start: 48px;
+    padding-inline-start: var(--fl-space-12);
   }
   .fl-boards-tree .nested-branch > .fl-nested {
-    padding-inline-start: 64px;
+    padding-inline-start: var(--fl-space-16);
   }
   .fl-boards-tree .nested-branch .nested-branch {
-    margin-inline-start: 16px;
+    margin-inline-start: var(--fl-space-4);
   }
   /* S-28: the rail follows styles.css:291-357 and 1674-1729 (flat full-width rows, 34px, 22px
      inset, 11px uppercase headings over a hairline, the accent tint with an inset bar). */
@@ -1902,7 +1902,7 @@
     border-top: 1px solid var(--fl-border);
   }
   .fl-rail-footer.fl-icon-only {
-    padding-top: 8px;
+    padding-top: var(--fl-space-2);
   }
   /*
    * FL-707 B2: "More below" is a rail row standing on the footer's hairline, with a hairline of its
@@ -1942,14 +1942,14 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    margin: 8px 0 0;
+    margin: var(--fl-space-2) 0 0;
     padding: 10px 22px 6px 21px;
     border-top: 1px solid var(--fl-border);
     color: var(--fl-muted);
   }
   .fl-heading-rule {
     height: 1px;
-    margin: 10px 12px;
+    margin: 10px var(--fl-space-3);
     padding: 0;
   }
   .fl-heading h2 {
@@ -1967,7 +1967,7 @@
     justify-content: space-between;
     gap: 0.5rem;
     height: 44px;
-    padding: 0 12px 0 22px;
+    padding: 0 var(--fl-space-3) 0 22px;
     color: var(--fl-muted);
     background: var(--fl-panel);
   }
@@ -2157,7 +2157,7 @@
   .fl-icon-only .fl-link {
     justify-content: center;
     min-height: 36px;
-    padding: 8px 0;
+    padding: var(--fl-space-2) 0;
   }
   .fl-link:hover {
     background: var(--fl-raised);
@@ -2254,8 +2254,8 @@
     .fl-phone-sections {
       display: flex;
       flex-direction: column;
-      margin-bottom: 8px;
-      padding-bottom: 8px;
+      margin-bottom: var(--fl-space-2);
+      padding-bottom: var(--fl-space-2);
       border-bottom: 1px solid var(--fl-border);
     }
   }
@@ -2295,9 +2295,9 @@
   /* Prototype `.cr-area`: Boards' two areas as underline tabs under the rail's title. */
   .fl-area {
     display: flex;
-    gap: 12px;
-    margin-bottom: 12px;
-    padding: 0 20px;
+    gap: var(--fl-space-3);
+    margin-bottom: var(--fl-space-3);
+    padding: 0 var(--fl-space-5);
     border-bottom: 1px solid var(--fl-border);
   }
   .fl-area a {
@@ -2306,7 +2306,7 @@
     gap: 6px;
     height: 40px;
     margin-bottom: -1px;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     border-bottom: 2px solid transparent;
     color: var(--fl-muted);
     text-decoration: none;
@@ -2342,7 +2342,7 @@
   }
   /* Prototype .pro-free: a soft accent pill in sentence case. */
   .fl-free {
-    padding: 2px 8px;
+    padding: 2px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-accent);
     background: var(--fl-accent-soft);
@@ -2368,7 +2368,7 @@
   :global(html[data-fl-boards-rail]) .fl-link,
   :global(html[data-fl-boards-rail]) .fl-branch {
     width: calc(100% - 24px);
-    margin-inline: 12px;
+    margin-inline: var(--fl-space-3);
     padding-inline: 10px;
     border-radius: var(--fl-radius-control);
   }
@@ -2391,7 +2391,7 @@
     flex: 1;
     min-width: 0;
     margin-inline: 0;
-    padding-inline: 4px 10px;
+    padding-inline: var(--fl-space-1) 10px;
     border-radius: var(--fl-radius-control);
   }
   :global(html[data-fl-boards-rail]) .fl-branch.fl-current {
@@ -2402,14 +2402,14 @@
   }
   /* A collection without children lines its icon up with one that has a twisty (20px + 4px). */
   :global(html[data-fl-boards-rail]) .fl-boards-tree .fl-nested {
-    padding-inline-start: 24px;
+    padding-inline-start: var(--fl-space-6);
   }
   :global(html[data-fl-boards-rail]) .fl-boards-tree .nested-branch > .fl-nested {
-    padding-inline-start: 40px;
+    padding-inline-start: var(--fl-space-10);
   }
   :global(html[data-fl-boards-rail]) .fl-icon-only .fl-link {
     width: calc(100% - 16px);
-    margin-inline: 8px;
+    margin-inline: var(--fl-space-2);
     padding-inline: 0;
   }
   :global(html[data-fl-boards-rail]) .fl-current,
@@ -2425,7 +2425,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0 12px 8px 22px;
+    padding: 0 var(--fl-space-3) var(--fl-space-2) 22px;
   }
   .fl-boards-sheet-head h2 {
     margin: 0;
@@ -2449,7 +2449,7 @@
       padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
       border: 0;
       border-top: 1px solid var(--fl-border);
-      border-radius: var(--fl-radius-sheet, 16px) var(--fl-radius-sheet, 16px) 0 0;
+      border-radius: var(--fl-radius-sheet) var(--fl-radius-sheet) 0 0;
       box-shadow: var(--fl-shadow-4, 0 -8px 30px rgb(0 0 0 / 25%));
     }
     .fl-boards-sheet-head {

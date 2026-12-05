@@ -26,7 +26,7 @@
   display: flex;
   flex-direction: column;
   gap: 28px;
-  padding: 28px 40px 32px;
+  padding: 28px var(--fl-space-10) var(--fl-space-8);
   min-width: 0;
 }
 .auth-screen.single .auth-pane {
@@ -41,20 +41,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .auth-screen .auth-pane-body {
   flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 20px;
+  gap: var(--fl-space-5);
   min-height: 0;
 }
 .auth-screen .auth-foot {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
+  gap: 6px var(--fl-space-4);
   align-items: center;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
@@ -100,7 +100,7 @@
   border-radius: var(--fl-radius-card);
   padding: 26px;
   display: grid;
-  gap: 16px;
+  gap: var(--fl-space-4);
   width: 100%;
 }
 .auth-screen[data-theme='light'] .auth-card {
@@ -108,7 +108,7 @@
 }
 .auth-screen .auth-form {
   display: grid;
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .auth-screen .auth-field {
   display: grid;
@@ -158,14 +158,14 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   flex-wrap: wrap;
   font-size: var(--fl-font-small);
 }
 .auth-screen .auth-check {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   color: var(--fl-muted);
   cursor: pointer;
 }
@@ -193,9 +193,9 @@
 }
 .auth-screen .auth-error {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: flex-start;
-  padding: 10px 12px;
+  padding: 10px var(--fl-space-3);
   border-radius: var(--fl-radius-control);
   background: color-mix(in srgb, var(--fl-danger), transparent 88%);
   color: var(--fl-text);
@@ -207,9 +207,9 @@
 }
 .auth-screen .auth-info {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: flex-start;
-  padding: 10px 12px;
+  padding: 10px var(--fl-space-3);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   color: var(--fl-muted);
@@ -233,7 +233,7 @@
 .auth-screen .auth-divider {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   color: var(--fl-muted);
   text-transform: uppercase;
   letter-spacing: var(--fl-tracking-micro);
@@ -249,7 +249,7 @@
 .auth-screen .auth-server {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
   flex-wrap: wrap;
@@ -316,7 +316,7 @@
 .auth-screen .auth-strength-bars {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .auth-screen .auth-strength-bars span {
   height: 4px;
@@ -356,7 +356,7 @@
 .auth-screen .auth-checks li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .auth-screen .auth-checks li.met {
   color: var(--fl-text);
@@ -379,7 +379,7 @@
 /* One state of the PIN card (entry, reset, unlocked): a group that can arrive as a whole. */
 .auth-screen .pin-stage {
   display: grid;
-  gap: 16px;
+  gap: var(--fl-space-4);
   justify-items: center;
   width: 100%;
 }
@@ -397,7 +397,7 @@
   display: flex;
   gap: 10px;
   justify-content: center;
-  padding: 4px;
+  padding: var(--fl-space-1);
 }
 .auth-screen .pin-cells.pin-shake {
   animation: pin-shake var(--fl-duration-dock) var(--fl-ease);
@@ -563,7 +563,7 @@
 .auth-screen .pin-actions {
   display: flex;
   justify-content: center;
-  gap: 16px;
+  gap: var(--fl-space-4);
   flex-wrap: wrap;
 }
 
@@ -585,11 +585,11 @@
 }
 @media (max-width: 700px) {
   .auth-screen .auth-pane {
-    padding: 16px 16px 24px;
-    gap: 20px;
+    padding: var(--fl-space-4) var(--fl-space-4) var(--fl-space-6);
+    gap: var(--fl-space-5);
   }
   .auth-screen .auth-card {
-    padding: 20px;
+    padding: var(--fl-space-5);
   }
   .auth-screen .auth-field input,
   .auth-screen .auth-field select,
@@ -631,12 +631,12 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .auth-screen .maint-tasks li {
   display: grid;
   grid-template-columns: 28px 1fr auto;
-  gap: 4px 12px;
+  gap: var(--fl-space-1) var(--fl-space-3);
   align-items: center;
   padding: 10px 6px;
   border-top: 1px solid var(--fl-border);
@@ -680,20 +680,20 @@
 .auth-screen .maint-status {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--fl-space-3);
   flex-wrap: wrap;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
 .auth-screen .maint-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   flex-wrap: wrap;
   justify-content: flex-end;
 }
 .auth-screen .maint-reason {
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px var(--fl-space-3);
   border-inline-start: 3px solid var(--fl-warning);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
@@ -703,7 +703,7 @@
   max-height: 20rem;
   overflow: auto;
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px var(--fl-space-3);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   font-size: var(--fl-font-small);
@@ -717,8 +717,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 14px;
+  gap: var(--fl-space-4);
+  padding: var(--fl-space-3) 14px;
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
 }
@@ -791,7 +791,7 @@
   min-height: 40px;
   border-radius: var(--fl-radius-control);
   justify-content: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   border: 1px solid color-mix(in srgb, var(--fl-accent), transparent 55%);
 }
 
@@ -808,7 +808,7 @@
 .auth-screen .auth-lan {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 8px 10px;
+  gap: var(--fl-space-2) 10px;
   padding: 14px;
   border-radius: var(--fl-radius-card);
   background: var(--fl-accent-soft);
@@ -828,7 +828,7 @@
 .auth-screen .auth-lan-actions {
   grid-column: 1 / -1;
   display: flex;
-  gap: 12px;
+  gap: var(--fl-space-3);
   align-items: center;
   flex-wrap: wrap;
 }

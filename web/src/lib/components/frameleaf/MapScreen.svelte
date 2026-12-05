@@ -1645,7 +1645,7 @@
     align-items: center;
     gap: 7px;
     min-height: 34px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-1);
@@ -1685,9 +1685,9 @@
     left: 12px;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 30px;
-    padding: 6px 12px;
+    padding: 6px var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-1);
@@ -1713,7 +1713,7 @@
     font-variant-numeric: tabular-nums;
   }
   .legend-counts {
-    padding-inline-start: 12px;
+    padding-inline-start: var(--fl-space-3);
     border-inline-start: 1px solid var(--fl-border);
   }
   /*
@@ -1804,7 +1804,7 @@
   }
   .offline-actions {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin-top: 6px;
   }
   .dot.small {
@@ -1854,7 +1854,7 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 4px 11px 4px 4px;
+    padding: var(--fl-space-1) 11px var(--fl-space-1) var(--fl-space-1);
     border-radius: 999px;
     background: rgba(244, 247, 245, 0.96);
     color: #10201a;
@@ -1881,7 +1881,7 @@
     font-size: 13px;
   }
   .lm-pin.compact {
-    padding: 4px;
+    padding: var(--fl-space-1);
   }
   .lm-pin.branded.compact {
     padding: 3px;
@@ -1912,7 +1912,7 @@
     align-items: center;
     gap: 10px;
     width: 180px;
-    padding: 8px;
+    padding: var(--fl-space-2);
     transform: translateX(-50%);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -2103,7 +2103,7 @@
     max-width: calc(100% - 92px);
     max-height: calc(100% - 24px);
     overflow: auto;
-    padding: 14px 16px 16px;
+    padding: 14px var(--fl-space-4) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-2);
@@ -2125,7 +2125,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 8px;
+    margin-bottom: var(--fl-space-2);
   }
   .settings header strong {
     font-weight: 600;
@@ -2137,7 +2137,7 @@
     border-top: 1px solid var(--fl-border);
   }
   .settings legend {
-    padding: 10px 0 8px;
+    padding: 10px 0 var(--fl-space-2);
     font-size: var(--fl-font-micro);
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -2166,8 +2166,8 @@
   .dates {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-top: 8px;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-2);
   }
   .dates label {
     display: flex;
@@ -2178,7 +2178,7 @@
   }
   .dates input {
     min-height: 34px;
-    padding: 5px 8px;
+    padding: 5px var(--fl-space-2);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-canvas);
@@ -2233,8 +2233,8 @@
   .counts {
     display: flex;
     gap: 14px;
-    margin: 8px 0 0;
-    padding-top: 12px;
+    margin: var(--fl-space-2) 0 0;
+    padding-top: var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
   .counts div {
@@ -2264,9 +2264,9 @@
   .list header {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-height: 52px;
-    padding: 10px 10px 10px 16px;
+    padding: 10px 10px 10px var(--fl-space-4);
     border-bottom: 1px solid var(--fl-border);
   }
   .list header strong {

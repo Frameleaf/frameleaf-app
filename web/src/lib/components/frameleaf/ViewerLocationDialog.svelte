@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   /**
    * "Edit location" (audit V-24), ported from `LocationDialog` and `PinMap` in
    * `design/frameleaf/template/src/MediaViewer.jsx:3464-3693` and `.mv-form`, `.mv-location-grid`
@@ -214,9 +215,7 @@
                     id: asset.id,
                     lat: Number(initial.latitude),
                     lon: Number(initial.longitude),
-                    city: asset.exifInfo?.city ?? null,
-                    state: asset.exifInfo?.state ?? null,
-                    country: asset.exifInfo?.country ?? null,
+                    ...placeNames(asset.exifInfo),
                   },
                 ]
               : []}
@@ -262,13 +261,13 @@
 
   .mv-form {
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
 
   .mv-form label {
     display: grid;
     gap: 6px;
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
@@ -291,18 +290,18 @@
   .mv-form-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
 
   .mv-form-error {
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     color: var(--fl-danger);
     font-size: var(--fl-font-small);
   }
 
   .mv-map-wrap {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
 
   .mv-map {
