@@ -1602,7 +1602,9 @@
   }
   .tile-placeholder.grid {
     aspect-ratio: 1;
-    margin-block-end: calc(var(--fl-space-2) + 1.3 * var(--fl-font-size) + var(--fl-space-1) + 28px); /* fl-tokens-allow: AlbumTile meta row height, not spacing */
+    /* AlbumTile's meta row is 28px tall: a size, not spacing. */
+    --tile-meta-row: 28px;
+    margin-block-end: calc(var(--fl-space-2) + 1.3 * var(--fl-font-size) + var(--fl-space-1) + var(--tile-meta-row));
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
   }
