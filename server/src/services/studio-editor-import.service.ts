@@ -800,7 +800,7 @@ export class StudioEditorImportService {
     snapshot: Snapshot,
     step: (value: number) => Promise<void>,
   ) {
-    return this.read(auth.user.id, snapshot, async ({ project, carried }, source, digest) => {
+    return this.read(auth.user.id, snapshot, async ({ project, carried, document }, source, digest) => {
       const timeline = project.timelines[snapshot.timeline ?? -1];
       if (!timeline) {
         throw new ImportRefusal('That timeline is no longer in the project file');
@@ -894,7 +894,7 @@ export class StudioEditorImportService {
           requestKey: `editor-import:${operation.id}`,
         },
       });
-      await this.keepOriginal(auth, operation.id, saved.id, snapshot);
+      await this.keepOriginal(auth, operation.id, saved.id, snapshot, document);
       if (added.length > 0) {
         // The files the person sent and those the archive carried, together, named after the project.
         const app = STUDIO_EDITOR_APP_NAMES[project.source];
@@ -920,24 +920,40 @@ export class StudioEditorImportService {
 
   /**
    * FL-1542: keep the project file with the project it became, owner-private and counted against
-   * their storage, so it can be imported again after the upload's 24 hours. Idempotent on the job
-   * id. Best effort: a project that could not keep it (the storage limit, say) is still imported.
+   * their storage, so it can be imported again after the upload's 24 hours. For a bundle, only the
+   * project document inside it is kept: the media it carried is in the library now. Idempotent on
+   * the job id. Best effort: a project that could not keep it (the storage limit, say) is still
+   * imported, and its notes say it keeps none.
    */
-  private async keepOriginal(auth: AuthDto, operationId: string, projectId: string, snapshot: Snapshot) {
+  private async keepOriginal(
+    auth: AuthDto,
+    operationId: string,
+    projectId: string,
+    snapshot: Snapshot,
+    document: InterchangeReadResult['document'],
+  ) {
     const staged = studioImportStagePath(auth.user.id);
+    let file: { path: string; size: number; fileName: string };
     try {
-      const upload = await this.getImportUpload(auth.user.id, snapshot.uploadId, 'project');
       this.storage.mkdirSync(dirname(staged));
-      await this.storage.copyFile(upload.path, staged);
-      await this.projectImports.keepEditorOriginal(auth, projectId, operationId, {
-        path: staged,
-        size: Number(upload.sizeBytes),
-        fileName: snapshot.fileName,
-      });
+      if (document) {
+        await this.storage.createOrOverwriteFile(staged, document.bytes);
+        const stem = snapshot.fileName.replace(/\.[^.]+$/, '') || 'project';
+        file = { path: staged, size: document.bytes.length, fileName: `${stem}.${document.extension}` };
+      } else {
+        const upload = await this.getImportUpload(auth.user.id, snapshot.uploadId, 'project');
+        await this.storage.copyFile(upload.path, staged);
+        file = { path: staged, size: Number(upload.sizeBytes), fileName: snapshot.fileName };
+      }
     } catch (error) {
       await this.storage.unlink(staged).catch(() => {});
-      this.logger.warn(`Editor import ${operationId}: the project file could not be kept with the project: ${error}`);
+      this.logger.warn(`Editor import ${operationId}: the project file could not be staged: ${error}`);
+      return;
     }
+    // From here the staged copy is the import service's: it removes or keeps it, even on failure.
+    await this.projectImports.keepEditorOriginal(auth, projectId, operationId, file).catch((error: unknown) => {
+      this.logger.warn(`Editor import ${operationId}: the project file could not be kept with the project: ${error}`);
+    });
   }
 
   /** What the mapper needs about a library item; for a file just added, what the project said. */

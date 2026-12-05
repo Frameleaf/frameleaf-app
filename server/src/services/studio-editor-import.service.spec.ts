@@ -172,6 +172,7 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
         }),
     ),
     copyFile: vi.fn().mockResolvedValue(undefined),
+    createOrOverwriteFile: vi.fn().mockResolvedValue(undefined),
     unlink: vi.fn().mockResolvedValue(undefined),
     readFile: vi.fn(),
     openForRandomRead: vi.fn().mockResolvedValue({
@@ -564,7 +565,39 @@ describe(StudioEditorImportService.name, () => {
     await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
     expect(operations.fail).not.toHaveBeenCalled();
     expect(operations.complete).toHaveBeenCalled();
-    expect(storage.unlink).toHaveBeenCalledWith(storage.copyFile.mock.calls[0][1]);
+    // Once handed over, the staged copy is the import service's to keep or remove.
+    expect(storage.unlink).not.toHaveBeenCalled();
+  });
+
+  it('keeps only the project document of a bundle, not the media it carried', async () => {
+    const otio = readFileSync(join(fixtures, 'lake-day.otio'));
+    const archive = storedZip([
+      { name: 'Lake day/content.otio', data: otio },
+      { name: 'Lake day/media/Kayak.mp4', data: Buffer.from('kayak footage') },
+    ]);
+    const { sut, operations, projects, projectImports, storage } = setup({
+      ...checkSnapshot,
+      fileName: 'Lake day.otioz',
+      stage: 'build',
+      timeline: 0,
+      media: [],
+    });
+    projects.getUpload.mockResolvedValue({ ...upload, originalFileName: 'Lake day.otioz' });
+    storage.openForRandomRead.mockResolvedValue({
+      size: archive.length,
+      read: (position: number, length: number) => Promise.resolve(archive.subarray(position, position + length)),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
+    expect(operations.fail).not.toHaveBeenCalled();
+    expect(storage.copyFile).not.toHaveBeenCalled();
+    const [staged, bytes] = storage.createOrOverwriteFile.mock.calls[0];
+    expect(Buffer.compare(bytes, otio)).toBe(0);
+    expect(projectImports.keepEditorOriginal).toHaveBeenCalledWith(expect.anything(), projectId, operationId, {
+      path: staged,
+      size: otio.length,
+      fileName: 'Lake day.otio',
+    });
   });
 
   it('checks a project again from the file kept with it', async () => {
