@@ -297,7 +297,6 @@ export class AssistantActionService {
     let albumId = target.album?.id ?? null;
     let createdAlbumId: string | null = null;
     const createdTagIds: string[] = [];
-    let mediaOperationId: string | null = null;
     // something reached the library: from here the change stays applied, so it can be undone
     let started = false;
     try {
@@ -350,17 +349,15 @@ export class AssistantActionService {
           ...(song ? { music: 'song', songAssetId: song.id } : { music: 'generated', mood: ASSISTANT_MOVIE_MOOD }),
           ...(title && { title }),
         });
-        mediaOperationId = movie.id;
         started = true;
-        await this.actions.update(id, auth.user.id, { mediaOperationId });
+        await this.actions.update(id, auth.user.id, { mediaOperationId: movie.id });
       } else {
         const job = await this.queue(auth, id, this.applyAction(plan.tool), change.assetIds, {
           ...(albumId && { albumId }),
           ...(plan.tool === 'tag' && { tagIds: tags.map((tag) => tag.id!) }),
         });
-        mediaOperationId = job;
         started = true;
-        await this.actions.update(id, auth.user.id, { mediaOperationId });
+        await this.actions.update(id, auth.user.id, { mediaOperationId: job });
       }
 
       if (plan.tool === 'cull') {
@@ -789,8 +786,7 @@ export class AssistantActionService {
           const stem = (value: string) => fold(value).replace(/\.[a-z0-9]{1,5}$/, '');
           const found = await this.movies.getSongs(auth, song);
           const exact = found.filter((candidate) => fold(candidate.name) === fold(song));
-          const matches =
-            exact.length > 0 ? exact : found.filter((candidate) => stem(candidate.name) === stem(song));
+          const matches = exact.length > 0 ? exact : found.filter((candidate) => stem(candidate.name) === stem(song));
           if (matches.length === 0) {
             throw new BadRequestException('No song in your library has that name');
           }
@@ -833,10 +829,9 @@ export class AssistantActionService {
           throw new BadRequestException(`A tag called ${tag.name} was made since; propose the change again`);
         }
       }
-    }
-    if (plan.tool === 'share_with') {
+    } else if (plan.tool === 'share_with') {
       const partners = await this.partners(auth);
-      if (!plan.partner || !partners.some(({ id }) => id === plan.partner!.id)) {
+      if (!plan.partner || partners.every(({ id }) => id !== plan.partner!.id)) {
         throw new BadRequestException('That person is no longer your partner');
       }
     }
@@ -887,7 +882,7 @@ export class AssistantActionService {
       job = await this.operationRepository.getForOwner(job.id, auth.user.id);
       if (job && job.status !== MediaOperationStatus.Completed) {
         // stopped: the worker makes the project first, so one it began holds no saved movie yet
-        // ponytail: a worker that creates it after this read leaves an empty project on the shelf
+        // known gap: a worker that creates it after this read leaves an empty project on the shelf
         const begun = await this.studioProjects.getByCreateRequestKey(auth.user.id, studioMovieClientId(job.id));
         if (begun && !begun.deletedAt && begun.currentRevision === 0) {
           await this.studio.remove(auth, begun.id);
@@ -895,8 +890,7 @@ export class AssistantActionService {
         return true;
       }
     }
-    const result =
-      job?.status === MediaOperationStatus.Completed ? MovieMadeSchema.safeParse(job.result) : undefined;
+    const result = job?.status === MediaOperationStatus.Completed ? MovieMadeSchema.safeParse(job.result) : undefined;
     if (!result?.success) {
       // never made (failed or stopped), or gone: there is nothing to take away
       return false;
@@ -1128,13 +1122,7 @@ export class AssistantActionService {
   }
 
   /** E16: the account activity log. A failure to record never fails the change itself. */
-  private async record(
-    auth: AuthDto,
-    action: AccountEventAction,
-    plan: ActionPlan,
-    target: Target,
-    count: number,
-  ) {
+  private async record(auth: AuthDto, action: AccountEventAction, plan: ActionPlan, target: Target, count: number) {
     const subject =
       target.album?.name ??
       target.partner?.name ??

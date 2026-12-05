@@ -116,6 +116,10 @@ const setup = () => {
 
   const assistant = { requireAvailable: vi.fn().mockResolvedValue({}) };
   const operations = {
+    cancel: vi.fn((_auth: unknown, id: string): Promise<{ status: MediaOperationStatus }> => {
+      jobs.get(id)!.status = MediaOperationStatus.Cancelled;
+      return Promise.resolve({ status: MediaOperationStatus.Cancelled });
+    }),
     createBulk: vi.fn((_auth: unknown, dto: { action: MediaOperationBulkAction; assetIds: string[] }) => {
       const id = `job-${jobs.size + 1}`;
       jobs.set(id, {
@@ -230,7 +234,7 @@ const setup = () => {
   ];
   const movies = {
     getSongs: vi.fn((_auth: unknown, query: string) =>
-      Promise.resolve(songs.filter((song) => song.name.toLowerCase().includes(query.toLowerCase().split('.')[0]))),
+      Promise.resolve(songs.filter((song) => song.name.toLowerCase().includes(query.toLowerCase().split('.', 1)[0]))),
     ),
     create: vi.fn(() => {
       const id = `movie-${jobs.size + 1}`;
@@ -242,7 +246,7 @@ const setup = () => {
   const projects = new Map<string, Project>();
   const studioProjects = {
     getByCreateRequestKey: vi.fn((_ownerId: string, key: string) =>
-      Promise.resolve([...projects.values()].find((project) => project.createRequestKey === key)),
+      Promise.resolve(projects.values().find((project) => project.createRequestKey === key)),
     ),
   };
   /** What the movie worker would have saved. */
@@ -265,12 +269,6 @@ const setup = () => {
       return Promise.resolve();
     }),
   };
-  Object.assign(operations, {
-    cancel: vi.fn((_auth: unknown, id: string) => {
-      jobs.get(id)!.status = MediaOperationStatus.Cancelled;
-      return Promise.resolve({});
-    }),
-  });
 
   const sut = new AssistantActionService(
     logger as never,
@@ -1156,12 +1154,10 @@ describe(AssistantActionService.name, () => {
       const proposal = await sut.propose(auth, { tool: 'make_movie', assetIds: [item().id] });
       await sut.apply(auth, proposal.id);
       let made: { deletedAt: Date | null } | undefined;
-      (operations as unknown as { cancel: ReturnType<typeof vi.fn> }).cancel.mockImplementationOnce(
-        (_auth: unknown, id: string) => {
-          made = finishMovie(id);
-          return Promise.resolve({ status: MediaOperationStatus.Completed });
-        },
-      );
+      operations.cancel.mockImplementationOnce((_auth: unknown, id: string) => {
+        made = finishMovie(id);
+        return Promise.resolve({ status: MediaOperationStatus.Completed });
+      });
 
       await expect(sut.undo(auth, proposal.id)).resolves.toMatchObject({ undo: { movieRemoved: true } });
       expect(made!.deletedAt).not.toBeNull();
