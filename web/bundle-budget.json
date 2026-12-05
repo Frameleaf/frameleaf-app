@@ -3,7 +3,7 @@
     "/": 457510,
     "/(user)/activity": 712914,
     "/(user)/albums": 762656,
-    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 997712,
+    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1017940,
     "/(user)/albums/cleanup": 691203,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 867333,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 871646,
@@ -253,6 +253,17 @@
       "removed": 0,
       "routes": {
         "messages/boards": 374
+      }
+    },
+    {
+      "date": "2026-12-05",
+      "reason": "FL-962: app addresses go under the reverse-proxy base path (withBase in Route and the album page's links)",
+      "raised": 1,
+      "bytes": 20228,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 20228
       }
     }
   ]
