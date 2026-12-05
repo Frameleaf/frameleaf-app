@@ -189,6 +189,7 @@ describe(QueueService.name, () => {
         // the unfinished-work check queues missing thumbnails itself
         { name: JobName.FacialRecognitionQueueAll, data: { force: false, nightly: true } },
         { name: JobName.FaceEyeScoreQueueAll, data: {} },
+        { name: JobName.AutoStackQueueAll },
         { name: JobName.AnalyticsCollect },
         { name: JobName.PushBackupStaleCheck },
       ]);
