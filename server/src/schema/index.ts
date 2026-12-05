@@ -907,7 +907,8 @@ export interface DB extends QueueDatabase {
   geodata_place_name: GeodataPlaceNameTable;
   asset_geoname: AssetGeonameTable;
   timeline_summary: TimelineSummaryTable;
-  timeline_change: TimelineChangeTable;
+  // ponytail: timeline_change (FL-1817) is left out of DB on purpose: only raw SQL touches it, and one more table
+  // here tips Kysely's query types over TypeScript's union limit (TS2590). Add it back when a query needs typing.
   landmark: LandmarkTable;
   landmark_area: LandmarkAreaTable;
   asset_landmark: AssetLandmarkTable;
