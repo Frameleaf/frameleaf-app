@@ -326,7 +326,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--fl-accent);
-  margin: 0 var(--fl-space-2) 1px calc(-1 * var(--fl-space-4)); /* fl-tokens-allow: hairline under the 2px step */
+  margin: 0 var(--fl-space-2) 1px -14px; /* fl-tokens-allow: hairline offset, and -14px cancels the 6px dot plus its 8px gap so the text lines up with its siblings */
 }
 .frs-main {
   display: flex;
@@ -488,8 +488,8 @@
 }
 .frs-choice-mark {
   position: absolute;
-  top: 26px;
-  inset-inline-end: 18px;
+  top: 28px;
+  inset-inline-end: var(--fl-space-5);
   display: grid;
   place-items: center;
   width: 22px;
