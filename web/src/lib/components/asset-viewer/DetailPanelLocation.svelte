@@ -418,7 +418,7 @@
   }
   /* The prototype's blue "Inferred" pill beside the heading. */
   .inferred {
-    padding: 2px 8px;
+    padding: 2px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: color-mix(in srgb, var(--fl-accent), transparent 86%);
     color: var(--fl-accent);

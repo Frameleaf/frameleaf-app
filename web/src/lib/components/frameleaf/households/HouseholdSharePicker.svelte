@@ -146,7 +146,7 @@
     gap: 10px;
     width: 100%;
     min-height: 48px;
-    padding: 5px 8px;
+    padding: 5px var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: none;

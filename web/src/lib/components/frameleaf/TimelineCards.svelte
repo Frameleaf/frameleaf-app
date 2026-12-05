@@ -301,9 +301,9 @@
   /* Template timeline-library.css "Curated Years and Months". */
   .fl-tl-cards {
     display: grid;
-    gap: 16px;
+    gap: var(--fl-space-4);
     margin: 0;
-    padding: 0 0 16px;
+    padding: 0 0 var(--fl-space-4);
     list-style: none;
   }
   .fl-tl-cards.is-months {
@@ -381,7 +381,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 40px 18px 14px;
+    padding: var(--fl-space-10) 18px 14px;
     color: #fff;
     background: linear-gradient(transparent, rgb(0 0 0 / 62%));
     text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
@@ -406,7 +406,7 @@
     font-variant-numeric: tabular-nums;
   }
   .fl-tl-card-meta {
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     opacity: 0.9;
@@ -423,7 +423,7 @@
     object-fit: cover;
   }
   .fl-tl-cards-status {
-    padding: 45px 12px;
+    padding: 45px var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 13px;
     text-align: center;

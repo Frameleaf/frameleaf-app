@@ -540,7 +540,7 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 17px 20px;
+    padding: 17px var(--fl-space-5);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -568,7 +568,7 @@
     display: flex;
     gap: 22px;
     align-items: center;
-    margin: var(--fl-space-6) 0 20px;
+    margin: var(--fl-space-6) 0 var(--fl-space-5);
     border-bottom: 1px solid var(--fl-border);
     padding-bottom: var(--fl-space-3);
   }
@@ -665,7 +665,7 @@
     display: inline-flex;
     align-items: center;
     border-radius: var(--fl-radius-sm);
-    padding: 4px 7px;
+    padding: var(--fl-space-1) 7px;
     font-size: 10px;
     color: var(--fl-muted);
     background: var(--fl-raised);
@@ -725,7 +725,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);
-    margin-top: 20px;
+    margin-top: var(--fl-space-5);
     justify-content: space-between;
   }
   .raw-provenance h2 {
@@ -783,7 +783,7 @@
     align-items: center;
     gap: 14px;
     padding: 14px 18px;
-    margin-bottom: 20px;
+    margin-bottom: var(--fl-space-5);
     background: var(--fl-panel);
   }
   .raw-job strong {
@@ -907,7 +907,7 @@
     .raw-list {
       flex-direction: row;
       overflow: auto;
-      padding-bottom: 4px;
+      padding-bottom: var(--fl-space-1);
     }
     .raw-list > button {
       flex: 0 0 210px;

@@ -329,7 +329,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--fl-space-4);
     flex-wrap: wrap;
     margin-bottom: var(--fl-space-4);
   }
@@ -347,7 +347,7 @@
   .row-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
   }
   .row-actions {
@@ -356,7 +356,7 @@
   .button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     text-decoration: none;
   }
   /* Every control in the heading's row the same height: the link buttons too. */
@@ -364,7 +364,7 @@
     min-height: var(--fl-control-height);
   }
   .row-actions .button {
-    padding: 5px 9px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     font-size: var(--fl-font-small);
   }
   .button.danger {
@@ -373,8 +373,8 @@
   .toolbar {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-bottom: 12px;
+    gap: var(--fl-space-3);
+    margin-bottom: var(--fl-space-3);
   }
   .toolbar input {
     flex: 1;
@@ -383,7 +383,7 @@
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
-    padding: 6px 9px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     font: inherit;
   }
   .count {
@@ -403,11 +403,11 @@
     text-align: start;
     color: var(--fl-muted);
     font-weight: 500;
-    padding: 8px 6px;
+    padding: var(--fl-space-2);
     border-bottom: 1px solid var(--fl-border);
   }
   td {
-    padding: 8px 6px;
+    padding: var(--fl-space-2);
     border-bottom: 1px solid var(--fl-border);
     vertical-align: middle;
   }
@@ -415,21 +415,21 @@
     word-break: break-all;
   }
   .empty {
-    padding: 16px;
+    padding: var(--fl-space-4);
     text-align: center;
     color: var(--fl-muted);
   }
   .pager {
     display: flex;
     justify-content: center;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .sr-only {
     position: absolute;
     width: 1px;
     height: 1px;
     padding: 0;
-    margin: -1px;
+    margin: -1px; /* fl-tokens-allow: hairline under the 2px step */
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;

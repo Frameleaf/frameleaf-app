@@ -579,10 +579,10 @@
 <style>
   .gn {
     display: grid;
-    gap: var(--fl-space-6, 24px);
+    gap: var(--fl-space-6);
   }
   .gn .ed-panel-head {
-    margin-bottom: calc(var(--fl-space-4, 16px) - var(--fl-space-6, 24px));
+    margin-bottom: calc(var(--fl-space-4) - var(--fl-space-6));
   }
   .gn p {
     margin: 0;
@@ -590,14 +590,14 @@
   .gn-modes {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: var(--fl-space-2, 8px);
+    gap: var(--fl-space-2);
   }
   .gn-mode {
     display: grid;
     justify-items: center;
-    gap: var(--fl-space-1, 4px);
+    gap: var(--fl-space-1);
     min-height: 56px;
-    padding: var(--fl-space-2, 8px) var(--fl-space-1, 4px);
+    padding: var(--fl-space-2) var(--fl-space-1);
     border: 1px solid var(--fl-viewer-border, var(--fl-border));
     border-radius: var(--fl-radius-control);
     background: transparent;
@@ -626,7 +626,7 @@
   }
   .gn-body {
     display: grid;
-    gap: var(--fl-space-6, 24px);
+    gap: var(--fl-space-6);
     margin: 0;
     padding: 0;
     border: 0;
@@ -634,7 +634,7 @@
   }
   .gn-field {
     display: grid;
-    gap: var(--fl-space-2, 8px);
+    gap: var(--fl-space-2);
   }
   .gn-label {
     font-size: var(--fl-font-small);
@@ -644,7 +644,7 @@
   .gn-input {
     width: 100%;
     min-height: 44px;
-    padding: var(--fl-space-2, 8px) var(--fl-space-3, 12px);
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-viewer-border, var(--fl-border));
     border-radius: var(--fl-radius-control);
     background: var(--fl-viewer-raised, var(--fl-raised));
@@ -657,7 +657,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--fl-space-3, 12px);
+    gap: var(--fl-space-3);
   }
   .gn-chips :global(.ed-chip),
   .gn-actions :global(.ed-button),
@@ -667,7 +667,7 @@
   .gn-facts {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: var(--fl-space-2, 8px) var(--fl-space-4, 16px);
+    gap: var(--fl-space-2) var(--fl-space-4);
     margin: 0;
     font-size: var(--fl-font-small);
   }
@@ -679,13 +679,13 @@
   }
   .gn-steps {
     display: grid;
-    gap: var(--fl-space-6, 24px);
+    gap: var(--fl-space-6);
     margin: 0;
-    padding-inline-start: var(--fl-space-5, 20px);
+    padding-inline-start: var(--fl-space-5);
   }
   .gn-steps li {
     display: grid;
-    gap: var(--fl-space-2, 8px);
+    gap: var(--fl-space-2);
   }
   .gn-steps li.done::marker {
     color: var(--fl-accent);
@@ -714,8 +714,8 @@
     position: absolute;
     width: 20px;
     height: 20px;
-    margin: -10px 0 0 -10px;
-    border: 2px solid #fff;
+    margin: calc(-1 * var(--fl-space-3)) 0 0 calc(-1 * var(--fl-space-3));
+    border: 2px solid var(--fl-viewer-text);
     border-radius: 50%;
     background: var(--fl-accent);
     box-shadow: 0 0 0 1px rgb(0 0 0 / 40%);
@@ -728,14 +728,14 @@
   .gn-runs {
     display: grid;
     grid-template-columns: 18px minmax(0, 1fr);
-    gap: var(--fl-space-2, 8px);
-    padding-top: var(--fl-space-6, 24px);
+    gap: var(--fl-space-2);
+    padding-top: var(--fl-space-6);
     border-top: 1px solid var(--fl-viewer-border, var(--fl-border));
     font-size: var(--fl-font-small);
     line-height: 1.45;
   }
   .gn-runs > :global(svg) {
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-accent);
   }
   .gn-runs.is-warn > :global(svg) {
@@ -743,7 +743,7 @@
   }
   .gn-runs div {
     display: grid;
-    gap: var(--fl-space-2, 8px);
+    gap: var(--fl-space-2);
   }
   .gn-runs span {
     color: var(--fl-viewer-muted, var(--fl-muted));
@@ -766,19 +766,19 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--fl-space-3, 12px);
+    gap: var(--fl-space-3);
   }
   .gn-tool {
     display: grid;
-    gap: var(--fl-space-6, 24px);
+    gap: var(--fl-space-6);
   }
   .gn-result {
     display: grid;
-    gap: var(--fl-space-6, 24px);
+    gap: var(--fl-space-6);
   }
   .gn-result .gn-small {
     display: flex;
-    gap: var(--fl-space-2, 8px);
+    gap: var(--fl-space-2);
     align-items: flex-start;
   }
 </style>

@@ -566,6 +566,9 @@ export const readFcpxml = (bytes: Buffer | string): InterchangeProject => {
       rate,
       canvas,
       tracks: tracksOf(context),
+      ...((origin > 0 || sequence.attributes.tcFormat === 'DF') && {
+        startTimecode: { seconds: origin, ...(sequence.attributes.tcFormat === 'DF' && { dropFrame: true }) },
+      }),
     });
   }
   if (timelines.length === 0) {

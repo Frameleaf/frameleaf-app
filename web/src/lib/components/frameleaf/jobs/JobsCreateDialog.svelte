@@ -98,12 +98,12 @@
     min-width: min(36rem, 100%);
   }
   .jm-manual > p {
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
   }
   .jm-search {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: 5px;
@@ -115,7 +115,7 @@
     background: transparent;
     color: var(--fl-text);
     width: 100%;
-    padding: 8px 0;
+    padding: var(--fl-space-2) 0;
     font: inherit;
   }
   .jm-search:focus-within {
@@ -129,13 +129,13 @@
   .jm-manual-list {
     max-height: 48vh;
     overflow: auto;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .jm-manual-list label {
     display: flex;
-    gap: 12px;
+    gap: var(--fl-space-3);
     align-items: flex-start;
-    padding: 13px;
+    padding: var(--fl-space-4);
     border: 1px solid transparent;
     border-bottom-color: var(--fl-border);
     cursor: pointer;
@@ -147,7 +147,7 @@
   }
   .jm-manual-list input {
     accent-color: var(--fl-accent);
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     flex: none;
   }
   .jm-manual-list strong,
@@ -162,18 +162,18 @@
   .jm-manual-list small {
     font-size: 11px;
     color: var(--fl-muted);
-    margin-top: 3px;
+    margin-top: var(--fl-space-1);
   }
   .jm-manual-list em {
     font-size: 11px;
     color: var(--fl-accent);
     font-style: normal;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   footer {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
-    margin-top: 18px;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-5);
   }
 </style>

@@ -1903,7 +1903,7 @@
     --jm-amber: var(--fl-warning);
     color: var(--fl-text);
     min-width: 0;
-    padding: 0 0 20px;
+    padding: 0 0 var(--fl-space-5);
     font-size: 13px;
     line-height: 1.5;
   }
@@ -1937,7 +1937,7 @@
     font-size: var(--fl-font-title);
     font-weight: 600;
     letter-spacing: -0.6px;
-    margin: 2px 0 var(--fl-space-2);
+    margin: var(--fl-space-half) 0 var(--fl-space-2);
   }
   /* The title column keeps room for its overline and name; the actions wrap beside it, as in the prototype. */
   .jm-header > div:first-child {
@@ -1975,14 +1975,14 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     overflow: hidden;
-    margin-bottom: 22px;
+    margin-bottom: var(--fl-space-6);
     background: var(--fl-panel);
   }
   .jm-metric {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 18px 20px;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-5);
     color: var(--fl-muted);
   }
   .jm-changing {
@@ -2027,7 +2027,7 @@
   .jm-search {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -2055,10 +2055,10 @@
   .jm-scope {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--fl-space-2);
     font-size: 11px;
     color: var(--fl-muted);
-    margin: 10px 0 17px;
+    margin: var(--fl-space-3) 0 var(--fl-space-5);
   }
   .jm-table-wrap {
     overflow-x: auto;
@@ -2073,7 +2073,7 @@
   }
   .jobs-manager th,
   .jobs-manager td {
-    padding: 12px 15px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     border-bottom: 1px solid var(--fl-border);
     vertical-align: middle;
   }
@@ -2124,7 +2124,7 @@
     font-size: 11px;
     font-weight: 400;
     color: var(--fl-muted);
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
   }
   .jm-icon-button:hover:not(:disabled) {
     background: var(--fl-raised);
@@ -2138,12 +2138,12 @@
     font-size: 11px;
     color: var(--fl-muted);
     font-weight: 400;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
   }
   .jm-status {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     white-space: nowrap;
     font-size: 11px;
     color: var(--fl-muted);
@@ -2167,14 +2167,14 @@
   .jm-queue-actions {
     display: flex;
     justify-content: space-between;
-    gap: 15px;
-    padding: 16px 0;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-4) 0;
     border-top: 1px solid var(--fl-border);
   }
   .jm-queue-actions > div {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: var(--fl-space-3);
     flex-wrap: wrap;
   }
   /* The status line's summary only: the buttons' wrappers on the right keep the button's own size. */
@@ -2184,20 +2184,20 @@
   }
   .jm-tabs {
     display: flex;
-    gap: 19px;
+    gap: var(--fl-space-5);
     border-bottom: 1px solid var(--fl-border);
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   .jm-tabs button {
     background: none;
     color: var(--fl-muted);
     border: 0;
     border-bottom: 2px solid transparent;
-    padding: 10px 1px;
+    padding: var(--fl-space-3) 1px; /* fl-tokens-allow: hairline under the 2px step */
     cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--fl-space-2);
   }
   .jm-tabs button[aria-selected='true'] {
     border-bottom-color: var(--jm-green);
@@ -2207,16 +2207,16 @@
     font-size: 11px;
     background: var(--fl-panel);
     border-radius: var(--fl-radius-pill);
-    padding: 1px var(--fl-space-2);
+    padding: 1px var(--fl-space-2); /* fl-tokens-allow: hairline under the 2px step */
     font-variant-numeric: var(--fl-numeric);
   }
   .jm-tab-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     justify-content: space-between;
     min-height: 64px;
-    padding: 10px 0;
+    padding: var(--fl-space-3) 0;
   }
   .jm-tab-actions p {
     font-size: 11px;
@@ -2244,7 +2244,7 @@
   .jm-destination {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--fl-space-2);
     white-space: nowrap;
   }
   .jm-destination :global(svg) {
@@ -2253,14 +2253,14 @@
   .jm-load-more {
     display: flex;
     justify-content: center;
-    margin: 14px auto;
+    margin: var(--fl-space-4) auto;
   }
   .jm-message {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
-    padding: 11px 13px;
-    margin: 10px 0;
+    padding: var(--fl-space-3) var(--fl-space-4);
+    margin: var(--fl-space-3) 0;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     font-size: 12px;
@@ -2283,13 +2283,13 @@
   }
   .jm-history {
     border-top: 1px solid var(--fl-border);
-    margin-top: 24px;
-    padding-top: 15px;
+    margin-top: var(--fl-space-6);
+    padding-top: var(--fl-space-4);
   }
   .jm-history summary > span {
     font-size: 11px;
     background: var(--fl-panel);
-    padding: 1px var(--fl-space-2);
+    padding: 1px var(--fl-space-2); /* fl-tokens-allow: hairline under the 2px step */
     border-radius: var(--fl-radius-pill);
   }
   .jm-history ol {
@@ -2300,8 +2300,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 15px;
-    padding: 10px 0;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-3) 0;
     border-bottom: 1px solid var(--fl-border);
   }
   .jm-history li strong {
@@ -2325,25 +2325,25 @@
     overflow: hidden;
     color: var(--jm-red);
     font-size: 11px;
-    margin-top: 7px;
+    margin-top: var(--fl-space-2);
     max-width: 350px;
     line-height: 1.5;
   }
   .jm-failure {
-    margin: 14px 0;
-    padding: 13px;
+    margin: var(--fl-space-4) 0;
+    padding: var(--fl-space-4);
     border: 1px solid color-mix(in srgb, var(--jm-red) 40%, transparent);
     border-radius: var(--fl-radius-card);
   }
   .jm-failure h3 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     font-size: 13px;
     color: var(--jm-red);
   }
   /* FL-1785: a failure in plain words is information, not an alarm */
   .jm-job-plain {
     display: block;
-    margin-top: 8px;
+    margin-top: var(--fl-space-2);
     max-width: 420px;
     color: var(--fl-muted);
     font-size: 12px;
@@ -2372,7 +2372,7 @@
   }
   .jm-plain-safe :global(svg) {
     flex: none;
-    margin-top: 3px;
+    margin-top: var(--fl-space-1);
     color: var(--fl-accent);
   }
   .jm-plain-risk :global(svg) {
@@ -2388,7 +2388,7 @@
   .jm-said code {
     display: block;
     margin-top: var(--fl-space-2);
-    padding: 10px 12px;
+    padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-sm);
     background: var(--fl-canvas);
@@ -2401,14 +2401,14 @@
     gap: var(--fl-space-2);
   }
   .jm-failure p {
-    margin: 0 0 10px;
+    margin: 0 0 var(--fl-space-3);
     overflow-wrap: anywhere;
   }
   .jm-history summary {
     cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     font-weight: 550;
   }
   .jm-history > p {
@@ -2423,14 +2423,14 @@
   }
   .jm-review dl,
   .jm-job-detail dl {
-    margin: 17px 0;
+    margin: var(--fl-space-5) 0;
   }
   .jm-review dl > div,
   .jm-job-detail dl > div {
     display: flex;
     justify-content: space-between;
-    gap: 18px;
-    padding: 7px 0;
+    gap: var(--fl-space-5);
+    padding: var(--fl-space-2) 0;
     border-bottom: 1px solid var(--fl-border);
   }
   .jm-review dt,
@@ -2450,7 +2450,7 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: 12px;
-    padding: 10px;
+    padding: var(--fl-space-3);
     background: var(--fl-canvas);
     border-radius: var(--fl-radius-control);
   }
@@ -2461,15 +2461,15 @@
   .jm-confirm {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    padding: 13px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4);
     background: color-mix(in srgb, var(--jm-red) 8%, transparent);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     font-size: 12px;
   }
   .jm-confirm input {
-    margin-top: 5px;
+    margin-top: var(--fl-space-2);
     accent-color: var(--jm-green);
   }
   .jm-review-error {
@@ -2479,8 +2479,8 @@
   .jm-job-detail footer {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
-    margin-top: 18px;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-5);
   }
   @media (max-width: 1150px) {
     .jm-header {
@@ -2491,15 +2491,15 @@
       justify-content: flex-start;
     }
     .jm-metric {
-      padding: 15px 12px;
-      gap: 9px;
+      padding: var(--fl-space-4) var(--fl-space-3);
+      gap: var(--fl-space-3);
     }
     .jm-metric strong {
       font-size: 23px;
     }
     .jm-queue-actions {
       flex-direction: column;
-      gap: 10px;
+      gap: var(--fl-space-3);
     }
   }
   @media (max-width: 700px) {
@@ -2517,7 +2517,7 @@
       flex-basis: 100%;
     }
     .jm-tabs {
-      gap: 15px;
+      gap: var(--fl-space-4);
       overflow: auto;
     }
     .jm-tab-actions {

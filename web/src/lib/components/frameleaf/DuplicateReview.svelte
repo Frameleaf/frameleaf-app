@@ -1046,7 +1046,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 24px;
+    gap: var(--fl-space-3) var(--fl-space-6);
   }
   .fl-dr-lanes {
     display: inline-flex;
@@ -1058,7 +1058,7 @@
   .fl-dr-lanes button {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     padding: 7px 14px;
     font: inherit;
     font-weight: 600;
@@ -1073,7 +1073,7 @@
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
   }
   .fl-dr-lanes button span {
-    padding: 1px 8px;
+    padding: 1px var(--fl-space-2);
     font-size: var(--fl-font-micro);
     font-variant-numeric: tabular-nums;
     background: color-mix(in srgb, var(--fl-text) 10%, transparent);
@@ -1107,7 +1107,7 @@
   .fl-dr-intro {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: var(--fl-control-height);
   }
   .fl-dr-intro p {
@@ -1158,7 +1158,7 @@
     scrollbar-width: thin;
   }
   .fl-dr-queue-scroll > p {
-    padding: 16px;
+    padding: var(--fl-space-4);
     color: var(--fl-muted);
   }
   .fl-dr-queue-row {
@@ -1179,7 +1179,7 @@
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     padding: 6px 0;
     color: var(--fl-text);
@@ -1226,7 +1226,7 @@
   .fl-dr-main {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
     container-type: inline-size;
   }
@@ -1278,7 +1278,7 @@
   .fl-dr-heading {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: var(--fl-control-height);
     margin-bottom: 10px;
   }
@@ -1287,7 +1287,7 @@
     min-width: 0;
   }
   .fl-dr-heading h2 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     overflow: hidden;
     font-size: 17px;
     font-weight: 600;
@@ -1306,15 +1306,15 @@
   .fl-dr-burst-chip {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 12px;
+    gap: var(--fl-space-2);
+    padding: 6px var(--fl-space-3);
     font-size: var(--fl-font-small);
     font-weight: 600;
     background: color-mix(in srgb, var(--fl-accent) 18%, transparent);
     border-radius: var(--fl-radius-pill);
   }
   .fl-dr-access {
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     margin: 0 0 10px;
     font-size: var(--fl-font-small);
     background: var(--fl-panel);
@@ -1339,8 +1339,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 760px);
     align-items: center;
-    gap: 16px;
-    padding: 12px 0;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-3) 0;
     background: var(--fl-canvas);
     border-top: 1px solid var(--fl-border);
   }
@@ -1365,8 +1365,8 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 4px;
-    padding: 4px 10px;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-1) 10px;
     font: inherit;
     color: var(--fl-text);
     background: color-mix(in srgb, var(--fl-text) 10%, transparent);
@@ -1377,13 +1377,13 @@
   .fl-dr-dock-actions {
     display: grid;
     grid-template-columns: 1.32fr 1fr 1fr 0.6fr;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .fl-dr-act {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     height: 46px;
     padding: 0 10px;
@@ -1425,7 +1425,7 @@
   @container (max-width: 980px) {
     .fl-dr-dock {
       grid-template-columns: minmax(0, 1fr);
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
   }
   @container (max-width: 640px) {
@@ -1436,7 +1436,7 @@
   .fl-dr-footer {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .fl-dr-footer p {
     flex: 1;
@@ -1447,7 +1447,7 @@
   .fl-dr-shortcuts {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px 20px;
+    gap: var(--fl-space-3) var(--fl-space-5);
     padding: 13px;
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
@@ -1465,7 +1465,7 @@
   }
   .fl-dr-done {
     align-self: center;
-    padding: 40px 25px;
+    padding: var(--fl-space-10) 25px;
     color: var(--fl-muted);
     text-align: center;
   }
@@ -1484,12 +1484,12 @@
     margin-top: var(--fl-space-4);
   }
   .fl-dr-confirm {
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
   }
   .fl-dr-confirm-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   @media (max-width: 1100px) {
     .fl-dr-workspace {
@@ -1505,7 +1505,7 @@
       display: flex;
       justify-content: space-between;
       width: 100%;
-      padding: 12px 13px;
+      padding: var(--fl-space-3) 13px;
       color: var(--fl-text);
       background: none;
       border: 0;

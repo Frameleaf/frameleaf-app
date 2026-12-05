@@ -34,8 +34,8 @@ import type {
 import type { VirtualWorkspace } from './virtual-workspace'
 
 /**
- * Broadcast rates, the NTSC ones as the exact `x/1001` float rather than a three-place decimal
- * (FL-93): Freecut counts source frames in this unit, and `29.97` drifts a tenth of a frame from
+ * Broadcast rates, the NTSC ones (FL-1560: 47.952 and 119.88 too) as the exact `x/1001` float
+ * rather than a three-place decimal (FL-93): Freecut counts source frames in this unit, and `29.97` drifts a tenth of a frame from
  * a 30000/1001 source over an hour.
  */
 const COMMON_FRAME_RATES: readonly [number, ...number[]] = [
@@ -44,10 +44,12 @@ const COMMON_FRAME_RATES: readonly [number, ...number[]] = [
   25,
   30_000 / 1001,
   30,
+  48_000 / 1001,
   48,
   50,
   60_000 / 1001,
   60,
+  120_000 / 1001,
   120,
 ]
 
@@ -91,6 +93,8 @@ export const initialMediaRecord = (asset: StudioAssetRef, now: number): MediaMet
   bitrate: 0,
   // FL-97: the server knows the original's transfer; the playback stream cannot tell.
   ...(asset.hdr ? { colorTransfer: 'hdr' as const } : {}),
+  // FL-1560: the camera's timecode, which the playback stream does not carry.
+  ...(asset.sourceTimecode ? { sourceTimecode: asset.sourceTimecode } : {}),
   videoCodecSupported: true,
   audioCodecSupported: true,
   tags: [],

@@ -158,7 +158,7 @@
   .actions :global(.menu-root > button) {
     min-width: 30px;
     min-height: 30px;
-    padding: 4px;
+    padding: var(--fl-space-1);
     color: var(--fl-viewer-text);
     background: color-mix(in srgb, var(--fl-viewer-canvas), transparent 30%);
     border-color: transparent;

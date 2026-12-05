@@ -659,7 +659,7 @@
   .fl-result-count {
     margin-inline-end: auto;
     color: var(--fl-muted);
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -694,7 +694,7 @@
     border-radius: var(--fl-radius);
     background: transparent;
     color: var(--fl-text);
-    font-size: var(--fl-font-size, 14px);
+    font-size: var(--fl-font-size);
   }
   .fl-filter-button {
     border-start-end-radius: 0;
@@ -702,7 +702,7 @@
   }
   .fl-filter-more {
     min-width: 30px;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     justify-content: center;
     border-inline-start: 0;
     border-start-start-radius: 0;
@@ -733,7 +733,7 @@
     border-radius: 999px;
     background: var(--fl-accent);
     color: var(--fl-accent-text);
-    font-size: var(--fl-font-micro, 11px);
+    font-size: var(--fl-font-micro);
     font-weight: 600;
   }
   .fl-filter-menu {
@@ -761,7 +761,7 @@
     background: transparent;
     color: var(--fl-text);
     text-align: start;
-    font-size: var(--fl-font-size, 14px);
+    font-size: var(--fl-font-size);
   }
   .fl-filter-menu button:hover,
   .fl-filter-menu button:focus-visible {
@@ -797,10 +797,10 @@
     align-self: stretch;
     min-height: 0;
     border: 0;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     background: transparent;
     color: var(--fl-text);
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
     width: auto;
   }
   @media (pointer: coarse) {
@@ -830,7 +830,7 @@
     border: 0;
     background: transparent;
     color: var(--fl-accent);
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
     white-space: nowrap;
   }
   .fl-sr {
@@ -969,7 +969,7 @@
       position: absolute;
       top: -6px;
       inset-inline-end: -6px;
-      font-size: var(--fl-font-micro, 11px);
+      font-size: var(--fl-font-micro);
     }
     .fl-filter-more {
       display: none;
@@ -979,7 +979,7 @@
       gap: 6px;
       min-width: 0;
       padding: 0 11px;
-      font-size: var(--fl-font-size, 14px);
+      font-size: var(--fl-font-size);
     }
     /* Sort is its icon; the select covers it, invisible, so a tap opens the native picker. */
     .fl-sort {

@@ -112,11 +112,11 @@
 <style>
   /* library-enhancements.css `.album-people`, with the app's minimum gaps between rows and controls. */
   .fl-album-people {
-    padding: 8px 0 12px;
+    padding: var(--fl-space-2) 0 var(--fl-space-3);
   }
 
   h2 {
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     font-size: var(--fl-font-small);
     font-weight: 600;
     color: var(--fl-text);
@@ -126,6 +126,6 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
 </style>

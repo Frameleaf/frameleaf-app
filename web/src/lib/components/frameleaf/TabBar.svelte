@@ -116,7 +116,7 @@
       justify-items: center;
       gap: 2px;
       min-height: 52px;
-      padding: 6px 0 4px;
+      padding: 6px 0 var(--fl-space-1);
       border: 0;
       border-radius: var(--fl-radius-capsule);
       background: transparent;

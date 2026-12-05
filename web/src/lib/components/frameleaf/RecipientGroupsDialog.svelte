@@ -273,7 +273,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .cl-people {
     max-height: 16rem;
@@ -285,7 +285,7 @@
     gap: 10px;
     width: 100%;
     min-height: 40px;
-    padding: 5px 8px;
+    padding: 5px var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: none;
@@ -307,7 +307,7 @@
     font-size: var(--fl-font-micro);
   }
   .cl-empty-row {
-    padding: 8px;
+    padding: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -316,7 +316,7 @@
     align-items: center;
     gap: 10px;
     min-height: 44px;
-    padding: 4px 0;
+    padding: var(--fl-space-1) 0;
     border-bottom: 1px solid var(--fl-border);
   }
   .cl-members li:last-child {

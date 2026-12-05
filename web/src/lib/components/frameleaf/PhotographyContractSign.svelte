@@ -236,7 +236,7 @@
   }
   .sign {
     min-height: 100dvh;
-    padding-block: clamp(20px, 8vh, 80px) 30px;
+    padding-block: clamp(var(--fl-space-5), 8vh, 80px) 30px;
     background: #f3f5f0;
     color: #1d1d1f;
     --fl-panel: #fff;
@@ -245,9 +245,9 @@
   .inner {
     max-width: 620px;
     margin: 0 auto;
-    padding-inline: 16px;
+    padding-inline: var(--fl-space-4);
     display: grid;
-    gap: 20px;
+    gap: var(--fl-space-5);
   }
   header {
     display: flex;
@@ -272,7 +272,7 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
-    padding: clamp(20px, 5vw, 36px);
+    padding: clamp(var(--fl-space-5), 5vw, 36px);
   }
   h1 {
     margin: 0;
@@ -305,9 +305,9 @@
   fieldset {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: 0;
-    padding: 8px 10px 12px;
+    padding: var(--fl-space-2) 10px var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius);
   }
@@ -315,11 +315,11 @@
   .consent {
     display: flex;
     align-items: start;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .consent input,
   .choice input {
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     accent-color: var(--studio, var(--fl-accent));
   }
   canvas {
@@ -337,15 +337,15 @@
   }
   dl {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     border-top: 1px solid var(--fl-border);
-    padding-top: 12px;
+    padding-top: var(--fl-space-3);
   }
   dl > div {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   dd {
     margin: 0;

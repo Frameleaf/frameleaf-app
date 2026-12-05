@@ -39,7 +39,7 @@
     align-items: center;
     gap: 5px;
     min-height: 34px;
-    padding: 6px 12px 6px 9px;
+    padding: 6px var(--fl-space-3) 6px 9px;
     border: 1px solid var(--fl-viewer-border);
     border-radius: var(--fl-radius-pill);
     background: color-mix(in srgb, var(--fl-viewer-panel) 82%, transparent);

@@ -8,6 +8,11 @@
     dashed?: boolean;
     fill?: boolean;
   };
+  /**
+   * A run of buckets drawn hatched behind the data with its label written in it (FL-1455: growth
+   * months rebuilt before the first nightly reading). Hatching and text, so it never relies on colour.
+   */
+  export type ChartBand = { from: number; to: number; label: string };
 </script>
 
 <script lang="ts">
@@ -31,6 +36,7 @@
     unit: string;
     height?: number;
     compact?: boolean;
+    bands?: ChartBand[];
   };
 
   let {
@@ -43,7 +49,10 @@
     unit,
     height = 240,
     compact = false,
+    bands = [],
   }: Props = $props();
+  const chartId = $props.id();
+  const hatchId = `${chartId}-hatch`;
 
   // Drawn at the box's real pixel size, so labels and dots are never stretched; 640 until measured.
   let boxWidth = $state(0);
@@ -116,6 +125,27 @@
       role="img"
       aria-label={$t('frameleaf_analytics_chart_label', { values: { title } })}
     >
+      {#if bands.length > 0 && !horizontal}
+        <defs>
+          <pattern id={hatchId} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line class="hatch" x1="0" y1="0" x2="0" y2="8" />
+          </pattern>
+        </defs>
+        {#each bands as region (region.from)}
+          {@const left = plotLeft + band * region.from}
+          <g class="band" data-band-from={region.from} data-band-to={region.to}>
+            <rect
+              class="band-fill"
+              x={left}
+              y={PAD.top}
+              width={band * (region.to - region.from + 1)}
+              height={plotHeight}
+              fill="url(#{hatchId})"
+            />
+            <text class="band-label" x={left + 6} y={PAD.top + 14}>{region.label}</text>
+          </g>
+        {/each}
+      {/if}
       {#if horizontal}
         {#each ticks as tick (tick)}
           <line
@@ -270,6 +300,20 @@
   .category {
     font-size: 11px;
   }
+  /* FL-1455: hatched, labelled buckets (approved prototype mock, frameleaf-prototype#125). */
+  .hatch {
+    stroke: color-mix(in srgb, var(--fl-muted) 30%, transparent);
+    stroke-width: 1;
+  }
+  .band-fill {
+    stroke: none;
+  }
+  .band-label {
+    fill: var(--fl-muted);
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 500;
+  }
   .line {
     fill: none;
     stroke-width: 2;
@@ -304,15 +348,15 @@
   .legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 18px;
-    padding-top: 8px;
+    gap: var(--fl-space-2) var(--fl-space-5);
+    padding-top: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 11px;
   }
   .legend span {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .swatch {
     display: inline-block;
@@ -328,7 +372,7 @@
     display: inline-block;
     width: 14px;
     border-top: 1px dotted var(--fl-muted);
-    margin-inline-end: 6px;
+    margin-inline-end: var(--fl-space-2);
     vertical-align: middle;
   }
 </style>

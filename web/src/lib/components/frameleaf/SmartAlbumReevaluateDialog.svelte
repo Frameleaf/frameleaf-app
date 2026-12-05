@@ -173,7 +173,7 @@
   .diff li {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .thumbs {
     display: flex;

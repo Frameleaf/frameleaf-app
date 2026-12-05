@@ -1,6 +1,7 @@
 import { AssetTypeEnum, type MapClusterResponseDto, type MapMarkerResponseDto } from '@frameleaf/sdk';
 import { captureDay } from '$lib/frameleaf/explore';
 import type { MapArea } from '$lib/frameleaf/map-settings';
+import { placeNames } from '$lib/utils/place-names';
 
 /**
  * What the Map screen says about one located item (FL-51, prototype `MapView.jsx` hover card and
@@ -20,14 +21,19 @@ export type MarkerDetail = {
   video: boolean;
 };
 
-export const markerPlace = (marker: Pick<MapMarkerResponseDto, 'city' | 'state' | 'country'>) =>
-  [marker.city ?? marker.state, marker.country].filter(Boolean).join(', ');
+/** FL-987: in the viewer's language when the server sent translations, else the stored English names. */
+export const markerPlace = (
+  marker: Pick<MapMarkerResponseDto, 'city' | 'state' | 'country' | 'placeNamesLocalized'>,
+): string => {
+  const { city, state, country } = placeNames(marker);
+  return [city ?? state, country].filter(Boolean).join(', ');
+};
 
 export const markerDetail = (marker: MapMarkerResponseDto): MarkerDetail => ({
   name: marker.originalFileName?.trim() || null,
   day: marker.localDateTime ? captureDay({ localDateTime: marker.localDateTime }) : null,
   place: markerPlace(marker),
-  city: marker.city ?? null,
+  city: placeNames(marker).city,
   video: marker.type === AssetTypeEnum.Video,
 });
 

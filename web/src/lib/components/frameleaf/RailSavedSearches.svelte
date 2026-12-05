@@ -166,7 +166,7 @@
   .fl-icon-only {
     justify-content: center;
     min-height: 36px;
-    padding: 8px 0;
+    padding: var(--fl-space-2) 0;
   }
   .fl-label {
     min-width: 0;

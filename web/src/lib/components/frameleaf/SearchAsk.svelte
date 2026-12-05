@@ -249,7 +249,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 14px 14px 12px 18px;
+    padding: 14px 14px var(--fl-space-3) 18px;
     color: var(--fl-muted);
     border-bottom: 1px solid var(--fl-material-edge);
   }
@@ -332,12 +332,12 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     color: var(--fl-muted);
   }
   .sa-empty {
-    margin-block-start: 8px;
+    margin-block-start: var(--fl-space-2);
   }
   .sa-error {
     color: var(--fl-text);
