@@ -207,6 +207,17 @@ export class StudioEditorImportProjectNotesDto extends createZodDto(
         .array(NoteSchema)
         .describe('What came over differently or could not come over, with where on the timeline'),
       notices: z.array(NoticeSchema),
+      original: z
+        .object({
+          id: z.uuid().describe('Download it with `GET /studio/projects/{id}/imports/{importId}/file`'),
+          fileName: z.string(),
+          sizeBytes: z.int().min(0),
+        })
+        .nullable()
+        .optional()
+        .describe(
+          'The project file the other editor wrote, kept with the project (FL-1542); import it again with `POST /studio/editor-imports/projects/{id}/check`',
+        ),
     })
     .meta({ id: 'StudioEditorImportProjectNotesDto' }),
 ) {}

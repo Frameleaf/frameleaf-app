@@ -599,6 +599,48 @@ describe(StudioProjectImportService.name, () => {
     });
   });
 
+  describe('another editor’s original project file (FL-1542)', () => {
+    const ORIGINAL = '0198a1c2-0000-7000-8000-0000000000bb';
+    const fcpxml = Buffer.from('<?xml version="1.0"?><fcpxml version="1.11"></fcpxml>');
+
+    it('keeps the file as it came, never listed among the project files or in the inventory', async () => {
+      const file = await upload(fcpxml, 'application/octet-stream', 'Lake day.fcpxml');
+      const stored = await sut.keepEditorOriginal(auth(), PROJECT, ORIGINAL, {
+        path: file.path,
+        size: file.size,
+        fileName: 'Lake day.fcpxml',
+      });
+      expect(publications.retain).toHaveBeenLastCalledWith(
+        auth(),
+        expect.objectContaining({
+          declaration: expect.objectContaining({
+            contentType: 'application/x-frameleaf-editor-project',
+            extension: '.fcpxml',
+            fileName: 'Lake day.fcpxml',
+            checksum: createHash('sha256').update(fcpxml).digest('hex'),
+          }),
+        }),
+      );
+      const take = { ...stored, id: IMPORT, contentType: 'audio/wav', fileName: 'take.wav' };
+      projects.listImports.mockResolvedValue([take, stored]);
+      expect((await sut.list(auth(), PROJECT)).map((item) => item.id)).toEqual([IMPORT]);
+      expect(await sut.getEditorOriginal(auth(), PROJECT)).toMatchObject({ id: ORIGINAL });
+      projects.getById.mockResolvedValue({ id: PROJECT, ownerId: OWNER, currentRevision: 0, deletedAt: null });
+      expect((await sut.inventory(auth(), PROJECT)).keptFiles.map((item) => item.id)).toEqual([IMPORT]);
+      await expect(sut.getEditorOriginal(auth(STRANGER), PROJECT)).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('keeps nothing in a trashed project and removes the staged copy', async () => {
+      projects.getById.mockResolvedValue({ id: PROJECT, ownerId: OWNER, deletedAt: new Date(), archivedAt: null });
+      const file = await upload(fcpxml, 'application/octet-stream', 'Lake day.fcpxml');
+      await expect(
+        sut.keepEditorOriginal(auth(), PROJECT, ORIGINAL, { path: file.path, size: file.size, fileName: 'x.fcpxml' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(readFile(file.path)).rejects.toThrow();
+      expect(publications.retain).not.toHaveBeenCalled();
+    });
+  });
+
   describe('fonts kept with the project (FL-1562)', () => {
     const FONT = '4b0f4b2e-5d3a-4c55-9e0e-6b9f4c7d8e02';
     const MISSING = '4b0f4b2e-5d3a-4c55-9e0e-6b9f4c7d8e03';

@@ -15,6 +15,7 @@ import {
   validateBundleImportProvenance,
 } from 'src/utils/studio-import-provenance.js';
 import {
+  STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE,
   STUDIO_IMPORT_FONT_MAX_BYTES,
   STUDIO_IMPORT_MAX_BYTES,
   STUDIO_IMPORT_MAX_PER_PROJECT,
@@ -421,6 +422,12 @@ export const validateBuddyStudioImport = async (item: BuddyStudioProject['import
   try {
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size !== item.sizeBytes) throw new Error('Buddy Studio import size changed');
+    if (item.contentType === STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE) {
+      // FL-1542: another editor's project file, kept as it came and never placed in a graph; the
+      // import job reads it again, with its own limits, before anything is built from it.
+      if (stat.size > STUDIO_IMPORT_MAX_BYTES) throw new Error('Buddy Studio original project is too large');
+      return;
+    }
     const head = Buffer.alloc(Math.min(1024, stat.size));
     await handle.read(head, 0, head.length, 0);
     const type = sniffStudioImport(head, item.contentType);

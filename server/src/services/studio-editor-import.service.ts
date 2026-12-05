@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { extname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { InterchangeProject, MediaReference } from 'src/utils/studio-interchange/model.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -38,6 +38,7 @@ import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { StudioBundleService } from 'src/services/studio-bundle.service.js';
 import { StudioCatalogService } from 'src/services/studio-catalog.service.js';
 import { StudioMediaService } from 'src/services/studio-media.service.js';
+import { StudioProjectImportService, studioImportStagePath } from 'src/services/studio-project-import.service.js';
 import { ZipByteSource, ZipEntry, digestZipEntry } from 'src/utils/studio-bundle.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 import { studioBundledFontFamilies } from 'src/utils/studio-fonts.js';
@@ -183,6 +184,7 @@ export class StudioEditorImportService {
     private users: UserRepository,
     private storage: StorageRepository,
     private media: StudioMediaService,
+    private projectImports: StudioProjectImportService,
   ) {
     this.logger.setContext(StudioEditorImportService.name);
   }
@@ -373,6 +375,37 @@ export class StudioEditorImportService {
     return { jobs };
   }
 
+  /**
+   * FL-1542: check a project again from the file its editor wrote, kept with it when it was
+   * imported. The kept file is copied to a fresh upload, so the check and import that follow are
+   * exactly those of a new upload. CDL and LUT files are not kept; send them again with a new upload.
+   */
+  async checkAgain(auth: AuthDto, projectId: string): Promise<StudioEditorImportQueuedDto> {
+    this.requireOwner(auth);
+    const original = await this.projectImports.getEditorOriginal(auth, projectId);
+    if (!original) {
+      throw new NotFoundException('This project keeps no project file from another editor');
+    }
+    const reservation = await this.bundles.reserveUpload(auth, Number(original.sizeBytes));
+    try {
+      this.storage.mkdirSync(dirname(reservation.path));
+      await this.storage.copyFile(original.path, reservation.path);
+      await this.projects.finalizeUpload(reservation.id, {
+        ownerId: auth.user.id,
+        path: reservation.path,
+        sizeBytes: Number(original.sizeBytes),
+        digest: original.checksum,
+        originalFileName: original.fileName,
+        manifest: { kind: UPLOAD_KIND },
+        expiresAt: new Date(reservation.expiresAt),
+      });
+    } catch (error) {
+      await this.bundles.abortUpload(auth, reservation.id, true);
+      throw error;
+    }
+    return this.create(auth, { uploadId: reservation.id });
+  }
+
   /** The notes of a project this import built, for the editor (FL-1545). Owner only. */
   async getProjectNotes(auth: AuthDto, projectId: string): Promise<StudioEditorImportProjectNotesDto> {
     this.requireOwner(auth);
@@ -389,7 +422,14 @@ export class StudioEditorImportService {
       throw new NotFoundException('This project was not imported from another editor');
     }
     const { source, fileName, notes, notices } = build.data;
-    return { source, fileName, notes, notices };
+    const original = await this.projectImports.getEditorOriginal(auth, projectId);
+    return {
+      source,
+      fileName,
+      notes,
+      notices,
+      original: original ? { id: original.id, fileName: original.fileName, sizeBytes: Number(original.sizeBytes) } : null,
+    };
   }
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
@@ -852,6 +892,7 @@ export class StudioEditorImportService {
           requestKey: `editor-import:${operation.id}`,
         },
       });
+      await this.keepOriginal(auth, operation.id, saved.id, snapshot);
       if (added.length > 0) {
         // The files the person sent and those the archive carried, together, named after the project.
         const app = STUDIO_EDITOR_APP_NAMES[project.source];
@@ -873,6 +914,28 @@ export class StudioEditorImportService {
       };
       return StudioEditorImportBuildSchema.parse(build) as unknown as Record<string, unknown>;
     });
+  }
+
+  /**
+   * FL-1542: keep the project file with the project it became, owner-private and counted against
+   * their storage, so it can be imported again after the upload's 24 hours. Idempotent on the job
+   * id. Best effort: a project that could not keep it (the storage limit, say) is still imported.
+   */
+  private async keepOriginal(auth: AuthDto, operationId: string, projectId: string, snapshot: Snapshot) {
+    const staged = studioImportStagePath(auth.user.id);
+    try {
+      const upload = await this.getImportUpload(auth.user.id, snapshot.uploadId, 'project');
+      this.storage.mkdirSync(dirname(staged));
+      await this.storage.copyFile(upload.path, staged);
+      await this.projectImports.keepEditorOriginal(auth, projectId, operationId, {
+        path: staged,
+        size: Number(upload.sizeBytes),
+        fileName: snapshot.fileName,
+      });
+    } catch (error) {
+      await this.storage.unlink(staged).catch(() => {});
+      this.logger.warn(`Editor import ${operationId}: the project file could not be kept with the project: ${error}`);
+    }
   }
 
   /** What the mapper needs about a library item; for a file just added, what the project said. */

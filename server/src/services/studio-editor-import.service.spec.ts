@@ -135,7 +135,21 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
         Promise.resolve(new Map(candidates.filter((item) => wanted.includes(item.id)).map((item) => [item.id, item]))),
       ),
   };
-  const bundles = { abortUpload: vi.fn().mockResolvedValue(undefined) };
+  const bundles = {
+    abortUpload: vi.fn().mockResolvedValue(undefined),
+    reserveUpload: vi.fn().mockResolvedValue({ ...upload, id: uploadId, digest: '', originalFileName: '' }),
+  };
+  const kept = {
+    id: '0195e2a0-0000-7000-8000-000000000041',
+    path: '/data/exports/studio-imports/project/original.fcpxml',
+    sizeBytes: fcpxml.length,
+    checksum: 'cd'.repeat(32),
+    fileName: 'Lake day.fcpxml',
+  };
+  const projectImports = {
+    keepEditorOriginal: vi.fn().mockResolvedValue(kept),
+    getEditorOriginal: vi.fn().mockResolvedValue(kept),
+  };
   const catalog = { getMediaFacts: vi.fn().mockRejectedValue(new Error('not probed')) };
   const assetMedia = { uploadAsset: vi.fn() };
   const albums = { create: vi.fn().mockResolvedValue({ id: 'album' }) };
@@ -157,6 +171,8 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
           },
         }),
     ),
+    copyFile: vi.fn().mockResolvedValue(undefined),
+    unlink: vi.fn().mockResolvedValue(undefined),
     readFile: vi.fn(),
     openForRandomRead: vi.fn().mockResolvedValue({
       size: fcpxml.length,
@@ -177,8 +193,21 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
     users as never,
     storage as never,
     media as never,
+    projectImports as never,
   );
-  return { sut, operation, operations, projects, repository, bundles, albums, media, storage };
+  return {
+    sut,
+    operation,
+    operations,
+    projects,
+    repository,
+    bundles,
+    albums,
+    media,
+    projectImports,
+    storage,
+    kept,
+  };
 };
 
 const checkSnapshot = {
@@ -479,7 +508,7 @@ describe(StudioEditorImportService.name, () => {
     const lakeKey = 'file:///Volumes/Jamie/Rockies/Lake%20morning.mov';
     const kayakKey = 'file:///Volumes/Jamie/Rockies/Kayak.mp4';
     const campfireKey = 'file:///Volumes/Jamie/Music/Campfire.wav';
-    const { sut, operations, projects, albums } = setup({
+    const { sut, operations, projects, albums, projectImports, storage } = setup({
       ...checkSnapshot,
       stage: 'build',
       timeline: 0,
@@ -514,6 +543,50 @@ describe(StudioEditorImportService.name, () => {
     const graph = projects.createWithRevision.mock.calls[0][0].revision.envelope.graph;
     expect(JSON.stringify(graph)).toContain(ids.lake);
     expect(JSON.stringify(graph)).not.toContain('/Volumes');
+    // The project file is kept with the project, on the job's id so a retry keeps it once.
+    const staged = storage.copyFile.mock.calls[0][1];
+    expect(storage.copyFile).toHaveBeenCalledWith(upload.path, expect.stringMatching(/\.upload$/));
+    expect(projectImports.keepEditorOriginal).toHaveBeenCalledWith(expect.anything(), projectId, operationId, {
+      path: staged,
+      size: fcpxml.length,
+      fileName: 'Lake day.fcpxml',
+    });
+  });
+
+  it('still imports a project whose file could not be kept with it', async () => {
+    const { sut, operations, projectImports, storage } = setup({ ...checkSnapshot, stage: 'build', timeline: 0, media: [] });
+    projectImports.keepEditorOriginal.mockRejectedValue(new Error('This file would take you over your storage quota'));
+    await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
+    expect(operations.fail).not.toHaveBeenCalled();
+    expect(operations.complete).toHaveBeenCalled();
+    expect(storage.unlink).toHaveBeenCalledWith(storage.copyFile.mock.calls[0][1]);
+  });
+
+  it('checks a project again from the file kept with it', async () => {
+    const { sut, operations, projects, bundles, projectImports, storage, kept } = setup(checkSnapshot);
+    await expect(sut.checkAgain(owner, projectId)).resolves.toMatchObject({ status: 'queued' });
+    expect(projectImports.getEditorOriginal).toHaveBeenCalledWith(owner, projectId);
+    expect(bundles.reserveUpload).toHaveBeenCalledWith(owner, fcpxml.length);
+    expect(storage.copyFile).toHaveBeenCalledWith(kept.path, upload.path);
+    expect(projects.finalizeUpload).toHaveBeenCalledWith(
+      uploadId,
+      expect.objectContaining({ digest: kept.checksum, originalFileName: 'Lake day.fcpxml', manifest: { kind: 'studio-editor-import' } }),
+    );
+    expect(operations.create).toHaveBeenCalledWith(
+      expect.objectContaining({ snapshot: expect.objectContaining({ stage: 'check', uploadId }) }),
+    );
+
+    projectImports.getEditorOriginal.mockResolvedValue(undefined);
+    await expect(sut.checkAgain(owner, projectId)).rejects.toThrow(NotFoundException);
+    await expect(sut.checkAgain({ ...owner, sharedLink: {} } as never, projectId)).rejects.toThrow(NotFoundException);
+  });
+
+  it('gives up the fresh upload when the kept file cannot be copied', async () => {
+    const { sut, bundles, storage, operations } = setup(checkSnapshot);
+    storage.copyFile.mockRejectedValue(new Error('ENOSPC'));
+    await expect(sut.checkAgain(owner, projectId)).rejects.toThrow('ENOSPC');
+    expect(bundles.abortUpload).toHaveBeenCalledWith(owner, uploadId, true);
+    expect(operations.create).not.toHaveBeenCalled();
   });
 
   it('gives the editor a built project’s notes, and nobody else', async () => {
@@ -539,6 +612,7 @@ describe(StudioEditorImportService.name, () => {
       fileName: 'Lake day.fcpxml',
       notes: built.notes,
       notices: [],
+      original: { id: '0195e2a0-0000-7000-8000-000000000041', fileName: 'Lake day.fcpxml', sizeBytes: fcpxml.length },
     });
     await expect(sut.getProjectNotes(authStub.admin, projectId)).rejects.toThrow(NotFoundException);
   });
