@@ -51,7 +51,8 @@
     compact = false,
     bands = [],
   }: Props = $props();
-  const hatchId = `${$props.id()}-hatch`;
+  const chartId = $props.id();
+  const hatchId = `${chartId}-hatch`;
 
   // Drawn at the box's real pixel size, so labels and dots are never stretched; 640 until measured.
   let boxWidth = $state(0);
