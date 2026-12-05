@@ -586,7 +586,13 @@ export class GenerateSession {
         this.exitTimer = setTimeout(() => this.discardOnExit(attempt + 1), BACKOFF_POLL_MS);
       }
     };
-    this.discard().then(() => this.unsaved && again(), again);
+    this.discard()
+      .then(() => {
+        if (this.unsaved) {
+          again();
+        }
+      })
+      .catch(again);
   }
 
   private changed() {
