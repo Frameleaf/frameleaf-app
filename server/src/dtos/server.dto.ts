@@ -288,7 +288,7 @@ const ServerConfigSchema = z
       .string()
       .optional()
       .describe(
-        'The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /photos; empty at the root',
+        'The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /frameleaf; empty at the root',
       ),
     publicUsers: z.boolean().describe('Whether public user registration is enabled'),
     mapDarkStyleUrl: z.string().describe('Map dark style URL'),

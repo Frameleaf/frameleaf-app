@@ -92,8 +92,8 @@ describe('getEnv', () => {
     });
 
     it('reads a sub-path', () => {
-      process.env.FRAMELEAF_BASE_PATH = ' /photos ';
-      expect(getEnv().basePath).toBe('/photos');
+      process.env.FRAMELEAF_BASE_PATH = ' /frameleaf ';
+      expect(getEnv().basePath).toBe('/frameleaf');
     });
 
     it('refuses a bad value at startup with the reason', () => {

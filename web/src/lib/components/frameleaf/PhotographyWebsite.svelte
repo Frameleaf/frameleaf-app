@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { appOrigin } from '$lib/utils/base-path';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -402,7 +403,7 @@
           )}</label
         >
       {/if}
-      {#if stored?.site.enabled}<a class="fl-control" href={stored.url} target="_blank" rel="noopener"
+      {#if stored?.site.enabled}<a class="fl-control" href={withBase(stored.url)} target="_blank" rel="noopener"
           >{$t('frameleaf_photography_site_open')} ↗</a
         >{/if}
       <Button variant="primary" disabled={busy || !draft || !dirty || !slugOk || !domainOk} onclick={save}

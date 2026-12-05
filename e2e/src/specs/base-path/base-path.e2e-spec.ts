@@ -5,7 +5,7 @@ import { utils } from 'src/utils.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 /**
- * FL-962 against `docker-compose.base-path.yml`: the server runs with `FRAMELEAF_BASE_PATH=/photos`
+ * FL-962 against `docker-compose.base-path.yml`: the server runs with `FRAMELEAF_BASE_PATH=/frameleaf`
  * behind Caddy (2291) and nginx (2292), set up as the reverse-proxy docs describe. The web app, API,
  * uploads, playback, shared links, sign-in with a provider and the websocket all work under the path;
  * the server still answers at the root (2285) for the direct address and the relay.
@@ -16,7 +16,7 @@ const PROXIES = [
   { name: 'Caddy', origin: 'http://127.0.0.1:2291' },
   { name: 'nginx', origin: 'http://127.0.0.1:2292' },
 ];
-const UNDER_PATH = /; Path=\/photos(?:;|$)/;
+const UNDER_PATH = /; Path=\/frameleaf(?:;|$)/;
 
 const admin = { email: 'admin@frameleaf.test', password: 'admin', name: 'Admin' };
 
@@ -52,8 +52,8 @@ const visit = async (target: string, cookies: string[] = [], form?: Record<strin
   return { location: response.headers.get('location') ?? '', cookies: cookiesOf(response) };
 };
 
-describe.each(PROXIES)('Frameleaf under /photos behind $name (FL-962)', ({ origin }) => {
-  const base = `${origin}/photos`;
+describe.each(PROXIES)('Frameleaf under /frameleaf behind $name (FL-962)', ({ origin }) => {
+  const base = `${origin}/frameleaf`;
   const api = `${base}/api`;
   let token: string;
   let assetId: string;
@@ -88,7 +88,7 @@ describe.each(PROXIES)('Frameleaf under /photos behind $name (FL-962)', ({ origi
   it('sends the bare path to its slash, and leaves the rest of the site alone', async () => {
     const bare = await fetch(`${base}?from=link`, { redirect: 'manual' });
     expect(bare.status).toBe(308);
-    expect(bare.headers.get('location')).toBe('/photos/?from=link');
+    expect(bare.headers.get('location')).toBe('/frameleaf/?from=link');
     expect(await textOf(`${origin}/albums`)).toBe('another site');
   });
 
@@ -96,10 +96,10 @@ describe.each(PROXIES)('Frameleaf under /photos behind $name (FL-962)', ({ origi
     const page = await fetch(`${base}/albums`, { headers: { Accept: 'text/html' } });
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain('base: "/photos"');
-    expect(html).toContain(`'/photos/service-worker.js'`);
+    expect(html).toContain('base: "/frameleaf"');
+    expect(html).toContain(`'/frameleaf/service-worker.js'`);
     expect(html).not.toMatch(/(?:href|src)="\/(?!\/|photos\/)/);
-    const entry = /import\("(\/photos\/_app\/immutable\/entry\/start\.[^"]+\.js)"\)/.exec(html)?.[1];
+    const entry = /import\("(\/frameleaf\/_app\/immutable\/entry\/start\.[^"]+\.js)"\)/.exec(html)?.[1];
     expect(entry).toBeDefined();
     expect(await statusOf(`${origin}${entry}`)).toBe(200);
     expect(await statusOf(`${base}/service-worker.js`)).toBe(200);
@@ -109,7 +109,7 @@ describe.each(PROXIES)('Frameleaf under /photos behind $name (FL-962)', ({ origi
   it('answers the API and names the base path in the server config', async () => {
     expect(await json(await fetch(`${api}/server/ping`))).toEqual({ res: 'pong' });
     const config = await json<{ basePath?: string }>(await fetch(`${api}/server/config`));
-    expect(config.basePath).toBe('/photos');
+    expect(config.basePath).toBe('/frameleaf');
   });
 
   it('uploads, and streams the original in ranges as video playback does', async () => {
@@ -139,8 +139,8 @@ describe.each(PROXIES)('Frameleaf under /photos behind $name (FL-962)', ({ origi
     const page = await fetch(`${base}/share/${link.key}`, { headers: { Accept: 'text/html' } });
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain('base: "/photos"');
-    expect(html).toMatch(/<meta property="og:image" content="http:\/\/127\.0\.0\.1:\d+\/photos\/api\//);
+    expect(html).toContain('base: "/frameleaf"');
+    expect(html).toMatch(/<meta property="og:image" content="http:\/\/127\.0\.0\.1:\d+\/frameleaf\/api\//);
   });
 
   it('opens the websocket under the path', async () => {

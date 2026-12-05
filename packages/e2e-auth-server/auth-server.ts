@@ -107,8 +107,8 @@ const setup = async () => {
   const redirectUris = [
     'http://127.0.0.1:2285/auth/login',
     // FL-962: the sub-path stack behind Caddy and nginx (e2e/docker-compose.base-path.yml)
-    'http://127.0.0.1:2291/photos/auth/login',
-    'http://127.0.0.1:2292/photos/auth/login',
+    'http://127.0.0.1:2291/frameleaf/auth/login',
+    'http://127.0.0.1:2292/frameleaf/auth/login',
     'https://photos.immich.app/oauth/mobile-redirect',
   ];
   const port = 2286;

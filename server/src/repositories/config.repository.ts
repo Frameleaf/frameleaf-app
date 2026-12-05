@@ -40,7 +40,7 @@ export interface EnvData {
   logFormat?: LogFormat;
   /** FRAMELEAF_LOG_REQUESTS: API request lines at `log` level (true) or `debug` (false). */
   logRequests: boolean;
-  /** FL-962: FRAMELEAF_BASE_PATH, the sub-path a reverse proxy serves Frameleaf under (`/photos`), or `''`. */
+  /** FL-962: FRAMELEAF_BASE_PATH, the sub-path a reverse proxy serves Frameleaf under (`/frameleaf`), or `''`. */
   basePath: string;
   logRetentionDays: number;
 

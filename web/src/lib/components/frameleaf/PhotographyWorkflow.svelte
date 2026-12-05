@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publicUrl } from '$lib/utils/base-path';
   import { withBase } from '$lib/utils/base-path';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -489,10 +490,7 @@
         paymentReference = '';
       }
       if ('invitation' in result) {
-        const url = new URL(
-          withBase(`/photography/gallery/${shoot.id}`),
-          serverConfigManager.value.externalDomain || location.origin,
-        );
+        const url = publicUrl(`/photography/gallery/${shoot.id}`, serverConfigManager.value.externalDomain);
         url.hash = new URLSearchParams({ invitation: result.invitation.token }).toString();
         invitation = url.href;
         recipientPassword = '';

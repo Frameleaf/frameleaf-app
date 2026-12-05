@@ -8,8 +8,62 @@ import type { IncomingMessage, Server } from 'node:http';
  */
 
 const SEGMENT = /^[A-Za-z0-9._~-]+$/;
-/** First segments Frameleaf serves itself at the root, which a base path would shadow. */
-const RESERVED = new Set(['api', '_app', '.well-known']);
+/**
+ * First segments Frameleaf serves itself at the root, which a base path would shadow: the API, the
+ * built app, discovery, static files and every top-level page of the web app (`web/src/routes`). The
+ * server keeps answering at the root, so `/photos` as a base path would turn the direct address's
+ * `/photos/<id>` into `/<id>`.
+ */
+export const RESERVED_BASE_PATHS: ReadonlySet<string> = new Set([
+  'api',
+  '_app',
+  '.well-known',
+  'studio-engine',
+  'custom.css',
+  'service-worker.js',
+  'manifest.json',
+  // web/src/routes and web/src/routes/(user)
+  'activity',
+  'admin',
+  'albums',
+  'archive',
+  'auth',
+  'best-photos',
+  'buy',
+  'develop-batches',
+  'documents',
+  'explore',
+  'favorites',
+  'folders',
+  'link',
+  'locked',
+  'maintenance',
+  'map',
+  'memories',
+  'memory',
+  'partners',
+  'people',
+  'pets',
+  'photography',
+  'photos',
+  'places',
+  'pro',
+  'raw-support',
+  'recently-added',
+  's',
+  'search',
+  'share',
+  'shared-links',
+  'sharing',
+  'studio',
+  'suppressed',
+  'tags',
+  'takeout',
+  'trash',
+  'user-settings',
+  'utilities',
+  'workflows',
+]);
 
 /** `FRAMELEAF_BASE_PATH` as a path (`/photos`), or `''` when unset; a bad value stops the server with the reason. */
 export const parseBasePath = (value: string | undefined): string => {
@@ -19,7 +73,7 @@ export const parseBasePath = (value: string | undefined): string => {
   }
   const refuse = (reason: string) =>
     new Error(
-      `FRAMELEAF_BASE_PATH ${JSON.stringify(value)} is not valid: ${reason}. Use a path such as /photos: a leading slash and no trailing slash.`,
+      `FRAMELEAF_BASE_PATH ${JSON.stringify(value)} is not valid: ${reason}. Use a path such as /frameleaf: a leading slash and no trailing slash.`,
     );
   if (text === '/') {
     throw refuse('leave it unset to serve Frameleaf at the root of the address');
@@ -42,8 +96,8 @@ export const parseBasePath = (value: string | undefined): string => {
       throw refuse('each part may use only letters, digits, hyphens, dots, underscores and tildes');
     }
   }
-  if (RESERVED.has(segments[0].toLowerCase())) {
-    throw refuse(`/${segments[0]} is an address Frameleaf already uses`);
+  if (RESERVED_BASE_PATHS.has(segments[0].toLowerCase())) {
+    throw refuse(`/${segments[0]} is an address Frameleaf already uses; choose another, such as /frameleaf`);
   }
   return text;
 };

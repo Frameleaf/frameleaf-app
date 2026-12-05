@@ -1220,13 +1220,13 @@ jobs:
       - name: Capture description accounting Docker logs
         if: ${{ always() && matrix.suite == 'accounting' }}
         run: docker compose -f docker-compose.yml -f docker-compose.frameleaf-cloud-fixture.yml logs --no-color > docker-cloud-accounting-logs.txt
-      # FL-962: a fresh stack with FRAMELEAF_BASE_PATH=/photos behind Caddy and nginx, after the accounting lane.
+      # FL-962: a fresh stack with FRAMELEAF_BASE_PATH=/frameleaf behind Caddy and nginx, after the accounting lane.
       - name: Start the sub-path fixture
         id: base-path-fixture
         run: |
           docker compose -f docker-compose.yml -f docker-compose.base-path.yml up -d --no-build --force-recreate --renew-anon-volumes --remove-orphans --wait --wait-timeout 300
           for port in 2285 2291 2292; do
-            prefix=/photos
+            prefix=/frameleaf
             [ "$port" = 2285 ] && prefix=
             timeout 120s bash -c 'until curl --fail --silent --max-time 2 "http://127.0.0.1:$1$2/api/server/ping" > /dev/null; do sleep 2; done' -- "$port" "$prefix"
           done

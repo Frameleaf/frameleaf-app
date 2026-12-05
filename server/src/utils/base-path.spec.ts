@@ -1,7 +1,10 @@
 import { EventEmitter } from 'node:events';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { IncomingMessage, Server } from 'node:http';
 import {
+  RESERVED_BASE_PATHS,
   atRequestBase,
   installBasePath,
   isBareBasePath,
@@ -22,8 +25,9 @@ describe('parseBasePath (FL-962)', () => {
   });
 
   it('accepts one or more path parts', () => {
-    expect(parseBasePath('/photos')).toBe('/photos');
-    expect(parseBasePath(' /family/photos ')).toBe('/family/photos');
+    expect(parseBasePath('/frameleaf')).toBe('/frameleaf');
+    expect(parseBasePath(' /family/frameleaf ')).toBe('/family/frameleaf');
+    expect(parseBasePath('/photos-home')).toBe('/photos-home');
     expect(parseBasePath('/my-photos_2.0~x')).toBe('/my-photos_2.0~x');
   });
 
@@ -39,9 +43,25 @@ describe('parseBasePath (FL-962)', () => {
     ['/api', /\/api is an address Frameleaf already uses/],
     ['/_app/x', /\/_app is an address Frameleaf already uses/],
     ['/.well-known', /already uses/],
+    // the server still answers at the root, where /photos/<id> is a page of the app
+    ['/photos', /\/photos is an address Frameleaf already uses; choose another, such as \/frameleaf/],
+    ['/Albums/family', /already uses/],
   ])('refuses %j with the reason', (value, reason) => {
     expect(() => parseBasePath(value)).toThrow(reason);
-    expect(() => parseBasePath(value)).toThrow(/FRAMELEAF_BASE_PATH .* is not valid: .*Use a path such as \/photos/);
+    expect(() => parseBasePath(value)).toThrow(/FRAMELEAF_BASE_PATH .* is not valid: .*Use a path such as \/frameleaf/);
+  });
+});
+
+describe('RESERVED_BASE_PATHS', () => {
+  it('covers every top-level page of the web app', () => {
+    const routes = join(import.meta.dirname, '../../../web/src/routes');
+    const pages = [routes, join(routes, '(user)')].flatMap((folder) =>
+      readdirSync(folder, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('('))
+        .map((entry) => entry.name),
+    );
+    expect(pages.length).toBeGreaterThan(10);
+    expect(pages.filter((page) => !RESERVED_BASE_PATHS.has(page))).toEqual([]);
   });
 });
 

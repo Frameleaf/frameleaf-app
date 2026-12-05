@@ -1,4 +1,4 @@
-# FL-962: Frameleaf served under a sub-path (FRAMELEAF_BASE_PATH=/photos) behind Caddy and nginx, set up
+# FL-962: Frameleaf served under a sub-path (FRAMELEAF_BASE_PATH=/frameleaf) behind Caddy and nginx, set up
 # as the reverse-proxy docs describe. Used only by `pnpm test:base-path`; the main run's specs expect the root.
 #
 # Start the WHOLE stack fresh with both files:
@@ -8,7 +8,7 @@
 services:
   frameleaf-server:
     environment:
-      FRAMELEAF_BASE_PATH: /photos
+      FRAMELEAF_BASE_PATH: /frameleaf
 
   base-path-caddy:
     image: caddy:2.11-alpine
