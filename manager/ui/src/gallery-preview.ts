@@ -212,7 +212,7 @@ export function gallerySummary(gallery: GalleryData | null | undefined, done = f
     carried: carried.map(({ kind, icon, name, value }) => ({
       kind,
       icon,
-      // After the import these are the people the importer found in Spaces, not names someone typed.
+      // After the import the label says where the importer found these named people.
       name: done && kind === 'people' ? (value === 1 ? DONE_PERSON : DONE_PEOPLE) : name,
       value: number(value),
     })),
