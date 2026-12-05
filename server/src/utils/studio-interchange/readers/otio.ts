@@ -330,8 +330,15 @@ export const readOtio = (bytes: Buffer | string): InterchangeProject => {
         canvas: { width: Number(canvas?.width) || 1920, height: Number(canvas?.height) || 1080 },
         tracks,
         ...(markers.length > 0 && { markers }),
-        // FL-1560: OpenTimelineIO keeps the timeline's start timecode as its global start time.
-        ...(globalStart && globalStart.value > 0 && { startTimecode: { seconds: seconds(globalStart) } }),
+        // FL-1560: OpenTimelineIO keeps the timeline's start timecode as its global start time. Like
+        // OpenTimelineIO's own timecode, 29.97 and 59.94 read as drop-frame.
+        ...(globalStart &&
+          globalStart.value > 0 && {
+            startTimecode: {
+              seconds: seconds(globalStart),
+              ...([29.97, 59.94].includes(Math.round(globalStart.rate * 100) / 100) && { dropFrame: true }),
+            },
+          }),
         ...(isObject(source.metadata) && { metadata: source.metadata }),
       },
     ];

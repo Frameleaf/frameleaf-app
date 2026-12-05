@@ -357,7 +357,7 @@ export function validateBaseRaster(capture, envelope, binding) {
             '31b0ea48ac87cbd9117ab1b225ea7fb0bcaab4601333675c5a386685f3b73a87' ||
           // FL-1560 timecode settings, source timecode and x/1001 project rates; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '212717fd0ee2f75cba6a9ee0915aea0866daed8f6cef9972091a018133994567')),
+            '517aeb45a56e6e7fe01bf706a208500a54db0e6f4c9376d43b20071e5ff72bb9')),
     'SOURCE_BROWSER',
   )
   check(

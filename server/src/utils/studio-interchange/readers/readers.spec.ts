@@ -354,6 +354,9 @@ describe('readEdl', () => {
     expect(timeline.startTimecode).toEqual({ seconds: 3600 });
     const drop = readEdl('FCM: DROP FRAME\n001  A  V  C  00:00:00;00 00:00:01;00 01:00:00;00 01:00:01;00\n');
     expect(drop.timelines[0].startTimecode).toEqual({ seconds: 107_892 / (30_000 / 1001), dropFrame: true });
+    // Written with colons, the record timecode is counted non-drop, so it is labelled non-drop.
+    const colons = readEdl('FCM: DROP FRAME\n001  A  V  C  00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00\n');
+    expect(colons.timelines[0].startTimecode).toEqual({ seconds: 108_000 / (30_000 / 1001) });
   });
 
   it('refuses a list with no events', () => {

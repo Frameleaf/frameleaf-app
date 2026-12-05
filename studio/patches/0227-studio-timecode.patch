@@ -515,19 +515,23 @@ index 0000000..2a89028
 +  )
 +}
 diff --git a/src/features/projects/stores/project-store.ts b/src/features/projects/stores/project-store.ts
-index 07e955e..bcf8b30 100644
+index 07e955e..aca71a4 100644
 --- a/src/features/projects/stores/project-store.ts
 +++ b/src/features/projects/stores/project-store.ts
-@@ -26,6 +26,8 @@ import {
+@@ -26,6 +26,12 @@ import {
    type ProjectFontFace,
  } from '@/shared/typography/project-fonts'
  import { clearUnsavedMetadata, queueProjectWrite } from '@/shared/projects/project-write-queue'
 +import { setSequenceTimecode, setSequenceTimecodeWriter } from '@/shared/state/sequence-timecode'
-+import { readProjectTimecode, type ProjectTimecode } from '@/shared/utils/smpte-timecode'
++import {
++  readProjectTimecode,
++  retimeProjectTimecode,
++  type ProjectTimecode,
++} from '@/shared/utils/smpte-timecode'
  
  const logger = createLogger('ProjectStore')
  
-@@ -54,7 +56,12 @@ interface ProjectActions {
+@@ -54,7 +60,12 @@ interface ProjectActions {
    /** Frameleaf (FL-94): `timeline` is written with the metadata, in one project write. */
    updateProject: (
      id: string,
@@ -541,7 +545,7 @@ index 07e955e..bcf8b30 100644
    ) => Promise<Project>
    /**
     * Soft-delete: moves the project to the workspace trash (marker file;
-@@ -179,6 +186,7 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
+@@ -179,6 +190,7 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
            data: Partial<ProjectFormData> & {
              timeline?: Project['timeline']
              fonts?: ProjectFontFace[]
@@ -549,21 +553,28 @@ index 07e955e..bcf8b30 100644
            },
          ) => {
            set({ error: null })
-@@ -220,6 +228,13 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
+@@ -220,6 +232,20 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
              },
              updatedAt: Date.now(),
            }
++          // Frameleaf (FL-1560): a rate change keeps the sequence start's label (protocol 14.3.7).
++          const fromFps = existingProject.metadata.fps
++          const timecode =
++            data.timecode === undefined &&
++            data.fps !== undefined &&
++            data.fps !== fromFps &&
++            existingProject.metadata.timecode
++              ? retimeProjectTimecode(existingProject.metadata.timecode, fromFps, data.fps)
++              : data.timecode
 +          // Frameleaf (FL-1560): the sequence's timecode, set from the playhead timecode.
-+          if (data.timecode !== undefined) {
++          if (timecode !== undefined) {
 +            const { timecode: _previous, ...metadata } = updatedProject.metadata
-+            updatedProject.metadata = data.timecode
-+              ? { ...metadata, timecode: data.timecode }
-+              : metadata
++            updatedProject.metadata = timecode ? { ...metadata, timecode } : metadata
 +          }
  
            // Optimistic update - update projects array if project is there
            if (projectIndex !== -1) {
-@@ -610,6 +625,21 @@ useProjectStore.subscribe((state, prevState) => {
+@@ -610,6 +636,21 @@ useProjectStore.subscribe((state, prevState) => {
    }
  })
  
@@ -1076,10 +1087,10 @@ index 0000000..f348ebe
 +)
 diff --git a/src/shared/utils/smpte-timecode.test.ts b/src/shared/utils/smpte-timecode.test.ts
 new file mode 100644
-index 0000000..31468bd
+index 0000000..375f9d7
 --- /dev/null
 +++ b/src/shared/utils/smpte-timecode.test.ts
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,126 @@
 +// @vitest-environment node
 +
 +import { describe, expect, it } from 'vite-plus/test'
@@ -1090,6 +1101,7 @@ index 0000000..31468bd
 +  isDropFrameRate,
 +  parseSmpteTimecode,
 +  readProjectTimecode,
++  retimeProjectTimecode,
 +  sourceTimecodeAt,
 +} from './smpte-timecode'
 +
@@ -1153,6 +1165,28 @@ index 0000000..31468bd
 +    )
 +  })
 +
++  it('keeps the start label when the project rate changes', () => {
++    expect(retimeProjectTimecode({ startFrame: 90_000 }, 25, 30)).toEqual({ startFrame: 108_000 })
++    expect(retimeProjectTimecode({ startFrame: 24 * 3600 + 12 }, 24, 30)).toEqual({
++      startFrame: 30 * 3600 + 15,
++    })
++    expect(retimeProjectTimecode({ startFrame: 107_892, dropFrame: true }, NTSC, 30)).toEqual({
++      startFrame: 108_000,
++      dropFrame: true,
++    })
++    expect(retimeProjectTimecode({ startFrame: 108_000, dropFrame: true }, 30, NTSC)).toEqual({
++      startFrame: 107_892,
++      dropFrame: true,
++    })
++    // 00:01:00:00 has no drop-frame label: the minute's first label, 00:01:00;02, is used.
++    expect(retimeProjectTimecode({ startFrame: 1800, dropFrame: true }, 30, NTSC)).toEqual({
++      startFrame: 1800,
++      dropFrame: true,
++    })
++    expect(retimeProjectTimecode({ startFrame: 0 }, 25, 30)).toBeNull()
++    expect(retimeProjectTimecode(undefined, 25, 30)).toBeNull()
++  })
++
 +  it('reads a stored sequence timecode, and nothing else', () => {
 +    expect(readProjectTimecode({ startFrame: 90_000 })).toEqual({ startFrame: 90_000 })
 +    expect(readProjectTimecode({ startFrame: 0, dropFrame: true })).toEqual({
@@ -1185,10 +1219,10 @@ index 0000000..31468bd
 +})
 diff --git a/src/shared/utils/smpte-timecode.ts b/src/shared/utils/smpte-timecode.ts
 new file mode 100644
-index 0000000..6a2f6b4
+index 0000000..f0b2474
 --- /dev/null
 +++ b/src/shared/utils/smpte-timecode.ts
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,166 @@
 +/**
 + * Frameleaf (FL-1560): SMPTE timecode for the sequence and for source media.
 + *
@@ -1291,6 +1325,38 @@ index 0000000..6a2f6b4
 +  if (typeof startFrame !== 'number' || !Number.isSafeInteger(startFrame) || startFrame < 0)
 +    return null
 +  return { startFrame, ...(dropFrame === true && { dropFrame: true }) }
++}
++
++/**
++ * The same start at a new project rate (protocol 14.3.7): a rate change keeps the start's label,
++ * not its frame count, so 01:00:00:00 stays 01:00:00:00. The label's frames field is scaled to the
++ * new rate's nominal base (12 of 24 becomes 15 of 30), and a label drop-frame skips takes the
++ * minute's first label. `dropFrame` is kept as the person set it; it reads only at 29.97 and 59.94.
++ */
++export function retimeProjectTimecode(
++  timecode: ProjectTimecode | null | undefined,
++  fromFps: number,
++  toFps: number,
++): ProjectTimecode | null {
++  if (!timecode) return null
++  const keep = timecode.dropFrame === true
++  const label = formatSmpteTimecode(timecode.startFrame, fromFps, keep)
++  const [hours, minutes, seconds, frames] = label.split(/[:;]/).map(Number) as [
++    number,
++    number,
++    number,
++    number,
++  ]
++  let frame = Math.floor((frames * nominalRate(toFps)) / nominalRate(fromFps))
++  const drop = droppedPerMinute(toFps, keep)
++  if (drop > 0 && seconds === 0 && minutes % 10 !== 0 && frame < drop) frame = drop
++  const startFrame =
++    parseSmpteTimecode(
++      `${pad(hours)}:${pad(minutes)}:${pad(seconds)}:${pad(frame)}`,
++      toFps,
++      keep,
++    ) ?? 0
++  return startFrame === 0 && !keep ? null : { startFrame, ...(keep && { dropFrame: true }) }
 +}
 +
 +/** The sequence's own label of timeline frame `frame`. */
