@@ -106,7 +106,7 @@ describe(ImportSignInService.name, () => {
       ownerId,
       provider: 'google-drive',
       roots: [...roots],
-      sealedCredentials: await sealImportCredentials(seal, connectionId, {
+      sealedCredentials: await sealImportCredentials(seal as never, connectionId, {
         refreshToken: 'refresh-secret',
         accountId: 'perm-1',
       }),
