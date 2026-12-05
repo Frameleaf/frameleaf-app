@@ -2184,7 +2184,12 @@ describe(MetadataService.name, () => {
 
       const burstFrame = (
         id: string,
-        extra: Partial<{ stackId: string; stackPrimaryAssetId: string; isLocked: boolean; stackIsAutomatic: boolean }> = {},
+        extra: Partial<{
+          stackId: string;
+          stackPrimaryAssetId: string;
+          isLocked: boolean;
+          stackIsAutomatic: boolean;
+        }> = {},
       ) => ({
         id,
         stackId: extra.stackId ?? null,

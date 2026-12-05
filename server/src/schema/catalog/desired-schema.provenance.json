@@ -1,14 +1,14 @@
 {
-  "sourceCommit": "69d9637bec4208c0949f66f99a9b6ae75c724cea",
+  "sourceCommit": "1987bf93b5e7cf88a41c6a6f1a7bec9e9bf112f5",
   "sourceHashes": {
-    "src/enum.ts": "3ae9134b12467772d407dee97ba6845499b1aef88daf21a5cebce1f8df585cae",
+    "src/enum.ts": "5828f72885efdef4187484f76fdf40dae50df49d3b4af290f3bf23983ba51b2f",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
     "src/library-import/state-schema.ts": "b4d13d8e68b85c68a14257f56062df1f4efdd7a929918f21af225fa6b4998408",
     "src/queue/schema.ts": "a7562b1877064164778469c46c67f4f16c284d7d2e91d27df0e137ff4f587401",
     "src/schema/enums.ts": "3c355b0611a7ee3413946504318563801b71f71de2e006e53d9603a6045f0e6c",
     "src/schema/frameleaf-feature-schema.ts": "44f6925c6ca9189fa8f845b12bb2707bd039929457ba861614b1cf37c84923ae",
     "src/schema/functions.ts": "8ed4b11427fb5adb820920e5d49823430b04f4af922eabccf5de73ff81dd6c80",
-    "src/schema/index.ts": "a6a7d5b72279e1766443b927227000028407aa278f90e4fc4b275e6a88412c8d",
+    "src/schema/index.ts": "86d8b0580d307ee1412c63b85c3b0a888db9a6ffbe49a7278ce6a7bba32fcfc2",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/activity.table.ts": "c64bbf2ac009cea099c9954ecb8109948ecd20d8b2810c3996689da8e1cf936c",
@@ -70,6 +70,7 @@
     "src/schema/tables/asset-view.table.ts": "b5092f3fc59cf93d0ddc84186381f3fd50309d17434a3f32e1774b111fad2c73",
     "src/schema/tables/asset.table.ts": "fe9281d702edfea435485ff9acc05f58e2247fca9fe6ced9da37dcd8dd3475f4",
     "src/schema/tables/assistant-action.table.ts": "8bd089e65b410f597b795cf1b77830ae65d562061ccc335a83b2185c75c21b57",
+    "src/schema/tables/auto-stack-exclusion.table.ts": "699b1cb21e0c3aa2cb9250ccfa0f73bee7572d6e23c58e978fef13b4cdbcea62",
     "src/schema/tables/backup-device.table.ts": "9daba89f4a60d835a39e787e59841ace98f2505a3261a6f5a3065e36c5a7b4d7",
     "src/schema/tables/backup-restore-report.table.ts": "a3a19775b34c67a7d2080a706261f56af46cd7a07052d8f81ff7c875a7b1bb16",
     "src/schema/tables/bookmark-tag.table.ts": "8f60c34f1bca9134da0663af0dbf5ad466b5375f1922d0fa08b9eae6b49c7a5b",
@@ -183,7 +184,7 @@
     "src/schema/tables/source-resource.table.ts": "7ed73669f874473c06033206069335260d596ef0d1920960796a0cac945f4011",
     "src/schema/tables/speech.table.ts": "cb0855fe9463bbb2591c7482cb5ae20559098411cd323e72a73972cdcef5c5da",
     "src/schema/tables/stack-audit.table.ts": "c0f1a2202dabba97fc270ac95c0510dad8f18597abe94a488ba248454076aff1",
-    "src/schema/tables/stack.table.ts": "d4aaadc5c5bcd1b25d49172c7e4d77fb03ed96b558709d3257863e86e0a3c1d5",
+    "src/schema/tables/stack.table.ts": "35a1597ba6cc2f432f2d79921f2b813706764cfe5517a7bbc0ebb35f2a58b9f9",
     "src/schema/tables/studio-export.table.ts": "0144d42cab8d7e03d49c9cfd7428ee4386173b5a5ac0cc42032b68def1b61db4",
     "src/schema/tables/studio-preview.table.ts": "4e3c16975b6382a390f6fa7988c4417ab2b682ca6187e393c9fea676f13c130d",
     "src/schema/tables/studio-project.table.ts": "3ab6a96c1ccaba17b49987d6b1b236d3b0bf6b5513c8d14beadc0ffb1f1cdaff",
@@ -218,6 +219,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "d999f79e2809c9de76aa4c59254eecd7e9a9809a35ab472b8b475273715e006e",
-  "rawMetadataSha256": "13e51dd8418b98b153b5d0770539d2c2c0afdec9541c1179975db41db8597e15"
+  "dumpSha256": "ec3a0b99051c36b1e26f6bf92c84af9d86f4e6fc6c7bcdafebac75054c9490b5",
+  "rawMetadataSha256": "c3f2ece99b0d08b3f9d3b2b1f9f167348b9a3a0cf39c191fae9423d600856c2a"
 }

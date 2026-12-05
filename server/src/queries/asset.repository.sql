@@ -2033,6 +2033,7 @@ select
   "asset"."id",
   "asset"."stackId",
   "stack"."primaryAssetId" as "stackPrimaryAssetId",
+  "stack"."isAutomatic" as "stackIsAutomatic",
   exists (
     select
       1

@@ -79,9 +79,9 @@ describe(pickBestFrame.name, () => {
   });
 
   it('takes the earliest frame on a tie, and when nothing is scored', () => {
-    expect(pickBestFrame([scores('late', 2, { technicalScore: 0.5 }), scores('early', 1, { technicalScore: 0.5 })])).toBe(
-      'early',
-    );
+    expect(
+      pickBestFrame([scores('late', 2, { technicalScore: 0.5 }), scores('early', 1, { technicalScore: 0.5 })]),
+    ).toBe('early');
     expect(pickBestFrame([scores('late', 2), scores('early', 1)])).toBe('early');
   });
 

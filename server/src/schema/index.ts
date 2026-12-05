@@ -52,7 +52,6 @@ import { AlbumCleanupSnapshotTable } from 'src/schema/tables/album-cleanup-snaps
 import { AlbumClosureTable } from 'src/schema/tables/album-closure.table.js';
 import { AlbumFolderVersionTable } from 'src/schema/tables/album-folder-version.table.js';
 import { AlbumRecentUseTable } from 'src/schema/tables/album-recent-use.table.js';
-import { AutoStackExclusionTable } from 'src/schema/tables/auto-stack-exclusion.table.js';
 import {
   AlbumSuggestionAutoAddTable,
   AlbumSuggestionDismissalTable,
@@ -113,6 +112,7 @@ import { AssetVideoFingerprintTable } from 'src/schema/tables/asset-video-finger
 import { AssetViewTable } from 'src/schema/tables/asset-view.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { AssistantActionTable } from 'src/schema/tables/assistant-action.table.js';
+import { AutoStackExclusionTable } from 'src/schema/tables/auto-stack-exclusion.table.js';
 import { BackupDeviceTable, BackupReconciliationTable } from 'src/schema/tables/backup-device.table.js';
 import { BackupRestoreReportTable } from 'src/schema/tables/backup-restore-report.table.js';
 import { BookmarkTagTable } from 'src/schema/tables/bookmark-tag.table.js';
@@ -866,7 +866,6 @@ export interface DB extends QueueDatabase {
   bookmark: BookmarkTable;
   album_bookmark: AlbumBookmarkTable;
   album_recent_use: AlbumRecentUseTable;
-  auto_stack_exclusion: AutoStackExclusionTable;
   album_change_run: AlbumChangeRunTable;
   album_change: AlbumChangeTable;
   album_cleanup_apply: AlbumCleanupApplyTable;

@@ -53,10 +53,9 @@ import { ImmichTags, SidecarTags } from 'src/repositories/metadata.repository.js
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
-import { AUTO_STACK_VERSION } from 'src/utils/auto-stack.js';
-import { getPreferences } from 'src/utils/preferences.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getAssetFiles } from 'src/utils/asset.util.js';
+import { AUTO_STACK_VERSION } from 'src/utils/auto-stack.js';
 import { resolveCameraIdentification } from 'src/utils/camera-identification.js';
 import { PHOTOGRAPHY_INTAKE_CREDITS_KEY, captureDetails } from 'src/utils/capture-details.js';
 import { dateFromFileName, namedDate } from 'src/utils/date-doctor.js';
@@ -72,6 +71,7 @@ import { detectMediaKinds } from 'src/utils/media-kinds.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { isFaceImportEnabled } from 'src/utils/misc.js';
 import { photoGpsAccuracy } from 'src/utils/photo-locations.js';
+import { getPreferences } from 'src/utils/preferences.js';
 import { normalizeTagValue, upsertTags } from 'src/utils/tag.js';
 import { detectVideoProjection, isStitchedVideoProjection, planVideoStitch } from 'src/utils/video-360.js';
 

@@ -55,19 +55,14 @@ export type AutoStackScores = {
  * FL-953: a photo taken out of a stack by its owner is remembered, so automatic stacking never puts it back.
  * `assetIds` narrows it to the photos taken out; without it, every member of `stackIds` is remembered.
  */
+// auto_stack_exclusion stays out of the DB type, which is at TypeScript's union limit (TS2590): plain SQL here
 const rememberUnstacked = (tx: Transaction<DB>, stackIds: string[], assetIds?: string[]) =>
-  tx
-    .insertInto('auto_stack_exclusion')
-    .columns(['assetId'])
-    .expression((eb) =>
-      eb
-        .selectFrom('asset')
-        .select('asset.id')
-        .where('asset.stackId', 'in', stackIds)
-        .$if(!!assetIds, (qb) => qb.where('asset.id', 'in', assetIds!)),
-    )
-    .onConflict((oc) => oc.column('assetId').doNothing())
-    .execute();
+  sql`
+    INSERT INTO auto_stack_exclusion ("assetId")
+    SELECT id FROM asset
+    WHERE "stackId" = ANY(${stackIds}::uuid[]) ${assetIds ? sql`AND id = ANY(${assetIds}::uuid[])` : sql``}
+    ON CONFLICT ("assetId") DO NOTHING
+  `.execute(tx);
 
 export interface StackSearch extends HiddenContentQueryOptions, LockedVisibilityOptions {
   ownerId: string;
@@ -680,7 +675,9 @@ export class StackRepository {
 
   /** FL-953: the owner's automatic stacks whose top photo automatic stacking still picks (the owner has not). */
   @GenerateSql({ params: [DummyValue.UUID] })
-  async getAutoPickedStacks(ownerId: string): Promise<Array<{ id: string; primaryAssetId: string; assetIds: string[] }>> {
+  async getAutoPickedStacks(
+    ownerId: string,
+  ): Promise<Array<{ id: string; primaryAssetId: string; assetIds: string[] }>> {
     const { rows } = await sql<{ id: string; primaryAssetId: string; assetIds: string[] }>`
       SELECT st.id, st."primaryAssetId", json_agg(a.id ORDER BY a."fileCreatedAt", a.id) AS "assetIds"
       FROM stack st
@@ -708,11 +705,9 @@ export class StackRepository {
   @GenerateSql({ params: [[DummyValue.UUID]] })
   async getUnstackedAssetIds(assetIds: string[]): Promise<string[]> {
     if (assetIds.length === 0) return [];
-    const rows = await this.db
-      .selectFrom('auto_stack_exclusion')
-      .select('assetId')
-      .where('assetId', 'in', assetIds)
-      .execute();
+    const { rows } = await sql<{ assetId: string }>`
+      SELECT "assetId" FROM auto_stack_exclusion WHERE "assetId" = ANY(${assetIds}::uuid[])
+    `.execute(this.db);
     return rows.map((row) => row.assetId);
   }
 }

@@ -42,7 +42,7 @@ export const groupAutoStacks = (candidates: readonly AutoStackCandidate[]): stri
       let run: string[] = [];
       for (const { id } of group) {
         const similarity = byId.get(id)!.prevSimilarity;
-        if (run.length > 0 && !(similarity !== null && similarity > AUTO_STACK_SIMILARITY)) {
+        if (run.length > 0 && (similarity === null || !(similarity > AUTO_STACK_SIMILARITY))) {
           stacks.push(run);
           run = [];
         }

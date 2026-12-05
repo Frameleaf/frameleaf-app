@@ -68,7 +68,13 @@ describe(AutoStackService.name, () => {
 
     await sut.handleAutoStack({ userId });
 
-    expect(mocks.stack.update).toHaveBeenCalledWith('stack-1', { primaryAssetId: 'b' }, {}, undefined, expect.any(Function));
+    expect(mocks.stack.update).toHaveBeenCalledWith(
+      'stack-1',
+      { primaryAssetId: 'b' },
+      {},
+      undefined,
+      expect.any(Function),
+    );
   });
 
   it('removes only automatic stacks when the setting is off, without remembering them as unstacked', async () => {
