@@ -156,6 +156,11 @@ async function finished(id, what) {
         report.refusals.push({ path: `${what}:${op.step}`, code: op.error, detail: op.detail });
         throw Object.assign(new Error(`${what} failed at ${op.step}: ${op.error} ${op.detail ?? ''}`), { fatal: true });
       }
+      // An update that could not go ahead puts the previous release back and ends complete with a reason.
+      if (op.state === 'complete' && op.error) {
+        report.refusals.push({ path: `${what}:cancelled`, code: op.error, detail: op.detail });
+        throw Object.assign(new Error(`${what} was cancelled: ${op.error} ${op.detail ?? ''}`), { fatal: true });
+      }
       return op.state === 'complete' && op;
     },
     3600,
@@ -167,6 +172,16 @@ async function served() {
   return `${v.major}.${v.minor}.${v.patch}`;
 }
 const bare = (tag) => tag.replace(/^frameleaf-v/, '').replace(/-.*$/, '');
+/** Orders release tags by version; a `-N` rebuild comes after its plain tag. */
+function compareVersions(a, b) {
+  const parts = (tag) => {
+    const [version, build] = tag.replace(/^frameleaf-v/, '').split('-');
+    return [...version.split('.').map(Number), Number(build ?? 0) || 0];
+  };
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+}
 /** SQL in the installed database container (found by its compose labels, not by name). */
 const sql = (query) =>
   host(
@@ -244,10 +259,13 @@ EOF
   });
 
   // ---------- 3. Install the release before the newest ----------
-  const releases = await call('releases');
-  const from = process.env.FROM_TAG ?? releases[1]?.tag;
-  const to = process.env.TO_TAG ?? releases[0]?.tag;
-  assert.ok(from && to && from !== to, `need two releases, Manager offers ${JSON.stringify(releases.map((r) => r.tag))}`);
+  // Manager lists releases by publish date: order them by version, and take the newest and the newest of an
+  // earlier version (a `-2` rebuild of the same version runs no library check and proves nothing here).
+  const offered = (await call('releases')).map((r) => r.tag).sort((a, b) => compareVersions(b, a));
+  const to = process.env.TO_TAG ?? offered[0];
+  const from = process.env.FROM_TAG ?? offered.find((tag) => compareVersions(tag, to) < 0 && bare(tag) !== bare(to));
+  assert.ok(from && to, `need two releases, Manager offers ${JSON.stringify(offered)}`);
+  assert.ok(compareVersions(to, from) > 0 && bare(from) !== bare(to), `${to} must be a newer version than ${from}`);
   Object.assign(report, { from, to });
   const review = await step(`review a new library on ${from}`, async () => {
     const value = await call('review', {
@@ -278,8 +296,6 @@ EOF
   const upload = async (seed) => {
     const form = new FormData();
     form.set('assetData', new Blob([png(seed)], { type: 'image/png' }), `IMG_${2000 + seed}.png`);
-    form.set('deviceAssetId', `rollback-qa-${seed}`);
-    form.set('deviceId', 'rollback-qa');
     form.set('fileCreatedAt', new Date(Date.UTC(2024, seed % 12, 1)).toISOString());
     form.set('fileModifiedAt', new Date(Date.UTC(2024, seed % 12, 1)).toISOString());
     return (await app('assets', { token, form })).id;
@@ -355,12 +371,16 @@ EOF
     assert.equal(dashboard.installation.release, from);
     // One release back only: the offer is gone once used.
     assert.equal(dashboard.rollback, null);
-    // Only one version ran: one server container, on the previous release's image.
+    // Only one version ran: one server container, running the image the restored compose.json names.
     const servers = host(`docker ps -a --filter label=com.docker.compose.service=frameleaf-server --format '{{.Image}} {{.State}}'`)
       .trim().split('\n').filter(Boolean);
     report.servers = servers;
     assert.equal(servers.length, 1, servers.join('; '));
     assert.match(servers[0], / running$/);
+    const compose = JSON.parse(host(`cat ${STATE}/stack/compose.json`));
+    const image = host(`docker inspect --format '{{.Config.Image}}' $(docker ps -aq --filter label=com.docker.compose.service=frameleaf-server)`).trim();
+    report.serverImage = image;
+    assert.equal(image, compose.services['frameleaf-server'].image);
     // The newer release's database folder is kept, beside the restored one.
     const databasesAfter = host(`ls ${FOLDERS.database}`).trim().split('\n').filter(Boolean);
     report.databaseFolders = { before: databasesBefore, after: databasesAfter };

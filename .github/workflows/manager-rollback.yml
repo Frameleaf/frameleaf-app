@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: manager-rollback-${{ github.ref }}
+  group: manager-rollback-${{ github.ref }}-${{ inputs.from_tag }}-${{ inputs.to_tag }}
   cancel-in-progress: true
 jobs:
   rollback:
