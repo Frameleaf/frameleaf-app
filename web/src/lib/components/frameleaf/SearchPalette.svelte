@@ -1759,8 +1759,8 @@
     border: 1px solid var(--sp-edge);
     border-radius: 20px;
     box-shadow:
-      0 30px 120px #000a,
-      inset 0 1px 0 #ffffff14;
+      0 30px 120px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--fl-viewer-text) 8%, transparent);
     font-size: 13px;
     animation: sp-in var(--fl-duration-dock) var(--fl-spring) both;
   }
@@ -1791,7 +1791,7 @@
     }
   }
   .search-palette::backdrop {
-    background: #0005;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 33%, transparent);
     backdrop-filter: blur(10px);
   }
   @supports (corner-shape: squircle) {
@@ -1857,8 +1857,8 @@
   .sp-field {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 14px 14px var(--fl-space-3) 18px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4) var(--fl-space-4) var(--fl-space-3) var(--fl-space-5);
     border-bottom: 1px solid var(--sp-edge);
     color: var(--fl-muted);
   }
@@ -1867,13 +1867,13 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
   }
   .sp-tokens input {
     flex: 1;
     min-width: 180px;
-    padding: 6px 0;
+    padding: var(--fl-space-2) 0;
     border: 0;
     border-radius: 0;
     outline: 0;
@@ -1889,7 +1889,7 @@
     place-items: center;
     border: 0;
     background: transparent;
-    padding: 2px;
+    padding: var(--fl-space-half);
     border-radius: 4px;
   }
   .sp-icon-button {
@@ -1911,9 +1911,9 @@
   .sp-mode > button {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     height: 32px;
-    padding: 0 9px 0 11px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--sp-edge);
     border-radius: var(--fl-radius-control-compact);
     background: transparent;
@@ -1926,7 +1926,7 @@
     z-index: 3;
     display: grid;
     min-width: 200px;
-    padding: 6px;
+    padding: var(--fl-space-2);
     border: 1px solid var(--sp-edge);
     border-radius: var(--fl-radius-control);
     background: color-mix(in srgb, var(--fl-panel) 92%, transparent);
@@ -1936,8 +1936,8 @@
   .sp-menu button {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: var(--fl-space-2) 10px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 0;
     border-radius: 7px;
     background: transparent;
@@ -1950,9 +1950,9 @@
   .sp-advanced-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     height: 32px;
-    padding: 0 11px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid transparent;
     border-radius: 8px;
     background: transparent;
@@ -1973,19 +1973,19 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px 14px;
-    padding: 10px 18px;
+    gap: var(--fl-space-3) var(--fl-space-4);
+    padding: var(--fl-space-3) var(--fl-space-5);
     border-bottom: 1px solid var(--sp-edge);
   }
   .sp-scope {
     display: inline-flex;
-    padding: 2px;
+    padding: var(--fl-space-half);
     border-radius: var(--fl-radius-control-compact);
     background: var(--sp-row);
   }
   .sp-scope button {
     display: flex;
-    gap: 6px;
+    gap: var(--fl-space-2);
     align-items: baseline;
     /* The label and its count share a baseline, and the line sits in the middle of the 44/48px
        target (tokens.css) rather than at its top. */
@@ -2006,7 +2006,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .sp-understood > span {
     color: var(--fl-muted);
@@ -2014,7 +2014,7 @@
   .sp-understood button {
     display: inline-flex;
     gap: var(--fl-space-1);
-    padding: 3px 6px 3px 9px;
+    padding: var(--fl-space-1) var(--fl-space-2) var(--fl-space-1) var(--fl-space-3);
     border: 1px dashed var(--sp-edge);
     border-radius: 999px;
   }
@@ -2025,7 +2025,7 @@
   }
   .sp-note-row {
     margin: 0;
-    padding: var(--fl-space-2) 18px;
+    padding: var(--fl-space-2) var(--fl-space-5);
     font-size: 12px;
     color: var(--fl-muted);
     border-bottom: 1px solid var(--sp-edge);
@@ -2033,7 +2033,7 @@
 
   /* syntax help */
   .sp-help {
-    padding: var(--fl-space-3) 18px 14px;
+    padding: var(--fl-space-3) var(--fl-space-5) var(--fl-space-4);
     border-bottom: 1px solid var(--sp-edge);
     background: var(--sp-row);
   }
@@ -2050,7 +2050,7 @@
     display: flex;
     justify-content: space-between;
     gap: var(--fl-space-2);
-    padding: 5px var(--fl-space-2);
+    padding: var(--fl-space-2);
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -2066,7 +2066,7 @@
   /* body */
   .sp-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) 312px;
     min-height: 0;
     flex: 1;
   }
@@ -2080,17 +2080,17 @@
   }
   .sp-results {
     overflow: auto;
-    padding: 14px 18px;
+    padding: var(--fl-space-4) var(--fl-space-5);
     display: grid;
     align-content: start;
-    gap: 18px;
+    gap: var(--fl-space-5);
   }
   .sp-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 36px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: 8px;
     cursor: pointer;
   }
@@ -2153,7 +2153,7 @@
     gap: var(--fl-space-2);
     min-height: 36px;
     margin: 0;
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     color: var(--fl-muted);
   }
   .sp-failed {
@@ -2182,7 +2182,7 @@
   .sp-link {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     border: 0;
     background: transparent;
     color: var(--fl-accent) !important;
@@ -2194,7 +2194,7 @@
   .sp-hits {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .sp-hit {
     position: relative;
@@ -2234,8 +2234,8 @@
     position: absolute;
     right: 5px;
     bottom: 5px;
-    color: #fff;
-    filter: drop-shadow(0 1px 3px #000a);
+    color: var(--fl-viewer-text);
+    filter: drop-shadow(0 1px 3px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent));
   }
   .sp-hit.active {
     outline-color: var(--fl-accent);
@@ -2275,7 +2275,7 @@
   .sp-people button {
     display: grid;
     justify-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     border: 0;
     background: transparent;
     /* The name keeps its room inside the hover plate; the faces stay as far apart as they were. */
@@ -2297,8 +2297,8 @@
   .sp-footer {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 10px 14px 10px 18px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4) var(--fl-space-3) var(--fl-space-5);
     border-top: 1px solid var(--sp-edge);
   }
   .sp-keys {
@@ -2319,9 +2319,9 @@
   .sp-primary {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     height: 34px;
-    padding: 0 14px;
+    padding: 0 var(--fl-space-4);
     border-radius: 10px;
     font-weight: 600;
     white-space: nowrap;
@@ -2367,7 +2367,7 @@
       justify-content: center;
     }
     .sp-mode > button {
-      gap: 2px;
+      gap: var(--fl-space-half);
       padding: 0 var(--fl-space-2);
     }
   }

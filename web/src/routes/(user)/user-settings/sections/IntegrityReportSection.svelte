@@ -356,7 +356,7 @@
   .button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     text-decoration: none;
   }
   /* Every control in the heading's row the same height: the link buttons too. */
@@ -364,7 +364,7 @@
     min-height: var(--fl-control-height);
   }
   .row-actions .button {
-    padding: 5px 9px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     font-size: var(--fl-font-small);
   }
   .button.danger {
@@ -383,7 +383,7 @@
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
-    padding: 6px 9px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     font: inherit;
   }
   .count {
@@ -403,11 +403,11 @@
     text-align: start;
     color: var(--fl-muted);
     font-weight: 500;
-    padding: var(--fl-space-2) 6px;
+    padding: var(--fl-space-2);
     border-bottom: 1px solid var(--fl-border);
   }
   td {
-    padding: var(--fl-space-2) 6px;
+    padding: var(--fl-space-2);
     border-bottom: 1px solid var(--fl-border);
     vertical-align: middle;
   }
@@ -429,7 +429,7 @@
     width: 1px;
     height: 1px;
     padding: 0;
-    margin: -1px;
+    margin: -1px; /* fl-tokens-allow: hairline under the 2px step */
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;

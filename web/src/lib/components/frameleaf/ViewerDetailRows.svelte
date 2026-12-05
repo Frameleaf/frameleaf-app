@@ -184,7 +184,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 32px;
     color: var(--fl-viewer-muted);
     font-size: var(--fl-font-small);

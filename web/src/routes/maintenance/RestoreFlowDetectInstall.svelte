@@ -148,7 +148,7 @@
   .checks li {
     display: grid;
     grid-template-columns: 20px 1fr;
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-items: start;
   }
   .checks li[data-tone='ok'] :global(svg) {
@@ -172,7 +172,7 @@
   .button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .refresh {
     justify-self: start;

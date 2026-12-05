@@ -18,6 +18,7 @@ import type {
   Track,
   TrackChild,
 } from 'src/utils/studio-interchange/model.js';
+import { seconds } from 'src/utils/studio-interchange/model.js';
 import {
   InterchangeNotice,
   InterchangeReadError,
@@ -319,7 +320,8 @@ export const readOtio = (bytes: Buffer | string): InterchangeProject => {
     const own =
       isObject(source.metadata) && isObject(source.metadata.frameleaf) ? source.metadata.frameleaf : undefined;
     const canvas = isObject(own?.canvas) ? own.canvas : undefined;
-    const rate = time(source.global_start_time)?.rate ?? firstRate(tracks) ?? 24;
+    const globalStart = time(source.global_start_time);
+    const rate = globalStart?.rate ?? firstRate(tracks) ?? 24;
     const markers = markersOf(stack?.markers);
     return [
       {
@@ -328,6 +330,15 @@ export const readOtio = (bytes: Buffer | string): InterchangeProject => {
         canvas: { width: Number(canvas?.width) || 1920, height: Number(canvas?.height) || 1080 },
         tracks,
         ...(markers.length > 0 && { markers }),
+        // FL-1560: OpenTimelineIO keeps the timeline's start timecode as its global start time. Like
+        // OpenTimelineIO's own timecode, 29.97 and 59.94 read as drop-frame.
+        ...(globalStart &&
+          globalStart.value > 0 && {
+            startTimecode: {
+              seconds: seconds(globalStart),
+              ...([29.97, 59.94].includes(Math.round(globalStart.rate * 100) / 100) && { dropFrame: true }),
+            },
+          }),
         ...(isObject(source.metadata) && { metadata: source.metadata }),
       },
     ];

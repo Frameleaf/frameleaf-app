@@ -63,7 +63,7 @@
     width: 100%;
     max-width: 380px;
     margin: 0 auto;
-    padding: 36px 28px;
+    padding: var(--fl-space-10) var(--fl-space-8);
     text-align: center;
     color: var(--fl-muted);
     background: var(--fl-panel);

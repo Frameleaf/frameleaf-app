@@ -141,12 +141,14 @@ bounding set to CHOWN, DAC_OVERRIDE and FOWNER and sets `no-new-privs` itself.
   `frameleaf-manager.hexos.json`, image `:latest`; the NAS packages artifact carries
   the same file at `manager/hexos/frameleaf-manager.hexos.json`. In HexOS, turn on
   Dev Mode in Preferences, choose **Custom Install** in Apps and paste it.
-- **App catalog:** `manager/hexos/frameleaf.json` is the same script with only the
-  image tag set to that Manager release (`manager-vX.Y.Z`). The catalog validator
-  refuses `latest` on a public app; the owner approved this one pinned copy
-  (FL-1111). Copy it into a fork of
-  [eshtek/hexos-app-catalog](https://github.com/eshtek/hexos-app-catalog) as
-  `frameleaf.json`, run `bun _lib/validate.ts` there and open a pull request that
+- **App catalog:** `manager/hexos/frameleaf.json` is the same script with the
+  image tag set to that Manager release (`manager-vX.Y.Z`) and the icon and
+  screenshots pointed at `frameleaf/`, because the catalog only serves pictures kept
+  in its own repository. The catalog validator refuses `latest` on a public app; the
+  owner approved this one pinned copy (FL-1111). Copy `frameleaf.json` and the
+  `frameleaf/` folder (icon and screenshots from `packaging/nas/hexos/frameleaf/`)
+  into the root of a fork of
+  [eshtek/hexos-app-catalog](https://github.com/eshtek/hexos-app-catalog), run `bun _lib/validate.ts` there and open a pull request that
   explains the Docker socket and `/proc/1/mountinfo` mounts. After it is accepted,
   the catalog's image watcher opens its own pull requests for later `manager-v`
   tags; submit again only when the script itself changes.

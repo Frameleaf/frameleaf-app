@@ -203,7 +203,7 @@
   }
   .missing > :global(svg) {
     flex: none;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
   }
   input[type='range'] {
     width: 100%;

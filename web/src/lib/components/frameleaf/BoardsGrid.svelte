@@ -439,7 +439,7 @@
     position: absolute;
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--fl-space-half);
     border-radius: var(--fl-radius-pill);
     color: white;
     font-size: var(--fl-font-micro);
@@ -448,13 +448,13 @@
   .bg-badge {
     top: var(--fl-space-2);
     right: var(--fl-space-2);
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     background: rgb(0 0 0 / 0.6);
   }
   .bg-rating {
     right: var(--fl-space-2);
     bottom: var(--fl-space-2);
-    padding: 2px 6px;
+    padding: var(--fl-space-half) var(--fl-space-2);
     background: rgb(0 0 0 / 0.55);
     color: var(--fl-warning);
   }

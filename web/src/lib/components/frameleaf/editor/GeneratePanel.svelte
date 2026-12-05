@@ -714,8 +714,8 @@
     position: absolute;
     width: 20px;
     height: 20px;
-    margin: -10px 0 0 -10px;
-    border: 2px solid #fff;
+    margin: calc(-1 * var(--fl-space-3)) 0 0 calc(-1 * var(--fl-space-3));
+    border: 2px solid var(--fl-viewer-text);
     border-radius: 50%;
     background: var(--fl-accent);
     box-shadow: 0 0 0 1px rgb(0 0 0 / 40%);
@@ -735,7 +735,7 @@
     line-height: 1.45;
   }
   .gn-runs > :global(svg) {
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-accent);
   }
   .gn-runs.is-warn > :global(svg) {

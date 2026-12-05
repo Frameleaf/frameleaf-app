@@ -200,7 +200,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--fl-space-4);
-    margin-bottom: 14px;
+    margin-bottom: var(--fl-space-4);
     flex-wrap: wrap;
   }
   .mt-card-title h2 {
@@ -216,14 +216,14 @@
     max-width: 40rem;
   }
   h3 {
-    margin: var(--fl-space-5) 0 6px;
+    margin: var(--fl-space-5) 0 var(--fl-space-2);
     font-size: 14px;
     font-weight: 600;
   }
   .button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     text-decoration: none;
   }
   .mt-grid {
@@ -234,7 +234,7 @@
   .mt-check {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--fl-space-3);
     padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -243,7 +243,7 @@
   .mt-check header {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     color: var(--fl-muted);
   }
   .mt-check header strong {
@@ -279,7 +279,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--fl-space-2);
-    padding: var(--fl-space-1) 10px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -310,7 +310,7 @@
     display: grid;
     grid-template-columns: 22px minmax(0, 1.6fr) minmax(0, 1fr) auto;
     align-items: center;
-    gap: 14px;
+    gap: var(--fl-space-4);
     padding: var(--fl-space-3) 0;
     border-top: 1px solid var(--fl-border);
     font-size: var(--fl-font-small);
@@ -333,9 +333,9 @@
   .mt-sev {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 28px;
-    padding: 2px 10px;
+    padding: var(--fl-space-half) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     border: 1px solid var(--fl-border);
     font-size: var(--fl-font-micro);

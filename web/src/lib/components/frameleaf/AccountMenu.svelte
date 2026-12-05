@@ -381,7 +381,7 @@
   }
   .cloud-pill {
     margin-inline-start: auto;
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-accent-soft);
     color: var(--fl-accent);
@@ -467,7 +467,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   /* design/frameleaf/template/src/system.css `.account-tag`, auth.css `.supporter-badge`. */
   .account-tag {
@@ -482,13 +482,13 @@
   .supporter-badge {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     font-weight: 600;
     color: var(--fl-accent);
     background: var(--fl-accent-soft);
     border-radius: var(--fl-radius-pill);
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
   }
   hr {
     margin: 0.25rem 0;

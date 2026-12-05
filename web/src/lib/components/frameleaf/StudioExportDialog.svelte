@@ -1373,7 +1373,7 @@
   .delivery-pick {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .delivery-status,
   .delivery-here {
@@ -1429,9 +1429,9 @@
   .shape {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 48px;
-    padding: 10px var(--fl-space-3);
+    padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
@@ -1544,8 +1544,8 @@
   .segmented {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: 2px;
-    padding: 2px;
+    gap: var(--fl-space-half);
+    padding: var(--fl-space-half);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-canvas);

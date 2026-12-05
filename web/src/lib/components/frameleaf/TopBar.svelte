@@ -785,9 +785,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
+    gap: var(--fl-space-2);
     height: 100%;
-    padding: 0 11px;
+    padding: 0 var(--fl-space-3);
     border: 0;
     border-radius: inherit;
     background: none;

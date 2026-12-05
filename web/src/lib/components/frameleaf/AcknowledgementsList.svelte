@@ -158,7 +158,7 @@
     font-size: var(--fl-font-small);
   }
   h4 {
-    margin: var(--fl-space-3) 0 6px;
+    margin: var(--fl-space-3) 0 var(--fl-space-2);
     color: var(--fl-muted);
     font-weight: 600;
   }
@@ -175,7 +175,7 @@
   }
   .ack-row {
     display: grid;
-    gap: 1px;
+    gap: 1px; /* fl-tokens-allow: hairline under the 2px step */
   }
   .ack-row a {
     color: inherit;
@@ -200,7 +200,7 @@
     max-height: 240px;
     overflow: auto;
     white-space: pre-wrap;
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     padding: var(--fl-space-2);
     border-radius: var(--fl-radius-card);
     background: var(--fl-canvas);

@@ -31,16 +31,16 @@
   .fl-skeleton-title {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     box-sizing: border-box;
-    padding: 0 0 6px;
+    padding: 0 0 var(--fl-space-2);
     color: var(--fl-text);
   }
   .fl-skeleton-select {
     flex-shrink: 0;
     width: 32px;
     height: 32px;
-    margin-inline-start: -6px;
+    margin-inline-start: -6px; /* fl-tokens-allow: matches the group header, (32 - 20) / 2 */
   }
   .fl-skeleton-name {
     overflow: hidden;
@@ -57,7 +57,7 @@
     .fl-skeleton-select {
       width: 36px;
       height: 36px;
-      margin-inline-start: -8px;
+      margin-inline-start: calc(-1 * var(--fl-space-2));
     }
   }
   /*

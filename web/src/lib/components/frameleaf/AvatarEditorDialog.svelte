@@ -391,7 +391,7 @@
   }
   .avatar-choices {
     display: grid;
-    gap: 14px;
+    gap: var(--fl-space-4);
     align-content: start;
   }
   .avatar-choices h3 {

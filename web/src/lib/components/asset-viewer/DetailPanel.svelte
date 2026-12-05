@@ -405,7 +405,7 @@
   .fl-info :global(.fl-info-heading) {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     margin: 0;
     color: var(--fl-viewer-muted);
     font-size: var(--fl-font-micro);
@@ -427,7 +427,7 @@
     width: calc(100% + 16px);
     min-height: 52px;
     margin: 0 calc(-1 * var(--fl-space-2));
-    padding: 6px var(--fl-space-2);
+    padding: var(--fl-space-2);
     border-radius: var(--fl-radius-control);
     color: var(--fl-viewer-text);
     text-decoration: none;
@@ -449,7 +449,7 @@
   .fl-info-albums span {
     display: grid;
     flex: 1;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .fl-info-albums strong {

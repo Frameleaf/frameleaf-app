@@ -620,7 +620,7 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1rem;
-    margin: var(--fl-space-1) 0 18px;
+    margin: var(--fl-space-1) 0 var(--fl-space-5);
   }
   .fc-restore-stats div {
     padding-inline-start: 1.125rem;

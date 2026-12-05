@@ -40,7 +40,7 @@
   }
   .icon {
     display: inline-flex;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-accent);
   }
   .is-not .icon {
@@ -48,7 +48,7 @@
   }
   small {
     display: block;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
