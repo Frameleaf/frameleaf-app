@@ -1022,9 +1022,9 @@
     z-index: 7;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     max-width: min(650px, calc(100% - 36px));
-    padding: 5px 8px 5px 14px;
+    padding: 5px var(--fl-space-2) 5px 14px;
     background: color-mix(in srgb, var(--fl-warning) 18%, var(--fl-viewer-panel));
     color: var(--fl-viewer-text);
     border: 1px solid color-mix(in srgb, var(--fl-warning) 45%, transparent);

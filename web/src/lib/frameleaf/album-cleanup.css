@@ -12,9 +12,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
   align-items: center;
-  gap: 32px;
-  padding: 24px;
-  margin-bottom: 24px;
+  gap: var(--fl-space-8);
+  padding: var(--fl-space-6);
+  margin-bottom: var(--fl-space-6);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -22,7 +22,7 @@
 }
 .ac-banner-copy {
   display: grid;
-  gap: 12px;
+  gap: var(--fl-space-3);
   justify-items: start;
   min-width: 0;
 }
@@ -43,7 +43,7 @@
 .ac-eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   margin: 0;
   color: var(--fl-accent-strong, var(--fl-accent));
   font-size: var(--fl-font-callout);
@@ -52,8 +52,8 @@
 .ac-banner-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--fl-space-2);
+  margin-top: var(--fl-space-1);
 }
 
 /* ---- the picture: messy names on the left, tidy collections on the right ---- */
@@ -61,7 +61,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: var(--fl-space-4);
   min-width: 0;
 }
 .ac-pile {
@@ -72,10 +72,10 @@
 .ac-pile-card {
   position: absolute;
   display: grid;
-  gap: 4px;
+  gap: var(--fl-space-1);
   width: 74%;
   max-width: 160px;
-  padding: 6px 4px 4px;
+  padding: 6px var(--fl-space-1) var(--fl-space-1);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   box-shadow: var(--fl-shadow-1);
@@ -93,7 +93,7 @@
 .ac-pile-card small {
   order: -1;
   overflow: hidden;
-  padding: 0 4px;
+  padding: 0 var(--fl-space-1);
   color: var(--fl-text);
   font-size: var(--fl-font-micro);
   text-overflow: ellipsis;
@@ -135,15 +135,15 @@
 }
 .ac-tidy {
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
   min-width: 0;
 }
 .ac-tidy-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   min-width: 0;
-  padding: 8px;
+  padding: var(--fl-space-2);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
 }
@@ -199,9 +199,9 @@
 .ac-back {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   min-height: 36px;
-  margin-bottom: 8px;
+  margin-bottom: var(--fl-space-2);
   padding: 0;
   border: 0;
   background: none;
@@ -215,8 +215,8 @@
 }
 .ac-head {
   display: grid;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: var(--fl-space-2);
+  margin-bottom: var(--fl-space-4);
 }
 .ac-head h1 {
   margin: 0;
@@ -231,23 +231,23 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
-  margin-bottom: 24px;
+  gap: var(--fl-space-2) var(--fl-space-4);
+  margin-bottom: var(--fl-space-6);
   color: var(--fl-muted);
 }
 dl.ac-stats {
   display: grid;
   grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 0 0 24px;
+  gap: var(--fl-space-3);
+  margin: 0 0 var(--fl-space-6);
   padding: 0;
   border: 0;
 }
 .ac-stat {
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-content: start;
-  padding: 16px;
+  padding: var(--fl-space-4);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
   border: 1px solid var(--fl-border);
@@ -259,7 +259,7 @@ dl.ac-stats {
 .ac-stat dd {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   margin: 0;
   color: var(--fl-muted);
   font-size: 24px;
@@ -280,10 +280,10 @@ dl.ac-stats {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
   align-items: start;
-  gap: 24px;
+  gap: var(--fl-space-6);
 }
 .ac-rules-panel {
-  padding: 16px;
+  padding: var(--fl-space-4);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -296,9 +296,9 @@ dl.ac-stats {
 }
 .ac-rules-panel section {
   display: grid;
-  gap: 12px;
-  padding-top: 16px;
-  margin-top: 16px;
+  gap: var(--fl-space-3);
+  padding-top: var(--fl-space-4);
+  margin-top: var(--fl-space-4);
   border-top: 1px solid var(--fl-border);
 }
 .ac-rules-panel h2 {
@@ -309,17 +309,17 @@ dl.ac-stats {
 .ac-delims {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .ac-delim {
   position: relative;
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
-  column-gap: 8px;
+  column-gap: var(--fl-space-2);
   min-height: 52px;
   margin: 0;
-  padding: 8px;
+  padding: var(--fl-space-2);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   cursor: pointer;
@@ -351,13 +351,13 @@ dl.ac-stats {
 }
 .ac-delim-add {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .ac-delim-add input {
   flex: 1;
   min-width: 0;
   height: 36px;
-  padding: 0 12px;
+  padding: 0 var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-sm);
   background: var(--fl-canvas);
@@ -371,14 +371,14 @@ dl.ac-stats {
 }
 .ac-choices {
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .ac-choice,
 .ac-switch {
   display: flex;
   flex-direction: row;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--fl-space-2);
   margin: 0;
   cursor: pointer;
 }
@@ -406,14 +406,14 @@ dl.ac-stats {
 }
 .ac-field {
   display: grid;
-  gap: 4px;
+  gap: var(--fl-space-1);
   margin: 0;
   font-size: var(--fl-font-size);
 }
 .ac-field select {
   width: 100%;
   height: 36px;
-  padding: 0 8px;
+  padding: 0 var(--fl-space-2);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-sm);
   background: var(--fl-canvas);
@@ -427,13 +427,13 @@ dl.ac-stats {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--fl-space-3);
+  margin-bottom: var(--fl-space-3);
 }
 .ac-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--fl-space-2);
   margin: 0;
 }
 .ac-tabs button {
@@ -457,24 +457,24 @@ dl.ac-stats {
   color: var(--fl-canvas);
 }
 .ac-tabs small {
-  margin-inline-start: 4px;
+  margin-inline-start: var(--fl-space-1);
   font-size: var(--fl-font-small);
   opacity: 0.7;
 }
 .ac-main-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .ac-search {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   width: 220px;
   height: 36px;
   margin: 0;
-  padding: 0 12px;
+  padding: 0 var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-sm);
   background: var(--fl-canvas);
@@ -482,7 +482,7 @@ dl.ac-stats {
 }
 .ac-search.wide {
   width: 100%;
-  margin-bottom: 12px;
+  margin-bottom: var(--fl-space-3);
 }
 .ac-search input {
   flex: 1;
@@ -516,9 +516,10 @@ dl.ac-stats {
 .ac-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   min-height: 52px;
-  padding: 8px 12px 8px calc(12px + var(--depth, 0) * 24px);
+  padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-2)
+    calc(var(--fl-space-3) + var(--depth, 0) * var(--fl-space-6));
   border-bottom: 1px solid var(--fl-border);
 }
 .ac-tree > :last-child {
@@ -572,7 +573,7 @@ button.ac-chevron:hover {
 .ac-row-text input {
   width: min(320px, 100%);
   height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--fl-space-2);
   border: 1px solid var(--fl-accent);
   border-radius: var(--fl-radius-xs);
   background: var(--fl-canvas);
@@ -583,8 +584,8 @@ button.ac-chevron:hover {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  gap: var(--fl-space-1);
+  padding: 2px var(--fl-space-2);
   border-radius: var(--fl-radius-sm);
   background: var(--fl-raised);
   color: var(--fl-muted);
@@ -614,7 +615,8 @@ button.ac-chevron:hover {
   padding: 0;
 }
 .ac-more {
-  padding: 8px 12px 8px calc(48px + var(--depth, 0) * 24px);
+  padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-2)
+    calc(var(--fl-space-12) + var(--depth, 0) * var(--fl-space-6));
   border-bottom: 1px solid var(--fl-border);
 }
 /* FL-1810: an empty list holds one EmptyRow, which brings its own padding. */
@@ -623,18 +625,18 @@ button.ac-chevron:hover {
 }
 .ac-more-note,
 .ac-picker .ac-empty {
-  padding: 16px;
+  padding: var(--fl-space-4);
   color: var(--fl-muted);
   font-size: var(--fl-font-callout);
 }
 .ac-dupes {
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .ac-dupes > li:not(.ac-empty, .ac-more-note) {
   display: grid;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-3) var(--fl-space-4);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -652,8 +654,8 @@ button.ac-chevron:hover {
 }
 .ac-subtabs {
   display: flex;
-  gap: 16px;
-  margin-bottom: 12px;
+  gap: var(--fl-space-4);
+  margin-bottom: var(--fl-space-3);
   border-bottom: 1px solid var(--fl-border);
   overflow-x: auto;
   scrollbar-width: none;
@@ -679,13 +681,13 @@ button.ac-chevron:hover {
   color: var(--fl-text);
 }
 .ac-subtabs small {
-  margin-inline-start: 4px;
+  margin-inline-start: var(--fl-space-1);
   font-size: var(--fl-font-small);
   opacity: 0.7;
 }
 .ac-heal {
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -693,7 +695,7 @@ button.ac-chevron:hover {
 .ac-heal li {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   min-width: 0;
 }
 .ac-heal img {
@@ -728,7 +730,7 @@ button.ac-chevron:hover {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   font-size: var(--fl-font-callout);
 }
 .ac-heal-dates s,
@@ -746,8 +748,8 @@ button.ac-chevron:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 12px;
+  gap: var(--fl-space-4);
+  margin-bottom: var(--fl-space-3);
 }
 .ac-section-head > .button,
 .ac-section-head > button {
@@ -757,7 +759,7 @@ button.ac-chevron:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--fl-space-3);
 }
 .ac-dupe-head > span {
   display: grid;
@@ -774,12 +776,12 @@ button.ac-chevron:hover {
 .ac-copies {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--fl-space-1) var(--fl-space-4);
 }
 .ac-copies li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-callout);
 }
@@ -789,9 +791,9 @@ button.ac-chevron:hover {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 24px;
-  padding: 12px 16px;
+  gap: var(--fl-space-2);
+  margin-top: var(--fl-space-6);
+  padding: var(--fl-space-3) var(--fl-space-4);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card) var(--fl-radius-card) 0 0;
   background: var(--fl-panel);
@@ -818,15 +820,15 @@ button.ac-chevron:hover {
 }
 .ac-done {
   display: grid;
-  gap: 12px;
+  gap: var(--fl-space-3);
   justify-items: center;
   max-width: 640px !important;
-  margin-top: 48px !important;
+  margin-top: var(--fl-space-12) !important;
   text-align: center;
 }
 .ac-done .ac-art {
   width: 100%;
-  margin-bottom: 16px;
+  margin-bottom: var(--fl-space-4);
   text-align: start;
 }
 .ac-done h1 {
@@ -850,10 +852,11 @@ button.ac-chevron:hover {
 .ac-picker button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   width: 100%;
   min-height: 44px;
-  padding: 4px 8px 4px calc(8px + var(--depth, 0) * 20px);
+  padding: var(--fl-space-1) var(--fl-space-2) var(--fl-space-1)
+    calc(var(--fl-space-2) + var(--depth, 0) * var(--fl-space-5));
   border: 0;
   border-radius: var(--fl-radius-sm);
   background: none;
@@ -906,9 +909,9 @@ button.ac-chevron:hover {
 @media (max-width: 700px) {
   .ac-banner {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    padding: 16px;
-    margin-bottom: 16px;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-4);
+    margin-bottom: var(--fl-space-4);
   }
   .ac-banner-copy h2 {
     font-size: 24px;
@@ -940,7 +943,7 @@ button.ac-chevron:hover {
     left: 0;
   }
   .ac-art {
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .ac-art-arrow {
     width: 28px;
@@ -958,7 +961,7 @@ button.ac-chevron:hover {
     font-size: 24px;
   }
   .ac-stat {
-    padding: 12px;
+    padding: var(--fl-space-3);
   }
   .ac-stat dd {
     font-size: 20px;
@@ -1001,7 +1004,7 @@ button.ac-chevron:hover {
     overflow-x: auto;
     scrollbar-width: none;
     margin-inline: -16px;
-    padding-inline: 16px;
+    padding-inline: var(--fl-space-4);
   }
   .ac-tabs button {
     flex: 0 0 auto;
@@ -1011,10 +1014,10 @@ button.ac-chevron:hover {
     display: none;
   }
   .ac-row {
-    padding-inline: calc(8px + var(--depth, 0) * 16px) 8px;
+    padding-inline: calc(var(--fl-space-2) + var(--depth, 0) * var(--fl-space-4)) var(--fl-space-2);
   }
   .ac-more {
-    padding-inline-start: calc(32px + var(--depth, 0) * 16px);
+    padding-inline-start: calc(var(--fl-space-8) + var(--depth, 0) * var(--fl-space-4));
   }
   /* The page area already stops above the floating tab bar; this sits just clear of it. */
   .ac-footer {
@@ -1024,7 +1027,7 @@ button.ac-chevron:hover {
     display: none;
   }
   .ac-tidy-row {
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .ac-tidy-mosaic {
     grid-template-columns: repeat(2, 16px);

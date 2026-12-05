@@ -139,7 +139,7 @@
     border-radius: 25%;
   }
   .months {
-    margin-top: var(--fl-space-2, 8px);
+    margin-top: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 11px;
     line-height: 1.2;

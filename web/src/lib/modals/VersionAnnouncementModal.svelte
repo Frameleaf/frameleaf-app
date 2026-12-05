@@ -66,7 +66,7 @@
     margin: 14px 0 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 16px;
+    gap: 10px var(--fl-space-4);
     padding: 14px;
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);

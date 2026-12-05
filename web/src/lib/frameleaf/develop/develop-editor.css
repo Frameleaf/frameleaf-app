@@ -15,7 +15,7 @@
   background: var(--fl-canvas);
   font-size: 12px;
   overflow: hidden;
-  --rde-ai: var(--fl-ai, #5954be);
+  --rde-ai: var(--fl-ai);
 }
 .rde-workspace * {
   box-sizing: border-box;
@@ -48,7 +48,7 @@
 .rde-workspace select {
   max-width: 100%;
   min-height: 29px;
-  padding: 4px 8px;
+  padding: var(--fl-space-1) var(--fl-space-2);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
@@ -76,7 +76,7 @@
   gap: 6px;
   /* The app's compact desktop control (Dialog `compactControls`); 48px on touch, below. */
   min-height: 34px;
-  padding: 5px 12px;
+  padding: 5px var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
@@ -114,7 +114,7 @@
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   padding: 9px 14px;
   background: var(--fl-material, var(--fl-panel));
   backdrop-filter: var(--fl-material-blur, none);
@@ -164,7 +164,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 16px;
+  padding: var(--fl-space-4);
   color: var(--fl-muted);
 }
 .rde-left-title strong {
@@ -172,7 +172,7 @@
   font-size: 13px;
 }
 .rde-file-block {
-  padding: 6px 16px 18px;
+  padding: 6px var(--fl-space-4) 18px;
 }
 .rde-file-type {
   display: inline-block;
@@ -188,7 +188,7 @@
   font-size: 14px !important;
 }
 .rde-file-block p {
-  margin-top: 8px !important;
+  margin-top: var(--fl-space-2) !important;
   font-size: 11px;
   color: var(--fl-muted);
 }
@@ -198,7 +198,7 @@
   gap: 6px;
   color: var(--fl-muted);
   font-size: 10px;
-  margin-top: 12px;
+  margin-top: var(--fl-space-3);
 }
 .rde-local > span {
   width: 5px;
@@ -213,14 +213,14 @@
 .rde-left-section > .rde-button {
   display: flex;
   width: 100%;
-  margin-top: 8px;
+  margin-top: var(--fl-space-2);
 }
 .rde-section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: var(--fl-space-2);
+  margin-bottom: var(--fl-space-3);
   font-size: 11px;
 }
 .rde-section-heading > span {
@@ -234,7 +234,7 @@
 }
 .rde-shoot-list {
   display: grid;
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .rde-shoot-list > button {
   display: flex;
@@ -266,7 +266,7 @@
   min-width: 0;
   flex: 1;
   display: grid;
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .rde-shoot-list strong {
   white-space: nowrap;
@@ -326,13 +326,13 @@
   margin-top: auto;
 }
 .rde-queue-item {
-  margin-bottom: 12px;
+  margin-bottom: var(--fl-space-3);
 }
 .rde-queue-item > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--fl-space-2);
   font-size: 9px;
 }
 .rde-queue-item > div > span {
@@ -349,7 +349,7 @@
   width: 100%;
   height: 4px;
   display: block;
-  margin: 8px 0;
+  margin: var(--fl-space-2) 0;
   accent-color: var(--fl-accent);
   border: 0;
   background: var(--fl-raised);
@@ -381,7 +381,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   padding: 6px 10px;
   border-bottom: 1px solid var(--fl-border);
   background: var(--fl-panel);
@@ -389,7 +389,7 @@
 .rde-preview-toolbar > div {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .rde-preview-toolbar .rde-button {
   border-color: transparent;
@@ -408,7 +408,7 @@
   font-family: inherit;
   border: 1px solid var(--fl-border);
   font-size: 10px;
-  padding: 1px 4px;
+  padding: 1px var(--fl-space-1);
   color: var(--fl-muted);
   border-radius: 3px;
 }
@@ -416,7 +416,7 @@
   height: 16px;
   width: 1px;
   background: var(--fl-border);
-  margin: 0 4px;
+  margin: 0 var(--fl-space-1);
 }
 .rde-inspector-toggle {
   display: none !important;
@@ -434,7 +434,7 @@
   justify-content: center;
   min-width: 100%;
   min-height: 100%;
-  padding: 24px;
+  padding: var(--fl-space-6);
 }
 .rde-frame {
   position: relative;
@@ -480,8 +480,8 @@
   bottom: 12px;
   display: flex;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 12px;
+  gap: var(--fl-space-2);
+  padding: 0 var(--fl-space-3);
   margin-top: -42px;
   pointer-events: none;
 }
@@ -497,19 +497,19 @@
 .rde-stage-message {
   display: grid;
   place-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   height: 100%;
   min-height: 200px;
   color: var(--fl-muted);
   text-align: center;
-  padding: 24px;
+  padding: var(--fl-space-6);
 }
 .rde-crop-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-2) 10px;
   background: var(--fl-panel);
   border-top: 1px solid var(--fl-border);
 }
@@ -529,8 +529,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 15px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-2) 15px;
   color: var(--fl-muted);
   font-size: 10px;
   min-height: 34px;
@@ -543,7 +543,7 @@
 .rde-image-status .rde-button {
   font-size: 9px;
   min-height: 24px;
-  padding: 3px 8px;
+  padding: 3px var(--fl-space-2);
 }
 .rde-stars {
   display: inline-flex;
@@ -575,7 +575,7 @@
   gap: 10px;
   overflow: auto;
   border-top: 1px solid var(--fl-border);
-  padding: 12px 14px 10px;
+  padding: var(--fl-space-3) 14px 10px;
   background: var(--fl-panel);
   scrollbar-width: thin;
 }
@@ -597,7 +597,7 @@
   position: absolute;
   top: 4px;
   left: 4px;
-  padding: 1px 4px;
+  padding: 1px var(--fl-space-1);
   border-radius: 3px;
   background: #0007;
   color: white;
@@ -636,7 +636,7 @@
   bottom: 4px;
   font-size: 9px;
   color: white;
-  padding: 2px 4px;
+  padding: 2px var(--fl-space-1);
   background: #0007;
   border-radius: 3px;
 }
@@ -702,7 +702,7 @@
 .rde-inspector-body {
   overflow-y: auto;
   min-height: 0;
-  padding: 15px 15px 20px;
+  padding: 15px 15px var(--fl-space-5);
   scrollbar-width: thin;
 }
 .rde-inspector-heading {
@@ -718,13 +718,13 @@
 }
 .rde-section {
   border-top: 1px solid var(--fl-border);
-  padding: 12px 0;
+  padding: var(--fl-space-3) 0;
 }
 .rde-section > summary {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  padding: 3px 0 8px;
+  padding: 3px 0 var(--fl-space-2);
   list-style: none;
   display: flex;
   align-items: center;
@@ -761,12 +761,12 @@
 }
 .rde-wb-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   margin-top: 9px;
 }
 .rde-wb-actions > button {
   flex: 1;
-  padding: 5px 12px;
+  padding: 5px var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: 5px;
   background: transparent;
@@ -778,7 +778,7 @@
   height: 110px;
   border: 1px solid var(--fl-border);
   border-radius: 5px;
-  margin: 4px 0 10px;
+  margin: var(--fl-space-1) 0 10px;
   background: var(--fl-canvas);
   overflow: visible;
   display: block;
@@ -802,7 +802,7 @@
 }
 .rde-select {
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: 10px;
   padding: 6px 0;
@@ -810,7 +810,7 @@
 .rde-check {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   font-size: 11px;
   line-height: 1.5;
   padding: 7px 0;
@@ -826,18 +826,18 @@
 }
 .rde-mask-tools {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .rde-mask-tools > .rde-button,
 .rde-ai-tools > .rde-button {
   flex: 1;
   font-size: 9px;
-  padding: 5px 8px;
+  padding: 5px var(--fl-space-2);
 }
 .rde-ai-tools {
   display: flex;
-  gap: 8px;
-  margin: 8px 0 10px;
+  gap: var(--fl-space-2);
+  margin: var(--fl-space-2) 0 10px;
 }
 .rde-workspace .rde-ai {
   color: var(--rde-ai);
@@ -848,20 +848,20 @@
 .rde-empty-mask {
   display: grid;
   justify-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   color: var(--fl-muted);
-  padding: 35px 8px;
+  padding: 35px var(--fl-space-2);
   text-align: center;
   font-size: 11px;
 }
 .rde-mask-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   padding: 7px 5px;
   border: 1px solid transparent;
   border-radius: 6px;
-  margin-top: 8px;
+  margin-top: var(--fl-space-2);
 }
 .rde-mask-row.active {
   border-color: var(--fl-border);
@@ -870,7 +870,7 @@
 .rde-mask-row > button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   padding: 0;
   background: transparent;
   color: var(--fl-text);
@@ -898,14 +898,14 @@
   padding: 3px;
   border: 1px solid var(--fl-border);
   border-radius: 7px;
-  margin-bottom: 12px;
+  margin-bottom: var(--fl-space-3);
   background: var(--fl-canvas);
 }
 .rde-brush-mode > button {
   flex: 1;
   border: 0;
   border-radius: 4px;
-  padding: 5px 8px;
+  padding: 5px var(--fl-space-2);
   color: var(--fl-muted);
   background: transparent;
   font-size: 10px;
@@ -915,7 +915,7 @@
   background: var(--fl-raised);
 }
 .rde-mask-settings > .rde-button {
-  margin-top: 12px;
+  margin-top: var(--fl-space-3);
   width: 100%;
 }
 .rde-presets {
@@ -953,7 +953,7 @@
 .rde-presets span.rde-preset-name {
   display: block;
   font-size: 10px;
-  padding: 7px 8px;
+  padding: 7px var(--fl-space-2);
 }
 .rde-presets svg {
   position: absolute;
@@ -963,7 +963,7 @@
 }
 .rde-preset-save {
   margin-top: 18px;
-  padding-top: 16px;
+  padding-top: var(--fl-space-4);
   border-top: 1px solid var(--fl-border);
 }
 .rde-preset-save label,
@@ -977,7 +977,7 @@
   width: 100%;
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
-  padding: 8px 12px;
+  padding: var(--fl-space-2) var(--fl-space-3);
   background: var(--fl-canvas);
   color: var(--fl-text);
   font-size: 11px;
@@ -987,7 +987,7 @@
   margin-top: 10px;
 }
 .rde-saved-presets {
-  padding-top: 20px;
+  padding-top: var(--fl-space-5);
 }
 .rde-saved-presets h3 {
   margin-bottom: 10px !important;
@@ -995,7 +995,7 @@
 .rde-saved-presets > div {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   padding: 9px 0;
   border-bottom: 1px solid var(--fl-border);
 }
@@ -1011,7 +1011,7 @@
   text-align: start;
 }
 .rde-version {
-  margin-top: 12px;
+  margin-top: var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: 7px;
   background: var(--fl-canvas);
@@ -1054,8 +1054,8 @@
 .rde-version-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 0 7px 8px 64px;
+  gap: var(--fl-space-2);
+  padding: 0 7px var(--fl-space-2) var(--fl-space-16);
 }
 .rde-version-actions .rde-button {
   min-height: 24px;
@@ -1064,9 +1064,9 @@
 }
 .rde-version-history {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   flex-wrap: wrap;
-  padding-top: 20px;
+  padding-top: var(--fl-space-5);
 }
 .rde-version-history > span {
   flex-basis: 100%;
@@ -1093,7 +1093,7 @@
 }
 .rde-dialog-content {
   display: grid;
-  gap: 12px;
+  gap: var(--fl-space-3);
 }
 .rde-dialog-content > p {
   margin: 0;
@@ -1104,7 +1104,7 @@
   height: 1px;
   background: var(--fl-border);
   width: 100%;
-  margin: 4px 0;
+  margin: var(--fl-space-1) 0;
 }
 .rde-dialog-content h3 {
   margin: 0;
@@ -1112,7 +1112,7 @@
 }
 .rde-dialog-content .rde-check {
   font-size: 12px;
-  padding: 4px 0;
+  padding: var(--fl-space-1) 0;
 }
 /* The dialog sits outside the workspace (top layer): its checkboxes keep their own size. */
 .rde-dialog-content input[type='checkbox'] {
@@ -1153,7 +1153,7 @@
   }
   .rde-preview-toolbar .rde-button {
     font-size: 10px;
-    padding: 4px 6px;
+    padding: var(--fl-space-1) 6px;
   }
   .rde-save-status {
     display: none;
@@ -1178,8 +1178,8 @@
   .rde-header {
     min-height: 54px;
     flex-shrink: 0;
-    gap: 8px;
-    padding: 8px 16px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-4);
   }
   .rde-header > .rde-button.rde-back {
     font-size: 0;
@@ -1209,7 +1209,7 @@
     width: 100%;
   }
   .rde-preview-toolbar {
-    padding: 5px 8px;
+    padding: 5px var(--fl-space-2);
   }
   .rde-preview-toolbar .rde-button {
     font-size: 9px;
@@ -1220,7 +1220,7 @@
   }
   .rde-preview-toolbar select {
     max-width: 58px;
-    padding: 4px;
+    padding: var(--fl-space-1);
   }
   .rde-inspector-toggle {
     display: inline-flex !important;
@@ -1243,11 +1243,11 @@
     font-size: 12px;
   }
   .rde-inspector-body {
-    padding-inline: 16px;
+    padding-inline: var(--fl-space-4);
   }
   .rde-workspace:has(.rde-inspector.open) .rde-filmstrip {
-    padding: 10px 12px;
-    gap: 8px;
+    padding: 10px var(--fl-space-3);
+    gap: var(--fl-space-2);
   }
   .rde-workspace:has(.rde-inspector.open) .rde-film-photo {
     height: 43px;
@@ -1270,9 +1270,9 @@
     justify-self: center;
   }
   .rde-image-status {
-    padding-inline: 16px;
+    padding-inline: var(--fl-space-4);
     font-size: 9px;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .rde-image-status > span:last-child {
     white-space: nowrap;
