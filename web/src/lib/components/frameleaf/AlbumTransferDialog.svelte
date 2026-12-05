@@ -71,7 +71,7 @@
 
   const candidates = $derived([
     ...members,
-    ...partners.filter(({ id }) => !members.some((member) => member.id === id)),
+    ...partners.filter(({ id }) => members.every((member) => member.id !== id)),
   ]);
   const target = $derived(candidates.find(({ id }) => id === chosen));
 

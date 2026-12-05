@@ -55,7 +55,7 @@ describe('AlbumTransferDialog (FL-846)', () => {
     expect(await screen.findByRole('radio', { name: /Emma/ })).toBeInTheDocument();
     // Members never see each other's addresses (FL-1743).
     expect(document.body.textContent).not.toContain('@example.com');
-    expect(document.body.innerHTML).not.toContain('jamie@example.com');
+    expect(document.body.getHTML()).not.toContain('jamie@example.com');
 
     await fireEvent.click(screen.getByRole('radio', { name: /Emma/ }));
     await fireEvent.click(screen.getByRole('button', { name: 'Make Emma the owner' }));
