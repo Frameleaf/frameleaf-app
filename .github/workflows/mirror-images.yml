@@ -22,6 +22,12 @@ on:
         required: true
       DOCKERHUB_TOKEN:
         required: true
+      # Declared so the production environment's signing key reaches this job; callers don't pass them
+      # (FL-1896: undeclared, they came through empty and the CLI mirror stopped).
+      COSIGN_PRIVATE_KEY:
+        required: false
+      COSIGN_PASSWORD:
+        required: false
   # FL-1765: finish a mirror a registry cut short. Safe to repeat: finished refs are skipped.
   workflow_dispatch:
     inputs:

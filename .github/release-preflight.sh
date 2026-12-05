@@ -31,7 +31,16 @@ for tool in ${TOOLS:-}; do
   check "$tool is installed on this runner" command -v "$tool"
 done
 
-can_push() { [[ "$(gh api "repos/$repository" --jq .permissions.push)" == true ]]; }
+# A person's token must report push access. The job's own Actions token (ghs_, used when GH_PUBLISH_TOKEN
+# is not set, as on GitHub since FL-1896) gets write access from the publish job's permissions block,
+# not from this read-only job, so here it only has to reach the repository.
+can_push() {
+  if [[ ${GH_TOKEN:-} == ghs_* ]]; then
+    gh api "repos/$repository" --jq .full_name
+  else
+    [[ "$(gh api "repos/$repository" --jq .permissions.push)" == true ]]
+  fi
+}
 check "the publish token can write to $repository" can_push
 
 if [[ -n ${RELEASE_TAG:-} ]]; then
