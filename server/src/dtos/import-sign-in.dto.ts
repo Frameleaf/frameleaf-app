@@ -38,14 +38,10 @@ export class ImportSignInAvailabilityResponseDto extends createZodDto(
         .string()
         .nullable()
         .describe('Why not: `not-linked`, `not-configured`, `not-offered` or `cloud-unreachable`'),
-      picker: z
-        .object({
-          apiKey: z.string().describe("The browser API key for the provider's file picker"),
-          appId: z.string().describe('The app id the picker grants access to (for Google, the Cloud project number)'),
-        })
-        .nullable()
+      picks: z
+        .boolean()
         .describe(
-          "What a browser needs to open the provider's own file picker; null when it has none or it is not set up",
+          "Whether what a connection reads is chosen in the provider's own window (Google Drive), started with `POST /import-connections/{provider}/pick`",
         ),
     })
     .meta({ id: 'ImportSignInAvailabilityResponseDto' }),
@@ -59,6 +55,42 @@ export class ImportSignInStartResponseDto extends createZodDto(
       signInToken: z.string().describe('Send this back to finish the sign-in'),
     })
     .meta({ id: 'ImportSignInStartResponseDto' }),
+) {}
+
+/**
+ * Choosing what a connection reads in the provider's own window, shown on Frameleaf Cloud's page (FL-974). As with
+ * signing in, no answer holds a provider token: `pickToken` is sealed for this server and account.
+ */
+export class ImportPickStartDto extends createZodDto(
+  z.object({ connectionId: z.uuid().describe('The connection to choose for') }).meta({ id: 'ImportPickStartDto' }),
+) {}
+
+export class ImportPickStartResponseDto extends createZodDto(
+  z
+    .object({
+      pickerUrl: z
+        .string()
+        .describe("Frameleaf Cloud's page with the provider's window, to open in the browser. Works once"),
+      expiresAt: z.string().describe('When this choice stops working (ISO 8601)'),
+      pickToken: z.string().describe('Send this back to finish'),
+    })
+    .meta({ id: 'ImportPickStartResponseDto' }),
+) {}
+
+export class ImportPickCompleteDto extends createZodDto(
+  z
+    .object({ pickToken: z.string().min(1).max(4096).describe('The value the start of this choice returned') })
+    .meta({ id: 'ImportPickCompleteDto' }),
+) {}
+
+export class ImportPickCompleteResponseDto extends createZodDto(
+  z
+    .object({
+      state: z.string().describe('`pending` (ask again), `picked`, `cancelled` or `expired`'),
+      connectionId: z.uuid().nullable().describe('The connection, once `picked`'),
+      added: z.int().min(0).describe('How many picked items were new to the connection'),
+    })
+    .meta({ id: 'ImportPickCompleteResponseDto' }),
 ) {}
 
 export class ImportSignInCompleteResponseDto extends createZodDto(

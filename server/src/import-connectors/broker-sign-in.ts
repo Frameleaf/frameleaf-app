@@ -1,3 +1,4 @@
+import z from 'zod';
 import type { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import type { CloudGatewayDeps } from 'src/utils/frameleaf-cloud-gateway.js';
 import { MailSignInUnavailableReason } from 'src/enum.js';
@@ -68,6 +69,45 @@ export type BrokerSignInResult =
       /** The connection this sign-in renews, when it was started from one. */
       connectionId: string | null;
     };
+
+/** An item picked in the provider's own window, as Cloud hands it over. */
+export type PickedItem = { id: string; name: string; mimeType: string };
+
+export type BrokerPickStart = { pickerUrl: string; expiresAt: string; pickToken: string };
+
+export type BrokerPickResult =
+  { state: 'pending' | 'cancelled' | 'expired' } | { state: 'picked'; items: PickedItem[]; connectionId: string };
+
+const pickStartResponseSchema = z.object({
+  pickId: z.uuid(),
+  pickerUrl: z.url().max(4096),
+  expiresAt: z.iso.datetime(),
+});
+
+const pickedItemSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
+  name: z.string().max(1024),
+  mimeType: z.string().max(255),
+});
+
+const pickClaimResponseSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('pending') }),
+  z.object({
+    status: z.literal('picked'),
+    state: z.string().max(128),
+    items: z.array(pickedItemSchema).min(1).max(500),
+  }),
+  z.object({ status: z.literal('cancelled'), state: z.string().max(128) }),
+]);
+
+type SealedPick = {
+  kind: 'pick';
+  pickId: string;
+  service: BrokerService;
+  state: string;
+  connectionId: string;
+  expiresAt: string;
+};
 
 type SealedSignIn = {
   signInId: string;
@@ -182,7 +222,8 @@ export class ProviderSignInBroker {
    */
   async finish(service: BrokerService, userId: string, signInToken: string): Promise<BrokerSignInResult> {
     const pending = await openImportSignIn<SealedSignIn>(this.seal, userId, signInToken);
-    if (!pending || pending.service !== service) {
+    // A pick's sealed value opens with the same key; it is never a sign-in.
+    if (!pending || pending.service !== service || (pending as { kind?: unknown }).kind !== undefined) {
       throw new RemoteSourceError('This sign-in was not started here. Start again.');
     }
     if (Date.parse(pending.expiresAt) <= Date.now()) {
@@ -257,6 +298,88 @@ export class ProviderSignInBroker {
       }
       throw new RemoteSourceUnavailableError(isInstanceRevoked(error) ? LINK_FIRST : CLOUD_DOWN);
     }
+  }
+
+  /**
+   * Start the provider's own picker on Frameleaf Cloud's page (FL-974): Google's picker needs a browser key registered
+   * for a fixed address, which a self-hosted server doesn't have. The access token goes to Cloud only; the browser gets
+   * Cloud's page address and a sealed value to finish with.
+   */
+  async startPick(
+    service: BrokerService,
+    { userId, connectionId, accessToken }: { userId: string; connectionId: string; accessToken: string },
+  ): Promise<BrokerPickStart> {
+    const target = await this.target();
+    const state = newMailState();
+    let started;
+    try {
+      started = await this.deps.frameleafCloudRepository.requestJson(pickStartResponseSchema, {
+        method: 'POST',
+        url: this.url(target, 'picks'),
+        dpop: target.token,
+        body: { service, accessToken, state },
+      });
+    } catch (error) {
+      throw new RemoteSourceError(
+        cloudCode(error, 503, 'provider-pick-unavailable')
+          ? `Frameleaf Cloud does not offer choosing from ${LABELS[service]} yet.`
+          : isInstanceRevoked(error)
+            ? LINK_FIRST
+            : CLOUD_DOWN,
+      );
+    }
+    // The page is Cloud's own: an address anywhere else is never handed to the browser.
+    if (new URL(started.pickerUrl).origin !== new URL(target.api).origin) {
+      throw new RemoteSourceError(CLOUD_DOWN);
+    }
+    const sealed: SealedPick = {
+      kind: 'pick',
+      pickId: started.pickId,
+      service,
+      state,
+      connectionId,
+      expiresAt: started.expiresAt,
+    };
+    return {
+      pickerUrl: started.pickerUrl,
+      expiresAt: started.expiresAt,
+      pickToken: await sealImportSignIn(this.seal, userId, sealed),
+    };
+  }
+
+  /** Ask whether the person has picked. What was picked is handed out once. */
+  async finishPick(service: BrokerService, userId: string, pickToken: string): Promise<BrokerPickResult> {
+    const pending = await openImportSignIn<SealedPick>(this.seal, userId, pickToken);
+    if (!pending || pending.kind !== 'pick' || pending.service !== service) {
+      throw new RemoteSourceError('This choice was not started here. Start again.');
+    }
+    if (Date.parse(pending.expiresAt) <= Date.now()) {
+      return { state: 'expired' };
+    }
+    const target = await this.target();
+    let claim;
+    try {
+      claim = await this.deps.frameleafCloudRepository.requestJson(pickClaimResponseSchema, {
+        method: 'POST',
+        url: this.url(target, `picks/${encodeURIComponent(pending.pickId)}/claim`),
+        dpop: target.token,
+      });
+    } catch (error) {
+      if (cloudCode(error, 404, 'provider-pick-not-found')) {
+        return { state: 'expired' };
+      }
+      throw new RemoteSourceError(CLOUD_DOWN);
+    }
+    if (claim.status === 'pending') {
+      return { state: 'pending' };
+    }
+    if (claim.state !== pending.state) {
+      throw new RemoteSourceError('The answer did not match the choice this server started. Start again.');
+    }
+    if (claim.status === 'cancelled') {
+      return { state: 'cancelled' };
+    }
+    return { state: 'picked', items: claim.items, connectionId: pending.connectionId };
   }
 
   /** Revoke at the provider through Cloud, where the provider allows it. */

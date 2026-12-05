@@ -126,6 +126,105 @@ describe('ProviderSignInBroker', () => {
   });
 });
 
+describe('ProviderSignInBroker picks (FL-974)', () => {
+  const pickId = '0195e2a0-0000-7000-8000-0000000000e1';
+  const connectionId = '0195e2a0-0000-7000-8000-0000000000c1';
+
+  beforeEach(() => {
+    vi.mocked(mailBrokerTarget).mockResolvedValue(target as never);
+  });
+
+  const picking = async (
+    context: ReturnType<typeof setup>,
+    pickerUrl = `https://api.cloud.test/v1/provider-sign-in/pick/${pickId}?key=k`,
+  ) => {
+    context.requestJson.mockResolvedValueOnce({
+      pickId,
+      pickerUrl,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    });
+    const answer = await context.broker.startPick('google-drive', {
+      userId,
+      connectionId,
+      accessToken: 'access-secret',
+    });
+    const request = context.requestJson.mock.calls[0][1];
+    return { answer, request, state: request.body.state as string };
+  };
+
+  it("sends the access token to Cloud only, and hands the browser Cloud's page", async () => {
+    const context = setup();
+    const { answer, request } = await picking(context);
+    expect(request.url).toBe('https://api.cloud.test/v1/instance/provider-sign-in/picks');
+    expect(request.body).toMatchObject({ service: 'google-drive', accessToken: 'access-secret' });
+    expect(request.body.state).toMatch(/^[\w-]{43}$/);
+    expect(answer.pickerUrl).toBe(`https://api.cloud.test/v1/provider-sign-in/pick/${pickId}?key=k`);
+    expect(JSON.stringify(answer)).not.toContain('access-secret');
+    expect(answer.pickToken).not.toContain(request.body.state);
+  });
+
+  it('never hands the browser a page that is not on Cloud', async () => {
+    const context = setup();
+    await expect(picking(context, 'https://evil.test/pick')).rejects.toBeInstanceOf(RemoteSourceError);
+  });
+
+  it('says when Cloud offers no picker', async () => {
+    const context = setup();
+    context.requestJson.mockRejectedValueOnce(cloudError(503, 'provider-pick-unavailable'));
+    await expect(context.broker.startPick('google-drive', { userId, connectionId, accessToken: 'a' })).rejects.toThrow(
+      'does not offer choosing',
+    );
+  });
+
+  it('hands back what was picked for the connection it was started for', async () => {
+    const context = setup();
+    const { answer, state, request } = await picking(context);
+    const items = [{ id: 'folder-1', name: 'Holidays', mimeType: 'application/vnd.google-apps.folder' }];
+    context.requestJson
+      .mockResolvedValueOnce({ status: 'pending' })
+      .mockResolvedValueOnce({ status: 'picked', state, items });
+    await expect(context.broker.finishPick('google-drive', userId, answer.pickToken)).resolves.toEqual({
+      state: 'pending',
+    });
+    await expect(context.broker.finishPick('google-drive', userId, answer.pickToken)).resolves.toEqual({
+      state: 'picked',
+      items,
+      connectionId,
+    });
+    expect(context.requestJson.mock.calls[1][1].url).toBe(
+      `https://api.cloud.test/v1/instance/provider-sign-in/picks/${pickId}/claim`,
+    );
+    expect(request.body.state).toBe(state);
+  });
+
+  it('refuses an answer with the wrong state, another account and a sign-in value', async () => {
+    const context = setup();
+    const { answer } = await picking(context);
+    context.requestJson.mockResolvedValueOnce({ status: 'cancelled', state: 'x'.repeat(43) });
+    await expect(context.broker.finishPick('google-drive', userId, answer.pickToken)).rejects.toBeInstanceOf(
+      RemoteSourceError,
+    );
+    await expect(
+      context.broker.finishPick('google-drive', '0195e2a0-0000-7000-8000-0000000000a2', answer.pickToken),
+    ).rejects.toThrow('not started here');
+    // A pick's value is never taken as a sign-in, nor a sign-in's as a pick.
+    await expect(context.broker.finish('google-drive', userId, answer.pickToken)).rejects.toThrow('not started here');
+    const signIn = await started(context);
+    await expect(context.broker.finishPick('dropbox', userId, signIn.answer.signInToken)).rejects.toThrow(
+      'not started here',
+    );
+  });
+
+  it('answers expired once Cloud no longer knows the pick', async () => {
+    const context = setup();
+    const { answer } = await picking(context);
+    context.requestJson.mockRejectedValueOnce(cloudError(404, 'provider-pick-not-found'));
+    await expect(context.broker.finishPick('google-drive', userId, answer.pickToken)).resolves.toEqual({
+      state: 'expired',
+    });
+  });
+});
+
 describe('BrokerAccessToken', () => {
   const session = (credentials: Record<string, unknown>) => {
     const saved: Array<Record<string, unknown>> = [];

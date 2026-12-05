@@ -112,6 +112,25 @@ export const openImportConnection = async (
   return provider.open(allowed, connectionSession(deps, connection, credentials.accountId));
 };
 
+/**
+ * A current access token of a connection whose provider has its own picker (FL-974), renewed the way a scan
+ * renews it: through the connection's locked credentials, sharing the token a running scan holds.
+ */
+export const importConnectionPickToken = async (
+  deps: OpenDeps,
+  connection: Pick<ImportConnection, 'id' | 'provider' | 'sealedCredentials'>,
+): Promise<string> => {
+  const pick = remoteSourceProvider(connection.provider)?.signIn?.pick;
+  if (!pick) {
+    throw new RemoteSourceError('This kind of connection has no picker');
+  }
+  const credentials = await readImportCredentials(deps, connection);
+  if (!credentials) {
+    throw unreadable();
+  }
+  return pick.accessToken(credentials, connectionSession(deps, connection, credentials.accountId));
+};
+
 const signInContext = (userId: string) => `import-sign-in:${userId}`;
 
 /**

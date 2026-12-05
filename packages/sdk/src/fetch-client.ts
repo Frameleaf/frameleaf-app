@@ -12327,16 +12327,35 @@ export type TakeoutItemsResponseDto = {
     items: TakeoutItemResponseDto[];
     total: number;
 };
+export type ImportPickStartDto = {
+    /** The connection to choose for */
+    connectionId: string;
+};
+export type ImportPickStartResponseDto = {
+    /** When this choice stops working (ISO 8601) */
+    expiresAt: string;
+    /** Send this back to finish */
+    pickToken: string;
+    /** Frameleaf Cloud's page with the provider's window, to open in the browser. Works once */
+    pickerUrl: string;
+};
+export type ImportPickCompleteDto = {
+    /** The value the start of this choice returned */
+    pickToken: string;
+};
+export type ImportPickCompleteResponseDto = {
+    /** How many picked items were new to the connection */
+    added: number;
+    /** The connection, once `picked` */
+    connectionId: string | null;
+    /** `pending` (ask again), `picked`, `cancelled` or `expired` */
+    state: string;
+};
 export type ImportSignInAvailabilityResponseDto = {
     /** Whether signing in can be started from this server now */
     available: boolean;
-    /** What a browser needs to open the provider's own file picker; null when it has none or it is not set up */
-    picker: {
-        /** The browser API key for the provider's file picker */
-        apiKey: string;
-        /** The app id the picker grants access to (for Google, the Cloud project number) */
-        appId: string;
-    } | null;
+    /** Whether what a connection reads is chosen in the provider's own window (Google Drive), started with `POST /import-connections/{provider}/pick` */
+    picks: boolean;
     /** Why not: `not-linked`, `not-configured`, `not-offered` or `cloud-unreachable` */
     reason: string | null;
 };
@@ -35919,6 +35938,38 @@ export function scanImportConnection({ id }: {
         ...opts,
         method: "POST"
     }));
+}
+/**
+ * Start choosing in the provider's own window
+ */
+export function startImportPick({ provider, importPickStartDto }: {
+    provider: string;
+    importPickStartDto: ImportPickStartDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: ImportPickStartResponseDto;
+    }>(`/import-connections/${encodeURIComponent(provider)}/pick`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: importPickStartDto
+    })));
+}
+/**
+ * Finish choosing in the provider's own window
+ */
+export function completeImportPick({ provider, importPickCompleteDto }: {
+    provider: string;
+    importPickCompleteDto: ImportPickCompleteDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ImportPickCompleteResponseDto;
+    }>(`/import-connections/${encodeURIComponent(provider)}/pick/complete`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: importPickCompleteDto
+    })));
 }
 /**
  * Check whether signing in to a provider is possible
