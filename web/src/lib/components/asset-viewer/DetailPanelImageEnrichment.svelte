@@ -572,7 +572,7 @@
   .fl-sensitivity-loading {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -641,8 +641,8 @@
   }
 
   .fl-enrich-text .fl-enrich-suggestion {
-    margin-top: 4px;
-    padding: 6px 8px;
+    margin-top: var(--fl-space-1);
+    padding: 6px var(--fl-space-2);
     border-radius: 8px;
     background: color-mix(in srgb, var(--fl-viewer-text) 6%, transparent);
     color: var(--fl-viewer-text);
@@ -669,7 +669,7 @@
     place-items: center;
     min-width: 30px;
     min-height: 30px;
-    padding: 4px 12px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 0;
     border-radius: var(--fl-radius-pill);
     background: color-mix(in srgb, var(--fl-viewer-text) 10%, transparent);
@@ -701,7 +701,7 @@
 
   .fl-pill {
     display: inline-block;
-    padding: 1px 8px;
+    padding: 1px var(--fl-space-2);
     border-radius: 999px;
     font-size: 10px;
     font-style: normal;

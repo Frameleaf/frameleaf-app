@@ -678,6 +678,6 @@
     padding-top: 0;
   }
   .pets-header {
-    padding-top: calc(var(--fl-page-top) - 8px);
+    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
 </style>

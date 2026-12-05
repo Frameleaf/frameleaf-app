@@ -240,7 +240,7 @@
   .fl-rating-popover {
     position: fixed;
     z-index: 6;
-    padding: 10px 12px;
+    padding: 10px var(--fl-space-3);
     background: var(--fl-viewer-raised);
     border: 1px solid var(--fl-viewer-border);
     border-radius: var(--fl-radius-card);

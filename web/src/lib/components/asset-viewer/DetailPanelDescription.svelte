@@ -200,7 +200,7 @@
   .fl-provenance {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     padding: 1px 7px;
     border: 1px solid color-mix(in srgb, var(--fl-viewer-text) 14%, transparent);
     border-radius: 999px;

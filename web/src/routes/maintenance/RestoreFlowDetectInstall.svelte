@@ -142,7 +142,7 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-small);
   }
   .checks li {
