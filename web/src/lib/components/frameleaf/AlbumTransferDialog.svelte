@@ -181,19 +181,19 @@
 <style>
   .list {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-1);
     max-height: min(40dvh, 18rem);
     overflow: auto;
-    padding: 4px;
+    padding: var(--fl-space-1);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius);
   }
   .row {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: var(--fl-space-3);
     min-height: 48px;
-    padding: 4px 0.75rem;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border-radius: var(--fl-radius);
     cursor: pointer;
   }
@@ -235,6 +235,6 @@
     font-size: 0.8125rem;
   }
   .summary {
-    margin-top: 0.75rem;
+    margin-top: var(--fl-space-3);
   }
 </style>
