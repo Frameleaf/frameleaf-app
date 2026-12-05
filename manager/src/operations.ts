@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, writeFile, stat, statfs, rename, open, realpath, rm } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, writeFile, stat, statfs, rename, open, realpath, rm } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative } from 'node:path';
 import { z } from 'zod';
 import { Store } from './store.js';
@@ -222,7 +222,9 @@ type RollbackPoint = {
  */
 const LibraryCheck = z.object({
   state: z.enum(['ok', 'attention']),
+  fromVersion: z.string(),
   toVersion: z.string(),
+  checkedAt: z.string(),
   findings: z
     .array(
       z.object({
@@ -239,6 +241,8 @@ export type LibraryCheckResult = { state: 'ok' | 'attention'; findings: z.infer<
 /** The check's version (`1.3.4`) is the release tag's (`frameleaf-v1.3.4`, maybe with a `-2` build suffix). */
 const checkedRelease = (tag: string, version: string) =>
   tag.replace(/^frameleaf-v/, '').replace(/-.*$/, '') === version.replace(/^v/, '').replace(/-.*$/, '');
+/** FL-954 keeps a marker file in each folder it checks; it is back when the drive is. */
+const SENTINEL_FILE = '.frameleaf-sentinel';
 type RollbackReview = {
   id: string;
   expires: number;
@@ -3214,32 +3218,59 @@ export class Operations {
   /**
    * FL-973: the Go back offer, with the server's library check after that update (FL-954). The check runs once, as
    * the new release starts; its answer is kept once read. Until it has run (or while the database cannot be read)
-   * `check` is null and Manager asks again a minute later.
+   * `check` is null and Manager asks again a minute later. A drive the check found away that is back now is left
+   * out, so reconnecting it clears the warning.
    */
   async rollbackStatus(now = Date.now()) {
     const offer = this.rollbackOffer(now);
     const point = this.store.get<RollbackPoint>('rollback-point');
     if (!offer || !point) return null;
     const cached = this.libraryCheckCache;
-    if (cached?.update === point.update && (cached.value || now - cached.at < 60_000)) return { ...offer, check: cached.value };
+    const value =
+      cached?.update === point.update && (cached.value || now - cached.at < 60_000) ? cached.value : await this.readLibraryCheck(point, now);
+    return { ...offer, check: value?.state === 'attention' ? await this.withoutReturnedDrives(value) : value };
+  }
+  private async readLibraryCheck(point: RollbackPoint, now: number): Promise<LibraryCheckResult | null> {
     let value: LibraryCheckResult | null = null;
     try {
       const text = (
         await this.docker.sql(
           await this.targetDatabase(),
-          `SELECT json_build_object('state',value#>>'{latest,state}','toVersion',value#>>'{latest,toVersion}',
+          `SELECT json_build_object('state',value#>>'{latest,state}','fromVersion',value#>>'{latest,fromVersion}',
+            'toVersion',value#>>'{latest,toVersion}','checkedAt',value#>>'{latest,checkedAt}',
             'findings',COALESCE(value#>'{latest,findings}','[]'::jsonb)) FROM system_metadata WHERE key='upgrade-fingerprint';`,
         )
       ).trim();
       const parsed = text ? LibraryCheck.safeParse(JSON.parse(text)) : null;
-      // A check for another version (an earlier update) says nothing about this one.
-      if (parsed?.success && checkedRelease(point.installed, parsed.data.toVersion))
+      // Only this update's check: from the release it replaced to the one it installed, run after it began. A rebuild
+      // of the same version runs no check of its own, so the earlier update's answer must not stand in for it.
+      const began = this.store.history().find((o) => o.id === point.update)?.createdAt ?? point.at - 86_400_000;
+      if (
+        parsed?.success &&
+        checkedRelease(point.installed, parsed.data.toVersion) &&
+        checkedRelease(point.previous, parsed.data.fromVersion) &&
+        Date.parse(parsed.data.checkedAt) >= began
+      )
         value = { state: parsed.data.state, findings: parsed.data.state === 'attention' ? parsed.data.findings : [] };
     } catch {
       // Frameleaf stopped or its database busy: the offer stands without the check, asked again shortly.
     }
     this.libraryCheckCache = { update: point.update, at: now, value };
-    return { ...offer, check: value };
+    return value;
+  }
+  /** The check's findings less any drive that is back: its folder, as Manager sees it, holds the marker file again. */
+  private async withoutReturnedDrives(check: LibraryCheckResult): Promise<LibraryCheckResult> {
+    const mounts = this.installation()?.mounts ?? [];
+    const back = async (path: string | null) => {
+      const mount = path
+        ? mounts.filter((m) => path === m.target || path.startsWith(`${m.target}/`)).sort((a, b) => b.target.length - a.target.length)[0]
+        : undefined;
+      if (!mount || !path) return false;
+      return access(join(mount.source, relative(mount.target, path), SENTINEL_FILE)).then(() => true, () => false);
+    };
+    const findings: LibraryCheckResult['findings'] = [];
+    for (const finding of check.findings) if (finding.reason !== 'drive-missing' || !(await back(finding.path))) findings.push(finding);
+    return findings.length ? { state: 'attention', findings } : { state: 'ok', findings: [] };
   }
   /**
    * FL-973: review going back to the release before the last update, with the database as it was just before
