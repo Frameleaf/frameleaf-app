@@ -6,7 +6,7 @@
 | Directions | from-left, from-right, from-top, from-bottom [T3] |
 | Duration (frames) | default 28, min 10, max 90 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 A liquid wipe: a noisy, soft front advances from the named side; both clips are refracted by a flowing noise field and a gentle swirl, the incoming clip gets a red/blue refraction split, and a cool caustic shine glints along the front.
@@ -60,6 +60,9 @@ Refracted samples are clamped to the frame (edge-extend). The front, flow and sh
 
 ## Alpha
 Shine is added to premultiplied RGB without changing α; it is discarded where α = 0 and amplified by un-premultiplying where 0 < α < 1. The upper limit 1 is applied to premultiplied RGB. Output converted to straight alpha per [T2].
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. The refraction and the caustic shine act on the encoding; the shine is added to the encoded excess above reference white.
 
 ## Notes
 - **Endpoints are not identity (SDR float route, observed):** with the default ε = 0.18, at p = 0 env = 0 (no refraction, no shine) but reveal = smoothstep(−0.18, 0.18, s) < 1 for s < 0.18, so the first 18 % along the axis already shows a mix of B (half B at s = 0). At p = 1, reveal = smoothstep(0.82, 1.18, s) > 0 for s > 0.82, so the far 18 % still shows some A (up to ≈ 0.5 at the far edge). The transition-semantics file flags this ("sdrEndpointOffset").

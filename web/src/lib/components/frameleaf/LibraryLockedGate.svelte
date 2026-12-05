@@ -150,7 +150,7 @@
   }
   /* Template `.locked-library-empty`: 96px under the header (50px on phones). */
   .fl-locked-gate-card {
-    padding-top: 96px;
+    padding-top: 96px; /* fl-tokens-allow: layout offset larger than the spacing scale */
   }
   @media (max-width: 767px) {
     .fl-locked-gate-hint {
@@ -160,7 +160,7 @@
       margin-inline-start: 0;
     }
     .fl-locked-gate-card {
-      padding-top: 50px;
+      padding-top: var(--fl-space-16);
     }
   }
   @media (max-width: 767px) {

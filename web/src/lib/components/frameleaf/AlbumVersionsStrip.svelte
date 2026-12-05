@@ -74,7 +74,7 @@
     max-width: calc(100vw - 2 * var(--fl-space-4));
     padding: var(--fl-space-2) var(--fl-space-3);
     overflow-x: auto;
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: rgb(0 0 0 / 0.7);
     border-radius: var(--fl-radius);
     transform: translateX(-50%);

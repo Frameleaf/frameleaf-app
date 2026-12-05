@@ -6,7 +6,7 @@
 | Directions | none |
 | Duration (frames) | default 20, min 5, max 60 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 A digital-glitch cut: horizontal bands (two band heights) are randomly shifted sideways with RGB channel splitting, the frame switches from outgoing to incoming band by band at random times, glitched bands get noise and posterisation. Randomness is stepped (re-rolled a few times per transition).
@@ -47,6 +47,9 @@ Shifted sample positions are clamped to [0, 1] horizontally (edge-extend). Band 
 
 ## Alpha
 Shifts, noise and posterisation act on premultiplied RGB; α is only shifted (sampled at P) and switched. The empty-sample guard replaces a clip with the other where it has (almost) no alpha, so transparent regions of one clip show the other clip instead of transparency. Noise added on pixels with α = 0 is discarded by [T2]; on partly transparent pixels noise and posterisation are amplified by un-premultiplying.
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. Its band shifts, channel splits, noise and posterisation act on the encoding, so an SDR source draws the same glitch as in an SDR project, decoded; posterisation steps encoded values, including those above 1.
 
 ## Notes
 - **Endpoints are not identity (SDR float route, observed):** at p = 0 and p = 1, str = 0, so there is no shift, split or noise and w is exactly 0 resp. 1 (th ∈ [0.15, 0.85]), but posterisation with L = 256 still applies: each premultiplied channel becomes floor(256 x + 0.5)/256. For 8-bit input k/255 this changes many values by up to 1/512 (implementation-defined). The empty-sample guard also applies at the endpoints (e.g. p = 0, transparent A pixels show B).

@@ -405,10 +405,10 @@
     grid-template-areas: 'back avatar identity' 'back actions actions';
     grid-template-columns: auto auto 1fr;
     align-items: center;
-    gap: var(--fl-space-4) 22px;
+    gap: var(--fl-space-4) var(--fl-space-6);
     /* The hero runs edge to edge; its content keeps to the one page gutter (8px page area +
        --fl-page-inline = 24px desktop, 16px phone), in line with the toolbar and grid below. */
-    padding: 22px calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-5);
+    padding: var(--fl-space-6) calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-5);
   }
   .pd-back {
     grid-area: back;
@@ -487,9 +487,9 @@
     display: inline-flex;
     align-items: center;
     align-self: flex-start;
-    gap: 10px;
+    gap: var(--fl-space-3);
     max-width: 100%;
-    padding: 2px 10px 2px 0;
+    padding: var(--fl-space-half) var(--fl-space-3) var(--fl-space-half) 0;
     color: var(--fl-text);
     background: none;
     border: 0;
@@ -524,18 +524,18 @@
   .pd-facts {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px var(--fl-space-4);
+    gap: var(--fl-space-2) var(--fl-space-4);
     color: var(--fl-muted);
   }
   .pd-fact {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-size);
   }
   .pd-fact-link {
     margin-inline-start: calc(-1 * var(--fl-space-2));
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     color: var(--fl-muted);
     /* A birthday that wraps on a phone reads from the start edge, like the fact beside it. */
     text-align: start;
@@ -614,7 +614,7 @@
   }
   @media (max-width: 1000px) {
     .pd-hero-content {
-      padding-block: var(--fl-space-5) 18px;
+      padding-block: var(--fl-space-5);
     }
   }
   @media (max-width: 700px) {
@@ -624,8 +624,8 @@
     .pd-hero-content {
       grid-template-areas: 'back back' 'avatar identity' 'actions actions';
       grid-template-columns: auto 1fr;
-      gap: var(--fl-space-3) 14px;
-      padding-block: 14px;
+      gap: var(--fl-space-3) var(--fl-space-4);
+      padding-block: var(--fl-space-4);
     }
     .pd-avatar :global(.avatar) {
       width: 96px !important;
@@ -639,7 +639,7 @@
     .pd-actions {
       flex-wrap: nowrap;
       margin-inline-start: calc(-1 * var(--fl-space-4));
-      padding: 2px 0 2px var(--fl-space-4);
+      padding: var(--fl-space-half) 0 var(--fl-space-half) var(--fl-space-4);
       overflow-x: auto;
       scrollbar-width: none;
     }

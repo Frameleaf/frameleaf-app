@@ -6,7 +6,7 @@
 | Directions | from-left, from-right, from-top, from-bottom [T3] |
 | Duration (frames) | default 25, min 10, max 60 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 A soft directional wipe combined with chromatic aberration: during the transition the red and blue channels of both clips are pulled apart along the wipe direction (plus a slight radial lens component), and a faint brightening runs along the wipe front.
@@ -46,6 +46,9 @@ Aberrated samples are clamped to the frame (edge-extend). Note the wipe front (c
 
 ## Alpha
 Channel offsets apply to premultiplied channels while α is sampled unshifted, so near alpha edges colour fringes can exceed α; after un-premultiplying [T2] straight values can exceed 1 there (only the upper limit 1 is applied, to premultiplied RGB). The glow added to pixels with α = 0 is discarded.
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. The channel split and the brightening along the wipe front act on the encoding; the brightening is added to the encoded excess above reference white.
 
 ## Notes
 - **p = 0 endpoint is not identity (SDR float route, observed):** env = 0, so no aberration and no glow, but t = smoothstep(−0.15, 0.15, s) < 1 for s < 0.15: the strip within 15 % of the entering edge already shows a mix of B (t = 0.5 at s = 0). The transition-semantics file flags this ("sdrEndpointOffset"). p = 1: t = smoothstep(1.15, 1.45, s) = 0 everywhere, giving B (env ≈ 0).

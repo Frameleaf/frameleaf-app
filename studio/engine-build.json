@@ -1034,7 +1034,12 @@
       "path": "patches/0227-studio-timecode.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "d423581965b9862972f0493658f4a53acb25695e68819ee779106c21058caee4"
+    },
+    {
+      "path": "patches/0228-hdr-every-transition-and-grade.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "cb48bc4fee615c363cc2c079b67ad1ba6e7b56fe3aa373508b05b9e4d8aad244"
     }
   ],
-  "sourceSha256": "64a30364b2e48e6ed24ae7ce1d93f1f7e39a3cea69a11bf7754d69b647334420"
+  "sourceSha256": "a6974ad6b356f58bf78b51f9768fd234f0206d68c1a96f6c059dcaeb7486c1c0"
 }

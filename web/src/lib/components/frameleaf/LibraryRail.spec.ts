@@ -1135,6 +1135,8 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
       'Move to…',
       'Merge with…',
       'Take out of “Family”',
+      // FL-846
+      'Transfer ownership…',
       'Lock album…',
       'Upload photos',
       'Share',

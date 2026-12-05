@@ -21,6 +21,7 @@
     livePhotoPair,
     menuBulkActions,
     primaryBulkActions,
+    foreignAssets,
     selectedStackIds,
     type BulkAction,
     type BulkActionContext,
@@ -33,6 +34,7 @@
   import { isTypingTarget } from '$lib/frameleaf/library-shortcuts';
   import { selectionForPreservation } from '$lib/frameleaf/preservation';
   import { canSendCopies, sendCopiesWithFeedback, sendCopyPermitted } from '$lib/frameleaf/send-copy';
+  import { addToLibraryWithFeedback } from '$lib/frameleaf/add-to-library';
   import type { BulkOperationRecord } from '$lib/frameleaf/library-session';
   import { SharedLinkType } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
@@ -54,8 +56,10 @@
     mdiHeartOutline,
     mdiImageAlbum,
     mdiImageEditOutline,
+    mdiImageMove,
     mdiImageMultipleOutline,
     mdiImageOutline,
+    mdiImagePlusOutline,
     mdiLayersOutline,
     mdiLayersPlus,
     mdiLinkOff,
@@ -97,8 +101,10 @@
     mdiHeartOutline,
     mdiImageAlbum,
     mdiImageEditOutline,
+    mdiImageMove,
     mdiImageMultipleOutline,
     mdiImageOutline,
+    mdiImagePlusOutline,
     mdiLayersOutline,
     mdiLayersPlus,
     mdiLinkOff,
@@ -139,7 +145,7 @@
    * the same weight.
    */
   /** SelectionBar.jsx `LABELLED`: the everyday actions that keep their name beside the icon. */
-  const LABELLED = new Set<BulkActionId>(['add-to-album', 'create-shared-link', 'restore']);
+  const LABELLED = new Set<BulkActionId>(['add-to-library', 'add-to-album', 'create-shared-link', 'restore']);
   let {
     count = 0,
     /** Total matching the current scope, for the "Select all n" offer. Null while unknown. */
@@ -337,6 +343,12 @@
     if (action.dialog || action.confirm) {
       dialog = id;
       dialogOpen = true;
+      return;
+    }
+    if (id === 'add-to-library') {
+      // FL-837: the person's own copies of someone else's items, with their own toasts. Only the items
+      // the bar knows are someone else's are sent; the person's own are already in their library.
+      void addToLibraryWithFeedback(foreignAssets(assets, context.currentUserId).map((asset) => asset.id));
       return;
     }
     if (id === 'send-copy') {
@@ -772,6 +784,15 @@
   {#await import('$lib/components/frameleaf/BulkAlbumDialog.svelte') then { default: BulkAlbumDialog }}
     <BulkAlbumDialog {count} bind:open={dialogOpen} onSubmit={(payload) => submitDialog('add-to-album', payload)} />
   {/await}
+{:else if dialog === 'move-to-album' && context.albumId}
+  {#await import('$lib/components/frameleaf/BulkAlbumDialog.svelte') then { default: BulkAlbumDialog }}
+    <BulkAlbumDialog
+      {count}
+      moveFrom={context.albumId}
+      bind:open={dialogOpen}
+      onSubmit={(payload) => submitDialog('move-to-album', payload)}
+    />
+  {/await}
 {:else if dialog === 'delete-permanently'}
   <ConfirmDialog
     title={$t('frameleaf_bulk_delete_permanently')}
@@ -868,7 +889,7 @@
     border: 1px solid var(--fl-material-edge);
     border-radius: var(--fl-radius-capsule);
     box-shadow: var(--fl-shadow-3);
-    padding: 6px 10px 6px 18px;
+    padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-2) var(--fl-space-5);
     font-size: 0.875rem;
   }
   @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
@@ -920,7 +941,7 @@
       padding-inline: var(--fl-space-2);
     }
     .pill.is-compact .action.is-leading {
-      padding-inline: 10px;
+      padding-inline: var(--fl-space-3);
     }
     .pill.is-compact .action span {
       display: none;
@@ -960,15 +981,15 @@
      sizes below. */
   @media (min-width: 701px) {
     .pill {
-      gap: 6px;
-      padding: 6px var(--fl-space-2) 6px var(--fl-space-4);
+      gap: var(--fl-space-2);
+      padding: var(--fl-space-2) var(--fl-space-2) var(--fl-space-2) var(--fl-space-4);
       font-size: 13px;
     }
     .count {
       gap: var(--fl-space-1);
     }
     .actions {
-      gap: 2px;
+      gap: var(--fl-space-half);
     }
     .menu {
       font-size: 0.875rem;
@@ -1074,9 +1095,9 @@
       flex: 0 0 auto;
       flex-direction: column;
       justify-content: center;
-      gap: 2px;
+      gap: var(--fl-space-half);
       min-inline-size: 3.5rem;
-      padding: var(--fl-space-1) 6px;
+      padding: var(--fl-space-1) var(--fl-space-2);
       /* Icon over name: a pill would stretch into an oval, so the stacked buttons keep the control radius. */
       border-radius: var(--fl-radius-control);
     }

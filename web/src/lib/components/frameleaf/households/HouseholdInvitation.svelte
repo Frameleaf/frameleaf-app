@@ -91,7 +91,7 @@
   }
   .text {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   strong {
@@ -101,7 +101,7 @@
   .from {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-small);
     font-weight: 500;
   }
@@ -116,7 +116,7 @@
     margin-top: var(--fl-space-2);
   }
   time {
-    padding-top: 2px;
+    padding-top: var(--fl-space-half);
     color: var(--fl-muted);
     font-size: var(--fl-font-micro);
     white-space: nowrap;

@@ -74,8 +74,15 @@ try {
         }
       };
       pipeline.setWorkingRange('hdr');
-      // A stylised transition stays refused in an HDR project (dissolve renders since FL-1556).
-      const hdrProject = [0, 0.5, 1].map(progress => refuse(() => direct(sdrWitness, sdrWitness, progress, undefined, 'rgba16float', 'glitch')));
+      // FL-1556: every transition renders in an HDR project; only the 8-bit canvas-upload routes
+      // refuse there, so an HDR clip can never reach a transition through an 8-bit texture.
+      const hdrProject = [0, 0.5, 1].map(progress => direct(sdrWitness, sdrWitness, progress, undefined, 'rgba16float', 'glitch'));
+      const uploadCanvas = new OffscreenCanvas(2, 2);
+      uploadCanvas.getContext('2d');
+      const hdrUploads = [
+        refuse(() => pipeline.render('glitch', uploadCanvas, uploadCanvas, 0.5, 2, 2)),
+        refuse(() => pipeline.renderToTexture('dissolve', uploadCanvas, uploadCanvas, texture(null), 0.5, 2, 2)),
+      ];
       pipeline.setWorkingRange('sdr');
       const crossfade = direct([1, 0, 0, 1], [0, 0, 1, 0], 0.5);
       const identity = direct([0.75, 0.25, 0.5, 0.5], [0, 0, 1, 0], 0);
@@ -90,8 +97,9 @@ try {
       const properties = { intensity: 0, glow: 0, grain: 0, exposure: 0, spread: 0,
         burn: 0, edgeSoftness: 0.01, chroma: 0, vignette: 0 };
       pipeline.setWorkingRange('hdr');
-      const variants = variantIds.map((id) => ({ id, refusals: [0, 0.5, 1].map((progress) =>
-        refuse(() => direct(hdr, hdr, progress, undefined, 'rgba16float', id, properties))) }));
+      // The stylised transitions render on the encoded route (T7): exact endpoints, a finite midpoint.
+      const variants = variantIds.map((id) => ({ id, renders: [0, 0.5, 1].map((progress) =>
+        direct(hdr, hdr, progress, undefined, 'rgba16float', id, properties)) }));
       pipeline.setWorkingRange('sdr');
       const additive = direct(sdrWitness, sdrWitness, 0.5, undefined, 'rgba16float', 'additiveDissolve');
       const legacyVariant = direct(hdr, hdr, 0, 'premultiplied', 'rgba8unorm', 'additiveDissolve');
@@ -129,8 +137,8 @@ try {
         uploadedSdr: Array.from(new Uint8Array(uploadedSdr.getMappedRange(), 0, 4)),
         legacyVariant: Array.from(new Uint8Array(legacyVariant.getMappedRange(), 0, 4)),
         additive: floats(additive),
-        variants,
-        sdrProject: sdrProject.map(floats), hdrProject,
+        variants: variants.map(({ id, renders }) => ({ id, renders: renders.map(floats) })),
+        sdrProject: sdrProject.map(floats), hdrProject: hdrProject.map(floats), hdrUploads,
       };
     } finally {
       pipeline?.destroy();
@@ -156,7 +164,10 @@ try {
   // SDR project: the additive midpoint remains display-bounded as in Freecut.
   assert.ok(result.sdrProject[1].slice(0, 3).every((v) => v <= 1 + 1e-3) &&
     result.sdrProject[1][0] > 0.99, `SDR project additive midpoint: ${result.sdrProject[1]}`);
-  assert(result.hdrProject.every(value => value.errorType === 'HdrRenderUnavailableError'));
+  assert(result.hdrUploads.every(value => value.errorType === 'HdrRenderUnavailableError'));
+  // HDR glitch: exact endpoints on the linear route, a finite encoded-route midpoint.
+  for (const index of [0, 2]) assert.deepEqual(result.hdrProject[index], [0.7998046875, 0.60009765625, 0.199951171875, 1]);
+  assert(result.hdrProject[1].every(Number.isFinite) && result.hdrProject[1][3] === 1, `HDR glitch midpoint: ${result.hdrProject[1]}`);
   for (const pixels of [result.sdrProject]) {
     [0.8, 0.6, 0.2, 1].forEach((value, channel) => {
       assert.ok(Math.abs(pixels[0][channel] - value) < 0.002, `endpoint 0 channel ${channel}: ${pixels[0]}`);
@@ -164,9 +175,13 @@ try {
     });
   }
   assert.equal(result.variants.length, 7);
-  for (const { id, refusals } of result.variants) assert(refusals.length === 3 &&
-    refusals.every(value => value.errorType === 'HdrRenderUnavailableError'), `${id}: missing typed HDR endpoint/midpoint refusal`);
-  console.log(JSON.stringify({ check: 'SDR transition float alpha and Canvas boundaries; isolated typed HDR refusals', ...result }));
+  for (const { id, renders } of result.variants) {
+    assert.equal(renders.length, 3, id);
+    // Light above reference white and negative components survive the encoded route's endpoints.
+    for (const index of [0, 2]) assert.deepEqual(renders[index], [2, -0.5, 0.25, 1], `${id}: HDR endpoint ${index}`);
+    assert(renders[1].every(Number.isFinite), `${id}: HDR midpoint ${renders[1]}`);
+  }
+  console.log(JSON.stringify({ check: 'SDR transition float alpha and Canvas boundaries; HDR stylised routes and 8-bit upload refusals', ...result }));
 } finally {
   await browser.close();
 }

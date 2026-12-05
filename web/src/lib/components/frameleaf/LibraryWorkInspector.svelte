@@ -767,7 +767,7 @@
     position: absolute;
     top: 50%;
     left: 50%;
-    padding: 6px;
+    padding: var(--fl-space-2);
     border-radius: var(--fl-radius-control-compact);
     color: var(--fl-viewer-text);
     background: color-mix(in srgb, var(--fl-viewer-panel) 60%, transparent);
@@ -777,14 +777,14 @@
     position: absolute;
     right: 6px;
     bottom: 6px;
-    padding: 2px 7px;
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-viewer-text);
     background: color-mix(in srgb, var(--fl-viewer-canvas) 73%, transparent);
     font-size: 12px;
   }
   h2 {
-    margin: 9px 0;
+    margin: var(--fl-space-3) 0;
     overflow-wrap: anywhere;
     font-size: 15px;
     font-weight: 600;
@@ -792,7 +792,7 @@
   /* As tall as its tabs, so the current tab's underline lies on the bar's hairline. */
   .tabbar {
     display: flex;
-    margin-bottom: 10px;
+    margin-bottom: var(--fl-space-3);
     border-bottom: 1px solid var(--fl-border);
   }
   .tabbar button {
@@ -806,9 +806,9 @@
   dl {
     display: grid;
     grid-template-columns: 96px 1fr;
-    gap: 6px var(--fl-space-2);
+    gap: var(--fl-space-2) var(--fl-space-2);
     margin: 0;
-    padding: 19px 0;
+    padding: var(--fl-space-5) 0;
     border-bottom: 1px solid var(--fl-border);
     color: var(--fl-muted);
   }
@@ -821,7 +821,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-4);
-    margin-top: 18px;
+    margin-top: var(--fl-space-5);
     padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -836,11 +836,11 @@
   }
   .part {
     margin-top: var(--fl-space-4);
-    padding-top: 14px;
+    padding-top: var(--fl-space-4);
     border-top: 1px solid var(--fl-border);
   }
   h3 {
-    margin-bottom: 10px;
+    margin-bottom: var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 12px;
   }
@@ -853,7 +853,7 @@
     list-style: none;
   }
   .chips li {
-    padding: 5px 13px;
+    padding: var(--fl-space-2) var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);

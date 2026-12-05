@@ -320,7 +320,7 @@
    */
   .tags {
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
-    padding: 18px var(--fl-page-inline) var(--fl-space-16);
+    padding: var(--fl-space-5) var(--fl-page-inline) var(--fl-space-16);
     color: var(--fl-text);
   }
   .tags > :global(*) {
@@ -392,8 +392,8 @@
      clear border so the prototype's segment spacing (3px around, 2px between) is kept. */
   .view {
     display: inline-flex;
-    gap: 2px;
-    padding: 0 3px;
+    gap: var(--fl-space-half);
+    padding: 0 var(--fl-space-1);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
   }

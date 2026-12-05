@@ -31,8 +31,8 @@
     display: grid;
     gap: var(--fl-space-4);
     max-width: calc(1200px + 2 * (var(--fl-space-2) + var(--fl-page-inline)));
-    /* The header's band overlaps the next section by about 12px, so 36px leaves the prototype's 24px. */
-    padding: calc(var(--fl-space-8) + var(--fl-space-1)) calc(var(--fl-space-2) + var(--fl-page-inline))
+    /* The header's band overlaps the next section by about 12px, so 40px leaves about the prototype's 24px. */
+    padding: var(--fl-space-10) calc(var(--fl-space-2) + var(--fl-page-inline))
       var(--fl-space-2);
     background: var(--fl-canvas);
   }

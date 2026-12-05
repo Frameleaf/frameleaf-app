@@ -77,9 +77,13 @@ export class AlbumActionsService extends BaseService {
             return result;
           }
           const add = addition.get(result.id);
-          // Already in the target is fine: the photo only has to leave this album.
-          return add?.success || add?.error === BulkIdErrorReason.DUPLICATE
-            ? result
+          if (add?.success) {
+            return result;
+          }
+          // Already in the target is fine: the photo only has to leave this album. It is still a success, and says
+          // `duplicate` so an undo knows to put it back here without taking it out of the target.
+          return add?.error === BulkIdErrorReason.DUPLICATE
+            ? { ...result, error: BulkIdErrorReason.DUPLICATE }
             : { id: result.id, success: false, error: BulkIdErrorReason.NO_PERMISSION };
         });
         const moved = results.filter(({ success }) => success).map(({ id }) => id);

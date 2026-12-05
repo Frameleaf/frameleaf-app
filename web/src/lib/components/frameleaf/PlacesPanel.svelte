@@ -388,7 +388,7 @@
     min-width: 0;
     margin: 0 auto;
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
-    padding: 26px var(--fl-page-inline) 36px;
+    padding: var(--fl-space-8) var(--fl-page-inline) var(--fl-space-10);
     box-sizing: border-box;
     color: var(--fl-text);
     font-size: var(--fl-font-size);
@@ -445,7 +445,7 @@
   }
   .dv-search input {
     min-width: 150px;
-    padding: 6px 0;
+    padding: var(--fl-space-2) 0;
     border: 0;
     background: none;
     color: var(--fl-text);
@@ -461,14 +461,14 @@
   }
   .dv-section {
     min-width: 0;
-    margin: 0 0 28px;
+    margin: 0 0 var(--fl-space-8);
   }
   .dv-section-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-3);
-    margin-bottom: 14px;
+    margin-bottom: var(--fl-space-4);
   }
   /* The heading takes the row's free space so the full country name shows; the name is cut short
      only when it really can't fit beside its count and View all (a long name on a phone). */
@@ -524,7 +524,7 @@
     align-items: center;
     gap: var(--fl-space-1);
     min-height: 30px;
-    padding: 5px 0 5px var(--fl-space-2);
+    padding: var(--fl-space-2) 0 var(--fl-space-2) var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -572,8 +572,8 @@
     left: 0;
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    padding: 26px 14px var(--fl-space-3);
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-8) var(--fl-space-4) var(--fl-space-3);
     background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--fl-panel) 92%, transparent) 55%);
     color: var(--fl-text);
     text-align: start;
@@ -584,7 +584,7 @@
   .dv-place-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-    gap: 14px;
+    gap: var(--fl-space-4);
   }
   .dv-place-grid.wide {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -604,7 +604,7 @@
   .dv-place-main {
     position: absolute;
     inset: 0;
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: var(--fl-raised);
   }
   .dv-place-main > img {
@@ -639,11 +639,11 @@
   }
   .dv-place-copy small {
     margin-top: var(--fl-space-1);
-    color: #e3e7e5;
+    color: var(--fl-viewer-text);
   }
   /* FL-354: landmarks under a region: a quiet row title, and each card names its kind beside its badge. */
   .dv-landmarks-title {
-    margin: 18px 0 10px;
+    margin: var(--fl-space-5) 0 var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 12px;
     font-weight: 600;
@@ -656,8 +656,8 @@
     left: 10px;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 3px 10px 3px 3px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-1) var(--fl-space-1);
     border-radius: var(--fl-radius-pill);
     background: rgb(10 14 12 / 62%);
     backdrop-filter: blur(12px);
@@ -674,7 +674,7 @@
     height: 34px;
     border-radius: var(--fl-radius-control);
     background: rgb(0 0 0 / 0.55);
-    color: #fff;
+    color: var(--fl-viewer-text);
     opacity: 0;
     transition: opacity var(--fl-motion) var(--fl-ease);
   }
@@ -702,7 +702,7 @@
   }
   @media (max-width: 700px) {
     .discovery {
-      padding-bottom: 30px;
+      padding-bottom: var(--fl-space-8);
     }
     .discovery h1 {
       font-size: var(--fl-font-title);

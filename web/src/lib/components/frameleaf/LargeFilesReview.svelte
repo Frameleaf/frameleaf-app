@@ -596,7 +596,7 @@
   .lf-history {
     margin-top: var(--fl-space-6);
     border-top: 1px solid var(--fl-border);
-    padding: 18px 0;
+    padding: var(--fl-space-5) 0;
   }
   .lf-history summary {
     cursor: pointer;
@@ -609,7 +609,7 @@
   .cc-history article > div {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-items: center;
   }
   .cc-history strong {
@@ -625,10 +625,10 @@
     display: block;
     color: var(--fl-muted);
     font-size: 10px;
-    margin-top: 10px;
+    margin-top: var(--fl-space-3);
   }
   .cc-history details {
-    margin-top: 15px;
+    margin-top: var(--fl-space-4);
   }
   .cc-history details summary {
     font-size: 11px;
@@ -637,7 +637,7 @@
   .cc-history details p {
     display: flex;
     gap: var(--fl-space-5);
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     font-size: 11px;
   }
   .cc-history details span {
@@ -653,7 +653,7 @@
     flex-wrap: wrap;
     align-items: end;
     gap: var(--fl-space-3);
-    padding: 14px 0;
+    padding: var(--fl-space-4) 0;
   }
   .lf-toolbar > label {
     display: flex;
@@ -668,7 +668,7 @@
   .lf-toolbar input,
   .lf-toolbar select {
     width: 100%;
-    padding: 10px var(--fl-space-3);
+    padding: var(--fl-space-3);
     font-size: var(--fl-font-small);
     color: var(--fl-text);
     background: var(--fl-panel);
@@ -684,14 +684,14 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--fl-space-4) 30px;
+    gap: var(--fl-space-4) var(--fl-space-8);
     margin: var(--fl-space-2) 0;
-    padding: 18px 0;
+    padding: var(--fl-space-5) 0;
     color: var(--fl-muted);
     border-block: 1px solid var(--fl-border);
   }
   .lf-stats strong {
-    margin-inline-end: 7px;
+    margin-inline-end: var(--fl-space-2);
     font-size: 24px;
     font-weight: 550;
     color: var(--fl-text);
@@ -700,7 +700,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);
-    padding: var(--fl-space-3) 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     background: var(--fl-panel);
     border-inline-start: 2px solid var(--fl-accent);
   }
@@ -722,7 +722,7 @@
     text-align: start;
   }
   th {
-    padding: 13px;
+    padding: var(--fl-space-4);
     font-size: var(--fl-font-micro);
     font-weight: 500;
     white-space: nowrap;
@@ -730,7 +730,7 @@
     background: var(--fl-canvas);
   }
   td {
-    padding: 14px var(--fl-space-3);
+    padding: var(--fl-space-4) var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
   td:first-child {
@@ -738,7 +738,7 @@
   }
   td > small {
     display: block;
-    margin-top: 5px;
+    margin-top: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
   }
@@ -775,7 +775,7 @@
   .lf-file small {
     display: block;
     max-width: 260px;
-    margin-top: 6px;
+    margin-top: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
     overflow-wrap: anywhere;
@@ -795,7 +795,7 @@
   .lf-evidence {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 22px;
+    gap: var(--fl-space-6);
   }
   .lf-evidence img {
     width: 100%;
@@ -822,8 +822,8 @@
   .lf-review-rows > div {
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    padding: 15px 0;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-4) 0;
     border-block-start: 1px solid var(--fl-border);
   }
   .lf-review-rows span {
