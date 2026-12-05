@@ -98,6 +98,7 @@
     mdiFolderMoveOutline,
     mdiFolderMultipleOutline,
     mdiImageMultipleOutline,
+    mdiTextBoxPlusOutline,
     mdiImageOutline,
     mdiLogoutVariant,
     mdiMapOutline,
@@ -165,6 +166,8 @@
     /** Re-read the album and the tree after membership or structure changed. */
     onRefresh: () => Promise<void> | void;
     onAddPhotos?: () => void;
+    /** FL-881: "Add text card" under Add photos; the card goes at the top of the album. */
+    onAddTextCard?: () => void;
     onSlideshow?: () => void;
     onToggleActivity?: () => void;
     onToggleOwnerBadges?: () => void;
@@ -207,6 +210,7 @@
     onAlbumChange,
     onRefresh,
     onAddPhotos,
+    onAddTextCard,
     onSlideshow,
     onToggleActivity,
     onToggleOwnerBadges,
@@ -886,6 +890,12 @@
             <Icon icon={mdiUpload} size="18" />
             {$t('frameleaf_album_upload_from_computer')}
           </MenuItem>
+          {#if onAddTextCard}
+            <MenuItem onSelect={() => onAddTextCard?.()}>
+              <Icon icon={mdiTextBoxPlusOutline} size="18" />
+              {$t('frameleaf_album_text_card_add')}
+            </MenuItem>
+          {/if}
         </Menu>
       </div>
     {/if}

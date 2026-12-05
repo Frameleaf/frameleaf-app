@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { shortcut } from '$lib/actions/shortcut';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
@@ -37,6 +38,9 @@
 
   const options = $derived({ albumId: album.id, order: album.order });
   let timelineManager = $state<TimelineManager>() as TimelineManager;
+  /** FL-869: an album in Custom order shows that order here too, with its text cards (FL-881), read-only. */
+  const customOrder = $derived(!!album.isCustomOrder);
+  let customView = $state<AlbumCustomOrderView>();
   let viewerInvisible = $state(false);
   let selectMode = $state(false);
 
@@ -112,6 +116,10 @@
 
   /** Everything in the album, loading the months the timeline has not loaded yet. */
   const selectAll = async () => {
+    if (customOrder) {
+      librarySession.selectAll(customView?.assetIds() ?? []);
+      return;
+    }
     const manager = timelineManager;
     if (!manager) {
       return;
@@ -163,6 +171,12 @@
   }}
 />
 
+{#snippet description()}
+  {#if album.description}
+    <p class="pv-album-description">{album.description}</p>
+  {/if}
+{/snippet}
+
 <PublicViewerShell
   {sharedLink}
   title={album.albumName}
@@ -179,39 +193,57 @@
   onClear={() => librarySession.clearSelection()}
 >
   <div class="pv-album h-full">
-    <LibraryView
-      enableRouting
-      syncUrl={false}
-      selectAll="loaded"
-      bind:timelineManager
-      {options}
-      destination={{ kind: 'album', id: album.id }}
-      {bulkContext}
-      {downloadFileName}
-      selectionMode={selecting}
-      noSelectionBar
-      publicView
-      onOpen={(asset) => void navigateToAsset(asset)}
-    >
-      {#if album.description}
-        <p class="pv-album-description">{album.description}</p>
-      {/if}
+    {#if customOrder}
+      <div class="h-full overflow-y-auto">
+        {#await import('$lib/components/frameleaf/AlbumCustomOrderView.svelte') then { default: CustomOrderView }}
+          <CustomOrderView
+            bind:this={customView}
+            {album}
+            editable={false}
+            publicView
+            selectionMode={selecting}
+            {bulkContext}
+            {downloadFileName}
+            header={description}
+            onOpen={(asset) => void navigateToAsset(asset)}
+          />
+        {/await}
+      </div>
+    {:else}
+      <LibraryView
+        enableRouting
+        syncUrl={false}
+        selectAll="loaded"
+        bind:timelineManager
+        {options}
+        destination={{ kind: 'album', id: album.id }}
+        {bulkContext}
+        {downloadFileName}
+        selectionMode={selecting}
+        noSelectionBar
+        publicView
+        onOpen={(asset) => void navigateToAsset(asset)}
+      >
+        {#if album.description}
+          <p class="pv-album-description">{album.description}</p>
+        {/if}
 
-      {#snippet empty()}
-        <EmptyState
-          title={$t('frameleaf_public_empty_title')}
-          message={sharedLink.allowUpload ? $t('frameleaf_public_empty_upload') : $t('frameleaf_public_empty_owner')}
-        />
-      {/snippet}
+        {#snippet empty()}
+          <EmptyState
+            title={$t('frameleaf_public_empty_title')}
+            message={sharedLink.allowUpload ? $t('frameleaf_public_empty_upload') : $t('frameleaf_public_empty_owner')}
+          />
+        {/snippet}
 
-      {#snippet viewer()}
-        <Portal target="body">
-          {#if assetViewerManager.isViewing}
-            <TimelineAssetViewer bind:invisible={viewerInvisible} {timelineManager} {album} />
-          {/if}
-        </Portal>
-      {/snippet}
-    </LibraryView>
+        {#snippet viewer()}
+          <Portal target="body">
+            {#if assetViewerManager.isViewing}
+              <TimelineAssetViewer bind:invisible={viewerInvisible} {timelineManager} {album} />
+            {/if}
+          </Portal>
+        {/snippet}
+      </LibraryView>
+    {/if}
   </div>
 </PublicViewerShell>
 
