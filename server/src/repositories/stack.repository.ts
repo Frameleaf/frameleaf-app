@@ -655,8 +655,8 @@ export class StackRepository {
           ELSE (1 - (embedding <=> "prevEmbedding"))::float8 END AS "prevSimilarity"
       FROM chained
       WHERE "autoStackId" IS NOT NULL
-        OR "fileCreatedAt" - "prevAt" <= ${gapMs} * interval '1 millisecond'
-        OR "nextAt" - "fileCreatedAt" <= ${gapMs} * interval '1 millisecond'
+        OR "fileCreatedAt" - "prevAt" <= ${gapMs}::int * interval '1 millisecond'
+        OR "nextAt" - "fileCreatedAt" <= ${gapMs}::int * interval '1 millisecond'
       ORDER BY "partitionKey", "fileCreatedAt", id
     `.execute(this.db);
     return rows;
