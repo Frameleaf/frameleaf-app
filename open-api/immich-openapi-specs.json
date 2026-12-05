@@ -180080,7 +180080,6 @@
         "required": [
           "assets",
           "id",
-          "isAutomatic",
           "primaryAssetId"
         ],
         "type": "object"

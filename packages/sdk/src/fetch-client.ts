@@ -21055,7 +21055,7 @@ export type StackResponseDto = {
     /** Stack ID */
     id: string;
     /** Whether automatic burst stacking made this stack */
-    isAutomatic: boolean;
+    isAutomatic?: boolean;
     /** Primary asset ID */
     primaryAssetId: string;
 };
