@@ -187,8 +187,13 @@ export class GenerateSession {
       }
     }
   });
-  // not while a Cloud confirmation is still on its way: its job may yet arrive, and belongs to the run asked for then
-  ready = $derived(this.request !== null && this.line.tone !== 'warn' && this.loaded && !this.confirming);
+  /** Save, Discard or a leave's cleanup in progress: what it removes is decided when it ends. */
+  settling = $state(0);
+  // not while a Cloud confirmation is still on its way, nor while tries are being kept or removed: a run made then
+  // would be counted with the tries on their way out
+  ready = $derived(
+    this.request !== null && this.line.tone !== 'warn' && this.loaded && !this.confirming && this.settling === 0,
+  );
 
   async load() {
     // Generate is open again: the page is in use, so a pending exit retry must not discard what is made now; the
@@ -495,7 +500,8 @@ export class GenerateSession {
   }
 
   private serial<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(task);
+    this.settling += 1;
+    const run = this.queue.then(task).finally(() => (this.settling -= 1));
     this.queue = run.catch(() => undefined);
     return run;
   }
