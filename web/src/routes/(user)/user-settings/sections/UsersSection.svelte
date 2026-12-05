@@ -516,9 +516,10 @@
               },
               {
                 value: UserVisibility.SharedWith,
-                label: $t('frameleaf_user_visibility_shared'),
+                label: $t('frameleaf_layout_recommended', {
+                  values: { name: $t('frameleaf_user_visibility_shared') },
+                }),
                 detail: $t('frameleaf_user_visibility_shared_detail'),
-                badge: $t('frameleaf_setup_recommended'),
               },
               {
                 value: UserVisibility.Nobody,
