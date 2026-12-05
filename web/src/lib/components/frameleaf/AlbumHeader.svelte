@@ -19,6 +19,7 @@
   import AlbumInlineEdit from '$lib/components/frameleaf/AlbumInlineEdit.svelte';
   import AlbumOptionsDialog from '$lib/components/frameleaf/AlbumOptionsDialog.svelte';
   import AlbumShareDialog from '$lib/components/frameleaf/AlbumShareDialog.svelte';
+  import AlbumTransferDialog from '$lib/components/frameleaf/AlbumTransferDialog.svelte';
   import SharedSpaceAddMatching from '$lib/components/frameleaf/SharedSpaceAddMatching.svelte';
   import AlbumAvatarStack from '$lib/components/frameleaf/AlbumAvatarStack.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
@@ -33,6 +34,7 @@
   import { getAssetMediaUrl } from '$lib/utils';
   import {
     canEdit,
+    canTransfer,
     isOwner,
     monthSpan,
     othersOf,
@@ -83,6 +85,7 @@
     mdiAccountClockOutline,
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
+    mdiAccountSwitchOutline,
     mdiAlertOutline,
     mdiCheck,
     mdiChevronDown,
@@ -386,6 +389,9 @@
   let optionsOpen = $state(false);
   let deleteOpen = $state(false);
   let leaveOpen = $state(false);
+  /** FL-846: hand the album or space to someone else. */
+  let transferOpen = $state(false);
+  const canTransferAlbum = $derived(canTransfer(album, currentUserId));
   let createOpen = $state(false);
   /** Where New album lands: inside a collection, or next to a plain album in its own collection. */
   let createParentId = $state<string | null>(null);
@@ -1170,6 +1176,13 @@
                 {$t('options')}
               </MenuItem>
             {/if}
+            {#if canTransferAlbum}
+              <!-- FL-846 (prototype CollectionHeader "transfer"): to a member or a partner. -->
+              <MenuItem onSelect={() => (transferOpen = true)}>
+                <Icon icon={mdiAccountSwitchOutline} size="18" />
+                {$t('frameleaf_album_transfer_menu')}
+              </MenuItem>
+            {/if}
           </div>
         {/if}
         <!-- One separator, above the danger item, and only when something is above it. -->
@@ -1257,6 +1270,9 @@
 {/if}
 
 <AlbumShareDialog {album} bind:open={shareOpen} onChanged={onRefresh} onLeave={() => (leaveOpen = true)} />
+{#if canTransferAlbum}
+  <AlbumTransferDialog {album} bind:open={transferOpen} onTransferred={onRefresh} />
+{/if}
 {#if moveOpen}
   <AlbumMoveDialog
     bind:open={moveOpen}

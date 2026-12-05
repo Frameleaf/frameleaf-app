@@ -73,6 +73,9 @@ describe('bulk action descriptors', () => {
     const inAlbum = contextBulkActions(bulkActions({ assets: [photo('a')], albumId: 'album-1' }), false);
     expect(inAlbum.find((action) => action.id === 'remove-from-album')?.albumId).toBe('album-1');
     expect(inAlbum.map((action) => action.id)).toContain('set-album-cover');
+    // FL-846: Move to album sits beside Remove from album.
+    expect(inAlbum.find((action) => action.id === 'move-to-album')?.albumId).toBe('album-1');
+    expect(ids({ assets: [photo('a')] })).not.toContain('move-to-album');
   });
 
   it('makes Delete the confirmed permanent delete when the server has no trash', () => {

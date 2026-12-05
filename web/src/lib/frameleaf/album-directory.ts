@@ -100,6 +100,18 @@ export const isOwner = (album: AlbumWithRole, userId: string) => roleOf(album, u
 export const canMerge = (album: AlbumResponseDto, userId: string) =>
   album.kind === AlbumKind.Album && !album.isSmart && !album.origin && isOwner(album, userId);
 
+/**
+ * FL-846 "Transfer ownership…": the owner of an album or shared space hands it to someone else. Not a
+ * collection, a smart or rule album (they follow their owner's rules), a partner's copy or a locked album.
+ */
+export const canTransfer = (album: AlbumResponseDto, userId: string) =>
+  album.kind !== AlbumKind.Collection &&
+  !album.isSmart &&
+  !album.smartRuleId &&
+  !album.origin &&
+  !album.isLocked &&
+  isOwner(album, userId);
+
 /** The same name once spaces and case are set aside, which is what makes two albums look like duplicates. */
 export const sameAlbumName = (a: string, b: string) => {
   const normal = (name: string) => name.trim().replaceAll(/\s+/g, ' ').toLowerCase();

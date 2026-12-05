@@ -11,6 +11,7 @@ import {
   deleteStacks,
   lockAssets,
   MediaOperationBulkAction,
+  moveAlbumAssets,
   MediaOperationItemStatus,
   MediaOperationStatus,
   relinkLivePhotos,
@@ -122,6 +123,13 @@ export type BulkPayload = {
   albumNames?: Record<string, string>;
   /** For the undo of a several-album add: per album, only the items it newly received. */
   addedByAlbum?: Record<string, string[]>;
+  /** FL-846 Move to album: the items leave `albumId` and go into this album. */
+  targetAlbumId?: string;
+  /**
+   * For the undo of a move: items that were in the target before the move. They go back to `targetAlbumId`
+   * (the album they left) and stay where they are, instead of leaving it.
+   */
+  alreadyInSource?: string[];
   sharedLinkId?: string;
   tagIds?: string[];
   newTagNames?: string[];
@@ -225,6 +233,8 @@ export type BulkGateway = {
   unlockAssets: typeof unlockAssets;
   addAssetsToAlbum: typeof addAssetsToAlbum;
   removeAssetFromAlbum: typeof removeAssetFromAlbum;
+  /** FL-846: out of one album and into another in one transaction. */
+  moveAlbumAssets: typeof moveAlbumAssets;
   updateAlbumInfo: typeof updateAlbumInfo;
   deleteAssets: typeof deleteAssets;
   restoreAssets: typeof restoreAssets;
@@ -258,6 +268,7 @@ export const createBulkGateway = (downloadArchive: BulkGateway['downloadArchive'
   unlockAssets,
   addAssetsToAlbum,
   removeAssetFromAlbum,
+  moveAlbumAssets,
   updateAlbumInfo,
   deleteAssets,
   restoreAssets,
@@ -998,6 +1009,55 @@ export const runBulkAction = async (
         (succeeded) => ({ action: 'add-to-album', ids: succeeded, payload: { albumId } }),
       );
     }
+    /* POST /albums/:id/assets/move (FL-846): one transaction per chunk, answered per id. */
+    case 'move-to-album': {
+      const from = requirePayload(payload, 'albumId');
+      const to = requirePayload(payload, 'targetAlbumId');
+      // Already in the target before the move: answered as a success marked `duplicate`.
+      const wereInTarget = new Set<string>();
+      const stay = new Set(payload?.alreadyInSource ?? []);
+      return finish(
+        await runInChunks(runner, async (batch) => {
+          const staying = batch.filter((id) => stay.has(id));
+          const moving = batch.filter((id) => !stay.has(id));
+          const outcomes: BulkOutcome[] = [];
+          if (staying.length > 0) {
+            // The undo of a move, for items that were in both albums: back into the one they left, nothing else.
+            const responses = await gateway.addAssetsToAlbum({ id: to, bulkIdsDto: { ids: staying } });
+            outcomes.push(
+              ...responses.map((response) =>
+                response.error === BulkIdErrorReason.Duplicate ? ok(response.id) : fromBulkIdResponses([response])[0],
+              ),
+            );
+          }
+          if (moving.length > 0) {
+            const responses = await gateway.moveAlbumAssets({
+              id: from,
+              albumMoveAssetsDto: { targetAlbumId: to, assetIds: moving },
+            });
+            for (const response of responses) {
+              if (response.success && response.error === BulkIdErrorReason.Duplicate) {
+                wereInTarget.add(response.id);
+              }
+            }
+            outcomes.push(...fromBulkIdResponses(responses));
+          }
+          return outcomes;
+        }),
+        // An undo's own undo would be a plain move again; one level of Undo is what the toast offers.
+        payload?.alreadyInSource
+          ? undefined
+          : (succeeded) => ({
+              action: 'move-to-album',
+              ids: succeeded,
+              payload: {
+                albumId: to,
+                targetAlbumId: from,
+                alreadyInSource: succeeded.filter((id) => wereInTarget.has(id)),
+              },
+            }),
+      );
+    }
     case 'set-album-cover': {
       const albumId = requirePayload(payload, 'albumId');
       const [assetId] = ids;
@@ -1574,6 +1634,8 @@ const REMOVES_FROM_VIEW: ReadonlySet<BulkActionId> = new Set<BulkActionId>([
   'delete-permanently',
   'restore',
   'remove-from-album',
+  // FL-846: moved items have left the album they were moved out of.
+  'move-to-album',
   // A link's owner pruning it: the item is no longer part of the shared view they are looking at.
   'remove-from-shared-link',
 ]);

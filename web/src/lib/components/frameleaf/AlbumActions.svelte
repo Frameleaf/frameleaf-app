@@ -7,6 +7,7 @@
   import AlbumMergeIntoDialog from '$lib/components/frameleaf/AlbumMergeIntoDialog.svelte';
   import AlbumMoveDialog from '$lib/components/frameleaf/AlbumMoveDialog.svelte';
   import AlbumShareDialog from '$lib/components/frameleaf/AlbumShareDialog.svelte';
+  import AlbumTransferDialog from '$lib/components/frameleaf/AlbumTransferDialog.svelte';
   import SharedLinkForm from '$lib/components/frameleaf/SharedLinkForm.svelte';
   import SmartAlbumReevaluateDialog from '$lib/components/frameleaf/SmartAlbumReevaluateDialog.svelte';
   import SmartAlbumRuleDialog from '$lib/components/frameleaf/SmartAlbumRuleDialog.svelte';
@@ -117,6 +118,7 @@
   let linkDialog = $state<{ open: boolean; album?: AlbumResponseDto }>({ open: false });
   let editDialog = $state<{ open: boolean; album?: AlbumResponseDto }>({ open: false });
   let shareDialog = $state<{ open: boolean; album?: AlbumResponseDto }>({ open: false });
+  let transferDialog = $state<{ open: boolean; album?: AlbumResponseDto }>({ open: false });
   let reevaluate = $state<{ open: boolean; rule?: ClassificationRuleResponseDto; sources: RuleSources }>({
     open: false,
     sources: { people: [], tags: [] },
@@ -296,6 +298,11 @@
           }
         : undefined,
     );
+  };
+
+  /** FL-846: hand the album or space to a member or a partner (the dialog reads the partners). */
+  export const openTransfer = (album: AlbumResponseDto) => {
+    transferDialog = { open: true, album };
   };
 
   export const openMergeInto = (albums: AlbumResponseDto[]) => {
@@ -562,6 +569,9 @@
   />
 {/if}
 
+{#if transferDialog.album}
+  <AlbumTransferDialog album={transferDialog.album} bind:open={transferDialog.open} onTransferred={refresh} />
+{/if}
 {#if mergeDialog.album}
   {@const album = mergeDialog.album}
   <AlbumMergeDialog
