@@ -8,7 +8,7 @@ import {
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import type { UserMetadata, UserMetadataItem } from 'src/types.js';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import { UserMetadataKey } from 'src/enum.js';
 import { user_metadata_audit } from 'src/schema/functions.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
@@ -21,6 +21,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
 })
+@TimelineChangeTrigger('user_metadata_timeline_change')
 export class UserMetadataTable<T extends keyof UserMetadata = UserMetadataKey> implements UserMetadataItem<T> {
   @ForeignKeyColumn(() => UserTable, {
     onUpdate: 'CASCADE',

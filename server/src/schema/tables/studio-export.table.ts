@@ -1,7 +1,7 @@
 import { Check, Column, CreateDateColumn, ForeignKeyColumn, Index, Table, Trigger, Unique } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import type { Int8Writable } from 'src/schema/int8-writable.js';
-import { PrimaryGeneratedUuidV7Column } from 'src/decorators.js';
+import { PrimaryGeneratedUuidV7Column, TimelineChangeTrigger } from 'src/decorators.js';
 import {
   AssetLockReason,
   MediaOperationDestination,
@@ -49,6 +49,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
   functionName: connect_event_studio_published.name,
 })
 @Table('studio_export_version')
+@TimelineChangeTrigger('studio_export_version_timeline_change')
 export class StudioExportVersionTable {
   @PrimaryGeneratedUuidV7Column()
   id!: Generated<string>;
@@ -171,6 +172,7 @@ export class StudioExportVersionTable {
 @Index({ columns: ['assetId'] })
 @Check({ name: 'studio_export_version_source_epoch_check', expression: '"sourceEpoch" IS NULL OR "sourceEpoch">=0' })
 @Table('studio_export_version_source')
+@TimelineChangeTrigger('studio_export_version_source_timeline_change')
 export class StudioExportVersionSourceTable {
   /** Captured local source incarnation, never refreshed by publication or restore. */
   @Column({ type: 'bigint', nullable: true })

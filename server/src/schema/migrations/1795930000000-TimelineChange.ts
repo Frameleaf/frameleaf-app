@@ -16,6 +16,12 @@ const TIMELINE_CHANGE_TABLES = [
   'person',
   'partner',
   'asset_favorite',
+  // read by the rules that hide an owner's media from others (partners' timelines)
+  'pet',
+  'pet_observation',
+  'studio_export_version',
+  'studio_export_version_source',
+  'user_metadata',
 ];
 
 /**
