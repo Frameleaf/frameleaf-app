@@ -77,7 +77,19 @@ const MAX_PICTURE_MATCHES = 20;
 const MAX_PICTURE_MATCH_BYTES = 8 * 1024 ** 3;
 /** Scratch space for those comparisons, in the owner's own exports folder. */
 const WORK_FOLDER = '.studio-editor-import-work';
-const VIDEO_EXTENSIONS = new Set(['.mov', '.mp4', '.m4v', '.mxf', '.mkv', '.avi', '.mts', '.m2ts', '.webm', '.mpg', '.mpeg']);
+const VIDEO_EXTENSIONS = new Set([
+  '.mov',
+  '.mp4',
+  '.m4v',
+  '.mxf',
+  '.mkv',
+  '.avi',
+  '.mts',
+  '.m2ts',
+  '.webm',
+  '.mpg',
+  '.mpeg',
+]);
 /** Progress through a job: reading, finding media, building, checking. */
 const PROGRESS = { reading: 0, media: 30, building: 60, checking: 90 } as const;
 /** Codes that depend on the media the person picks; the check leaves them to the media list. */

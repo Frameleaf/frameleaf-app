@@ -86,9 +86,12 @@ describe('matchInterchangeFile', () => {
     const locked = '0198a1c2-0000-4000-8000-000000000005';
 
     it('offers the same footage under another name, never as found', () => {
-      expect(
-        matchByPictures([{ assetId: paddle.id, matchFraction: 0.95 }], new Map([[paddle.id, paddle]])),
-      ).toEqual({ status: 'very-likely', assetId: paddle.id, assetName: 'Paddle export.mp4', confidence: 0.93 });
+      expect(matchByPictures([{ assetId: paddle.id, matchFraction: 0.95 }], new Map([[paddle.id, paddle]]))).toEqual({
+        status: 'very-likely',
+        assetId: paddle.id,
+        assetName: 'Paddle export.mp4',
+        confidence: 0.93,
+      });
       expect(matchByPictures([{ assetId: paddle.id, matchFraction: 1 }], new Map([[paddle.id, paddle]]))?.status).toBe(
         'very-likely',
       );

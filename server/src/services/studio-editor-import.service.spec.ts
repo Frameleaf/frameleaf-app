@@ -308,7 +308,12 @@ describe(StudioEditorImportService.name, () => {
     );
     const { result } = operations.complete.mock.calls[0][2];
     const kayak = result.media.find((file: { name: string }) => file.name === 'Kayak.mp4');
-    expect(kayak).toMatchObject({ match: 'very-likely', assetId: paddle, assetName: 'Paddle export.mov', carried: true });
+    expect(kayak).toMatchObject({
+      match: 'very-likely',
+      assetId: paddle,
+      assetName: 'Paddle export.mov',
+      carried: true,
+    });
     expect(JSON.stringify(result)).not.toContain(locked);
     // The scratch copy is always removed.
     expect(storage.unlinkDir).toHaveBeenCalledWith(expect.stringContaining('.studio-editor-import-work'), {
