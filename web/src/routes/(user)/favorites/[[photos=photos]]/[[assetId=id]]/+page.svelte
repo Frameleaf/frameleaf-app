@@ -42,8 +42,8 @@
   let shared = $state<SharedFavoritesResponseDto>();
   let sharedFailed = $state(false);
   let attempt = $state(0);
-  // undefined while the hearts on shared items load; 0 when there are none or they did not load (the section says so)
-  const sharedTotal = $derived(sharedFailed ? 0 : shared?.total);
+  // unknown while the hearts on shared items load or when they did not load (the section says so)
+  const sharedTotal = $derived(shared?.total);
   const options = { isFavorite: true, withStacked: true, withSharedFavorites: false };
   const mine = $derived(timelineManager?.isInitialized ? timelineManager.assetCount : undefined);
 

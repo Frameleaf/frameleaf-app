@@ -77107,7 +77107,7 @@
             "name": "withSharedFavorites",
             "required": false,
             "in": "query",
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "schema": {
               "type": "boolean"
             }
@@ -77473,7 +77473,7 @@
             "name": "withSharedFavorites",
             "required": false,
             "in": "query",
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "schema": {
               "type": "boolean"
             }
@@ -77807,7 +77807,7 @@
             "name": "withSharedFavorites",
             "required": false,
             "in": "query",
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "schema": {
               "type": "boolean"
             }
@@ -78155,7 +78155,7 @@
             "name": "withSharedFavorites",
             "required": false,
             "in": "query",
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "schema": {
               "type": "boolean"
             }
@@ -78539,7 +78539,7 @@
             "name": "withSharedFavorites",
             "required": false,
             "in": "query",
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "schema": {
               "type": "boolean"
             }
@@ -192791,7 +192791,7 @@
             "type": "boolean"
           },
           "withSharedFavorites": {
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "type": "boolean"
           },
           "withStacked": {
@@ -193249,7 +193249,7 @@
             "type": "boolean"
           },
           "withSharedFavorites": {
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "type": "boolean"
           },
           "withStacked": {
@@ -193470,7 +193470,7 @@
             "type": "boolean"
           },
           "withSharedFavorites": {
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "type": "boolean"
           },
           "withStacked": {
@@ -193715,7 +193715,7 @@
             "type": "boolean"
           },
           "withSharedFavorites": {
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "type": "boolean"
           },
           "withStacked": {
@@ -193884,7 +193884,7 @@
             "type": "boolean"
           },
           "withSharedFavorites": {
-            "description": "With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
+            "description": "On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true",
             "type": "boolean"
           },
           "withStacked": {

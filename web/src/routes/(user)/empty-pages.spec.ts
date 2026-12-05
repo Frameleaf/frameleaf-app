@@ -43,7 +43,7 @@ describe('empty library pages', () => {
     await waitFor(() => expect(screen.getByTestId('frameleaf-empty-state')).toBeInTheDocument());
     expectEmptyPage(
       'No favorites yet',
-      'Heart a photo or video to keep it here. Hearts you add in shared spaces and albums show here too, and only you see them.',
+      'Heart a photo or video to keep it here. Hearts you give other people’s photos in shared spaces and albums show here too, and only you see them.',
     );
   });
 

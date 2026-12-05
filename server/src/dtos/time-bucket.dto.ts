@@ -67,7 +67,7 @@ const TimeBucketQueryBaseSchema = z
     withSharedFavorites: stringToBool
       .optional()
       .describe(
-        'With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true',
+        'On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true',
       ),
     withPartners: stringToBool
       .optional()

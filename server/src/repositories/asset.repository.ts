@@ -532,7 +532,9 @@ const isFavoriteFilter = (auth: AuthDto | undefined, isFavorite: boolean) =>
 const widensToSharedAlbums = (options: TimeBucketOptions) =>
   (!!options.personId || filterNamesPeople(options.filter)) &&
   options.visibility !== AssetVisibility.Locked &&
-  !options.isTrashed;
+  !options.isTrashed &&
+  // FL-786: Favourites without the viewer's hearts on others' items stays on the viewer's own
+  !(options.isFavorite === true && options.withSharedFavorites === false);
 /**
  * Partner sharing: a partner copy (`asset_origin`) the viewer hid from the timeline. A copy that sits in
  * an album the partner made (an `album_origin` copy) is never hidden.

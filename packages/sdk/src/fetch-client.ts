@@ -26196,7 +26196,7 @@ export type TimeBucketAssetDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
-    /** With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
     withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;
@@ -26258,7 +26258,7 @@ export type TimeBucketDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
-    /** With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
     withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;
@@ -26314,7 +26314,7 @@ export type TimelineDatesToCheckDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
-    /** With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
     withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;
@@ -26373,7 +26373,7 @@ export type TimelineHighlightsDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
-    /** With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
     withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;
@@ -26438,7 +26438,7 @@ export type TimelineOrderedDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
-    /** With isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
     withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;

@@ -116,6 +116,8 @@ export const getAssetActions = (
   const authUser = authManager.authenticated ? authManager.user : undefined;
   const isOwner = !!(authUser && authUser.id === asset.ownerId);
   const isAlbumOwner = !!(authUser && authUser.id === album?.albumUsers[0]?.user.id);
+  // FL-786: anyone signed in (not a shared link's visitor) may heart an item; on someone else's it is their own heart
+  const canHeart = isOwner || !!(authUser && !sharedLink);
   const originalPath = asset.originalPath?.toLowerCase() ?? '';
   const smartSearchEnabled = featureFlagsManager.value.smartSearch;
 
@@ -207,7 +209,7 @@ export const getAssetActions = (
   const Favorite: ActionItem = {
     title: $t('to_favorite'),
     icon: mdiHeartOutline,
-    $if: () => isOwner && !asset.isFavorite,
+    $if: () => canHeart && !asset.isFavorite,
     onAction: () => handleFavorite(asset),
     shortcuts: [{ key: 'f' }],
   };
@@ -215,7 +217,7 @@ export const getAssetActions = (
   const Unfavorite: ActionItem = {
     title: $t('unfavorite'),
     icon: mdiHeart,
-    $if: () => isOwner && asset.isFavorite,
+    $if: () => canHeart && asset.isFavorite,
     onAction: () => handleUnfavorite(asset),
     shortcuts: [{ key: 'f' }],
   };
