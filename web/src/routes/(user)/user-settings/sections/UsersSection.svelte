@@ -4,7 +4,8 @@
    * first (how many people have an account, or who is almost out of space, or that you are the only
    * one) with the space everyone uses and the space each new person starts with; then everyone with
    * an account as one list (avatar, email and role, state and when they joined, the space they use,
-   * Open ›) with "Add a person" on the list; then "Space for new people".
+   * Open ›) with "Add a person" on the list; then "Who people can see when sharing" (FL-865) and
+   * "Space for new people".
    *
    * One person (`?user=<id>`) opens in place of the list with "‹ Users" (`UserDetail`); "Add a person"
    * (`?new=1`) is a page of its own (`AddPerson`, FL-516). FL-824: "What's been happening" opens the
@@ -32,6 +33,7 @@
   import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import Choice from '$lib/components/frameleaf/settings/kit/Choice.svelte';
   import AddPerson from '$lib/components/frameleaf/settings/people/AddPerson.svelte';
   import SpacePicker from '$lib/components/frameleaf/settings/people/SpacePicker.svelte';
   import HouseholdActivity from '$lib/components/frameleaf/settings/security/HouseholdActivity.svelte';
@@ -62,6 +64,7 @@
     getAccountActivityAdmin,
     getServerStatistics,
     searchUsersAdmin,
+    UserVisibility,
     type UsageByUserDto,
     type UserAdminResponseDto,
   } from '@frameleaf/sdk';
@@ -184,6 +187,18 @@
     if (draft.frameleafCloud?.signIn) {
       draft.frameleafCloud.signIn.invitedStorageQuota = value;
     }
+  };
+
+  // FL-865: "Who people can see when sharing" (prototype People.jsx), saved with the same Save. The older
+  // publicUsers switch is kept in step: on only while everyone is listed.
+  const visibility = $derived(settingsDraft?.draft.server.userVisibility ?? UserVisibility.SharedWith);
+  const setVisibility = (value: string) => {
+    const draft = settingsDraft?.draft;
+    if (!draft) {
+      return;
+    }
+    draft.server.userVisibility = value as UserVisibility;
+    draft.server.publicUsers = value === UserVisibility.Everyone;
   };
 
   const { Create } = $derived(getUserAdminsActions($t));
@@ -481,6 +496,36 @@
       {/if}
 
       {#if settingsDraft}
+        <Section
+          title={$t('frameleaf_user_visibility_title')}
+          description={$t('frameleaf_user_visibility_description')}
+        >
+          <Choice
+            label={$t('frameleaf_user_visibility_title')}
+            value={visibility}
+            disabled={held}
+            options={[
+              {
+                value: UserVisibility.Everyone,
+                label: $t('frameleaf_user_visibility_everyone'),
+                detail: $t('frameleaf_user_visibility_everyone_detail'),
+              },
+              {
+                value: UserVisibility.SharedWith,
+                label: $t('frameleaf_user_visibility_shared'),
+                detail: $t('frameleaf_user_visibility_shared_detail'),
+                badge: $t('frameleaf_setup_recommended'),
+              },
+              {
+                value: UserVisibility.Nobody,
+                label: $t('frameleaf_user_visibility_nobody'),
+                detail: $t('frameleaf_user_visibility_nobody_detail'),
+              },
+            ]}
+            onChange={setVisibility}
+          />
+        </Section>
+
         <Section title={$t('frameleaf_userpage_new_space_title')}>
           <Row
             label={$t('frameleaf_userpage_new_space')}

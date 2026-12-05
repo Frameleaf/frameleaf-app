@@ -33,6 +33,7 @@
   import Said from '$lib/components/frameleaf/settings/kit/Said.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
+  import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import OwnPreferencesForm from '$lib/components/frameleaf/settings/OwnPreferencesForm.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
@@ -53,6 +54,7 @@
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
+  import { findUserByAddress, isFullAddress, withAddressMatch } from '$lib/utils/user-address-search';
   import { handleError } from '$lib/utils/handle-error';
   import {
     acceptClusterGroupRequest,
@@ -75,6 +77,7 @@
     type PartnerResponseDto,
     type RecipientGroupResponseDto,
     type UserResponseDto,
+    UserVisibility,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
@@ -133,11 +136,15 @@
   const partnerChoices = $derived(
     accounts.filter((user) => user.id !== me && partners.every((p) => !(p.user.id === user.id && p.sharedByMe))),
   );
-  /** A member on a server where people cannot find each other has nobody to choose. */
-  const blocked = $derived(!authManager.user.isAdmin && !serverConfigManager.value.publicUsers);
-  /** Why "Add a partner" can't be used, said under the section's heading instead of a silent grey button. */
+  /**
+   * FL-865: "Who people can see when sharing". A member on a server that lists nobody is told so; they
+   * (and anyone with no one listed) still add a partner or invite someone by typing their exact email.
+   */
+  const visibility = $derived(serverConfigManager.value.userVisibility ?? UserVisibility.SharedWith);
+  const nobodyListed = $derived(!authManager.user.isAdmin && visibility === UserVisibility.Nobody);
+  /** Why nobody is offered to add as a partner, said under the section's heading. */
   const partnerAddReason = $derived(
-    blocked || accountsStatus !== 'loaded' || partnerChoices.length > 0
+    nobodyListed || accountsStatus !== 'loaded' || partnerChoices.length > 0
       ? ''
       : accounts.some((user) => user.id !== me)
         ? $t('frameleaf_sharing_partner_add_none')
@@ -165,9 +172,45 @@
     }
     dialogGeneration++;
     dialog = next;
+    address = '';
     dialogOpen = true;
   };
   const name = (user?: UserResponseDto, fallback = '') => user?.name ?? fallback;
+
+  /** Who the open invite or partner dialog can pick. */
+  const dialogChoices = $derived(
+    dialog?.kind === 'invite' ? inviteChoices : dialog?.kind === 'partner-add' ? partnerChoices : [],
+  );
+  // FL-865: the dialog's "exact email" field. A whole address is looked up on the server; the person it
+  // finds joins the list and is chosen, when the dialog can pick them (not you, a member or a partner).
+  let address = $state('');
+  let addressNotFound = $state(false);
+  $effect(() => {
+    const typed = address.trim().toLowerCase();
+    addressNotFound = false;
+    if (!isFullAddress(typed)) {
+      return;
+    }
+    void findUserByAddress(typed).then((found) => {
+      if (typed !== address.trim().toLowerCase()) {
+        return;
+      }
+      if (!found) {
+        addressNotFound = true;
+        return;
+      }
+      if (found.id === me) {
+        return;
+      }
+      accounts = withAddressMatch(accounts, found);
+      if (
+        (dialog?.kind === 'invite' || dialog?.kind === 'partner-add') &&
+        dialogChoices.some(({ id }) => id === found.id)
+      ) {
+        dialog.userId = found.id;
+      }
+    });
+  });
 
   onMount(async () => {
     await Promise.all([refresh(), refreshPartners(), loadAccounts(), loadGroups()]);
@@ -221,10 +264,16 @@
     }
   };
 
-  // Whether people can find each other is a server setting: an administrator changes it here (it is
-  // saved with the settings bar); everyone else only meets its effect.
+  // Server-wide sharing settings an administrator changes here (saved with the settings bar). FL-865: who
+  // people can see when sharing is chosen on Users; this page says what it is and links there.
   const settingsDraft = getSystemConfigDraft();
-  const findable = $derived(settingsDraft?.draft.server.publicUsers ?? serverConfigManager.value.publicUsers);
+  const visibilityWords = $derived(
+    {
+      [UserVisibility.Everyone]: $t('frameleaf_user_visibility_everyone'),
+      [UserVisibility.SharedWith]: $t('frameleaf_user_visibility_shared'),
+      [UserVisibility.Nobody]: $t('frameleaf_user_visibility_nobody'),
+    }[settingsDraft?.draft.server.userVisibility ?? visibility],
+  );
 
   const listFormat = $derived(new Intl.ListFormat($locale ?? 'en', { style: 'long', type: 'conjunction' }));
   const list = (names: string[]) => listFormat.format(names);
@@ -576,8 +625,10 @@
     {/snippet}
   </Hero>
 
-  {#if blocked}
-    <Notice tone="warn" title={$t('frameleaf_sharing_blocked_title')}>{$t('frameleaf_sharing_blocked_body')}</Notice>
+  {#if nobodyListed}
+    <Notice tone="info" title={$t('frameleaf_user_visibility_nobody_notice_title')}>
+      {$t('frameleaf_user_visibility_nobody_notice_body')}
+    </Notice>
   {/if}
 
   <Section
@@ -587,7 +638,7 @@
     {#snippet action()}
       <span class="held-action">
         <Button
-          disabled={blocked || partnerChoices.length === 0}
+          disabled={accountsStatus !== 'loaded'}
           onclick={() => openDialog({ kind: 'partner-add', userId: partnerChoices[0]?.id ?? '' })}
         >
           <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
@@ -648,7 +699,7 @@
               {:else}
                 <Button
                   variant="primary"
-                  disabled={working || blocked}
+                  disabled={working}
                   label={$t('frameleaf_sharing_partner_share_label', { values: { name } })}
                   onclick={() => openDialog({ kind: 'partner-add', userId: partner.user.id })}
                 >
@@ -679,7 +730,7 @@
   <Section title={$t('frameleaf_sharing_family_title')} description={$t('frameleaf_sharing_family_description')}>
     {#snippet action()}
       <Button
-        disabled={blocked || inviteChoices.length === 0}
+        disabled={accountsStatus !== 'loaded'}
         onclick={() => openDialog({ kind: 'invite', userId: inviteChoices[0]?.id ?? '' })}
       >
         <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
@@ -763,7 +814,7 @@
 
   <Section title={$t('frameleaf_sharing_groups_title')} description={$t('frameleaf_sharing_groups_description')}>
     {#snippet action()}
-      <Button disabled={blocked || groups === null} onclick={() => (groupsOpen = true)}>
+      <Button disabled={groups === null} onclick={() => (groupsOpen = true)}>
         {$t('frameleaf_sharing_groups_manage')}
       </Button>
     {/snippet}
@@ -827,18 +878,9 @@
 
   {#if settingsDraft}
     <Section title={$t('frameleaf_sharing_server_title')} description={$t('frameleaf_sharing_server_description')}>
-      <Row
-        label={$t('frameleaf_sharing_find_label')}
-        help={findable ? $t('frameleaf_sharing_find_on') : $t('frameleaf_sharing_find_off')}
-        helpId="{selectId}-find"
-      >
-        <Switch
-          label={$t('frameleaf_sharing_find_label')}
-          checked={findable}
-          held={featureFlagsManager.value.configFile}
-          describedBy="{selectId}-find"
-          onChange={(value) => (settingsDraft.draft.server.publicUsers = value)}
-        />
+      <!-- FL-865: chosen on Users (prototype sharing.jsx "Who people can see when sharing"). -->
+      <Row label={$t('frameleaf_user_visibility_title')} help={visibilityWords}>
+        <TextLink href={Route.users()}>{$t('frameleaf_user_visibility_change')}</TextLink>
       </Row>
       <!-- FL-922: how long new shared links last for everyone, unless a person set their own. -->
       <Row
@@ -880,20 +922,31 @@
 {#if dialog}
   <Dialog title={dialogTitle} closeLabel={$t('close')} bind:open={dialogOpen}>
     {#if dialog.kind === 'invite' || dialog.kind === 'partner-add'}
-      {@const choices =
-        dialog.kind === 'invite'
-          ? inviteChoices
-          : accounts.filter(
-              (user) => user.id !== me && partners.every((p) => !(p.user.id === user.id && p.sharedByMe)),
-            )}
-      <label class="field" for={selectId}>
-        {$t('frameleaf_sharing_choose')}
-        <select id={selectId} bind:value={dialog.userId} data-initial-focus>
-          {#each choices as user (user.id)}
-            <option value={user.id}>{user.email ? `${user.name} · ${user.email}` : user.name}</option>
-          {/each}
-        </select>
+      {@const choices = dialogChoices}
+      {#if choices.length > 0}
+        <label class="field" for={selectId}>
+          {$t('frameleaf_sharing_choose')}
+          <select id={selectId} bind:value={dialog.userId} data-initial-focus>
+            {#each choices as user (user.id)}
+              <option value={user.id}>{user.email ? `${user.name} · ${user.email}` : user.name}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      <!-- FL-865: anyone not listed is found by typing their exact email. -->
+      <label class="field" for="{selectId}-address">
+        {$t('frameleaf_sharing_exact_email')}
+        <input
+          id="{selectId}-address"
+          type="email"
+          autocomplete="off"
+          bind:value={address}
+          data-initial-focus={choices.length === 0 ? true : undefined}
+        />
       </label>
+      {#if addressNotFound}
+        <p class="hint" role="status">{$t('frameleaf_sharing_exact_email_none')}</p>
+      {/if}
       <p class="hint">
         {dialog.kind === 'partner-add'
           ? $t('frameleaf_sharing_partner_add_body', { values: { name: name(byId[dialog.userId]) } })

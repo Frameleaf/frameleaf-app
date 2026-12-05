@@ -1581,10 +1581,18 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'server.name',
   },
   {
+    // FL-865: kept in step with "Who people can see when sharing".
     pattern: 'server.publicUsers',
     kind: 'control',
-    file: 'src/routes/(user)/user-settings/SharingSettings.svelte',
-    evidence: 'server.publicUsers',
+    file: 'src/routes/(user)/user-settings/sections/UsersSection.svelte',
+    evidence: 'draft.server.publicUsers = ',
+  },
+  {
+    // FL-865: Users › Who people can see when sharing.
+    pattern: 'server.userVisibility',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/sections/UsersSection.svelte',
+    evidence: 'draft.server.userVisibility = ',
   },
   {
     // FL-426: the Time zone chooser; empty is "Same as this computer".

@@ -180,6 +180,7 @@ export const setupBaseMockApiRoutes = async (
         isNewServerSetup: false,
         externalDomain: '',
         publicUsers: true,
+        userVisibility: 'everyone',
         mapDarkStyleUrl: 'https://tiles.frameleaf.cloud/v1/style/dark.json',
         mapLightStyleUrl: 'https://tiles.frameleaf.cloud/v1/style/light.json',
         maintenanceMode: false,

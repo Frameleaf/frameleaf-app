@@ -2,7 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import type { SemVer } from 'semver';
 import { ExtraModel, HistoryBuilder } from 'src/decorators.js';
-import { FrameleafViaSchema, LoginPageMessageFormatSchema } from 'src/dtos/config.dto.js';
+import { FrameleafViaSchema, LoginPageMessageFormatSchema, UserVisibilitySchema } from 'src/dtos/config.dto.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
 const ServerPingResponseSchema = z
@@ -285,6 +285,7 @@ const ServerConfigSchema = z
       .describe('Whether first-run setup in progress is for a new server rather than an existing library'),
     externalDomain: z.string().describe('External domain URL'),
     publicUsers: z.boolean().describe('Whether public user registration is enabled'),
+    userVisibility: UserVisibilitySchema,
     mapDarkStyleUrl: z.string().describe('Map dark style URL'),
     mapLightStyleUrl: z.string().describe('Map light style URL'),
     maintenanceMode: z.boolean().describe('Whether maintenance mode is active'),

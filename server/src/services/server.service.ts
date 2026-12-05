@@ -3,7 +3,7 @@ import type { FrameleafKeySigner } from 'src/utils/frameleaf-dpop.js';
 import { serverVersion } from 'src/constants.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent } from 'src/decorators.js';
-import { assistantSettings } from 'src/dtos/config.dto.js';
+import { UserVisibility, assistantSettings } from 'src/dtos/config.dto.js';
 import { RemoteConnectionsResponseDto } from 'src/dtos/frameleaf-remote-access.dto.js';
 import {
   ImageCapabilitiesDto,
@@ -378,7 +378,9 @@ export class ServerService extends BaseService {
       // setup saves the new-server flow as soon as the administrator exists; an existing library has none yet
       isNewServerSetup: setup?.completed !== true && setup?.flow === 'new',
       externalDomain: config.server.externalDomain,
-      publicUsers: config.server.publicUsers,
+      // FL-865: true only while everyone is listed, for apps that predate userVisibility
+      publicUsers: config.server.userVisibility === UserVisibility.Everyone,
+      userVisibility: config.server.userVisibility,
       mapDarkStyleUrl: config.map.darkStyle,
       mapLightStyleUrl: config.map.lightStyle,
       maintenanceMode: false,

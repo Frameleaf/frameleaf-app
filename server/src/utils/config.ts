@@ -6,7 +6,14 @@ import { createHash } from 'node:crypto';
 import type { Transaction } from 'kysely';
 import type { DB } from 'src/schema/index.js';
 import type { DeepPartial } from 'src/types.js';
-import { AdminConfigDto, LoginPageMessageFormat, SystemConfig, defaults, mapAdminConfig } from 'src/dtos/config.dto.js';
+import {
+  AdminConfigDto,
+  LoginPageMessageFormat,
+  SystemConfig,
+  UserVisibility,
+  defaults,
+  mapAdminConfig,
+} from 'src/dtos/config.dto.js';
 import { DatabaseLock, SystemMetadataKey } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -368,6 +375,13 @@ export const updateConfig = async (repos: RepoDeps, newConfig: SystemConfig): Pr
     set(partialConfig, property, newValue);
   }
 
+  // FL-865: a stored publicUsers alone reads back as everyone/nobody (keepPublicUsersChoice), so the
+  // share-list choice is stored beside it even when it is the default
+  const visibility = newConfig.server?.userVisibility;
+  if (visibility && get(partialConfig, 'server.publicUsers') !== undefined) {
+    set(partialConfig, 'server.userVisibility', visibility);
+  }
+
   await metadataRepo.set(SystemMetadataKey.SystemConfig, partialConfig);
 
   const saved = await buildConfig(repos, true);
@@ -452,6 +466,23 @@ const keepFormattedWelcome = (partial: object) => {
   }
 };
 
+/**
+ * FL-865: before "Who people can see when sharing", the publicUsers switch decided the share lists. A
+ * configuration (stored or in a config file) that chose publicUsers and not the new setting keeps what
+ * it did: on lists everyone, off lists nobody. Existing servers that never chose get "everyone" stored
+ * by migration 1795920000000; new servers start on "only people they already share with".
+ */
+const keepPublicUsersChoice = (partial: object) => {
+  const server = (partial as { server?: unknown }).server;
+  if (!server || typeof server !== 'object') {
+    return;
+  }
+  const saved = server as { publicUsers?: unknown; userVisibility?: unknown };
+  if (saved.userVisibility === undefined && typeof saved.publicUsers === 'boolean') {
+    saved.userVisibility = saved.publicUsers ? UserVisibility.Everyone : UserVisibility.Nobody;
+  }
+};
+
 const buildConfig = async (repos: RepoDeps, privateErrors = false) => {
   const { configRepo, metadataRepo, logger } = repos;
   const { configFile } = configRepo.getEnv();
@@ -466,6 +497,7 @@ const buildConfig = async (repos: RepoDeps, privateErrors = false) => {
       delete (partial as Record<string, unknown>)[key];
     }
     keepFormattedWelcome(partial);
+    keepPublicUsersChoice(partial);
   }
 
   // merge with defaults

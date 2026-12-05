@@ -1568,6 +1568,14 @@
   "server.timeZone": {
     "type": "string"
   },
+  "server.userVisibility": {
+    "type": "string",
+    "enum": [
+      "everyone",
+      "sharedWith",
+      "nobody"
+    ]
+  },
   "sharedLinks.defaultExpiryDays": {
     "type": "integer",
     "minimum": 1,
