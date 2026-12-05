@@ -9,8 +9,7 @@
   import AlbumFoldersDialog from '$lib/components/frameleaf/AlbumFoldersDialog.svelte';
   import AlbumFolderStrip from '$lib/components/frameleaf/AlbumFolderStrip.svelte';
   import AlbumHeader from '$lib/components/frameleaf/AlbumHeader.svelte';
-  import AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
-  import AlbumTextCardEditor from '$lib/components/frameleaf/AlbumTextCardEditor.svelte';
+  import type AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { toastUndo } from '$lib/frameleaf/toast';
   import AlbumVersionsStrip from '$lib/components/frameleaf/AlbumVersionsStrip.svelte';
@@ -1000,18 +999,21 @@
       <Theme theme={appTheme}>
         <div class="h-full overflow-y-auto max-md:px-2">
           {#key albumId}
-            <AlbumCustomOrderView
-              bind:this={customView}
-              {album}
-              editable={canChangeAlbum}
-              {bulkContext}
-              downloadFileName={albumDownloadFileName}
-              {tagOptions}
-              refreshKey={`${album.assetCount}:${customGeneration}`}
-              onRemoved={handleMutated}
-              header={customHeader}
-              onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
-            />
+            <!-- Loaded when an album is in Custom order, so date-ordered albums don't pay for it. -->
+            {#await import('$lib/components/frameleaf/AlbumCustomOrderView.svelte') then { default: CustomOrderView }}
+              <CustomOrderView
+                bind:this={customView}
+                {album}
+                editable={canChangeAlbum}
+                {bulkContext}
+                downloadFileName={albumDownloadFileName}
+                {tagOptions}
+                refreshKey={`${album.assetCount}:${customGeneration}`}
+                onRemoved={handleMutated}
+                header={customHeader}
+                onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
+              />
+            {/await}
           {/key}
         </div>
       </Theme>
@@ -1155,11 +1157,13 @@
 {#if firstCardOpen}
   <Dialog title={$t('frameleaf_album_text_card_add')} closeLabel={$t('close')} bind:open={firstCardOpen}>
     <div class="mt-4 w-[min(32rem,100%)]">
-      <AlbumTextCardEditor
-        busy={firstCardSaving}
-        onSave={(value) => void saveFirstCard(value)}
-        onCancel={() => (firstCardOpen = false)}
-      />
+      {#await import('$lib/components/frameleaf/AlbumTextCardEditor.svelte') then { default: AlbumTextCardEditor }}
+        <AlbumTextCardEditor
+          busy={firstCardSaving}
+          onSave={(value) => void saveFirstCard(value)}
+          onCancel={() => (firstCardOpen = false)}
+        />
+      {/await}
     </div>
   </Dialog>
 {/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
+  import type AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { shortcut } from '$lib/actions/shortcut';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
@@ -195,17 +195,19 @@
   <div class="pv-album h-full">
     {#if customOrder}
       <div class="h-full overflow-y-auto">
-        <AlbumCustomOrderView
-          bind:this={customView}
-          {album}
-          editable={false}
-          publicView
-          selectionMode={selecting}
-          {bulkContext}
-          {downloadFileName}
-          header={description}
-          onOpen={(asset) => void navigateToAsset(asset)}
-        />
+        {#await import('$lib/components/frameleaf/AlbumCustomOrderView.svelte') then { default: CustomOrderView }}
+          <CustomOrderView
+            bind:this={customView}
+            {album}
+            editable={false}
+            publicView
+            selectionMode={selecting}
+            {bulkContext}
+            {downloadFileName}
+            header={description}
+            onOpen={(asset) => void navigateToAsset(asset)}
+          />
+        {/await}
       </div>
     {:else}
       <LibraryView
