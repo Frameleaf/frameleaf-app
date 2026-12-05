@@ -580,6 +580,10 @@ export class GenerateSession {
     this.closedAt = opened;
     // after a Save or Discard in progress, so what it kept or removed is seen
     return this.serial(async () => {
+      // Generate opened again while this leave waited its turn: nothing of the earlier visit is left to clean up here
+      if (opened !== this.opened) {
+        return;
+      }
       this.closing = true;
       this.away = true;
       if (this.running) {
@@ -634,7 +638,8 @@ export class GenerateSession {
     const again = () => {
       this.retryExit(opened);
     };
-    this.discard()
+    // checked again when its turn comes: Generate may have opened while it waited behind a Save or Discard
+    this.serial(() => (opened === this.opened ? this.discardNow() : Promise.resolve()))
       .then(() => {
         if (this.unsaved) {
           again();
