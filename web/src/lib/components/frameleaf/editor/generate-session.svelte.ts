@@ -3,7 +3,8 @@
  * makes a generative edit on this server or, after the Cloud estimate is confirmed, on Frameleaf Cloud (FL-906); each
  * result is a new version beside the original, which never changes. Tries are versions too: Save keeps the one shown
  * as the working version and removes the others; Discard puts back the version that was current before the first try
- * and removes them all.
+ * and removes them all. The server (FL-1903) remembers that version for each try and, should this page not finish
+ * cleaning up (a closed tab, a lost answer, a late Cloud confirmation), puts it back and removes the tries itself.
  */
 import {
   AssetDevelopRevisionStatus,
@@ -88,10 +89,6 @@ export class GenerateSession {
   /** Tries removed by Save or Discard that could not be removed yet; Retry asks again. */
   cleanupFailed = $state(false);
 
-  /** The working version before the first accepted try, put back by Discard. */
-  private before: string | null | undefined;
-  /** The working version when the try in hand was asked for; it becomes `before` once that try is accepted. */
-  private candidate: string | null = null;
   /** Unsaved tries not shown as results (failed, stopped, or not removed yet), removed with the others. */
   private spent: string[] = [];
   /** Edits already settled, so a result seen by both Stop and the poll counts once. */
@@ -104,7 +101,6 @@ export class GenerateSession {
   private away = false;
   /** Successful lookups in a row that no longer list the confirmed Cloud job: it was removed elsewhere. */
   private absent = 0;
-  private exitTimer: ReturnType<typeof setTimeout> | undefined;
   /** A local edit asked for whose answer has not come back yet. */
   private creating = false;
   /** Save, Discard and leaving run one after another, so they never act on the same try at once. */
@@ -245,13 +241,11 @@ export class GenerateSession {
     }
   }
 
-  /** Start the edit: on this server at once, or the Cloud estimate first. `current` is the working version now. */
-  async start(current: string | null) {
+  /** Start the edit: on this server at once, or the Cloud estimate first. */
+  async start() {
     if (!this.ready || this.tries.length >= MAX_TRIES) {
       return;
     }
-    // provisional until the try is accepted: a refused one leaves no baseline behind
-    this.candidate = current;
     this.away = false;
     if (this.line.runsOn === 'cloud') {
       this.confirming = true;
@@ -291,7 +285,6 @@ export class GenerateSession {
       throw error;
     }
     this.creating = false;
-    this.accepted();
     // left while it was being asked for: follow() stops it, and it is cleaned up once it settles
     this.follow(edit);
   }
@@ -303,7 +296,6 @@ export class GenerateSession {
     this.error = null;
     this.lastFailed = false;
     this.ranOn = 'cloud';
-    this.accepted();
     this.cloudRevision = revisionId;
     this.stopWanted = false;
     this.misses = 0;
@@ -311,12 +303,6 @@ export class GenerateSession {
     // confirmed after Generate was left: stopped once found, and cleaned up once it settles
     this.closing ||= this.away;
     await this.locate();
-  }
-
-  private accepted() {
-    if (this.before === undefined) {
-      this.before = this.candidate;
-    }
   }
 
   /** Find the confirmed Cloud job's edit; the job exists, so a failed lookup is asked again, never sent again. */
@@ -516,16 +502,17 @@ export class GenerateSession {
   private async discardNow() {
     if (this.tries.length > 0) {
       // first, so no try is the working version when it is removed; only while one of them is, so a version made
-      // current elsewhere meanwhile stays the working version
+      // current elsewhere meanwhile stays the working version. The server remembers the version before the first try.
+      const before = this.tries[0].baselineRevisionId;
       const onlyIfCurrent = this.tries.map((item) => item.revisionId);
       try {
         await revertAssetDevelop({
           id: this.asset.id,
-          assetDevelopRevertDto: { ...(this.before && { revisionId: this.before }), onlyIfCurrent },
+          assetDevelopRevertDto: { ...(before && { revisionId: before }), onlyIfCurrent },
         });
       } catch (error) {
         // the version before was removed meanwhile: the original is put back instead
-        if (!this.before || (error as { status?: number })?.status !== 404) {
+        if (!before || (error as { status?: number })?.status !== 404) {
           throw error;
         }
         await revertAssetDevelop({ id: this.asset.id, assetDevelopRevertDto: { onlyIfCurrent } });
@@ -564,7 +551,8 @@ export class GenerateSession {
 
   /**
    * Leaving Generate (or the editor): the one way out. A try still running is stopped first; once nothing can replace
-   * the working version any more, the version before the first try is put back and every unsaved try removed.
+   * the working version any more, the version before the first try is put back and every unsaved try removed. Asked
+   * once: what fails is left to the server, which removes tries left unsaved (FL-1903).
    */
   close() {
     // after a Save or Discard in progress, so what it kept or removed is seen
@@ -579,50 +567,18 @@ export class GenerateSession {
         return;
       }
       this.closing = false;
-      if (!this.unsaved) {
-        return;
-      }
-      try {
-        await this.discardNow();
-      } catch (error) {
-        // as when a run ends after leaving: asked again, since the editor may be gone and nobody can press Retry
-        this.retryExit();
-        throw error;
-      }
       if (this.unsaved) {
-        this.retryExit();
+        await this.discardNow();
       }
     });
-  }
-
-  private retryExit() {
-    clearTimeout(this.exitTimer);
-    this.exitTimer = setTimeout(() => this.discardOnExit(), BACKOFF_POLL_MS);
   }
 
   private afterSettle() {
     if (this.closing && !this.running && !this.cloudRevision && !this.creating) {
       this.closing = false;
-      this.discardOnExit();
+      // nobody is left to press Retry: what fails is left to the server's cleanup
+      this.discard().catch(() => undefined);
     }
-  }
-
-  /**
-   * Nobody is left to press Retry: a failed put-back or removal is asked again until it succeeds, for as long as the
-   * page is open. ponytail: held in the page only; a server-side record of unsaved tries would outlive a closed tab.
-   */
-  private discardOnExit() {
-    clearTimeout(this.exitTimer);
-    const again = () => {
-      this.exitTimer = setTimeout(() => this.discardOnExit(), BACKOFF_POLL_MS);
-    };
-    this.discard()
-      .then(() => {
-        if (this.unsaved) {
-          again();
-        }
-      })
-      .catch(again);
   }
 
   private changed() {
@@ -638,7 +594,6 @@ export class GenerateSession {
     this.compare = false;
     this.error = null;
     this.lastFailed = false;
-    this.before = undefined;
   }
 
   /** The editor closed: what is unsaved is cleaned up as on leaving Generate, without telling the editor. */

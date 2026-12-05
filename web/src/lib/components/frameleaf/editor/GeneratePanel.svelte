@@ -52,13 +52,11 @@
   let {
     session,
     fileName,
-    currentRevisionId,
     redact,
     onSaved,
   }: {
     session: GenerateSession;
     fileName: string;
-    currentRevisionId: string | null;
     /** The Redact controls (FL-828), shown for the Redact tool. */
     redact: Snippet;
     /** The try kept as the working version. */
@@ -98,7 +96,7 @@
 
   const run = async () => {
     try {
-      await session.start(currentRevisionId);
+      await session.start();
     } catch (error) {
       handleError(error, $t('frameleaf_generate_error'));
     }

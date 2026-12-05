@@ -659,7 +659,7 @@ describe(AssetDevelopService.name, () => {
   describe('revert', () => {
     it('makes the original current when no revision is named', async () => {
       await sut.revert(authStub.user1, asset.id, {});
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, undefined);
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, undefined, true);
       expect(mocks.event.emit).toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
     });
 
@@ -674,7 +674,7 @@ describe(AssetDevelopService.name, () => {
         revisionStub({ id: 'rev', assetId: asset.id, status: AssetDevelopRevisionStatus.Rendered }),
       );
       await sut.revert(authStub.user1, asset.id, { revisionId: 'rev' });
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'rev', undefined);
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'rev', undefined, true);
     });
 
     it('changes nothing when the version was removed meanwhile (FL-945)', async () => {
@@ -691,11 +691,11 @@ describe(AssetDevelopService.name, () => {
     it('keeps a version made current elsewhere when asked to change only while a try is current (FL-945)', async () => {
       developRepository.setCurrent.mockResolvedValue('kept');
       await sut.revert(authStub.user1, asset.id, { onlyIfCurrent: ['try'] });
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, ['try']);
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, ['try'], false);
       // the version to put back was removed meanwhile: decided under the lock, not refused up front
       developRepository.get.mockResolvedValue(undefined);
       await sut.revert(authStub.user1, asset.id, { revisionId: 'gone', onlyIfCurrent: ['try'] });
-      expect(developRepository.setCurrent).toHaveBeenLastCalledWith(asset.id, 'gone', ['try']);
+      expect(developRepository.setCurrent).toHaveBeenLastCalledWith(asset.id, 'gone', ['try'], false);
       expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
     });
   });
@@ -2484,6 +2484,8 @@ describe(AssetDevelopService.name, () => {
       destination: null,
       referenceAssetId: null,
       createdAt: new Date('2026-12-04T10:00:00Z'),
+      unsavedAt: new Date('2026-12-04T10:00:00Z'),
+      baselineRevisionId: 'before',
       ...overrides,
     });
     const png = (width: number, height: number) =>
@@ -2534,7 +2536,14 @@ describe(AssetDevelopService.name, () => {
         name: JobName.AssetDevelopRender,
         data: { id: 'generated', operationId: 'op-1' },
       });
-      expect(result).toMatchObject({ revisionId: 'generated', seed: 42, model: null });
+      // FL-1903: unsaved until kept, with the version to put back
+      expect(result).toMatchObject({
+        revisionId: 'generated',
+        seed: 42,
+        model: null,
+        unsaved: true,
+        baselineRevisionId: 'before',
+      });
       expect(result.revision?.status).toBe(AssetDevelopRevisionStatus.Queued);
     });
 

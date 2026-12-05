@@ -89,6 +89,10 @@ export type AssetGenerativeEdit = {
   destination: string | null;
   referenceAssetId: string | null;
   createdAt: Date;
+  /** FL-1903: set while the try is unsaved; null once saved (and for edits from before the mark existed). */
+  unsavedAt: Date | null;
+  /** FL-1903: the working version from before its session's first try; null is the original. */
+  baselineRevisionId: string | null;
 };
 const TABLE = sql`public.asset_develop_revision`;
 const ARTIFACTS = sql`public.asset_develop_artifact`;
@@ -172,7 +176,10 @@ export class AssetDevelopRepository {
    * undefined) or it runs after and sees the edit that keeps them.
    */
   async createGenerativeEdit(
-    input: Omit<AssetGenerativeEdit, 'id' | 'model' | 'destination' | 'createdAt'> & {
+    input: Omit<
+      AssetGenerativeEdit,
+      'id' | 'model' | 'destination' | 'createdAt' | 'unsavedAt' | 'baselineRevisionId'
+    > & {
       /** FL-906: `cloud` for an edit Frameleaf Cloud makes, set when it is asked for; the local worker sets its own. */
       destination?: string | null;
     },
@@ -187,12 +194,20 @@ export class AssetDevelopRepository {
         `.execute(trx);
         if (found.length !== new Set(masks).size) return;
       }
+      // FL-1903: unsaved from the start, with the working version from before its session's first try: the one
+      // current now, or, while an unsaved try is current (a later try of the same session), that try's baseline
       const { rows } = await sql<AssetGenerativeEdit>`
+        WITH current AS (
+          SELECT r.id, g."unsavedAt", g."baselineRevisionId" FROM ${TABLE} r
+            LEFT JOIN ${GENERATIVE} g ON g."revisionId" = r.id
+          WHERE r."assetId" = ${input.assetId}::uuid AND r."isCurrent"
+        )
         INSERT INTO ${GENERATIVE} ("assetId", "ownerId", "revisionId", mode, prompt, params, seed, "referenceAssetId",
-          destination)
+          destination, "unsavedAt", "baselineRevisionId")
         VALUES (${input.assetId}::uuid, ${input.ownerId}::uuid, ${input.revisionId}::uuid, ${input.mode}, ${input.prompt},
           ${JSON.stringify(input.params)}::text::jsonb, ${input.seed}, ${input.referenceAssetId}::uuid,
-          ${input.destination ?? null})
+          ${input.destination ?? null}, now(),
+          (SELECT CASE WHEN "unsavedAt" IS NULL THEN id ELSE "baselineRevisionId" END FROM current))
         RETURNING *
       `.execute(trx);
       return rows[0];
@@ -330,6 +345,23 @@ export class AssetDevelopRepository {
       }
       return files;
     });
+  }
+  /**
+   * FL-1903: photos whose unsaved generative tries were all asked for before `before` (none newer, so no session is
+   * still trying), oldest first, at most `limit`; each with its tries' versions and the baseline to put back.
+   */
+  async getAbandonedGenerativeTries(
+    before: Date,
+    limit: number,
+  ): Promise<{ assetId: string; revisionIds: string[]; baselineRevisionId: string | null }[]> {
+    const { rows } = await sql<{ assetId: string; revisionIds: string[]; baselineRevisionId: string | null }>`
+      SELECT "assetId", array_agg("revisionId" ORDER BY "unsavedAt") AS "revisionIds",
+        (array_agg("baselineRevisionId" ORDER BY "unsavedAt"))[1] AS "baselineRevisionId"
+      FROM ${GENERATIVE} WHERE "unsavedAt" IS NOT NULL
+      GROUP BY "assetId" HAVING max("unsavedAt") < ${before}
+      ORDER BY min("unsavedAt") LIMIT ${limit}
+    `.execute(this.db);
+    return rows;
   }
   /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
   async discardUnstartedRevision(id: string): Promise<void> {
@@ -644,7 +676,13 @@ export class AssetDevelopRepository {
    * Make `revisionId` (null: the original) the working version; false when it was removed meanwhile. With
    * `onlyIfCurrent`, only while one of those versions is the working version; otherwise nothing changes ('kept').
    */
-  async setCurrent(assetId: string, revisionId: string | null, onlyIfCurrent?: string[]): Promise<boolean | 'kept'> {
+  /** `keep` (FL-1903): the person chose this version, so a generative try it is stops being unsaved, in the same lock. */
+  async setCurrent(
+    assetId: string,
+    revisionId: string | null,
+    onlyIfCurrent?: string[],
+    keep = false,
+  ): Promise<boolean | 'kept'> {
     return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
       const current = await sql<{
@@ -670,6 +708,9 @@ export class AssetDevelopRepository {
           UPDATE ${TABLE} SET "isCurrent" = true, "updatedAt" = now()
           WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
         `.execute(trx);
+        if (keep) {
+          await sql`UPDATE ${GENERATIVE} SET "unsavedAt" = NULL WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
+        }
       }
       return true;
     });

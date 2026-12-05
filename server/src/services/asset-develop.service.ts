@@ -156,6 +156,7 @@ import { queueLockedSealFor } from 'src/utils/locked-seal-queue.js';
 import { MEDIA_OPERATION_AUTO_RETRIES, MEDIA_OPERATION_AUTO_RETRY_DELAY_MS } from 'src/utils/media-operation.js';
 import { getKeyframeCommand } from 'src/utils/media.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { handlePromiseError } from 'src/utils/misc.js';
 import { homeMlDestinationId, selectMlDestination } from 'src/utils/ml-destination.js';
 import { renderRawWithLibRaw } from 'src/utils/raw-renderer.js';
 
@@ -228,6 +229,10 @@ class DevelopAttemptSuperseded extends Error {}
 
 /** FL-871: the largest picture sent to the worker. */
 const GENERATIVE_MAX_EDGE = 8192;
+/** FL-1903: an unsaved try nobody came back to for this long was left behind; no Generate session runs a day. */
+export const GENERATIVE_TRY_GRACE_MS = 24 * 60 * 60 * 1000;
+/** FL-1903: photos cleaned a pass; the rest wait for the next hour. */
+const GENERATIVE_CLEANUP_BATCH = 100;
 const GENERATIVE_HEARTBEAT_MS = 60_000;
 /** FL-945: the longest a Move in cut-out waits for the worker (a first cut-out loads the model). */
 const GENERATIVE_SUBJECT_DEADLINE_MS = 3 * 60_000;
@@ -433,7 +438,13 @@ export class AssetDevelopService {
         throw new BadRequestException('Only a rendered version can be made current');
       }
     }
-    const result = await this.assetDevelopRepository.setCurrent(assetId, dto.revisionId ?? null, dto.onlyIfCurrent);
+    // FL-1903: choosing a version outright (Save in Generate) keeps it; a put-back only-if-current never does
+    const result = await this.assetDevelopRepository.setCurrent(
+      assetId,
+      dto.revisionId ?? null,
+      dto.onlyIfCurrent,
+      !dto.onlyIfCurrent,
+    );
     if (!result) {
       throw new NotFoundException('That version was removed');
     }
@@ -1004,6 +1015,51 @@ export class AssetDevelopService {
     }
     this.logger.log(`Requeueing ${lost.length} develop render(s) left unfinished`);
     await this.jobRepository.queueAll(lost.map(({ id }) => ({ name: JobName.AssetDevelopRender, data: { id } })));
+  }
+
+  /** FL-1903: hourly, in the background worker: unsaved Generate tries nobody came back to are removed. */
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  onBootstrapGenerativeCleanup(): void {
+    this.cronRepository.create({
+      name: 'generativeTryCleanup',
+      expression: '23 * * * *',
+      onTick: () => handlePromiseError(this.removeAbandonedGenerativeTries(), this.logger),
+      start: true,
+    });
+  }
+
+  /**
+   * FL-1903: the web Generate panel puts the baseline back and removes unsaved tries itself, but not after a closed
+   * tab, a create whose answer was lost, or a Cloud confirmation that landed after the panel was gone. A photo whose
+   * newest unsaved try is older than the grace period was left: its baseline is put back, only while one of those
+   * tries is the working version, then each try is removed. A try still being made stays for a later pass. Paced: a
+   * bounded batch of photos a pass, one after another. ponytail: a stuck try keeps its photo at the head of the
+   * batch; it only crowds others out past GENERATIVE_CLEANUP_BATCH stuck photos.
+   */
+  async removeAbandonedGenerativeTries(now = new Date()): Promise<number> {
+    const left = await this.assetDevelopRepository.getAbandonedGenerativeTries(
+      new Date(now.getTime() - GENERATIVE_TRY_GRACE_MS),
+      GENERATIVE_CLEANUP_BATCH,
+    );
+    let removed = 0;
+    for (const { assetId, revisionIds, baselineRevisionId } of left) {
+      const result = await this.assetDevelopRepository.setCurrent(assetId, baselineRevisionId, revisionIds);
+      // the baseline was removed meanwhile: the original is put back instead
+      const changed =
+        result === false ? await this.assetDevelopRepository.setCurrent(assetId, null, revisionIds) : result;
+      if (changed === true) {
+        await this.eventRepository.emit('AssetDevelopCurrentChanged', { assetId });
+      }
+      for (const revisionId of revisionIds) {
+        const files = await this.assetDevelopRepository.deleteGenerativeTry(assetId, revisionId, (paths) =>
+          this.queueFileDelete(paths),
+        );
+        if (Array.isArray(files)) removed += 1;
+      }
+    }
+    if (removed > 0)
+      this.logger.log(`Removed ${removed} unsaved generative tr${removed === 1 ? 'y' : 'ies'} left behind`);
+    return removed;
   }
 
   /* External development round trip (FL-64) ---------------------------------------------------- */
@@ -1871,6 +1927,8 @@ export class AssetDevelopService {
       referenceAssetId: edit.referenceAssetId,
       cloudJobId,
       createdAt: asDateTimeString(edit.createdAt),
+      unsaved: edit.unsavedAt !== null,
+      baselineRevisionId: edit.baselineRevisionId,
       revision,
     };
   }

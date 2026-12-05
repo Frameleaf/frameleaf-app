@@ -33,6 +33,9 @@ const edit = (id: string, status: AssetDevelopRevisionStatus): AssetGenerativeEd
     referenceAssetId: null,
     cloudJobId: null,
     createdAt: '2026-12-04T12:00:00.000Z',
+    unsaved: true,
+    // FL-1903: the server remembers the working version from before the session's first try
+    baselineRevisionId: 'before',
     revision: { id: `rev-${id}`, status, error: status === 'failed' ? 'no' : null },
   }) as unknown as AssetGenerativeEditResponseDto;
 
@@ -69,13 +72,13 @@ describe('GenerateSession (FL-945)', () => {
   const runTo = async (result: AssetGenerativeEditResponseDto) => {
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit(result.id, AssetDevelopRevisionStatus.Queued));
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(result);
-    await session.start('before');
+    await session.start();
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
   };
 
   it('lets a refused edit reach the panel and goes back to ready', async () => {
     vi.mocked(createAssetGenerativeEdit).mockRejectedValue(new Error('refused'));
-    await expect(session.start(null)).rejects.toThrow('refused');
+    await expect(session.start()).rejects.toThrow('refused');
     expect(session.phase).toBe('ready');
   });
 
@@ -142,26 +145,24 @@ describe('GenerateSession (FL-945)', () => {
     expect(session.unsaved).toBe(false);
   });
 
-  it('on leaving, asks again when putting the version back fails, then removes the tries', async () => {
+  it('on leaving during a run whose put-back then fails, asks once and leaves the rest to the server', async () => {
     await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
-    await session.start('ignored');
+    await session.start();
     vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Cancelled));
     vi.mocked(revertAssetDevelop).mockRejectedValueOnce(new Error('offline'));
     await session.close();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 10 * 8);
+    // FL-1903: the server removes tries left unsaved, baseline first; the page does not keep asking
+    expect(revertAssetDevelop).toHaveBeenCalledTimes(1);
     expect(deleteAssetGenerativeEdit).not.toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
-    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 10);
-    expect(revertAssetDevelop).toHaveBeenCalledTimes(2);
-    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
-    expect(session.unsaved).toBe(false);
   });
 
   it('starts nothing new while a Cloud confirmation is still on its way', async () => {
     session.confirming = true;
     expect(session.ready).toBe(false);
-    await session.start('before');
+    await session.start();
     expect(createAssetGenerativeEdit).not.toHaveBeenCalled();
   });
 
@@ -176,15 +177,13 @@ describe('GenerateSession (FL-945)', () => {
     expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
   });
 
-  it('on leaving after a try has rendered, asks again when putting the version back fails', async () => {
+  it('on leaving after a try has rendered, a failed put-back is said and left to the server', async () => {
     await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
     vi.mocked(revertAssetDevelop).mockRejectedValueOnce(new Error('offline'));
     await expect(session.close()).rejects.toThrow('offline');
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 10 * 8);
+    expect(revertAssetDevelop).toHaveBeenCalledTimes(1);
     expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 10);
-    expect(revertAssetDevelop).toHaveBeenCalledTimes(2);
-    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
-    expect(session.unsaved).toBe(false);
   });
 
   it('never lets a late failed Stop of an earlier edit stop the one now running', async () => {
@@ -208,37 +207,21 @@ describe('GenerateSession (FL-945)', () => {
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('b', AssetDevelopRevisionStatus.Rendering));
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('b', AssetDevelopRevisionStatus.Rendering));
-    await session.start('before');
+    await session.start();
     refuse();
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 2);
     expect(cancelAssetGenerativeEdit).not.toHaveBeenCalledWith({ id: 'asset', editId: 'b' });
     expect(session.running?.id).toBe('b');
   });
 
-  it('on leaving, keeps asking until putting the version back succeeds, however long it fails', async () => {
-    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
-    vi.mocked(revertAssetDevelop).mockRejectedValue(new Error('offline'));
-    await expect(session.close()).rejects.toThrow('offline');
-    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 10 * 8);
-    expect(vi.mocked(revertAssetDevelop).mock.calls.length).toBeGreaterThan(6);
-    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
-    vi.mocked(revertAssetDevelop).mockResolvedValue({} as never);
-    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 10);
-    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
-    expect(session.unsaved).toBe(false);
-  });
-
-  it('keeps the baseline of the first accepted try, not of a refused one', async () => {
-    vi.mocked(createAssetGenerativeEdit).mockRejectedValueOnce(new Error('refused'));
-    await expect(session.start('a')).rejects.toThrow('refused');
-    vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Queued));
-    vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendered));
-    await session.start('b');
-    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
+  it("puts back the baseline the server remembered for the session's first try", async () => {
+    await runTo({ ...edit('one', AssetDevelopRevisionStatus.Rendered), baselineRevisionId: 'b' });
+    // a later try remembers the same version, not the try that was current when it was asked for
+    await runTo({ ...edit('two', AssetDevelopRevisionStatus.Rendered), baselineRevisionId: 'b' });
     await session.discard();
     expect(revertAssetDevelop).toHaveBeenCalledWith({
       id: 'asset',
-      assetDevelopRevertDto: expect.objectContaining({ revisionId: 'b' }),
+      assetDevelopRevertDto: { revisionId: 'b', onlyIfCurrent: ['rev-one', 'rev-two'] },
     });
   });
 
@@ -284,7 +267,7 @@ describe('GenerateSession (FL-945)', () => {
   it('keeps a try that finished before Stop arrived', async () => {
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendering));
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendering));
-    await session.start('before');
+    await session.start();
     vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendered));
     await session.stop();
     expect(session.phase).toBe('result');
@@ -294,7 +277,7 @@ describe('GenerateSession (FL-945)', () => {
   it('follows a stopping try until it ends', async () => {
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendering));
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendering));
-    await session.start('before');
+    await session.start();
     vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendering));
     await session.stop();
     expect(session.phase).toBe('working');
@@ -369,10 +352,14 @@ describe('GenerateSession (FL-945)', () => {
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
     expect(cancelAssetGenerativeEdit).toHaveBeenCalled();
     expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
-    // it finished anyway, and became the working version
-    vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('cloud', AssetDevelopRevisionStatus.Rendered));
+    // it finished anyway, and became the working version; it was confirmed with the original as the working version
+    vi.mocked(getAssetGenerativeEdit).mockResolvedValue({
+      ...edit('cloud', AssetDevelopRevisionStatus.Rendered),
+      revisionId: 'rev-cloud',
+      baselineRevisionId: null,
+    });
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
-    // confirmed with the original as the working version: the original is put back
+    // the original is put back
     expect(revertAssetDevelop).toHaveBeenCalledWith({
       id: 'asset',
       assetDevelopRevertDto: { onlyIfCurrent: ['rev-cloud'] },
@@ -387,7 +374,7 @@ describe('GenerateSession (FL-945)', () => {
     vi.mocked(createAssetGenerativeEdit).mockReturnValue(
       new Promise((resolve) => (accept = () => resolve(edit('two', AssetDevelopRevisionStatus.Rendering)))),
     );
-    const starting = session.start('ignored');
+    const starting = session.start();
     await vi.advanceTimersByTimeAsync(0);
     await session.close();
     // nothing is put back or removed while the later try may still become the working version
@@ -412,7 +399,7 @@ describe('GenerateSession (FL-945)', () => {
     await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
-    await session.start('ignored');
+    await session.start();
     vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
     await session.close();
     expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
@@ -433,7 +420,7 @@ describe('GenerateSession (FL-945)', () => {
     vi.mocked(createAssetGenerativeEdit).mockReturnValue(
       new Promise((resolve) => (accept = () => resolve(edit('one', AssetDevelopRevisionStatus.Queued)))),
     );
-    const starting = session.start('before');
+    const starting = session.start();
     await vi.advanceTimersByTimeAsync(0);
     await session.close();
     vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Cancelled));
@@ -448,7 +435,7 @@ describe('GenerateSession (FL-945)', () => {
   it('keeps following when Stop fails on leaving', async () => {
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendering));
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendering));
-    await session.start('before');
+    await session.start();
     vi.mocked(cancelAssetGenerativeEdit).mockRejectedValue(new Error('offline'));
     await expect(session.close()).rejects.toThrow('offline');
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendered));
@@ -462,13 +449,13 @@ describe('GenerateSession (FL-945)', () => {
     vi.mocked(getAssetGenerativeEdit).mockReturnValueOnce(
       new Promise((_, reject) => (gone = () => reject(Object.assign(new Error('gone'), { status: 404 })))),
     );
-    await session.start('before');
+    await session.start();
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
     vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Cancelled));
     await session.stop();
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
-    await session.start('before');
+    await session.start();
     gone();
     await vi.advanceTimersByTimeAsync(0);
     expect(session.running?.id).toBe('two');
@@ -478,7 +465,7 @@ describe('GenerateSession (FL-945)', () => {
   it('keeps an accepted edit through a long outage, asking less often', async () => {
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Rendering));
     vi.mocked(getAssetGenerativeEdit).mockRejectedValue(new Error('offline'));
-    await session.start('before');
+    await session.start();
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 25);
     expect(session.running?.id).toBe('one');
     expect(session.phase).toBe('working');
@@ -504,7 +491,7 @@ describe('GenerateSession (FL-945)', () => {
   it('stops following an edit that is gone', async () => {
     vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('one', AssetDevelopRevisionStatus.Queued));
     vi.mocked(getAssetGenerativeEdit).mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
-    await session.start(null);
+    await session.start();
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
     expect(session.phase).toBe('failed');
     expect(session.running).toBeNull();
