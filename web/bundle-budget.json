@@ -3,7 +3,7 @@
     "/": 457510,
     "/(user)/activity": 712914,
     "/(user)/albums": 762656,
-    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 997712,
+    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1017793,
     "/(user)/albums/cleanup": 691203,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 867333,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 871646,
@@ -253,6 +253,17 @@
       "removed": 0,
       "routes": {
         "messages/boards": 374
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 20081,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-865: album and space invite pickers add someone found by their exact email address",
+      "removed": 0,
+      "routes": {
+        "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 20081
       }
     }
   ]
