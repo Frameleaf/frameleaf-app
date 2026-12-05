@@ -126,7 +126,7 @@
   }
   .heading {
     margin: 0;
-    padding: var(--fl-space-1) var(--fl-space-6) var(--fl-space-1) var(--fl-space-12);
+    padding: var(--fl-space-1) var(--fl-space-6) var(--fl-space-1) 42px; /* fl-tokens-allow: the rail icon column */
     color: var(--fl-muted);
     font: var(--fl-type-micro);
     font-weight: 600;

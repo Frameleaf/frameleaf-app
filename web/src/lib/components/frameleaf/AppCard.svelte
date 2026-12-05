@@ -483,7 +483,7 @@
   /* The Google Play artwork carries 41px of clear space on a 250px-tall image: trim it so the badge itself is 48px. */
   .app-card-badge.is-android img {
     height: 71.4px;
-    margin: calc(-1 * var(--fl-space-3));
+    margin: -11.7px; /* fl-tokens-allow: the badge artwork clear space, 41/250 of 71.4px */
   }
   .app-card-address {
     display: flex;

@@ -159,7 +159,7 @@
     left: 2px;
     width: 6px;
     height: 6px;
-    margin-top: calc(-1 * var(--fl-space-1));
+    margin-top: -3px; /* fl-tokens-allow: half the 6px dot, to centre it */
     border-radius: 50%;
     background: var(--fl-accent);
   }

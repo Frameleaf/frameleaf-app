@@ -100,8 +100,8 @@
       grid-auto-flow: column;
       padding: var(--fl-space-2);
       border: 1px solid var(--fl-material-edge);
-      /* Concentric: the tabs' corner plus the bar's 6px padding. */
-      border-radius: calc(var(--fl-radius-capsule) + 6px);
+      /* Concentric: the tabs' corner plus the bar's 8px padding. */
+      border-radius: calc(var(--fl-radius-capsule) + var(--fl-space-2));
       /*
        * A denser material than the toolbars' (FL-1870): the bar floats over running text on every
        * page, and at the plain material's 72% the words behind it could still be read through it.
@@ -134,8 +134,8 @@
     /* Room for the tab bar under the scrolling content (apple-style.css: `padding-bottom: 96px`). */
     :global(:root:has(.fl-tabbar)) {
       --fl-tabbar-space: calc(96px + env(safe-area-inset-bottom, 0px));
-      /* What the bar covers from the bottom edge: its inset, 66px of bar and an 8px gap. */
-      --fl-tabbar-height: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 74px);
+      /* What the bar covers from the bottom edge: its inset, 70px of bar and an 8px gap. */
+      --fl-tabbar-height: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 78px);
     }
   }
 </style>

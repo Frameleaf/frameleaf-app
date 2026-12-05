@@ -382,7 +382,7 @@
   }
   .item {
     display: flex;
-    width: calc(100% - 12px);
+    width: calc(100% - 2 * var(--fl-space-2));
     margin: 0 var(--fl-space-2);
     align-items: center;
     gap: 0.625rem;
