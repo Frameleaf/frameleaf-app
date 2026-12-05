@@ -269,7 +269,7 @@ describe('Studio editor import media matching (FL-1543)', () => {
       user.id,
       [own, locked, hidden, trashed, theirs].map((asset) => asset.checksum as Buffer),
     );
-    expect([...byBytes.values()]).toEqual([own.id]);
+    expect(byBytes.values().toArray()).toEqual([own.id]);
 
     const usable = await repository.getUsable(user.id, [own.id, locked.id, hidden.id, trashed.id, theirs.id]);
     expect([...usable]).toEqual([own.id]);
