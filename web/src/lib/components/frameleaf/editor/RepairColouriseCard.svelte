@@ -354,7 +354,7 @@
   }
   .rc-choice span {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .rc-choice small {
     color: var(--fl-muted);
