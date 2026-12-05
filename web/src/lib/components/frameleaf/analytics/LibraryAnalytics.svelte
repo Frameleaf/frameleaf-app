@@ -395,7 +395,7 @@
               ]}
         />
       {/if}
-      {#if rebuilt && notice !== 'unknown'}
+      {#if rebuilt && notice !== 'unknown' && growthReadings.length >= 2}
         <p class="note rebuilt-note" data-testid="growth-rebuilt-note">
           <i class="rebuilt-swatch" aria-hidden="true"></i>
           <span>
