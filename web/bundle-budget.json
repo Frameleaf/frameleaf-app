@@ -256,11 +256,11 @@
       }
     },
     {
-      "date": "2026-12-05",
-      "reason": "FL-962: app addresses go under the reverse-proxy base path (withBase in Route and the album page's links)",
-      "raised": 1,
-      "bytes": 20228,
       "added": 0,
+      "bytes": 20228,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-962: app addresses go under the reverse-proxy base path (withBase in Route and the album page's links)",
       "removed": 0,
       "routes": {
         "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 20228
