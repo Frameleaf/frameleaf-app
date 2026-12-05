@@ -90,7 +90,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
     /* Spacing minimums: 24px between sections (16px on phones), 8px from a heading to its list. */
-    gap: var(--fl-space-6) 28px;
+    gap: var(--fl-space-6) var(--fl-space-8);
   }
   @media (max-width: 700px) {
     .fl-shortcuts-help {
@@ -115,14 +115,14 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-4);
-    padding: 6px 0;
+    padding: var(--fl-space-2) 0;
     border-bottom: 1px solid var(--fl-border);
     font-size: var(--fl-font-small);
   }
   dt {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     color: var(--fl-text);
   }
   dd {
@@ -138,7 +138,7 @@
     place-items: center;
     min-width: 24px;
     height: 24px;
-    padding: 0 6px;
+    padding: 0 var(--fl-space-2);
     border-radius: var(--fl-radius-xs);
     background: var(--fl-raised);
     color: var(--fl-text);

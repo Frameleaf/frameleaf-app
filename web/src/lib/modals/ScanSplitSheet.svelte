@@ -456,7 +456,7 @@
     inline-size: 1.75rem;
     block-size: 1.75rem;
     margin: 0.5rem 0 0 0.5rem;
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: rgb(0 0 0 / 80%);
     border: 0;
     border-radius: 50%;
@@ -482,7 +482,7 @@
     content: '';
     position: absolute;
     inset: calc(50% - 0.5rem);
-    background: #fff;
+    background: var(--fl-viewer-text);
     border: 3px solid var(--fl-accent);
     border-radius: 50%;
   }
@@ -547,7 +547,7 @@
     inline-size: 3.5rem;
     block-size: 3.5rem;
     overflow: hidden;
-    background: #000;
+    background: var(--fl-viewer-canvas);
     border-radius: var(--fl-radius-control);
   }
   .thumb span {

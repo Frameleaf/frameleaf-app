@@ -112,10 +112,10 @@
     z-index: 3;
     display: grid;
     place-content: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     text-align: center;
-    color: #fff;
-    background: #000a;
+    color: var(--fl-viewer-text);
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
     pointer-events: none;
     animation: fl-memories-title-card 3.2s ease both;
   }
@@ -148,8 +148,8 @@
     z-index: 3;
     display: flex;
     flex-direction: column;
-    color: #fff;
-    text-shadow: 0 1px 12px #000a;
+    color: var(--fl-viewer-text);
+    text-shadow: 0 1px 12px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
     pointer-events: none;
     animation: fl-memories-lower-third 1.2s 600ms ease both;
   }

@@ -97,7 +97,7 @@
     overflow: hidden;
     background: var(--fl-panel);
     border-inline-end: 1px solid var(--fl-border);
-    padding-block: 18px 14px;
+    padding-block: var(--fl-space-5) var(--fl-space-4);
     /*
      * Collapsing and opening the rail is one move (review finding 126): only the width animates,
      * on the same duration and curve as the page grid beside it (UserPageLayout). The curve has

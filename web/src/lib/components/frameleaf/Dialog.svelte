@@ -216,7 +216,7 @@
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-sheet);
-    padding: 22px;
+    padding: var(--fl-space-6);
     /* Centred in the viewport on both axes, at any height (the prototype's share sheet). */
     inset: 0;
     margin: auto;
@@ -297,8 +297,8 @@
   .dialog-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 10px;
-    padding-top: 18px;
+    gap: var(--fl-space-3);
+    padding-top: var(--fl-space-5);
     border-top: 1px solid var(--fl-border);
     margin-top: var(--fl-space-5);
   }
@@ -316,15 +316,15 @@
     min-height: 0;
     /*
      * Room for a full-width field's focus ring, which the scrolling body would otherwise clip:
-     * tokens.css draws it 2px wide at a 2px offset (4px out from the field), so 6px clears it.
+     * tokens.css draws it 2px wide at a 2px offset (4px out from the field), so 8px clears it.
      * The negative margin keeps the prototype's edges.
      */
-    padding: 6px;
-    margin: -6px;
+    padding: var(--fl-space-2);
+    margin: calc(-1 * var(--fl-space-2));
   }
   @media (max-width: 700px) {
     .dialog {
-      padding: 17px;
+      padding: var(--fl-space-5);
       max-height: calc(100dvh - 24px);
     }
     .dialog.wide,

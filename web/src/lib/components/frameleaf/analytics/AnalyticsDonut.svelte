@@ -119,7 +119,7 @@
     display: grid;
     grid-template-columns: 10px minmax(0, 1fr) auto 46px;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     font-size: 12.5px;
   }
   i {

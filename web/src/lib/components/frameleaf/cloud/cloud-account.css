@@ -24,7 +24,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--fl-space-3);
-  margin-bottom: 14px;
+  margin-bottom: var(--fl-space-4);
 }
 .frameleaf-cloud .fc-card-title > div {
   flex: 1;
@@ -60,7 +60,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--fl-space-2);
-  padding: var(--fl-space-1) 10px;
+  padding: var(--fl-space-1) var(--fl-space-3);
   border-radius: var(--fl-radius-pill);
   background: var(--fl-raised);
   font-size: var(--fl-font-small);
@@ -89,8 +89,8 @@
 .frameleaf-cloud .fc-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--fl-space-2) 18px;
-  margin: 0 0 14px;
+  gap: var(--fl-space-2) var(--fl-space-5);
+  margin: 0 0 var(--fl-space-4);
   font-size: var(--fl-font-small);
 }
 .frameleaf-cloud .fc-facts dt {
@@ -110,7 +110,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--fl-space-2);
-  margin-top: 14px;
+  margin-top: var(--fl-space-4);
 }
 .frameleaf-cloud .fc-actions a.fc-button {
   display: inline-flex;
@@ -158,7 +158,7 @@
 }
 .frameleaf-cloud .fc-benefits {
   display: grid;
-  gap: 10px;
+  gap: var(--fl-space-3);
   list-style: none;
   margin: 0 0 var(--fl-space-3);
   padding: 0;
@@ -167,7 +167,7 @@
 }
 .frameleaf-cloud .fc-benefits li {
   display: flex;
-  gap: 10px;
+  gap: var(--fl-space-3);
   align-items: flex-start;
 }
 .frameleaf-cloud .fc-benefits svg {
@@ -178,20 +178,20 @@
   display: flex;
   align-items: flex-start;
   gap: var(--fl-space-3);
-  padding: var(--fl-space-3) 14px;
+  padding: var(--fl-space-3) var(--fl-space-4);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   border-inline-start: 3px solid var(--fl-accent);
   font-size: var(--fl-font-small);
   line-height: 1.55;
-  margin-bottom: 14px;
+  margin-bottom: var(--fl-space-4);
 }
 .frameleaf-cloud > .fc-banner {
   margin-bottom: 0;
 }
 .frameleaf-cloud .fc-banner > svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
 }
 .frameleaf-cloud .fc-banner > div {
   flex: 1;
@@ -199,7 +199,7 @@
 }
 .frameleaf-cloud .fc-banner strong {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: var(--fl-space-half);
 }
 .frameleaf-cloud .fc-banner p {
   margin: 0;
@@ -228,8 +228,8 @@
 .frameleaf-cloud .fc-chips li {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px var(--fl-space-3);
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-2) var(--fl-space-3);
   border-radius: var(--fl-radius-pill);
   border: 1px solid var(--fl-border);
   color: var(--fl-muted);
@@ -274,7 +274,7 @@
 .frameleaf-cloud .fc-disclosure {
   background: var(--fl-panel);
   border-radius: var(--fl-radius-card);
-  padding: 14px var(--fl-space-5);
+  padding: var(--fl-space-4) var(--fl-space-5);
   font-size: var(--fl-font-small);
   line-height: 1.6;
 }
@@ -290,7 +290,7 @@
 }
 .frameleaf-cloud .fc-consequences,
 .fc-consequences {
-  margin: 0 0 14px;
+  margin: 0 0 var(--fl-space-4);
   padding-inline-start: var(--fl-space-5);
   font-size: var(--fl-font-small);
   line-height: 1.6;
@@ -298,7 +298,7 @@
 .fc-confirm {
   display: flex;
   flex-direction: row;
-  gap: 10px;
+  gap: var(--fl-space-3);
   align-items: flex-start;
   margin-top: var(--fl-space-3);
   font-size: var(--fl-font-small);
@@ -307,14 +307,14 @@
 .fc-confirm input {
   flex: none;
   width: auto;
-  margin-top: 3px;
+  margin-top: var(--fl-space-1);
 }
 .frameleaf-cloud .fc-field {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--fl-space-4);
-  padding: 14px 0;
+  padding: var(--fl-space-4) 0;
   border-top: 1px solid var(--fl-border);
 }
 .frameleaf-cloud .fc-card-title + .fc-field {
@@ -341,7 +341,7 @@
 }
 .frameleaf-cloud .fc-field .fc-policy {
   display: inline-block;
-  margin-top: 6px;
+  margin-top: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-micro);
 }
@@ -361,7 +361,7 @@
 }
 .frameleaf-cloud .fc-error {
   display: block;
-  margin-top: 6px;
+  margin-top: var(--fl-space-2);
   color: var(--fl-danger);
   font-size: var(--fl-font-small);
 }
@@ -371,7 +371,7 @@
   justify-content: space-between;
   gap: var(--fl-space-3);
   margin: 0;
-  padding: 10px 14px;
+  padding: var(--fl-space-3) var(--fl-space-4);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   font-size: var(--fl-font-small);
@@ -413,7 +413,7 @@
 }
 .frameleaf-cloud .fc-plan-grid li {
   position: relative;
-  padding-inline-start: 22px;
+  padding-inline-start: var(--fl-space-6);
 }
 .frameleaf-cloud .fc-plan-grid li::before {
   content: '';
@@ -453,7 +453,7 @@
   min-width: 0;
 }
 .frameleaf-cloud .fc-copy code {
-  padding: 6px var(--fl-space-3);
+  padding: var(--fl-space-2) var(--fl-space-3);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
 }
@@ -470,7 +470,7 @@
     flex: 1 1 60%;
   }
   .frameleaf-cloud .fc-card-icon ~ .fc-status {
-    margin-inline-start: 46px;
+    margin-inline-start: var(--fl-space-12);
   }
 
   .frameleaf-cloud .fc-facts {

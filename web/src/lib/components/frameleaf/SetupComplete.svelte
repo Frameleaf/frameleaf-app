@@ -146,7 +146,7 @@
   .fl-setup-complete-flag {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 34px;
     margin-top: var(--fl-space-6);
     color: var(--fl-warning);

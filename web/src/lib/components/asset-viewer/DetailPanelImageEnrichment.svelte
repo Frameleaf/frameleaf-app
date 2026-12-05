@@ -594,7 +594,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 44px;
     padding: 0;
   }
@@ -629,7 +629,7 @@
   .fl-enrich-text {
     display: grid;
     flex: 1 1 150px;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
 
@@ -642,7 +642,7 @@
 
   .fl-enrich-text .fl-enrich-suggestion {
     margin-top: var(--fl-space-1);
-    padding: 6px var(--fl-space-2);
+    padding: var(--fl-space-2);
     border-radius: 8px;
     background: color-mix(in srgb, var(--fl-viewer-text) 6%, transparent);
     color: var(--fl-viewer-text);
@@ -701,7 +701,7 @@
 
   .fl-pill {
     display: inline-block;
-    padding: 1px var(--fl-space-2);
+    padding: 1px var(--fl-space-2); /* fl-tokens-allow: hairline under the 2px step */
     border-radius: 999px;
     font-size: 10px;
     font-style: normal;

@@ -205,14 +205,14 @@
     gap: var(--fl-space-3);
     align-items: center;
     justify-content: space-between;
-    padding: 14px var(--fl-space-4);
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: linear-gradient(90deg, var(--fl-accent-soft), transparent 70%), var(--fl-raised);
   }
   .fln-address {
     display: inline-flex;
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-items: center;
     min-width: 0;
     color: var(--fl-muted);
@@ -235,7 +235,7 @@
   }
   .fln-edit {
     display: grid;
-    gap: 10px;
+    gap: var(--fl-space-3);
     padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -243,7 +243,7 @@
   }
   .fln-field {
     display: grid;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .fln-label {
     font-weight: 600;
@@ -267,7 +267,7 @@
     flex: 1;
     min-width: 60px;
     min-height: 38px;
-    padding: 0 2px;
+    padding: 0 var(--fl-space-half);
     border: 0;
     background: none;
     color: var(--fl-text);
@@ -276,7 +276,7 @@
   }
   .fln-check {
     display: flex;
-    gap: 6px;
+    gap: var(--fl-space-2);
     align-items: center;
     margin: 0;
     color: var(--fl-muted);

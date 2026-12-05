@@ -210,7 +210,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);
-    padding: 10px var(--fl-space-3);
+    padding: var(--fl-space-3);
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -229,7 +229,7 @@
   .help-link > div {
     flex: 1;
     display: grid;
-    gap: 1px;
+    gap: 1px; /* fl-tokens-allow: hairline under the 2px step */
     min-width: 0;
   }
   .help-link strong {
@@ -284,7 +284,7 @@
     width: 1px;
     height: 1px;
     padding: 0;
-    margin: -1px;
+    margin: -1px; /* fl-tokens-allow: hairline under the 2px step */
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;

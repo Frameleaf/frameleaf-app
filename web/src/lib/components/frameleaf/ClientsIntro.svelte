@@ -82,7 +82,7 @@
     align-self: flex-start;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 2.75rem;
     padding: 0 var(--fl-space-2);
     border-radius: var(--fl-radius-control);

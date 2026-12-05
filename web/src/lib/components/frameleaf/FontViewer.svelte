@@ -384,7 +384,7 @@
     white-space: nowrap;
   }
   .bar > button.icon {
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
   }
   .name {
     overflow: hidden;
@@ -394,7 +394,7 @@
   }
   .badge {
     flex: none;
-    padding: 2px 10px;
+    padding: var(--fl-space-half) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-muted);
@@ -450,7 +450,7 @@
   .link {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 32px;
     padding: 0 var(--fl-space-2);
     border: 0;
@@ -537,7 +537,7 @@
   .feature span {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .feature small {
     color: var(--fl-muted);
@@ -575,7 +575,7 @@
   }
   .note > :global(svg) {
     flex: none;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-muted);
   }
   .specimen {

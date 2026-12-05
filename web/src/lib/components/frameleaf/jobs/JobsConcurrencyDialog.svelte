@@ -202,14 +202,14 @@
     min-width: min(36rem, 100%);
   }
   .jm-concurrency p {
-    margin: 0 0 10px;
+    margin: 0 0 var(--fl-space-3);
   }
   .jm-message {
     display: flex;
     gap: var(--fl-space-2);
     align-items: center;
-    padding: 11px 13px;
-    margin: 10px 0;
+    padding: var(--fl-space-3) var(--fl-space-4);
+    margin: var(--fl-space-3) 0;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     font-size: 12px;
@@ -252,8 +252,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 18px;
-    padding: var(--fl-space-3) 2px;
+    gap: var(--fl-space-5);
+    padding: var(--fl-space-3) var(--fl-space-half);
     border-bottom: 1px solid var(--fl-border);
   }
   .jm-concurrency-row strong,
@@ -267,7 +267,7 @@
   .jm-concurrency-row small {
     font-size: 11px;
     color: var(--fl-muted);
-    margin-top: 3px;
+    margin-top: var(--fl-space-1);
   }
   .jm-concurrency-row > span:last-child {
     min-width: 90px;
@@ -281,7 +281,7 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     min-height: var(--fl-control-height);
-    padding: 6px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     font: inherit;
   }
   .jm-concurrency-row input[aria-invalid='true'] {

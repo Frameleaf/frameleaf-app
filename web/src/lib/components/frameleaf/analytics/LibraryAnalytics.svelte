@@ -41,6 +41,7 @@
     historyNotice,
     inventoryRows,
     oneFullStop,
+    rebuiltGrowthRun,
     type AnalyticsTable,
     type GrowthMetric,
     type Translate,
@@ -109,6 +110,12 @@
   const added = $derived(report.series.reduce((sum, row) => sum + row.photos + row.videos, 0));
   // A line needs two nightly readings; with one, say so instead of drawing a lone dot among gaps.
   const growthReadings = $derived(table('growth').rows.filter((row) => row[1] !== null));
+  // FL-1455: months before the first nightly reading, rebuilt from today's items, are hatched and
+  // labelled on the chart, explained under it, and named in the table's Source column.
+  const rebuilt = $derived(rebuiltGrowthRun(report));
+  const rebuiltBands = $derived(
+    rebuilt ? [{ from: rebuilt.from, to: rebuilt.to, label: $t('frameleaf_analytics_rebuilt_band') }] : [],
+  );
   // People and places come only with the owner's own scope, which the hero calls "Your library".
   const heroKicker = $derived(
     report.insights?.peopleAndPlaces ? $t('frameleaf_analytics_your_library') : selectedLabel,
@@ -364,6 +371,7 @@
           {labels}
           unit={metric === 'storage' ? 'GB' : $t('frameleaf_analytics_unit_items')}
           height={260}
+          bands={rebuiltBands}
           datasets={metric === 'storage'
             ? [
                 {
@@ -386,6 +394,17 @@
                 },
               ]}
         />
+      {/if}
+      {#if rebuilt && notice !== 'unknown' && growthReadings.length >= 2}
+        <p class="note rebuilt-note" data-testid="growth-rebuilt-note">
+          <i class="rebuilt-swatch" aria-hidden="true"></i>
+          <span>
+            <strong>{$t('frameleaf_analytics_rebuilt_title')}</strong>
+            {rebuilt.firstReading
+              ? $t('frameleaf_analytics_rebuilt_note', { values: { date: day(rebuilt.firstReading) } })
+              : $t('frameleaf_analytics_rebuilt_note_undated')}
+          </span>
+        </p>
       {/if}
       <p class="note">
         {metric === 'storage'
@@ -670,12 +689,12 @@
      * prototype draws #0b1210 on every series; that keeps where it passes and turns white where the
      * series is dark (the sixth here, most of them in the light theme).
      */
-    --an-1-ink: #0b1210;
-    --an-2-ink: #0b1210;
-    --an-3-ink: #0b1210;
-    --an-4-ink: #0b1210;
-    --an-5-ink: #0b1210;
-    --an-6-ink: #ffffff;
+    --an-1-ink: var(--fl-viewer-canvas);
+    --an-2-ink: var(--fl-viewer-canvas);
+    --an-3-ink: var(--fl-viewer-canvas);
+    --an-4-ink: var(--fl-viewer-canvas);
+    --an-5-ink: var(--fl-viewer-canvas);
+    --an-6-ink: var(--fl-viewer-text);
     --an-free: color-mix(in srgb, var(--fl-text) 10%, transparent);
     --an-cell: color-mix(in srgb, var(--fl-text) 7%, transparent);
     container-type: inline-size;
@@ -691,11 +710,11 @@
     line-height: 1.5;
   }
   :global(.frameleaf[data-theme='light']) .analytics {
-    --an-1-ink: #ffffff;
-    --an-2-ink: #ffffff;
-    --an-3-ink: #ffffff;
-    --an-5-ink: #ffffff;
-    --an-6-ink: #0b1210;
+    --an-1-ink: var(--fl-viewer-text);
+    --an-2-ink: var(--fl-viewer-text);
+    --an-3-ink: var(--fl-viewer-text);
+    --an-5-ink: var(--fl-viewer-text);
+    --an-6-ink: var(--fl-viewer-canvas);
   }
 
   .analytics[aria-busy='true'] {
@@ -709,7 +728,7 @@
     gap: var(--fl-space-5);
   }
   .page-heading {
-    margin-bottom: 22px;
+    margin-bottom: var(--fl-space-6);
   }
   /* SettingsHost `.cc-page-heading`: the same title and description as every settings page. */
   .page-heading h1 {
@@ -731,7 +750,7 @@
   }
   .page-heading p,
   .card-heading p {
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
   }
   .export {
@@ -739,7 +758,7 @@
     flex-shrink: 0;
     align-items: center;
     gap: var(--fl-space-4);
-    padding: 9px 13px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
@@ -753,7 +772,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);
-    padding: var(--fl-space-3) 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -769,7 +788,7 @@
   }
   .badge {
     flex-shrink: 0;
-    padding: 3px var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-2);
     border: 1px solid var(--fl-border);
     border-radius: 3px;
     font-size: 9px;
@@ -781,19 +800,19 @@
     display: flex;
     flex-wrap: wrap;
     align-items: end;
-    gap: 14px;
+    gap: var(--fl-space-4);
     margin-top: var(--fl-space-6);
   }
   .controls label {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 11px;
   }
   select {
     min-width: 150px;
-    padding: var(--fl-space-2) var(--fl-space-8) var(--fl-space-2) 10px;
+    padding: var(--fl-space-2) var(--fl-space-8) var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
@@ -802,14 +821,14 @@
     font-size: 12px;
   }
   .controls p {
-    margin: 0 0 3px auto;
+    margin: 0 0 var(--fl-space-1) auto;
     color: var(--fl-muted);
     font-size: 10px;
     text-align: end;
   }
   .export-status {
     min-height: 18px;
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
     font-size: 11px;
   }
@@ -818,7 +837,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--fl-space-4);
     margin: 0 0 var(--fl-space-6);
-    padding: 22px 0 25px;
+    padding: var(--fl-space-6) 0 var(--fl-space-8);
     border-bottom: 1px solid var(--fl-border);
   }
   .stat-strip.three {
@@ -837,7 +856,7 @@
     font-size: 11px;
   }
   .stat-strip dd:not(.note) {
-    margin: 7px 0;
+    margin: var(--fl-space-2) 0;
     font-size: clamp(21px, 2.1vw, 30px);
     font-variant-numeric: var(--fl-numeric);
     font-weight: 550;
@@ -853,13 +872,13 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
-    margin-bottom: 18px;
+    gap: var(--fl-space-5);
+    margin-bottom: var(--fl-space-5);
   }
   .card {
     min-width: 0;
-    margin-bottom: 18px;
-    padding: 22px;
+    margin-bottom: var(--fl-space-5);
+    padding: var(--fl-space-6);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -890,8 +909,8 @@
     z-index: 3;
     display: flex;
     gap: var(--fl-space-1);
-    margin: 0 0 18px;
-    padding: 6px;
+    margin: 0 0 var(--fl-space-5);
+    padding: var(--fl-space-2);
     overflow-x: auto;
     scrollbar-width: none;
     border: 1px solid var(--fl-material-edge);
@@ -908,7 +927,7 @@
   }
   .jump a {
     flex: none;
-    padding: 6px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -937,7 +956,7 @@
   }
   /* A kicker over an answer, as the panels above (AnalyticsPanel `.an-kicker`). */
   .card-heading .kicker {
-    margin: 0 0 6px;
+    margin: 0 0 var(--fl-space-2);
     color: var(--fl-accent);
     font-size: 11px;
     font-weight: 600;
@@ -960,7 +979,7 @@
     flex-shrink: 0;
     align-items: center;
     gap: var(--fl-space-1);
-    padding: 2px 0;
+    padding: var(--fl-space-half) 0;
     color: var(--fl-muted);
     font-size: 10px;
     white-space: nowrap;
@@ -984,7 +1003,7 @@
   .growth figcaption > div {
     display: flex;
     align-items: baseline;
-    gap: 18px;
+    gap: var(--fl-space-5);
   }
   .growth figcaption span {
     font-size: 14px;
@@ -1007,6 +1026,29 @@
     font-size: 10px;
     line-height: 1.6;
   }
+  .rebuilt-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .rebuilt-note strong {
+    color: var(--fl-text);
+    font-weight: 600;
+  }
+  .rebuilt-swatch {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    border: 1px solid var(--fl-border);
+    border-radius: 3px;
+    background: repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--fl-muted) 30%, transparent) 0 1px,
+      transparent 1px 6px
+    );
+  }
   .empty {
     display: grid;
     place-content: center;
@@ -1028,14 +1070,14 @@
     font-variant-numeric: var(--fl-numeric);
   }
   caption {
-    padding: 10px 0;
+    padding: var(--fl-space-3) 0;
     color: var(--fl-muted);
     font-size: 10px;
     text-align: start;
   }
   th,
   td {
-    padding: 9px 10px;
+    padding: var(--fl-space-3);
     border-bottom: 1px solid var(--fl-border);
     text-align: end;
     white-space: nowrap;
@@ -1061,10 +1103,10 @@
   }
   .library-views,
   .album-views {
-    margin-bottom: 18px;
+    margin-bottom: var(--fl-space-5);
   }
   .footnote {
-    padding: 10px 0 0;
+    padding: var(--fl-space-3) 0 0;
     color: var(--fl-muted);
     font-size: 10px;
   }
@@ -1074,7 +1116,7 @@
   }
   .footnote p {
     max-width: 1100px;
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     line-height: 1.7;
   }
   :is(button, select, a, [tabindex]):focus-visible {
@@ -1089,7 +1131,7 @@
     }
     .stat-strip {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      row-gap: 22px;
+      row-gap: var(--fl-space-6);
     }
     .stat-strip > div:nth-child(3) {
       padding-inline-start: 0;
@@ -1100,7 +1142,7 @@
     }
     .growth figcaption {
       flex-direction: column;
-      gap: 6px;
+      gap: var(--fl-space-2);
     }
     .growth figcaption small {
       text-align: start;
@@ -1134,7 +1176,7 @@
       overflow-wrap: anywhere;
     }
     .card {
-      padding: 15px var(--fl-space-3);
+      padding: var(--fl-space-4) var(--fl-space-3);
     }
     .card-heading {
       flex-wrap: wrap;

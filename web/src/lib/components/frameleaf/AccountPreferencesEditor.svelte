@@ -536,7 +536,7 @@
     display: flex;
     gap: var(--fl-space-5);
     border-bottom: 1px solid var(--fl-border);
-    margin: 0 0 22px;
+    margin: 0 0 var(--fl-space-6);
     overflow: auto;
   }
   .ap-tabs button {
@@ -544,7 +544,7 @@
     border-bottom: 2px solid transparent;
     color: var(--fl-muted);
     background: none;
-    padding: 10px 0;
+    padding: var(--fl-space-3) 0;
     font: inherit;
     font-size: 12px;
     text-transform: capitalize;
@@ -562,8 +562,8 @@
     gap: var(--fl-space-2);
     background: var(--fl-raised);
     border-inline-start: 2px solid var(--fl-muted);
-    padding: var(--fl-space-3) 14px;
-    margin-bottom: 18px;
+    padding: var(--fl-space-3) var(--fl-space-4);
+    margin-bottom: var(--fl-space-5);
     font-size: 12px;
     line-height: 1.6;
     color: var(--fl-muted);
@@ -577,7 +577,7 @@
     font-size: 12px;
     line-height: 1.4;
     min-height: 34px;
-    padding: 7px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     background: var(--fl-raised);
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
@@ -600,7 +600,7 @@
     min-width: 0;
   }
   .ap-context {
-    margin: 0 0 18px;
+    margin: 0 0 var(--fl-space-5);
     color: var(--fl-muted);
     line-height: 1.6;
     max-width: 70ch;
@@ -609,19 +609,19 @@
   .ap-feature {
     display: grid;
     grid-template-columns: minmax(160px, 1fr) 88px 160px;
-    gap: 10px var(--fl-space-4);
+    gap: var(--fl-space-3) var(--fl-space-4);
     align-items: center;
   }
   .ap-feature-head {
     color: var(--fl-muted);
     font-size: 10px;
-    padding: 0 0 10px;
+    padding: 0 0 var(--fl-space-3);
   }
   .ap-feature-head > :not(:first-child) {
     text-align: center;
   }
   .ap-feature {
-    padding: 15px 0;
+    padding: var(--fl-space-4) 0;
     border-top: 1px solid var(--fl-border);
   }
   .ap-feature-name strong {
@@ -661,7 +661,7 @@
   }
   .ap-feature-detail {
     grid-column: 1 / -1;
-    padding-top: 3px;
+    padding-top: var(--fl-space-1);
   }
   .ap-feature-detail .ap-field {
     grid-template-columns: minmax(150px, 1fr) 90px;
@@ -674,7 +674,7 @@
   }
   .ap-standalone {
     border-top: 1px solid var(--fl-border);
-    padding-top: 18px;
+    padding-top: var(--fl-space-5);
   }
   .ap-fields {
     display: grid;
@@ -701,18 +701,18 @@
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
     border-radius: 5px;
-    padding: 7px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
   }
   .ap-toggle {
     display: flex;
     flex-direction: row;
     gap: var(--fl-space-3);
     align-items: start;
-    padding: 10px 0;
+    padding: var(--fl-space-3) 0;
     cursor: pointer;
   }
   .ap-toggle input {
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
   }
   .ap-toggle strong {
     font-weight: 550;
@@ -720,10 +720,10 @@
   .ap-group {
     margin-top: var(--fl-space-5);
     border-top: 1px solid var(--fl-border);
-    padding-top: 18px;
+    padding-top: var(--fl-space-5);
   }
   .account-preferences h3 {
-    margin: 0 0 10px;
+    margin: 0 0 var(--fl-space-3);
     font-size: 12px;
     font-weight: 600;
   }
@@ -732,7 +732,7 @@
     margin-top: var(--fl-space-3);
   }
   .ap-notification-children {
-    margin: 10px 0 0 7px;
+    margin: var(--fl-space-3) 0 0 var(--fl-space-2);
     border-inline-start: 1px solid var(--fl-border);
     padding: 0 0 0 var(--fl-space-5);
   }
@@ -804,11 +804,11 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: var(--fl-space-3);
     background: var(--fl-raised);
     border-inline-start: 2px solid var(--fl-accent);
     padding: var(--fl-space-3);
-    margin-bottom: 18px;
+    margin-bottom: var(--fl-space-5);
     line-height: 1.6;
   }
   .ap-conflict span {
@@ -838,7 +838,7 @@
     }
     .ap-fields {
       grid-template-columns: 1fr;
-      gap: 18px;
+      gap: var(--fl-space-5);
     }
     .ap-private {
       align-items: start;

@@ -81,7 +81,7 @@
 <style>
   .annotations {
     display: grid;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .head {
     display: flex;
@@ -97,7 +97,7 @@
   .link {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 32px;
     color: var(--fl-accent);
     font-size: 13px;

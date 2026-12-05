@@ -30,9 +30,9 @@
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
   min-width: 0;
-  padding: 0 1px 2px;
+  padding: 0 1px var(--fl-space-half); /* fl-tokens-allow: hairline under the 2px step */
   cursor: pointer;
   border-radius: var(--fl-radius-control);
   color: var(--fl-muted);
@@ -104,7 +104,7 @@
   left: 50%;
   width: 18px;
   height: 18px;
-  margin-left: -9px; /* rtl: physical, centres with left: 50% */
+  margin-left: calc(-1 * var(--fl-space-3)); /* rtl: physical, centres with left: 50% */
   border-radius: 50%;
   background: var(--fl-panel);
   border: 2px solid var(--fl-muted);
@@ -135,7 +135,7 @@
 .ms-stop-name {
   display: grid;
   justify-items: center;
-  gap: 2px;
+  gap: var(--fl-space-half);
   max-width: 100%;
   overflow-wrap: anywhere;
 }
@@ -158,7 +158,7 @@
   gap: var(--fl-space-2);
   align-items: flex-start;
   margin: 0;
-  padding: 10px var(--fl-space-3);
+  padding: var(--fl-space-3);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   border-inline-start: 4px solid var(--fl-border);
@@ -167,7 +167,7 @@
 }
 .ms-readout > svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
 }
 .ms-readout small {
   display: block;
@@ -192,7 +192,7 @@
 .ms-reasons {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--fl-space-1) 14px;
+  gap: var(--fl-space-1) var(--fl-space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -204,7 +204,7 @@
 .ms-reasons li {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--fl-space-2);
 }
 .ms-key li::before {
   content: '';
@@ -231,7 +231,7 @@
 }
 .ms-reasons svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
 }
 /*
  * FL-189: this server's stops and the Frameleaf Cloud stops are two radio groups on one track. Each
@@ -316,9 +316,9 @@
 }
 .hw-container {
   display: grid;
-  gap: 10px;
+  gap: var(--fl-space-3);
   align-content: start;
-  padding: 14px;
+  padding: var(--fl-space-4);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   min-width: 0;
@@ -334,7 +334,7 @@
   font-size: var(--fl-font-size);
 }
 .hw-container header p {
-  margin: 2px 0 0;
+  margin: var(--fl-space-half) 0 0;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
@@ -343,14 +343,14 @@
 }
 .hw-test {
   display: flex;
-  gap: 6px;
+  gap: var(--fl-space-2);
   align-items: flex-start;
   margin: 0;
   font-size: var(--fl-font-small);
 }
 .hw-test svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
 }
 .hw-test.is-ok svg {
   color: var(--fl-teal);
@@ -361,7 +361,7 @@
 .hw-issue {
   display: grid;
   gap: var(--fl-space-2);
-  padding: 14px;
+  padding: var(--fl-space-4);
   border-radius: var(--fl-radius-control);
   border: 1px solid var(--fl-warning);
 }
@@ -391,7 +391,7 @@
 }
 .hw-fix ol {
   margin: 0;
-  padding-inline-start: 18px;
+  padding-inline-start: var(--fl-space-5);
   font-size: var(--fl-font-small);
   line-height: 1.6;
 }
@@ -400,7 +400,7 @@
 }
 .hw-code pre {
   margin: 0;
-  padding: var(--fl-space-3) 14px;
+  padding: var(--fl-space-3) var(--fl-space-4);
   border-radius: var(--fl-radius-control);
   background: var(--fl-canvas);
   border: 1px solid var(--fl-border);
@@ -417,7 +417,7 @@
 
 .hw-problems {
   display: grid;
-  gap: 10px;
+  gap: var(--fl-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -426,8 +426,8 @@
 }
 .hw-problems li {
   display: grid;
-  gap: 2px;
-  padding-top: 10px;
+  gap: var(--fl-space-half);
+  padding-top: var(--fl-space-3);
   border-top: 1px solid var(--fl-border);
 }
 .hw-problems code {
@@ -454,10 +454,10 @@
   margin-top: var(--fl-space-3);
 }
 .fc-disclosure .hw-fix + .hw-fix {
-  margin-top: 14px;
+  margin-top: var(--fl-space-4);
 }
 .fc-card > .fc-table-wrap {
-  margin-top: 14px;
+  margin-top: var(--fl-space-4);
 }
 
 .hw-subtitle {

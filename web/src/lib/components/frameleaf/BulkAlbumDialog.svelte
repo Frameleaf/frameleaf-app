@@ -398,7 +398,7 @@
   ul {
     display: grid;
     align-content: start;
-    gap: 2px;
+    gap: var(--fl-space-half);
     list-style: none;
     margin: 0;
     padding: var(--fl-space-1);

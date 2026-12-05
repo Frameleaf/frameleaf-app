@@ -430,7 +430,7 @@
     white-space: nowrap;
   }
   .bar > button.icon {
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
   }
   .bar > button.primary {
     border-color: var(--fl-accent);

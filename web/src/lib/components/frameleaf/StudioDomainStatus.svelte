@@ -118,9 +118,9 @@
   .sdd-records div {
     display: grid;
     grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1.4fr);
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-items: center;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-sm);
     background: var(--fl-raised);
     overflow-wrap: anywhere;

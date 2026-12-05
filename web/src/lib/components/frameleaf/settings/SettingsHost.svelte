@@ -1195,7 +1195,7 @@
     flex-shrink: 0;
     /* P3: wide enough that "Computers & background work" stays on one line at the rail's 14px. */
     width: 280px;
-    padding: 14px 0 0;
+    padding: var(--fl-space-4) 0 0;
     overflow: hidden;
     white-space: nowrap;
     background: var(--fl-panel);
@@ -1214,7 +1214,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 var(--fl-space-4) var(--fl-space-1) 22px;
+    padding: 0 var(--fl-space-4) var(--fl-space-1) var(--fl-space-6);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -1222,7 +1222,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 6px;
+    padding: var(--fl-space-2);
     background: none;
     border: 0;
     border-radius: var(--fl-radius-control);
@@ -1234,9 +1234,9 @@
   .cc-back {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin: 0 var(--fl-space-3) 6px;
-    padding: var(--fl-space-2) 10px;
+    gap: var(--fl-space-3);
+    margin: 0 var(--fl-space-3) var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-3);
     color: var(--fl-muted);
     text-decoration: none;
     border-radius: var(--fl-radius-control);
@@ -1255,8 +1255,8 @@
     scrollbar-width: thin;
   }
   .cc-nav-group {
-    margin-top: 7px;
-    padding-bottom: 6px;
+    margin-top: var(--fl-space-2);
+    padding-bottom: var(--fl-space-2);
     border-top: 1px solid var(--fl-border);
   }
   /*
@@ -1264,7 +1264,7 @@
    * apple-style.css:641-648 and wins the cascade, so the running prototype shows them this way.
    */
   .cc-nav-group > p {
-    margin: var(--fl-space-3) 22px 6px;
+    margin: var(--fl-space-3) var(--fl-space-6) var(--fl-space-2);
     color: var(--fl-muted);
     /* P5: explanatory text is at least 12px. */
     font-size: 12px;
@@ -1280,7 +1280,7 @@
     /* command-center.css: an inset rounded row, 10px in from each side of the rail. */
     width: calc(100% - 2 * var(--fl-space-2) - 2px);
     min-height: 34px;
-    margin: 1px calc(var(--fl-space-2) + 2px);
+    margin: 1px calc(var(--fl-space-2) + var(--fl-space-half)); /* fl-tokens-allow: hairline under the 2px step */
     /* FL-1870: a tighter end and gap, so the longest area name ("Computers & background work", a few
        pixels too wide, more when it is the current page and bold) fits the rail on one line instead
        of clipping to "background w…". */
@@ -1335,12 +1335,12 @@
   .cc-nav-children {
     display: flex;
     flex-direction: column;
-    padding: 2px var(--fl-space-3) 6px 44px;
+    padding: var(--fl-space-half) var(--fl-space-3) var(--fl-space-2) var(--fl-space-12);
   }
   /* A page with unsaved changes carries the area's pending dot at its end (finding 70). */
   .cc-nav-children button.has-pending {
     position: relative;
-    padding-inline-end: 22px;
+    padding-inline-end: var(--fl-space-6);
   }
   .cc-nav-children button.has-pending::after {
     content: '';
@@ -1378,8 +1378,8 @@
   .cc-nav-foot {
     display: flex;
     flex-shrink: 0;
-    gap: 10px;
-    padding: 14px 22px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4) var(--fl-space-6);
     color: var(--fl-muted);
     background: var(--fl-panel);
     border-top: 1px solid var(--fl-border);
@@ -1405,10 +1405,10 @@
     align-items: center;
     justify-content: space-between;
     /* command-center.css:1609: 18px between the breadcrumb, the scope and the search. */
-    gap: 18px;
+    gap: var(--fl-space-5);
     min-height: 53px;
     /* The search is a 44px control, so the bar keeps the prototype's 56px with 6px above and below it. */
-    padding: 6px 28px;
+    padding: var(--fl-space-2) var(--fl-space-8);
     background: var(--fl-panel);
     border-bottom: 1px solid var(--fl-border);
     font-size: 12px;
@@ -1421,7 +1421,7 @@
     white-space: nowrap;
   }
   .cc-context-divider {
-    padding: 0 5px;
+    padding: 0 var(--fl-space-2);
   }
   .cc-account-scope {
     display: flex;
@@ -1458,7 +1458,7 @@
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: min(340px, 35%);
     min-height: var(--fl-control-height);
     padding: 0 var(--fl-space-3);
@@ -1503,7 +1503,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 28px 30px var(--fl-space-3);
+    padding: var(--fl-space-8) var(--fl-space-8) var(--fl-space-3);
     scrollbar-width: thin;
     /* Counts, sizes, times and table columns line up everywhere in settings (apple-style.css:59-69). */
     font-variant-numeric: var(--fl-numeric);
@@ -1514,7 +1514,7 @@
     margin-inline: auto;
   }
   .cc-page-heading {
-    margin-bottom: 22px;
+    margin-bottom: var(--fl-space-6);
   }
   /*
    * command-center.css:202-213. The same rules are in kit/PageHeading.svelte, LibraryAnalytics.svelte
@@ -1529,7 +1529,7 @@
   }
   .cc-page-heading > p:last-child {
     max-width: 72ch;
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
     line-height: 1.5;
@@ -1547,7 +1547,7 @@
     container: settings / inline-size;
     min-width: 0;
     max-width: 820px;
-    padding: var(--fl-space-1) 18px;
+    padding: var(--fl-space-1) var(--fl-space-5);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -1618,7 +1618,7 @@
   }
   .cc-notice {
     margin: 0 0 var(--fl-space-4);
-    padding: var(--fl-space-3) 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     color: var(--fl-text);
     background: color-mix(in srgb, var(--fl-warning) 12%, var(--fl-panel));
     border: 1px solid color-mix(in srgb, var(--fl-warning) 40%, var(--fl-border));
@@ -1634,8 +1634,8 @@
   .cc-search-results button {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 18px;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-5);
     text-align: start;
     color: var(--fl-text);
     background: var(--fl-panel);
@@ -1670,7 +1670,7 @@
       width: 64px;
     }
     .cc-collapsed .cc-nav-title {
-      padding-inline: 17px;
+      padding-inline: var(--fl-space-5);
     }
     .cc-collapsed .cc-nav-title > span {
       display: none;
@@ -1683,13 +1683,13 @@
     }
     .cc-collapsed .cc-back {
       margin-inline: 0;
-      padding-inline: 23px;
+      padding-inline: var(--fl-space-6);
     }
     .cc-collapsed .area {
-      padding-inline: 10px;
+      padding-inline: var(--fl-space-3);
     }
     .cc-collapsed .cc-nav-foot {
-      padding-inline: 23px;
+      padding-inline: var(--fl-space-6);
     }
     /* The unsaved-changes dot rides the tile's corner when there is no label to follow. */
     .cc-collapsed .pending {
@@ -1734,7 +1734,7 @@
       inset-inline-start: 0;
       z-index: 60;
       width: min(280px, 85vw);
-      padding-top: 10px;
+      padding-top: var(--fl-space-3);
       visibility: hidden;
       transform: translateX(-100%);
       box-shadow: var(--fl-shadow-4);

@@ -157,8 +157,8 @@
   .rd-segmented {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 2px;
-    padding: 2px;
+    gap: var(--fl-space-half);
+    padding: var(--fl-space-half);
     border: 1px solid var(--fl-viewer-border, var(--fl-border));
     border-radius: var(--fl-radius-control);
   }
@@ -195,7 +195,7 @@
     line-height: 1.45;
   }
   .rd-runs > :global(svg) {
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-accent);
   }
   .rd-runs div {

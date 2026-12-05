@@ -603,7 +603,7 @@
     bottom: 6px;
     display: grid;
     place-items: center;
-    padding: 3px;
+    padding: var(--fl-space-1);
     color: var(--fl-warning);
     background: var(--fl-panel);
     border-radius: 50%;

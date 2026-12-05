@@ -537,7 +537,7 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 34px;
     padding: 0 var(--fl-space-1);
     color: var(--fl-warning);
@@ -600,7 +600,7 @@
     gap: var(--fl-space-3);
   }
   .fl-setup-bar-panel :global(.fl-setup-stage-icon) {
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-muted);
   }
   .fl-setup-bar-panel li.is-done :global(.fl-setup-stage-icon),
@@ -614,7 +614,7 @@
   }
   .fl-setup-stage-link {
     display: inline-block;
-    margin-top: 6px;
+    margin-top: var(--fl-space-2);
     color: var(--fl-accent);
     font-size: 12px;
     font-weight: 500;

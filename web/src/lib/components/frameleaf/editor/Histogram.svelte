@@ -165,7 +165,7 @@
     bottom: 18px;
     left: 3px;
     right: 3px;
-    color: #eceef1;
+    color: var(--fl-viewer-text);
     display: grid;
     grid-template-columns: 10fr 6fr;
     font-size: 10px;

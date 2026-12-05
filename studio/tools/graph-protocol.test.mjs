@@ -196,6 +196,38 @@ test('FL-1562: metadata.fonts lists the faces of fonts kept with the project', (
   assert.match(page, /#### 14\.3\.6 Fonts kept with the project/);
 });
 
+test('FL-1560: metadata.timecode is a start frame and drop-frame labels; a media record may carry its source timecode', () => {
+  const [, graph] = normalGraphs()[0];
+  const withTimecode = (timecode) => {
+    const copy = structuredClone(graph);
+    copy.metadata = { ...copy.metadata, timecode };
+    return validate(schema, copy);
+  };
+  assert.deepEqual(withTimecode({ startFrame: 90_000 }), []);
+  assert.deepEqual(withTimecode({ startFrame: 107_892, dropFrame: true }), []);
+  for (const bad of [{}, { startFrame: -1 }, { startFrame: 1.5 }, { startFrame: '01:00:00:00' }, { startFrame: 0, dropFrame: 'yes' }, { startFrame: 0, label: 'x' }])
+    assert.notDeepEqual(withTimecode(bad), [], JSON.stringify(bad));
+  const record = { ...schema, $ref: '#/$defs/mediaRecord' };
+  const media = Object.values(fixtures.media)[0][0];
+  assert.deepEqual(validate(record, { ...media, sourceTimecode: '14:22:31:07' }), []);
+  assert.deepEqual(validate(record, { ...media, sourceTimecode: '01:00:00;00' }), []);
+  for (const bad of ['1:00:00:00', '01:00:00', 'soon'])
+    assert.notDeepEqual(validate(record, { ...media, sourceTimecode: bad }), [], bad);
+  assert.match(page, /#### 14\.3\.7 Timecode/);
+  // A rate change keeps the start's label (14.3.7).
+  const base = structuredClone(fixtures.bases['empty-30'].graph);
+  const rate = (start, fps) => {
+    const graph = structuredClone(base);
+    graph.metadata.timecode = start;
+    const envelope = { id: 'sequence.setSettings', payload: { sequenceId: 'main', fps }, revision: 1, idempotencyKey: 'fl1560:rate', issuedAt: 1758800000000 };
+    return applyBatch(graph, [envelope]).graph.metadata.timecode;
+  };
+  assert.deepEqual(rate({ startFrame: 108_000 }, { num: 25, den: 1 }), { startFrame: 90_000 });
+  assert.deepEqual(rate({ startFrame: 108_000, dropFrame: true }, { num: 30_000, den: 1001 }), { startFrame: 107_892, dropFrame: true });
+  assert.deepEqual(rate({ startFrame: 30 * 3600 + 15 }, { num: 24, den: 1 }), { startFrame: 24 * 3600 + 12 });
+  assert.equal(rate({ startFrame: 0 }, { num: 25, den: 1 }), undefined);
+});
+
 test('FL-1561: audioChannelMap is a video or audio field of source plane indexes', () => {
   const [, graph] = normalGraphs().find(([, candidate]) => candidate.timeline.items.some((item) => item.type === 'video'));
   const withMap = (audioChannelMap, type) => {

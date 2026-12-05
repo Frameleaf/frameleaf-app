@@ -440,7 +440,7 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) 140px 150px auto;
     align-items: center;
-    gap: 14px;
+    gap: var(--fl-space-4);
     padding: var(--fl-space-3) 0;
   }
   .feature + .feature {
@@ -468,7 +468,7 @@
   .feature-state {
     display: grid;
     justify-items: start;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .where {
     justify-self: start;
