@@ -25,6 +25,7 @@
   import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import Explain from '$lib/components/frameleaf/settings/intelligence/Explain.svelte';
+  import FaceFolderExclusions from '$lib/components/frameleaf/settings/intelligence/FaceFolderExclusions.svelte';
   import Figure from '$lib/components/frameleaf/settings/intelligence/Figure.svelte';
   import MasterOff from '$lib/components/frameleaf/settings/intelligence/MasterOff.svelte';
   import ServerModelSlider from '$lib/components/frameleaf/settings/intelligence/ServerModelSlider.svelte';
@@ -345,4 +346,5 @@
       </Row>
     </Advanced>
   </Section>
+  <FaceFolderExclusions />
 </KitPage>

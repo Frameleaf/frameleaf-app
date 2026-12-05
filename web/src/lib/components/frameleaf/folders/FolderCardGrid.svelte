@@ -6,6 +6,7 @@
    */
   import FolderCard from '$lib/components/frameleaf/folders/FolderCard.svelte';
   import type { FolderLabel, FolderNode } from '$lib/frameleaf/folder-tree';
+  import type { Snippet } from 'svelte';
 
   let {
     folders,
@@ -14,6 +15,8 @@
     href,
     title,
     onOpen,
+    facesOff,
+    actions,
   }: {
     folders: readonly FolderNode[];
     label: FolderLabel;
@@ -22,6 +25,10 @@
     href: (folder: FolderNode) => string;
     title?: (folder: FolderNode) => string | undefined;
     onOpen?: (folder: FolderNode) => void;
+    /** FL-934: whether faces are left out of a folder, for the line under its card. */
+    facesOff?: (folder: FolderNode) => boolean;
+    /** A card's menu. */
+    actions?: Snippet<[FolderNode]>;
   } = $props();
 
   /** Cards added per step: several screens' worth, so the end is rarely in view. */
@@ -75,6 +82,9 @@
       note={note(folder)}
       title={title?.(folder)}
       onOpen={onOpen ? () => onOpen(folder) : undefined}
+      facesOff={facesOff?.(folder) ?? false}
+      {actions}
+      node={folder}
     />
   {/each}
 </div>

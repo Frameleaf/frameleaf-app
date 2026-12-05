@@ -3008,6 +3008,8 @@ export class PersonRepository {
       .where('person.ownerId', '=', ownerId)
       .where('person.personGroupId', 'in', personGroupIds)
       .execute();
+  }
+
   /** FL-934: the folders this owner left out of face recognition. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getFaceFolderExclusions(ownerId: string) {

@@ -1,9 +1,9 @@
 import request from 'supertest';
 import { PersonController } from 'src/controllers/person.controller.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
 import { PersonCategoryService } from 'src/services/person-category.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
-import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { errorDto } from 'test/medium/responses.js';
 import { factory } from 'test/small.factory.js';

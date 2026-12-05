@@ -19,18 +19,19 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import {
-  PersonCategoriesResponseDto,
-  PersonCategoriesSetDto,
-  PersonCategoryCreateDto,
-  PersonCategoryResponseDto,
-  PersonCategoryUpdateDto,
-} from 'src/dtos/person-category.dto.js';
   FaceFolderExclusionCreateDto,
   FaceFolderExclusionCreateResponseDto,
   FaceFolderExclusionPreviewQueryDto,
   FaceFolderExclusionPreviewResponseDto,
   FaceFolderExclusionResponseDto,
 } from 'src/dtos/face-folder-exclusion.dto.js';
+import {
+  PersonCategoriesResponseDto,
+  PersonCategoriesSetDto,
+  PersonCategoryCreateDto,
+  PersonCategoryResponseDto,
+  PersonCategoryUpdateDto,
+} from 'src/dtos/person-category.dto.js';
 import {
   AssetFaceUpdateDto,
   MergePersonDto,
@@ -63,9 +64,9 @@ import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
 import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
 import { PersonCategoryService } from 'src/services/person-category.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
-import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { sendFile } from 'src/utils/file.js';
 import { UUIDParamDto } from 'src/validation.js';

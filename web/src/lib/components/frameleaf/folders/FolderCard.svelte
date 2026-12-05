@@ -5,6 +5,10 @@
    * the pointer and stays out of the tab order, so each card is one stop.
    */
   import FolderStack from '$lib/components/frameleaf/folders/FolderStack.svelte';
+  import type { FolderNode } from '$lib/frameleaf/folder-tree';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiFolderCancelOutline } from '@mdi/js';
+  import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   let {
@@ -15,6 +19,9 @@
     note,
     title,
     onOpen,
+    facesOff = false,
+    actions,
+    node,
   }: {
     /** The name shown: the folder's name on disk, or the friendly name of an account's uploads. */
     name: string;
@@ -28,6 +35,11 @@
     title?: string;
     /** Runs as the link is followed (not instead of it). */
     onOpen?: () => void;
+    /** FL-934: faces aren't looked for in this folder (its own choice or a folder it is in). */
+    facesOff?: boolean;
+    /** The card's menu for `node`, over the top corner of the cover. */
+    actions?: Snippet<[FolderNode]>;
+    node?: FolderNode;
   } = $props();
 </script>
 
@@ -44,12 +56,22 @@
   <div class="text">
     <a class="name" {href} tabindex="-1" onclick={onOpen}>{name}</a>
     <small>{note}</small>
+    {#if facesOff}
+      <small class="flag">
+        <Icon icon={mdiFolderCancelOutline} size="14" aria-hidden />
+        {$t('frameleaf_folders_faces_off')}
+      </small>
+    {/if}
   </div>
+  {#if actions && node}
+    <div class="actions">{@render actions(node)}</div>
+  {/if}
 </article>
 
 <style>
   /* AlbumTile's card (collections.css `.al-card`) with the pile in place of the square cover. */
   .card {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -98,6 +120,28 @@
     line-height: 1.5;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .flag {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+  }
+  /* AlbumTile's `.actions`: shown on hover or focus, always on touch screens. */
+  .actions {
+    position: absolute;
+    top: var(--fl-space-2);
+    inset-inline-end: var(--fl-space-2);
+    opacity: 0;
+    transition: opacity var(--fl-motion-fast) var(--fl-ease);
+  }
+  .card:hover .actions,
+  .card:focus-within .actions {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    .actions {
+      opacity: 1;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .card:hover .cover {

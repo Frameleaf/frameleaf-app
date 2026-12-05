@@ -26,6 +26,7 @@
   import { gotoWithFocusAndScroll } from '$lib/utils/navigation';
   import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
   import DatesToCheckLink from '$lib/components/frameleaf/DatesToCheckLink.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import FolderCardGrid from '$lib/components/frameleaf/folders/FolderCardGrid.svelte';
@@ -38,6 +39,7 @@
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { monthSpan } from '$lib/frameleaf/album-directory';
+  import { exclusionOf, faceFolderExclusions, isFaceFolderExcluded } from '$lib/frameleaf/face-folder-exclusions.svelte';
   import {
     FOLDER_ROOT_PATH,
     findFolders,
@@ -68,20 +70,26 @@
   import { navigateToAsset } from '$lib/utils/asset-utils';
   import { handleError } from '$lib/utils/handle-error';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
-  import type { AssetResponseDto } from '@frameleaf/sdk';
+  import type { AssetResponseDto, FaceFolderExclusionPreviewResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
+    mdiAccountCheckOutline,
     mdiChevronLeft,
     mdiContentCopy,
+    mdiDotsHorizontal,
+    mdiFaceRecognition,
+    mdiFolderCancelOutline,
+    mdiFolderOpenOutline,
     mdiFolderOutline,
     mdiFormatText,
     mdiMagnify,
     mdiSortVariant,
     mdiTimelineClockOutline,
+    mdiUndoVariant,
     mdiViewColumnOutline,
     mdiViewGridOutline,
   } from '@mdi/js';
-  import { tick, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { locale, t } from 'svelte-i18n';
 
@@ -351,6 +359,49 @@
     );
   };
 
+  // FL-934 "Don't look for faces here": the folders the person leaves out of face recognition. Without the
+  // list the cards simply show no flag; the menu still offers the choice.
+  onMount(() => {
+    faceFolderExclusions.load({ refresh: true }).catch(() => {});
+  });
+  const facesOff = (node: FolderNode) => isFaceFolderExcluded(faceFolderExclusions.list, node.path);
+  let facesFolder = $state<FolderNode | null>(null);
+  let facesOpen = $state(false);
+  let facesPreview = $state<FaceFolderExclusionPreviewResponseDto | null>(null);
+  const askNoFaces = async (node: FolderNode) => {
+    facesFolder = node;
+    facesPreview = null;
+    facesOpen = true;
+    try {
+      const preview = await faceFolderExclusions.preview(node.path);
+      if (facesFolder === node) {
+        facesPreview = preview;
+      }
+    } catch (error) {
+      facesOpen = false;
+      handleError(error, $t('frameleaf_folders_no_faces_failed'));
+    }
+  };
+  const confirmNoFaces = async () => {
+    if (!facesFolder) {
+      return;
+    }
+    await faceFolderExclusions.exclude(facesFolder.path);
+    status = $t('frameleaf_folders_no_faces_done', { values: { name: nameOf(facesFolder) } });
+  };
+  const lookForFacesAgain = async (node: FolderNode) => {
+    const exclusion = exclusionOf(faceFolderExclusions.list, node.path);
+    if (!exclusion) {
+      return;
+    }
+    try {
+      await faceFolderExclusions.remove(exclusion.id);
+      status = $t('frameleaf_folders_faces_again_done', { values: { name: nameOf(node) } });
+    } catch (error) {
+      handleError(error, $t('frameleaf_folders_faces_again_failed'));
+    }
+  };
+
   const copyPath = async (node: FolderNode) => {
     try {
       await navigator.clipboard.writeText(node.path);
@@ -361,6 +412,34 @@
     }
   };
 </script>
+
+{#snippet folderMenu(node: FolderNode)}
+  <Menu label={$t('frameleaf_folders_actions_for', { values: { name: nameOf(node) } })} align="end">
+    {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="18" aria-hidden />{/snippet}
+    <MenuItem onSelect={() => void go(node)}>
+      <Icon icon={mdiFolderOpenOutline} size="18" aria-hidden />{$t('open')}
+    </MenuItem>
+    <MenuItem onSelect={() => showInTimeline(node)} disabled={node.count === 0}>
+      <Icon icon={mdiTimelineClockOutline} size="18" aria-hidden />{$t('frameleaf_folders_show_in_timeline')}
+    </MenuItem>
+    <MenuItem onSelect={() => void copyPath(node)}>
+      <Icon icon={mdiContentCopy} size="18" aria-hidden />{$t('frameleaf_folders_copy_path')}
+    </MenuItem>
+    {#if facesOff(node)}
+      <!-- Only the folder that was left out takes it back; one inside it says so on its card. -->
+      <MenuItem
+        onSelect={() => void lookForFacesAgain(node)}
+        disabled={!exclusionOf(faceFolderExclusions.list, node.path)}
+      >
+        <Icon icon={mdiFaceRecognition} size="18" aria-hidden />{$t('frameleaf_folders_faces_again')}
+      </MenuItem>
+    {:else}
+      <MenuItem onSelect={() => void askNoFaces(node)}>
+        <Icon icon={mdiFolderCancelOutline} size="18" aria-hidden />{$t('frameleaf_folders_no_faces')}
+      </MenuItem>
+    {/if}
+  </Menu>
+{/snippet}
 
 <!-- The page layout already provides the main landmark. -->
 <section class="folders" aria-labelledby={headingId} bind:this={section}>
@@ -490,7 +569,16 @@
             <small role="status">{$t('frameleaf_folders_folder_count', { values: { count: found.length } })}</small>
           </h2>
         </div>
-        <FolderCardGrid folders={found} {label} note={foundNote} href={hrefOf} title={diskTitle} onOpen={onFoundOpen} />
+        <FolderCardGrid
+          folders={found}
+          {label}
+          note={foundNote}
+          href={hrefOf}
+          title={diskTitle}
+          onOpen={onFoundOpen}
+          {facesOff}
+          actions={folderMenu}
+        />
       </section>
     {:else}
       <EmptyState
@@ -522,7 +610,15 @@
             <small>{$t('frameleaf_folders_folder_count', { values: { count: folders.length } })}</small>
           </h2>
         </div>
-        <FolderCardGrid {folders} {label} note={cardNote} href={hrefOf} title={diskTitle} />
+        <FolderCardGrid
+          {folders}
+          {label}
+          note={cardNote}
+          href={hrefOf}
+          title={diskTitle}
+          {facesOff}
+          actions={folderMenu}
+        />
       </section>
     {/if}
     {#if folder.directCount > 0}
@@ -570,6 +666,52 @@
   <small class="file-size">{formatBytes(file?.fileSizeInByte)}</small>
 {/snippet}
 
+{#if facesFolder}
+  <ConfirmDialog
+    bind:open={facesOpen}
+    title={$t('frameleaf_folders_no_faces_title')}
+    confirmText={$t('frameleaf_folders_no_faces')}
+    disabled={!facesPreview}
+    onConfirm={confirmNoFaces}
+    onClose={() => {
+      facesFolder = null;
+      facesPreview = null;
+    }}
+  >
+    {#snippet prompt()}
+      <p class="no-faces-lead">
+        {$t('frameleaf_folders_no_faces_lead', { values: { name: facesFolder ? nameOf(facesFolder) : '' } })}
+      </p>
+      <ul class="no-faces-facts">
+        <li>
+          <Icon icon={mdiFaceRecognition} size="18" aria-hidden />
+          <span>
+            {#if facesPreview}
+              <b>{$t('frameleaf_folders_no_faces_removed', { values: { count: facesPreview.removableFaceCount } })}</b>
+              {$t('frameleaf_folders_no_faces_removed_help')}
+            {:else}
+              {$t('frameleaf_folders_no_faces_counting')}
+            {/if}
+          </span>
+        </li>
+        {#if facesPreview}
+          <li>
+            <Icon icon={mdiAccountCheckOutline} size="18" aria-hidden />
+            <span>
+              <b>{$t('frameleaf_folders_no_faces_kept', { values: { count: facesPreview.keptFaceCount } })}</b>
+              {$t('frameleaf_folders_no_faces_kept_help')}
+            </span>
+          </li>
+        {/if}
+        <li>
+          <Icon icon={mdiUndoVariant} size="18" aria-hidden />
+          <span>{$t('frameleaf_folders_no_faces_undo')}</span>
+        </li>
+      </ul>
+    {/snippet}
+  </ConfirmDialog>
+{/if}
+
 <ResultsAssetViewer
   assets={files}
   onAssetChange={(asset) => (changed = { ...changed, [asset.id]: asset })}
@@ -578,6 +720,25 @@
 />
 
 <style>
+  /* FL-934: the question before leaving a folder out of face recognition (approved mock `NoFacesDialog`). */
+  .no-faces-lead {
+    margin: 0 0 var(--fl-space-4);
+  }
+  .no-faces-facts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .no-faces-facts li {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: var(--fl-space-3);
+    align-items: start;
+    line-height: 1.5;
+  }
   /* The Albums page's shell (AlbumDirectory.svelte), which the mock is built from. */
   .folders {
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */

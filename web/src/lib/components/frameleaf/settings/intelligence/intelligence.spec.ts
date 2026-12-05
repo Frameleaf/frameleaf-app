@@ -9,7 +9,7 @@ import {
   type ImageDescriptionRequeueEstimateDto,
   type QueueResponseDto,
 } from '@frameleaf/sdk';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
@@ -132,6 +132,7 @@ beforeEach(() => {
   flags.configFile = false;
   address.url = new URL('http://localhost/user-settings?area=intelligence');
   sdkMock.getQueues.mockResolvedValue([]);
+  sdkMock.getFaceFolderExclusions.mockResolvedValue([]);
   sdkMock.getWorkerInventory.mockResolvedValue({ entries: [], machineLearningEnabled: true } as never);
   sdkMock.getImageDescriptionRequeueEstimate.mockResolvedValue({
     totalAssets: 100,
@@ -293,6 +294,25 @@ describe('Faces & identity', () => {
     expect(saveKeys).toHaveBeenCalledWith(['machineLearning']);
     // the server finds faces again when the model is saved (FL-1493); the page does not queue it too
     expect(sdkMock.runQueueCommandLegacy).not.toHaveBeenCalled();
+  });
+
+  // FL-934: the folders left out from a folder's menu in Folders, each with Remove
+  it('lists the folders where faces are not looked for, and Remove takes one back in', async () => {
+    useDraft();
+    sdkMock.getFaceFolderExclusions.mockResolvedValue([
+      { id: 'e1', pathPrefix: '/exports/Wallpapers/', createdAt: '2026-11-03T10:00:00.000Z' },
+    ]);
+    sdkMock.deleteFaceFolderExclusion.mockResolvedValue(undefined as never);
+    render(Faces);
+
+    expect(screen.getByRole('heading', { name: 'Folders where faces aren’t looked for' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Wallpapers' })).toHaveAttribute(
+      'href',
+      '/folders?path=%2Fexports%2FWallpapers',
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Look for faces in Wallpapers again' }));
+    expect(sdkMock.deleteFaceFolderExclusion).toHaveBeenCalledWith({ id: 'e1' });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Wallpapers' })).not.toBeInTheDocument());
   });
 });
 
