@@ -129,7 +129,7 @@ button.ss-login {
   position: relative;
   height: clamp(420px, 62cqi, 860px);
   padding: 0 !important;
-  margin-top: -78px; /* fl-tokens-allow: layout offset larger than the spacing scale */
+  margin-top: -84px; /* fl-tokens-allow: the header height, 2 x 24px padding plus its 36px row */
   color: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
 }
 .ss-cover-full img,
@@ -229,7 +229,7 @@ button.ss-login {
   position: relative;
   height: clamp(420px, 56.25cqi, 900px);
   padding: 0 !important;
-  margin-top: -78px; /* fl-tokens-allow: layout offset larger than the spacing scale */
+  margin-top: -84px; /* fl-tokens-allow: the header height, 2 x 24px padding plus its 36px row */
   color: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
   overflow: hidden;
 }

@@ -170,7 +170,7 @@
   max-width: 100%;
   margin: 0 auto;
   border-radius: 36px;
-  border: 10px solid var(--fl-viewer-canvas);
+  border: 10px solid var(--fl-viewer-raised);
   height: min(calc(100dvh - 210px), 800px);
 }
 .sse-inspector {
