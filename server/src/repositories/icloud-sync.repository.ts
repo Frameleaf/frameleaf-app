@@ -1620,13 +1620,19 @@ export class ICloudSyncRepository {
     transaction?: Kysely<DB>,
   ): Promise<void> {
     await this.active(async (db) => {
+      // one statement for the page; an album listed twice ends as its later copy
+      const albums = new Map<string, NonNullable<ReturnType<typeof parseICloudAlbum>>>();
       for (const row of records) {
         const album = parseICloudAlbum({ ...row, fields: row.fields ?? {} });
-        if (!album) {
-          continue;
+        if (album) {
+          albums.set(album.sourceId, album);
         }
+      }
+      if (albums.size > 0) {
         await sql`INSERT INTO public.icloud_album ("connectionId","libraryKey","sourceId","parentSourceId",name,deleted,source)
-          VALUES (${connectionId}::uuid,${libraryKey},${album.sourceId},${album.parentSourceId},${album.name},${album.deleted},${album.source}::jsonb)
+          SELECT ${connectionId}::uuid,${libraryKey},x."sourceId",x."parentSourceId",x.name,x.deleted,x.source
+          FROM jsonb_to_recordset(${JSON.stringify(albums.values().toArray())}::text::jsonb)
+            AS x("sourceId" text,"parentSourceId" text,name text,deleted boolean,source jsonb)
           ON CONFLICT ("connectionId","libraryKey","sourceId") DO UPDATE SET "parentSourceId"=excluded."parentSourceId",name=excluded.name,deleted=excluded.deleted,
             source=excluded.source || CASE WHEN public.icloud_album.source ? '_sync' THEN jsonb_build_object('_sync',public.icloud_album.source->'_sync') ELSE '{}'::jsonb END`.execute(
           db,
@@ -1644,12 +1650,14 @@ export class ICloudSyncRepository {
     transaction?: Kysely<DB>,
   ) {
     await this.active(async (db) => {
-      for (const record of records) {
-        if (record.recordType !== 'CPLAsset' || record.deleted) {
-          continue;
-        }
+      const members = [
+        ...new Set(
+          records.filter((record) => record.recordType === 'CPLAsset' && !record.deleted).map((r) => r.recordName),
+        ),
+      ];
+      if (members.length > 0) {
         await sql`INSERT INTO public.icloud_membership ("connectionId","libraryKey","sourceAlbumId","sourceAssetId","snapshotId","sourcePresent")
-          VALUES (${connectionId}::uuid,${libraryKey},${albumId},${record.recordName},${snapshotId}::uuid,true)
+          SELECT ${connectionId}::uuid,${libraryKey},${albumId},unnest(${members}::text[]),${snapshotId}::uuid,true
           ON CONFLICT ("connectionId","libraryKey","sourceAlbumId","sourceAssetId") DO UPDATE SET "snapshotId"=excluded."snapshotId","sourcePresent"=true`.execute(
           db,
         );

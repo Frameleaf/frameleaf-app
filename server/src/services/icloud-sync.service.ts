@@ -67,6 +67,7 @@ import { ICloudWeeklyService } from 'src/services/icloud-weekly.service.js';
 import { LocalEffectsPendingError, MediaRecoveryService } from 'src/services/media-recovery.service.js';
 import { checkAccess } from 'src/utils/access.js';
 import { readAliasedEnv } from 'src/utils/env-aliases.js';
+import { executionDelay } from 'src/utils/execution-signal.js';
 import { maskAppleAccount } from 'src/utils/icloud-identity.js';
 import { hasWeeklyAuthorityInput, isPrivateICloudOperation } from 'src/utils/icloud-weekly.js';
 import { ICLOUD_SMART_ALBUM_KINDS, type ICloudSmartAlbum } from 'src/utils/media-kinds.js';
@@ -107,7 +108,7 @@ export const ICLOUD_RECORD_INTERVAL_MS = 5000;
  */
 export const ICLOUD_STALL_LOG_MS = 5 * 60_000;
 /** How long a run steps aside after losing a database lock wait or a deadlock, before it carries on. */
-export const ICLOUD_CONFLICT_WAIT_MS = 60_000;
+export const ICLOUD_CONFLICT_WAIT_MS = 5000;
 
 /**
  * The staging folder itself is unusable, the same for every photo until someone fixes it. A full disk is not
@@ -324,8 +325,22 @@ export class ICloudSyncService {
     return connection;
   }
 
-  private async response(connection: ICloudConnection): Promise<ICloudConnectionResponseDto> {
+  /**
+   * The iCloud page asks for its connections every few seconds while a sync runs, and counting a library of
+   * hundreds of thousands takes seconds. A polled read reuses the last count for twenty times as long as it took
+   * to make, a minute at most; a reply to something the person did always counts again.
+   */
+  private readonly polledCounts = new Map<string, { at: number; took: number; value: Record<string, number> }>();
+
+  private async response(connection: ICloudConnection, polled = false): Promise<ICloudConnectionResponseDto> {
     const run = await this.repository.latestOperation(connection.id, connection.ownerId);
+    const kept = this.polledCounts.get(connection.id);
+    let counts = polled && kept && Date.now() - kept.at < Math.min(kept.took * 20, 60_000) ? kept.value : undefined;
+    if (!counts) {
+      const started = Date.now();
+      counts = await this.repository.counts(connection.id);
+      this.polledCounts.set(connection.id, { at: Date.now(), took: Date.now() - started, value: counts });
+    }
     return {
       id: connection.id,
       label: connection.label,
@@ -336,7 +351,7 @@ export class ICloudSyncService {
       lastError: connection.lastError,
       nextRunAt: this.nextRunAt(connection, run),
       counts: {
-        ...(await this.repository.counts(connection.id)),
+        ...counts,
         awaiting_auth: AWAITING_AUTH_STATES.has(connection.state) ? 1 : 0,
       },
       run: run ? mapICloudRun(run) : null,
@@ -367,7 +382,7 @@ export class ICloudSyncService {
     const connections = await this.repository.list(auth.user.id);
     return {
       enabled: this.transport.enabled(),
-      connections: await Promise.all(connections.map((row) => this.response(row))),
+      connections: await Promise.all(connections.map((row) => this.response(row, true))),
     };
   }
 
@@ -935,29 +950,31 @@ export class ICloudSyncService {
         try {
           outcome = await this.step(current, claim, pool);
         } catch (error) {
-          const stage = pool.stage;
-          await drain();
           const code = failureCode(error);
-          this.logger.warn(`iCloud sync run ${id}: step stopped: ${code} (${errorKind(error)}) while ${stage}`);
+          // said before the wait for downloads below, which lasts as long as the slowest of them
+          this.logger.warn(`iCloud sync run ${id}: step stopped: ${code} (${errorKind(error)}) while ${pool.stage}`);
           if (isLockContention(error)) {
             // Another transaction held a row past the pool's lock timeout, or PostgreSQL broke a deadlock. Nothing
-            // was written and nothing is wrong with the account: stopping the connection here left a 350,000 photo
-            // sync waiting for someone to press Retry.
-            // ponytail: no limit on these waits; each one is logged. Count them if a conflict ever turns out to last.
-            await this.wait(claim, connectionId, ICLOUD_CONFLICT_WAIT_MS, idleWaits);
+            // was written and nothing is wrong with the account. The downloads in flight carry on and the step is
+            // tried again: stopping here used to wait for every one of them to finish, hours for a long video,
+            // and then left a 350,000 photo sync waiting for someone to press Retry.
+            // ponytail: no limit on these retries; each one is logged. Count them if a conflict ever turns out to last.
+            await executionDelay(ICLOUD_CONFLICT_WAIT_MS);
+            outcome = 'more';
+          } else {
+            await drain();
+            await this.transportRecovered(connectionId, pool);
+            await this.failure(connectionId, ownerId, error);
+            const after = await this.repository.get(connectionId, ownerId);
+            if (after?.state === 'connected') {
+              // A rate limit, a timeout or a reset change token: wait out the connection's back-off.
+              const until = after.nextRunAt ? new Date(after.nextRunAt).getTime() - Date.now() : ICLOUD_IDLE_WAIT_MS;
+              await this.wait(claim, connectionId, until, idleWaits);
+              return;
+            }
+            await this.settle(claim, connectionId, after ? connectionStateCode(after, code) : code);
             return;
           }
-          await this.transportRecovered(connectionId, pool);
-          await this.failure(connectionId, ownerId, error);
-          const after = await this.repository.get(connectionId, ownerId);
-          if (after?.state === 'connected') {
-            // A rate limit, a timeout or a reset change token: wait out the connection's back-off.
-            const until = after.nextRunAt ? new Date(after.nextRunAt).getTime() - Date.now() : ICLOUD_IDLE_WAIT_MS;
-            await this.wait(claim, connectionId, until, idleWaits);
-            return;
-          }
-          await this.settle(claim, connectionId, after ? connectionStateCode(after, code) : code);
-          return;
         }
 
         if (outcome === 'idle') {

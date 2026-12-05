@@ -311,10 +311,13 @@
     });
 
   /** Follow a running sync without a reload; the drafts being edited are left alone. */
+  let polling = false;
   const poll = async () => {
-    if (busy) {
+    // a reply slower than the interval must not stack a second request behind it
+    if (busy || polling) {
       return;
     }
+    polling = true;
     try {
       const before = selected?.run;
       const response = await listICloudConnections();
@@ -326,6 +329,8 @@
       }
     } catch {
       // The next poll tries again; an explicit action reports its own failure.
+    } finally {
+      polling = false;
     }
   };
 
