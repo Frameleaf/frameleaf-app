@@ -68,6 +68,11 @@
     /** The dialog closed with nothing sent. */
     onDismissed?: () => void;
     /**
+     * FL-945: a dialog removed without a job (its page or editor closed) counts as dismissed, once nothing it sent is
+     * still on its way. Off by default, so callers that only expect a dismissal from the person keep that.
+     */
+    dismissOnDestroy?: boolean;
+    /**
      * FL-1429: this job is one of several (Studio captions for selected clips). The list shows each
      * one's estimate or what became of it; this job is still confirmed on its own.
      */
@@ -89,6 +94,7 @@
     canSubmit,
     onSubmitted,
     onDismissed,
+    dismissOnDestroy = false,
     steps,
     onSkip,
     cancelLabel,
@@ -249,7 +255,7 @@
       }
     } finally {
       submitting = false;
-      if (!open && !job) {
+      if ((!open || (destroyed && dismissOnDestroy)) && !job) {
         onDismissed?.();
       }
     }
@@ -260,6 +266,10 @@
     estimateTurn++;
     clearTimeout(retryTimer);
     stopWatching?.();
+    // a confirmation still on its way settles in `submit`
+    if (dismissOnDestroy && wasOpen && !job && !submitting) {
+      onDismissed?.();
+    }
   });
 
   /* The running job, as Activity has it ---------------------------------- */

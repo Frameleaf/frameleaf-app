@@ -574,6 +574,7 @@
     estimateWith={(sku) => session.estimate(sku)}
     onSubmitted={(job) => guarded(() => session.cloudConfirmed(job.restorationId))()}
     onDismissed={() => session.confirmDismissed()}
+    dismissOnDestroy
   />
 {/if}
 
