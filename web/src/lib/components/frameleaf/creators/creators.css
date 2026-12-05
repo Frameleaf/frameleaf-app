@@ -35,8 +35,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 24px;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-6);
 }
 .fl-creators .cr-inspector {
   flex: none;
@@ -52,15 +52,15 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 24px 24px 96px;
+  padding: var(--fl-space-6) var(--fl-space-6) 96px; /* fl-tokens-allow: layout offset larger than the spacing scale */
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: var(--fl-space-8);
   scrollbar-width: thin;
 }
 .fl-creators .cr-head {
   flex: none;
-  padding: 24px 24px 12px;
+  padding: var(--fl-space-6) var(--fl-space-6) var(--fl-space-3);
 }
 .fl-creators .cr-head h1,
 .fl-creators .cr-channel h1 {
@@ -71,20 +71,20 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-bottom: 96px;
+  padding-bottom: 96px; /* fl-tokens-allow: layout offset larger than the spacing scale */
   scrollbar-width: thin;
 }
 .fl-creators .cr-head > p {
-  margin: 4px 0 16px;
+  margin: var(--fl-space-1) 0 var(--fl-space-4);
   color: var(--fl-muted);
 }
 .fl-creators .cr-scroll h2 {
-  margin: 0 0 12px;
+  margin: 0 0 var(--fl-space-3);
   font-size: var(--fl-font-headline);
   font-weight: 600;
 }
 .fl-creators .cr-scroll h2 small {
-  margin-inline-start: 6px;
+  margin-inline-start: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-callout);
   font-weight: 400;
@@ -94,8 +94,8 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--fl-space-3);
+  margin-bottom: var(--fl-space-3);
 }
 .fl-creators .cr-section-head h2 {
   margin: 0;
@@ -103,7 +103,7 @@
 .fl-creators .cr-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--fl-space-2);
   margin: 0;
   padding: 0;
   border: 0;
@@ -111,10 +111,10 @@
 .fl-creators .cr-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
   height: 36px;
   min-height: 36px;
-  padding: 0 12px;
+  padding: 0 var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-pill);
   background: var(--fl-raised);
@@ -131,16 +131,16 @@
 .fl-creators .cr-add {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--fl-space-3);
   max-width: 880px;
 }
 .fl-creators .cr-add-field {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   height: 48px;
-  padding: 0 8px 0 16px;
+  padding: 0 var(--fl-space-2) 0 var(--fl-space-4);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -189,19 +189,19 @@
 }
 .fl-creators .cr-unread {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   color: var(--fl-muted);
   line-height: 1.5;
 }
 .fl-creators .cr-unread svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--fl-space-half);
 }
 .fl-creators .cr-result {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px;
+  gap: var(--fl-space-4);
+  padding: var(--fl-space-4);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -209,14 +209,14 @@
 .fl-creators .cr-result > header {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
 }
 .fl-creators .cr-result > header > div {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--fl-space-1);
   overflow-wrap: anywhere;
 }
 .fl-creators .cr-result > header strong {
@@ -241,8 +241,8 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-2) var(--fl-space-3);
   border-radius: var(--fl-radius-pill);
   background: var(--fl-accent-soft);
   font-size: var(--fl-font-small);
@@ -254,8 +254,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding-top: 16px;
+  gap: var(--fl-space-4);
+  padding-top: var(--fl-space-4);
   border-top: 1px solid var(--fl-border);
 }
 .fl-creators .cr-result > footer small {
@@ -264,7 +264,7 @@
 .fl-creators .cr-reading {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-callout);
 }
@@ -273,12 +273,12 @@
 .fl-creators .cr-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 16px 24px;
+  gap: var(--fl-space-4) var(--fl-space-6);
 }
 .fl-creators .cr-options fieldset {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--fl-space-2);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -286,7 +286,7 @@
 }
 .fl-creators .cr-options legend {
   padding: 0;
-  margin-bottom: 8px;
+  margin-bottom: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
@@ -299,7 +299,7 @@
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   min-height: 28px;
   cursor: pointer;
 }
@@ -314,15 +314,15 @@
 .fl-creators .cr-switch > span {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
 }
 .fl-creators .cr-radio input[type='date'] {
   flex-basis: 100%;
   max-width: 180px;
   height: 36px;
   min-height: 36px;
-  margin-inline-start: 26px;
-  padding: 0 8px;
+  margin-inline-start: 26px; /* fl-tokens-allow: lines up with the label after the 18px radio and its 8px gap */
+  padding: 0 var(--fl-space-2);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
@@ -347,7 +347,7 @@
   display: grid;
   place-items: center;
   height: 36px;
-  padding: 0 8px;
+  padding: 0 var(--fl-space-2);
   border: 1px solid var(--fl-border);
   background: var(--fl-raised);
   font-size: var(--fl-font-callout);
@@ -375,13 +375,13 @@
 }
 .fl-creators .cr-pair {
   flex-direction: row !important;
-  gap: 12px !important;
+  gap: var(--fl-space-3) !important;
 }
 .fl-creators .cr-pair label {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--fl-space-2);
   min-width: 0;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
@@ -390,7 +390,7 @@
   height: 36px;
   min-height: 36px;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 var(--fl-space-2);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
@@ -404,7 +404,7 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--fl-space-2) var(--fl-space-4);
   font-size: var(--fl-font-callout);
 }
 .fl-creators .cr-kept svg {
@@ -414,8 +414,8 @@
 .fl-creators .cr-signin {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-3);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   color: var(--fl-muted);
@@ -450,14 +450,14 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-2) var(--fl-space-3);
   cursor: pointer;
 }
 .fl-creators .cr-found label > span {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -486,7 +486,7 @@
 }
 .fl-creators :is(.cr-length, .cr-new) {
   position: absolute;
-  padding: 2px 6px;
+  padding: var(--fl-space-half) var(--fl-space-2);
   border-radius: var(--fl-radius-xs);
   font-size: var(--fl-font-micro);
   font-variant-numeric: tabular-nums;
@@ -495,7 +495,7 @@
   inset-inline-end: 6px;
   bottom: 6px;
   background: rgb(0 0 0 / 0.75);
-  color: #fff;
+  color: var(--fl-viewer-text);
 }
 .fl-creators .cr-new {
   inset-inline-start: 6px;
@@ -520,8 +520,8 @@
 .fl-creators .cr-watched {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  margin-inline-start: 8px;
+  gap: var(--fl-space-half);
+  margin-inline-start: var(--fl-space-2);
   color: var(--fl-accent);
 }
 
@@ -535,16 +535,16 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 240px;
-  gap: 16px;
+  gap: var(--fl-space-4);
   overflow-x: auto;
-  padding-bottom: 8px;
+  padding-bottom: var(--fl-space-2);
   scrollbar-width: thin;
 }
 .fl-creators :is(.cr-row, .cr-video, .cr-board, .cr-pin) button,
 .fl-creators .cr-card > a {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--fl-space-2);
   width: 100%;
   min-height: 0;
   padding: 0;
@@ -569,7 +569,7 @@
 .fl-creators .cr-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .fl-creators .cr-card {
   border: 1px solid var(--fl-border);
@@ -591,13 +591,13 @@
 .fl-creators .cr-card-body {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 12px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-3);
 }
 .fl-creators .cr-card-body > span {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--fl-space-1);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -611,7 +611,7 @@
 .fl-creators .cr-videos {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 24px 16px;
+  gap: var(--fl-space-6) var(--fl-space-4);
 }
 .fl-creators .cr-videos.shorts {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -622,12 +622,12 @@
 .fl-creators .cr-boards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 24px 16px;
+  gap: var(--fl-space-6) var(--fl-space-4);
 }
 .fl-creators .cr-covers {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px;
+  gap: var(--fl-space-half);
   aspect-ratio: 4 / 3;
   border-radius: var(--fl-radius-card);
   overflow: hidden;
@@ -640,11 +640,11 @@
 }
 .fl-creators .cr-pins {
   columns: 220px;
-  column-gap: 16px;
+  column-gap: var(--fl-space-4);
 }
 .fl-creators .cr-pin {
   break-inside: avoid;
-  margin-bottom: 16px;
+  margin-bottom: var(--fl-space-4);
 }
 .fl-creators .cr-pin button {
   position: relative;
@@ -664,14 +664,14 @@
 .fl-creators .cr-timeline {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--fl-space-4);
   max-width: 640px;
 }
 .fl-creators .cr-post {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 16px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-4);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -681,7 +681,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .fl-creators .cr-post p {
   line-height: 1.5;
@@ -693,14 +693,14 @@
 .fl-creators .cr-tags {
   display: flex;
   flex-flow: row wrap;
-  gap: 4px 8px;
+  gap: var(--fl-space-1) var(--fl-space-2);
   color: var(--fl-accent);
   font-size: var(--fl-font-callout);
   overflow-wrap: anywhere;
 }
 .fl-creators .cr-post-media {
   display: grid;
-  gap: 4px;
+  gap: var(--fl-space-1);
   border-radius: var(--fl-radius-control);
   overflow: hidden;
 }
@@ -732,7 +732,7 @@
   position: absolute;
   inset: 0;
   margin: auto;
-  color: #fff;
+  color: var(--fl-viewer-text);
   filter: drop-shadow(0 1px 4px rgb(0 0 0 / 0.5));
 }
 .fl-creators .cr-more {
@@ -757,12 +757,12 @@
 .fl-creators .cr-channel-row {
   display: flex;
   align-items: flex-start;
-  gap: 16px;
-  padding: 16px 24px;
+  gap: var(--fl-space-4);
+  padding: var(--fl-space-4) var(--fl-space-6);
 }
 .fl-creators .cr-channel-row > .cr-avatar-wrap {
   flex: none;
-  margin-top: -36px;
+  margin-top: calc(-1 * var(--fl-space-10));
   border: 3px solid var(--fl-canvas);
   border-radius: 50%;
   background: var(--fl-canvas);
@@ -776,7 +776,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--fl-space-1);
   overflow-wrap: anywhere;
 }
 .fl-creators .cr-channel-name p {
@@ -786,7 +786,7 @@
 .fl-creators .cr-status {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
 }
 .fl-creators .cr-status.on svg {
   color: var(--fl-accent);
@@ -799,14 +799,14 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .fl-creators .cr-settings {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  margin: 0 24px 16px;
-  padding: 16px;
+  gap: var(--fl-space-4);
+  margin: 0 var(--fl-space-6) var(--fl-space-4);
+  padding: var(--fl-space-4);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
@@ -815,8 +815,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 16px;
+  gap: var(--fl-space-2);
+  padding-top: var(--fl-space-4);
   border-top: 1px solid var(--fl-border);
 }
 .fl-creators .cr-settings-foot small {
@@ -827,13 +827,13 @@
 }
 .fl-creators .cr-tabs {
   display: flex;
-  gap: 4px;
-  padding: 0 24px;
+  gap: var(--fl-space-1);
+  padding: 0 var(--fl-space-6);
 }
 .fl-creators .cr-tabs button {
   height: 40px;
   min-height: 40px;
-  padding: 0 12px;
+  padding: 0 var(--fl-space-3);
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -851,19 +851,19 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 24px;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-3) var(--fl-space-6);
   border-block: 1px solid var(--fl-border);
 }
 .fl-creators .cr-search {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   flex: 0 1 240px;
   min-width: 180px;
   height: 36px;
-  padding: 0 12px;
+  padding: 0 var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-pill);
   background: var(--fl-raised);
@@ -893,7 +893,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 12px 12px 16px;
+  padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-3) var(--fl-space-4);
   border-bottom: 1px solid var(--fl-border);
 }
 .fl-creators .cr-inspector-head h3 {
@@ -904,10 +904,10 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
+  padding: var(--fl-space-4);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--fl-space-6);
   scrollbar-width: thin;
 }
 .fl-creators .cr-inspector-body > .cr-thumb {
@@ -915,7 +915,7 @@
   width: 100%;
 }
 .fl-creators .cr-inspector-body h4 {
-  margin: 0 0 12px;
+  margin: 0 0 var(--fl-space-3);
   font-size: var(--fl-font-small);
   font-weight: 600;
   text-transform: uppercase;
@@ -925,12 +925,12 @@
 .fl-creators :is(.cr-inspector-actions, .cr-inspector-foot) {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .fl-creators .cr-facts {
   display: grid;
   grid-template-columns: 88px 1fr;
-  gap: 8px 12px;
+  gap: var(--fl-space-2) var(--fl-space-3);
   margin: 0;
   font-size: var(--fl-font-callout);
 }
@@ -941,7 +941,7 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -965,7 +965,7 @@
   font-size: var(--fl-font-callout);
 }
 .fl-creators .cr-manage :is(th, td) {
-  padding: 12px 12px 12px 0;
+  padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-3) 0;
   border-bottom: 1px solid var(--fl-border);
   text-align: start;
   font-weight: 400;
@@ -978,14 +978,14 @@
 .fl-creators .cr-manage th a {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   color: inherit;
   text-decoration: none;
 }
 .fl-creators .cr-manage th a > span {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -996,7 +996,7 @@
 /* downloads list */
 .fl-creators .cr-dl-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .fl-creators .cr-chip small {
   color: var(--fl-muted);
@@ -1014,13 +1014,13 @@
 .fl-creators .cr-dl-name {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   min-width: 0;
 }
 .fl-creators .cr-dl-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1049,12 +1049,12 @@
 .fl-creators .cr-dl-state {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--fl-space-2);
   max-width: 320px;
 }
 .fl-creators .cr-dl-file :is(th, td) {
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-top: var(--fl-space-2);
+  padding-bottom: var(--fl-space-2);
   color: var(--fl-muted);
 }
 .fl-creators .cr-dl-file .cr-tray-thumb {
@@ -1066,7 +1066,7 @@
   align-items: center;
   justify-content: space-between;
   height: 44px;
-  padding: 0 12px;
+  padding: 0 var(--fl-space-3);
   border-top: 1px solid var(--fl-border);
   color: var(--fl-accent);
   font-size: var(--fl-font-callout);
@@ -1089,10 +1089,10 @@
 .fl-creators .cr-tray-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   width: 100%;
   height: 44px;
-  padding: 0 12px;
+  padding: 0 var(--fl-space-3);
   border: 0;
   border-radius: 0;
   background: none;
@@ -1112,7 +1112,7 @@
   border-top: 1px solid var(--fl-border);
 }
 .fl-creators .cr-tray-body > p {
-  padding: 12px;
+  padding: var(--fl-space-3);
   color: var(--fl-muted);
   font-size: var(--fl-font-callout);
 }
@@ -1124,8 +1124,8 @@
 .fl-creators .cr-tray li {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-3);
 }
 .fl-creators .cr-tray li + li {
   border-top: 1px solid var(--fl-border);
@@ -1151,7 +1151,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .fl-creators .cr-tray li strong {
   overflow: hidden;
@@ -1192,17 +1192,17 @@
 @media (max-width: 700px) {
   .fl-creators .cr-head,
   .fl-creators .cr-channel-row {
-    padding-inline: 16px;
+    padding-inline: var(--fl-space-4);
   }
   .fl-creators .cr-scroll {
-    padding-inline: 16px;
+    padding-inline: var(--fl-space-4);
   }
   .fl-creators .cr-filters,
   .fl-creators .cr-tabs {
-    padding-inline: 16px;
+    padding-inline: var(--fl-space-4);
   }
   .fl-creators .cr-settings {
-    margin-inline: 16px;
+    margin-inline: var(--fl-space-4);
   }
   .fl-creators .cr-tray {
     inset-inline-end: 16px;
@@ -1213,7 +1213,7 @@
 /* Watching a saved video, with the captions and chapters it came with (FL-1900, prototype `Watch`). */
 .fl-creators .cr-hint {
   display: block;
-  margin-top: 8px;
+  margin-top: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
@@ -1226,11 +1226,11 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 24px;
+  padding: var(--fl-space-6);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .fl-creators .cr-watch-main h1 {
   font-size: var(--fl-font-title);
@@ -1242,7 +1242,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--fl-space-3);
 }
 .fl-creators .cr-player {
   position: relative;
@@ -1251,7 +1251,7 @@
   max-height: 62vh;
   border-radius: var(--fl-radius-card);
   overflow: hidden;
-  background: #000;
+  background: var(--fl-viewer-canvas);
 }
 .fl-creators .cr-player video {
   display: block;
@@ -1265,10 +1265,10 @@
   bottom: 72px;
   transform: translateX(-50%);
   max-width: 80%;
-  padding: 4px 12px;
+  padding: var(--fl-space-1) var(--fl-space-3);
   border-radius: var(--fl-radius-xs);
   background: rgb(0 0 0 / 75%);
-  color: #fff;
+  color: var(--fl-viewer-text);
   font-size: var(--fl-font-headline);
   line-height: 1.35;
   text-align: center;
@@ -1280,10 +1280,10 @@
   inset: auto 0 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 24px 16px 12px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-6) var(--fl-space-4) var(--fl-space-3);
   background: linear-gradient(transparent, rgb(0 0 0 / 70%));
-  color: #fff;
+  color: var(--fl-viewer-text);
 }
 .fl-creators .cr-control {
   flex: none;
@@ -1324,12 +1324,12 @@
   flex: 1;
   min-width: 80px;
   display: flex;
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .fl-creators .cr-scrub-part {
   flex-basis: 0;
   height: 20px;
-  padding: 8px 0;
+  padding: var(--fl-space-2) 0;
   border: 0;
   background: none;
   cursor: pointer;
@@ -1344,7 +1344,7 @@
 .fl-creators .cr-scrub-part span {
   display: block;
   height: 4px;
-  margin-top: -4px;
+  margin-top: calc(-1 * var(--fl-space-1));
   border-radius: 2px;
   background: var(--fl-accent);
 }
@@ -1353,15 +1353,15 @@
   width: 360px;
   max-width: 100%;
   overflow: auto;
-  padding: 24px;
+  padding: var(--fl-space-6);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--fl-space-6);
   border-inline-start: 1px solid var(--fl-border);
   background: var(--fl-panel);
 }
 .fl-creators .cr-watch-side h2 {
-  margin-bottom: 12px;
+  margin-bottom: var(--fl-space-3);
   font-size: var(--fl-font-headline);
   font-weight: 600;
 }
@@ -1371,13 +1371,13 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .fl-creators :is(.cr-chapters, .cr-said) button {
   width: 100%;
   display: flex;
-  gap: 12px;
-  padding: 8px 12px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-2) var(--fl-space-3);
   border: 0;
   border-radius: var(--fl-radius-control);
   background: none;
@@ -1388,7 +1388,7 @@
 }
 .fl-creators .cr-chapters button {
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
 }
 .fl-creators :is(.cr-chapters, .cr-said) button:hover {
   background: var(--fl-raised);
@@ -1420,10 +1420,10 @@
   flex: none;
 }
 .fl-creators .cr-find ~ :is(.cr-found, .cr-said) {
-  margin-top: 12px;
+  margin-top: var(--fl-space-3);
 }
 .fl-creators .cr-found + .cr-said {
-  margin-top: 8px;
+  margin-top: var(--fl-space-2);
 }
 @media (max-width: 900px) {
   .fl-creators .cr-watch {
@@ -1432,12 +1432,12 @@
   }
   .fl-creators .cr-watch-main {
     overflow: visible;
-    padding: 16px;
+    padding: var(--fl-space-4);
   }
   .fl-creators .cr-watch-side {
     width: auto;
     overflow: visible;
-    padding: 16px;
+    padding: var(--fl-space-4);
     border-inline-start: 0;
     border-top: 1px solid var(--fl-border);
   }

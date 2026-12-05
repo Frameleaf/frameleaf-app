@@ -188,7 +188,7 @@
   }
   .notice > :global(svg) {
     flex-shrink: 0;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-muted);
   }
   .notice-copy {

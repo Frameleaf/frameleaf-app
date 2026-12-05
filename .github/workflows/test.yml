@@ -71,6 +71,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          # The style token check diffs the pull request against its base (the merge's first parent).
+          fetch-depth: 2
       - name: Setup Mise
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
         with:
@@ -110,6 +112,11 @@ jobs:
         run: node --test server/test/lan-discovery-bridge.test.mjs
       - name: Validate Frameleaf variable and command names
         run: node --test scripts/frameleaf-legacy-names.test.mjs
+      - name: New web styles use the spacing and colour tokens (FL-1816)
+        if: github.event_name == 'pull_request'
+        run: |
+          node --test scripts/frameleaf-style-tokens.test.mjs
+          node scripts/frameleaf-style-tokens.mjs
       - name: Validate public storage URLs (FL-325)
         run: |
           node --test scripts/frameleaf-public-storage-urls.test.mjs

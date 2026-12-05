@@ -115,8 +115,9 @@ window.__vite_plugin_react_preamble_installed__ = true
     }
     const c = SIZE / 2;
     const out = {};
-    // Exposure and (FL-1556) the chroma key are admitted in linear HDR. Historical refusal
-    // probes use the still-unmigrated levels effect and glitch transition; the rendered
+    // Exposure and (FL-1556) the chroma key are admitted in linear HDR, and since FL-1556 every
+    // transition renders in HDR too. Historical refusal probes use the still-unmigrated levels
+    // effect (on a transition's outgoing clip where a transition is involved); the rendered
     // source/mask oracles stay effect-free.
     const historicalHdrRefusals = [];
     const expectHdrOperatorRefusal = async (composition, options, frame, scenario) => {
@@ -544,7 +545,10 @@ window.__vite_plugin_react_preamble_installed__ = true
     await expectHdrOperatorRefusal({ fps: FPS, width: SIZE, height: SIZE, durationInFrames: 60,
       backgroundColor: '#333333', colorManagement: { workingRange: 'hdr' },
       tracks: [nestedTrack('raster-mask', 0, [rasterMask]), nestedTrack('raster-clips', 1,
-        [rasterClip('raster-left', 0), { ...rasterClip('raster-right', 30), mediaId: 'masked-raster-right' }])],
+        [{ ...rasterClip('raster-left', 0), effects: [{ id: 'raster-levels', enabled: true,
+          effect: { type: 'gpu-effect', gpuEffectType: 'gpu-levels',
+            params: { inputBlack: 0, inputWhite: 1, gamma: 1, outputBlack: 0, outputWhite: 1 } } }] },
+        { ...rasterClip('raster-right', 30), mediaId: 'masked-raster-right' }])],
       transitions: rasterTransition }, { hdrRasters: { 'masked-raster': rasterInput, 'masked-raster-right': rightInput } },
       30, 'masked HDR raster transition');
     try {
@@ -744,7 +748,7 @@ window.__vite_plugin_react_preamble_installed__ = true
     // 6. Force GPU transition capability unavailable. Registered HDR videos must refuse that path
     // before a signal is emitted, rather than importing their SDR playback.
     const poolRefusals = [];
-    const refuseWithReleasedPools = async (renderer, frame, target, scenario, expectedReason = 'Transitions are not migrated to linear HDR working colour') => {
+    const refuseWithReleasedPools = async (renderer, frame, target, scenario, expectedReason = 'Linear HDR additive transition could not render to a float texture') => {
       const before = poolUsage();
       let emitted = 0;
       try {
@@ -825,7 +829,7 @@ window.__vite_plugin_react_preamble_installed__ = true
               await renderer.preload?.();
               for (let attempt = 0; attempt < 3; attempt++) {
                 await refuseWithReleasedPools(renderer, (scenario === 'item' ? 0 : 30) + attempt,
-                  'pq', `pending-${scenario}-${mode}`, scenario === 'item' ? 'HDR video cannot be drawn through a canvas' : 'Transitions are not migrated to linear HDR working colour');
+                  'pq', `pending-${scenario}-${mode}`, scenario === 'item' ? 'HDR video cannot be drawn through a canvas' : 'Linear HDR additive transition could not render to a float texture');
               }
             } finally { renderer.dispose(); }
           }

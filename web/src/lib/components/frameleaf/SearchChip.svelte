@@ -73,9 +73,9 @@
     display: inline-flex;
     max-width: 100%;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 1.75rem;
-    padding: 2px 4px 2px 8px;
+    padding: var(--fl-space-half) var(--fl-space-1) var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: color-mix(in srgb, var(--fl-accent) 22%, transparent);
     color: var(--fl-text);
@@ -100,7 +100,7 @@
     place-items: center;
     min-width: 24px;
     min-height: 24px;
-    padding: 2px;
+    padding: var(--fl-space-half);
     border: 0;
     border-radius: var(--fl-radius-pill);
     background: transparent;
@@ -117,7 +117,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     min-width: 0;
-    padding: 0 2px;
+    padding: 0 var(--fl-space-half);
     font: inherit;
     text-align: start;
     overflow-wrap: anywhere;

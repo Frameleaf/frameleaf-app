@@ -216,6 +216,6 @@
 
 <style>
   .fc-restore-details {
-    margin-top: 16px;
+    margin-top: var(--fl-space-4);
   }
 </style>

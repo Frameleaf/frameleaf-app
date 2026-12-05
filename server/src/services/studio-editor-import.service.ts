@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { extname } from 'node:path';
+import { extname, join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { InterchangeProject, MediaReference } from 'src/utils/studio-interchange/model.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -37,14 +37,17 @@ import { AlbumService } from 'src/services/album.service.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { StudioBundleService } from 'src/services/studio-bundle.service.js';
 import { StudioCatalogService } from 'src/services/studio-catalog.service.js';
+import { StudioMediaService } from 'src/services/studio-media.service.js';
 import { ZipByteSource, ZipEntry, digestZipEntry } from 'src/utils/studio-bundle.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 import { studioBundledFontFamilies } from 'src/utils/studio-fonts.js';
 import { InterchangeLoss, InterchangeMedia, mapInterchangeTimeline } from 'src/utils/studio-interchange/map.js';
 import {
   InterchangeCandidate,
+  InterchangeMatch,
   STUDIO_EDITOR_APP_NAMES,
   interchangeMediaFiles,
+  matchByPictures,
   matchInterchangeFile,
   studioEditorImportDigest,
 } from 'src/utils/studio-interchange/media.js';
@@ -69,6 +72,27 @@ const LEASE_MS = 120_000;
 const TICK_MS = 5000;
 const UPLOAD_KIND = 'studio-editor-import';
 const MAX_SIDECAR_BYTES = 64 * 1024 * 1024;
+/** Carried videos compared by their pictures in one check, and the largest one compared. */
+const MAX_PICTURE_MATCHES = 20;
+const MAX_PICTURE_MATCH_BYTES = 4 * 1024 ** 3;
+/** Scratch space for those comparisons, in the owner's own exports folder. */
+const WORK_FOLDER = '.studio-editor-import-work';
+/** Renew the claim this often while a carried clip is copied and compared (the lease is 120 s). */
+const CLAIM_RENEW_MS = 30_000;
+const STALE_WORK_MS = 24 * 60 * 60 * 1000;
+const VIDEO_EXTENSIONS = new Set([
+  '.mov',
+  '.mp4',
+  '.m4v',
+  '.mxf',
+  '.mkv',
+  '.avi',
+  '.mts',
+  '.m2ts',
+  '.webm',
+  '.mpg',
+  '.mpeg',
+]);
 /** Progress through a job: reading, finding media, building, checking. */
 const PROGRESS = { reading: 0, media: 30, building: 60, checking: 90 } as const;
 /** Codes that depend on the media the person picks; the check leaves them to the media list. */
@@ -158,6 +182,7 @@ export class StudioEditorImportService {
     private albums: AlbumService,
     private users: UserRepository,
     private storage: StorageRepository,
+    private media: StudioMediaService,
   ) {
     this.logger.setContext(StudioEditorImportService.name);
   }
@@ -519,12 +544,18 @@ export class StudioEditorImportService {
         auth.user.id,
         files.map((file) => file.name),
       );
-      const media = files.map((file) => {
+      const matches = files.map((file) => {
         const digest = digests.get(file.key);
         const byBytes = digest ? exact.get(digest) : undefined;
-        const match = byBytes
+        return byBytes
           ? { status: 'found' as const, assetId: byBytes, assetName: file.name, confidence: 1 }
           : matchInterchangeFile(file, candidates);
+      });
+      // Tier 3: a carried video that is in the library renamed or re-encoded, by its pictures.
+      await this.matchCarriedByPictures(auth.user.id, files, matches, carried, source, () => step(PROGRESS.media));
+      const media = files.map((file, index) => {
+        const digest = digests.get(file.key);
+        const match = matches[index];
         return {
           key: file.key,
           name: file.name,
@@ -570,6 +601,141 @@ export class StudioEditorImportService {
       };
       return StudioEditorImportCheckSchema.parse(check) as unknown as Record<string, unknown>;
     });
+  }
+
+  /**
+   * FL-1543 tier 3: for each video carried in the archive that neither its bytes nor its name found,
+   * look for the same footage in the library by its pictures (FL-651 fingerprints), and offer it
+   * when that is a better match than the name gave. Bounded: the first few files, each up to a
+   * size cap, one at a time through a scratch folder that is always removed.
+   */
+  private async matchCarriedByPictures(
+    ownerId: string,
+    files: ReturnType<typeof interchangeMediaFiles>,
+    matches: InterchangeMatch[],
+    carried: Map<string, ZipEntry>,
+    source: ZipByteSource,
+    heartbeat: () => Promise<void>,
+  ) {
+    const wanted = files
+      .map((file, index) => ({ file, index, entry: carriedEntry(carried, file.key) }))
+      .filter(
+        ({ file, index, entry }) =>
+          entry &&
+          entry.uncompressedSize <= MAX_PICTURE_MATCH_BYTES &&
+          (file.kind === 'video' || (!file.kind && VIDEO_EXTENSIONS.has(extname(file.name).toLowerCase()))) &&
+          matches[index].status !== 'found',
+      );
+    if (wanted.length === 0 || !(await this.media.isVideoLookAlikeEnabled())) {
+      return;
+    }
+    const root = join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), WORK_FOLDER);
+    await this.removeStaleWork(root);
+    const work = join(root, randomUUID());
+    // Many spellings of a path can name one entry; each entry is compared once.
+    const compared = new Map<ZipEntry, Array<{ assetId: string; matchFraction: number }>>();
+    try {
+      for (const { file, index, entry } of wanted) {
+        let hits = compared.get(entry!);
+        if (!hits) {
+          if (compared.size >= MAX_PICTURE_MATCHES) {
+            continue;
+          }
+          await heartbeat();
+          hits = await this.keepingClaim(heartbeat, () =>
+            this.compareByPictures(ownerId, work, file.name, source, entry!),
+          );
+          compared.set(entry!, hits);
+        }
+        if (hits.length === 0) {
+          continue;
+        }
+        // Only what the owner may be offered: never a Locked, hidden or trashed item.
+        const usable = await this.repository.getUsableFacts(
+          ownerId,
+          hits.map((hit) => hit.assetId),
+        );
+        const byPictures = matchByPictures(hits, usable);
+        if (byPictures && byPictures.confidence > matches[index].confidence) {
+          matches[index] = byPictures;
+        }
+      }
+    } finally {
+      await this.storage.unlinkDir(work, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /** One carried video against the library, best effort: a file that cannot be compared has no hits. */
+  private async compareByPictures(ownerId: string, work: string, name: string, source: ZipByteSource, entry: ZipEntry) {
+    const folder = join(work, randomUUID());
+    try {
+      this.storage.mkdirSync(folder);
+      const path = join(folder, `media${extname(name).toLowerCase()}`);
+      await this.writeEntry(source, entry, path);
+      return await this.media.findVideoLookAlikes(ownerId, path, folder);
+    } catch (error) {
+      this.logger.warn(`Editor import: ${name} could not be compared by its pictures: ${error}`);
+      return [];
+    } finally {
+      await this.storage.unlinkDir(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Run long work while renewing the job's claim, so copying and fingerprinting a large clip never
+   * outlives the lease. A claim lost or cancelled meanwhile fails the job once the work returns.
+   */
+  private async keepingClaim<T>(heartbeat: () => Promise<void>, work: () => Promise<T>): Promise<T> {
+    let lost: unknown;
+    const timer = setInterval(() => {
+      heartbeat().catch((error: unknown) => {
+        lost ??= error;
+      });
+    }, CLAIM_RENEW_MS);
+    let result: T;
+    try {
+      result = await work();
+    } finally {
+      clearInterval(timer);
+    }
+    if (lost) {
+      // The claim is gone: the result must not be used.
+      throw lost;
+    }
+    return result;
+  }
+
+  /** Scratch folders a stopped worker left behind; a live check's folder is far younger than this. */
+  private async removeStaleWork(root: string) {
+    const names = await this.storage.readdir(root).catch(() => [] as string[]);
+    const cutoff = Date.now() - STALE_WORK_MS;
+    for (const name of names) {
+      const path = join(root, name);
+      const stats = await this.storage.stat(path).catch(() => null);
+      if (stats && stats.mtimeMs < cutoff) {
+        await this.storage.unlinkDir(path, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  }
+
+  /** Copy one archive entry to `path`, inflating it as it goes. */
+  private async writeEntry(source: ZipByteSource, entry: ZipEntry, path: string) {
+    const output = this.storage.createWriteStream(path);
+    const failed = new Promise<never>((_resolve, reject) => output.once('error', reject));
+    failed.catch(() => {});
+    try {
+      await digestZipEntry(source, entry, {
+        onData: async (chunk) => {
+          if (!output.write(chunk)) {
+            await Promise.race([new Promise<void>((resolve) => output.once('drain', () => resolve())), failed]);
+          }
+        },
+      });
+      await Promise.race([new Promise<void>((resolve) => output.end(() => resolve())), failed]);
+    } catch (error) {
+      output.destroy();
+      throw error;
+    }
   }
 
   private mapOptions(

@@ -164,7 +164,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-    gap: 6px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -202,7 +202,7 @@
     position: absolute;
     right: 4px;
     bottom: 4px;
-    padding: 0 6px;
+    padding: 0 var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-panel);
     font-size: var(--fl-font-micro);

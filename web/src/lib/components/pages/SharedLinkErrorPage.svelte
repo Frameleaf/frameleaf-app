@@ -60,11 +60,11 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     width: 100%;
     max-width: 380px;
     margin: 0 auto;
-    padding: 36px 28px;
+    padding: var(--fl-space-10) var(--fl-space-8);
     text-align: center;
     color: var(--fl-muted);
     background: var(--fl-panel);
@@ -72,7 +72,7 @@
     border-radius: var(--fl-radius-card);
   }
   .pv-state > :global(svg) {
-    margin-bottom: 8px;
+    margin-bottom: var(--fl-space-2);
     color: var(--fl-muted);
   }
   .pv-state h1 {
@@ -83,7 +83,7 @@
     letter-spacing: -0.02em;
   }
   .pv-state p {
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
     font-size: 13px;
     line-height: 1.55;
   }

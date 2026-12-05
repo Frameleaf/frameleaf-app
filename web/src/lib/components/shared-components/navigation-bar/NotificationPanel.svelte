@@ -368,7 +368,7 @@
   }
   .fl-notif-list {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     margin: 0;
     padding: var(--fl-space-2);
     list-style: none;

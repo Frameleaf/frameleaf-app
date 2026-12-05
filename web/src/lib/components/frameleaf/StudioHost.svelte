@@ -1503,7 +1503,7 @@
     flex-shrink: 0;
     /* The control height (36px with a mouse, 44px on touch), as the buttons beside it. */
     min-height: var(--fl-control-height);
-    padding: 2px;
+    padding: var(--fl-space-half);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-canvas);

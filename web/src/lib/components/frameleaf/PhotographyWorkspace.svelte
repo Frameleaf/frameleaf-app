@@ -1723,10 +1723,10 @@
   .phw-remove-top-bar {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-height: 24px;
-    margin-top: 4px;
-    padding: 3px 0;
+    margin-top: var(--fl-space-1);
+    padding: var(--fl-space-1) 0;
     border: 0;
     border-radius: var(--fl-radius-xs);
     background: none;

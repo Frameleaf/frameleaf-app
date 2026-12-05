@@ -363,7 +363,7 @@
   }
   .points li > span {
     flex-shrink: 0;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-accent);
   }
   .points strong {

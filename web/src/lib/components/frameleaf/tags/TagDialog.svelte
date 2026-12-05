@@ -403,7 +403,7 @@
   }
   input,
   select {
-    padding: 7px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     font-size: var(--fl-font-size);
     color: var(--fl-text);
     background: var(--fl-raised);

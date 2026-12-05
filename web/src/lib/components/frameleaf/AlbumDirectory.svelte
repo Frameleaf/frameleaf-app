@@ -1479,12 +1479,12 @@
    */
   /* With the page area's 8px, the gutter every library page uses (24px desktop, 16px phone). */
   .albums {
-    padding: 18px var(--fl-page-inline, var(--fl-space-4)) 64px;
+    padding: var(--fl-space-5) var(--fl-page-inline, var(--fl-space-4)) var(--fl-space-16);
     color: var(--fl-text);
   }
   /* The line under the filters takes no room while it has nothing to say (it stays a live region). */
   .status {
-    margin-block: -8px 16px;
+    margin-block: calc(-1 * var(--fl-space-2)) var(--fl-space-4);
     font-size: var(--fl-font-small);
   }
   .status:not(.has-message) {
@@ -1602,7 +1602,9 @@
   }
   .tile-placeholder.grid {
     aspect-ratio: 1;
-    margin-block-end: calc(8px + 1.3 * var(--fl-font-size) + var(--fl-space-1) + 28px);
+    /* AlbumTile's meta row is 28px tall: a size, not spacing. */
+    --tile-meta-row: 28px;
+    margin-block-end: calc(var(--fl-space-2) + 1.3 * var(--fl-font-size) + var(--fl-space-1) + var(--tile-meta-row));
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
   }
@@ -1684,12 +1686,12 @@
     }
   }
   /* The prototype's segmented pill (collections.css .al-view): raised track, the chosen view lifted. */
-  /* 44px overall like every control beside it (48 on touch): the track's 3px inset plus 38px segments. */
+  /* 44px overall like every control beside it (48 on touch): the track's 4px inset plus 36px segments. */
   .view {
     display: inline-flex;
     box-sizing: border-box;
-    gap: 2px;
-    padding: 3px;
+    gap: var(--fl-space-half);
+    padding: var(--fl-space-1);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
   }
@@ -1697,8 +1699,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    /* The track is the control height: its buttons are that less its 3px padding either side. */
-    min-height: calc(var(--fl-control-height) - 6px);
+    /* The track is the control height: its buttons are that less its padding either side. */
+    min-height: calc(var(--fl-control-height) - 2 * var(--fl-space-1));
     padding: 0 0.625rem;
     border: 0;
     border-radius: var(--fl-radius-pill);
@@ -1707,7 +1709,7 @@
   }
   @media (pointer: coarse) {
     .view button {
-      min-height: 42px;
+      min-height: 40px;
     }
   }
   .view button:hover {
@@ -1908,7 +1910,7 @@
     gap: var(--fl-space-2);
   }
   .here-folder code {
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-control, var(--fl-radius));
     background: var(--fl-raised);
     font-size: var(--fl-font-small);
@@ -2026,7 +2028,7 @@
   }
   .count {
     min-width: 24px;
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     color: var(--fl-muted);
@@ -2209,6 +2211,6 @@
   /* FL-707 P1: one top padding above every library-side page heading (28px, 16px on phones);
      the page area already adds 8px. */
   .albums {
-    padding-top: calc(var(--fl-page-top) - 8px);
+    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
 </style>

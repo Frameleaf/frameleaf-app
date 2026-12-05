@@ -517,7 +517,7 @@
     color: var(--fl-accent);
   }
   .pill[data-status='overdue'] {
-    color: var(--fl-error, #c23442);
+    color: var(--fl-danger);
   }
   .stack {
     display: grid;
@@ -580,7 +580,7 @@
     color: var(--fl-muted);
   }
   .error {
-    color: var(--fl-error, #c23442);
+    color: var(--fl-danger);
   }
   @media (max-width: 500px) {
     .line {

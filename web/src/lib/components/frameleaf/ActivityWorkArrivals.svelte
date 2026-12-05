@@ -172,7 +172,7 @@
   }
   .fw3-batch {
     display: grid;
-    gap: 14px;
+    gap: var(--fl-space-4);
     padding: var(--fl-space-4);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
@@ -219,7 +219,7 @@
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
     gap: var(--fl-space-2);
-    padding: 10px var(--fl-space-3);
+    padding: var(--fl-space-3);
     color: var(--fl-muted);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-sm);

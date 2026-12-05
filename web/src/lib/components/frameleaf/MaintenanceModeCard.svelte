@@ -141,8 +141,8 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 14px;
+    gap: var(--fl-space-4);
+    margin-bottom: var(--fl-space-4);
   }
   .mt-card-title h2 {
     margin: 0 0 var(--fl-space-2);
@@ -160,8 +160,8 @@
   .mt-status {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 10px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     font-size: var(--fl-font-small);
@@ -180,7 +180,7 @@
   .mt-mode {
     display: grid;
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-    gap: 20px;
+    gap: var(--fl-space-5);
   }
   .mt-facts {
     display: grid;
@@ -214,7 +214,7 @@
   .mt-preview {
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
-    padding: 22px 20px;
+    padding: var(--fl-space-6) var(--fl-space-5);
     text-align: center;
     background: var(--fl-canvas);
     color: var(--fl-muted);
@@ -226,7 +226,7 @@
   }
   .mt-preview strong {
     display: block;
-    margin: 8px 0 4px;
+    margin: var(--fl-space-2) 0 var(--fl-space-1);
     color: var(--fl-text);
     font-size: var(--fl-font-size);
     font-weight: 600;
@@ -238,11 +238,11 @@
   }
   .mt-preview small {
     display: block;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
     font-size: var(--fl-font-micro);
   }
   .dialog-copy {
-    margin: 0 0 14px;
+    margin: 0 0 var(--fl-space-4);
     color: var(--fl-text);
   }
   .mt-dialog-field {
@@ -257,7 +257,7 @@
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
-    padding: 6px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     font: inherit;
   }
   @media (max-width: 700px) {

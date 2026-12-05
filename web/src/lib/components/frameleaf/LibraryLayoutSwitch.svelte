@@ -88,7 +88,7 @@
     position: relative;
     display: flex;
     flex-shrink: 0;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   /* One underline that slides to the current tab; Reduce Motion makes it jump. */
   .fl-layouts::after {
@@ -114,7 +114,7 @@
   }
   .fl-layout {
     position: relative;
-    padding: 0 15px;
+    padding: 0 var(--fl-space-4);
     border: 0;
     background: transparent;
     color: var(--fl-muted);
@@ -155,7 +155,7 @@
       gap: 0;
     }
     .fl-layout {
-      padding: 0 8px;
+      padding: 0 var(--fl-space-2);
       font-size: 12px;
     }
   }

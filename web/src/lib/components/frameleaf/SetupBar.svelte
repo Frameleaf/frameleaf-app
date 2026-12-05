@@ -491,9 +491,9 @@
     z-index: 30;
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--fl-space-4);
     min-height: 52px;
-    padding: 8px max(1.5rem, var(--fl-safe-right)) 8px max(1.125rem, var(--fl-safe-left));
+    padding: var(--fl-space-2) max(1.5rem, var(--fl-safe-right)) var(--fl-space-2) max(1.125rem, var(--fl-safe-left));
     border-bottom: 1px solid var(--fl-border);
     background: color-mix(in srgb, var(--fl-accent), var(--fl-panel) 92%);
     color: var(--fl-text);
@@ -514,7 +514,7 @@
   .fl-setup-bar-text {
     display: flex;
     align-items: baseline;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
     margin: 0;
   }
@@ -537,9 +537,9 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 34px;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     color: var(--fl-warning);
     white-space: nowrap;
   }
@@ -571,7 +571,7 @@
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin-inline-start: auto;
   }
 
@@ -581,15 +581,15 @@
     top: calc(100% + 8px);
     inset-inline-end: 24px;
     width: min(440px, calc(100vw - 32px));
-    padding: 20px;
+    padding: var(--fl-space-5);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card, 10px);
+    border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-2);
   }
   .fl-setup-bar-panel ol {
     display: grid;
-    gap: 16px;
+    gap: var(--fl-space-4);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -597,10 +597,10 @@
   .fl-setup-bar-panel li {
     display: grid;
     grid-template-columns: 18px 1fr;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .fl-setup-bar-panel :global(.fl-setup-stage-icon) {
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-muted);
   }
   .fl-setup-bar-panel li.is-done :global(.fl-setup-stage-icon),
@@ -614,7 +614,7 @@
   }
   .fl-setup-stage-link {
     display: inline-block;
-    margin-top: 6px;
+    margin-top: var(--fl-space-2);
     color: var(--fl-accent);
     font-size: 12px;
     font-weight: 500;
@@ -622,20 +622,20 @@
   .fl-setup-stage-head {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .fl-setup-stage-head span {
     color: var(--fl-muted);
     font-variant-numeric: tabular-nums;
   }
   .fl-setup-bar-panel li p {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
     color: var(--fl-muted);
     font-size: 12px;
   }
   .fl-setup-bar-progress.is-stage {
     height: 4px;
-    margin-top: 8px;
+    margin-top: var(--fl-space-2);
   }
   .fl-setup-bar-panel li.is-waiting strong {
     color: var(--fl-muted);
@@ -644,9 +644,9 @@
   .fl-setup-bar-panel footer {
     display: flex;
     align-items: center;
-    gap: 16px;
-    margin-top: 20px;
-    padding-top: 16px;
+    gap: var(--fl-space-4);
+    margin-top: var(--fl-space-5);
+    padding-top: var(--fl-space-4);
     border-top: 1px solid var(--fl-border);
   }
   .fl-setup-bar-panel footer p {
@@ -658,7 +658,7 @@
   .fl-setup-bar-dismiss {
     display: flex;
     justify-content: flex-end;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .fl-setup-bar-dismiss .button {
     color: var(--fl-muted);
@@ -679,8 +679,8 @@
   }
   @media (max-width: 700px) {
     .fl-setup-bar {
-      gap: 12px;
-      padding: 8px max(1rem, var(--fl-safe-right)) 8px max(1rem, var(--fl-safe-left));
+      gap: var(--fl-space-3);
+      padding: var(--fl-space-2) max(1rem, var(--fl-safe-right)) var(--fl-space-2) max(1rem, var(--fl-safe-left));
     }
     .fl-setup-bar-flag,
     .fl-setup-bar-actions .fl-setup-bar-pause {

@@ -357,7 +357,7 @@
   .app-card-scrim {
     position: fixed;
     inset: 0;
-    background: #0009;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 60%, transparent);
     backdrop-filter: blur(2px);
     -webkit-backdrop-filter: blur(2px);
   }
@@ -379,7 +379,7 @@
     color: var(--fl-text);
     border-top: 1px solid var(--fl-material-edge);
     border-radius: var(--fl-radius-sheet) var(--fl-radius-sheet) 0 0;
-    box-shadow: 0 -12px 48px #0006;
+    box-shadow: 0 -12px 48px color-mix(in srgb, var(--fl-viewer-canvas) 40%, transparent);
     outline: none;
     transition: transform 240ms var(--fl-snappy);
   }
@@ -404,7 +404,7 @@
     width: 72px;
     height: 72px;
     border-radius: 16px;
-    box-shadow: 0 4px 14px #0003;
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--fl-viewer-canvas) 20%, transparent);
     -webkit-user-drag: none;
     user-select: none;
   }
@@ -417,7 +417,7 @@
     color: var(--fl-text);
   }
   .app-card-lede {
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     font-size: 15px;
     line-height: 20px;
     color: var(--fl-muted);
@@ -440,7 +440,7 @@
   }
   .app-card-benefits li > :global(svg) {
     justify-self: center;
-    margin-top: -4px;
+    margin-top: calc(-1 * var(--fl-space-1));
     color: var(--fl-accent);
   }
   .app-card-benefits strong {
@@ -484,7 +484,7 @@
   /* The Google Play artwork carries 41px of clear space on a 250px-tall image: trim it so the badge itself is 48px. */
   .app-card-badge.is-android img {
     height: 71.4px;
-    margin: -11.7px;
+    margin: -11.7px; /* fl-tokens-allow: the badge artwork clear space, 41/250 of 71.4px */
   }
   .app-card-address {
     display: flex;

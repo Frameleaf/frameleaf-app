@@ -23,10 +23,12 @@ import type { StudioAssetRef } from '@frameleaf/host/host-contract'
 import {
   createLibraryMediaSeeder,
   followRetiredImports,
+  initialMediaRecord,
   isProjectFontImport,
   isLutImport,
   isSubjectMatteImport,
   retireProject,
+  snapFrameRate,
   type LibraryMediaSeeder,
 } from '../src/library-media'
 import { VirtualWorkspace } from '../src/virtual-workspace'
@@ -166,6 +168,21 @@ const eventually = async (check: () => Promise<boolean>) => {
  * (`<id>-m<n>`); without its links, the bin loses the import and Freecut's orphaned-clip check at load
  * is left to guess.
  */
+describe('FL-1560: timecode and rates of library media', () => {
+  it("records the original's own timecode, which the playback stream does not carry", () => {
+    const video: StudioAssetRef = { ...libraryAsset, kind: 'video', sourceTimecode: '14:22:31;07' }
+    expect(initialMediaRecord(video, 1).sourceTimecode).toBe('14:22:31;07')
+    expect(initialMediaRecord(libraryAsset, 1)).not.toHaveProperty('sourceTimecode')
+  })
+
+  it('keeps 47.952 and 119.88 fps at their exact x/1001 rate', () => {
+    expect(snapFrameRate(47.952)).toBe(48_000 / 1001)
+    expect(snapFrameRate(48.001)).toBe(48)
+    expect(snapFrameRate(119.88)).toBe(120_000 / 1001)
+    expect(snapFrameRate(29.97)).toBe(30_000 / 1001)
+  })
+})
+
 describe('library media across editor remounts', () => {
   let workspace: VirtualWorkspace
 

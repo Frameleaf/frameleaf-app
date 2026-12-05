@@ -140,7 +140,7 @@
   /* FL-1870: the card sits among settings-kit cards on Backup › Restore, so it takes their inner
      margin and text sizes instead of its own tighter, smaller ones. */
   .restore-test {
-    margin-top: 16px;
+    margin-top: var(--fl-space-4);
     padding: var(--fl-space-5) var(--fl-space-6);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
@@ -151,11 +151,11 @@
     flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 12px;
+    gap: var(--fl-space-4);
+    margin-bottom: var(--fl-space-3);
   }
   h2 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.1px;
@@ -187,7 +187,7 @@
   dl div {
     display: flex;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   dt {
     color: var(--fl-muted);
@@ -198,7 +198,7 @@
   }
   form {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: min(28rem, 100%);
   }
   form p {
@@ -207,11 +207,11 @@
   label {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   footer {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
 </style>

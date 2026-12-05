@@ -163,7 +163,7 @@
   .diff {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -173,12 +173,12 @@
   .diff li {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .thumbs {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .thumbs img {
     width: 64px;

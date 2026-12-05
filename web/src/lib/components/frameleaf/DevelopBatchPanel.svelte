@@ -579,7 +579,7 @@
   input {
     font-size: var(--fl-font-size);
     max-inline-size: 100%;
-    padding: 10px var(--fl-space-3);
+    padding: var(--fl-space-3);
     background: var(--fl-raised);
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
@@ -610,7 +610,7 @@
   }
   .pill {
     flex-shrink: 0;
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     color: var(--fl-muted);

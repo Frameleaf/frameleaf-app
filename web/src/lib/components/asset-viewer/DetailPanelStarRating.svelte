@@ -173,15 +173,15 @@
 
   /* .mv-stars-clear (media-viewer.css:229-240). */
   .fl-stars-clear {
-    margin-inline-start: 6px;
+    margin-inline-start: var(--fl-space-2);
     min-height: 30px;
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     border: 0;
-    border-radius: var(--fl-radius-control, 10px);
+    border-radius: var(--fl-radius-control);
     background: none;
     color: var(--fl-viewer-muted);
     font: inherit;
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
     cursor: pointer;
   }
 

@@ -341,11 +341,11 @@
   .avatar-editor {
     display: grid;
     grid-template-columns: 200px minmax(0, 1fr);
-    gap: 20px;
+    gap: var(--fl-space-5);
   }
   .avatar-stage {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
     justify-items: center;
     align-content: start;
   }
@@ -377,7 +377,7 @@
   }
   .avatar-zoom {
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
     width: 100%;
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
@@ -391,11 +391,11 @@
   }
   .avatar-choices {
     display: grid;
-    gap: 14px;
+    gap: var(--fl-space-4);
     align-content: start;
   }
   .avatar-choices h3 {
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
     font-weight: 500;
@@ -408,7 +408,7 @@
   .avatar-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .avatar-grid button {
     aspect-ratio: 1;
@@ -429,7 +429,7 @@
   .avatar-colors {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .avatar-colors button {
     border-radius: 50%;

@@ -308,7 +308,7 @@
   }
   .source i {
     position: absolute;
-    border: 2px solid #fff;
+    border: 2px solid var(--fl-viewer-text);
     border-radius: 0.375rem;
     box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
   }

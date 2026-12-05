@@ -434,15 +434,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: var(--fl-space-5);
     flex-wrap: wrap;
-    padding-bottom: 28px;
+    padding-bottom: var(--fl-space-8);
     border-bottom: 1px solid var(--fl-border);
   }
   .pm-title {
     display: flex;
     align-items: flex-start;
-    gap: 14px;
+    gap: var(--fl-space-4);
   }
   h1 {
     margin: 0;
@@ -450,7 +450,7 @@
     font-weight: 600;
   }
   .pm-title p {
-    margin: 8px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
   }
   .pm-toolbar {
@@ -463,7 +463,7 @@
     min-width: 0;
     /* As tall as the Hide all / Show all buttons beside it. */
     min-height: var(--fl-control-height);
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     color: var(--fl-text);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
@@ -475,7 +475,7 @@
     gap: var(--fl-space-3) var(--fl-space-2);
   }
   .pm-summary {
-    margin: 18px 0 0;
+    margin: var(--fl-space-5) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -483,7 +483,7 @@
     color: var(--fl-muted);
   }
   .pm-grid {
-    padding: 18px 0 110px;
+    padding: var(--fl-space-5) 0 110px; /* fl-tokens-allow: layout offset larger than the spacing scale */
   }
   .pm-footer {
     position: sticky;
@@ -491,9 +491,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: auto calc(-1 * var(--fl-space-6)) 0;
-    padding: 14px var(--fl-space-6);
+    padding: var(--fl-space-4) var(--fl-space-6);
     background: color-mix(in srgb, var(--fl-canvas), transparent 8%);
     backdrop-filter: blur(12px);
     border-top: 1px solid var(--fl-border);
@@ -504,7 +504,7 @@
   }
   .pm-footer-actions {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   @media (max-width: 700px) {
     /* With the layout's own 8px, the 16px phone gutter. */
@@ -512,11 +512,11 @@
       padding: var(--fl-space-6) var(--fl-space-2) 0;
     }
     .pm-header {
-      gap: 18px;
-      padding-bottom: 18px;
+      gap: var(--fl-space-5);
+      padding-bottom: var(--fl-space-5);
     }
     .pm-title {
-      gap: 10px;
+      gap: var(--fl-space-3);
     }
     .pm-toolbar {
       width: 100%;
@@ -532,7 +532,7 @@
       min-height: 44px;
     }
     .pm-grid {
-      padding-bottom: 120px;
+      padding-bottom: 120px; /* fl-tokens-allow: layout offset larger than the spacing scale */
     }
     .pm-footer {
       flex-direction: column;

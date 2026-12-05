@@ -133,15 +133,15 @@
   /* The prototype's quick-wins.css `.qw-about*` and `.qw-note*`; the side gutter is the person header's. */
   .notes {
     /* The header's band overlaps the next section by about 12px, so 36px leaves the prototype's 24px. */
-    padding: 36px calc(var(--fl-space-2) + var(--fl-page-inline)) 8px;
+    padding: var(--fl-space-10) calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-2);
     background: var(--fl-canvas);
   }
   .card {
     display: grid;
     align-content: start;
-    gap: 12px;
+    gap: var(--fl-space-3);
     max-width: 880px;
-    padding: 20px 24px;
+    padding: var(--fl-space-5) var(--fl-space-6);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -150,14 +150,14 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 40px;
   }
   h2 {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 12px;
+    gap: var(--fl-space-1) var(--fl-space-3);
     margin: 0;
     font-size: var(--fl-font-size);
     font-weight: 600;
@@ -183,13 +183,13 @@
   }
   .edit {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   textarea {
     display: block;
     width: 100%;
     min-height: 132px;
-    padding: 12px;
+    padding: var(--fl-space-3);
     color: var(--fl-text);
     background: var(--fl-canvas);
     border: 1px solid var(--fl-border);
@@ -207,7 +207,7 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 8px 12px;
+    gap: var(--fl-space-2) var(--fl-space-3);
   }
   .actions small {
     margin-inline-end: auto;

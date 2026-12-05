@@ -470,10 +470,13 @@ export const CLOUD_PHOTO_BATCH_MAX_ASSETS = 50;
 export const cloudPhotoOperationRequest = (
   operation: keyof typeof CLOUD_PHOTO_OPERATION_SKUS,
   size: { width: number; height: number },
+  allowHandTinted = false,
 ) => ({
   operation,
   items: [{ inputId: 'v1', width: size.width, height: size.height }],
   output: { format: 'png' },
+  // Frameleaf Cloud takes the owner's hand-tinted override on colourise only (FL-961)
+  ...(operation === 'colourise' && allowHandTinted && { allowHandTinted: true }),
 });
 
 /** The immutable binding of a `cloud_ml_job` operation. Written once at confirmation. */

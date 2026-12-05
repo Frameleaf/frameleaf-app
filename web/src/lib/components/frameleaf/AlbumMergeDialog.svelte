@@ -238,7 +238,7 @@
     display: grid;
     /* The column is the list's own width, so a long name is cut with an ellipsis and its count stays in view. */
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    gap: var(--fl-space-half);
     max-height: 360px;
     margin: 0;
     padding: 0;
@@ -248,10 +248,10 @@
   .picker button {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 44px;
-    padding: 4px 8px;
+    padding: var(--fl-space-1) var(--fl-space-2);
     border: 0;
     border-radius: var(--fl-radius-sm);
     background: none;
@@ -304,7 +304,7 @@
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    padding: 2px 8px;
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-sm);
     background: var(--fl-raised);
     color: var(--fl-muted);
@@ -318,17 +318,17 @@
   .tiles {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin-block-end: var(--fl-space-3);
   }
   /* One column the tile's own width, so a long tag wraps instead of pushing the cover past the tile. */
   .tile {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+    gap: var(--fl-space-1);
     align-content: start;
     justify-items: start;
-    padding: 8px;
+    padding: var(--fl-space-2);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
   }
