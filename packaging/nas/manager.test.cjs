@@ -155,6 +155,8 @@ for template in templates:
       ['frameleaf/manager-overview.jpg', 'frameleaf/manager-storage.jpg', 'frameleaf/manager-backups.jpg']);
     for (const asset of [listing.metadata.icon, ...listing.metadata.screenshots])
       assert((await fs.stat(path.join(output, 'hexos', asset))).size > 0, asset);
+    assert.deepEqual((await fs.readdir(path.join(output, 'hexos/frameleaf'))).sort(),
+      ['icon.png', 'manager-backups.jpg', 'manager-overview.jpg', 'manager-storage.jpg']);
     const unpinned = JSON.parse(custom);
     assert.match(unpinned.metadata.icon, /^https:\/\//);
     unpinned.app_values.image.tag = listing.app_values.image.tag;

@@ -19,7 +19,6 @@ const INSTALLERS = [
     "hexos/frameleaf-manager.hexos.json",
   ],
 ];
-const HEXOS_ASSETS = fs.readdirSync(path.join(__dirname, "hexos/frameleaf")).sort();
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function renderManagerInstallers(manifest) {
@@ -38,25 +37,37 @@ function renderManagerInstallers(manifest) {
   });
 }
 
+const HEXOS_ASSET_DIRECTORY = path.join(__dirname, "hexos/frameleaf");
+
+function hexosScript(assets) {
+  return assets
+    .find((asset) => asset.name === "frameleaf-manager.hexos.json")
+    .bytes.toString("utf8");
+}
+
+// The catalog serves pictures only from its own repository, so each icon and screenshot address
+// in the script maps to a file in hexos/frameleaf/ that build-manager.cjs ships next to frameleaf.json.
+function hexosCatalogAssets(assets) {
+  const { metadata } = JSON.parse(hexosScript(assets));
+  return [metadata.icon, ...metadata.screenshots].map((url) => {
+    const name = url === metadata.icon ? "icon.png" : path.posix.basename(url);
+    assert(
+      fs.existsSync(path.join(HEXOS_ASSET_DIRECTORY, name)),
+      `HexOS catalog asset ${name} missing from hexos/frameleaf/`,
+    );
+    return { url, name, source: path.join(HEXOS_ASSET_DIRECTORY, name) };
+  });
+}
+
 // The HexOS catalog validator refuses a moving tag on a public app, so its listing is the signed
-// Custom Install script with only the image tag set to this release (owner exception, FL-1111).
+// Custom Install script with the image tag set to this release (owner exception, FL-1111).
+// and its pictures served from the catalog repository.
 function renderHexosCatalog(manifest, assets) {
-  const asset = assets.find(
-    (asset) => asset.name === "frameleaf-manager.hexos.json",
-  );
-  const body = asset.bytes.toString("utf8");
+  const body = hexosScript(assets);
   const latest = '"tag": "latest"';
   assert.equal(body.split(latest).length, 2, "One HexOS image tag required");
   let catalog = body.replace(latest, `"tag": "${manifest.tag}"`);
-  // The catalog serves pictures only from its own repository: point the icon and screenshots at
-  // the copies in hexos/frameleaf/, which build-manager.cjs ships next to frameleaf.json.
-  const { metadata } = JSON.parse(body);
-  for (const url of [metadata.icon, ...metadata.screenshots]) {
-    const name = url === metadata.icon ? "icon.png" : path.posix.basename(url);
-    assert(
-      HEXOS_ASSETS.includes(name),
-      `HexOS catalog asset ${name} missing from hexos/frameleaf/`,
-    );
+  for (const { url, name } of hexosCatalogAssets(assets)) {
     assert.equal(catalog.split(`"${url}"`).length, 2, `One HexOS ${name} reference required`);
     catalog = catalog.replace(`"${url}"`, `"frameleaf/${name}"`);
   }
@@ -136,7 +147,7 @@ module.exports = {
   INSTALLERS,
   renderManagerInstallers,
   renderHexosCatalog,
-  HEXOS_ASSETS,
+  hexosCatalogAssets,
   validateInstallerBinding,
   assembleManagerInstallers,
 };
