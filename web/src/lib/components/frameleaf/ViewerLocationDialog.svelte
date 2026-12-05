@@ -21,6 +21,7 @@
   import { timeToLoadTheMap } from '$lib/constants';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { getPrivateBrowserStateGeneration } from '$lib/frameleaf/private-browser-state';
+  import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
   import { isLocationRemoval, locationDraft, locationPatch, parseCoordinate } from '$lib/frameleaf/viewer-location';
   import { geolocationManager } from '$lib/managers/geolocation.manager.svelte';
   import { delay } from '$lib/utils/asset-utils';
@@ -131,7 +132,8 @@
     }
     saving = true;
     try {
-      updated = await updateAsset({ id: asset.id, updateAssetDto: patch });
+      updated =
+        (await saveThroughSpace(asset.id, patch)) ?? (await updateAsset({ id: asset.id, updateAssetDto: patch }));
       // A removal sends null coordinates; only a real point becomes the next dialog's starting point.
       if (typeof patch.latitude === 'number' && typeof patch.longitude === 'number') {
         geolocationManager.onSelected({ lat: patch.latitude, lng: patch.longitude }, privateGeneration);

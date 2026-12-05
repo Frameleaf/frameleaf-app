@@ -125,6 +125,10 @@ export class AlbumTable {
   @Column({ type: 'boolean', default: false })
   holdsScans!: Generated<boolean>;
 
+  /** FL-794, spaces only: editors may name people and change the date, place and description of items here. */
+  @Column({ type: 'boolean', default: true })
+  editorsCanEditDetails!: Generated<boolean>;
+
   @UpdateIdColumn({ index: true })
   updateId!: Generated<string>;
 }

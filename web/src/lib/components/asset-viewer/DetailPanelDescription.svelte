@@ -21,6 +21,7 @@
   import type { DescriptionReview } from '$lib/frameleaf/info-panel';
   import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import { getAssetInfo, updateAsset, type AssetResponseDto } from '@frameleaf/sdk';
@@ -85,7 +86,9 @@
     const isCurrent = captureView();
     isSaving = true;
     try {
-      await updateAsset({ id: asset.id, updateAssetDto: { description: value } });
+      if (!(await saveThroughSpace(asset.id, { description: value }))) {
+        await updateAsset({ id: asset.id, updateAssetDto: { description: value } });
+      }
       if (!isCurrent()) {
         return;
       }

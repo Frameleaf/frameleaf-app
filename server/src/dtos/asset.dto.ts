@@ -23,30 +23,29 @@ import {
 } from 'src/utils/date.js';
 import { IsNotSiblingOf, isoDatetimeToDate, latitudeSchema, longitudeSchema, stringToBool } from 'src/validation.js';
 
+/** A capture date as the apps send it: an explicit ISO date, with an optional offset and [zone]. */
+export const captureDateSchema = z.string().refine(
+  (value) => {
+    // Luxon accepts bare clocks and supplies today's date; captures need an explicit ISO date.
+    if (!/^(?:[+-]\d{6}|\d{4})(?:(?:-?\d{2}){1,2}|-?\d{3}|-?W\d{2}(?:-?\d)?)?(?:t|$)/iu.test(value)) return false;
+    if (!DateTime.fromISO(value, { setZone: true, zone: 'UTC' }).isValid) return false;
+    const [clock, zone] = value.split('[', 2);
+    const offset = /t.*(?:Z|[+-](\d{2})(?::?(\d{2}))?)$/iu.exec(clock);
+    if (!offset) return true;
+    if (Number(offset[1] ?? 0) >= 24 || Number(offset[2] ?? 0) >= 60) return false;
+    if (!zone) return true;
+    const explicit = DateTime.fromISO(clock, { setZone: true, zone: 'UTC' });
+    return explicit.setZone(zone.slice(0, -1)).offset === explicit.offset;
+  },
+  { message: 'Invalid capture date or time zone offset' },
+);
+
 const UpdateAssetBaseSchema = z
   .object({
     libraryScope: LibraryScopeSchema.optional(),
     isFavorite: z.boolean().optional().describe('Mark as favorite'),
     visibility: AssetVisibilitySchema.optional(),
-    dateTimeOriginal: z
-      .string()
-      .refine(
-        (value) => {
-          // Luxon accepts bare clocks and supplies today's date; captures need an explicit ISO date.
-          if (!/^(?:[+-]\d{6}|\d{4})(?:(?:-?\d{2}){1,2}|-?\d{3}|-?W\d{2}(?:-?\d)?)?(?:t|$)/iu.test(value)) return false;
-          if (!DateTime.fromISO(value, { setZone: true, zone: 'UTC' }).isValid) return false;
-          const [clock, zone] = value.split('[', 2);
-          const offset = /t.*(?:Z|[+-](\d{2})(?::?(\d{2}))?)$/iu.exec(clock);
-          if (!offset) return true;
-          if (Number(offset[1] ?? 0) >= 24 || Number(offset[2] ?? 0) >= 60) return false;
-          if (!zone) return true;
-          const explicit = DateTime.fromISO(clock, { setZone: true, zone: 'UTC' });
-          return explicit.setZone(zone.slice(0, -1)).offset === explicit.offset;
-        },
-        { message: 'Invalid capture date or time zone offset' },
-      )
-      .optional()
-      .describe('Original date and time'),
+    dateTimeOriginal: captureDateSchema.optional().describe('Original date and time'),
     // FL-936: a plain string in responses (`AssetResponseDto.dateAccuracy`), so a later value breaks no client
     dateAccuracy: z
       .enum(DATE_ACCURACIES)

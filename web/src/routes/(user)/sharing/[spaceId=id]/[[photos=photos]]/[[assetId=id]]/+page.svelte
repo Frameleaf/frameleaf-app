@@ -88,6 +88,8 @@
       people={data.people}
       newSince={data.newSince}
       activity={data.activity}
+      canEditDetails={data.canEditDetails}
+      editorsCanEditDetails={data.editorsCanEditDetails}
       onRefresh={refresh}
     />
   </Theme>

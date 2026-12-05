@@ -436,6 +436,35 @@ export class AssetService extends BaseService {
     return this.get(auth, id) as Promise<AssetResponseDto>;
   }
 
+  /**
+   * FL-794: a shared space's editor changes the date, place or description of an item in the space. The
+   * caller has already checked the editor's rights in the space; the change is the owner's item's own,
+   * so it is recorded against the owner and partner copies of the item follow it, as for the owner's
+   * own edit.
+   */
+  async updateSpaceDetails(
+    ownerId: string,
+    id: string,
+    dto: { dateTimeOriginal?: string; description?: string; latitude?: number | null; longitude?: number | null },
+  ): Promise<void> {
+    const fields = getAssetEditFields(dto);
+    const sidecarIds = await this.partnerOriginRepository.withOriginEdit('asset', [id], [], async () => {
+      const sidecarIds = await this.updateExif({ id, ...dto });
+      await this.assetRepository.update({ id, ...getAssetDateTimeUpdates(dto.dateTimeOriginal) });
+      return sidecarIds;
+    });
+    for (const sidecarId of sidecarIds) {
+      await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id: sidecarId } });
+    }
+    await recordAssetEdit(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      ownerId,
+      [id],
+      fields,
+    );
+    await this.eventRepository.emit('AssetChanged', { assetId: id });
+  }
+
   /** Import metadata fills are decided under the write locks, never from an earlier worker snapshot. */
   async fillMissingMetadata(
     auth: AuthDto,

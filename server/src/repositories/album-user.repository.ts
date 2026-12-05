@@ -6,6 +6,7 @@ import { AlbumKind, AlbumUserRole, SharedSpaceEventType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { AlbumUserTable } from 'src/schema/tables/album-user.table.js';
 import { SharedSpaceAlbumTable } from 'src/schema/tables/shared-space-album.table.js';
+import { SharedSpaceChangeTable } from 'src/schema/tables/shared-space-change.table.js';
 import { SharedSpaceCommentThreadTable } from 'src/schema/tables/shared-space-comment-thread.table.js';
 import { SharedSpaceEventTable } from 'src/schema/tables/shared-space-event.table.js';
 import { SharedSpaceInviteTable } from 'src/schema/tables/shared-space-invite.table.js';
@@ -549,6 +550,51 @@ export class AlbumUserRepository {
   /** Remove the link and only the link: the person, their faces and the space stay as they are. */
   async deleteLinkedPerson(id: string): Promise<void> {
     await this.db.deleteFrom('shared_space_person').where('id', '=', id).execute();
+  }
+  /** FL-794: the space's own name for a linked person. The member's own person is never touched. */
+  async renameLinkedPerson(id: string, name: string): Promise<void> {
+    await this.db.updateTable('shared_space_person').set({ name }).where('id', '=', id).execute();
+  }
+  /* ------------------------------------------------------------------ */
+  /* Detail changes and their undo (FL-794)                              */
+  /* ------------------------------------------------------------------ */
+  createSpaceChange(change: Insertable<SharedSpaceChangeTable>) {
+    return this.db
+      .insertInto('shared_space_change')
+      .values({
+        ...change,
+        before: sql`${JSON.stringify(change.before)}::jsonb` as never,
+        after: sql`${JSON.stringify(change.after)}::jsonb` as never,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  }
+  getSpaceChange(id: string) {
+    return this.db.selectFrom('shared_space_change').selectAll().where('id', '=', id).executeTakeFirst();
+  }
+  /** The space's changes, newest first, optionally to one item only. */
+  getSpaceChanges(spaceId: string, { assetId, take }: { assetId?: string; take: number }) {
+    return this.db
+      .selectFrom('shared_space_change')
+      .selectAll()
+      .where('albumId', '=', spaceId)
+      .$if(assetId !== undefined, (qb) => qb.where('assetId', '=', assetId!))
+      .orderBy('createdAt', 'desc')
+      .orderBy('id', 'desc')
+      .limit(take)
+      .execute();
+  }
+  /** Of these changes, the ones a later change has undone. */
+  async getUndoneChangeIds(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const rows = await this.db
+      .selectFrom('shared_space_change')
+      .select('undoOfId')
+      .where('undoOfId', 'in', ids)
+      .execute();
+    return new Set(rows.map(({ undoOfId }) => undoOfId!));
   }
   /** How many of the space's visible assets show each linked person. */
   async getLinkedPersonCounts(

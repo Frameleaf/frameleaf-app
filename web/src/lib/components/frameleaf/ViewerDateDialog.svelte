@@ -32,6 +32,7 @@
     toIsoDate,
     type ZoneOption,
   } from '$lib/modals/timezone-utils';
+  import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { handleError } from '$lib/utils/handle-error';
   import { updateAssets, type AssetResponseDto, type DateDetail } from '@frameleaf/sdk';
@@ -117,6 +118,12 @@
     const { dateTimeOriginal, dateAccuracy, dateDetail } = photoDateUpdate(field);
     saving = true;
     try {
+      // FL-794: through a shared space only the date itself is changed; how sure it is stays the owner's
+      if (dateTimeOriginal && (await saveThroughSpace(asset.id, { dateTimeOriginal }))) {
+        saved = true;
+        open = false;
+        return;
+      }
       await updateAssets({
         assetBulkUpdateDto: {
           ids: [asset.id],
@@ -148,6 +155,11 @@
     }
     saving = true;
     try {
+      if (await saveThroughSpace(asset.id, { dateTimeOriginal: toIsoDate(takenAt, targetZone) })) {
+        saved = true;
+        open = false;
+        return;
+      }
       await updateAssets({
         assetBulkUpdateDto: {
           ids: [asset.id],

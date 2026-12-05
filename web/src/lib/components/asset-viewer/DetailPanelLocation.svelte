@@ -24,6 +24,7 @@
   import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
   import { locationPatch } from '$lib/frameleaf/viewer-location';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import { dismissAssetLocationInsight, getAssetInfo, updateAsset, type AssetResponseDto } from '@frameleaf/sdk';
@@ -165,7 +166,8 @@
     const isCurrent = captureView();
     isSaving = true;
     try {
-      const updated = await updateAsset({ id: asset.id, updateAssetDto: change });
+      const updated =
+        (await saveThroughSpace(asset.id, change)) ?? (await updateAsset({ id: asset.id, updateAssetDto: change }));
       if (!isCurrent()) {
         return;
       }

@@ -1,6 +1,7 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { SharedSpaceEvent } from 'src/repositories/album-user.repository.js';
 import { AlbumKind, AlbumUserRole, AssetFileType, SharedSpaceEventType, UserMetadataKey } from 'src/enum.js';
+import { AssetService } from 'src/services/asset.service.js';
 import { SharedSpaceService } from 'src/services/shared-space.service.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { ActivityFactory } from 'test/factories/activity.factory.js';
@@ -1457,6 +1458,239 @@ describe(SharedSpaceService.name, () => {
       const result = await sut.updateComment(AuthFactory.create(editor), space.id, existing.id, { comment: 'edited' });
 
       expect(result).toEqual(expect.objectContaining({ parentId: null, replyCount: 2 }));
+    });
+  });
+  describe('editors change details (FL-794)', () => {
+    const spaceWith = (editorsCanEditDetails = true) => {
+      const editorId = newUuid();
+      const viewerId = newUuid();
+      const space = AlbumFactory.from({ kind: AlbumKind.Space, editorsCanEditDetails })
+        .albumUser({ userId: editorId, role: AlbumUserRole.Editor })
+        .albumUser({ userId: viewerId, role: AlbumUserRole.Viewer })
+        .build();
+      const member = (id: string) => space.albumUsers.find(({ user }) => user.id === id)!.user;
+      const owner = space.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!.user;
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set());
+      mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set([space.id]));
+      mocks.album.getById.mockResolvedValue(getForAlbum(space));
+      return { space, owner, editor: member(editorId), viewer: member(viewerId) };
+    };
+
+    const assetId = newUuid();
+    const assetOwnerId = newUuid();
+    const inSpace = (...ids: string[]) => mocks.albumUser.filterVisibleSpaceAssetIds.mockResolvedValue(new Set(ids));
+    const currently = (exif: Record<string, unknown>) =>
+      mocks.asset.getById.mockResolvedValue({ id: assetId, ownerId: assetOwnerId, exifInfo: exif } as never);
+    const saved = (values: Record<string, unknown>) =>
+      mocks.albumUser.createSpaceChange.mockImplementation((change) =>
+        Promise.resolve({
+          id: newUuid(),
+          createdAt: newDate(),
+          actorId: null,
+          assetId: null,
+          personLinkId: null,
+          undoOfId: null,
+          ...change,
+          ...values,
+        } as never),
+      );
+    let applied: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      applied = vi.spyOn(AssetService.prototype, 'updateSpaceDetails').mockResolvedValue();
+      mocks.albumUser.getUndoneChangeIds.mockResolvedValue(new Set());
+      mocks.albumUser.renameLinkedPerson.mockResolvedValue();
+      mocks.user.get.mockResolvedValue(UserFactory.create());
+      saved({});
+    });
+
+    afterEach(() => applied.mockRestore());
+
+    it('lets an editor change an item’s date for everyone, on the owner’s item, keeping the old value', async () => {
+      const { space, editor } = spaceWith();
+      inSpace(assetId);
+      currently({ dateTimeOriginal: new Date('2026-08-14T10:00:00.000Z'), timeZone: 'UTC', description: 'Beach' });
+
+      const change = await sut.updateAsset(AuthFactory.create(editor), space.id, assetId, {
+        dateTimeOriginal: '2026-08-15T10:00:00.000Z',
+      });
+
+      expect(applied).toHaveBeenCalledWith(assetOwnerId, assetId, { dateTimeOriginal: '2026-08-15T10:00:00.000Z' });
+      expect(mocks.albumUser.createSpaceChange).toHaveBeenCalledWith({
+        albumId: space.id,
+        actorId: editor.id,
+        assetId,
+        before: { dateTimeOriginal: '2026-08-14T10:00:00.000Z' },
+        after: { dateTimeOriginal: '2026-08-15T10:00:00.000Z' },
+      });
+      expect(change.canUndo).toBe(true);
+    });
+
+    it('refuses a viewer with 403 on every edit path', async () => {
+      const { space, viewer } = spaceWith();
+      const auth = AuthFactory.create(viewer);
+      inSpace(assetId);
+
+      await expect(sut.updateAsset(auth, space.id, assetId, { description: 'x' })).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(sut.renamePerson(auth, space.id, newUuid(), { name: 'Rosa' })).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(sut.undoChange(auth, space.id, newUuid())).rejects.toBeInstanceOf(ForbiddenException);
+      expect(applied).not.toHaveBeenCalled();
+      expect(mocks.albumUser.renameLinkedPerson).not.toHaveBeenCalled();
+    });
+
+    it('refuses an editor once the owner turns the switch off, but not the owner', async () => {
+      const { space, editor, owner } = spaceWith(false);
+      inSpace(assetId);
+      currently({ description: 'Beach' });
+
+      await expect(
+        sut.updateAsset(AuthFactory.create(editor), space.id, assetId, { description: 'x' }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await sut.updateAsset(AuthFactory.create(owner), space.id, assetId, { description: 'x' });
+      expect(applied).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats an item not visible in this space (Locked, sensitive, hidden or elsewhere) as not found', async () => {
+      const { space, editor } = spaceWith();
+      inSpace();
+
+      await expect(
+        sut.updateAsset(AuthFactory.create(editor), space.id, assetId, { description: 'x' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(mocks.albumUser.filterVisibleSpaceAssetIds).toHaveBeenCalledWith(
+        space.id,
+        [assetId],
+        expect.objectContaining({ excludeNsfw: true }),
+        { inSpace: true },
+      );
+      expect(applied).not.toHaveBeenCalled();
+    });
+
+    it('only the owner changes the switch, and the members response says who may edit', async () => {
+      const { space, editor, owner } = spaceWith();
+      mocks.album.update.mockResolvedValue(getForAlbum(space) as never);
+      mocks.albumUser.getInvitesForAlbum.mockResolvedValue([]);
+
+      await expect(
+        sut.updateSettings(AuthFactory.create(editor), space.id, { editorsCanEditDetails: false }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      const result = await sut.updateSettings(AuthFactory.create(owner), space.id, { editorsCanEditDetails: false });
+      expect(mocks.album.update).toHaveBeenCalledWith(space.id, { editorsCanEditDetails: false }, owner.id);
+      expect(result).toEqual(expect.objectContaining({ editorsCanEditDetails: true, canEditDetails: true }));
+      // FL-1743: still no email addresses on the roster
+      expect(result.members.every(({ user }) => user.email === '')).toBe(true);
+
+      const asEditorView = await sut.getMembers(AuthFactory.create(editor), space.id);
+      expect(asEditorView.canEditDetails).toBe(true);
+    });
+
+    it('names a linked person for the space only, and logs the old name', async () => {
+      const { space, editor } = spaceWith();
+      const linkId = newUuid();
+      mocks.albumUser.getLinkedPerson.mockResolvedValue({
+        id: linkId,
+        albumId: space.id,
+        personOwnerId: newUuid(),
+        personGroupId: newUuid(),
+        name: 'Emma',
+        coverAssetId: null,
+        createdAt: newDate(),
+      });
+      mocks.albumUser.getLinkedPeople.mockResolvedValue([]);
+      mocks.albumUser.getLinkedPersonCounts.mockResolvedValue([]);
+      mocks.user.getMetadata.mockResolvedValue([]);
+
+      await sut.renamePerson(AuthFactory.create(editor), space.id, linkId, { name: 'Aunt Rosa' });
+
+      expect(mocks.albumUser.renameLinkedPerson).toHaveBeenCalledWith(linkId, 'Aunt Rosa');
+      expect(mocks.person.update).not.toHaveBeenCalled();
+      expect(mocks.albumUser.createSpaceChange).toHaveBeenCalledWith(
+        expect.objectContaining({ personLinkId: linkId, before: { name: 'Emma' }, after: { name: 'Aunt Rosa' } }),
+      );
+    });
+
+    it('undo restores the previous value and logs a second change', async () => {
+      const { space, editor } = spaceWith();
+      const changeId = newUuid();
+      inSpace(assetId);
+      mocks.albumUser.getSpaceChange.mockResolvedValue({
+        id: changeId,
+        albumId: space.id,
+        actorId: editor.id,
+        assetId,
+        personLinkId: null,
+        before: { latitude: null, longitude: null },
+        after: { latitude: 51.05, longitude: -114.07 },
+        undoOfId: null,
+        createdAt: newDate(),
+      });
+      currently({ latitude: 51.050_001, longitude: -114.07 });
+
+      await sut.undoChange(AuthFactory.create(editor), space.id, changeId);
+
+      expect(applied).toHaveBeenCalledWith(assetOwnerId, assetId, { latitude: null, longitude: null });
+      expect(mocks.albumUser.createSpaceChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          undoOfId: changeId,
+          before: { latitude: 51.050_001, longitude: -114.07 },
+          after: { latitude: null, longitude: null },
+        }),
+      );
+    });
+
+    it('refuses to undo twice, or over a later change', async () => {
+      const { space, editor } = spaceWith();
+      const changeId = newUuid();
+      inSpace(assetId);
+      mocks.albumUser.getSpaceChange.mockResolvedValue({
+        id: changeId,
+        albumId: space.id,
+        actorId: editor.id,
+        assetId,
+        personLinkId: null,
+        before: { description: 'Beach' },
+        after: { description: 'Lake' },
+        undoOfId: null,
+        createdAt: newDate(),
+      });
+      currently({ description: 'River' });
+      const auth = AuthFactory.create(editor);
+
+      await expect(sut.undoChange(auth, space.id, changeId)).rejects.toBeInstanceOf(ConflictException);
+      mocks.albumUser.getUndoneChangeIds.mockResolvedValue(new Set([changeId]));
+      await expect(sut.undoChange(auth, space.id, changeId)).rejects.toBeInstanceOf(ConflictException);
+      expect(applied).not.toHaveBeenCalled();
+    });
+
+    it('lists only changes to items the reader can see, with undo for editors only', async () => {
+      const { space, viewer, editor } = spaceWith();
+      const hiddenId = newUuid();
+      const change = (forAsset: string) => ({
+        id: newUuid(),
+        albumId: space.id,
+        actorId: editor.id,
+        assetId: forAsset,
+        personLinkId: null,
+        before: { description: 'a' },
+        after: { description: 'b' },
+        undoOfId: null,
+        createdAt: newDate(),
+      });
+      mocks.albumUser.getSpaceChanges.mockResolvedValue([change(assetId), change(hiddenId)]);
+      inSpace(assetId);
+
+      const { changes } = await sut.getChanges(AuthFactory.create(viewer), space.id, {});
+      expect(changes.map(({ assetId }) => assetId)).toEqual([assetId]);
+      expect(changes[0].canUndo).toBe(false);
+      expect(changes[0].actor?.email).toBe('');
+
+      const forEditor = await sut.getChanges(AuthFactory.create(editor), space.id, {});
+      expect(forEditor.changes[0].canUndo).toBe(true);
     });
   });
 });

@@ -308,6 +308,7 @@ import { SessionTable } from 'src/schema/tables/session.table.js';
 import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.js';
 import { SharedLinkOptionTable } from 'src/schema/tables/shared-link-option.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
+import { SharedSpaceChangeTable } from 'src/schema/tables/shared-space-change.table.js';
 import { SharedSpaceAlbumTable } from 'src/schema/tables/shared-space-album.table.js';
 import { SharedSpaceCommentThreadTable } from 'src/schema/tables/shared-space-comment-thread.table.js';
 import { SharedSpaceEventTable } from 'src/schema/tables/shared-space-event.table.js';
@@ -629,6 +630,7 @@ export class ImmichDatabase {
     SharedLinkTable,
     SharedLinkOptionTable,
     SharedSpaceAlbumTable,
+    SharedSpaceChangeTable,
     SharedSpaceCommentThreadTable,
     SharedSpaceEventTable,
     SharedSpaceInviteTable,
@@ -1013,6 +1015,7 @@ export interface DB extends QueueDatabase {
   shared_link_asset: SharedLinkAssetTable;
   shared_link_option: SharedLinkOptionTable;
   shared_space_album: SharedSpaceAlbumTable;
+  shared_space_change: SharedSpaceChangeTable;
   shared_space_comment_thread: SharedSpaceCommentThreadTable;
   shared_space_event: SharedSpaceEventTable;
   shared_space_invite: SharedSpaceInviteTable;

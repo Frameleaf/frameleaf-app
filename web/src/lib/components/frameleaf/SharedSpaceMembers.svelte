@@ -6,6 +6,7 @@
   import PersonPhoto from '$lib/components/frameleaf/PersonPhoto.svelte';
   import RecipientGroupsDialog from '$lib/components/frameleaf/RecipientGroupsDialog.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
+  import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import SupporterTag from '$lib/components/frameleaf/SupporterTag.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import {
@@ -31,6 +32,7 @@
     type RecipientGroupResponseDto,
     type SharedSpaceMemberResponseDto,
     type UserResponseDto,
+    updateSharedSpaceSettings,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountGroupOutline, mdiAccountPlusOutline, mdiClockOutline, mdiClose } from '@mdi/js';
@@ -65,11 +67,13 @@
   interface Props {
     space: AlbumResponseDto;
     members: SharedSpaceMemberResponseDto[];
+    /** FL-794: the owner's switch that lets editors change details. */
+    editorsCanEditDetails?: boolean;
     /** Re-fetch after a change; the route owns the loader. */
     onChanged: () => Promise<void> | void;
   }
 
-  let { space, members, onChanged }: Props = $props();
+  let { space, members, editorsCanEditDetails = true, onChanged }: Props = $props();
 
   const currentUserId = $derived(authManager.user.id);
   const owner = $derived(canManageMembers(space, currentUserId));
@@ -89,6 +93,18 @@
   });
 
   let busy = $state(false);
+
+  const setEditorsCanEditDetails = async (value: boolean) => {
+    busy = true;
+    try {
+      await updateSharedSpaceSettings({ id: space.id, sharedSpaceSettingsDto: { editorsCanEditDetails: value } });
+      await onChanged();
+    } catch (error) {
+      handleError(error, $t('frameleaf_spaces_editors_details_error'));
+    } finally {
+      busy = false;
+    }
+  };
   let status = $state('');
   let inviting = $state(false);
   let candidates: UserResponseDto[] = $state([]);
@@ -331,6 +347,28 @@
     {/if}
   </ul>
 
+  {#if owner}
+    <div class="editor-rights">
+      <span class="editor-rights-text">
+        <strong>{$t('frameleaf_spaces_editors_details')}</strong>
+        <span id="frameleaf-space-editor-rights">
+          {editorsCanEditDetails
+            ? $t('frameleaf_spaces_editors_details_on')
+            : $t('frameleaf_spaces_editors_details_off')}
+        </span>
+      </span>
+      <Toggle
+        label={$t('frameleaf_spaces_editors_details')}
+        checked={editorsCanEditDetails}
+        onLabel={$t('frameleaf_boards_on')}
+        offLabel={$t('frameleaf_boards_off')}
+        disabled={busy}
+        describedBy="frameleaf-space-editor-rights"
+        onChange={(value) => void setEditorsCanEditDetails(value)}
+      />
+    </div>
+  {/if}
+
   {#if owner && inviting}
     <div class="cl-invite" role="group" aria-label={$t('frameleaf_spaces_invite')}>
       <div class="shortcuts">
@@ -477,6 +515,24 @@
 {/if}
 
 <style>
+  .editor-rights {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    padding: 1.25rem 0;
+    border-top: 1px solid var(--fl-border);
+  }
+  .editor-rights-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    font-size: 0.875rem;
+  }
+  .editor-rights-text span {
+    color: var(--fl-muted);
+    font-size: 0.8125rem;
+  }
   .members {
     display: flex;
     flex-direction: column;

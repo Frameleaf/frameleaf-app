@@ -25,6 +25,12 @@ import {
   SharedSpaceActivitySearchDto,
   SharedSpaceAlbumParamDto,
   SharedSpaceAlbumsResponseDto,
+  SharedSpaceAssetParamDto,
+  SharedSpaceAssetUpdateDto,
+  SharedSpaceChangeParamDto,
+  SharedSpaceChangeResponseDto,
+  SharedSpaceChangeSearchDto,
+  SharedSpaceChangesResponseDto,
   SharedSpaceCommentCreateDto,
   SharedSpaceCommentParamDto,
   SharedSpaceCommentResponseDto,
@@ -37,8 +43,10 @@ import {
   SharedSpacePeopleResponseDto,
   SharedSpacePersonLinkDto,
   SharedSpacePersonParamDto,
+  SharedSpacePersonRenameDto,
   SharedSpacePreviewAssetParamDto,
   SharedSpacePreviewResponseDto,
+  SharedSpaceSettingsDto,
 } from 'src/dtos/shared-space.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
@@ -304,6 +312,86 @@ export class SharedSpaceController {
   })
   unlinkSharedSpacePerson(@Auth() auth: AuthDto, @Param() { id, linkId }: SharedSpacePersonParamDto): Promise<void> {
     return this.service.unlinkPerson(auth, id, linkId);
+  }
+
+  @Put(':id/people/:linkId')
+  @Authenticated({ permission: Permission.AlbumUpdate })
+  @Endpoint({
+    summary: 'Name a person in a shared space',
+    description:
+      'Give a linked person the name the shared space uses for them, or correct it, for every member. The owner may, and so may an editor while the owner lets editors change details; a viewer may not. The name belongs to the space: no member’s own person or own name for them changes. The change is listed with GET /shared-spaces/{id}/changes and can be undone.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  renameSharedSpacePerson(
+    @Auth() auth: AuthDto,
+    @Param() { id, linkId }: SharedSpacePersonParamDto,
+    @Body() dto: SharedSpacePersonRenameDto,
+  ): Promise<SharedSpacePeopleResponseDto> {
+    return this.service.renamePerson(auth, id, linkId, dto);
+  }
+
+  @Put(':id/settings')
+  @Authenticated({ permission: Permission.AlbumUpdate })
+  @Endpoint({
+    summary: 'Change a shared space’s settings',
+    description:
+      'The owner’s switch that lets editors name people and change the date, place and description of items in the space. Only the owner may change it. Returns the members, with the switch.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  updateSharedSpaceSettings(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: SharedSpaceSettingsDto,
+  ): Promise<SharedSpaceMembersResponseDto> {
+    return this.service.updateSettings(auth, id, dto);
+  }
+
+  @Put(':id/assets/:assetId')
+  @Authenticated({ permission: Permission.AlbumUpdate })
+  @Endpoint({
+    summary: 'Change an item’s details in a shared space',
+    description:
+      'Change the date, place or description of an item in the shared space, for everyone who sees it. The owner may, and so may an editor while the owner lets editors change details; a viewer may not. The item must be in this space and visible to the caller: Locked, sensitive and hidden items are not found. Being an editor of another space the item is in grants nothing here. Returns the change, which is listed and can be undone.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  updateSharedSpaceAsset(
+    @Auth() auth: AuthDto,
+    @Param() { id, assetId }: SharedSpaceAssetParamDto,
+    @Body() dto: SharedSpaceAssetUpdateDto,
+  ): Promise<SharedSpaceChangeResponseDto> {
+    return this.service.updateAsset(auth, id, assetId, dto);
+  }
+
+  @Get(':id/changes')
+  @Authenticated({ permission: Permission.AlbumRead })
+  @Endpoint({
+    summary: 'Detail changes in a shared space',
+    description:
+      'The date, place, description and name changes members made in the shared space, newest first, each with the value it replaced, or only those to one item. A change to an item the caller cannot see in the space is left out. `canUndo` says whether the caller may undo it.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getSharedSpaceChanges(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Query() dto: SharedSpaceChangeSearchDto,
+  ): Promise<SharedSpaceChangesResponseDto> {
+    return this.service.getChanges(auth, id, dto);
+  }
+
+  @Post(':id/changes/:changeId/undo')
+  @Authenticated({ permission: Permission.AlbumUpdate })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Undo a detail change in a shared space',
+    description:
+      'Put back the value a change replaced. This is a change of its own, listed like any other. Only somebody who may change details in the space now may undo, and only while the value is still the one the change set (409 otherwise); a change undone already is 409 too.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  undoSharedSpaceChange(
+    @Auth() auth: AuthDto,
+    @Param() { id, changeId }: SharedSpaceChangeParamDto,
+  ): Promise<SharedSpaceChangeResponseDto> {
+    return this.service.undoChange(auth, id, changeId);
   }
 
   @Post(':id/visit')
