@@ -1079,26 +1079,36 @@ export class ICloudSyncService {
         break;
       }
       claimed++;
-      pool.running.set(
-        resource.id,
-        this.transfer(connection, resource, claim, pool)
-          .catch((error: unknown) => {
-            const code = error instanceof ICloudTransportError ? error.code : undefined;
-            if (code === 'icloud_cancelled') {
-              // our own abort (a pause, a sign-in, a lost lease): it says nothing about the photo or the bridge
-              return;
-            }
-            if (code && ITEM_ANSWER_CODES.has(code)) {
-              pool.failedInARow = 0;
-              return;
-            }
-            if (code && NO_ANSWER_CODES.has(code) && ++pool.failedInARow < ICLOUD_FAILED_DOWNLOADS_IN_A_ROW) {
-              return;
-            }
-            pool.error ??= { reason: error };
-          })
-          .finally(() => pool.running.delete(resource.id)),
-      );
+      // Owner 2026-12-05: an item that is still being worked on is never taken away. Its claim was renewed only
+      // while bytes arrived, so a large video lost it during the checks and the copy that follow, was refused at
+      // the commit, and started again on the next run.
+      // ponytail: renewed for as long as the transfer runs, with no ceiling; a transfer that never
+      // ends keeps its item and one download slot until the server restarts. Cap it if one is ever seen.
+      const renewing = setInterval(() => void this.repository.renew(resource).catch(() => {}), 60_000);
+      const running: Promise<void> = this.transfer(connection, resource, claim, pool)
+        .catch((error: unknown) => {
+          const code = error instanceof ICloudTransportError ? error.code : undefined;
+          if (code === 'icloud_cancelled') {
+            // our own abort (a pause, a sign-in, a lost lease): it says nothing about the photo or the bridge
+            return;
+          }
+          if (code && ITEM_ANSWER_CODES.has(code)) {
+            pool.failedInARow = 0;
+            return;
+          }
+          if (code && NO_ANSWER_CODES.has(code) && ++pool.failedInARow < ICLOUD_FAILED_DOWNLOADS_IN_A_ROW) {
+            return;
+          }
+          pool.error ??= { reason: error };
+        })
+        // an item claimed again while its first transfer still runs must not have its entry removed by that one
+        .finally(() => {
+          clearInterval(renewing);
+          if (pool.running.get(resource.id) === running) {
+            pool.running.delete(resource.id);
+          }
+        });
+      pool.running.set(resource.id, running);
     }
     // FL-1870: a step that found every slot busy claims nothing, and by the time its wait ends the slots may all
     // be free again (always, at one download at a time). That is work done, not an idle step: answering "idle"
