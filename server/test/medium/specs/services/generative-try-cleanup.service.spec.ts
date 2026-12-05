@@ -102,15 +102,13 @@ const setup = () => {
     });
     await revisions.setCurrent(assetId, revisionId);
   };
+  // asset_develop_revision is read with raw SQL: it is not in the typed DB interface
   const current = async (assetId: string) =>
     (
-      await db
-        .selectFrom('asset_develop_revision')
-        .select('id')
-        .where('assetId', '=', assetId)
-        .where('isCurrent', '=', true)
-        .executeTakeFirst()
-    )?.id ?? null;
+      await sql<{ id: string }>`
+        SELECT id FROM asset_develop_revision WHERE "assetId" = ${assetId}::uuid AND "isCurrent"
+      `.execute(db)
+    ).rows[0]?.id ?? null;
   /** A day and an hour pass for this photo's tries only, so tries other specs are making stay fresh. */
   const age = (assetId: string) =>
     sql`UPDATE asset_generative_edit SET "unsavedAt" = now() - interval '25 hours'
@@ -206,7 +204,7 @@ describe('unsaved generative tries (FL-1903)', () => {
     await revisions.setCurrent(asset.id, before.id);
     const one = await ask(asset.id, user.id);
     await render(asset.id, one.revision.id);
-    await db.deleteFrom('asset_develop_revision').where('id', '=', before.id).execute();
+    await sql`DELETE FROM asset_develop_revision WHERE id = ${before.id}::uuid`.execute(db);
 
     await age(asset.id);
     await sut.removeAbandonedGenerativeTries();

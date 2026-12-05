@@ -273,7 +273,7 @@ describe('GenerateSession (FL-945)', () => {
     await discarding;
     await leaving;
     // the queued leave stood down: it set no exit going, so a run made now is kept as an ordinary try
-    await session.start('before');
+    await session.start();
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendered));
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 20);
     expect(cancelAssetGenerativeEdit).not.toHaveBeenCalled();

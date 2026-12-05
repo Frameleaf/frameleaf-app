@@ -1067,6 +1067,8 @@ describe('QuickEditor', () => {
         referenceAssetId: null,
         cloudJobId: null,
         createdAt: '2026-12-04T12:00:00.000Z',
+        unsaved: true,
+        baselineRevisionId: null,
         revision: revision({ id: 'generated', status: AssetDevelopRevisionStatus.Queued }),
       };
       vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit);
@@ -1142,11 +1144,11 @@ describe('QuickEditor', () => {
       );
 
       // a second edit, discarded: the working version goes back to the saved one and the try is removed
-      vi.mocked(createAssetGenerativeEdit).mockResolvedValue({ ...edit, id: 'edit-2', revisionId: 'second' });
+      // the server remembers the saved version as this session's baseline
+      const second = { ...edit, id: 'edit-2', revisionId: 'second', baselineRevisionId: 'generated' };
+      vi.mocked(createAssetGenerativeEdit).mockResolvedValue(second);
       vi.mocked(getAssetGenerativeEdit).mockResolvedValue({
-        ...edit,
-        id: 'edit-2',
-        revisionId: 'second',
+        ...second,
         revision: revision({ id: 'second', status: AssetDevelopRevisionStatus.Rendered, label: 'Second' }),
       });
       await fireEvent.click(within(panel).getByRole('button', { name: 'frameleaf_generate_example_mist' }));

@@ -162,6 +162,7 @@ describe(AssetDevelopService.name, () => {
       attachCloudGenerativeMaster: vi.fn().mockResolvedValue(true),
       settleCloudGenerative: vi.fn().mockResolvedValue(true),
       deleteGenerativeTry: vi.fn().mockResolvedValue([]),
+      getAbandonedGenerativeTries: vi.fn().mockResolvedValue([]),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
       syncUsage: vi.fn().mockResolvedValue(true),
