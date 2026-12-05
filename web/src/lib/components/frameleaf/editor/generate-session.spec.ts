@@ -214,6 +214,49 @@ describe('GenerateSession (FL-945)', () => {
     expect(session.running?.id).toBe('b');
   });
 
+  it('opening Generate again stops a pending exit retry from removing what is made now', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    vi.mocked(revertAssetDevelop).mockRejectedValueOnce(new Error('offline'));
+    await expect(session.close()).rejects.toThrow('offline');
+    await session.load();
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 20);
+    expect(revertAssetDevelop).toHaveBeenCalledTimes(1);
+    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+    expect(session.tries.map((item) => item.id)).toEqual(['one']);
+  });
+
+  it('a put-back that fails only after Generate opened again schedules no retry', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    let refuse!: () => void;
+    vi.mocked(revertAssetDevelop).mockReturnValueOnce(
+      new Promise((_, reject) => (refuse = () => reject(new Error('offline')))),
+    );
+    const leaving = session.close();
+    await vi.advanceTimersByTimeAsync(0);
+    await session.load();
+    refuse();
+    await expect(leaving).rejects.toThrow('offline');
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 20);
+    expect(revertAssetDevelop).toHaveBeenCalledTimes(1);
+    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+  });
+
+  it('a run that settles only after Generate opened again leaves the cleanup to the next leave', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
+    vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
+    await session.start();
+    vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
+    await session.close();
+    await session.load();
+    // it ends after Generate is back in use
+    vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Cancelled));
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 20);
+    expect(revertAssetDevelop).not.toHaveBeenCalled();
+    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+    expect(session.tries.map((item) => item.id)).toEqual(['one']);
+  });
+
   it("puts back the baseline the server remembered for the session's first try", async () => {
     await runTo({ ...edit('one', AssetDevelopRevisionStatus.Rendered), baselineRevisionId: 'b' });
     // a later try remembers the same version, not the try that was current when it was asked for

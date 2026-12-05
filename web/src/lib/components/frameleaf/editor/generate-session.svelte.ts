@@ -101,6 +101,10 @@ export class GenerateSession {
   private away = false;
   /** Successful lookups in a row that no longer list the confirmed Cloud job: it was removed elsewhere. */
   private absent = 0;
+  /** Bumped each time Generate opens: a cleanup asked for by an earlier leave never acts after that. */
+  private opened = 0;
+  /** The opening the last leave belongs to; its deferred cleanup runs only while Generate has not opened since. */
+  private closedAt = 0;
   /** A local edit asked for whose answer has not come back yet. */
   private creating = false;
   /** Save, Discard and leaving run one after another, so they never act on the same try at once. */
@@ -183,6 +187,9 @@ export class GenerateSession {
   ready = $derived(this.request !== null && this.line.tone !== 'warn' && this.loaded && !this.confirming);
 
   async load() {
+    // Generate is open again: the page is in use, so a run settling from an earlier leave must not discard what is
+    // made now; the next leave cleans up whatever is still unsaved
+    this.opened += 1;
     try {
       const { generativeDestinations } = await getAssetGenerativeEdits({ id: this.asset.id });
       this.destinations = generativeDestinations;
@@ -555,6 +562,8 @@ export class GenerateSession {
    * once: what fails is left to the server, which removes tries left unsaved (FL-1903).
    */
   close() {
+    // the opening this leave belongs to: if Generate opens again meanwhile, its deferred cleanup stands down
+    this.closedAt = this.opened;
     // after a Save or Discard in progress, so what it kept or removed is seen
     return this.serial(async () => {
       this.closing = true;
@@ -576,6 +585,10 @@ export class GenerateSession {
   private afterSettle() {
     if (this.closing && !this.running && !this.cloudRevision && !this.creating) {
       this.closing = false;
+      // Generate opened again since this leave: what is unsaved now is cleaned up by the next leave
+      if (this.closedAt !== this.opened) {
+        return;
+      }
       // nobody is left to press Retry: what fails is left to the server's cleanup
       this.discard().catch(() => undefined);
     }
