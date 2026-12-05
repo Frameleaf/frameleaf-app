@@ -255,6 +255,22 @@ describe('GenerateSession (FL-945)', () => {
     expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
   });
 
+  it('a run that settles only after Generate opened again leaves the cleanup to the next leave', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
+    vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
+    await session.start('ignored');
+    vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
+    await session.close();
+    await session.load();
+    // it ends after Generate is back in use
+    vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Cancelled));
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 20);
+    expect(revertAssetDevelop).not.toHaveBeenCalled();
+    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+    expect(session.tries.map((item) => item.id)).toEqual(['one']);
+  });
+
   it('keeps the baseline of the first accepted try, not of a refused one', async () => {
     vi.mocked(createAssetGenerativeEdit).mockRejectedValueOnce(new Error('refused'));
     await expect(session.start('a')).rejects.toThrow('refused');

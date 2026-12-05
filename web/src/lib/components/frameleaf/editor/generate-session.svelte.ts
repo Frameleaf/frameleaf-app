@@ -107,6 +107,8 @@ export class GenerateSession {
   private exitTimer: ReturnType<typeof setTimeout> | undefined;
   /** Bumped each time Generate opens: a retry asked for by an earlier leave never acts after that. */
   private opened = 0;
+  /** The opening the last leave belongs to; its deferred cleanup runs only while Generate has not opened since. */
+  private closedAt = 0;
   /** A local edit asked for whose answer has not come back yet. */
   private creating = false;
   /** Save, Discard and leaving run one after another, so they never act on the same try at once. */
@@ -575,6 +577,7 @@ export class GenerateSession {
   close() {
     // the opening this leave belongs to: if Generate opens again meanwhile, its retries stand down
     const opened = this.opened;
+    this.closedAt = opened;
     // after a Save or Discard in progress, so what it kept or removed is seen
     return this.serial(async () => {
       this.closing = true;
@@ -614,7 +617,7 @@ export class GenerateSession {
   private afterSettle() {
     if (this.closing && !this.running && !this.cloudRevision && !this.creating) {
       this.closing = false;
-      this.discardOnExit(this.opened);
+      this.discardOnExit(this.closedAt);
     }
   }
 
