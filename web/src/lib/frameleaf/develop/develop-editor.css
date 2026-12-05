@@ -488,7 +488,7 @@
 .rde-chip {
   border: 1px solid color-mix(in srgb, var(--fl-viewer-text) 13%, transparent);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--fl-canvas) 79%, transparent);
+  background: color-mix(in srgb, var(--fl-viewer-canvas) 79%, transparent);
   color: var(--fl-viewer-text);
   backdrop-filter: blur(12px);
   padding: var(--fl-space-2) var(--fl-space-3);
@@ -1143,7 +1143,7 @@
     backdrop-filter: none;
   }
   .rde-chip {
-    background: var(--fl-canvas);
+    background: var(--fl-viewer-canvas);
     backdrop-filter: none;
   }
 }

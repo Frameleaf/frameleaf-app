@@ -1070,11 +1070,11 @@
 }
 .ed-histogram .ed-clip.left {
   left: 6px;
-  background: var(--fl-blue);
+  background: #7fb4ff; /* fl-tokens-allow: shadow-clipping marker on the histogram well, which is dark in every theme */
 }
 .ed-histogram .ed-clip.right {
   right: 6px;
-  background: var(--fl-danger);
+  background: #ff8a86; /* fl-tokens-allow: highlight-clipping marker on the histogram well, which is dark in every theme */
 }
 .ed-histogram .ed-histogram-note {
   position: absolute;
