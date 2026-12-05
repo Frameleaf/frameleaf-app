@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { IEntityJob } from 'src/types.js';
+import { isLockContention } from 'src/queue/catalogue.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import {
   ICLOUD_MAX_CONCURRENCY,
@@ -100,6 +101,13 @@ export const ICLOUD_MAX_CONNECTIONS = 20;
  * run at most this often instead of after every item; at 100 downloads at a time they would dominate.
  */
 export const ICLOUD_RECORD_INTERVAL_MS = 5000;
+/**
+ * A run that has stayed on one piece of work this long says which, every heartbeat, until it moves. On 1.3.4 a run
+ * kept its heartbeat for over two hours while doing nothing, and no line said what it was waiting for.
+ */
+export const ICLOUD_STALL_LOG_MS = 5 * 60_000;
+/** How long a run steps aside after losing a database lock wait or a deadlock, before it carries on. */
+export const ICLOUD_CONFLICT_WAIT_MS = 60_000;
 
 /**
  * The staging folder itself is unusable, the same for every photo until someone fixes it. A full disk is not
@@ -130,6 +138,16 @@ type TransferPool = {
   reconciledAt: number;
   /** When the run last recorded progress; a step's wait ends at the next record, not a fresh interval later. */
   recordedAt: number;
+  /** What the run is doing now and since when: fixed words only, for the stall line. */
+  stage: string;
+  stageAt: number;
+};
+
+const at = (pool: TransferPool | undefined, stage: string) => {
+  if (pool) {
+    pool.stage = stage;
+    pool.stageAt = Date.now();
+  }
 };
 
 /** Resource statuses still owed work. Everything else is settled, one way or another. */
@@ -857,7 +875,23 @@ export class ICloudSyncService {
     }
 
     await this.repository.startRun(connection);
+    // FL-1724: transfers overlap steps, so every way out of the run waits for them first.
+    const pool: TransferPool = {
+      running: new Map(),
+      reconciledAt: 0,
+      recordedAt: 0,
+      failedInARow: 0,
+      downloaded: false,
+      stage: 'starting',
+      stageAt: Date.now(),
+    };
     const heartbeat = setInterval(() => {
+      const stuck = Date.now() - pool.stageAt;
+      if (stuck >= ICLOUD_STALL_LOG_MS) {
+        this.logger.warn(
+          `iCloud sync run ${id}: no progress for ${Math.round(stuck / 60_000)} min while ${pool.stage} (${pool.running.size} downloads in flight)`,
+        );
+      }
       // FL-1662: a heartbeat that did not renew the lease is the trace a later lapse needs.
       void this.operations
         .heartbeat(id, claimToken, ICLOUD_LEASE_MS)
@@ -870,15 +904,8 @@ export class ICloudSyncService {
           this.logger.warn(`iCloud sync run ${id}: heartbeat failed, lease not renewed: ${message(error)}`),
         );
     }, ICLOUD_HEARTBEAT_MS);
-    // FL-1724: transfers overlap steps, so every way out of the run waits for them first.
-    const pool: TransferPool = {
-      running: new Map(),
-      reconciledAt: 0,
-      recordedAt: 0,
-      failedInARow: 0,
-      downloaded: false,
-    };
     const drain = async () => {
+      at(pool, 'waiting for downloads in flight to stop');
       await Promise.all(pool.running.values());
     };
     try {
@@ -887,6 +914,7 @@ export class ICloudSyncService {
           // Keep the claim; the lease lapsing hands the run to the next worker at these checkpoints.
           return;
         }
+        at(pool, 'reading the connection');
         const current = await this.repository.get(connectionId, ownerId);
         if (current?.state === 'authenticating') {
           await drain();
@@ -907,9 +935,18 @@ export class ICloudSyncService {
         try {
           outcome = await this.step(current, claim, pool);
         } catch (error) {
+          const stage = pool.stage;
           await drain();
           const code = failureCode(error);
-          this.logger.warn(`iCloud sync run ${id}: step stopped: ${code} (${errorKind(error)})`);
+          this.logger.warn(`iCloud sync run ${id}: step stopped: ${code} (${errorKind(error)}) while ${stage}`);
+          if (isLockContention(error)) {
+            // Another transaction held a row past the pool's lock timeout, or PostgreSQL broke a deadlock. Nothing
+            // was written and nothing is wrong with the account: stopping the connection here left a 350,000 photo
+            // sync waiting for someone to press Retry.
+            // ponytail: no limit on these waits; each one is logged. Count them if a conflict ever turns out to last.
+            await this.wait(claim, connectionId, ICLOUD_CONFLICT_WAIT_MS, idleWaits);
+            return;
+          }
           await this.transportRecovered(connectionId, pool);
           await this.failure(connectionId, ownerId, error);
           const after = await this.repository.get(connectionId, ownerId);
@@ -939,6 +976,7 @@ export class ICloudSyncService {
           continue;
         }
         pool.recordedAt = Date.now();
+        at(pool, 'recording progress');
         await this.transportRecovered(connectionId, pool);
         const written = await this.record(
           claim,
@@ -999,11 +1037,12 @@ export class ICloudSyncService {
    */
   private async step(connection: ICloudConnection, claim: Claim, pool: TransferPool): Promise<StepOutcome> {
     const { id } = connection;
+    at(pool, 'reading the listing checkpoint');
     // Listing takes the connection's session lock: once the inventory is complete, asking again would wait behind
     // a slow download and stall the whole run. The checkpoint is read without the lock; run start, a sign-in and
     // a settings change all clear it, so a new account or new settings are listed again.
     const listed = await this.repository.checkpoint(id, 'inventory-complete').then((result) => !!result?.complete);
-    const inventoryComplete = listed || (await this.enumerate(connection));
+    const inventoryComplete = listed || (await this.enumerate(connection, pool));
     let claimed = 0;
     // At most one pool's worth of claims per step: transfers that settle faster than a claim must not keep the
     // step admitting forever, past pause, cancel and error checks. Claims are slow at 100 (each takes a shared
@@ -1017,6 +1056,7 @@ export class ICloudSyncService {
       pool.running.size < connection.config.concurrency &&
       (claimed === 0 || Date.now() < admitUntil)
     ) {
+      at(pool, 'claiming a download');
       const resource = await this.repository.claim(id, connection.config.stagingBytes);
       if (!resource) {
         break;
@@ -1052,6 +1092,7 @@ export class ICloudSyncService {
       // keep a cancel or a pause from being noticed
       const untilRecord = Math.max(0, pool.recordedAt + ICLOUD_RECORD_INTERVAL_MS - Date.now());
       let timer: ReturnType<typeof setTimeout> | undefined;
+      at(pool, 'waiting for a download');
       await Promise.race([
         ...pool.running.values(),
         new Promise<void>((resolve) => (timer = setTimeout(resolve, untilRecord))),
@@ -1067,6 +1108,7 @@ export class ICloudSyncService {
       return 'more';
     }
     pool.reconciledAt = Date.now();
+    at(pool, 'reconciling albums, edits and details');
     const albumsComplete = inventoryComplete && (await this.albums.reconcile(id, connection.ownerId));
     const relationsComplete = albumsComplete && (await this.relations.reconcile(id, connection.ownerId));
     const metadataComplete = relationsComplete && (await this.metadata.reconcile(id, connection.ownerId));
@@ -1231,12 +1273,15 @@ export class ICloudSyncService {
    * the lock finds the page and its cursor; the answer is applied by a second pass only if that page, cursor and
    * session are still the ones asked about, so a sign-in, settings change or another step in between discards it.
    */
-  private async enumerate(connection: ICloudConnection): Promise<boolean> {
+  private async enumerate(connection: ICloudConnection, pool?: TransferPool): Promise<boolean> {
+    at(pool, 'finding the next listing page');
     const request = await this.listingPass(connection, undefined);
     if (typeof request === 'boolean') {
       return request;
     }
+    at(pool, `asking the bridge for a page of ${request.kind}`);
     const fetched = { ...request, ...(await this.fetchListing(connection.id, request)) };
+    at(pool, `saving a page of ${request.kind}`);
     const outcome = await this.listingPass(connection, fetched);
     // a page that went stale while the bridge answered is asked for again by the next step
     return outcome === true;
