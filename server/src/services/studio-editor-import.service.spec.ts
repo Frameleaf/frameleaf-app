@@ -138,9 +138,14 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
   const assetMedia = { uploadAsset: vi.fn() };
   const albums = { create: vi.fn().mockResolvedValue({ id: 'album' }) };
   const users = { get: vi.fn().mockResolvedValue(owner.user) };
-  const media = { findVideoLookAlikes: vi.fn().mockResolvedValue([]) };
+  const media = {
+    isVideoLookAlikeEnabled: vi.fn().mockResolvedValue(true),
+    findVideoLookAlikes: vi.fn().mockResolvedValue([]),
+  };
   const storage = {
     mkdirSync: vi.fn(),
+    readdir: vi.fn().mockResolvedValue([]),
+    stat: vi.fn(),
     unlinkDir: vi.fn().mockResolvedValue(undefined),
     createWriteStream: vi.fn().mockImplementation(
       () =>
@@ -319,6 +324,59 @@ describe(StudioEditorImportService.name, () => {
     expect(storage.unlinkDir).toHaveBeenCalledWith(expect.stringContaining('.studio-editor-import-work'), {
       recursive: true,
       force: true,
+    });
+  });
+
+  describe('a carried video compared by its pictures', () => {
+    const carriedSetup = () => {
+      const archive = storedZip([
+        { name: 'Lake day/content.otio', data: readFileSync(join(fixtures, 'lake-day.otio')) },
+        { name: 'Lake day/media/Kayak.mp4', data: Buffer.from('kayak footage') },
+      ]);
+      const context = setup({ ...checkSnapshot, fileName: 'Lake day.otioz' });
+      context.projects.getUpload.mockResolvedValue({ ...upload, originalFileName: 'Lake day.otioz' });
+      context.storage.openForRandomRead.mockResolvedValue({
+        size: archive.length,
+        read: (position: number, length: number) => Promise.resolve(archive.subarray(position, position + length)),
+        close: vi.fn().mockResolvedValue(undefined),
+      });
+      context.repository.getCandidates.mockResolvedValue([]);
+      return context;
+    };
+
+    it('copies nothing when look-alike matching is off', async () => {
+      const { sut, operations, media, storage } = carriedSetup();
+      media.isVideoLookAlikeEnabled.mockResolvedValue(false);
+      await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
+      expect(operations.complete).toHaveBeenCalled();
+      expect(storage.createWriteStream).not.toHaveBeenCalled();
+      expect(media.findVideoLookAlikes).not.toHaveBeenCalled();
+    });
+
+    it('still checks the project when a clip cannot be compared, and removes the copy', async () => {
+      const { sut, operations, media, storage } = carriedSetup();
+      media.findVideoLookAlikes.mockRejectedValue(new Error('ffmpeg exited with code 1'));
+      await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
+      expect(operations.fail).not.toHaveBeenCalled();
+      const { result } = operations.complete.mock.calls[0][2];
+      expect(result.media.find((file: { name: string }) => file.name === 'Kayak.mp4')).toMatchObject({
+        match: 'missing',
+        carried: true,
+      });
+      const copy = storage.mkdirSync.mock.calls[0][0];
+      expect(storage.unlinkDir).toHaveBeenCalledWith(copy, { recursive: true, force: true });
+    });
+
+    it('removes scratch copies a stopped worker left behind, and no live one', async () => {
+      const { sut, operations, storage } = carriedSetup();
+      storage.readdir.mockResolvedValue(['old', 'recent']);
+      storage.stat.mockImplementation((path: string) =>
+        Promise.resolve({ mtimeMs: path.endsWith('old') ? Date.now() - 2 * 86_400_000 : Date.now() }),
+      );
+      await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
+      const removed = storage.unlinkDir.mock.calls.map(([path]: [string]) => path);
+      expect(removed).toContainEqual(expect.stringMatching(/\.studio-editor-import-work\/old$/));
+      expect(removed).not.toContainEqual(expect.stringMatching(/recent$/));
     });
   });
 

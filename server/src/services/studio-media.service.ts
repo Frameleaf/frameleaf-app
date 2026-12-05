@@ -227,6 +227,12 @@ export class StudioMediaService extends BaseService {
    * look-alike matching is off, the file has no decodable picture or the media workers are busy.
    * The caller still checks each result is an item the owner may be offered.
    */
+  /** FL-1543: whether video look-alikes are matched at all (duplicate detection and its video check on). */
+  async isVideoLookAlikeEnabled(): Promise<boolean> {
+    const { machineLearning } = await this.getConfig({ withCache: true });
+    return isDuplicateDetectionEnabled(machineLearning) && machineLearning.duplicateDetection.enhancedVideo.enabled;
+  }
+
   async findVideoLookAlikes(
     ownerId: string,
     path: string,

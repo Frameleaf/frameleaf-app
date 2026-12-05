@@ -74,9 +74,12 @@ const UPLOAD_KIND = 'studio-editor-import';
 const MAX_SIDECAR_BYTES = 64 * 1024 * 1024;
 /** Carried videos compared by their pictures in one check, and the largest one compared. */
 const MAX_PICTURE_MATCHES = 20;
-const MAX_PICTURE_MATCH_BYTES = 8 * 1024 ** 3;
+const MAX_PICTURE_MATCH_BYTES = 4 * 1024 ** 3;
 /** Scratch space for those comparisons, in the owner's own exports folder. */
 const WORK_FOLDER = '.studio-editor-import-work';
+/** Renew the claim this often while a carried clip is copied and compared (the lease is 120 s). */
+const CLAIM_RENEW_MS = 30_000;
+const STALE_WORK_MS = 24 * 60 * 60 * 1000;
 const VIDEO_EXTENSIONS = new Set([
   '.mov',
   '.mp4',
@@ -622,25 +625,28 @@ export class StudioEditorImportService {
           entry.uncompressedSize <= MAX_PICTURE_MATCH_BYTES &&
           (file.kind === 'video' || (!file.kind && VIDEO_EXTENSIONS.has(extname(file.name).toLowerCase()))) &&
           matches[index].status !== 'found',
-      )
-      .slice(0, MAX_PICTURE_MATCHES);
-    if (wanted.length === 0) {
+      );
+    if (wanted.length === 0 || !(await this.media.isVideoLookAlikeEnabled())) {
       return;
     }
-    const work = join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), WORK_FOLDER, randomUUID());
+    const root = join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), WORK_FOLDER);
+    await this.removeStaleWork(root);
+    const work = join(root, randomUUID());
+    // Many spellings of a path can name one entry; each entry is compared once.
+    const compared = new Map<ZipEntry, Array<{ assetId: string; matchFraction: number }>>();
     try {
       for (const { file, index, entry } of wanted) {
-        await heartbeat();
-        const folder = join(work, String(index));
-        this.storage.mkdirSync(folder);
-        const path = join(folder, `media${extname(file.name).toLowerCase()}`);
-        const hits = await this.writeEntry(source, entry!, path)
-          .then(() => this.media.findVideoLookAlikes(ownerId, path, folder))
-          .catch((error: unknown) => {
-            this.logger.warn(`Editor import: ${file.name} could not be compared by its pictures: ${error}`);
-            return [];
-          });
-        await this.storage.unlinkDir(folder, { recursive: true, force: true }).catch(() => {});
+        let hits = compared.get(entry!);
+        if (!hits) {
+          if (compared.size >= MAX_PICTURE_MATCHES) {
+            continue;
+          }
+          await heartbeat();
+          hits = await this.keepingClaim(heartbeat, () =>
+            this.compareByPictures(ownerId, work, file.name, source, entry!),
+          );
+          compared.set(entry!, hits);
+        }
         if (hits.length === 0) {
           continue;
         }
@@ -656,6 +662,59 @@ export class StudioEditorImportService {
       }
     } finally {
       await this.storage.unlinkDir(work, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /** One carried video against the library, best effort: a file that cannot be compared has no hits. */
+  private async compareByPictures(ownerId: string, work: string, name: string, source: ZipByteSource, entry: ZipEntry) {
+    const folder = join(work, randomUUID());
+    try {
+      this.storage.mkdirSync(folder);
+      const path = join(folder, `media${extname(name).toLowerCase()}`);
+      await this.writeEntry(source, entry, path);
+      return await this.media.findVideoLookAlikes(ownerId, path, folder);
+    } catch (error) {
+      this.logger.warn(`Editor import: ${name} could not be compared by its pictures: ${error}`);
+      return [];
+    } finally {
+      await this.storage.unlinkDir(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Run long work while renewing the job's claim, so copying and fingerprinting a large clip never
+   * outlives the lease. A claim lost or cancelled meanwhile fails the job once the work returns.
+   */
+  private async keepingClaim<T>(heartbeat: () => Promise<void>, work: () => Promise<T>): Promise<T> {
+    let lost: unknown;
+    const timer = setInterval(() => {
+      heartbeat().catch((error: unknown) => {
+        lost ??= error;
+      });
+    }, CLAIM_RENEW_MS);
+    let result: T;
+    try {
+      result = await work();
+    } finally {
+      clearInterval(timer);
+    }
+    if (lost) {
+      // The claim is gone: the result must not be used.
+      throw lost;
+    }
+    return result;
+  }
+
+  /** Scratch folders a stopped worker left behind; a live check's folder is far younger than this. */
+  private async removeStaleWork(root: string) {
+    const names = await this.storage.readdir(root).catch(() => [] as string[]);
+    const cutoff = Date.now() - STALE_WORK_MS;
+    for (const name of names) {
+      const path = join(root, name);
+      const stats = await this.storage.stat(path).catch(() => null);
+      if (stats && stats.mtimeMs < cutoff) {
+        await this.storage.unlinkDir(path, { recursive: true, force: true }).catch(() => {});
+      }
     }
   }
 
