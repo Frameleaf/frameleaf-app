@@ -1,10 +1,12 @@
 import { isHttpError, setBaseUrl, type ApiHttpError } from '@frameleaf/sdk';
-import type { HandleClientError } from '@sveltejs/kit/hooks';
+import type { ClientInit, HandleClientError } from '@sveltejs/kit/hooks';
 import { dev } from '$app/env';
 import { apiBase } from '$lib/utils/base-path';
 
-// FL-962: every API call goes under the base path the page is served at (`/photos/api`), else `/api`.
-setBaseUrl(apiBase());
+/** FL-962: every API call goes under the base path the page is served at (`/frameleaf/api`), else `/api`. */
+export const init: ClientInit = () => {
+  setBaseUrl(apiBase());
+};
 
 const DEFAULT_MESSAGE = 'Something went wrong. Try again in a moment.';
 
