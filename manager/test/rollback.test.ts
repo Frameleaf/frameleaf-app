@@ -10,7 +10,9 @@ import { Operations, ROLLBACK_DAYS } from '../src/operations.js';
 // FL-973: going back to the release before the last update, with the database as it was just before it.
 const image = (name: string) => `fixture.invalid/${name}@sha256:${'a'.repeat(64)}`;
 
-async function fixture(options: { snapshotRelease?: string; snapshotUnreadable?: boolean; check?: () => string } = {}) {
+async function fixture(
+  options: { snapshotRelease?: string; snapshotUnreadable?: boolean; check?: () => string; serverFiles?: Map<string, string> } = {},
+) {
   const directory = await mkdtemp(join(tmpdir(), 'manager-rollback-'));
   const store = new Store(directory);
   const media = join(directory, 'photos');
@@ -57,7 +59,21 @@ async function fixture(options: { snapshotRelease?: string; snapshotUnreadable?:
       const stack = JSON.parse(await readFile(join(directory, 'stack', 'compose.json'), 'utf8'));
       events.push(`${action}${services.length ? ` ${services.join(',')}` : ''} ${stack.services['frameleaf-server']?.image ?? ''}`.trim());
     },
+    // FL-973: the running server, which says whether a drive the check found away is back (files inside it).
+    readFile: async (id: string, path: string) => {
+      assert.equal(id, 'c'.repeat(64));
+      const text = options.serverFiles?.get(path);
+      if (text === undefined) throw new Error(`cat: ${path}: No such file or directory`);
+      return text;
+    },
+    node: async (id: string, _script: string, [path]: string[]) => {
+      assert.equal(id, 'c'.repeat(64));
+      return String([...(options.serverFiles?.keys() ?? [])].some((file) => file.startsWith(`${path}/`) && !file.endsWith('/.frameleaf-sentinel')));
+    },
     inventory: async () => [
+      ...(options.serverFiles
+        ? [{ Id: 'c'.repeat(64), State: { Running: true }, Mounts: [], Config: { Labels: { 'app.frameleaf.manager': current.id, 'com.docker.compose.service': 'frameleaf-server' } } }]
+        : []),
       {
         Id: 'b'.repeat(64),
         Config: { Labels: { 'app.frameleaf.manager': current.id, 'com.docker.compose.service': 'database' } },
@@ -307,19 +323,23 @@ test('starting a move, restore or import withdraws the offer for good', async ()
   }
 });
 
+/** The server's library check after the update (FL-954), as Manager reads it from system_metadata. */
+const check = (state: 'ok' | 'attention', findings: unknown[], values: Record<string, unknown> = {}) =>
+  JSON.stringify({ state, fromVersion: '1.2.13', toVersion: '1.2.14', checkedAt: new Date().toISOString(), findings, ...values });
+
 test('the library check after the update comes with the offer, so a problem it found brings going back forward', async () => {
-  const finding = { reason: 'drive-missing', path: '/mnt/usb', name: 'Photos (USB)', before: 3648, after: null, beforeAt: null, afterAt: null };
-  let answer = JSON.stringify({ state: 'attention', toVersion: '1.2.14', findings: [finding] });
+  const finding = { reason: 'drive-missing', path: '/data/usb', name: 'Photos (USB)', before: 3648, after: null, beforeAt: null, afterAt: null };
+  let answer = check('attention', [finding]);
   const f = await fixture({ check: () => answer });
   try {
     const status = await f.operations.rollbackStatus();
     assert.equal(status?.to, 'frameleaf-v1.2.13');
     assert.deepEqual(status?.check, {
       state: 'attention',
-      findings: [{ reason: 'drive-missing', path: '/mnt/usb', name: 'Photos (USB)', before: 3648, after: null }],
+      findings: [{ reason: 'drive-missing', path: '/data/usb', name: 'Photos (USB)', before: 3648, after: null }],
     });
     // The check runs once, as the release starts: its answer is kept, not read again on every dashboard.
-    answer = JSON.stringify({ state: 'ok', toVersion: '1.2.14', findings: [] });
+    answer = check('ok', []);
     assert.equal((await f.operations.rollbackStatus())?.check?.state, 'attention');
     assert.equal(f.events.filter((e) => e === 'read-check').length, 1);
   } finally {
@@ -328,7 +348,7 @@ test('the library check after the update comes with the offer, so a problem it f
 });
 
 test('a check for another version, none yet, or an unreadable database leaves the offer as it is and asks again later', async () => {
-  let answer: () => string = () => JSON.stringify({ state: 'attention', toVersion: '1.2.12', findings: [] });
+  let answer: () => string = () => check('attention', [], { fromVersion: '1.2.11', toVersion: '1.2.12' });
   const f = await fixture({ check: () => answer() });
   try {
     const now = Date.now();
@@ -343,13 +363,73 @@ test('a check for another version, none yet, or an unreadable database leaves th
     const offline = await f.operations.rollbackStatus(now + 61_000);
     assert.equal(offline?.check, null);
     assert.equal(offline?.from, 'frameleaf-v1.2.14');
-    answer = () => JSON.stringify({ state: 'ok', toVersion: '1.2.14', findings: [] });
+    answer = () => check('ok', []);
     assert.deepEqual((await f.operations.rollbackStatus(now + 122_000))?.check, { state: 'ok', findings: [] });
     assert.equal(f.events.filter((e) => e === 'read-check').length, 3);
     // No offer, no check: nothing is read.
     f.store.delete('rollback-point');
     assert.equal(await f.operations.rollbackStatus(now + 200_000), null);
     assert.equal(f.events.filter((e) => e === 'read-check').length, 3);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('a check from an earlier update, or from before this one began, does not stand in for this update', async () => {
+  let answer = '';
+  const f = await fixture({ check: () => answer });
+  try {
+    let now = Date.now();
+    // A rebuild of the same version runs no check of its own: the last check is the earlier update's.
+    answer = check('attention', [{ reason: 'photos-fewer', path: null, name: null, before: 10, after: 1 }], { fromVersion: '1.2.12' });
+    assert.equal((await f.operations.rollbackStatus(now))?.check, null);
+    answer = check('attention', [], { checkedAt: new Date(f.updatedAt - 3 * 86_400_000).toISOString() });
+    assert.equal((await f.operations.rollbackStatus((now += 61_000)))?.check, null);
+    answer = check('attention', [{ reason: 'photos-fewer', path: null, name: null, before: 10, after: 1 }]);
+    assert.equal((await f.operations.rollbackStatus((now += 61_000)))?.check?.state, 'attention');
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('a drive the check found away is left out once the server sees it back, with the marker it had before', async () => {
+  const drive = { reason: 'drive-missing', path: '/mnt/usb', name: 'Photos (USB)', before: 3648, after: null };
+  const readOnly = { reason: 'drive-missing', path: '/mnt/nas', name: 'Family archive', before: 900, after: null };
+  const fewer = { reason: 'photos-fewer', path: null, name: null, before: 4000, after: 352 };
+  const roots = [
+    { path: '/mnt/usb', sentinelId: 'usb-sentinel-0001' },
+    { path: '/mnt/nas', sentinelId: null },
+  ];
+  const files = new Map<string, string>();
+  let answer = check('attention', [drive, readOnly, fewer], { roots });
+  const f = await fixture({ check: () => answer, serverFiles: files });
+  try {
+    // A look inside the server is kept for 30 seconds; each step below is a refresh later than that.
+    let now = Date.now();
+    assert.deepEqual((await f.operations.rollbackStatus((now += 31_000)))?.check?.findings.map((x) => x.path), ['/mnt/usb', '/mnt/nas', null]);
+    // Another drive (or new uploads written to the empty mount point) has a marker of its own: still away.
+    files.set('/mnt/usb/.frameleaf-sentinel', 'some-other-drive\n');
+    assert.equal((await f.operations.rollbackStatus((now += 31_000)))?.check?.findings.length, 3);
+    // Its own marker is back, as the server sees it.
+    files.set('/mnt/usb/.frameleaf-sentinel', 'usb-sentinel-0001\n');
+    assert.deepEqual((await f.operations.rollbackStatus((now += 31_000)))?.check?.findings, [readOnly, fewer]);
+    // A read-only library gets no marker: it is back when it holds files again.
+    files.set('/mnt/nas/2019/IMG_1.jpg', '');
+    assert.deepEqual((await f.operations.rollbackStatus((now += 31_000)))?.check, { state: 'attention', findings: [fewer] });
+    // With every finding a drive that is back, the warning clears.
+    f.store.set('rollback-point', { ...f.store.get<any>('rollback-point'), update: 'u2' });
+    answer = check('attention', [drive, readOnly], { roots });
+    assert.deepEqual((await f.operations.rollbackStatus((now += 31_000)))?.check, { state: 'ok', findings: [] });
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('with Frameleaf stopped, no drive is taken to be back', async () => {
+  const drive = { reason: 'drive-missing', path: '/mnt/usb', name: 'Photos (USB)', before: 3648, after: null };
+  const f = await fixture({ check: () => check('attention', [drive], { roots: [{ path: '/mnt/usb', sentinelId: 'usb-sentinel-0001' }] }) });
+  try {
+    assert.deepEqual((await f.operations.rollbackStatus())?.check, { state: 'attention', findings: [drive] });
   } finally {
     await f.cleanup();
   }

@@ -232,6 +232,11 @@ test('FL-973: the library check after an update is said in one or two plain sent
     libraryCheckSummary([{ reason: 'folder-empty', path: '/mnt/user/photos/2019', name: null, before: 40, after: 0 }, { reason: 'newest-earlier', path: null, name: null, before: null, after: null }]),
     '“/mnt/user/photos/2019” is empty now and the newest photo is older than before the update.',
   );
+  // A folder that emptied inside an external library is named by its path, not as if the whole library were empty.
+  assert.equal(
+    libraryCheckSummary([{ reason: 'folder-empty', path: '/mnt/usb/2019', name: 'Photos (USB)', before: 40, after: 0 }]),
+    '“/mnt/usb/2019” in “Photos (USB)” is empty now.',
+  );
   assert.equal(libraryCheckSummary([{ reason: 'something-new', path: null, name: null, before: null, after: null }]), 'The library isn’t as it was before the update.');
   assert.ok(!/immich/i.test(libraryCheckSummary([drive, fewer])));
 });

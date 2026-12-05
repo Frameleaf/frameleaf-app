@@ -825,16 +825,17 @@ export type LibraryCheckFinding = { reason: string; path: string | null; name: s
  * drive is connected first: often that's all it is."
  */
 export function libraryCheckSummary(findings: LibraryCheckFinding[]) {
+  // A drive by its library's name; an emptied folder by its own path (and its library's name), not the library's.
   const where = (finding: LibraryCheckFinding) => `“${finding.name ?? finding.path ?? 'a library folder'}”`;
+  const folder = (finding: LibraryCheckFinding) =>
+    finding.path ? `“${finding.path}”${finding.name ? ` in “${finding.name}”` : ''}` : where(finding);
   const parts: string[] = [];
   const missing = findings.filter((f) => f.reason === 'drive-missing');
   if (missing.length) parts.push(`${missing.map(where).join(', ')} can’t be reached`);
   for (const finding of findings) {
     if (finding.reason === 'photos-fewer' && finding.before != null && finding.after != null && finding.before > finding.after)
-      parts.unshift(
-        `${plural(finding.before - finding.after, 'photo or video isn’t', 'photos and videos aren’t')} showing${finding.path ? ` in ${where(finding)}` : ''}`,
-      );
-    else if (finding.reason === 'folder-empty') parts.push(`${where(finding)} is empty now`);
+      parts.unshift(`${plural(finding.before - finding.after, 'photo or video isn’t', 'photos and videos aren’t')} showing`);
+    else if (finding.reason === 'folder-empty') parts.push(`${folder(finding)} is empty now`);
     else if (finding.reason === 'newest-earlier') parts.push('the newest photo is older than before the update');
   }
   if (!parts.length) parts.push('the library isn’t as it was before the update');
