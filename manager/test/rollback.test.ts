@@ -404,20 +404,22 @@ test('a drive the check found away is left out once the server sees it back, wit
   let answer = check('attention', [drive, readOnly, fewer], { roots });
   const f = await fixture({ check: () => answer, serverFiles: files });
   try {
-    assert.deepEqual((await f.operations.rollbackStatus())?.check?.findings.map((x) => x.path), ['/mnt/usb', '/mnt/nas', null]);
+    // A look inside the server is kept for 30 seconds; each step below is a refresh later than that.
+    let now = Date.now();
+    assert.deepEqual((await f.operations.rollbackStatus((now += 31_000)))?.check?.findings.map((x) => x.path), ['/mnt/usb', '/mnt/nas', null]);
     // Another drive (or new uploads written to the empty mount point) has a marker of its own: still away.
     files.set('/mnt/usb/.frameleaf-sentinel', 'some-other-drive\n');
-    assert.equal((await f.operations.rollbackStatus())?.check?.findings.length, 3);
+    assert.equal((await f.operations.rollbackStatus((now += 31_000)))?.check?.findings.length, 3);
     // Its own marker is back, as the server sees it.
     files.set('/mnt/usb/.frameleaf-sentinel', 'usb-sentinel-0001\n');
-    assert.deepEqual((await f.operations.rollbackStatus())?.check?.findings, [readOnly, fewer]);
+    assert.deepEqual((await f.operations.rollbackStatus((now += 31_000)))?.check?.findings, [readOnly, fewer]);
     // A read-only library gets no marker: it is back when it holds files again.
     files.set('/mnt/nas/2019/IMG_1.jpg', '');
-    assert.deepEqual((await f.operations.rollbackStatus())?.check, { state: 'attention', findings: [fewer] });
+    assert.deepEqual((await f.operations.rollbackStatus((now += 31_000)))?.check, { state: 'attention', findings: [fewer] });
     // With every finding a drive that is back, the warning clears.
     f.store.set('rollback-point', { ...f.store.get<any>('rollback-point'), update: 'u2' });
     answer = check('attention', [drive, readOnly], { roots });
-    assert.deepEqual((await f.operations.rollbackStatus())?.check, { state: 'ok', findings: [] });
+    assert.deepEqual((await f.operations.rollbackStatus((now += 31_000)))?.check, { state: 'ok', findings: [] });
   } finally {
     await f.cleanup();
   }

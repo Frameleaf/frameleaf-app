@@ -3218,6 +3218,7 @@ export class Operations {
     return changed ? null : { from: point.installed, to: point.previous, updatedAt: point.at, until };
   }
   private libraryCheckCache: { update: string; at: number; value: StoredLibraryCheck | null } | null = null;
+  private returnedDrivesCache: { check: StoredLibraryCheck; at: number; value: LibraryCheckResult } | null = null;
   /**
    * FL-973: the Go back offer, with the server's library check after that update (FL-954). The check runs once, as
    * the new release starts; its answer is kept once read. Until it has run (or while the database cannot be read)
@@ -3232,7 +3233,12 @@ export class Operations {
     const value =
       cached?.update === point.update && (cached.value || now - cached.at < 60_000) ? cached.value : await this.readLibraryCheck(point, now);
     if (!value) return { ...offer, check: null };
-    return { ...offer, check: value.state === 'attention' ? await this.withoutReturnedDrives(value) : { state: value.state, findings: value.findings } };
+    if (value.state !== 'attention') return { ...offer, check: { state: value.state, findings: value.findings } };
+    // Whether a drive is back takes a look inside the server: asked at most every 30 seconds, not on every refresh.
+    const drives = this.returnedDrivesCache;
+    if (drives?.check !== value || now - drives.at >= 30_000)
+      this.returnedDrivesCache = { check: value, at: now, value: await this.withoutReturnedDrives(value) };
+    return { ...offer, check: this.returnedDrivesCache!.value };
   }
   private async readLibraryCheck(point: RollbackPoint, now: number): Promise<StoredLibraryCheck | null> {
     let value: StoredLibraryCheck | null = null;
