@@ -100,6 +100,17 @@ describe(UserService.name, () => {
       );
     });
 
+    it('should find one user by their full email address (FL-1871)', async () => {
+      const { sut, ctx } = setup();
+      const { user: user1 } = await ctx.newUser();
+      const { user: user2 } = await ctx.newUser();
+      const auth = factory.auth({ user: user1 });
+
+      await expect(sut.search(auth, { email: user2.email })).resolves.toEqual([
+        expect.objectContaining({ id: user2.id, email: user2.email }),
+      ]);
+    });
+
     it('should give administrators every address', async () => {
       const { sut, ctx } = setup();
       const { user: admin } = await ctx.newUser({ isAdmin: true });
