@@ -6,6 +6,7 @@
 # Environment:
 #   TOOLS               commands the publish job runs (space separated)
 #   GH_TOKEN            token the publish job uses for the GitHub repository
+#   ACTIONS_TOKEN       the job's own github.token, to tell it apart from a stored GH_PUBLISH_TOKEN
 #   REGISTRY_TOKEN      token for ghcr.io, with ACTOR as the user
 #   COSIGN_PRIVATE_KEY, COSIGN_PASSWORD   the Frameleaf signing key; must match the committed cosign.pub
 #   RELEASE_TAG         optional: a tag that must not exist yet
@@ -31,7 +32,16 @@ for tool in ${TOOLS:-}; do
   check "$tool is installed on this runner" command -v "$tool"
 done
 
-can_push() { [[ "$(gh api "repos/$repository" --jq .permissions.push)" == true ]]; }
+# A stored token must report push access. The job's own Actions token (ACTIONS_TOKEN, used when
+# GH_PUBLISH_TOKEN is not set, as on GitHub since FL-1896) gets write access from the publish job's
+# permissions block, not from this read-only job, so here it only has to reach the repository.
+can_push() {
+  if [[ -n ${ACTIONS_TOKEN:-} && ${GH_TOKEN:-} == "$ACTIONS_TOKEN" ]]; then
+    gh api "repos/$repository" --jq .full_name
+  else
+    [[ "$(gh api "repos/$repository" --jq .permissions.push)" == true ]]
+  fi
+}
 check "the publish token can write to $repository" can_push
 
 if [[ -n ${RELEASE_TAG:-} ]]; then
