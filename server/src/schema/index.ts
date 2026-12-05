@@ -1015,7 +1015,6 @@ export interface DB extends QueueDatabase {
   shared_link_asset: SharedLinkAssetTable;
   shared_link_option: SharedLinkOptionTable;
   shared_space_album: SharedSpaceAlbumTable;
-  shared_space_change: SharedSpaceChangeTable;
   shared_space_comment_thread: SharedSpaceCommentThreadTable;
   shared_space_event: SharedSpaceEventTable;
   shared_space_invite: SharedSpaceInviteTable;

@@ -24,7 +24,8 @@ export type SharedSpaceChangeValue = {
  *
  * Kept apart from `shared_space_event` so the activity feed's event types, which the apps decode
  * strictly, stay as they are. Exactly one of `assetId` and `personLinkId` is set; a row goes with
- * the item or the link it changed.
+ * the item or the link it changed. Read and written with raw SQL only, so it stays out of the DB type union
+ * (TS2590).
  */
 @Index({ name: 'shared_space_change_albumId_createdAt_idx', columns: ['albumId', 'createdAt'] })
 @Index({

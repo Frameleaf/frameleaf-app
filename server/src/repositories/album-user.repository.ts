@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { type Insertable, type Kysely, type Updateable, sql } from 'kysely';
+import { type Insertable, type Kysely, type Selectable, type Updateable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumKind, AlbumUserRole, SharedSpaceEventType } from 'src/enum.js';
@@ -134,6 +134,7 @@ const broughtByOthers = (viewerId: string) =>
     where origin."localId" = asset.id and origin.kind = 'asset' and origin."userId" = ${asUuid(viewerId)} and origin."isCopy"
   ))`;
 
+type SpaceChangeRow = Selectable<SharedSpaceChangeTable>;
 @Injectable()
 export class AlbumUserRepository {
   constructor(
@@ -558,43 +559,37 @@ export class AlbumUserRepository {
   /* ------------------------------------------------------------------ */
   /* Detail changes and their undo (FL-794)                              */
   /* ------------------------------------------------------------------ */
-  createSpaceChange(change: Insertable<SharedSpaceChangeTable>) {
-    return this.db
-      .insertInto('shared_space_change')
-      .values({
-        ...change,
-        before: sql`${JSON.stringify(change.before)}::jsonb` as never,
-        after: sql`${JSON.stringify(change.after)}::jsonb` as never,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+  // shared_space_change is left out of the DB type, whose table union is at TypeScript's limit (TS2590),
+  // so it is read and written with raw SQL.
+  async createSpaceChange(change: Insertable<SharedSpaceChangeTable>): Promise<SpaceChangeRow> {
+    const { rows } = await sql<SpaceChangeRow>`
+      insert into shared_space_change ("albumId", "actorId", "assetId", "personLinkId", before, after, "undoOfId")
+      values (${change.albumId}, ${change.actorId ?? null}, ${change.assetId ?? null}, ${change.personLinkId ?? null},
+        ${JSON.stringify(change.before)}::jsonb, ${JSON.stringify(change.after)}::jsonb, ${change.undoOfId ?? null})
+      returning *`.execute(this.db);
+    return rows[0];
   }
-  getSpaceChange(id: string) {
-    return this.db.selectFrom('shared_space_change').selectAll().where('id', '=', id).executeTakeFirst();
+  async getSpaceChange(id: string): Promise<SpaceChangeRow | undefined> {
+    const { rows } = await sql<SpaceChangeRow>`select * from shared_space_change where id = ${id}`.execute(this.db);
+    return rows[0];
   }
   /** The space's changes, newest first, optionally to one item only. */
-  getSpaceChanges(spaceId: string, { assetId, take }: { assetId?: string; take: number }) {
-    return this.db
-      .selectFrom('shared_space_change')
-      .selectAll()
-      .where('albumId', '=', spaceId)
-      .$if(assetId !== undefined, (qb) => qb.where('assetId', '=', assetId!))
-      .orderBy('createdAt', 'desc')
-      .orderBy('id', 'desc')
-      .limit(take)
-      .execute();
+  async getSpaceChanges(spaceId: string, { assetId, take }: { assetId?: string; take: number }) {
+    const { rows } = await sql<SpaceChangeRow>`
+      select * from shared_space_change
+      where "albumId" = ${spaceId} ${assetId === undefined ? sql`` : sql`and "assetId" = ${assetId}`}
+      order by "createdAt" desc, id desc
+      limit ${take}`.execute(this.db);
+    return rows;
   }
   /** Of these changes, the ones a later change has undone. */
   async getUndoneChangeIds(ids: string[]): Promise<Set<string>> {
     if (ids.length === 0) {
       return new Set();
     }
-    const rows = await this.db
-      .selectFrom('shared_space_change')
-      .select('undoOfId')
-      .where('undoOfId', 'in', ids)
-      .execute();
-    return new Set(rows.map(({ undoOfId }) => undoOfId!));
+    const { rows } = await sql<{ undoOfId: string }>`
+      select "undoOfId" from shared_space_change where "undoOfId" = any(${ids}::uuid[])`.execute(this.db);
+    return new Set(rows.map(({ undoOfId }) => undoOfId));
   }
   /** How many of the space's visible assets show each linked person. */
   async getLinkedPersonCounts(
