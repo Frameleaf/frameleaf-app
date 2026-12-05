@@ -437,8 +437,17 @@
       {#if working}
         <div class="gn-working" role="status">
           <span class="ed-status busy">
-            {$t(session.ranOn === 'cloud' ? 'frameleaf_generate_working_cloud' : 'frameleaf_generate_working_local')}
+            {$t(
+              session.cloudUnknown
+                ? 'frameleaf_generate_cloud_unknown'
+                : session.ranOn === 'cloud'
+                  ? 'frameleaf_generate_working_cloud'
+                  : 'frameleaf_generate_working_local',
+            )}
           </span>
+          {#if session.cloudUnknown}
+            <span class="gn-small">{$t('frameleaf_generate_cloud_unknown_text')}</span>
+          {/if}
           <button type="button" class="ed-button" onclick={guarded(() => session.stop())}>
             {$t('frameleaf_generate_stop')}
           </button>

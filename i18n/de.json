@@ -10119,6 +10119,8 @@
   "frameleaf_generate_cloud_refused": "Das kann nicht an Frameleaf Cloud gesendet werden",
   "frameleaf_generate_cloud_refused_text": "Frameleaf Cloud ist dafür gerade nicht bereit. Prüfe die Einstellungen.",
   "frameleaf_generate_cloud_title": "{tool} auf Frameleaf Cloud",
+  "frameleaf_generate_cloud_unknown": "Deine Bearbeitung lässt sich gerade nicht prüfen",
+  "frameleaf_generate_cloud_unknown_text": "Sie läuft auf Frameleaf Cloud weiter, und Frameleaf fragt weiter nach. Unter Aktivität siehst du den Auftrag und seine Kosten. Stoppen greift, sobald sie erreichbar ist.",
   "frameleaf_generate_compare": "Mit der Version davor vergleichen",
   "frameleaf_generate_describe_label": "Was soll sich ändern?",
   "frameleaf_generate_describe_placeholder": "Zum Beispiel: entferne die Autos",

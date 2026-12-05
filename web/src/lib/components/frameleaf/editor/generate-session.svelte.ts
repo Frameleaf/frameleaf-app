@@ -82,6 +82,9 @@ export class GenerateSession {
   /** The Cloud estimate dialog is open for the request in hand. */
   confirming = $state(false);
 
+  /** A confirmed Cloud job that can't be looked up right now: how it is going is not known, but it is still asked. */
+  cloudUnknown = $state(false);
+
   /** Tries removed by Save or Discard that could not be removed yet; Retry asks again. */
   cleanupFailed = $state(false);
 
@@ -95,6 +98,8 @@ export class GenerateSession {
   private settled = new Set<string>();
   /** A confirmed Cloud job whose edit is still being looked up. */
   private cloudRevision: string | null = null;
+  /** Stop was asked for before the Cloud job's edit was found: it is stopped once it is. */
+  private stopWanted = false;
   /** A local edit asked for whose answer has not come back yet. */
   private creating = false;
   /** Save, Discard and leaving run one after another, so they never act on the same try at once. */
@@ -293,6 +298,7 @@ export class GenerateSession {
     this.ranOn = 'cloud';
     this.accepted();
     this.cloudRevision = revisionId;
+    this.stopWanted = false;
     this.misses = 0;
     await this.locate();
   }
@@ -314,6 +320,7 @@ export class GenerateSession {
       const edit = edits.find((item) => item.revisionId === revisionId);
       if (edit && this.cloudRevision === revisionId) {
         this.cloudRevision = null;
+        this.cloudUnknown = false;
         this.follow(edit);
         return;
       }
@@ -324,6 +331,8 @@ export class GenerateSession {
       return;
     }
     this.misses += 1;
+    // a few misses are a hiccup; more and the panel says it can't tell how the edit is going
+    this.cloudUnknown = this.misses >= 3;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.locate(), this.delay());
   }
@@ -338,7 +347,8 @@ export class GenerateSession {
     this.changed();
     // followed first, so a Stop that fails still sees how it ends
     this.poll();
-    if (this.closing) {
+    if (this.closing || this.stopWanted) {
+      this.stopWanted = false;
       // left while it was being asked for: stop it, and clean up once it settles
       void this.stop().catch(() => undefined);
     }
@@ -431,6 +441,8 @@ export class GenerateSession {
   async stop() {
     const running = this.running;
     if (!running) {
+      // a Cloud job still being looked up is stopped as soon as it is found
+      this.stopWanted = this.cloudRevision !== null;
       return;
     }
     const edit = await cancelAssetGenerativeEdit({ id: this.asset.id, editId: running.id });

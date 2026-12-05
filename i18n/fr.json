@@ -10117,6 +10117,8 @@
   "frameleaf_generate_cloud_refused": "Impossible d’envoyer ceci à Frameleaf Cloud",
   "frameleaf_generate_cloud_refused_text": "Frameleaf Cloud n’est pas prêt pour cela pour l’instant. Vérifiez ses réglages.",
   "frameleaf_generate_cloud_title": "{tool} sur Frameleaf Cloud",
+  "frameleaf_generate_cloud_unknown": "Impossible de suivre votre retouche pour le moment",
+  "frameleaf_generate_cloud_unknown_text": "Elle continue sur Frameleaf Cloud, et Frameleaf continue de vérifier. L’activité montre la tâche et son coût. Arrêter prend effet dès qu’elle est joignable.",
   "frameleaf_generate_compare": "Comparer avec la version d’avant",
   "frameleaf_generate_describe_label": "Que faut-il changer ?",
   "frameleaf_generate_describe_placeholder": "Par exemple : enlever les voitures",
