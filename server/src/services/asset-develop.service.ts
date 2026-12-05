@@ -233,6 +233,7 @@ const GENERATIVE_MAX_EDGE = 8192;
 export const GENERATIVE_TRY_GRACE_MS = 24 * 60 * 60 * 1000;
 /** FL-1903: photos cleaned a pass; the rest wait for the next hour. */
 const GENERATIVE_CLEANUP_BATCH = 100;
+const GENERATIVE_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const GENERATIVE_HEARTBEAT_MS = 60_000;
 /** FL-945: the longest a Move in cut-out waits for the worker (a first cut-out loads the model). */
 const GENERATIVE_SUBJECT_DEADLINE_MS = 3 * 60_000;
@@ -1020,13 +1021,20 @@ export class AssetDevelopService {
   /** FL-1903: hourly, in the background worker: unsaved Generate tries nobody came back to are removed. */
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrapGenerativeCleanup(): void {
-    this.cronRepository.create({
-      name: 'generativeTryCleanup',
-      expression: '23 * * * *',
-      onTick: () => handlePromiseError(this.removeAbandonedGenerativeTries(), this.logger),
-      start: true,
-    });
+    this.generativeCleanup ??= globalThis
+      .setInterval(
+        () => handlePromiseError(this.removeAbandonedGenerativeTries(), this.logger),
+        GENERATIVE_CLEANUP_INTERVAL_MS,
+      )
+      .unref();
   }
+
+  @OnEvent({ name: 'AppShutdown' })
+  onShutdownGenerativeCleanup(): void {
+    clearInterval(this.generativeCleanup);
+    this.generativeCleanup = undefined;
+  }
+  private generativeCleanup: NodeJS.Timeout | undefined;
 
   /**
    * FL-1903: the web Generate panel puts the baseline back and removes unsaved tries itself, but not after a closed
