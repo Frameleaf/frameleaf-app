@@ -240,6 +240,23 @@ describe('mapInterchangeTimeline', () => {
     expect(losses.map((loss) => loss.code)).toEqual(['speed-out-of-range', 'speed-ramp']);
   });
 
+  it("keeps the timeline's start timecode, and drop-frame only where the rate has it (FL-1560)", async () => {
+    const hour = mapInterchangeTimeline(timeline([], { startTimecode: { seconds: 3600 } }), options);
+    expect(hour.graph.metadata).toMatchObject({ timecode: { startFrame: 90_000 } });
+    const { validate } = await loadProtocol();
+    expect(validate(schema, hour.graph)).toEqual([]);
+    const drop = mapInterchangeTimeline(
+      timeline([], {
+        rate: { num: 30_000, den: 1001 },
+        startTimecode: { seconds: 107_892 / (30_000 / 1001), dropFrame: true },
+      }),
+      options,
+    );
+    expect(drop.graph.metadata).toMatchObject({ timecode: { startFrame: 107_892, dropFrame: true } });
+    const notDrop = mapInterchangeTimeline(timeline([], { startTimecode: { seconds: 0, dropFrame: true } }), options);
+    expect(notDrop.graph.metadata).not.toHaveProperty('timecode');
+  });
+
   it('keeps 29.97 exact and reports a rate Studio cannot read', () => {
     const drop = mapInterchangeTimeline(timeline([], { rate: { num: 30_000, den: 1001 } }), options);
     expect(drop.graph.metadata.frameRate).toEqual({ num: 30_000, den: 1001 });

@@ -184,7 +184,7 @@
     color: var(--fl-muted);
   }
   .jm-enrichment-form > label {
-    margin: 12px 0;
+    margin: var(--fl-space-3) 0;
   }
   .jm-enrichment-form > label:first-child {
     margin-top: 0;
@@ -194,7 +194,7 @@
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: 5px;
-    padding: 9px var(--fl-space-3);
+    padding: var(--fl-space-3);
     font: inherit;
     font-size: 12px;
   }
@@ -205,7 +205,7 @@
   .jm-enrichment-form p {
     font-size: 12px;
     line-height: 1.7;
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
   }
   .jm-muted {
     color: var(--fl-muted);
@@ -213,10 +213,10 @@
   /* The template's `.jm-message` (441-461). */
   .jm-message {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
-    padding: 11px 13px;
-    margin: 10px 0 0;
+    padding: var(--fl-space-3) var(--fl-space-4);
+    margin: var(--fl-space-3) 0 0;
     border: 1px solid var(--fl-border);
     border-radius: 6px;
     font-size: 12px;

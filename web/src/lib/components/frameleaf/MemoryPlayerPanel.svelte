@@ -1709,7 +1709,7 @@
   .fmp-heading {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .fmp-heading strong {
@@ -1784,7 +1784,7 @@
     border-radius: 50%;
   }
   .fmp-play:hover {
-    background: #fff;
+    background: var(--fl-viewer-text);
   }
   /* .mp-studio */
   .fmp-studio {
@@ -1873,7 +1873,7 @@
   .fmp-export-fill {
     display: block;
     block-size: 100%;
-    background: #fff;
+    background: var(--fl-viewer-text);
     transition: inline-size 200ms linear;
   }
   @media (prefers-reduced-motion: reduce) {
@@ -1908,8 +1908,8 @@
     place-content: center;
     padding: var(--fl-space-6);
     text-align: center;
-    color: #fff;
-    background: #000a;
+    color: var(--fl-viewer-text);
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
     animation: fmp-fade 600ms ease both;
   }
   /* discovery.css:1225-1233 */
@@ -1928,7 +1928,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     max-width: min(720px, 100%);
   }
   .fmp-overline {
@@ -1968,8 +1968,8 @@
     align-items: center;
     gap: var(--fl-space-2);
     min-height: var(--fl-control-height);
-    padding: 0 22px;
-    margin-block-start: 10px;
+    padding: 0 var(--fl-space-6);
+    margin-block-start: var(--fl-space-3);
     border: 0;
     border-radius: var(--fl-radius-pill);
   }
@@ -1979,15 +1979,15 @@
     font-weight: 600;
   }
   .fmp-play-large:hover:not(:disabled) {
-    background: #fff;
+    background: var(--fl-viewer-text);
   }
   .fmp-secondary {
     color: var(--fl-viewer-text);
-    background: #ffffff1f;
+    background: color-mix(in srgb, var(--fl-viewer-text) 12%, transparent);
     font-weight: 500;
   }
   .fmp-secondary:hover {
-    background: #ffffff2e;
+    background: color-mix(in srgb, var(--fl-viewer-text) 18%, transparent);
   }
   /* memories.css:77-104, 124-133 */
   .fmp-lower-third {
@@ -1997,13 +1997,13 @@
     z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     max-width: min(70%, 560px);
-    color: #fff;
+    color: var(--fl-viewer-text);
     /* A tight shadow under the wide one keeps the day legible on a bright or busy photo. */
     text-shadow:
       0 1px 2px rgb(0 0 0 / 60%),
-      0 1px 12px #000a;
+      0 1px 12px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
     pointer-events: none;
     animation: fmp-fade 1.2s 600ms ease both;
   }
@@ -2028,15 +2028,15 @@
   .fmp-people {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin-block-start: 4px;
+    gap: var(--fl-space-2);
+    margin-block-start: var(--fl-space-1);
   }
   .fmp-people :global(.avatar) {
-    margin-inline-end: -8px;
-    box-shadow: 0 0 0 2px #000a;
+    margin-inline-end: calc(-1 * var(--fl-space-2));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
   }
   .fmp-people small {
-    margin-inline-start: 10px;
+    margin-inline-start: var(--fl-space-3);
     font-size: var(--fl-font-small);
   }
   /* discovery.css (.mp-gallery*) */
@@ -2045,7 +2045,7 @@
     inset: 0;
     z-index: 5;
     overflow: auto;
-    padding: 18px 20px 24px;
+    padding: var(--fl-space-5) var(--fl-space-5) var(--fl-space-6);
     background: var(--fl-viewer-canvas);
   }
   @supports (backdrop-filter: blur(10px)) {
@@ -2064,13 +2064,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    margin-block-end: 14px;
+    gap: var(--fl-space-3);
+    margin-block-end: var(--fl-space-4);
   }
   .fmp-gallery-heading {
     display: flex;
     align-items: baseline;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .fmp-gallery-heading small,
   .fmp-gallery-empty {
@@ -2086,7 +2086,7 @@
   .fmp-gallery-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   @media (max-width: 760px) {
     .fmp-gallery {
@@ -2099,7 +2099,7 @@
   .fmp-gallery-cell {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .fmp-gallery-item {
     position: relative;
@@ -2123,11 +2123,11 @@
   .fmp-gallery-index,
   .fmp-gallery-video {
     position: absolute;
-    padding: 2px 6px;
-    color: #fff;
+    padding: var(--fl-space-half) var(--fl-space-2);
+    color: var(--fl-viewer-text);
     font-size: var(--fl-font-micro);
     font-variant-numeric: tabular-nums;
-    background: #000000a6;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 65%, transparent);
     border-radius: var(--fl-radius-control);
   }
   .fmp-gallery-index {
@@ -2146,7 +2146,7 @@
   .fmp-gallery-move {
     display: flex;
     justify-content: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .fmp-gallery-move button {
     display: inline-grid;

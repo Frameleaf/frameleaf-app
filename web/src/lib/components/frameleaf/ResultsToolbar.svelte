@@ -659,7 +659,7 @@
   .fl-result-count {
     margin-inline-end: auto;
     color: var(--fl-muted);
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -671,7 +671,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-5);
-    margin-inline-start: -15px;
+    margin-inline-start: calc(-1 * var(--fl-space-4));
   }
   /* With the count out of the row, Filter pushes the controls to its end. */
   .fl-has-start .fl-filter {
@@ -689,12 +689,12 @@
     display: inline-flex;
     align-items: center;
     gap: var(--fl-space-2);
-    padding: 0 11px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius);
     background: transparent;
     color: var(--fl-text);
-    font-size: var(--fl-font-size, 14px);
+    font-size: var(--fl-font-size);
   }
   .fl-filter-button {
     border-start-end-radius: 0;
@@ -702,7 +702,7 @@
   }
   .fl-filter-more {
     min-width: 30px;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     justify-content: center;
     border-inline-start: 0;
     border-start-start-radius: 0;
@@ -729,11 +729,11 @@
     place-items: center;
     min-width: 18px;
     height: 18px;
-    padding: 0 5px;
+    padding: 0 var(--fl-space-2);
     border-radius: 999px;
     background: var(--fl-accent);
     color: var(--fl-accent-text);
-    font-size: var(--fl-font-micro, 11px);
+    font-size: var(--fl-font-micro);
     font-weight: 600;
   }
   .fl-filter-menu {
@@ -742,7 +742,7 @@
     inset-inline-start: 0;
     top: calc(100% + var(--fl-space-2));
     margin: 0;
-    padding: 6px;
+    padding: var(--fl-space-2);
     list-style: none;
     min-width: 200px;
     border: 1px solid var(--fl-border);
@@ -753,15 +753,15 @@
   .fl-filter-menu button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: 100%;
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     border: 0;
     border-radius: var(--fl-radius);
     background: transparent;
     color: var(--fl-text);
     text-align: start;
-    font-size: var(--fl-font-size, 14px);
+    font-size: var(--fl-font-size);
   }
   .fl-filter-menu button:hover,
   .fl-filter-menu button:focus-visible {
@@ -783,7 +783,7 @@
     gap: var(--fl-space-1);
     /* The border is the label's, so the label is the control height and the select fills it. */
     min-height: var(--fl-control-height);
-    padding-inline-start: 11px;
+    padding-inline-start: var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius);
     background: var(--fl-raised);
@@ -797,10 +797,10 @@
     align-self: stretch;
     min-height: 0;
     border: 0;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     background: transparent;
     color: var(--fl-text);
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
     width: auto;
   }
   @media (pointer: coarse) {
@@ -830,7 +830,7 @@
     border: 0;
     background: transparent;
     color: var(--fl-accent);
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
     white-space: nowrap;
   }
   .fl-sr {
@@ -897,7 +897,7 @@
     align-items: stretch;
   }
   .fl-view-button {
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .fl-view-button.is-open {
     background: var(--fl-raised);
@@ -969,17 +969,17 @@
       position: absolute;
       top: -6px;
       inset-inline-end: -6px;
-      font-size: var(--fl-font-micro, 11px);
+      font-size: var(--fl-font-micro);
     }
     .fl-filter-more {
       display: none;
     }
     /* View keeps its name on phones, as the prototype's does: the narrow-library rule above takes it. */
     .fl-view-button {
-      gap: 6px;
+      gap: var(--fl-space-2);
       min-width: 0;
-      padding: 0 11px;
-      font-size: var(--fl-font-size, 14px);
+      padding: 0 var(--fl-space-3);
+      font-size: var(--fl-font-size);
     }
     /* Sort is its icon; the select covers it, invisible, so a tap opens the native picker. */
     .fl-sort {

@@ -72,7 +72,7 @@
   /* media-viewer.css:616-629: a small frosted card, centred by its slot above the footer. */
   .fl-stack {
     max-width: calc(100vw - var(--fl-space-8));
-    padding: var(--fl-space-2) 10px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-3);
     border: 1px solid var(--fl-viewer-border);
     border-radius: var(--fl-radius-card);
     background: color-mix(in srgb, var(--fl-viewer-panel) 90%, transparent);
@@ -85,7 +85,7 @@
   .fl-stack-head {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     margin-bottom: var(--fl-space-2);
     color: var(--fl-viewer-muted);
     font-size: var(--fl-font-micro);
@@ -132,10 +132,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: var(--fl-space-1);
     padding: var(--fl-space-half) var(--fl-space-1);
     background: rgb(0 0 0 / 67%);
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: 10px;
     font-weight: 550;
     pointer-events: none;

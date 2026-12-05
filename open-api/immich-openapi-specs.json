@@ -15027,7 +15027,7 @@
     },
     "/albums/{id}/assets/move": {
       "post": {
-        "description": "Move photos and videos from this album into another album in one step. Only album membership changes: nothing is trashed or deleted. Needs permission to remove assets from this album and to add assets to the target, which must be an album, not a collection or shared space. Each asset is reported on its own; one already in the target simply leaves this album.",
+        "description": "Move photos and videos from this album into another album in one step. Only album membership changes: nothing is trashed or deleted. Needs permission to remove assets from this album and to add assets to the target, which must be an album, not a collection or shared space. Each asset is reported on its own; one already in the target simply leaves this album, and is reported as a success with the `duplicate` error so an undo can leave it in the target.",
         "operationId": "moveAlbumAssets",
         "parameters": [
           {
@@ -109753,6 +109753,10 @@
       },
       "CloudMlJobEstimateRequestDto": {
         "properties": {
+          "allowHandTinted": {
+            "description": "FL-955: colourise only. The owner chose Suggest colours anyway for a hand-tinted print. A photo already in colour is still refused. A full render inherits it from its preview.",
+            "type": "boolean"
+          },
           "assetId": {
             "description": "The photo or video",
             "format": "uuid",

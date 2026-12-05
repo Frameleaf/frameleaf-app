@@ -130,6 +130,11 @@ export type Timeline = {
   /** Bottom track first, as OpenTimelineIO lists them. */
   tracks: Track[];
   markers?: Marker[];
+  /**
+   * Where the timeline's own timecode starts (FL-1560): 01:00:00:00 is 3600 seconds. Clip places
+   * are from the timeline's start, not from this. `dropFrame` when the editor shows drop-frame labels.
+   */
+  startTimecode?: { seconds: number; dropFrame?: boolean };
   metadata?: Record<string, unknown>;
 };
 

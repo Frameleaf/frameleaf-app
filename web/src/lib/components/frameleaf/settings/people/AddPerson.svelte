@@ -290,7 +290,7 @@
     gap: var(--fl-space-2);
   }
   .swatches button {
-    padding: 2px;
+    padding: var(--fl-space-half);
     background: none;
     border: 2px solid transparent;
     /* FL-1870: the ring follows the rounded-square swatch inside it (18% of the photo, plus the gap). */

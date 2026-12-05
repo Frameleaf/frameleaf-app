@@ -262,7 +262,7 @@
     gap: var(--fl-space-3);
     flex: 1 1 420px;
     min-height: 56px;
-    padding: 0 18px;
+    padding: 0 var(--fl-space-5);
     color: var(--fl-accent);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border-strong, var(--fl-border));
@@ -317,7 +317,7 @@
   .la-route :global(svg),
   .la-summary :global(svg) {
     flex: none;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
   }
   .la-route.is-warn {
     padding: var(--fl-space-3) var(--fl-space-4);
@@ -334,14 +334,14 @@
   .la-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 20px;
+    gap: var(--fl-space-5);
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .la-tile {
     display: grid;
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-content: start;
     min-width: 0;
   }
@@ -363,7 +363,7 @@
   .la-why {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 12px;
+    gap: var(--fl-space-2) var(--fl-space-3);
     margin: 0;
     color: var(--fl-muted);
     font: var(--fl-type-callout);
@@ -409,7 +409,7 @@
     display: grid;
     justify-items: center;
     gap: var(--fl-space-3);
-    padding: 56px var(--fl-space-6);
+    padding: var(--fl-space-16) var(--fl-space-6);
     color: var(--fl-muted);
     text-align: center;
     border: 1px dashed var(--fl-border);

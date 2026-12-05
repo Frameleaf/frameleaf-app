@@ -1530,7 +1530,7 @@
     border-radius: var(--fl-radius);
     background: transparent;
     color: var(--fl-text);
-    font-size: var(--fl-font-size, 14px);
+    font-size: var(--fl-font-size);
   }
   .search-tool:hover:not(:disabled) {
     background: var(--fl-raised);

@@ -295,9 +295,9 @@
     flex-direction: column;
     gap: var(--fl-space-3);
     min-width: 260px;
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card, 12px);
+    border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-2);
     text-align: start;
@@ -327,7 +327,7 @@
   .fl-view-menu.is-full {
     width: 300px;
     gap: 0;
-    padding: 6px 0 0;
+    padding: var(--fl-space-2) 0 0;
     /*
      * However far down the page its button is (`--fl-view-top`), the menu ends above the floating
      * status bar, which is drawn over the photos' scroller and so over this menu, and scrolls inside.
@@ -339,15 +339,15 @@
     display: grid;
   }
   .is-full .fl-view-section {
-    padding: 8px 16px;
+    padding: var(--fl-space-2) var(--fl-space-4);
   }
   .is-full .fl-view-section + .fl-view-section {
     border-top: 1px solid var(--fl-border);
   }
   h3 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     color: var(--fl-muted);
-    font-size: var(--fl-font-micro, 11px);
+    font-size: var(--fl-font-micro);
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -357,19 +357,19 @@
   }
   .fl-view-segmented {
     display: flex;
-    padding: 2px;
+    padding: var(--fl-space-half);
     border-radius: var(--fl-radius-control);
     background: var(--fl-canvas);
     box-shadow: inset 0 0 0 1px var(--fl-border);
   }
   .fl-view-segmented button {
     min-height: 28px;
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     border: 0;
     border-radius: var(--fl-radius-xs);
     background: transparent;
     color: var(--fl-muted);
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
     cursor: pointer;
   }
   .fl-view-segmented button:hover {
@@ -383,7 +383,7 @@
   footer {
     display: flex;
     justify-content: flex-end;
-    padding: 6px 16px 8px;
+    padding: var(--fl-space-2) var(--fl-space-4);
     border-top: 1px solid var(--fl-border);
   }
   .fl-view-reset {
@@ -392,7 +392,7 @@
     border: 0;
     background: none;
     color: var(--fl-accent);
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
     cursor: pointer;
   }
   .fl-view-reset:hover {
@@ -408,10 +408,10 @@
   .fl-view-value {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
     color: var(--fl-muted);
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
   }
   .fl-view-more:hover .fl-view-value,
   .fl-view-choice:hover {
@@ -431,10 +431,10 @@
   .fl-view-back {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     width: 100%;
     min-height: 44px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border: 0;
     border-bottom: 1px solid var(--fl-border);
     background: none;
@@ -444,9 +444,9 @@
     cursor: pointer;
   }
   .fl-view-sub p {
-    margin: 8px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
     line-height: 1.45;
     white-space: normal;
   }
@@ -477,6 +477,6 @@
   }
   .is-sheet .fl-view-segmented button {
     min-height: 36px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
   }
 </style>

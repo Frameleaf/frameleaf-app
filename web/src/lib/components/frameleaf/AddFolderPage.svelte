@@ -403,7 +403,7 @@
     gap: var(--fl-space-2);
   }
   .path {
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     font-size: var(--fl-font-small);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-control);

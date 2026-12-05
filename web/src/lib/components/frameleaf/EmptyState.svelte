@@ -84,7 +84,7 @@
     flex-direction: column;
     align-items: center;
     gap: var(--fl-space-2);
-    padding: var(--fl-empty-padding, 56px var(--fl-space-6));
+    padding: var(--fl-empty-padding, var(--fl-space-16) var(--fl-space-6));
     color: var(--fl-muted);
     /* FL-1457 (prototype messy-1110.css `.fl-empty p`): 13px text, 1.5 line height. */
     font: var(--fl-type-callout);
@@ -93,7 +93,7 @@
   }
   @media (max-width: 767px) {
     .fl-empty-state {
-      padding: var(--fl-empty-padding, 40px var(--fl-space-4));
+      padding: var(--fl-empty-padding, var(--fl-space-10) var(--fl-space-4));
     }
   }
   /* A panel that draws the compact form roomier (the notifications panel) sets this. */

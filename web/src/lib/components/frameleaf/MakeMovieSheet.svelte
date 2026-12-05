@@ -587,17 +587,17 @@
   .sheet {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: var(--fl-space-6);
   }
   .source {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .source > div {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-width: 0;
   }
   .muted {
@@ -636,12 +636,12 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
   }
   legend {
     padding: 0;
-    margin-bottom: 12px;
+    margin-bottom: var(--fl-space-3);
     font-size: var(--fl-font-micro);
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -651,7 +651,7 @@
   .segmented {
     display: flex;
     width: 100%;
-    padding: 3px;
+    padding: var(--fl-space-1);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -674,7 +674,7 @@
   .choices {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .choice,
   .mood,
@@ -697,14 +697,14 @@
   .choice {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
-    padding: 12px 14px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .choice > span,
   .song > span {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-width: 0;
   }
   small {
@@ -714,15 +714,15 @@
   .moods {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .mood {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 12px;
-    row-gap: 2px;
+    column-gap: var(--fl-space-3);
+    row-gap: var(--fl-space-half);
     align-items: center;
-    padding: 10px 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .mood :global(svg) {
     grid-row: span 2;
@@ -735,7 +735,7 @@
   .search,
   .field input {
     min-height: 36px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
@@ -748,7 +748,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     max-height: 240px;
     overflow-y: auto;
   }
@@ -756,8 +756,8 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 14px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .song > span:nth-of-type(1) {
     flex: 1;
@@ -770,14 +770,14 @@
   .field {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
   .note {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -790,8 +790,8 @@
   .progress {
     display: flex;
     flex-direction: column;
-    gap: 24px;
-    padding: 8px 0;
+    gap: var(--fl-space-6);
+    padding: var(--fl-space-2) 0;
   }
   .progress progress {
     width: 100%;
@@ -804,12 +804,12 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .steps li {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 14px;
   }
@@ -830,13 +830,13 @@
   .result {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 240px;
-    gap: 24px;
+    gap: var(--fl-space-6);
     align-items: start;
   }
   .preview {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
   }
   .stage {
@@ -844,7 +844,7 @@
     aspect-ratio: 16 / 9;
     border-radius: var(--fl-radius-card);
     overflow: hidden;
-    background: #000;
+    background: var(--fl-viewer-canvas);
   }
   .stage img {
     width: 100%;
@@ -870,14 +870,14 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: var(--fl-space-6);
     text-align: center;
-    color: #fff;
+    color: var(--fl-viewer-text);
     font:
       600 clamp(20px, 3.4vw, 34px) / 1.2 Georgia,
       'Times New Roman',
       serif;
-    text-shadow: 0 2px 18px #000a;
+    text-shadow: 0 2px 18px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
   }
   .beat {
     position: absolute;
@@ -886,7 +886,7 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--fl-viewer-text);
   }
   .play {
     position: absolute;
@@ -899,25 +899,25 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #0008;
-    color: #fff;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 53%, transparent);
+    color: var(--fl-viewer-text);
     backdrop-filter: blur(8px);
   }
   .time {
     position: absolute;
     right: 16px;
     bottom: 16px;
-    padding: 4px 10px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
-    background: #0008;
-    color: #fff;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 53%, transparent);
+    color: var(--fl-viewer-text);
     font-size: var(--fl-font-small);
     font-variant-numeric: tabular-nums;
   }
   .beatstrip {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .shots {
     position: relative;
@@ -943,8 +943,8 @@
     top: 0;
     bottom: 0;
     width: 2px;
-    background: #fff;
-    box-shadow: 0 0 0 1px #0006;
+    background: var(--fl-viewer-text);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fl-viewer-canvas) 40%, transparent);
   }
   .beats {
     position: relative;
@@ -967,12 +967,12 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .facts div {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .facts dt {
     font-size: var(--fl-font-micro);

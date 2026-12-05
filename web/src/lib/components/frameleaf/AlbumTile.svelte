@@ -274,7 +274,7 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     color: var(--fl-text);
     border-radius: var(--fl-radius-card);
@@ -364,7 +364,7 @@
     flex-direction: column;
     gap: var(--fl-space-1);
     min-width: 0;
-    padding: 0 2px;
+    padding: 0 var(--fl-space-half);
   }
   .name {
     align-self: flex-start;
@@ -390,7 +390,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-height: 28px; /* the shared-with avatars: every tile keeps one baseline */
     font-size: var(--fl-font-small);
     color: var(--fl-muted);

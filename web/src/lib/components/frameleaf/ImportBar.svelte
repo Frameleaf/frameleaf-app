@@ -163,9 +163,9 @@
     z-index: 30;
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--fl-space-4);
     min-height: 52px;
-    padding: 8px max(1.5rem, var(--fl-safe-right)) 8px max(1.125rem, var(--fl-safe-left));
+    padding: var(--fl-space-2) max(1.5rem, var(--fl-safe-right)) var(--fl-space-2) max(1.125rem, var(--fl-safe-left));
     border-bottom: 1px solid var(--fl-border);
     background: color-mix(in srgb, var(--fl-accent), var(--fl-panel) 92%);
     color: var(--fl-text);
@@ -180,7 +180,7 @@
   .fl-import-bar-text {
     display: flex;
     align-items: baseline;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
     margin: 0;
   }
@@ -225,7 +225,7 @@
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin-inline-start: auto;
   }
 
@@ -240,8 +240,8 @@
   }
   @media (max-width: 700px) {
     .fl-import-bar {
-      gap: 12px;
-      padding: 8px max(1rem, var(--fl-safe-right)) 8px max(1rem, var(--fl-safe-left));
+      gap: var(--fl-space-3);
+      padding: var(--fl-space-2) max(1rem, var(--fl-safe-right)) var(--fl-space-2) max(1rem, var(--fl-safe-left));
     }
     .fl-import-bar-open {
       display: none;

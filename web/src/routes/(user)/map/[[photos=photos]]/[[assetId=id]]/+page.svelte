@@ -179,10 +179,10 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     width: min(360px, calc(100% - 32px));
     margin: 18vh auto 0;
-    padding: 24px;
+    padding: var(--fl-space-6);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-1);

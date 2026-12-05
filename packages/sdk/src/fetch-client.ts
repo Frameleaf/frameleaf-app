@@ -9882,6 +9882,8 @@ export type CloudMlJobResponseDto = {
     stage: CloudMlJobStage;
 };
 export type CloudMlJobEstimateRequestDto = {
+    /** FL-955: colourise only. The owner chose Suggest colours anyway for a hand-tinted print. A photo already in colour is still refused. A full render inherits it from its preview. */
+    allowHandTinted?: boolean;
     /** The photo or video */
     assetId: string;
     /** The Frameleaf Cloud processing destination; never inferred */

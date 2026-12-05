@@ -192,6 +192,21 @@ mount/teardown callbacks. They qualify these ownership controls only; real
 Chromium/Firefox/Safari permission, hotplug and measured recording latency remain
 open. The adapted source digest still requires the artifact owner's binding.
 
+Patch 0228 (FL-1556, second slice) lets an HDR project keep every transition and the remaining grades.
+Cross zoom and cube spin join the linear route (render spec T5). The ten stylised GPU transitions (glitch,
+sparkles, light leak burn, film gate slip, chromatic, liquid distort, lens warp zoom, smooth cut, page peel and
+film dissolve) take the encoded route (T7): the page runs on the premultiplied extended sRGB encoding of the
+linear clips with the SDR clamps lifted and the straight result is decoded, so an SDR source draws as in an SDR
+project and highlights keep their encoded excess; endpoints are exact on the linear route. The 23 Canvas 2D
+transitions take the mask route (T8): the page's own drawing, with each clip replaced by opaque white, measures the
+two layer weights, and the linear clips are mixed with them on premultiplied light (`gpu-transitions/linear-mask.ts`).
+A nested composition no longer refuses for its transitions: no route draws a transition inside an instance, so it
+is a cut in either range. ASC CDL, lift gamma gain, hue curves and the LUT files kept with a project follow the
+GRADE rule (C4). The HDR goldens cover every transition and the three graph grades; `transition-matrix` checks each
+route (exact endpoints, homogeneity, an SDR source against its SDR render, the mask route against the SDR canvas)
+and `effects-matrix` the grades and file LUTs against `tools/grade-reference.mjs`. Hardware HDR display measurement
+and other browsers remain unqualified.
+
 Patch 0198 (FL-1556) lets HDR projects keep their transitions and grades. Thirteen transitions
 render in linear HDR (render spec T5): additive dissolve as before, and dissolve, fade, non-additive
 dissolve, dip to colour, blur dissolve, wipe, slide (Push), iris, clock wipe, flip, pixelate and radial
@@ -347,6 +362,17 @@ Type and Sort menus match Add files, the last inspector selects and number field
 field and group headings its 11px heading, both dialogs use the theme's border and surface colours,
 the rail's collapse button is named for screen readers, and the scopes' warning, undo and redo with
 the edit's name, the changed-shortcut count and the keyframe count are host-translated.
+
+Patch 0227 adds timecode to Studio (FL-1560, the FL-1615 mock's panel 7). The playhead timecode opens
+Timecode settings: where the sequence starts (kept in `metadata.timecode`, graph protocol 14.3.7),
+drop-frame display at 29.97 and 59.94 fps, the source timecode in clip info, and frame numbers in
+place of timecode (the click that used to switch to frame numbers). The playhead and the ruler label
+frames from the sequence's start on the rate's nominal base; durations keep their compact form. A
+video clip's Playback section shows its media's own timecode (`sourceTimecode` on the media record,
+from the host's `StudioAssetRef`) for the frame under the playhead. Projects offer 23.976, 29.97 and
+59.94 fps as their exact x/1001 rates (the x/1001 rates of the protocol's project rates), with 119.88
+kept for legacy projects, so matching a project to a first 29.97 video keeps that rate; media probing
+keeps 47.952 fps exact.
 
 Patch 0185 (FL-1564) adds four transitions other editors use: Film Dissolve (a cross dissolve mixed in
 linear light), Cross Zoom (both clips zoom with a radial blur, `strength`), Cube Spin (the clips are two
@@ -1099,4 +1125,6 @@ The machine-learning container's Studio worker (`tools/bundled-worker*.mjs`) ren
 - **Compositions.** A compound clip, or a nest from an imported project, draws its composition, and its sound clip (an `audio` item with the same `compositionId` and no media of its own, protocol 14.2.1) plays the composition's mix. The worker reads the media inside every composition from the claim's grants. A clip that names a composition the project lacks, a composition that contains itself, or nesting deeper than the server allows (16) is refused as `invalid_graph`. Effects inside a composition need a GPU, as they do on the main timeline. The export contract counts the sound inside compositions through their sound clips (`audibleMediaIds` in `server/src/utils/studio-export-contract.ts`), so the worker expects that sound in the file. A frame-range export of a project with compositions is still refused when it is queued (`resolveStudioExportRange`).
 - **Lottie.** A Lottie clip reads its project-import file (JSON or `.lottie`) like any other media input; the engine's strict Lottie path checks the bytes, size, theme and slots and refuses a file that reads outside itself. A Lottie whose images or fonts are stored as separate files (`studioVectorDependencies`) is refused as `bundled_lottie_dependencies`: embedding them is done only by a dedicated render worker.
 
-`tools/bundled-worker.test.mjs` covers the recipe (a title, a composition with its sound clip and a Lottie clip; every refusal above; vertical framing of composition and Lottie clips) and the executor passing the composition's media and the Lottie file from their grants to the renderer. There is no real-render test of the bundled worker, and no render golden covers composition items (`spec/layers.md` L14) or Lottie, so the rendered picture is the engine's, checked by its own tests.
+`tools/bundled-worker.test.mjs` covers the recipe (a title, a composition with its sound clip and a Lottie clip; every refusal above; vertical framing of composition and Lottie clips) and the executor passing the composition's media and the Lottie file from their grants to the renderer.
+
+`tools/bundled-worker-render.test.mjs` renders for real: a 96 × 64 project with a title, a composition (a compound clip of a title, stretched to a box of another shape, its own background ignored) and a Lottie clip goes through the recipe, the executor (against a fake server that grants the Lottie file and Inter's files) and the built engine in Chromium, and every frame of the uploaded H.264 file is decoded and compared with the goldens of `tools/bundled-worker-goldens.mjs`. The goldens are closed-form from `spec/text.md` X9 and X10 and `spec/layers.md` L5, L6 and L14: solid rectangles on even pixels, so 4:2:0 chroma never mixes two colours, and a title of no-break spaces in one overlong line, so its background fills the item box whatever the face measures. A second title of real words must draw white glyph ink in its own band. The tolerance (`TOLERANCE`) allows the H.264 round trip: 8 codes inside a colour, 56 in the three pixels inside and the two outside each edge (the encoder's ringing, measured at up to 43 on CI), 2.5 on average; a rectangle one pixel out of place still fails. The engine workflow runs it after the engine build with `STUDIO_BUNDLED_RENDER=1` (a missing engine then fails instead of skipping), with the runner's Google Chrome as the worker's browser (`FRAMELEAF_STUDIO_CHROMIUM`; the machine-learning image ships Debian's Chromium or Google Chrome, because Playwright's Chromium cannot encode H.264), and keeps the file it rendered.

@@ -89,7 +89,7 @@
     display: block;
     flex: 1;
     min-width: 0;
-    padding: 10px var(--fl-space-3);
+    padding: var(--fl-space-3);
     overflow: hidden;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -99,7 +99,7 @@
     white-space: nowrap;
   }
   output.is-code {
-    padding-block: 13px;
+    padding-block: var(--fl-space-4);
     font-size: 17px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
