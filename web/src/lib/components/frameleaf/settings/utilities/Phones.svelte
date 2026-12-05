@@ -408,7 +408,7 @@
     font-size: var(--fl-font-small);
   }
   .numbers dd {
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     font-size: var(--fl-font-title);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -482,7 +482,7 @@
     grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) minmax(0, 1.2fr);
     align-items: center;
     gap: var(--fl-space-4);
-    padding: 14px var(--fl-space-4);
+    padding: var(--fl-space-4);
     border-top: 1px solid var(--fl-border);
     font-variant-numeric: tabular-nums;
   }

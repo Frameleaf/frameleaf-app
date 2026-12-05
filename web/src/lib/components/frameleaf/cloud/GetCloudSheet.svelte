@@ -852,7 +852,7 @@
 
 <style>
   .gc-lead {
-    margin: 0 0 14px;
+    margin: 0 0 var(--fl-space-4);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.5;
@@ -877,7 +877,7 @@
   .gc-link-step {
     display: grid;
     gap: var(--fl-space-3);
-    margin-bottom: 14px;
+    margin-bottom: var(--fl-space-4);
   }
   .gc-actions {
     display: flex;
@@ -897,7 +897,7 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--fl-space-3);
-    padding: 14px var(--fl-space-4);
+    padding: var(--fl-space-4);
   }
   .gc-steps > li + li {
     border-top: 1px solid var(--fl-border);
@@ -934,7 +934,7 @@
     line-height: 1.45;
   }
   .gc-pill {
-    padding: 2px 9px;
+    padding: var(--fl-space-half) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-border);
     color: var(--fl-muted);
@@ -1008,7 +1008,7 @@
     background: color-mix(in srgb, var(--fl-accent) 18%, transparent);
   }
   .gc-note {
-    margin: 14px 0 0;
+    margin: var(--fl-space-4) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.5;

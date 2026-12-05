@@ -184,7 +184,7 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: var(--fl-space-3);
     background: var(--fl-raised);
     border-inline-start: 2px solid var(--fl-accent);
     padding: var(--fl-space-3);

@@ -708,11 +708,11 @@
   .an-dashboard {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
-    margin-bottom: 18px;
+    gap: var(--fl-space-5);
+    margin-bottom: var(--fl-space-5);
   }
   .an-dashboard :global(.data-table) {
-    margin-top: 14px;
+    margin-top: var(--fl-space-4);
   }
   .an-dashboard :global(.data-table + .data-table) {
     margin-top: 0;
@@ -739,7 +739,7 @@
     margin: 0;
   }
   .an-subhead {
-    margin: 22px 0 10px;
+    margin: var(--fl-space-6) 0 var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 11px;
     font-weight: 600;
@@ -753,7 +753,7 @@
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
     align-items: end;
-    gap: min(6px, 1%);
+    gap: min(var(--fl-space-2), 1%);
     height: 220px;
     container-type: inline-size;
   }
@@ -799,7 +799,7 @@
     opacity: 1;
   }
   .an-year .label {
-    margin-top: 6px;
+    margin-top: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 11px;
     font-variant-numeric: var(--fl-numeric);
@@ -819,7 +819,7 @@
     display: grid;
     grid-template-columns: 34px repeat(24, minmax(0, 1fr));
     align-items: center;
-    gap: 3px;
+    gap: var(--fl-space-1);
   }
   .an-punch .hour {
     color: var(--fl-muted);
@@ -848,13 +848,13 @@
     flex-direction: row;
     align-items: center;
     gap: var(--fl-space-2);
-    margin: -6px 0 14px;
+    margin: calc(-1 * var(--fl-space-2)) 0 var(--fl-space-4);
     color: var(--fl-muted);
     font-size: 12px;
   }
   .an-inline-select select {
     width: auto;
-    padding: 5px 28px 5px 9px;
+    padding: var(--fl-space-2) var(--fl-space-8) var(--fl-space-2) var(--fl-space-3);
     color: var(--fl-text);
     background: var(--fl-canvas);
     border: 1px solid var(--fl-border);
@@ -871,7 +871,7 @@
     grid-template-rows: repeat(7, auto);
     grid-auto-columns: minmax(10px, 1fr);
     grid-auto-flow: column;
-    gap: 3px;
+    gap: var(--fl-space-1);
     min-width: calc(var(--weeks) * 13px);
     /* A year of weeks fills the panel; a short range keeps its squares small. */
     max-width: calc(var(--weeks) * 30px);
@@ -905,7 +905,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--fl-space-1);
-    margin-top: 10px;
+    margin-top: var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 11px;
   }
@@ -936,7 +936,7 @@
     background: var(--an-4);
   }
   .an-focal small {
-    margin-top: 6px;
+    margin-top: var(--fl-space-2);
     overflow: hidden;
     color: var(--fl-muted);
     font-size: 10.5px;
@@ -949,15 +949,15 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--fl-space-2);
-    margin: 14px 0 0;
+    margin: var(--fl-space-4) 0 0;
     padding: 0;
     list-style: none;
   }
   .an-chips li {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-3);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-pill);
     font-size: 12px;
@@ -981,11 +981,11 @@
   .an-mini-stats {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    margin: 22px 0 0;
+    gap: var(--fl-space-3);
+    margin: var(--fl-space-6) 0 0;
   }
   .an-mini-stats > div {
-    padding: var(--fl-space-3) 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-card);
   }
@@ -1004,13 +1004,13 @@
   .an-rings {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: 18px;
+    gap: var(--fl-space-5);
   }
   .an-rings > div {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 12.5px;
     text-align: center;
@@ -1025,7 +1025,7 @@
   .an-record {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: var(--fl-space-1);
     min-width: 0;
     padding: var(--fl-space-4);
     background: var(--fl-raised);

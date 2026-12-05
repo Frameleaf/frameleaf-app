@@ -606,7 +606,7 @@
   .computers {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin: 0 0 var(--fl-space-6);
     padding: 0;
     list-style: none;
@@ -617,7 +617,7 @@
     grid-template-columns: auto minmax(96px, 1fr) auto;
     grid-template-rows: auto auto;
     align-items: center;
-    gap: 10px var(--fl-space-3);
+    gap: var(--fl-space-3) var(--fl-space-3);
     padding: var(--fl-space-4);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
@@ -656,7 +656,7 @@
   .computer-status {
     display: grid;
     justify-items: end;
-    gap: 2px;
+    gap: var(--fl-space-half);
     max-width: 168px;
     text-align: end;
   }

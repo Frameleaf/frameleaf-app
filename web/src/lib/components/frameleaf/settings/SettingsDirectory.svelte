@@ -185,7 +185,7 @@
   }
   .cc-directory-scope {
     grid-column: 4;
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     color: var(--fl-muted);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-pill);

@@ -304,7 +304,7 @@
   .legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 18px;
+    gap: var(--fl-space-2) var(--fl-space-5);
     padding-top: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 11px;
@@ -312,7 +312,7 @@
   .legend span {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .swatch {
     display: inline-block;
@@ -328,7 +328,7 @@
     display: inline-block;
     width: 14px;
     border-top: 1px dotted var(--fl-muted);
-    margin-inline-end: 6px;
+    margin-inline-end: var(--fl-space-2);
     vertical-align: middle;
   }
 </style>
