@@ -2,8 +2,8 @@
   "limits": {
     "/": 457510,
     "/(user)/activity": 712914,
-    "/(user)/albums": 762656,
-    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 997712,
+    "/(user)/albums": 778056,
+    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1018445,
     "/(user)/albums/cleanup": 691203,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 867333,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 871646,
@@ -253,6 +253,18 @@
       "removed": 0,
       "routes": {
         "messages/boards": 374
+      }
+    },
+    {
+      "date": "2026-12-05",
+      "reason": "FL-846: Move to album and Transfer ownership in the album menus and selection bar (dialogs load lazily)",
+      "raised": 2,
+      "bytes": 36133,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "/(user)/albums": 15400,
+        "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 20733
       }
     }
   ]
