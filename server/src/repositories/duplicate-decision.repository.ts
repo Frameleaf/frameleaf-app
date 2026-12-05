@@ -5,6 +5,7 @@ import { AssetStatus, AssetVisibility, MediaOperationBulkAction, MediaOperationK
 import { lockDuplicateOwner } from 'src/repositories/duplicate.repository.js';
 import { DB } from 'src/schema/index.js';
 import { DuplicateDecisionTable } from 'src/schema/tables/duplicate-decision.table.js';
+import { DuplicateReviewSummaryTable } from 'src/schema/tables/duplicate-review-summary.table.js';
 import { anyUuid, asUuid, withDefaultVisibility } from 'src/utils/database.js';
 import { ACTIVE_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
@@ -17,6 +18,12 @@ export type DuplicateDecision = Selectable<DuplicateDecisionTable>;
 const toJson = <T>(value: T) => sql<T>`${JSON.stringify(value)}::text::jsonb`;
 
 /** One member of a duplicate group, as the review reads it: who owns it and nothing else. */
+/**
+ * FL-1907: the review figures table, typed on its own. ponytail: kept out of `DB`, because one more table there
+ * takes the server over TypeScript's union limit (TS2590); move it into `DB` once that ceiling is dealt with.
+ */
+type ReviewSummaryDB = { duplicate_review_summary: DuplicateReviewSummaryTable };
+
 export type DuplicateGroupMember = { id: string; duplicateId: string; ownerId: string };
 
 /** Where one photo stands when a decision or its undo reaches it. */
@@ -92,7 +99,7 @@ export class DuplicateDecisionRepository {
 
   /** FL-1907: what each of the owner's duplicate groups adds to the review's figures, as last built. */
   getReviewSummaries(ownerId: string) {
-    return this.db
+    return (this.db as unknown as Kysely<ReviewSummaryDB>)
       .selectFrom('duplicate_review_summary')
       .select(['duplicateId', 'memberKey', 'same', 'suggestable', 'removeCount', 'removeBytes', 'computedAt'])
       .where('ownerId', '=', asUuid(ownerId))
@@ -100,11 +107,11 @@ export class DuplicateDecisionRepository {
   }
 
   /** FL-1907: store what these groups add to the review's figures, as just built. */
-  async saveReviewSummaries(rows: Insertable<DB['duplicate_review_summary']>[]): Promise<void> {
+  async saveReviewSummaries(rows: Insertable<DuplicateReviewSummaryTable>[]): Promise<void> {
     if (rows.length === 0) {
       return;
     }
-    await this.db
+    await (this.db as unknown as Kysely<ReviewSummaryDB>)
       .insertInto('duplicate_review_summary')
       .values(rows)
       .onConflict((oc) =>
@@ -122,7 +129,7 @@ export class DuplicateDecisionRepository {
 
   /** FL-1907: forget the stored figures of the owner's groups that are no longer reviewed. */
   async deleteReviewSummariesExcept(ownerId: string, duplicateIds: string[]): Promise<void> {
-    await this.db
+    await (this.db as unknown as Kysely<ReviewSummaryDB>)
       .deleteFrom('duplicate_review_summary')
       .where('ownerId', '=', asUuid(ownerId))
       .$if(duplicateIds.length > 0, (qb) => qb.where('duplicateId', '!=', sql<string>`all(${duplicateIds}::uuid[])`))

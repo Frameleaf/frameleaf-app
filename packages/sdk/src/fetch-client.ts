@@ -11087,6 +11087,24 @@ export type DuplicateReviewGroupDto = {
     /** Size of the originals shown, in bytes */
     totalBytes: number;
 };
+export type DuplicateReviewLaneDto = {
+    /** Groups in the lane this session may decide */
+    editable: number;
+    /** Groups in the lane */
+    groups: number;
+};
+export type DuplicateReviewSummaryDto = {
+    /** Bursts and look-alikes */
+    alike: DuplicateReviewLaneDto;
+    /** Size of those copies, in bytes */
+    bestBytes: number;
+    /** Copies those groups would remove */
+    bestCopies: number;
+    /** Groups "Keep best copy in all" decides: copies with one suggested keeper and nothing to look at closer */
+    bestGroups: number;
+    /** Copies of one photo */
+    same: DuplicateReviewLaneDto;
+};
 export type EagleImportResponseDto = {
     already: number;
     collections: number;
@@ -24421,7 +24439,7 @@ export type FolderAssetsDto = {
     after?: string;
     /** Folder path */
     path: string;
-    /** Most assets to return. With it the folder is read a page at a time, in asset ID order: a page shorter than this is the last one. Without it every asset is returned, in file name order. */
+    /** Most assets to return. With it the folder is read a page at a time, in file name order (numbers by value, then asset ID): a page shorter than this is the last one. Without it every asset is returned, in file name order. */
     take?: number;
 };
 export type FoundFileListDto = {
@@ -34982,6 +35000,17 @@ export function getDuplicateReview({ after, take }: {
         after,
         take
     }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Retrieve the duplicate review figures
+ */
+export function getDuplicateReviewSummary(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DuplicateReviewSummaryDto;
+    }>("/duplicates/review/summary", {
         ...opts
     }));
 }

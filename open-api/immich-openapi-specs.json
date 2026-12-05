@@ -34652,6 +34652,52 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/duplicates/review/summary": {
+      "get": {
+        "description": "How many groups each lane of the review holds and how many this session may decide, and what \"Keep best copy in all\" would decide and remove, over every group: for a client that reads the review a page at a time.",
+        "operationId": "getDuplicateReviewSummary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateReviewSummaryDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve the duplicate review figures",
+        "tags": [
+          "Duplicates"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "duplicate.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/duplicates/{id}": {
       "delete": {
         "description": "Dismiss a duplicate group by its ID, unlinking all assets in the group without deleting them.",
@@ -83218,7 +83264,7 @@
             "name": "take",
             "required": false,
             "in": "query",
-            "description": "Most assets to return. With it the folder is read a page at a time, in asset ID order: a page shorter than this is the last one. Without it every asset is returned, in file name order.",
+            "description": "Most assets to return. With it the folder is read a page at a time, in file name order (numbers by value, then asset ID): a page shorter than this is the last one. Without it every asset is returned, in file name order.",
             "schema": {
               "minimum": 1,
               "maximum": 1000,
@@ -83272,7 +83318,7 @@
           {
             "version": "v3.5.0",
             "state": "Updated",
-            "description": "Added take and after, to read a folder a page at a time"
+            "description": "Added take and after, to read a folder a page at a time, in file name order"
           }
         ],
         "x-immich-permission": "folder.read",
@@ -116855,6 +116901,27 @@
         ],
         "type": "object"
       },
+      "DuplicateReviewLaneDto": {
+        "properties": {
+          "editable": {
+            "description": "Groups in the lane this session may decide",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "groups": {
+            "description": "Groups in the lane",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "editable",
+          "groups"
+        ],
+        "type": "object"
+      },
       "DuplicateReviewPageDto": {
         "properties": {
           "after": {
@@ -116890,6 +116957,44 @@
         "required": [
           "assetId",
           "reasons"
+        ],
+        "type": "object"
+      },
+      "DuplicateReviewSummaryDto": {
+        "properties": {
+          "alike": {
+            "$ref": "#/components/schemas/DuplicateReviewLaneDto",
+            "description": "Bursts and look-alikes"
+          },
+          "bestBytes": {
+            "description": "Size of those copies, in bytes",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bestCopies": {
+            "description": "Copies those groups would remove",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bestGroups": {
+            "description": "Groups \"Keep best copy in all\" decides: copies with one suggested keeper and nothing to look at closer",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "same": {
+            "$ref": "#/components/schemas/DuplicateReviewLaneDto",
+            "description": "Copies of one photo"
+          }
+        },
+        "required": [
+          "alike",
+          "bestBytes",
+          "bestCopies",
+          "bestGroups",
+          "same"
         ],
         "type": "object"
       },
@@ -119123,7 +119228,7 @@
             "type": "string"
           },
           "take": {
-            "description": "Most assets to return. With it the folder is read a page at a time, in asset ID order: a page shorter than this is the last one. Without it every asset is returned, in file name order.",
+            "description": "Most assets to return. With it the folder is read a page at a time, in file name order (numbers by value, then asset ID): a page shorter than this is the last one. Without it every asset is returned, in file name order.",
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"

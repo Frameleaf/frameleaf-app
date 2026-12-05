@@ -898,7 +898,6 @@ export interface DB extends QueueDatabase {
   ocr_search: OcrSearchTable;
 
   duplicate_decision: DuplicateDecisionTable;
-  duplicate_review_summary: DuplicateReviewSummaryTable;
 
   face_search: FaceSearchTable;
 
