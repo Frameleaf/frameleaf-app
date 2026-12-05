@@ -91,10 +91,25 @@ describe(UserService.name, () => {
       const { user: user2 } = await ctx.newUser();
       const auth = factory.auth({ user: user1 });
 
+      // FL-1871: a member sees their own address, and only names for everyone else.
       await expect(sut.search(auth)).resolves.toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ email: user1.email }),
-          expect.objectContaining({ email: user2.email }),
+          expect.objectContaining({ id: user1.id, email: user1.email }),
+          expect.objectContaining({ id: user2.id, email: '' }),
+        ]),
+      );
+    });
+
+    it('should give administrators every address', async () => {
+      const { sut, ctx } = setup();
+      const { user: admin } = await ctx.newUser({ isAdmin: true });
+      const { user: user2 } = await ctx.newUser();
+      const auth = factory.auth({ user: { id: admin.id, isAdmin: true } });
+
+      await expect(sut.search(auth)).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: admin.id, email: admin.email }),
+          expect.objectContaining({ id: user2.id, email: user2.email }),
         ]),
       );
     });
