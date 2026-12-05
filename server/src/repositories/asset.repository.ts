@@ -77,7 +77,6 @@ import {
   hiddenByOwnerRules,
   hiddenContentAssetIdExists,
   hiddenContentOrOthersRules,
-  hiddenFromOthers,
   inSharedAlbum,
   isMotionOfLockedStill,
   removeUndefinedKeys,
@@ -3002,11 +3001,12 @@ export class AssetRepository {
 
   /**
    * FL-786: `userId`'s own hearts on items someone else owns, with each shared space or album (one `userId` is a member
-   * of) that holds them, newest first. Only what Favourites lists: not trashed, not Locked, and never an item that
-   * matches its owner's Locked rules (FL-446). An item in several of them comes once per place.
+   * of) that holds them, newest first. Only what Favourites lists: not trashed, not Locked (`asset_lock`), never an item
+   * that matches its owner's Locked rules (FL-446), and never one the viewer's own session hides (`options`). An item
+   * in several of them comes once per place.
    */
-  getSharedFavoritePlaces(userId: string) {
-    return this.db
+  getSharedFavoritePlaces(userId: string, options: HiddenContentQueryOptions = {}) {
+    const query = this.db
       .selectFrom('asset_favorite')
       .innerJoin('asset', 'asset.id', 'asset_favorite.assetId')
       .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
@@ -3025,16 +3025,17 @@ export class AssetRepository {
         'album.id as albumId',
         'album.albumName as name',
         'album.kind as kind',
+        'album_owner.id as ownerId',
         'album_owner.name as ownerName',
       ])
       .where('asset_favorite.userId', '=', asUuid(userId))
       .where('asset.ownerId', '!=', asUuid(userId))
       .where('asset.deletedAt', 'is', null)
-      .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
-      .where(sql<boolean>`not ${hiddenFromOthers(userId)}`)
+      .where(visibilityIn([AssetVisibility.Timeline, AssetVisibility.Archive]))
+      .where(isNotLocked('asset'))
       .orderBy('asset.fileCreatedAt', 'desc')
-      .orderBy('asset.id', 'desc')
-      .execute();
+      .orderBy('asset.id', 'desc');
+    return withHiddenContentFilter(query, { ...options, othersRulesViewerId: userId }).execute();
   }
 
   /** FL-786: set or clear `userId`'s own heart on items someone else owns. */

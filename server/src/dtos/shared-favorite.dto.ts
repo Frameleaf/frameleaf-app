@@ -11,6 +11,7 @@ const SharedFavoriteGroupSchema = z
     albumId: z.uuidv4().describe('The shared space or album the items are seen through'),
     name: z.string().describe('Its name'),
     isSpace: z.boolean().describe('True for a shared space, false for a shared album'),
+    ownerId: z.uuidv4().describe('The person who shares it: the caller, for a space or album of their own'),
     ownerName: z.string().describe('Name of the person who shares it'),
     assetIds: z
       .array(z.uuidv4())

@@ -1861,6 +1861,7 @@ describe(AssetService.name, () => {
         albumId,
         name,
         kind,
+        ownerId: `${ownerName}-id`,
         ownerName,
       });
       mocks.asset.getSharedFavoritePlaces.mockResolvedValue([
@@ -1874,11 +1875,25 @@ describe(AssetService.name, () => {
       await expect(sut.getSharedFavorites(authStub.user1)).resolves.toEqual({
         total: 3,
         groups: [
-          { albumId: space, name: 'Family Space', isSpace: true, ownerName: 'Taylor', assetIds: [a, b] },
-          { albumId: otherAlbum, name: 'Lake days', isSpace: false, ownerName: 'Jamie', assetIds: [c] },
+          {
+            albumId: space,
+            name: 'Family Space',
+            isSpace: true,
+            ownerId: 'Taylor-id',
+            ownerName: 'Taylor',
+            assetIds: [a, b],
+          },
+          {
+            albumId: otherAlbum,
+            name: 'Lake days',
+            isSpace: false,
+            ownerId: 'Jamie-id',
+            ownerName: 'Jamie',
+            assetIds: [c],
+          },
         ],
       });
-      expect(mocks.asset.getSharedFavoritePlaces).toHaveBeenCalledWith(authStub.user1.user.id);
+      expect(mocks.asset.getSharedFavoritePlaces).toHaveBeenCalledWith(authStub.user1.user.id, expect.any(Object));
     });
 
     it('lists nothing when the caller has no hearts on shared items', async () => {

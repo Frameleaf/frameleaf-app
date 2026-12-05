@@ -184,7 +184,7 @@ export class AssetService extends BaseService {
    * or album they see each through. Spaces come first, then albums, each by name; an item in several shows in the first.
    */
   async getSharedFavorites(auth: AuthDto): Promise<SharedFavoritesResponseDto> {
-    const rows = await this.assetRepository.getSharedFavoritePlaces(auth.user.id);
+    const rows = await this.assetRepository.getSharedFavoritePlaces(auth.user.id, getHiddenContentQueryOptions(auth));
     const groups = new Map<string, SharedFavoriteGroupDto & { ids: string[] }>();
     for (const row of rows) {
       let group = groups.get(row.albumId);
@@ -193,6 +193,7 @@ export class AssetService extends BaseService {
           albumId: row.albumId,
           name: row.name,
           isSpace: row.kind === AlbumKind.Space,
+          ownerId: row.ownerId,
           ownerName: row.ownerName,
           assetIds: [],
           ids: [],

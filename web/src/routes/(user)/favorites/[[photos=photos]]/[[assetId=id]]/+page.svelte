@@ -11,6 +11,7 @@
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { navigate } from '$lib/utils/navigation';
+  import { getSharedFavorites, type SharedFavoritesResponseDto } from '@frameleaf/sdk';
   import { mdiHeartOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
@@ -38,9 +39,35 @@
 
   let timelineManager = $state<TimelineManager>() as TimelineManager;
   let viewerInvisible = $state(false);
-  let sharedTotal = $state<number>();
+  let shared = $state<SharedFavoritesResponseDto>();
+  let sharedFailed = $state(false);
+  let attempt = $state(0);
+  // undefined while the hearts on shared items load; 0 when there are none or they did not load (the section says so)
+  const sharedTotal = $derived(sharedFailed ? 0 : shared?.total);
   const options = { isFavorite: true, withStacked: true, withSharedFavorites: false };
   const mine = $derived(timelineManager?.isInitialized ? timelineManager.assetCount : undefined);
+
+  $effect(() => {
+    void attempt;
+    let active = true;
+    sharedFailed = false;
+    shared = undefined;
+    void (async () => {
+      try {
+        const answer = await getSharedFavorites();
+        if (active) {
+          shared = answer;
+        }
+      } catch {
+        if (active) {
+          sharedFailed = true;
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  });
 </script>
 
 <UserPageLayout scrollbar={false}>
@@ -65,8 +92,8 @@
     {/snippet}
 
     {#snippet empty()}
-      <!-- With hearts on shared items below, an empty "Yours" needs no empty page of its own. -->
-      {#if !sharedTotal}
+      <!-- With hearts on shared items below, an empty "Yours" needs no empty page of its own. While they load, wait. -->
+      {#if sharedTotal === 0}
         <LibraryEmptyState
           icon={mdiHeartOutline}
           title={$t('frameleaf_favorites_empty_title')}
@@ -77,7 +104,7 @@
 
     {#snippet footer()}
       <div class="fl-favorites-shared">
-        <SharedFavorites onTotal={(total) => (sharedTotal = total)} />
+        <SharedFavorites {shared} failed={sharedFailed} onRetry={() => attempt++} />
       </div>
     {/snippet}
 

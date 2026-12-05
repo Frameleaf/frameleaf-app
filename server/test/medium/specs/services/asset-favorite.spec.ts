@@ -1,4 +1,5 @@
 import { Kysely } from 'kysely';
+import { AssetLockReason } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -107,8 +108,19 @@ describe('personal favourites on shared items (FL-786)', () => {
     await expect(favourites()).resolves.toEqual(expect.arrayContaining([mine.id, theirs.id]));
     await expect(favourites(false)).resolves.toEqual([mine.id]);
     await expect(assets.getSharedFavoritePlaces(member.id)).resolves.toEqual([
-      expect.objectContaining({ assetId: theirs.id, albumId: album.id, name: 'Family', ownerName: 'Taylor' }),
+      expect.objectContaining({
+        assetId: theirs.id,
+        albumId: album.id,
+        name: 'Family',
+        ownerId: owner.id,
+        ownerName: 'Taylor',
+      }),
     ]);
+    // an item its owner locks leaves the list, and comes back when unlocked
+    await db.insertInto('asset_lock').values({ assetId: theirs.id, reason: AssetLockReason.Marked }).execute();
+    await expect(assets.getSharedFavoritePlaces(member.id)).resolves.toEqual([]);
+    await db.deleteFrom('asset_lock').where('assetId', '=', theirs.id).execute();
+    await expect(assets.getSharedFavoritePlaces(member.id)).resolves.toHaveLength(1);
     // the owner has no hearts on shared items; a member who leaves sees none
     await expect(assets.getSharedFavoritePlaces(owner.id)).resolves.toEqual([]);
     await db.deleteFrom('album_user').where('albumId', '=', album.id).where('userId', '=', member.id).execute();

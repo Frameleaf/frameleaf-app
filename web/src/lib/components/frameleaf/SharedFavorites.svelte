@@ -7,49 +7,35 @@
    * Each tile opens the item where it lives (the space's or the album's own viewer), where the heart can be cleared.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
-  import { AssetMediaSize, getSharedFavorites, type SharedFavoritesResponseDto } from '@frameleaf/sdk';
+  import { AssetMediaSize, type SharedFavoriteGroupDto, type SharedFavoritesResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiHeart, mdiHomeHeart, mdiImageAlbum } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   type Props = {
-    /** How many items are listed, once loaded; undefined while loading or after a failure. */
-    onTotal?: (total: number | undefined) => void;
+    /** What `GET /assets/favorites/shared` answered; undefined while it loads. */
+    shared?: SharedFavoritesResponseDto;
+    /** It did not load. */
+    failed?: boolean;
+    onRetry: () => void;
   };
 
-  let { onTotal }: Props = $props();
+  let { shared, failed = false, onRetry }: Props = $props();
 
-  let shared = $state<SharedFavoritesResponseDto>();
-  let failed = $state(false);
-  let attempt = $state(0);
-
-  $effect(() => {
-    void attempt;
-    let active = true;
-    failed = false;
-    shared = undefined;
-    void (async () => {
-      try {
-        const answer = await getSharedFavorites();
-        if (active) {
-          shared = answer;
-        }
-      } catch {
-        if (active) {
-          failed = true;
-        }
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  });
-
-  $effect(() => {
-    onTotal?.(shared?.total);
-  });
+  const byLine = (group: SharedFavoriteGroupDto) => {
+    const mine = authManager.authenticated && group.ownerId === authManager.user.id;
+    if (group.isSpace) {
+      return mine
+        ? $t('frameleaf_favorites_shared_space_yours')
+        : $t('frameleaf_favorites_shared_space_by', { values: { name: group.ownerName } });
+    }
+    return mine
+      ? $t('frameleaf_favorites_shared_album_yours')
+      : $t('frameleaf_favorites_shared_album_by', { values: { name: group.ownerName } });
+  };
 
   const hrefFor = (albumId: string, isSpace: boolean, assetId: string) =>
     isSpace ? Route.viewSharedSpaceAsset({ spaceId: albumId, assetId }) : Route.viewAlbumAsset({ albumId, assetId });
@@ -65,7 +51,7 @@
     <div class="fl-shared-favorites-problem" role="alert">
       <strong>{$t('frameleaf_favorites_shared_error_title')}</strong>
       <p>{$t('frameleaf_favorites_shared_error')}</p>
-      <Button onclick={() => attempt++}>{$t('frameleaf_favorites_shared_retry')}</Button>
+      <Button onclick={onRetry}>{$t('frameleaf_favorites_shared_retry')}</Button>
     </div>
   {:else if !shared}
     <div class="fl-shared-favorites-grid" aria-busy="true" aria-label={$t('loading')}>
@@ -81,9 +67,7 @@
         <Icon icon={group.isSpace ? mdiHomeHeart : mdiImageAlbum} size="18" aria-hidden={true} />
         {group.name}
         <small>
-          {$t(group.isSpace ? 'frameleaf_favorites_shared_space_by' : 'frameleaf_favorites_shared_album_by', {
-            values: { name: group.ownerName },
-          })} · {$t('items_count', { values: { count: group.assetIds.length } })}
+          {byLine(group)} · {$t('items_count', { values: { count: group.assetIds.length } })}
         </small>
       </h3>
       <ul class="fl-shared-favorites-grid">

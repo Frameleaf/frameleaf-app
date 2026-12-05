@@ -7193,6 +7193,8 @@ export type SharedFavoriteGroupDto = {
     isSpace: boolean;
     /** Its name */
     name: string;
+    /** The person who shares it: the caller, for a space or album of their own */
+    ownerId: string;
     /** Name of the person who shares it */
     ownerName: string;
 };

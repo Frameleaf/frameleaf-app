@@ -177359,6 +177359,12 @@
             "description": "Its name",
             "type": "string"
           },
+          "ownerId": {
+            "description": "The person who shares it: the caller, for a space or album of their own",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
           "ownerName": {
             "description": "Name of the person who shares it",
             "type": "string"
@@ -177369,6 +177375,7 @@
           "assetIds",
           "isSpace",
           "name",
+          "ownerId",
           "ownerName"
         ],
         "type": "object"
