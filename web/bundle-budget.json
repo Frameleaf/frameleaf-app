@@ -256,11 +256,11 @@
       }
     },
     {
-      "date": "2026-12-05",
-      "reason": "FL-846: Move to album and Transfer ownership in the album menus and selection bar (dialogs load lazily)",
-      "raised": 2,
-      "bytes": 36133,
       "added": 0,
+      "bytes": 36133,
+      "date": "2026-12-05",
+      "raised": 2,
+      "reason": "FL-846: Move to album and Transfer ownership in the album menus and selection bar (dialogs load lazily)",
       "removed": 0,
       "routes": {
         "/(user)/albums": 15400,
