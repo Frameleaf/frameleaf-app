@@ -10120,7 +10120,7 @@
   "frameleaf_generate_cloud_refused_text": "Frameleaf Cloud non è pronto per questo al momento. Controlla le impostazioni.",
   "frameleaf_generate_cloud_title": "{tool} su Frameleaf Cloud",
   "frameleaf_generate_cloud_unknown": "Al momento non è possibile controllare la modifica",
-  "frameleaf_generate_cloud_unknown_text": "Continua su Frameleaf Cloud e Frameleaf continua a controllare. Attività mostra il lavoro e quanto costa. Interrompi ha effetto appena è raggiungibile.",
+  "frameleaf_generate_cloud_unknown_text": "Potrebbe essere ancora in corso su Frameleaf Cloud, e Frameleaf continua a controllare. Attività mostra il lavoro e quanto costa. Interrompi ha effetto appena è raggiungibile.",
   "frameleaf_generate_compare": "Confronta con la versione precedente",
   "frameleaf_generate_describe_label": "Cosa deve cambiare?",
   "frameleaf_generate_describe_placeholder": "Per esempio: rimuovi le auto",

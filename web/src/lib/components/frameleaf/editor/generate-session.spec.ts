@@ -95,13 +95,67 @@ describe('GenerateSession (FL-945)', () => {
     const switching = session.setMode('extend');
     await vi.advanceTimersByTimeAsync(0);
     // the try is still the working version until the revert is done; the server refuses to remove it before
-    expect(revertAssetDevelop).toHaveBeenCalledWith({ id: 'asset', assetDevelopRevertDto: { revisionId: 'before' } });
+    expect(revertAssetDevelop).toHaveBeenCalledWith({
+      id: 'asset',
+      assetDevelopRevertDto: expect.objectContaining({ revisionId: 'before' }),
+    });
     expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
     reverted();
     await switching;
     expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
     expect(session.mode).toBe('extend');
     expect(session.tries).toEqual([]);
+  });
+
+  it('puts the version before back only while one of its tries is still the working version', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    await runTo(edit('two', AssetDevelopRevisionStatus.Rendered));
+    await session.discard();
+    // a version saved elsewhere meanwhile is not one of them, so the server keeps it
+    expect(revertAssetDevelop).toHaveBeenCalledWith({
+      id: 'asset',
+      assetDevelopRevertDto: { revisionId: 'before', onlyIfCurrent: ['rev-one', 'rev-two'] },
+    });
+  });
+
+  it('gives up on a Cloud job removed elsewhere before it was found', async () => {
+    await session.cloudConfirmed('rev-cloud');
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 6);
+    expect(session.phase).toBe('failed');
+    expect(vi.mocked(getAssetGenerativeEdits).mock.calls.length).toBeLessThanOrEqual(6);
+  });
+
+  it('a Cloud job confirmed after Generate was left is stopped and removed when found', async () => {
+    await session.close();
+    vi.mocked(getAssetGenerativeEdits).mockResolvedValue({
+      generativeDestinations: [],
+      edits: [
+        { ...edit('cloud', AssetDevelopRevisionStatus.Rendering), revisionId: 'rev-cloud', destination: 'cloud' },
+      ],
+    });
+    vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('cloud', AssetDevelopRevisionStatus.Rendering));
+    vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('cloud', AssetDevelopRevisionStatus.Cancelled));
+    await session.cloudConfirmed('rev-cloud');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cancelAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'cloud' });
+    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'cloud' });
+    expect(session.unsaved).toBe(false);
+  });
+
+  it('on leaving, asks again when putting the version back fails, then removes the tries', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
+    vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendering));
+    await session.start('ignored');
+    vi.mocked(cancelAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Cancelled));
+    vi.mocked(revertAssetDevelop).mockRejectedValueOnce(new Error('offline'));
+    await session.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 10);
+    expect(revertAssetDevelop).toHaveBeenCalledTimes(2);
+    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
+    expect(session.unsaved).toBe(false);
   });
 
   it('keeps the baseline of the first accepted try, not of a refused one', async () => {
@@ -112,7 +166,10 @@ describe('GenerateSession (FL-945)', () => {
     await session.start('b');
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
     await session.discard();
-    expect(revertAssetDevelop).toHaveBeenCalledWith({ id: 'asset', assetDevelopRevertDto: { revisionId: 'b' } });
+    expect(revertAssetDevelop).toHaveBeenCalledWith({
+      id: 'asset',
+      assetDevelopRevertDto: expect.objectContaining({ revisionId: 'b' }),
+    });
   });
 
   it('removes a failed try with the others, and keeps a removal that failed for Retry', async () => {
@@ -246,7 +303,10 @@ describe('GenerateSession (FL-945)', () => {
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('cloud', AssetDevelopRevisionStatus.Rendered));
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
     // confirmed with the original as the working version: the original is put back
-    expect(revertAssetDevelop).toHaveBeenCalledWith({ id: 'asset', assetDevelopRevertDto: {} });
+    expect(revertAssetDevelop).toHaveBeenCalledWith({
+      id: 'asset',
+      assetDevelopRevertDto: { onlyIfCurrent: ['rev-cloud'] },
+    });
     expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'cloud' });
     expect(session.unsaved).toBe(false);
   });
@@ -269,7 +329,10 @@ describe('GenerateSession (FL-945)', () => {
     accept();
     await starting;
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
-    expect(revertAssetDevelop).toHaveBeenCalledWith({ id: 'asset', assetDevelopRevertDto: { revisionId: 'before' } });
+    expect(revertAssetDevelop).toHaveBeenCalledWith({
+      id: 'asset',
+      assetDevelopRevertDto: expect.objectContaining({ revisionId: 'before' }),
+    });
     expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
     expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'two' });
     expect(session.unsaved).toBe(false);
@@ -286,7 +349,10 @@ describe('GenerateSession (FL-945)', () => {
     // it finished anyway, and became the working version
     vi.mocked(getAssetGenerativeEdit).mockResolvedValue(edit('two', AssetDevelopRevisionStatus.Rendered));
     await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS);
-    expect(revertAssetDevelop).toHaveBeenCalledWith({ id: 'asset', assetDevelopRevertDto: { revisionId: 'before' } });
+    expect(revertAssetDevelop).toHaveBeenCalledWith({
+      id: 'asset',
+      assetDevelopRevertDto: expect.objectContaining({ revisionId: 'before' }),
+    });
     expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
     expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'two' });
     expect(session.unsaved).toBe(false);

@@ -100,6 +100,11 @@ export class GenerateSession {
   private cloudRevision: string | null = null;
   /** Stop was asked for before the Cloud job's edit was found: it is stopped once it is. */
   private stopWanted = false;
+  /** Generate was left: a Cloud job confirmed after that is stopped and removed when it arrives. */
+  private away = false;
+  /** Successful lookups in a row that no longer list the confirmed Cloud job: it was removed elsewhere. */
+  private absent = 0;
+  private exitTimer: ReturnType<typeof setTimeout> | undefined;
   /** A local edit asked for whose answer has not come back yet. */
   private creating = false;
   /** Save, Discard and leaving run one after another, so they never act on the same try at once. */
@@ -246,6 +251,7 @@ export class GenerateSession {
     }
     // provisional until the try is accepted: a refused one leaves no baseline behind
     this.candidate = current;
+    this.away = false;
     if (this.line.runsOn === 'cloud') {
       this.confirming = true;
       return;
@@ -300,6 +306,9 @@ export class GenerateSession {
     this.cloudRevision = revisionId;
     this.stopWanted = false;
     this.misses = 0;
+    this.absent = 0;
+    // confirmed after Generate was left: stopped once found, and cleaned up once it settles
+    this.closing ||= this.away;
     await this.locate();
   }
 
@@ -322,6 +331,15 @@ export class GenerateSession {
         this.cloudRevision = null;
         this.cloudUnknown = false;
         this.follow(edit);
+        return;
+      }
+      // the list was read and the job is not on it: a few times in a row, and it was removed elsewhere
+      if (!edit && this.cloudRevision === revisionId && ++this.absent >= 5) {
+        this.cloudRevision = null;
+        this.cloudUnknown = false;
+        this.misses = 0;
+        this.fail();
+        this.afterSettle();
         return;
       }
     } catch {
@@ -348,10 +366,14 @@ export class GenerateSession {
     // followed first, so a Stop that fails still sees how it ends
     this.poll();
     if (this.closing || this.stopWanted) {
-      this.stopWanted = false;
-      // left while it was being asked for: stop it, and clean up once it settles
-      void this.stop().catch(() => undefined);
+      this.stopAgain();
     }
+  }
+
+  /** Stop asked for before it could be sent, or that failed: sent now, and again at the next read if it fails. */
+  private stopAgain() {
+    this.stopWanted = false;
+    void this.stop().catch(() => (this.stopWanted = true));
   }
 
   private poll() {
@@ -378,6 +400,9 @@ export class GenerateSession {
         return;
       }
       this.running = edit;
+      if (this.stopWanted) {
+        this.stopAgain();
+      }
     } catch (error) {
       if (this.running?.id !== running.id) {
         return;
@@ -482,10 +507,14 @@ export class GenerateSession {
 
   private async discardNow() {
     if (this.tries.length > 0) {
-      // first, so no try is the working version when it is removed
+      // first, so no try is the working version when it is removed; only while one of them is, so a version made
+      // current elsewhere meanwhile stays the working version
       await revertAssetDevelop({
         id: this.asset.id,
-        assetDevelopRevertDto: this.before ? { revisionId: this.before } : {},
+        assetDevelopRevertDto: {
+          ...(this.before && { revisionId: this.before }),
+          onlyIfCurrent: this.tries.map((item) => item.revisionId),
+        },
       });
     }
     this.spent.push(...this.tries.map((item) => item.id));
@@ -527,6 +556,7 @@ export class GenerateSession {
     // after a Save or Discard in progress, so what it kept or removed is seen
     return this.serial(async () => {
       this.closing = true;
+      this.away = true;
       if (this.running) {
         await this.stop();
         return;
@@ -544,8 +574,19 @@ export class GenerateSession {
   private afterSettle() {
     if (this.closing && !this.running && !this.cloudRevision && !this.creating) {
       this.closing = false;
-      void this.discard().catch(() => undefined);
+      this.discardOnExit();
     }
+  }
+
+  /** Nobody is left to press Retry: a failed put-back or removal is asked again a few times, then left in Activity. */
+  private discardOnExit(attempt = 0) {
+    clearTimeout(this.exitTimer);
+    const again = () => {
+      if (attempt < 5) {
+        this.exitTimer = setTimeout(() => this.discardOnExit(attempt + 1), BACKOFF_POLL_MS);
+      }
+    };
+    this.discard().then(() => this.unsaved && again(), again);
   }
 
   private changed() {

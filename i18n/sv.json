@@ -10116,7 +10116,7 @@
   "frameleaf_generate_cloud_refused_text": "Frameleaf Cloud är inte redo för det här just nu. Kontrollera inställningarna.",
   "frameleaf_generate_cloud_title": "{tool} på Frameleaf Cloud",
   "frameleaf_generate_cloud_unknown": "Det går inte att kolla din redigering just nu",
-  "frameleaf_generate_cloud_unknown_text": "Den fortsätter i Frameleaf Cloud, och Frameleaf fortsätter att fråga. Aktivitet visar jobbet och vad det kostar. Stoppa gäller så snart den går att nå.",
+  "frameleaf_generate_cloud_unknown_text": "Den kan fortfarande pågå i Frameleaf Cloud, och Frameleaf fortsätter att fråga. Aktivitet visar jobbet och vad det kostar. Stoppa gäller så snart den går att nå.",
   "frameleaf_generate_compare": "Jämför med versionen innan",
   "frameleaf_generate_describe_label": "Vad ska ändras?",
   "frameleaf_generate_describe_placeholder": "Till exempel: ta bort bilarna",

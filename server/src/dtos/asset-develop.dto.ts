@@ -808,6 +808,13 @@ const AssetDevelopRevertSchema = z
       .uuidv4()
       .optional()
       .describe('Rendered revision to make current again; omitted, the original becomes current'),
+    onlyIfCurrent: z
+      .array(z.uuidv4())
+      .max(64)
+      .optional()
+      .describe(
+        'FL-945: change the working version only while one of these versions is it; otherwise nothing changes, so a version made current elsewhere meanwhile is kept',
+      ),
   })
   .meta({ id: 'AssetDevelopRevertDto' });
 

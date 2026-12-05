@@ -10120,7 +10120,7 @@
   "frameleaf_generate_cloud_refused_text": "Frameleaf Cloud er ikke klar for dette akkurat nå. Sjekk innstillingene.",
   "frameleaf_generate_cloud_title": "{tool} på Frameleaf Cloud",
   "frameleaf_generate_cloud_unknown": "Kan ikke sjekke redigeringen akkurat nå",
-  "frameleaf_generate_cloud_unknown_text": "Den fortsetter i Frameleaf Cloud, og Frameleaf fortsetter å spørre. Aktivitet viser jobben og hva den koster. Stopp trer i kraft så snart den kan nås.",
+  "frameleaf_generate_cloud_unknown_text": "Den kan fortsatt pågå i Frameleaf Cloud, og Frameleaf fortsetter å spørre. Aktivitet viser jobben og hva den koster. Stopp trer i kraft så snart den kan nås.",
   "frameleaf_generate_compare": "Sammenlign med versjonen før",
   "frameleaf_generate_describe_label": "Hva skal endres?",
   "frameleaf_generate_describe_placeholder": "For eksempel: fjern bilene",

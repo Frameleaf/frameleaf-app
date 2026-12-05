@@ -1026,10 +1026,13 @@ describe('QuickEditor', () => {
         ...edit,
         model: 'Qwen-Image-2.1',
         destination: 'local',
+        // a generative version is made outside the recipe renderer, like an external one
         revision: revision({
           id: 'generated',
           status: AssetDevelopRevisionStatus.Rendered,
           label: 'Make the water bluer',
+          kind: AssetDevelopRevisionKind.External,
+          hasPreview: true,
         }),
       });
       vi.mocked(revertAssetDevelop).mockResolvedValue({

@@ -430,10 +430,14 @@ export class AssetDevelopService {
         throw new BadRequestException('Only a rendered version can be made current');
       }
     }
-    if (!(await this.assetDevelopRepository.setCurrent(assetId, dto.revisionId ?? null))) {
+    const result = await this.assetDevelopRepository.setCurrent(assetId, dto.revisionId ?? null, dto.onlyIfCurrent);
+    if (!result) {
       throw new NotFoundException('That version was removed');
     }
-    await this.eventRepository.emit('AssetDevelopCurrentChanged', { assetId });
+    // FL-945: a version made current elsewhere meanwhile stays; the answer shows which one is current
+    if (result !== 'kept') {
+      await this.eventRepository.emit('AssetDevelopCurrentChanged', { assetId });
+    }
     return this.toResponse(assetId);
   }
 

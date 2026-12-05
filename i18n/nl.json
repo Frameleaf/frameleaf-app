@@ -10120,7 +10120,7 @@
   "frameleaf_generate_cloud_refused_text": "Frameleaf Cloud is hier nu niet klaar voor. Controleer de instellingen.",
   "frameleaf_generate_cloud_title": "{tool} op Frameleaf Cloud",
   "frameleaf_generate_cloud_unknown": "Je bewerking is nu niet te controleren",
-  "frameleaf_generate_cloud_unknown_text": "Ze gaat door op Frameleaf Cloud en Frameleaf blijft kijken. Activiteit toont de taak en wat die kost. Stoppen werkt zodra ze bereikbaar is.",
+  "frameleaf_generate_cloud_unknown_text": "Ze loopt mogelijk nog op Frameleaf Cloud, en Frameleaf blijft kijken. Activiteit toont de taak en wat die kost. Stoppen werkt zodra ze bereikbaar is.",
   "frameleaf_generate_compare": "Vergelijken met de vorige versie",
   "frameleaf_generate_describe_label": "Wat moet er veranderen?",
   "frameleaf_generate_describe_placeholder": "Bijvoorbeeld: haal de auto’s weg",

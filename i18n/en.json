@@ -10023,7 +10023,7 @@
   "frameleaf_generate_cloud_refused_text": "Frameleaf Cloud isn’t ready for this right now. Check its settings.",
   "frameleaf_generate_cloud_title": "{tool} on Frameleaf Cloud",
   "frameleaf_generate_cloud_unknown": "Can’t check on your edit right now",
-  "frameleaf_generate_cloud_unknown_text": "It keeps going on Frameleaf Cloud, and Frameleaf keeps asking. Activity shows the job and what it costs. Stop takes effect as soon as it can be reached.",
+  "frameleaf_generate_cloud_unknown_text": "It may still be running on Frameleaf Cloud, and Frameleaf keeps asking. Activity shows the job and what it costs. Stop takes effect as soon as it can be reached.",
   "frameleaf_generate_compare": "Compare with the version before",
   "frameleaf_generate_describe_label": "What should change?",
   "frameleaf_generate_describe_placeholder": "For example: remove the cars",

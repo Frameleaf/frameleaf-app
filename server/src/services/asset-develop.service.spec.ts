@@ -659,7 +659,7 @@ describe(AssetDevelopService.name, () => {
   describe('revert', () => {
     it('makes the original current when no revision is named', async () => {
       await sut.revert(authStub.user1, asset.id, {});
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null);
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, undefined);
       expect(mocks.event.emit).toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
     });
 
@@ -674,7 +674,7 @@ describe(AssetDevelopService.name, () => {
         revisionStub({ id: 'rev', assetId: asset.id, status: AssetDevelopRevisionStatus.Rendered }),
       );
       await sut.revert(authStub.user1, asset.id, { revisionId: 'rev' });
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'rev');
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'rev', undefined);
     });
 
     it('changes nothing when the version was removed meanwhile (FL-945)', async () => {
@@ -685,6 +685,13 @@ describe(AssetDevelopService.name, () => {
       await expect(sut.revert(authStub.user1, asset.id, { revisionId: 'rev' })).rejects.toBeInstanceOf(
         NotFoundException,
       );
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
+    });
+
+    it('keeps a version made current elsewhere when asked to change only while a try is current (FL-945)', async () => {
+      developRepository.setCurrent.mockResolvedValue('kept');
+      await sut.revert(authStub.user1, asset.id, { onlyIfCurrent: ['try'] });
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, ['try']);
       expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
     });
   });

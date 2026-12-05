@@ -10120,7 +10120,7 @@
   "frameleaf_generate_cloud_refused_text": "Frameleaf Cloud no está listo para esto ahora mismo. Revisa sus ajustes.",
   "frameleaf_generate_cloud_title": "{tool} en Frameleaf Cloud",
   "frameleaf_generate_cloud_unknown": "Ahora no se puede comprobar tu edición",
-  "frameleaf_generate_cloud_unknown_text": "Sigue en Frameleaf Cloud y Frameleaf lo sigue comprobando. Actividad muestra el trabajo y lo que cuesta. Detener se aplica en cuanto se pueda contactar.",
+  "frameleaf_generate_cloud_unknown_text": "Puede que siga en marcha en Frameleaf Cloud, y Frameleaf lo sigue comprobando. Actividad muestra el trabajo y lo que cuesta. Detener se aplica en cuanto se pueda contactar.",
   "frameleaf_generate_compare": "Comparar con la versión anterior",
   "frameleaf_generate_describe_label": "¿Qué debería cambiar?",
   "frameleaf_generate_describe_placeholder": "Por ejemplo: quita los coches",

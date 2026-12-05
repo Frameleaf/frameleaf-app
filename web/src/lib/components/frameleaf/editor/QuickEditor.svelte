@@ -578,7 +578,29 @@
   const filterInfo = $derived(cssFilterFor(recipe));
   const rect = $derived(dragRect ?? recipe.crop);
   const cropping = $derived(tool === 'crop');
-  const source = $derived({ w: asset.width || 16, h: asset.height || 9 });
+  /** The Generate version saved last, until the versions are read again. */
+  let savedGenerated = $state<AssetDevelopRevisionResponseDto | null>(null);
+  /**
+   * The version the editor goes on from when its pixels are not the original's (made by Generate or another app): the
+   * stage shows it as made, at its own size, also after the editor is opened again.
+   */
+  const externalBase = $derived(
+    [savedGenerated, ...(develop?.revisions ?? [])].find(
+      (revision) =>
+        !!sourceRevisionId &&
+        revision?.id === sourceRevisionId &&
+        revision.kind === AssetDevelopRevisionKind.External &&
+        revision.hasPreview,
+    ) ?? null,
+  );
+  const serverShown = $derived((!identityTone || hdrEditing) && !!serverPreview && (previewMatches || hdrEditing));
+  // ponytail: an External base is shown as made; adjusting on top of it still renders from the original
+  const baseShown = $derived(!!externalBase && !serverShown && !showingOriginal);
+  const source = $derived(
+    baseShown && externalBase?.width && externalBase.height
+      ? { w: externalBase.width, h: externalBase.height }
+      : { w: asset.width || 16, h: asset.height || 9 },
+  );
 
   /* Generate (FL-945) ------------------------------------------------------ */
   // svelte-ignore state_referenced_locally
@@ -598,8 +620,6 @@
     }
     generateOpen = open;
   });
-  /** The Generate version saved last: its pixels are not the original's, so the stage shows its own preview. */
-  let savedGenerated = $state<AssetDevelopRevisionResponseDto | null>(null);
   /** A try kept by Save: it is the working version, and this editor goes on from it. */
   const generatedSaved = (edit: AssetGenerativeEditResponseDto) => {
     savedGenerated = edit.revision ?? null;
@@ -697,12 +717,11 @@
       : '',
   );
   const afterSrc = $derived.by(() => {
-    if ((!identityTone || hdrEditing) && serverPreview && (previewMatches || hdrEditing)) {
+    if (serverShown && serverPreview) {
       return serverPreview.url;
     }
-    // ponytail: a saved Generate version is shown as made; adjusting on top of it still renders from the original
-    if (savedGenerated && savedGenerated.id === sourceRevisionId) {
-      return developFileUrl(asset.id, savedGenerated.id, AssetDevelopFileKind.Preview, savedGenerated.renderedAt);
+    if (externalBase) {
+      return developFileUrl(asset.id, externalBase.id, AssetDevelopFileKind.Preview, externalBase.renderedAt);
     }
     return originalPreviewUrl;
   });
@@ -1613,7 +1632,7 @@
           <button
             type="button"
             class="ed-tool primary labelled"
-            disabled={saving || !!developError || !!studioAfter}
+            disabled={saving || !!developError || !!studioAfter || generate.phase === 'working'}
             onclick={() => (generateResult ? saveGenerated() : saveVersion())}
             title={$t('frameleaf_editor_save_version_title')}
           >
@@ -1662,7 +1681,7 @@
                   />
                 {/if}
               </div>
-            {:else if tool === 'generate' && generate.mode === 'extend' && generate.box && generate.box.grows !== 'none' && generate.target}
+            {:else if tool === 'generate' && generate.mode === 'extend' && generate.box && generate.box.grows !== 'none' && generate.target && !before}
               <GenerateExtendStage
                 src={afterSrc}
                 alt={asset.originalFileName}

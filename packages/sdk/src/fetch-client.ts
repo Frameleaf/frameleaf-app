@@ -7980,6 +7980,8 @@ export type AssetDevelopPreviewDto = {
     size?: number;
 };
 export type AssetDevelopRevertDto = {
+    /** FL-945: change the working version only while one of these versions is it; otherwise nothing changes, so a version made current elsewhere meanwhile is kept */
+    onlyIfCurrent?: string[];
     /** Rendered revision to make current again; omitted, the original becomes current */
     revisionId?: string;
 };

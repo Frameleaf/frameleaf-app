@@ -594,7 +594,10 @@ describe('generative edit masks (FL-871)', () => {
     // the working version
     await sut.setCurrent(asset.id, tryVersion.id);
     await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBe('in-use');
-    await sut.setCurrent(asset.id, null);
+    // put back only while a try is current: with the try current it is, with the original current nothing changes
+    await expect(sut.setCurrent(asset.id, null, [tryVersion.id])).resolves.toBe(true);
+    await expect(sut.setCurrent(asset.id, tryVersion.id, [tryVersion.id])).resolves.toBe('kept');
+    await expect(sut.get(tryVersion.id)).resolves.toMatchObject({ isCurrent: false });
 
     // a failure to queue its files keeps the try for another attempt
     await expect(

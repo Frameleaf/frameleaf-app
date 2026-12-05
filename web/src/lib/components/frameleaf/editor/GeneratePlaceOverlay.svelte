@@ -51,6 +51,10 @@
       return;
     }
     const { x: dx, y: dy } = local({ x: drag.x, y: drag.y }, { x: event.clientX, y: event.clientY });
+    // a point on the photo's vanishing line has no place on it: the last good placement is kept
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
+      return;
+    }
     const { start } = drag;
     place = clampPlacement(
       drag.resize ? { ...start, w: start.w + dx, h: start.h + dy } : { ...start, x: start.x + dx, y: start.y + dy },

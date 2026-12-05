@@ -640,7 +640,11 @@ export class AssetDevelopRepository {
    * original. One statement pair inside a transaction so the partial unique index never
    * sees two current rows.
    */
-  async setCurrent(assetId: string, revisionId: string | null): Promise<boolean> {
+  /**
+   * Make `revisionId` (null: the original) the working version; false when it was removed meanwhile. With
+   * `onlyIfCurrent`, only while one of those versions is the working version; otherwise nothing changes ('kept').
+   */
+  async setCurrent(assetId: string, revisionId: string | null, onlyIfCurrent?: string[]): Promise<boolean | 'kept'> {
     return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
       // FL-945: a version removed meanwhile (a discarded generative try) is never made current; nothing changes
@@ -653,7 +657,9 @@ export class AssetDevelopRepository {
       const current = await sql<{
         id: string;
       }>`SELECT id FROM ${TABLE} WHERE "assetId"=${assetId}::uuid AND "isCurrent"`.execute(trx);
-      if ((current.rows[0]?.id ?? null) !== revisionId) await this.invalidateBatchConfirmations(trx, assetId);
+      const currentId = current.rows[0]?.id ?? null;
+      if (onlyIfCurrent && !(currentId && onlyIfCurrent.includes(currentId))) return 'kept';
+      if (currentId !== revisionId) await this.invalidateBatchConfirmations(trx, assetId);
       await sql`
         UPDATE ${TABLE} SET "isCurrent" = false, "updatedAt" = now()
         WHERE "assetId" = ${assetId}::uuid AND "isCurrent"
