@@ -525,18 +525,28 @@
     }
   };
 
+  /** Whether every page of the review is read now. */
   const readAll = async () => {
     try {
       await session.loadAll();
     } catch (error_) {
       error = error_ instanceof Error ? error_.message : String(error_);
+      return false;
     }
+    return session.complete;
   };
 
   const keepBestEverywhere = async () => {
     bulkOpen = false;
-    // FL-1907: every group it counts, not only the pages read so far
-    await readAll();
+    // FL-1907: every group it counts, not only the pages read so far. A read that failed shows its error; one
+    // a refresh cut short asks again, with the counts as they now stand.
+    if (!(await readAll())) {
+      if (!error) {
+        bulkOpen = true;
+        void readAll();
+      }
+      return;
+    }
     decide('suggested', bestTargets);
   };
 

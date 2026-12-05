@@ -85,8 +85,11 @@ export class ViewRepository {
     // relative one keeps matching a folder of that name wherever it is.
     const absolute = partialPath.startsWith('/');
     const prefix = absolute ? '' : '%';
-    // ICU's numeric collation, as `localeCompare(…, { numeric: true })` in the browser
-    const name = sql`${sql.ref('asset.originalFileName')} collate "fl_natural"`;
+    // the file name from the path, as the unpaged read orders by, in ICU's numeric collation, as
+    // `localeCompare(…, { numeric: true })` in the browser
+    const nameOf = (table: string) =>
+      sql`regexp_replace(${displayPathSql(table)}, '.*/(.+)', '\\1') collate "fl_natural"`;
+    const name = nameOf('asset');
 
     return (
       this.db
@@ -119,7 +122,7 @@ export class ViewRepository {
         .$if(!!page, (qb) => qb.orderBy(name, 'asc').orderBy('asset.id', 'asc').limit(page!.take))
         .$if(!!page?.after, (qb) =>
           qb.where(
-            sql<boolean>`(${name}, ${sql.ref('asset.id')}) > (select "after"."originalFileName" collate "fl_natural", "after"."id" from "asset" as "after" where "after"."id" = ${asUuid(page!.after!)})`,
+            sql<boolean>`(${name}, ${sql.ref('asset.id')}) > (select ${nameOf('after')}, "after"."id" from "asset" as "after" where "after"."id" = ${asUuid(page!.after!)} and "after"."ownerId" = ${asUuid(userId)})`,
           ),
         )
         .execute()

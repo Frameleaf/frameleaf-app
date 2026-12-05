@@ -189,6 +189,16 @@ describe(DuplicateDecisionService.name, () => {
       await expect(sut.getReviewSummary(owner)).resolves.toEqual(expect.objectContaining({ bestCopies: 2 }));
       expect(duplicates.getDuplicates).not.toHaveBeenCalled();
 
+      // figures stored a day ago are built again
+      repository.getReviewSummaries.mockResolvedValueOnce([
+        { ...stored[0], computedAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+        stored[1],
+      ]);
+      duplicates.getDuplicates.mockResolvedValueOnce([]);
+      await sut.getReviewSummary(owner);
+      expect(duplicates.getDuplicates).toHaveBeenLastCalledWith(owner, { ids: [duplicateId] });
+      duplicates.getDuplicates.mockClear();
+
       // a group whose photos changed, or new keep rules, is built again
       duplicates.getReviewGroupMembers.mockResolvedValue([
         { duplicateId, assetIds: [keeper, copy] },

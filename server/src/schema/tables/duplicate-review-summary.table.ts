@@ -13,11 +13,12 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 @Index({ columns: ['ownerId'] })
 @Table({ name: 'duplicate_review_summary' })
 export class DuplicateReviewSummaryTable {
+  // a group can hold photos of more than one owner, and each owner reviews it for their own photos
+  @ForeignKeyColumn(() => UserTable, { primary: true, onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false })
+  ownerId!: string;
+
   @PrimaryColumn({ type: 'uuid' })
   duplicateId!: string;
-
-  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false })
-  ownerId!: string;
 
   @Column({ type: 'text' })
   memberKey!: string;

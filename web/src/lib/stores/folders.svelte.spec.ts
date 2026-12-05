@@ -139,6 +139,28 @@ describe('foldersStore', () => {
     expect(foldersStore.isComplete('/a')).toBe(true);
   });
 
+  it('reads on from the file before when the last file read was deleted since (FL-1907)', async () => {
+    const page = Array.from({ length: FOLDER_FILES_PAGE }, (_, index) => ({ id: `file-${index}` }) as AssetResponseDto);
+    vi.mocked(getAssetsByOriginalPath)
+      .mockResolvedValueOnce(page)
+      // the server no longer knows where the last file sorted
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'next' } as AssetResponseDto]);
+    await foldersStore.fetchAssetsByPath('/a');
+    await foldersStore.loadMoreByPath('/a');
+
+    expect(getAssetsByOriginalPath).toHaveBeenLastCalledWith({
+      path: '/a',
+      take: FOLDER_FILES_PAGE,
+      after: `file-${FOLDER_FILES_PAGE - 2}`,
+    });
+    const ids = foldersStore.cachedFiles('/a')!.map(({ id }) => id);
+    expect(ids).toHaveLength(FOLDER_FILES_PAGE);
+    expect(ids.at(-1)).toBe('next');
+    expect(ids).not.toContain(`file-${FOLDER_FILES_PAGE - 1}`);
+    expect(foldersStore.isComplete('/a')).toBe(true);
+  });
+
   it('keeps the files of the last few folders only, the ones opened most recently (FL-1795)', async () => {
     vi.mocked(getAssetsByOriginalPath).mockResolvedValue([]);
     for (let index = 0; index < FOLDER_FILES_KEPT; index++) {

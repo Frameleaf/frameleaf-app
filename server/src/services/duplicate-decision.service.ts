@@ -54,6 +54,12 @@ export const DUPLICATE_DECISION_HISTORY = 10;
 /** FL-1907: groups built at a time when the review's figures find stale ones. */
 const REVIEW_SUMMARY_CHUNK = 250;
 
+/**
+ * FL-1907: how long a group's stored figures count without the group being built again. Its photos and keep
+ * rules are in its key; what else its suggestion reads (file checks, edits, albums) is caught up by then.
+ */
+const REVIEW_SUMMARY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 /** FL-1907: the photos a group was built from and the keep rules it was built under. */
 const memberKeyOf = (assetIds: readonly string[], rulesKey: string) =>
   createHash('sha256')
@@ -223,7 +229,13 @@ export class DuplicateDecisionService {
     ]);
     const shares = new Map(stored.map((row) => [row.duplicateId, row]));
     const stale = groups
-      .filter(({ duplicateId, assetIds }) => shares.get(duplicateId)?.memberKey !== memberKeyOf(assetIds, rulesKey))
+      .filter(({ duplicateId, assetIds }) => {
+        const share = shares.get(duplicateId);
+        return (
+          share?.memberKey !== memberKeyOf(assetIds, rulesKey) ||
+          !(Date.now() - new Date(share.computedAt).getTime() < REVIEW_SUMMARY_MAX_AGE_MS)
+        );
+      })
       .map(({ duplicateId }) => duplicateId);
     for (let index = 0; index < stale.length; index += REVIEW_SUMMARY_CHUNK) {
       const built = await this.buildReview(

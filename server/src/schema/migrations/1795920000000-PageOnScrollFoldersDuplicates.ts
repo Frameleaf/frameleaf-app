@@ -26,7 +26,7 @@ export async function up(db: Kysely<any>): Promise<void> {
       "removeCount" integer NOT NULL,
       "removeBytes" bigint NOT NULL,
       "computedAt" timestamp with time zone NOT NULL,
-      CONSTRAINT "duplicate_review_summary_pkey" PRIMARY KEY ("duplicateId"),
+      CONSTRAINT "duplicate_review_summary_pkey" PRIMARY KEY ("ownerId", "duplicateId"),
       CONSTRAINT "duplicate_review_summary_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES public."user" (id) ON UPDATE CASCADE ON DELETE CASCADE
     )
   `.execute(db);

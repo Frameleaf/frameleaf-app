@@ -94,7 +94,7 @@ export class DuplicateDecisionRepository {
   getReviewSummaries(ownerId: string) {
     return this.db
       .selectFrom('duplicate_review_summary')
-      .select(['duplicateId', 'memberKey', 'same', 'suggestable', 'removeCount', 'removeBytes'])
+      .select(['duplicateId', 'memberKey', 'same', 'suggestable', 'removeCount', 'removeBytes', 'computedAt'])
       .where('ownerId', '=', asUuid(ownerId))
       .execute();
   }
@@ -108,8 +108,7 @@ export class DuplicateDecisionRepository {
       .insertInto('duplicate_review_summary')
       .values(rows)
       .onConflict((oc) =>
-        oc.column('duplicateId').doUpdateSet((eb) => ({
-          ownerId: eb.ref('excluded.ownerId'),
+        oc.columns(['ownerId', 'duplicateId']).doUpdateSet((eb) => ({
           memberKey: eb.ref('excluded.memberKey'),
           same: eb.ref('excluded.same'),
           suggestable: eb.ref('excluded.suggestable'),

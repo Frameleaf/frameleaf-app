@@ -156,13 +156,24 @@ class FoldersStore {
     }
     const after = loaded.at(-1)?.id;
     const pending = getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE, after })
-      .then((page) => {
+      .then(async (page) => {
+        let lastGone = false;
+        if (page.length === 0 && after) {
+          // nothing after the last file: the folder ended, or that file was deleted since and the server no
+          // longer knows where it sorted. Reading again from the file before it tells which.
+          const again = await getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE, after: loaded.at(-2)?.id });
+          if (again[0]?.id !== after) {
+            page = again;
+            lastGone = true;
+          }
+        }
         // a page answered after the folder was read afresh, or let go, is not this folder's next one
         if (cache !== this.assets || this.moreLoads.get(path) !== pending || cache[key]?.at(-1)?.id !== after) {
           return;
         }
-        const known = new Set(cache[key].map(({ id }) => id));
-        cache[key] = [...cache[key], ...page.filter(({ id }) => !known.has(id))];
+        const kept = lastGone ? cache[key].slice(0, -1) : cache[key];
+        const known = new Set(kept.map(({ id }) => id));
+        cache[key] = [...kept, ...page.filter(({ id }) => !known.has(id))];
         if (page.length < FOLDER_FILES_PAGE) {
           this.complete.add(key);
         }
