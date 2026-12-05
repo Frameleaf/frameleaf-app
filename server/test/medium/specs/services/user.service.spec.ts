@@ -85,16 +85,17 @@ describe(UserService.name, () => {
   });
 
   describe('search', () => {
-    it('should get users', async () => {
+    it('lists a partner by name only, and yourself with your address (FL-865, FL-1871)', async () => {
       const { sut, ctx } = setup();
       const { user: user1 } = await ctx.newUser();
       const { user: user2 } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: user2.id, sharedWithId: user1.id });
       const auth = factory.auth({ user: user1 });
 
       await expect(sut.search(auth)).resolves.toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ email: user1.email }),
-          expect.objectContaining({ email: user2.email }),
+          expect.objectContaining({ id: user1.id, email: user1.email }),
+          expect.objectContaining({ id: user2.id, name: user2.name, email: '' }),
         ]),
       );
     });
