@@ -243,6 +243,7 @@ jobs:
           TOOLS: gh jq git tar sha256sum oras cosign docker
           RELEASE_TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN || github.token }}
+          ACTIONS_TOKEN: ${{ github.token }}
           REGISTRY_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN || github.token }}
           ACTOR: ${{ vars.GHCR_USERNAME || github.actor }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}

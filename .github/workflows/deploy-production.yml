@@ -156,6 +156,7 @@ jobs:
         env:
           TOOLS: gh git node npm docker cosign
           GH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN || github.token }}
+          ACTIONS_TOKEN: ${{ github.token }}
           REGISTRY_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN || github.token }}
           ACTOR: ${{ vars.GHCR_USERNAME || github.actor }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
