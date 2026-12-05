@@ -41,8 +41,8 @@ const TIMELINE_CHANGE_PRUNE_INTERVAL_MS = 15 * 60 * 1000;
 export class TimelineService extends BaseService {
   private timelineChangePrune: NodeJS.Timeout | undefined;
 
-  /** FL-1817: in the background worker, `timeline_change` rows no timeline can still need are removed. */
-  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  /** FL-1817: every process (API-only deployments too) prunes `timeline_change` rows no timeline still needs. */
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Api, FrameleafWorker.Microservices] })
   onBootstrapTimelineChangePrune(): void {
     this.timelineChangePrune ??= setInterval(
       () => handlePromiseError(this.assetRepository.pruneTimelineChanges(), this.logger),

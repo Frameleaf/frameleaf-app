@@ -3340,7 +3340,9 @@ export class AssetRepository {
       const inMemory = this.calendarPageCache.get(key);
       // FL-1817: nothing a timeline reads was written since this summary's snapshot, so it is still the answer
       // and the fingerprint (a scan of the visible library, about a second at 2,000,000 photos) is skipped.
-      const unchangedSince = inMemory && (await this.timelineUnchangedSince(this.calendarSnapshots.get(key)));
+      // `datesToCheck` compares dates with now(), which moves with no write, so that summary is always rechecked.
+      const unchangedSince =
+        inMemory && !options.datesToCheck && (await this.timelineUnchangedSince(this.calendarSnapshots.get(key)));
       if (unchangedSince) {
         if (this.calendarPageCache.get(key) === inMemory) {
           this.calendarSnapshots.set(key, unchangedSince);
