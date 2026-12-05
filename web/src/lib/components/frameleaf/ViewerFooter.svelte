@@ -239,8 +239,8 @@
     justify-content: space-between;
     gap: var(--fl-space-4);
     min-height: 60px;
-    padding: var(--fl-space-2) max(18px, env(safe-area-inset-right)) max(var(--fl-space-2), env(safe-area-inset-bottom))
-      max(18px, env(safe-area-inset-left));
+    padding: var(--fl-space-2) max(var(--fl-space-5), env(safe-area-inset-right))
+      max(var(--fl-space-2), env(safe-area-inset-bottom)) max(var(--fl-space-5), env(safe-area-inset-left));
     overflow-x: auto;
     border-top: 1px solid var(--fl-viewer-border);
     color: var(--fl-viewer-text);
@@ -269,7 +269,7 @@
     justify-content: center;
     min-width: 38px;
     height: 38px;
-    padding: 7px;
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: transparent;
@@ -321,7 +321,7 @@
   .fl-fit {
     min-width: 46px;
     height: 34px;
-    padding: 5px var(--fl-space-2);
+    padding: var(--fl-space-2);
     border: 0;
     border-radius: var(--fl-radius-control);
     background: transparent;
@@ -334,15 +334,15 @@
 
   .fl-segment {
     display: inline-flex;
-    margin-inline-end: 6px;
-    padding: 3px;
+    margin-inline-end: var(--fl-space-2);
+    padding: var(--fl-space-1);
     border: 1px solid var(--fl-viewer-border);
     border-radius: var(--fl-radius-control);
   }
 
   .fl-segment button {
     min-height: 28px;
-    padding: 3px 10px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 0;
     border-radius: var(--fl-radius-sm);
     background: transparent;
@@ -365,7 +365,8 @@
   @media (max-width: 760px) {
     .fl-viewer-foot {
       gap: var(--fl-space-2);
-      padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+      padding-inline: max(var(--fl-space-3), env(safe-area-inset-left))
+        max(var(--fl-space-3), env(safe-area-inset-right));
     }
 
     .fl-key-hint {

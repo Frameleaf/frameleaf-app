@@ -343,16 +343,16 @@
   .fl-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 10px;
+    gap: var(--fl-space-2);
+    margin-bottom: var(--fl-space-3);
   }
 
   .fl-tag {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--fl-space-2);
     min-height: 30px;
-    padding: 3px var(--fl-space-1) 3px 9px;
+    padding: var(--fl-space-1) var(--fl-space-1) var(--fl-space-1) var(--fl-space-3);
     border: 1px solid var(--fl-viewer-border, rgb(255 255 255 / 8%));
     border-radius: var(--fl-radius-pill);
     color: var(--fl-viewer-text);
@@ -403,7 +403,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     min-height: 36px;
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-viewer-border, rgb(255 255 255 / 8%));
     border-radius: var(--fl-radius-control);
     background: color-mix(in srgb, var(--fl-viewer-text) 2.5%, transparent);
@@ -437,7 +437,7 @@
     right: 0;
     z-index: 5;
     margin: 0;
-    padding: 6px;
+    padding: var(--fl-space-2);
     list-style: none;
     background: var(--fl-viewer-raised);
     border: 1px solid var(--fl-viewer-border, rgb(255 255 255 / 8%));
@@ -452,7 +452,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     min-height: 34px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     color: var(--fl-viewer-text);
     font-size: var(--fl-font-small);

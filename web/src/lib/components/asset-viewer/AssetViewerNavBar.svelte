@@ -329,7 +329,7 @@
     min-height: 64px;
     /* media-viewer.css:47-56: 16px on the trailing side, 12px before Close. */
     padding: max(var(--fl-space-2), env(safe-area-inset-top)) max(var(--fl-space-4), env(safe-area-inset-right))
-      var(--fl-space-2) max(12px, env(safe-area-inset-left));
+      var(--fl-space-2) max(var(--fl-space-3), env(safe-area-inset-left));
     border-bottom: 1px solid var(--fl-viewer-border);
     color: var(--fl-viewer-text);
   }
@@ -360,7 +360,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-1);
-    margin: -4px;
+    margin: calc(-1 * var(--fl-space-1));
     padding: var(--fl-space-1);
     overflow-x: auto;
   }
@@ -394,13 +394,13 @@
    */
   .fl-file-problem {
     /* The viewer's chrome is dark in every theme, so these are the dark theme's warning and danger colours (tokens.css). */
-    --fl-problem: #e4bd69;
+    --fl-problem: #e4bd69; /* fl-tokens-allow: viewer chrome is dark in every theme, so this keeps the dark warning colour for 4.5:1 */
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     flex-shrink: 0;
     min-height: 36px;
-    padding: 0 10px 0 var(--fl-space-3);
+    padding: 0 var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-problem);
     background: color-mix(in srgb, var(--fl-problem) 16%, var(--fl-viewer-panel));
@@ -415,7 +415,7 @@
     .fl-file-problem {
       min-width: 36px;
       justify-content: center;
-      gap: 2px;
+      gap: var(--fl-space-half);
       padding: 0 var(--fl-space-2);
     }
 
@@ -425,7 +425,7 @@
   }
 
   .fl-file-problem.is-damaged {
-    --fl-problem: #f0625d;
+    --fl-problem: #f0625d; /* fl-tokens-allow: viewer chrome is dark in every theme, so this keeps the dark danger colour for 4.5:1 */
   }
 
   /* A lighter tint would take the red below 4.5:1, so hover adds a ring in the pill's colour instead. */
@@ -491,7 +491,7 @@
 
     /* FL-1392 (review-1110.css B6): with no footer under it, a photo's toolbar keeps the safe area clear itself. */
     :global(.phone-one-bar) .fl-viewer-toolbar {
-      padding-block: 6px max(var(--fl-space-2), env(safe-area-inset-bottom));
+      padding-block: var(--fl-space-2) max(var(--fl-space-2), env(safe-area-inset-bottom));
     }
   }
 

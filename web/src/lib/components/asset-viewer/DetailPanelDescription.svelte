@@ -201,7 +201,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--fl-space-1);
-    padding: 1px 7px;
+    padding: 1px var(--fl-space-2); /* fl-tokens-allow: hairline under the 2px step */
     border: 1px solid color-mix(in srgb, var(--fl-viewer-text) 14%, transparent);
     border-radius: 999px;
     font-size: 11px;
