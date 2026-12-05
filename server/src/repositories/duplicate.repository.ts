@@ -204,7 +204,7 @@ export class DuplicateRepository {
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
   getReviewGroupMembers(userId: string, options: DuplicatePrivacyOptions = {}) {
     return this.reviewAssets(userId, options)
-      .select('asset.duplicateId')
+      .select(sql<string>`asset."duplicateId"`.as('duplicateId'))
       .select(sql<string[]>`array_agg(asset.id order by asset.id)`.as('assetIds'))
       .groupBy('asset.duplicateId')
       .having((eb) => eb.fn.countAll(), '>', 1)
