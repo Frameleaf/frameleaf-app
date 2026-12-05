@@ -386,7 +386,7 @@
   }
   .tabs button {
     padding: 0.625rem 0.875rem;
-    margin-bottom: -1px;
+    margin-bottom: -1px; /* fl-tokens-allow: hairline under the 2px step */
     border: 0;
     border-bottom: 2px solid transparent;
     background: none;
