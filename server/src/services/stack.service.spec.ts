@@ -109,6 +109,7 @@ describe(StackService.name, () => {
         id: stack.id,
         primaryAssetId: primaryAsset.id,
         assets: [expect.objectContaining({ id: primaryAsset.id }), expect.objectContaining({ id: asset.id })],
+        isAutomatic: false,
       });
 
       expect(mocks.event.emit).toHaveBeenCalledWith('StackCreate', {
@@ -174,6 +175,7 @@ describe(StackService.name, () => {
         id: stack.id,
         primaryAssetId: primaryAsset.id,
         assets: [expect.objectContaining({ id: primaryAsset.id }), expect.objectContaining({ id: asset.id })],
+        isAutomatic: false,
       });
       expect(mocks.access.stack.checkOwnerAccess).toHaveBeenCalled();
       expect(mocks.stack.getById).toHaveBeenCalledWith(stack.id);
@@ -194,6 +196,7 @@ describe(StackService.name, () => {
         id: stack.id,
         primaryAssetId: primaryAsset.id,
         assets: [expect.objectContaining({ id: primaryAsset.id }), expect.objectContaining({ id: asset.id })],
+        isAutomatic: false,
       });
       expect(mocks.access.stack.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([stack.id]), true);
       expect(mocks.stack.getById).toHaveBeenCalledWith(stack.id, { excludeNsfw: true });
