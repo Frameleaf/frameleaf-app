@@ -21232,6 +21232,13 @@ export type StudioEditorImportProjectNotesDto = {
     /** What came over differently or could not come over, with where on the timeline */
     notes: StudioEditorImportNote[];
     notices: StudioEditorImportNotice[];
+    /** The project file the other editor wrote, kept with the project (FL-1542); import it again with `POST /studio/editor-imports/projects/{id}/check` */
+    original?: {
+        fileName: string;
+        /** Download it with `GET /studio/projects/{id}/imports/{importId}/file` */
+        id: string;
+        sizeBytes: number;
+    } | null;
     source: StudioEditorImportSource;
 };
 export type StudioEditorImportUploadDto = {
@@ -43404,6 +43411,20 @@ export function getStudioEditorImportNotes({ id }: {
         data: StudioEditorImportProjectNotesDto;
     }>(`/studio/editor-imports/projects/${encodeURIComponent(id)}`, {
         ...opts
+    }));
+}
+/**
+ * Check a project again from its kept project file
+ */
+export function checkStudioEditorImportAgain({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: StudioEditorImportQueuedDto;
+    }>(`/studio/editor-imports/projects/${encodeURIComponent(id)}/check`, {
+        ...opts,
+        method: "POST"
     }));
 }
 /**

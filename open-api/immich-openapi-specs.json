@@ -68529,6 +68529,62 @@
         "x-immich-state": "Beta"
       }
     },
+    "/studio/editor-imports/projects/{id}/check": {
+      "post": {
+        "description": "Owner only. For a project imported from another editor: queues a check of the project file kept with it, as `POST /studio/editor-imports` does for an upload. CDL and LUT files are not kept. A project that keeps no such file answers `404`.",
+        "operationId": "checkStudioEditorImportAgain",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioEditorImportQueuedDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Check a project again from its kept project file",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
+      }
+    },
     "/studio/editor-imports/uploads": {
       "post": {
         "description": "Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, or a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names. Uploads are kept for 24 hours.",
@@ -182389,6 +182445,32 @@
               "$ref": "#/components/schemas/StudioEditorImportNotice"
             },
             "type": "array"
+          },
+          "original": {
+            "description": "The project file the other editor wrote, kept with the project (FL-1542); import it again with `POST /studio/editor-imports/projects/{id}/check`",
+            "nullable": true,
+            "properties": {
+              "fileName": {
+                "type": "string"
+              },
+              "id": {
+                "description": "Download it with `GET /studio/projects/{id}/imports/{importId}/file`",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "sizeBytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "fileName",
+              "sizeBytes"
+            ],
+            "type": "object"
           },
           "source": {
             "$ref": "#/components/schemas/StudioEditorImportSource"
