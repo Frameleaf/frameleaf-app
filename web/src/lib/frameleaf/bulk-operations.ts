@@ -1015,7 +1015,7 @@ export const runBulkAction = async (
       const to = requirePayload(payload, 'targetAlbumId');
       // Already in the target before the move: answered as a success marked `duplicate`.
       const wereInTarget = new Set<string>();
-      const stay = new Set(payload?.alreadyInSource ?? []);
+      const stay = new Set(payload?.alreadyInSource);
       return finish(
         await runInChunks(runner, async (batch) => {
           const staying = batch.filter((id) => stay.has(id));
