@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { access, lstat, mkdir, readFile, writeFile, stat, statfs, rename, open, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdir, readFile, writeFile, stat, statfs, rename, open, realpath, rm } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative } from 'node:path';
 import { z } from 'zod';
 import { Store } from './store.js';
@@ -236,12 +236,15 @@ const LibraryCheck = z.object({
       }),
     )
     .catch([]),
+  /** Each checked folder's marker id from before the update; null for a read-only library, which gets none. */
+  roots: z.array(z.object({ path: z.string(), sentinelId: z.string().nullable().catch(null) })).catch([]),
 });
 export type LibraryCheckResult = { state: 'ok' | 'attention'; findings: z.infer<typeof LibraryCheck>['findings'] };
+type StoredLibraryCheck = LibraryCheckResult & { sentinels: Record<string, string | null> };
 /** The check's version (`1.3.4`) is the release tag's (`frameleaf-v1.3.4`, maybe with a `-2` build suffix). */
 const checkedRelease = (tag: string, version: string) =>
   tag.replace(/^frameleaf-v/, '').replace(/-.*$/, '') === version.replace(/^v/, '').replace(/-.*$/, '');
-/** FL-954 keeps a marker file in each folder it checks; it is back when the drive is. */
+/** FL-954 keeps a marker file with a random id in each folder it checks; the same id is back when the drive is. */
 const SENTINEL_FILE = '.frameleaf-sentinel';
 type RollbackReview = {
   id: string;
@@ -3214,7 +3217,7 @@ export class Operations {
       .some((o) => o.createdAt > point.at && ROLLBACK_INVALIDATING_KINDS.includes(o.kind) && o.state === 'complete' && !o.error);
     return changed ? null : { from: point.installed, to: point.previous, updatedAt: point.at, until };
   }
-  private libraryCheckCache: { update: string; at: number; value: LibraryCheckResult | null } | null = null;
+  private libraryCheckCache: { update: string; at: number; value: StoredLibraryCheck | null } | null = null;
   /**
    * FL-973: the Go back offer, with the server's library check after that update (FL-954). The check runs once, as
    * the new release starts; its answer is kept once read. Until it has run (or while the database cannot be read)
@@ -3228,17 +3231,19 @@ export class Operations {
     const cached = this.libraryCheckCache;
     const value =
       cached?.update === point.update && (cached.value || now - cached.at < 60_000) ? cached.value : await this.readLibraryCheck(point, now);
-    return { ...offer, check: value?.state === 'attention' ? await this.withoutReturnedDrives(value) : value };
+    if (!value) return { ...offer, check: null };
+    return { ...offer, check: value.state === 'attention' ? await this.withoutReturnedDrives(value) : { state: value.state, findings: value.findings } };
   }
-  private async readLibraryCheck(point: RollbackPoint, now: number): Promise<LibraryCheckResult | null> {
-    let value: LibraryCheckResult | null = null;
+  private async readLibraryCheck(point: RollbackPoint, now: number): Promise<StoredLibraryCheck | null> {
+    let value: StoredLibraryCheck | null = null;
     try {
       const text = (
         await this.docker.sql(
           await this.targetDatabase(),
           `SELECT json_build_object('state',value#>>'{latest,state}','fromVersion',value#>>'{latest,fromVersion}',
             'toVersion',value#>>'{latest,toVersion}','checkedAt',value#>>'{latest,checkedAt}',
-            'findings',COALESCE(value#>'{latest,findings}','[]'::jsonb)) FROM system_metadata WHERE key='upgrade-fingerprint';`,
+            'findings',COALESCE(value#>'{latest,findings}','[]'::jsonb),'roots',COALESCE(value#>'{latest,before,roots}','[]'::jsonb))
+            FROM system_metadata WHERE key='upgrade-fingerprint';`,
         )
       ).trim();
       const parsed = text ? LibraryCheck.safeParse(JSON.parse(text)) : null;
@@ -3251,22 +3256,47 @@ export class Operations {
         checkedRelease(point.previous, parsed.data.fromVersion) &&
         Date.parse(parsed.data.checkedAt) >= began
       )
-        value = { state: parsed.data.state, findings: parsed.data.state === 'attention' ? parsed.data.findings : [] };
+        value = {
+          state: parsed.data.state,
+          findings: parsed.data.state === 'attention' ? parsed.data.findings : [],
+          sentinels: Object.fromEntries(parsed.data.roots.map((root) => [root.path, root.sentinelId])),
+        };
     } catch {
       // Frameleaf stopped or its database busy: the offer stands without the check, asked again shortly.
     }
     this.libraryCheckCache = { update: point.update, at: now, value };
     return value;
   }
-  /** The check's findings less any drive that is back: its folder, as Manager sees it, holds the marker file again. */
-  private async withoutReturnedDrives(check: LibraryCheckResult): Promise<LibraryCheckResult> {
-    const mounts = this.installation()?.mounts ?? [];
+  /**
+   * The check's findings less any drive that is back, judged inside the running server container the way the
+   * server judges it (FL-954): its folder holds the marker file with the id recorded before the update, or, for a
+   * read-only library that gets no marker, holds files again. Frameleaf not running: nothing is known to be back.
+   */
+  private async withoutReturnedDrives(check: StoredLibraryCheck): Promise<LibraryCheckResult> {
+    if (!check.findings.some((finding) => finding.reason === 'drive-missing')) return { state: check.state, findings: check.findings };
+    const installation = this.installation();
+    const server = installation
+      ? (await this.docker.inventory().catch(() => [])).find(
+          (c) =>
+            c.Config.Labels?.['app.frameleaf.manager'] === installation.id &&
+            !c.Config.Labels?.['app.frameleaf.manager.import'] &&
+            c.Config.Labels?.['com.docker.compose.service'] === 'frameleaf-server',
+        )
+      : undefined;
     const back = async (path: string | null) => {
-      const mount = path
-        ? mounts.filter((m) => path === m.target || path.startsWith(`${m.target}/`)).sort((a, b) => b.target.length - a.target.length)[0]
-        : undefined;
-      if (!mount || !path) return false;
-      return access(join(mount.source, relative(mount.target, path), SENTINEL_FILE)).then(() => true, () => false);
+      if (!server?.State.Running || !path || !(path in check.sentinels)) return false;
+      const recorded = check.sentinels[path];
+      try {
+        if (recorded) return (await this.docker.readFile(server.Id, `${path}/${SENTINEL_FILE}`)).trim() === recorded;
+        const listed = await this.docker.node(
+          server.Id,
+          `process.stdout.write(String(require('node:fs').readdirSync(process.argv[1]).some((name) => name !== ${JSON.stringify(SENTINEL_FILE)})))`,
+          [path],
+        );
+        return listed.trim() === 'true';
+      } catch {
+        return false;
+      }
     };
     const findings: LibraryCheckResult['findings'] = [];
     for (const finding of check.findings) if (finding.reason !== 'drive-missing' || !(await back(finding.path))) findings.push(finding);
