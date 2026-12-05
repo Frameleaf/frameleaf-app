@@ -1436,7 +1436,11 @@ describe(AssetRestorationService.name, () => {
         });
 
         it('passes the hand-tinted choice on to Frameleaf Cloud', async () => {
-          const colourise = { ...estimate, operation: AssetRestorationOperation.Colourise, allowHandTinted: true };
+          const colourise = {
+            ...estimate,
+            operation: AssetRestorationOperation.Colourise as const,
+            allowHandTinted: true,
+          };
           cloudJobs.quotePhotoBatch.mockResolvedValue({
             p50Usd: 1.2,
             p90Usd: 1.6,
