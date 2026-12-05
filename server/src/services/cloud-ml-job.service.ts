@@ -501,6 +501,12 @@ export class CloudMlJobService {
     if (preview && toPhotoOperation(dto.operation) && toPhotoOperation(dto.operation) !== photoOperation) {
       throw new BadRequestException('Render this preview as the operation it was made with');
     }
+    // FL-955: "Suggest colours anyway" for a hand-tinted print; a full render keeps what its preview chose
+    const allowHandTinted =
+      photoOperation === 'colourise' &&
+      (preview
+        ? (preview.provenance as { allowHandTinted?: boolean } | null)?.allowHandTinted === true
+        : !!dto.allowHandTinted);
     if (photoOperation) {
       if (video || smooth) {
         throw new BadRequestException('Repair and Suggested colours work on photos');
@@ -512,6 +518,7 @@ export class CloudMlJobService {
               this.logger,
               dto.assetId,
               (await this.assetJobRepository.getForGenerateThumbnailJob(dto.assetId))?.files ?? [],
+              allowHandTinted,
             )
           : null;
       if (refusal) {
@@ -635,7 +642,7 @@ export class CloudMlJobService {
         appWorkload,
         settings,
         request: photoOperation
-          ? cloudPhotoOperationRequest(photoOperation, prepared.size)
+          ? cloudPhotoOperationRequest(photoOperation, prepared.size, allowHandTinted)
           : this.requestOf(workload, settings, prepared.size, clip),
         inputs: [prepared.input],
         workDir,
@@ -1741,7 +1748,12 @@ export class CloudMlJobService {
     now: Date,
     trx: Kysely<DB>,
   ): Promise<AssetRestoration> {
-    const photo = record.photoOperation ? { operation: record.photoOperation } : {};
+    const photo = record.photoOperation
+      ? {
+          operation: record.photoOperation,
+          ...(record.request.allowHandTinted === true && { allowHandTinted: true }),
+        }
+      : {};
     if (record.stage === 'full' && record.batchId && !record.restorationId) {
       // FL-955: under this lock, so a confirmation repeated after a restart cannot queue or charge a photo twice
       if (await this.restorationRepository.hasBatchItem(record.batchId, record.assetId, trx)) {
@@ -4470,6 +4482,7 @@ export class CloudMlJobService {
     assetIds: string[],
     destinationId: string,
     now = new Date(),
+    allowHandTinted = false,
   ): Promise<{ p50Usd: number; p90Usd: number; consentVersion: string; consentSummary: string } | { refusal: string }> {
     if (assetIds.length > CLOUD_PHOTO_BATCH_MAX_ASSETS) {
       return { refusal: `Frameleaf Cloud takes up to ${CLOUD_PHOTO_BATCH_MAX_ASSETS} photos at a time` };
@@ -4481,7 +4494,14 @@ export class CloudMlJobService {
       try {
         const quote = await this.estimate(
           auth,
-          { assetId, destinationId, purpose: 'restoration', stage: 'full', operation: operation as never },
+          {
+            assetId,
+            destinationId,
+            purpose: 'restoration',
+            stage: 'full',
+            operation: operation as never,
+            ...(operation === 'colourise' && allowHandTinted && { allowHandTinted: true }),
+          },
           now,
         );
         if (quote.refusal) {
@@ -4515,6 +4535,7 @@ export class CloudMlJobService {
       destinationId: string;
       maxCostUsd: number;
       consentVersion: string;
+      allowHandTinted?: boolean;
     },
     now = new Date(),
   ): Promise<number> {
@@ -4533,6 +4554,7 @@ export class CloudMlJobService {
             purpose: 'restoration',
             stage: 'full',
             operation: batch.operation as never,
+            ...(batch.operation === 'colourise' && batch.allowHandTinted && { allowHandTinted: true }),
           },
           now,
           { batchId: batch.batchId },

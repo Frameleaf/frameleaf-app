@@ -1434,6 +1434,36 @@ describe(AssetRestorationService.name, () => {
             expect.objectContaining({ batchId: BATCH_ID, operation: 'repair', maxCostUsd: 2 }),
           );
         });
+
+        it('passes the hand-tinted choice on to Frameleaf Cloud', async () => {
+          const colourise = { ...estimate, operation: AssetRestorationOperation.Colourise, allowHandTinted: true };
+          cloudJobs.quotePhotoBatch.mockResolvedValue({
+            p50Usd: 1.2,
+            p90Usd: 1.6,
+            consentVersion: '2026-09-26.1',
+            consentSummary: 'Photos leave this server.',
+          });
+
+          const result = await sut.batch(authStub.user1, colourise);
+
+          expect(cloudJobs.quotePhotoBatch).toHaveBeenCalledWith(
+            authStub.user1,
+            'colourise',
+            expect.any(Array),
+            upscaleCloud.id,
+            undefined,
+            true,
+          );
+          expect(result.destinations.find(({ id }) => id === upscaleCloud.id)?.available).toBe(true);
+
+          cloudJobs.startPhotoBatch.mockResolvedValue(50);
+          await sut.batch(authStub.user1, { ...cloudConfirm, ...colourise, confirm: true });
+
+          expect(cloudJobs.startPhotoBatch).toHaveBeenCalledWith(
+            authStub.user1,
+            expect.objectContaining({ operation: 'colourise', allowHandTinted: true }),
+          );
+        });
       });
 
       it('runs 50 photos on a home worker as 50 jobs with no AI Wallet charge', async () => {
@@ -1517,12 +1547,6 @@ describe(AssetRestorationService.name, () => {
           expect(result.eligible).toBe(40);
         });
 
-        it('keeps Frameleaf Cloud out of a batch that includes them', async () => {
-          const result = await sut.batch(authStub.user1, { ...colourise, allowHandTinted: true });
-
-          const cloud = result.destinations.find(({ kind }) => kind === MlDestinationKind.FrameleafCloud);
-          expect(cloud?.available).toBe(false);
-        });
       });
 
       it('needs edit access to every photo', async () => {
