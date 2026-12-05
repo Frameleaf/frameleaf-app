@@ -90,10 +90,38 @@ describe('LibraryAnalytics', () => {
     const { container } = render(LibraryAnalytics, {
       report: analyticsReportFixture({
         series: [
-          { ...bucket, key: 'a', through: '2026-07-31', items: 40, observedAt: '2026-07-31T23:59:59.999Z', rebuilt: true },
-          { ...bucket, key: 'b', through: '2026-08-31', items: 60, observedAt: '2026-08-31T23:59:59.999Z', rebuilt: true },
-          { ...bucket, key: 'c', through: '2026-09-15', items: 80, observedAt: '2026-09-15T00:05:00.000Z', rebuilt: false },
-          { ...bucket, key: 'd', through: '2026-09-19', items: 100, observedAt: '2026-09-19T00:05:00.000Z', rebuilt: false },
+          {
+            ...bucket,
+            key: 'a',
+            through: '2026-07-31',
+            items: 40,
+            observedAt: '2026-07-31T23:59:59.999Z',
+            rebuilt: true,
+          },
+          {
+            ...bucket,
+            key: 'b',
+            through: '2026-08-31',
+            items: 60,
+            observedAt: '2026-08-31T23:59:59.999Z',
+            rebuilt: true,
+          },
+          {
+            ...bucket,
+            key: 'c',
+            through: '2026-09-15',
+            items: 80,
+            observedAt: '2026-09-15T00:05:00.000Z',
+            rebuilt: false,
+          },
+          {
+            ...bucket,
+            key: 'd',
+            through: '2026-09-19',
+            items: 100,
+            observedAt: '2026-09-19T00:05:00.000Z',
+            rebuilt: false,
+          },
         ],
       }),
     });

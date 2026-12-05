@@ -101,11 +101,39 @@ describe('analytics tables, charts and CSV', () => {
     const bucket = analyticsReportFixture().series[1];
     const report = analyticsReportFixture({
       series: [
-        { ...bucket, key: 'a', through: '2026-06-30', items: 40, observedAt: '2026-06-30T23:59:59.999Z', rebuilt: true },
-        { ...bucket, key: 'b', through: '2026-07-31', items: 60, observedAt: '2026-07-31T23:59:59.999Z', rebuilt: true },
-        { ...bucket, key: 'c', through: '2026-08-31', items: 80, observedAt: '2026-08-31T00:05:00.000Z', rebuilt: false },
+        {
+          ...bucket,
+          key: 'a',
+          through: '2026-06-30',
+          items: 40,
+          observedAt: '2026-06-30T23:59:59.999Z',
+          rebuilt: true,
+        },
+        {
+          ...bucket,
+          key: 'b',
+          through: '2026-07-31',
+          items: 60,
+          observedAt: '2026-07-31T23:59:59.999Z',
+          rebuilt: true,
+        },
+        {
+          ...bucket,
+          key: 'c',
+          through: '2026-08-31',
+          items: 80,
+          observedAt: '2026-08-31T00:05:00.000Z',
+          rebuilt: false,
+        },
         { ...bucket, key: 'd', through: '2026-09-30', items: null, observedAt: null, rebuilt: false },
-        { ...bucket, key: 'e', through: '2026-10-31', items: 100, observedAt: '2026-10-31T00:05:00.000Z', rebuilt: false },
+        {
+          ...bucket,
+          key: 'e',
+          through: '2026-10-31',
+          items: 100,
+          observedAt: '2026-10-31T00:05:00.000Z',
+          rebuilt: false,
+        },
       ],
     });
     expect(hasRebuiltGrowth(report)).toBe(true);
