@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { withBasePath } from 'src/utils/base-path.js';
 import type { FrameleafKeySigner } from 'src/utils/frameleaf-dpop.js';
 import { serverVersion } from 'src/constants.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -24,6 +23,7 @@ import { StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { UserStatsQueryResponse } from 'src/repositories/user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { DEFAULT_RAW_PROMPT_TEMPLATE } from 'src/services/prompt-assembler.service.js';
+import { withBasePath } from 'src/utils/base-path.js';
 import { asHumanReadable } from 'src/utils/bytes.js';
 import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { localConnectionCandidates } from 'src/utils/frameleaf-lan-discovery.js';

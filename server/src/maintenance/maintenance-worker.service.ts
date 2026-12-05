@@ -32,13 +32,13 @@ import { BuddyBackupRecoveryService } from 'src/services/buddy-backup-recovery.s
 import { DatabaseBackupService, type DatabaseRestoreFence } from 'src/services/database-backup.service.js';
 import { type ServerService as _ServerService } from 'src/services/server.service.js';
 import { type VersionService as _VersionService } from 'src/services/version.service.js';
+import { rebaseIndexHtml, requestBasePath } from 'src/utils/base-path.js';
 import { buddyMaintenancePath, buddyMaintenanceState } from 'src/utils/buddy-backup-maintenance.js';
 import { flushBuddyDirectory } from 'src/utils/buddy-backup-vault.js';
 import { getConfig } from 'src/utils/config.js';
 import { createMaintenanceLoginUrl, detectPriorInstall, maintenanceLoginHint } from 'src/utils/maintenance.js';
 import { discoverMediaLocation } from 'src/utils/media-location.js';
 import { resolvePublicUrl } from 'src/utils/public-url.js';
-import { rebaseIndexHtml, requestBasePath } from 'src/utils/base-path.js';
 
 /**
  * This service is available inside of maintenance mode to manage maintenance mode

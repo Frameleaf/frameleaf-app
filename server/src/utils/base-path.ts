@@ -128,12 +128,12 @@ export const rebaseIndexHtml = (html: string, basePath: string) => {
   return (
     html
       // <link href="/favicon.svg">, <script src="/...">, but never protocol-relative `//host`
-      .replaceAll(/\b(href|src)="\/(?!\/)/g, `$1="${at}/`)
+      .replaceAll(/\b(href|src)="\/(?!\/)/g, (_match, attribute: string) => `${attribute}="${at}/`)
       // the entry imports, the font preload and other built asset paths in inline scripts
-      .replaceAll(/(["'`])\/_app\//g, `$1${at}/_app/`)
+      .replaceAll(/(["'`])\/_app\//g, (_match, quote: string) => `${quote}${at}/_app/`)
       // SvelteKit's runtime base path
-      .replaceAll(/\bbase:\s*""/g, `base: "${at}"`)
+      .replaceAll(/\bbase:\s*""/g, () => `base: "${at}"`)
       // the service worker, registered by the start script, so its scope is the base path
-      .replaceAll(/(["'])\/service-worker\.js\1/g, `$1${at}/service-worker.js$1`)
+      .replaceAll(/(["'])\/service-worker\.js\1/g, (_match, quote: string) => `${quote}${at}/service-worker.js${quote}`)
   );
 };

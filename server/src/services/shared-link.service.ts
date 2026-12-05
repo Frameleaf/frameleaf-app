@@ -31,6 +31,7 @@ import {
 import { AccountEventAction, AssetFileType, CacheControl, Permission, SharedLinkType } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { SignInSecurityService } from 'src/services/sign-in-security.service.js';
+import { withBasePath } from 'src/utils/base-path.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { identityDirectory } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
@@ -39,7 +40,6 @@ import {
   getHiddenContentQueryOptions,
 } from 'src/utils/hidden-content.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
-import { withBasePath } from 'src/utils/base-path.js';
 import { OpenGraphTags, findOrFail, getExternalDomain } from 'src/utils/misc.js';
 import { getPreferences } from 'src/utils/preferences.js';
 import { getSharedLinkToken, requireSharedLinkUnlocked, sharedLinkSecretEqual } from 'src/utils/shared-link.js';

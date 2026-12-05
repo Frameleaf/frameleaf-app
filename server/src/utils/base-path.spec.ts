@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { describe, expect, it } from 'vitest';
 import type { IncomingMessage, Server } from 'node:http';
 import {
   atRequestBase,
@@ -10,7 +11,6 @@ import {
   stripBasePath,
   withBasePath,
 } from 'src/utils/base-path.js';
-import { describe, expect, it } from 'vitest';
 
 const request = (url: string) => ({ url }) as IncomingMessage;
 
@@ -88,8 +88,12 @@ describe('installBasePath', () => {
   it('strips ahead of listeners already attached, for requests and websocket upgrades', () => {
     const server = new EventEmitter() as unknown as Server;
     const seen: string[] = [];
-    server.on('request', (req: IncomingMessage) => seen.push(`request ${req.url}`));
-    server.on('upgrade', (req: IncomingMessage) => seen.push(`upgrade ${req.url}`));
+    server.on('request', (req: IncomingMessage) => {
+      seen.push(`request ${req.url}`);
+    });
+    server.on('upgrade', (req: IncomingMessage) => {
+      seen.push(`upgrade ${req.url}`);
+    });
     installBasePath(server, '/photos');
     server.emit('request', request('/photos/api/x'));
     server.emit('upgrade', request('/photos/api/socket.io/?EIO=4'));
