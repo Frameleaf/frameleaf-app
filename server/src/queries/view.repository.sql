@@ -103,8 +103,33 @@ where
   and "localDateTime" is not null
   and coalesce("asset"."libraryPath", "asset"."originalPath") like $2
   and coalesce("asset"."libraryPath", "asset"."originalPath") not like $3
-  and "asset"."id" > $4::uuid
+  and (
+    regexp_replace(
+      coalesce("asset"."libraryPath", "asset"."originalPath"),
+      '.*/(.+)',
+      '\1'
+    ) collate "fl_natural",
+    "asset"."id"
+  ) > (
+    select
+      regexp_replace(
+        coalesce("after"."libraryPath", "after"."originalPath"),
+        '.*/(.+)',
+        '\1'
+      ) collate "fl_natural",
+      "after"."id"
+    from
+      "asset" as "after"
+    where
+      "after"."id" = $4::uuid
+      and "after"."ownerId" = $5::uuid
+  )
 order by
+  regexp_replace(
+    coalesce("asset"."libraryPath", "asset"."originalPath"),
+    '.*/(.+)',
+    '\1'
+  ) collate "fl_natural" asc,
   "asset"."id" asc
 limit
-  $5
+  $6
