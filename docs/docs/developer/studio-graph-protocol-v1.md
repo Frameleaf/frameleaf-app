@@ -72,6 +72,7 @@ A graph is one JSON object: Freecut's project document. `studio/graph-schema-v1.
 | `backgroundColor` | `#rrggbb`      | Optional.                                                                                                               |
 | `colorManagement` | object         | Optional record of four fields (`studio/spec/hdr.md`, H1). Absent is not SDR: placed HDR media make a project HDR (H3). |
 | `fonts`           | array          | Optional. Fonts kept with the project, at most 32 faces (14.3.6).                                                       |
+| `timecode`        | object         | Optional. Where the sequence's timecode starts, and drop-frame labels (14.3.7).                                         |
 
 ### 2.3 `timeline`
 
@@ -213,6 +214,7 @@ Commands that place library media read a **media record** for each asset. This i
 | `fps`             | The video's frame rate (0 for a still). It becomes `sourceFps`.                                     |
 | `audioCodec`      | Present when the video has sound. Its presence alone decides whether a linked audio item is placed. |
 | `colorTransfer`   | Optional: `sdr`, `pq`, `hlg` or `hdr`. The last three make a project HDR (`studio/spec/hdr.md` H3). |
+| `sourceTimecode`  | Optional: the media's own timecode, its first frame's label (14.3.7). Never reaches the graph.      |
 
 A native client builds the record from the asset's metadata, as the web host does when it probes the asset. `GET /studio/assets/{id}/media-facts` (FL-348) reads the original for it: `fps` (the exact `frameRate` pair as a float), `width`, `height`, `durationSeconds`, and `audioCodec`, present exactly when `hasAudio` is true. It also returns `colorTransfer`, from the picture stream the server's metadata extraction stored. A native client marks its record from the stream itself, and uses this value as the fallback when it cannot read the stream. The mapping is: any Dolby Vision profile is `hdr`, whatever transfer its base layer states (a profile 8.4 stream with transfer 18 is `hdr`, as the web host marks it); otherwise ITU-T H.273 transfer characteristics 16 is `pq` and 18 is `hlg`; anything else, an unspecified transfer included, is `sdr`. A still, an asset with no video stream, and a video the server knows nothing about are `sdr`. Beside it the endpoint gives the raw H.273 codes (`colorTransferCode`, `colorPrimariesCode`, `colorMatrixCode`), `bitDepth` and `dolbyVisionProfile`, each null when the server does not know it; they are not part of the record. A record may carry `colorTransfer`, which decides whether the project is HDR and never reaches the graph (`clip.add/media-colour-transfer-is-not-stored`, media set `media.hdr`). The fixtures give the records they used (`media.standard`). Two clients that disagree on a record produce different graphs. That is a media qualification issue, not a protocol one.
 
@@ -2477,6 +2479,24 @@ A title uses a kept font once the graph lists it in `metadata.fonts`, an array o
 **Native rule.** A native client that does not load kept fonts treats a title whose family `metadata.fonts` lists exactly as a family outside the bundled seven (14.3.5): **not drawable on the device**, kept as it is, drawn by the web editor or a server render. A native client that does load them reads each listed file through the import file route, checks its SHA-256 against `GET /studio/projects/{id}/fonts`, applies the weight and style rule above with no synthesised bold or italic, and never substitutes a bundled or system face for a listed family. It keeps `metadata.fonts` unchanged when it saves.
 
 **Server renders.** The resolver resolves a listed family from its files: the render-worker claim lists the family as one `font` resource whose `files` are the listed faces (`subset: "full"`, `format` `ttf`, `otf` or `woff2`, `file` `<importId>.<format>`, any weight from 100 to 900), with the face nearest 400 upright as the resource's own input (`studio/render-worker-claim.md`, "Fonts"). The listed imports are also project imports of the graph, so they travel with it like any kept file.
+
+#### 14.3.7 Timecode
+
+A sequence may start its timecode somewhere other than zero, as most edits start at 01:00:00:00 (FL-1560). `metadata.timecode` records it:
+
+| Field        | Type               | Meaning                                                                                                                  |
+| ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `startFrame` | integer, 0 or more | Project frames counted before the sequence's first frame. 01:00:00:00 is 90000 at 25 fps and 107892 at 29.97 drop-frame. |
+| `dropFrame`  | boolean, optional  | Drop-frame labels. Read only when `frameRate` is 30000/1001 or 60000/1001; at any other rate the labels are non-drop.    |
+
+- **Labels.** Timeline frame `f` is labelled as frame `startFrame + f` counted from 00:00:00:00, on the rate's nominal base (`round(fps)`: 30 for 29.97, 24 for 23.976), wrapping after a day. A drop-frame label skips the frame numbers 00 and 01 (00 to 03 at 59.94) of every minute that is not a multiple of ten, and puts `;` before the frames. Timecode changes only labels: no frame, clip or marker position moves.
+- **Absent** means 00:00:00:00, non-drop. A graph that starts at zero without drop-frame leaves the field out.
+- **Importers** write the timeline's start timecode from the file (FCPXML `tcStart` and `tcFormat`, Final Cut Pro 7 `timecode`, the first record timecode of an EDL, OpenTimelineIO `global_start_time`, DaVinci Resolve's timeline start). Clip places stay counted from the timeline's start.
+- **Commands.** No command writes `metadata.timecode`; the web editor's Timecode settings and the importers do, and every command preserves it (2.5).
+
+**Source timecode.** A media record may carry `sourceTimecode`: the label of the media's first frame as its camera wrote it, `HH:MM:SS:FF`, with `;` before the frames when the camera counted drop-frame. The label of a clip's source frame `n` is the media's first label plus `n` frames at the media's own rate (drop-frame when the label has `;` and the rate is 29.97 or 59.94). The web editor shows it in a clip's info. It is not stored in the graph and changes nothing an edit writes.
+
+**Native rule.** A native client that shows timeline timecode labels it as above, and keeps `metadata.timecode` unchanged when it saves.
 
 ### 14.4 Published controls
 

@@ -196,6 +196,26 @@ test('FL-1562: metadata.fonts lists the faces of fonts kept with the project', (
   assert.match(page, /#### 14\.3\.6 Fonts kept with the project/);
 });
 
+test('FL-1560: metadata.timecode is a start frame and drop-frame labels; a media record may carry its source timecode', () => {
+  const [, graph] = normalGraphs()[0];
+  const withTimecode = (timecode) => {
+    const copy = structuredClone(graph);
+    copy.metadata = { ...copy.metadata, timecode };
+    return validate(schema, copy);
+  };
+  assert.deepEqual(withTimecode({ startFrame: 90_000 }), []);
+  assert.deepEqual(withTimecode({ startFrame: 107_892, dropFrame: true }), []);
+  for (const bad of [{}, { startFrame: -1 }, { startFrame: 1.5 }, { startFrame: '01:00:00:00' }, { startFrame: 0, dropFrame: 'yes' }, { startFrame: 0, label: 'x' }])
+    assert.notDeepEqual(withTimecode(bad), [], JSON.stringify(bad));
+  const record = { ...schema, $ref: '#/$defs/mediaRecord' };
+  const media = Object.values(fixtures.media)[0][0];
+  assert.deepEqual(validate(record, { ...media, sourceTimecode: '14:22:31:07' }), []);
+  assert.deepEqual(validate(record, { ...media, sourceTimecode: '01:00:00;00' }), []);
+  for (const bad of ['1:00:00:00', '01:00:00', 'soon'])
+    assert.notDeepEqual(validate(record, { ...media, sourceTimecode: bad }), [], bad);
+  assert.match(page, /#### 14\.3\.7 Timecode/);
+});
+
 test('FL-1561: audioChannelMap is a video or audio field of source plane indexes', () => {
   const [, graph] = normalGraphs().find(([, candidate]) => candidate.timeline.items.some((item) => item.type === 'video'));
   const withMap = (audioChannelMap, type) => {

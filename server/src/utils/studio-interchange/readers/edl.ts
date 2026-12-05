@@ -300,6 +300,10 @@ export const readEdl = (bytes: Buffer | string, options: { rate?: Rate } = {}): 
         rate,
         canvas: { width: 1920, height: 1080 },
         tracks,
+        // FL-1560: the record timecode of the first event is where the edit's timecode starts.
+        ...((origin > 0 || dropFrame) && {
+          startTimecode: { seconds: origin / fps, ...(dropFrame && { dropFrame: true }) },
+        }),
         ...(markers.length > 0 && { markers }),
       },
     ],
