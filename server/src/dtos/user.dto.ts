@@ -87,6 +87,17 @@ export const mapMember = (entity: Parameters<typeof mapUser>[0]): UserResponseDt
   email: '',
 });
 
+const UserSearchSchema = z
+  .object({
+    email: toEmail
+      .optional()
+      .describe('Find the one account with this full email address; the result keeps the address the caller typed'),
+  })
+  .meta({ id: 'UserSearchDto' });
+
+/** FL-1871: invite pickers find someone by an address typed in full without the browser holding everyone's. */
+export class UserSearchDto extends createZodDto(UserSearchSchema) {}
+
 const UserAdminSearchSchema = z
   .object({
     withDeleted: stringToBool.optional().describe('Include deleted users'),

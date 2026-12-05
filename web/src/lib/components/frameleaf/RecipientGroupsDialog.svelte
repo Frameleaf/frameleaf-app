@@ -5,6 +5,7 @@
   import Status from '$lib/components/frameleaf/Status.svelte';
   import PersonPhoto from '$lib/components/frameleaf/PersonPhoto.svelte';
   import { handleError } from '$lib/utils/handle-error';
+  import { findUserByAddress, withAddressMatch } from '$lib/utils/user-address-search';
   import {
     createRecipientGroup,
     deleteRecipientGroup,
@@ -43,8 +44,21 @@
   let error = $state('');
 
   const needle = $derived(query.trim().toLowerCase());
+  // FL-1871: `people` has names only; an address typed in full is looked up on the server.
+  let found = $state<UserResponseDto | undefined>();
+  $effect(() => {
+    const typed = needle;
+    found = undefined;
+    void findUserByAddress(typed).then((user) => {
+      if (typed === needle) {
+        found = user;
+      }
+    });
+  });
   const matches = $derived(
-    people.filter((user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle),
+    (found ? withAddressMatch(people, found) : people).filter(
+      (user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle,
+    ),
   );
 
   const startNew = () => {
