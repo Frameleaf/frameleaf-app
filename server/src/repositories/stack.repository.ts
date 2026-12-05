@@ -710,4 +710,81 @@ export class StackRepository {
     `.execute(this.db);
     return rows.map((row) => row.assetId);
   }
+
+  /**
+   * FL-953: an automatic stack of `assetIds`, the first on top. Checked again under the rows' locks: a photo the
+   * owner has stacked or unstacked since the candidates were read is left out, and no existing stack is merged.
+   * Nothing is made when fewer than two photos are left.
+   */
+  async createAutomatic(
+    ownerId: string,
+    assetIds: string[],
+    autoVersion: number,
+    capture?: (sequenced: boolean) => void,
+  ): Promise<{ id: string } | undefined> {
+    let joinedLocks: string[] = [];
+    return this.authorityWrite(
+      ownerId,
+      assetIds,
+      [],
+      async (tx) => {
+        const { rows } = await sql<{ id: string }>`
+          SELECT id FROM asset
+          WHERE id = ANY(${assetIds}::uuid[]) AND "ownerId" = ${ownerId}::uuid AND "stackId" IS NULL
+            AND "deletedAt" IS NULL
+            AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = asset.id)
+          FOR UPDATE
+        `.execute(tx);
+        const free = new Set(rows.map(({ id }) => id));
+        const members = assetIds.filter((id) => free.has(id));
+        if (members.length < 2) {
+          return;
+        }
+        const stack = await tx
+          .insertInto('stack')
+          .values({ ownerId, primaryAssetId: members[0], isAutomatic: true, autoVersion })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await tx
+          .updateTable('asset')
+          .set({ stackId: stack.id, updatedAt: new Date() })
+          .where('id', 'in', members)
+          .execute();
+        joinedLocks = await onStacksJoined(tx, [stack.id]);
+        return stack;
+      },
+      undefined,
+      capture,
+      () => joinedLocks,
+    );
+  }
+
+  /** FL-953: the best frame on top of an automatic stack, unless the owner has chosen its top photo meanwhile. */
+  async setAutoPrimary(id: string, ownerId: string, primaryAssetId: string, capture?: (sequenced: boolean) => void) {
+    return this.authorityWrite(
+      ownerId,
+      [],
+      [id],
+      async (tx) => {
+        const result = await tx
+          .updateTable('stack')
+          .set({ primaryAssetId })
+          .where('id', '=', asUuid(id))
+          .where('autoVersion', 'is not', null)
+          .where((eb) =>
+            eb.exists(
+              eb
+                .selectFrom('asset')
+                .select('asset.id')
+                .where('asset.id', '=', primaryAssetId)
+                .where('asset.stackId', '=', asUuid(id)),
+            ),
+          )
+          .executeTakeFirst();
+        return Number(result.numUpdatedRows) > 0;
+      },
+      undefined,
+      capture,
+    );
+  }
 }

@@ -37,29 +37,40 @@ export class AutoStackService extends BaseService {
 
     const groups = groupAutoStacks(await this.stackRepository.getAutoStackCandidates(userId, ASSISTANT_BURST_GAP_MS));
     for (const assetIds of groups) {
-      const best = pickBestFrame(await this.stackRepository.getAutoStackScores(assetIds));
-      let stackId = '';
-      await this.write(
-        async (capture) => {
-          const stack = await this.stackRepository.create(
-            { ownerId: userId, isAutomatic: true, autoVersion: AUTO_STACK_VERSION },
-            [best, ...assetIds.filter((id) => id !== best)],
-            undefined,
-            capture,
-          );
-          stackId = stack.id;
-        },
-        () => this.eventRepository.emit('StackCreate', { stackId, userId }),
-      );
+      // one burst that cannot be stacked (the owner changed it meanwhile) never stops the rest
+      try {
+        const best = pickBestFrame(await this.stackRepository.getAutoStackScores(assetIds));
+        let stackId: string | undefined;
+        await this.write(
+          async (capture) => {
+            const stack = await this.stackRepository.createAutomatic(
+              userId,
+              [best, ...assetIds.filter((id) => id !== best)],
+              AUTO_STACK_VERSION,
+              capture,
+            );
+            stackId = stack?.id;
+          },
+          async () => {
+            if (stackId) await this.eventRepository.emit('StackCreate', { stackId, userId });
+          },
+        );
+      } catch (error) {
+        this.logger.warn(`Automatic stack skipped for ${userId}: ${error instanceof Error ? error.message : error}`);
+      }
     }
 
     for (const stack of await this.stackRepository.getAutoPickedStacks(userId)) {
-      const best = pickBestFrame(await this.stackRepository.getAutoStackScores(stack.assetIds));
-      if (best !== stack.primaryAssetId) {
-        await this.write(
-          (capture) => this.stackRepository.update(stack.id, { primaryAssetId: best }, {}, undefined, capture),
-          () => this.eventRepository.emit('StackUpdate', { stackId: stack.id, userId }),
-        );
+      try {
+        const best = pickBestFrame(await this.stackRepository.getAutoStackScores(stack.assetIds));
+        if (best !== stack.primaryAssetId) {
+          await this.write(
+            (capture) => this.stackRepository.setAutoPrimary(stack.id, userId, best, capture),
+            () => this.eventRepository.emit('StackUpdate', { stackId: stack.id, userId }),
+          );
+        }
+      } catch (error) {
+        this.logger.warn(`Automatic pick skipped for ${stack.id}: ${error instanceof Error ? error.message : error}`);
       }
     }
     return JobStatus.Success;

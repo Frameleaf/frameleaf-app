@@ -880,7 +880,10 @@ export class MetadataService extends BaseService {
     }
     const existingPrimary = stacks.values().next().value;
     // joining a stack the owner made keeps it theirs
-    const isAutomatic = !existingPrimary || frames.some((frame) => frame.stackId && frame.stackIsAutomatic);
+    const joined = frames.find((frame) => frame.stackId);
+    const isAutomatic = !joined || !!joined.stackIsAutomatic;
+    // the new stack replaces the joined one: it keeps its pick rule, so a top photo the owner chose stays theirs
+    const autoVersion = joined ? (joined.stackAutoVersion ?? null) : AUTO_STACK_VERSION;
     const assetIds = existingPrimary
       ? [existingPrimary, asset.id]
       : frames.filter((frame) => !frame.stackId && !frame.isLocked).map((frame) => frame.id);
@@ -889,7 +892,7 @@ export class MetadataService extends BaseService {
     }
     let sequenced = false;
     const stack = await this.stackRepository.create(
-      { ownerId: asset.ownerId, ...(isAutomatic && { isAutomatic, autoVersion: AUTO_STACK_VERSION }) },
+      { ownerId: asset.ownerId, ...(isAutomatic && { isAutomatic, autoVersion }) },
       assetIds,
       undefined,
       (value) => {

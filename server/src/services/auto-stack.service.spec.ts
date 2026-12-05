@@ -18,7 +18,7 @@ describe(AutoStackService.name, () => {
     ({ sut, mocks } = newTestService(AutoStackService));
     mocks.stack.getAutoStackCandidates.mockResolvedValue([]);
     mocks.stack.getAutoPickedStacks.mockResolvedValue([]);
-    mocks.stack.create.mockResolvedValue({ id: 'stack-1' } as never);
+    mocks.stack.createAutomatic.mockResolvedValue({ id: 'stack-1' });
   });
 
   it('queues a run for each account', async () => {
@@ -49,12 +49,7 @@ describe(AutoStackService.name, () => {
 
     await sut.handleAutoStack({ userId });
 
-    expect(mocks.stack.create).toHaveBeenCalledWith(
-      { ownerId: userId, isAutomatic: true, autoVersion: 1 },
-      ['b', 'a', 'c'],
-      undefined,
-      expect.any(Function),
-    );
+    expect(mocks.stack.createAutomatic).toHaveBeenCalledWith(userId, ['b', 'a', 'c'], 1, expect.any(Function));
     expect(mocks.event.emit).toHaveBeenCalledWith('StackCreate', { stackId: 'stack-1', userId });
   });
 
@@ -68,13 +63,30 @@ describe(AutoStackService.name, () => {
 
     await sut.handleAutoStack({ userId });
 
-    expect(mocks.stack.update).toHaveBeenCalledWith(
-      'stack-1',
-      { primaryAssetId: 'b' },
-      {},
-      undefined,
-      expect.any(Function),
+    expect(mocks.stack.setAutoPrimary).toHaveBeenCalledWith('stack-1', userId, 'b', expect.any(Function));
+  });
+
+  it('carries on when one burst cannot be stacked', async () => {
+    setting(true);
+    const frames = (prefix: string, start: number) =>
+      [0, 1].map((index) => ({
+        id: `${prefix}${index}`,
+        fileCreatedAt: at(start + index),
+        autoStackId: null,
+        partitionKey: 'Canon:R5',
+        prevSimilarity: 0.97,
+      }));
+    mocks.stack.getAutoStackCandidates.mockResolvedValue([...frames('a', 0), ...frames('b', 60)]);
+    mocks.stack.getAutoStackScores.mockImplementation((ids: string[]) =>
+      Promise.resolve(
+        ids.map((id) => ({ id, fileCreatedAt: at(0), technicalScore: null, aestheticScore: null, eyeScore: null })),
+      ),
     );
+    mocks.stack.createAutomatic.mockRejectedValueOnce(new Error('edit_manual_stack_conflict'));
+
+    await expect(sut.handleAutoStack({ userId })).resolves.toBe(JobStatus.Success);
+
+    expect(mocks.stack.createAutomatic).toHaveBeenCalledTimes(2);
   });
 
   it('removes only automatic stacks when the setting is off, without remembering them as unstacked', async () => {
@@ -85,6 +97,6 @@ describe(AutoStackService.name, () => {
 
     expect(mocks.stack.deleteAll).toHaveBeenCalledWith(['auto-1', 'auto-2'], undefined, expect.any(Function), false);
     expect(mocks.stack.getAutoStackCandidates).not.toHaveBeenCalled();
-    expect(mocks.stack.create).not.toHaveBeenCalled();
+    expect(mocks.stack.createAutomatic).not.toHaveBeenCalled();
   });
 });

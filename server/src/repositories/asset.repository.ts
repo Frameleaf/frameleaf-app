@@ -4551,6 +4551,7 @@ export class AssetRepository {
         'asset.stackId',
         'stack.primaryAssetId as stackPrimaryAssetId',
         'stack.isAutomatic as stackIsAutomatic',
+        'stack.autoVersion as stackAutoVersion',
       ])
       .select(isLocked('asset').as('isLocked'))
       .where('asset.ownerId', '=', ownerId)
