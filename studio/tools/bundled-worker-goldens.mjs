@@ -234,12 +234,15 @@ export function goldenFrame(frame) {
 
 /**
  * How far a decoded H.264 frame may be from its golden, in 8-bit codes per channel. The picture is
- * 4:2:0 limited-range YUV, so a flat colour comes back within a few codes of its RGB, and the
- * encoder's transform blocks ring a little at a hard edge. `interior` holds for pixels at least
- * `EDGE_BAND` pixels from every golden edge; `edge` for the rest; `mean` over the compared pixels.
+ * 4:2:0 YUV, so a flat colour comes back within a few codes of its RGB, and the encoder's transform
+ * blocks ring at a hard edge: measured on CI (Google Chrome's WebCodecs, software renderer) the ring
+ * reaches two pixels on either side and 43 codes at a corner. `edge` holds for pixels within
+ * `EDGE_BAND` - 1 pixels outside and `EDGE_BAND` pixels inside a golden edge, `interior` for the
+ * rest, `mean` over every compared pixel. A rectangle one pixel out of place puts a whole row or
+ * column of pixels a full colour off (over 100 codes), which no tolerance here admits.
  */
-export const TOLERANCE = Object.freeze({ interior: 8, edge: 40, mean: 2.5 });
-export const EDGE_BAND = 2;
+export const TOLERANCE = Object.freeze({ interior: 8, edge: 56, mean: 2.5 });
+export const EDGE_BAND = 3;
 
 const nearEdge = (rects, x, y) =>
   rects.some(
