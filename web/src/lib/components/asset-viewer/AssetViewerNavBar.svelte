@@ -394,7 +394,7 @@
    */
   .fl-file-problem {
     /* The viewer's chrome is dark in every theme, so these are the dark theme's warning and danger colours (tokens.css). */
-    --fl-problem: var(--fl-warning);
+    --fl-problem: #e4bd69; /* fl-tokens-allow: viewer chrome is dark in every theme, so this keeps the dark warning colour for 4.5:1 */
     display: inline-flex;
     align-items: center;
     gap: var(--fl-space-2);
@@ -425,7 +425,7 @@
   }
 
   .fl-file-problem.is-damaged {
-    --fl-problem: var(--fl-danger);
+    --fl-problem: #f0625d; /* fl-tokens-allow: viewer chrome is dark in every theme, so this keeps the dark danger colour for 4.5:1 */
   }
 
   /* A lighter tint would take the red below 4.5:1, so hover adds a ring in the pill's colour instead. */
