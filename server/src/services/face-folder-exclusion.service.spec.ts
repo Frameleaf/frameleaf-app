@@ -227,12 +227,13 @@ describe('FL-934 face folder exclusions', () => {
       // the check waits for the owner's face-write lock, which leaving a folder out holds
       const order: string[] = [];
       mocks.assetJob.getOwnerId.mockResolvedValue(asset.ownerId);
-      mocks.person.lockOwnerFaceWrites.mockImplementation(async () => {
+      mocks.person.lockOwnerFaceWrites.mockImplementation(() => {
         order.push('lock');
+        return Promise.resolve();
       });
-      mocks.assetJob.getForDetectFacesJob.mockImplementation(async () => {
+      mocks.assetJob.getForDetectFacesJob.mockImplementation(() => {
         order.push('read');
-        return { ...getForDetectedFaces(asset), isFaceFolderExcluded: true };
+        return Promise.resolve({ ...getForDetectedFaces(asset), isFaceFolderExcluded: true });
       });
 
       await sut.publishDetectedFaces(asset.id, {

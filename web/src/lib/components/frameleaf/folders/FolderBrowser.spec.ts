@@ -663,7 +663,9 @@ describe('FolderBrowser', () => {
       renderBrowser('/');
       const photos = within(screen.getByRole('article', { name: 'photos' }));
       expect(await photos.findByText('Faces aren’t looked for here')).toBeInTheDocument();
-      expect(within(screen.getByRole('article', { name: 'uploads' })).queryByText('Faces aren’t looked for here')).toBeNull();
+      expect(
+        within(screen.getByRole('article', { name: 'uploads' })).queryByText('Faces aren’t looked for here'),
+      ).toBeNull();
 
       await openMenu('photos');
       await fireEvent.click(screen.getByRole('menuitem', { name: 'Look for faces here again' }));

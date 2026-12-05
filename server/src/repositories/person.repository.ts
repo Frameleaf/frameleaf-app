@@ -4,6 +4,7 @@ import { type ExpressionBuilder, type Insertable, type Kysely, type Updateable, 
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { validate as isUuid } from 'uuid';
+import type { FaceFolderExclusionTables } from 'src/schema/tables/face-folder-exclusion.table.js';
 import type { LifeDatePrecision } from 'src/utils/date.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { PersonRelationshipEdge } from 'src/utils/person-relationship.js';
@@ -14,7 +15,6 @@ import { publicationDatabase, publicationTransaction } from 'src/queue/transacti
 import { uuidV7Floor } from 'src/repositories/album-summary.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
-import type { FaceFolderExclusionTables } from 'src/schema/tables/face-folder-exclusion.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
 import { PersonTable } from 'src/schema/tables/person.table.js';

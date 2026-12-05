@@ -6,13 +6,14 @@
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import { formatDate } from '$lib/frameleaf/date-format';
   import { faceFolderExclusions, folderNameOf } from '$lib/frameleaf/face-folder-exclusions.svelte';
   import { Route } from '$lib/route';
   import { handleError } from '$lib/utils/handle-error';
   import { Icon } from '@frameleaf/ui';
   import { mdiFolderCancelOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from 'svelte-i18n';
 
   let failed = $state(false);
   let removing = $state<string | null>(null);
@@ -21,8 +22,7 @@
     faceFolderExclusions.load({ refresh: true }).catch(() => (failed = true));
   });
 
-  const when = (createdAt: string) =>
-    new Date(createdAt).toLocaleDateString($locale ?? undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const when = (createdAt: string) => formatDate(createdAt);
 
   const remove = async (id: string) => {
     removing = id;

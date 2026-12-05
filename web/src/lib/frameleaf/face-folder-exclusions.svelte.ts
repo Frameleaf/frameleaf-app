@@ -71,10 +71,14 @@ class FaceFolderExclusionsStore {
     const created = await createFaceFolderExclusion({
       faceFolderExclusionCreateDto: { pathPrefix: asFolderPrefix(path) },
     });
-    const { removedFaceCount: _removed, ...exclusion } = created;
-    this.list = [...this.list.filter(({ id }) => id !== exclusion.id), exclusion].toSorted((a, b) =>
-      a.pathPrefix.localeCompare(b.pathPrefix),
-    );
+    const exclusion: FaceFolderExclusionResponseDto = {
+      id: created.id,
+      pathPrefix: created.pathPrefix,
+      createdAt: created.createdAt,
+    };
+    const list = [...this.list.filter(({ id }) => id !== exclusion.id), exclusion];
+    list.sort((a, b) => a.pathPrefix.localeCompare(b.pathPrefix));
+    this.list = list;
     return created;
   }
 

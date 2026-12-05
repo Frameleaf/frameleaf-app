@@ -39,7 +39,11 @@
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { monthSpan } from '$lib/frameleaf/album-directory';
-  import { exclusionOf, faceFolderExclusions, isFaceFolderExcluded } from '$lib/frameleaf/face-folder-exclusions.svelte';
+  import {
+    exclusionOf,
+    faceFolderExclusions,
+    isFaceFolderExcluded,
+  } from '$lib/frameleaf/face-folder-exclusions.svelte';
   import {
     FOLDER_ROOT_PATH,
     findFolders,
