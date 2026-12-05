@@ -217,7 +217,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     sdkMock.searchUsers.mockImplementation((options?: { email?: string }) =>
       Promise.resolve(
         options?.email === 'pat@example.test'
-          ? [{ ...(user('pat', 'Pat') as object), email: 'pat@example.test' }]
+          ? [{ ...(user('pat', 'Pat') as object), email: 'pat@example.test' } as never]
           : [user('me', 'Taylor')],
       ),
     );
@@ -259,7 +259,9 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
   it('does not offer someone already a partner when their email is typed (FL-865)', async () => {
     sdkMock.searchUsers.mockImplementation((options?: { email?: string }) =>
       Promise.resolve(
-        options?.email ? [{ ...(user('me', 'Taylor') as object), email: 'me@example.test' }] : [user('sam', 'Sam')],
+        options?.email
+          ? [{ ...(user('me', 'Taylor') as object), email: 'me@example.test' } as never]
+          : [user('sam', 'Sam')],
       ),
     );
     render(SharingSettings);
