@@ -218,7 +218,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-    margin-bottom: 20px;
+    margin-bottom: var(--fl-space-5);
   }
   .fl-compare-heading h2 {
     margin: 0;
@@ -262,7 +262,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    margin: 12px 0;
+    margin: var(--fl-space-3) 0;
     font-size: var(--fl-font-size);
     font-weight: 600;
     overflow-wrap: anywhere;
@@ -270,7 +270,7 @@
   .fl-compare-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   small {
     display: block;
@@ -283,7 +283,7 @@
       padding: 14px;
     }
     .fl-compare-images {
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
   }
   @media (prefers-reduced-motion: reduce) {

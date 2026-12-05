@@ -75,7 +75,7 @@
     align-items: center;
     gap: 6px;
     min-height: 1.75rem;
-    padding: 2px 4px 2px 8px;
+    padding: 2px var(--fl-space-1) 2px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: color-mix(in srgb, var(--fl-accent) 22%, transparent);
     color: var(--fl-text);

@@ -100,7 +100,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 12px;
+    gap: var(--fl-space-2) var(--fl-space-3);
     padding: 14px 0;
     border-top: 1px solid var(--fl-border);
   }

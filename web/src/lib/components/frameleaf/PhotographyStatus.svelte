@@ -169,7 +169,7 @@
   }
   .phs-retry {
     min-height: var(--fl-control-height);
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     border: 0;
     background: transparent;
     color: inherit;

@@ -715,7 +715,7 @@
   .ja-sum {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 10px;
+    gap: var(--fl-space-1) 10px;
     margin: 0;
     color: var(--fl-muted);
     font-variant-numeric: tabular-nums;
@@ -788,7 +788,7 @@
     margin-bottom: var(--fl-space-4);
   }
   .ja-section-head h3 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     font-size: var(--fl-font-headline);
     font-weight: 600;
   }
@@ -806,7 +806,7 @@
   .ja-search {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     flex: 0 1 280px;
     min-width: 0;
     min-height: var(--fl-control-height);
@@ -871,8 +871,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 12px;
-    margin: 0 0 4px;
+    gap: var(--fl-space-1) var(--fl-space-3);
+    margin: 0 0 var(--fl-space-1);
     font-size: var(--fl-font-size);
     font-weight: 600;
   }
@@ -891,7 +891,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 16px;
+    gap: var(--fl-space-1) var(--fl-space-4);
     margin-top: 10px;
     font-size: var(--fl-font-small);
   }
@@ -902,7 +902,7 @@
   .ja-said {
     display: block;
     margin-top: 10px;
-    padding: 10px 12px;
+    padding: 10px var(--fl-space-3);
     border-radius: var(--fl-radius-sm);
     background: var(--fl-canvas);
     border: 1px solid var(--fl-border);
@@ -975,7 +975,7 @@
   .ja-state {
     display: flex;
     align-items: baseline;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
@@ -1018,7 +1018,7 @@
     justify-content: center;
   }
   .ja-atonce {
-    padding: 4px 0;
+    padding: var(--fl-space-1) 0;
     border: 0;
     background: none;
     color: var(--fl-muted);
@@ -1054,9 +1054,9 @@
   .ja-fold {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin-top: var(--fl-space-4);
-    padding: 8px 0;
+    padding: var(--fl-space-2) 0;
     border: 0;
     background: none;
     color: var(--fl-muted);
@@ -1067,7 +1067,7 @@
     color: var(--fl-text);
   }
   .ja-quiet {
-    margin-top: 8px;
+    margin-top: var(--fl-space-2);
   }
   .ja-none {
     padding: var(--fl-space-6);

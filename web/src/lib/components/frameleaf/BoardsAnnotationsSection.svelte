@@ -87,7 +87,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   h3 {
     margin: 0;
@@ -106,7 +106,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     font-size: 13px;
   }
   .switch strong {

@@ -706,7 +706,7 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 20px;
+    gap: var(--fl-space-5);
   }
   .page-heading {
     margin-bottom: 22px;
@@ -738,7 +738,7 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 16px;
+    gap: var(--fl-space-4);
     padding: 9px 13px;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -752,8 +752,8 @@
   .notice {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px 14px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) 14px;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -782,7 +782,7 @@
     flex-wrap: wrap;
     align-items: end;
     gap: 14px;
-    margin-top: 24px;
+    margin-top: var(--fl-space-6);
   }
   .controls label {
     display: flex;
@@ -793,7 +793,7 @@
   }
   select {
     min-width: 150px;
-    padding: 8px 32px 8px 10px;
+    padding: var(--fl-space-2) var(--fl-space-8) var(--fl-space-2) 10px;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
@@ -816,8 +816,8 @@
   .stat-strip {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-    margin: 0 0 24px;
+    gap: var(--fl-space-4);
+    margin: 0 0 var(--fl-space-6);
     padding: 22px 0 25px;
     border-bottom: 1px solid var(--fl-border);
   }
@@ -826,10 +826,10 @@
   }
   .stat-strip > div {
     min-width: 0;
-    padding-inline-end: 12px;
+    padding-inline-end: var(--fl-space-3);
   }
   .stat-strip > div + div {
-    padding-inline-start: 20px;
+    padding-inline-start: var(--fl-space-5);
     border-inline-start: 1px solid var(--fl-border);
   }
   .stat-strip dt {
@@ -870,7 +870,7 @@
     }
   }
   .hidden-note {
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 11.5px;
   }
@@ -881,7 +881,7 @@
     grid-column: 1 / -1;
   }
   .card-heading {
-    margin-bottom: 12px;
+    margin-bottom: var(--fl-space-3);
   }
   /* Sticky section links (approved design, 2026-11-04). */
   .jump {
@@ -889,7 +889,7 @@
     top: -1px;
     z-index: 3;
     display: flex;
-    gap: 4px;
+    gap: var(--fl-space-1);
     margin: 0 0 18px;
     padding: 6px;
     overflow-x: auto;
@@ -908,7 +908,7 @@
   }
   .jump a {
     flex: none;
-    padding: 6px 12px;
+    padding: 6px var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -959,7 +959,7 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     padding: 2px 0;
     color: var(--fl-muted);
     font-size: 10px;
@@ -978,8 +978,8 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 16px;
-    margin-bottom: 12px;
+    gap: var(--fl-space-4);
+    margin-bottom: var(--fl-space-3);
   }
   .growth figcaption > div {
     display: flex;
@@ -1002,7 +1002,7 @@
     text-align: end;
   }
   .note {
-    margin: 8px 0 12px;
+    margin: var(--fl-space-2) 0 var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 10px;
     line-height: 1.6;
@@ -1012,7 +1012,7 @@
     place-content: center;
     min-height: 120px;
     margin: 0;
-    padding: 16px;
+    padding: var(--fl-space-4);
     color: var(--fl-muted);
     text-align: center;
   }
@@ -1050,7 +1050,7 @@
   }
   .geek td:last-child {
     min-width: 180px;
-    padding-inline-start: 24px;
+    padding-inline-start: var(--fl-space-6);
     color: var(--fl-muted);
     text-align: start;
     white-space: normal;
@@ -1109,7 +1109,7 @@
   @container (max-width: 480px) {
     .page-heading {
       flex-direction: column;
-      gap: 12px;
+      gap: var(--fl-space-3);
     }
     /* The badge sits above the sentence so the sentence keeps the card's width. */
     .notice {
@@ -1134,11 +1134,11 @@
       overflow-wrap: anywhere;
     }
     .card {
-      padding: 15px 12px;
+      padding: 15px var(--fl-space-3);
     }
     .card-heading {
       flex-wrap: wrap;
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
   }
   .notice p {

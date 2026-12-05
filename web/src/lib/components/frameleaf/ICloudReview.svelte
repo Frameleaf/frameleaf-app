@@ -625,12 +625,12 @@
   .icr-head {
     display: flex;
     flex-wrap: wrap;
-    gap: 16px;
+    gap: var(--fl-space-4);
     align-items: center;
-    margin-bottom: 24px;
+    margin-bottom: var(--fl-space-6);
   }
   .icr-head h2 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     font-size: var(--fl-font-title);
   }
   .icr-head p {
@@ -641,10 +641,10 @@
   .icr-note {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: var(--fl-space-3);
     align-items: center;
-    margin: 0 0 20px;
-    padding: 14px 16px;
+    margin: 0 0 var(--fl-space-5);
+    padding: 14px var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -655,9 +655,9 @@
   }
   .icr-explain {
     display: grid;
-    gap: 4px;
-    margin: 0 0 20px;
-    padding: 14px 16px;
+    gap: var(--fl-space-1);
+    margin: 0 0 var(--fl-space-5);
+    padding: 14px var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -669,9 +669,9 @@
   .icr-said,
   .icr-error {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
-    margin: 0 0 20px;
+    margin: 0 0 var(--fl-space-5);
     font-size: var(--fl-font-size);
   }
   .icr-error {
@@ -680,12 +680,12 @@
   .icr-filters {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 24px;
+    gap: var(--fl-space-2);
+    margin-bottom: var(--fl-space-6);
   }
   .icr-filters button {
     display: inline-flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
     min-height: 36px;
     padding: 0 14px;
@@ -707,14 +707,14 @@
   .icr-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 16px;
-    margin: 0 0 16px;
+    gap: var(--fl-space-4);
+    margin: 0 0 var(--fl-space-4);
     padding: 0;
     list-style: none;
   }
   .icr-grid li {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
   }
   .icr-photo {
@@ -761,7 +761,7 @@
     right: 0;
     bottom: 0;
     left: 0;
-    padding: 20px 8px 8px;
+    padding: var(--fl-space-5) var(--fl-space-2) var(--fl-space-2);
     background: linear-gradient(transparent, rgb(0 0 0 / 0.72));
     color: #fff;
     font-size: var(--fl-font-micro);
@@ -795,10 +795,10 @@
     z-index: 2;
     display: flex;
     flex-wrap: wrap;
-    gap: 12px 24px;
+    gap: var(--fl-space-3) var(--fl-space-6);
     align-items: center;
     justify-content: space-between;
-    padding: 12px 16px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -807,7 +807,7 @@
   .icr-bar nav,
   .icr-bar > div {
     display: flex;
-    gap: 12px;
+    gap: var(--fl-space-3);
     align-items: center;
   }
   .icr-bar nav span {
@@ -839,7 +839,7 @@
   .icr-summary {
     display: grid;
     gap: 10px;
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
     padding: 0;
     list-style: none;
     font-size: var(--fl-font-size);
@@ -847,30 +847,30 @@
   .icr-summary strong {
     display: inline-block;
     min-width: 48px;
-    margin-inline-end: 8px;
+    margin-inline-end: var(--fl-space-2);
     text-align: end;
   }
   .icr-dialog-note {
-    margin: 0 0 20px;
+    margin: 0 0 var(--fl-space-5);
     color: var(--fl-muted);
     font-size: var(--fl-font-size);
   }
   .icr-dialog-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: var(--fl-space-3);
     justify-content: flex-end;
   }
   .icr-sides {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px;
+    gap: var(--fl-space-4);
     align-items: start;
     min-height: 0;
   }
   .icr-sides figure {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     margin: 0;
   }
@@ -883,7 +883,7 @@
     display: grid;
     place-items: center;
     min-height: 0;
-    padding: 12px;
+    padding: var(--fl-space-3);
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
   }
@@ -896,7 +896,7 @@
   }
   /* a group: the photo itself large, the photos it sits with small beneath */
   .icr-shot.is-group {
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .icr-shot.is-group > img {
     max-height: calc(100vh - 236px);
@@ -904,7 +904,7 @@
   .icr-with {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -917,7 +917,7 @@
   }
   .icr-none {
     aspect-ratio: 3 / 2;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-content: center;
     border: 1px dashed var(--fl-border);
     background: none;
@@ -927,13 +927,13 @@
   }
   .icr-diff {
     width: 100%;
-    margin-bottom: 24px;
+    margin-bottom: var(--fl-space-6);
     border-collapse: collapse;
     font-size: var(--fl-font-small);
   }
   .icr-diff th,
   .icr-diff td {
-    padding: 8px;
+    padding: var(--fl-space-2);
     border-bottom: 1px solid var(--fl-border);
     text-align: start;
     vertical-align: top;
@@ -954,20 +954,20 @@
     font-weight: 500;
   }
   .icr-side {
-    padding: 24px;
+    padding: var(--fl-space-6);
     overflow-y: auto;
     font-size: var(--fl-font-size);
   }
   .icr-side h3 {
-    margin: 0 0 8px;
+    margin: 0 0 var(--fl-space-2);
     font-size: var(--fl-font-title);
   }
   .icr-side p {
-    margin: 0 0 24px;
+    margin: 0 0 var(--fl-space-6);
     color: var(--fl-text);
   }
   .icr-side .icr-overline {
-    margin-bottom: 8px;
+    margin-bottom: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-micro);
     font-weight: 500;
@@ -975,14 +975,14 @@
   .icr-side dl {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
-    padding-top: 16px;
+    padding-top: var(--fl-space-4);
     border-top: 1px solid var(--fl-border);
   }
   .icr-side dl div {
     display: flex;
-    gap: 16px;
+    gap: var(--fl-space-4);
     justify-content: space-between;
   }
   .icr-side dt {
@@ -996,8 +996,8 @@
   .icr-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    padding: 16px 24px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4) var(--fl-space-6);
     border-top: 1px solid var(--fl-border);
   }
   .icr-actions kbd {
@@ -1013,7 +1013,7 @@
   @media (max-width: 800px) {
     .icr-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
     .icr-tag {
       display: none;
@@ -1034,19 +1034,19 @@
       min-width: 0;
     }
     .icr-sides {
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
     .icr-sides figcaption {
       font-size: var(--fl-font-small);
     }
     .icr-shot {
-      padding: 8px;
+      padding: var(--fl-space-2);
     }
     .icr-shot img {
       max-height: calc(54vh - 116px);
     }
     .icr-shot.is-group {
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
     .icr-shot.is-group > img {
       max-height: calc(54vh - 164px);
@@ -1065,16 +1065,16 @@
       height: 32px;
     }
     .icr-diff {
-      margin-bottom: 16px;
+      margin-bottom: var(--fl-space-4);
     }
     .icr-side {
-      padding: 16px;
+      padding: var(--fl-space-4);
     }
     .icr-side p {
-      margin-bottom: 16px;
+      margin-bottom: var(--fl-space-4);
     }
     .icr-actions {
-      padding: 12px 16px;
+      padding: var(--fl-space-3) var(--fl-space-4);
     }
     .icr-actions kbd {
       display: none;

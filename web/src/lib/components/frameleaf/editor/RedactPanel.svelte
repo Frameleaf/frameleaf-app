@@ -129,10 +129,10 @@
 <style>
   .rd {
     display: grid;
-    gap: var(--fl-space-6, 24px);
+    gap: var(--fl-space-6);
   }
   .rd .ed-panel-head {
-    margin-bottom: calc(var(--fl-space-4, 16px) - var(--fl-space-6, 24px));
+    margin-bottom: calc(var(--fl-space-4) - var(--fl-space-6));
   }
   .rd p {
     margin: 0;
@@ -148,7 +148,7 @@
   }
   .rd-field {
     display: grid;
-    gap: var(--fl-space-2, 8px);
+    gap: var(--fl-space-2);
   }
   .rd-label {
     font-size: var(--fl-font-small);
@@ -180,7 +180,7 @@
   .rd-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--fl-space-3, 12px);
+    gap: var(--fl-space-3);
   }
   .rd-actions .ed-button {
     min-height: 44px;
@@ -188,8 +188,8 @@
   .rd-runs {
     display: grid;
     grid-template-columns: 18px minmax(0, 1fr);
-    gap: var(--fl-space-2, 8px);
-    padding-top: var(--fl-space-6, 24px);
+    gap: var(--fl-space-2);
+    padding-top: var(--fl-space-6);
     border-top: 1px solid var(--fl-viewer-border, var(--fl-border));
     font-size: var(--fl-font-small);
     line-height: 1.45;
@@ -200,7 +200,7 @@
   }
   .rd-runs div {
     display: grid;
-    gap: var(--fl-space-1, 4px);
+    gap: var(--fl-space-1);
   }
   .rd-runs span {
     color: var(--fl-viewer-muted, var(--fl-muted));

@@ -320,7 +320,7 @@
    */
   .tags {
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
-    padding: 18px var(--fl-page-inline) 64px;
+    padding: 18px var(--fl-page-inline) var(--fl-space-16);
     color: var(--fl-text);
   }
   .tags > :global(*) {
@@ -496,6 +496,6 @@
   /* FL-707 P1: one top padding above every library-side page heading (28px, 16px on phones);
      the page area already adds 8px. */
   .tags {
-    padding-top: calc(var(--fl-page-top) - 8px);
+    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
 </style>

@@ -994,12 +994,12 @@
     font-weight: 400;
   }
   .stack small.error {
-    color: var(--fl-danger, #c0392b);
+    color: var(--fl-danger);
   }
   input:not([type='radio']) {
     padding: 0.45rem 0.6rem;
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control, 8px);
+    border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
     color: var(--fl-text);
     font: inherit;

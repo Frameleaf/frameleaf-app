@@ -393,14 +393,14 @@
   .an-colours {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .an-colours li {
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
     text-align: center;
   }
   .an-colours .swatch {
@@ -471,7 +471,7 @@
     display: grid;
     grid-template-columns: 12px 1fr auto 3.5em;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .an-light-key i {
     width: 10px;
@@ -505,7 +505,7 @@
     display: grid;
     grid-template-columns: 22px 1fr auto 4em;
     align-items: center;
-    gap: 4px 10px;
+    gap: var(--fl-space-1) 10px;
   }
   .an-seasons .bar {
     grid-column: 2 / -1;
@@ -522,7 +522,7 @@
   .an-cloud {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 14px;
+    gap: var(--fl-space-2) 14px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -532,14 +532,14 @@
     font-weight: 600;
   }
   .an-cloud small {
-    margin-inline-start: 4px;
+    margin-inline-start: var(--fl-space-1);
     color: var(--fl-muted);
     font-size: var(--fl-font-micro);
     font-weight: 400;
   }
   .an-shutters {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -547,7 +547,7 @@
   .an-shutters li {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 12px;
+    gap: 6px var(--fl-space-3);
     align-items: center;
   }
   .an-shutters .name {
@@ -575,7 +575,7 @@
   }
   .an-extremes {
     display: grid;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -599,7 +599,7 @@
   }
   .an-mini-stats > div,
   .an-hood > div {
-    padding: 12px 14px;
+    padding: var(--fl-space-3) 14px;
     background: var(--fl-raised);
     border-radius: var(--fl-radius-card);
   }
@@ -610,7 +610,7 @@
   }
   .an-mini-stats dd,
   .an-hood dd {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
     font-size: 19px;
     font-weight: 650;
     font-variant-numeric: tabular-nums;

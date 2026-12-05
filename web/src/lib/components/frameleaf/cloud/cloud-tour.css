@@ -63,7 +63,7 @@
   gap: 6px;
   justify-content: center;
   margin: 0;
-  padding: 18px 24px 0;
+  padding: 18px var(--fl-space-6) 0;
   color: var(--fl-muted);
   font: var(--fl-type-micro);
   letter-spacing: var(--fl-tracking-micro);
@@ -74,15 +74,15 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 14px 32px 8px;
+  padding: 14px var(--fl-space-8) var(--fl-space-2);
   touch-action: pan-y;
 }
 .cloud-tour .ct-linked {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: flex-start;
   margin: 0 0 18px;
-  padding: 10px 12px;
+  padding: 10px var(--fl-space-3);
   border-radius: var(--fl-radius-card);
   background: color-mix(in srgb, var(--fl-teal) 12%, var(--fl-raised));
   font-size: var(--fl-font-callout);
@@ -97,8 +97,8 @@
   display: grid;
   justify-items: center;
   text-align: center;
-  gap: 8px;
-  margin-bottom: 20px;
+  gap: var(--fl-space-2);
+  margin-bottom: var(--fl-space-5);
 }
 .cloud-tour .ct-tile {
   position: relative;
@@ -175,7 +175,7 @@
 }
 /* grouped list, like a System Settings group */
 .cloud-tour .ct-points {
-  margin: 0 0 16px;
+  margin: 0 0 var(--fl-space-4);
   padding: 0;
   list-style: none;
   border-radius: var(--fl-radius-card);
@@ -185,7 +185,7 @@
   display: flex;
   gap: 14px;
   align-items: flex-start;
-  padding: 12px 16px;
+  padding: var(--fl-space-3) var(--fl-space-4);
 }
 .cloud-tour .ct-points li + li {
   border-top: 1px solid var(--fl-border);
@@ -215,13 +215,13 @@
 .cloud-tour .ct-where {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 16px;
+  gap: 10px var(--fl-space-4);
   align-items: center;
   justify-content: space-between;
 }
 .cloud-tour .ct-status {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: center;
   margin: 0;
   color: var(--fl-muted);
@@ -230,7 +230,7 @@
 .cloud-tour .ct-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  gap: var(--fl-space-1) 14px;
 }
 .cloud-tour .ct-link {
   display: inline-flex;
@@ -252,7 +252,7 @@
 .cloud-tour .ct-footer {
   display: grid;
   gap: 14px;
-  padding: 14px 24px 20px;
+  padding: 14px var(--fl-space-6) var(--fl-space-5);
   border-top: 1px solid var(--fl-border);
 }
 .cloud-tour .ct-dots {
@@ -295,7 +295,7 @@
 /* deliberately small and secondary */
 .cloud-tour .ct-skip {
   min-height: 32px;
-  padding: 0 4px;
+  padding: 0 var(--fl-space-1);
   border: 0;
   background: none;
   color: var(--fl-muted);
@@ -331,10 +331,10 @@
     border-radius: var(--fl-radius-sheet) var(--fl-radius-sheet) 0 0;
   }
   .cloud-tour .ct-overline {
-    padding-top: 16px;
+    padding-top: var(--fl-space-4);
   }
   .cloud-tour .ct-body {
-    padding: 12px 18px 8px;
+    padding: var(--fl-space-3) 18px var(--fl-space-2);
   }
   .cloud-tour .ct-head h2 {
     font: var(--fl-type-headline);
@@ -358,7 +358,7 @@
     text-decoration: none;
   }
   .cloud-tour .ct-footer {
-    padding: 12px 18px calc(16px + env(safe-area-inset-bottom));
+    padding: var(--fl-space-3) 18px calc(var(--fl-space-4) + env(safe-area-inset-bottom));
   }
   .cloud-tour .ct-actions .ct-next button {
     min-height: 44px;

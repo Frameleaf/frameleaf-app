@@ -143,13 +143,13 @@
   }
   .fl-group-places::before {
     content: '·';
-    margin-inline-end: 8px;
+    margin-inline-end: var(--fl-space-2);
     color: var(--fl-muted);
   }
   /* messy-1110.css M4 `.tl-group-flag`: why these photos wait apart. */
   .fl-group-flag {
     flex: none;
-    padding: 2px 8px;
+    padding: 2px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: color-mix(in srgb, var(--fl-warning) 16%, transparent);
     color: var(--fl-warning);

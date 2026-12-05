@@ -243,7 +243,7 @@
     align-items: center;
     gap: 10px;
     min-height: 44px;
-    padding: 6px 8px;
+    padding: 6px var(--fl-space-2);
     color: var(--fl-text);
     border-radius: var(--fl-radius-control);
     cursor: pointer;

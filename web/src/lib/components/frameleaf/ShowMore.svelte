@@ -41,21 +41,21 @@
   .fl-show-more {
     display: grid;
     justify-items: center;
-    gap: 8px;
-    padding: 16px 0 32px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-4) 0 var(--fl-space-8);
   }
   .fl-show-more-summary {
     margin: 0;
     color: var(--fl-muted);
-    font-size: var(--fl-font-small, 12px);
+    font-size: var(--fl-font-small);
   }
   .fl-show-more-button {
-    padding: 0 16px;
+    padding: 0 var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius);
     background: var(--fl-raised);
     color: var(--fl-text);
-    font-size: var(--fl-font-size, 14px);
+    font-size: var(--fl-font-size);
   }
   .fl-show-more-button:disabled {
     color: var(--fl-muted);

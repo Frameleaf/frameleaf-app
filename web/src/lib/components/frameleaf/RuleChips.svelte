@@ -77,7 +77,7 @@
     align-items: center;
     gap: 6px;
     min-height: 26px;
-    padding: 3px 10px 3px 8px;
+    padding: 3px 10px 3px var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     font-size: var(--fl-font-small);

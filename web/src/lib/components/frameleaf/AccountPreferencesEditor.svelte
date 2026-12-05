@@ -534,7 +534,7 @@
   }
   .ap-tabs {
     display: flex;
-    gap: 20px;
+    gap: var(--fl-space-5);
     border-bottom: 1px solid var(--fl-border);
     margin: 0 0 22px;
     overflow: auto;
@@ -559,10 +559,10 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     background: var(--fl-raised);
     border-inline-start: 2px solid var(--fl-muted);
-    padding: 12px 14px;
+    padding: var(--fl-space-3) 14px;
     margin-bottom: 18px;
     font-size: 12px;
     line-height: 1.6;
@@ -577,7 +577,7 @@
     font-size: 12px;
     line-height: 1.4;
     min-height: 34px;
-    padding: 7px 12px;
+    padding: 7px var(--fl-space-3);
     background: var(--fl-raised);
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
@@ -609,7 +609,7 @@
   .ap-feature {
     display: grid;
     grid-template-columns: minmax(160px, 1fr) 88px 160px;
-    gap: 10px 16px;
+    gap: 10px var(--fl-space-4);
     align-items: center;
   }
   .ap-feature-head {
@@ -634,7 +634,7 @@
     color: var(--fl-muted);
     font-size: 11px;
     line-height: 1.6;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   .ap-feature-check {
     display: flex;
@@ -642,7 +642,7 @@
     justify-content: center;
     align-items: center;
     min-height: 30px;
-    gap: 8px;
+    gap: var(--fl-space-2);
     cursor: pointer;
   }
   .account-preferences input[type='checkbox'] {
@@ -679,8 +679,8 @@
   .ap-fields {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 24px;
-    margin-bottom: 24px;
+    gap: var(--fl-space-6);
+    margin-bottom: var(--fl-space-6);
   }
   .ap-field {
     display: grid;
@@ -706,7 +706,7 @@
   .ap-toggle {
     display: flex;
     flex-direction: row;
-    gap: 12px;
+    gap: var(--fl-space-3);
     align-items: start;
     padding: 10px 0;
     cursor: pointer;
@@ -718,7 +718,7 @@
     font-weight: 550;
   }
   .ap-group {
-    margin-top: 20px;
+    margin-top: var(--fl-space-5);
     border-top: 1px solid var(--fl-border);
     padding-top: 18px;
   }
@@ -729,21 +729,21 @@
   }
   .ap-group .ap-field {
     max-width: 350px;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .ap-notification-children {
     margin: 10px 0 0 7px;
     border-inline-start: 1px solid var(--fl-border);
-    padding: 0 0 0 20px;
+    padding: 0 0 0 var(--fl-space-5);
   }
   .ap-private {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: var(--fl-space-5);
     border-top: 1px solid var(--fl-border);
-    padding-top: 20px;
-    margin-top: 24px;
+    padding-top: var(--fl-space-5);
+    margin-top: var(--fl-space-6);
   }
   .ap-private p {
     margin: 0;
@@ -751,17 +751,17 @@
     line-height: 1.6;
   }
   .ap-private h3 {
-    margin-bottom: 4px;
+    margin-bottom: var(--fl-space-1);
   }
   .ap-save-bar {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     align-items: center;
     border-top: 1px solid var(--fl-border);
-    margin-top: 24px;
-    padding-top: 16px;
+    margin-top: var(--fl-space-6);
+    padding-top: var(--fl-space-4);
   }
   .ap-save-bar > span {
     color: var(--fl-muted);
@@ -770,7 +770,7 @@
   .ap-save-bar > div {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .account-preferences button.ap-primary {
     background: var(--fl-accent);
@@ -807,7 +807,7 @@
     gap: 10px;
     background: var(--fl-raised);
     border-inline-start: 2px solid var(--fl-accent);
-    padding: 12px;
+    padding: var(--fl-space-3);
     margin-bottom: 18px;
     line-height: 1.6;
   }
@@ -820,7 +820,7 @@
     }
     .ap-feature {
       grid-template-columns: 1fr 1fr;
-      gap: 8px 12px;
+      gap: var(--fl-space-2) var(--fl-space-3);
     }
     .ap-feature-name {
       grid-column: 1 / -1;
@@ -843,7 +843,7 @@
     .ap-private {
       align-items: start;
       flex-direction: column;
-      gap: 12px;
+      gap: var(--fl-space-3);
     }
     .ap-feature-detail .ap-field {
       grid-template-columns: minmax(0, 1fr) 80px;

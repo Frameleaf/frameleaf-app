@@ -150,7 +150,7 @@
   }
   /* The template's `.mt-consequences` and `.mt-dialog-check` (maintenance.css). */
   .consequences {
-    margin: 12px 0;
+    margin: var(--fl-space-3) 0;
     padding-inline-start: 18px;
     list-style: disc;
     color: var(--fl-text);
@@ -165,7 +165,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    margin: 8px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-text);
     font-size: var(--fl-font-small);
   }
@@ -175,7 +175,7 @@
   }
   /* The template's `.mt-notice` tone (maintenance.css), for the version line. */
   .body .version-note {
-    padding: 8px 10px;
+    padding: var(--fl-space-2) 10px;
     border-radius: var(--fl-radius-control);
     background: color-mix(in srgb, var(--fl-warning) 12%, transparent);
     font-size: var(--fl-font-small);
