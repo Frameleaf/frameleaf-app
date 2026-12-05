@@ -99,9 +99,12 @@
     }
   };
 
+  // Each opening starts with nobody chosen and reads the partners afresh; closing forgets the album.
   let loadedFor = '';
   $effect(() => {
-    if (open && loadedFor !== album.id) {
+    if (!open) {
+      loadedFor = '';
+    } else if (loadedFor !== album.id) {
       loadedFor = album.id;
       chosen = null;
       void loadPartners();
