@@ -94,7 +94,7 @@
   .gp-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-    gap: var(--fl-space-3, 12px);
+    gap: var(--fl-space-3);
     max-height: 60vh;
     overflow-y: auto;
   }

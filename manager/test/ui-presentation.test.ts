@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import {
   operationProgress, canCancel, serviceState, formatBytes, readable, hasGpu, processorName,
   lossText, photoAppReason, untestedNotice, restrictionText, ownerEmailProblems, isPhotoAppCapture, photoAppDetail,
-  sourceVersion, photoAppName,
+  sourceVersion, photoAppName, libraryCheckSummary,
 } from '../ui/src/presentation.js';
 
 test('operation timelines use journal steps and never infer successful completion from an error', () => {
@@ -218,4 +218,25 @@ test('an Ente export folder reads as a folder import, never as a stopped app', (
     assert.match(text, /^[A-Z].*\.$/u, code);
   }
   assert.match(readable('ente_inventory_required'), /ente-files\.json/u);
+});
+
+test('FL-973: the library check after an update is said in one or two plain sentences, a missing drive first', () => {
+  const drive = { reason: 'drive-missing', path: '/mnt/disks/usb', name: 'Photos 2018–2020 (USB)', before: 3648, after: null };
+  const fewer = { reason: 'photos-fewer', path: null, name: null, before: 12000, after: 8352 };
+  assert.equal(
+    libraryCheckSummary([drive, fewer]),
+    '3,648 photos and videos aren’t showing and “Photos 2018–2020 (USB)” can’t be reached. Check that the drive is connected first: often that’s all it is.',
+  );
+  assert.equal(libraryCheckSummary([{ ...fewer, before: 2, after: 1 }]), '1 photo or video isn’t showing.');
+  assert.equal(
+    libraryCheckSummary([{ reason: 'folder-empty', path: '/mnt/user/photos/2019', name: null, before: 40, after: 0 }, { reason: 'newest-earlier', path: null, name: null, before: null, after: null }]),
+    '“/mnt/user/photos/2019” is empty now and the newest photo is older than before the update.',
+  );
+  // A folder that emptied inside an external library is named by its path, not as if the whole library were empty.
+  assert.equal(
+    libraryCheckSummary([{ reason: 'folder-empty', path: '/mnt/usb/2019', name: 'Photos (USB)', before: 40, after: 0 }]),
+    '“/mnt/usb/2019” in “Photos (USB)” is empty now.',
+  );
+  assert.equal(libraryCheckSummary([{ reason: 'something-new', path: null, name: null, before: null, after: null }]), 'The library isn’t as it was before the update.');
+  assert.ok(!/immich/i.test(libraryCheckSummary([drive, fewer])));
 });

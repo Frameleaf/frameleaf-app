@@ -468,11 +468,11 @@
   .fl-owner {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
-    padding: 16px 0;
+    padding: var(--fl-space-4) 0;
     border-bottom: 1px solid var(--fl-viewer-border, rgb(255 255 255 / 8%));
     color: var(--fl-viewer-muted);
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
   }
 </style>

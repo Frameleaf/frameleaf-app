@@ -187,7 +187,7 @@
     gap: 10px;
     background: var(--fl-raised);
     border-inline-start: 2px solid var(--fl-accent);
-    padding: 12px;
+    padding: var(--fl-space-3);
     line-height: 1.6;
     font-size: var(--fl-font-small);
     color: var(--fl-text);

@@ -539,7 +539,7 @@
     color: var(--fl-muted);
   }
   .path b {
-    padding: 4px 10px;
+    padding: var(--fl-space-1) 10px;
     color: var(--fl-text);
     font-weight: 600;
     background: var(--fl-panel);

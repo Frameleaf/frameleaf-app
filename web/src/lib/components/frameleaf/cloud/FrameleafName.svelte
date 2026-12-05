@@ -205,7 +205,7 @@
     gap: var(--fl-space-3);
     align-items: center;
     justify-content: space-between;
-    padding: 14px 16px;
+    padding: 14px var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: linear-gradient(90deg, var(--fl-accent-soft), transparent 70%), var(--fl-raised);
@@ -236,7 +236,7 @@
   .fln-edit {
     display: grid;
     gap: 10px;
-    padding: 16px;
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -252,9 +252,9 @@
     display: flex;
     align-items: center;
     max-width: 560px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control, 8px);
+    border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
     color: var(--fl-subtle, var(--fl-muted));
     font-variant-numeric: tabular-nums;

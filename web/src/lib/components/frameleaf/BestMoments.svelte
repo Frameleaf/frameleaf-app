@@ -137,7 +137,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 10px;
+    gap: var(--fl-space-1) 10px;
     margin-bottom: 14px;
   }
   h2 {
@@ -154,7 +154,7 @@
     display: grid;
     grid-auto-columns: minmax(180px, 220px);
     grid-auto-flow: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     margin: 0;
     padding: 0 0 6px;
     overflow-x: auto;
@@ -220,13 +220,13 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 12px;
+    gap: 2px var(--fl-space-3);
     margin: 2px 2px 0;
   }
   .link {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-height: 28px;
     padding: 0;
     border: 0;
@@ -239,7 +239,7 @@
   .is-cover {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-height: 28px;
     color: var(--fl-muted);
     font-size: 12px;

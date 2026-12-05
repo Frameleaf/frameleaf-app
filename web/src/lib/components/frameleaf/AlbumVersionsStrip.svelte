@@ -114,7 +114,7 @@
     white-space: nowrap;
   }
   .version[aria-current='true'] {
-    border-color: var(--fl-accent, #22c55e);
+    border-color: var(--fl-accent);
   }
   .version img {
     width: 48px;

@@ -231,7 +231,7 @@
     margin: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 16px;
+    gap: 10px var(--fl-space-4);
     padding: 14px;
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
@@ -262,7 +262,7 @@
   }
   .about-attribution {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: flex-start;
     margin: 14px 0 0;
     color: var(--fl-muted);
@@ -284,7 +284,7 @@
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
   }
   .about-check.ok :global(svg) {
@@ -314,13 +314,13 @@
     padding: 0;
   }
   .about-history li {
-    padding: 12px 0;
+    padding: var(--fl-space-3) 0;
     border-top: 1px solid var(--fl-border);
   }
   .about-history li > div {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .about-history li strong {
     font-weight: 600;

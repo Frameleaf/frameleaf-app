@@ -104,7 +104,7 @@
     gap: 10px;
     width: 100%;
     min-height: 34px;
-    padding: 7px 12px;
+    padding: 7px var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     color: var(--fl-viewer-text);
     font-size: var(--fl-font-small);
@@ -142,7 +142,7 @@
   .fl-menu-option-line {
     display: flex;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
 
   .fl-menu-option-hint {
@@ -169,7 +169,7 @@
   /* Touch: the row is the tap target (tokens.css --fl-control-height). */
   @media (pointer: coarse) {
     .fl-menu-option {
-      min-height: var(--fl-control-height, 44px);
+      min-height: var(--fl-control-height);
     }
   }
 </style>

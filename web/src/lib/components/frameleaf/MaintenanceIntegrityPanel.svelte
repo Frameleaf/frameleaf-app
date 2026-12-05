@@ -192,19 +192,19 @@
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
-    padding: 20px;
+    padding: var(--fl-space-5);
     min-width: 0;
   }
   .mt-card-title {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--fl-space-4);
     margin-bottom: 14px;
     flex-wrap: wrap;
   }
   .mt-card-title h2 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     font-size: 16px;
     font-weight: 600;
   }
@@ -216,7 +216,7 @@
     max-width: 40rem;
   }
   h3 {
-    margin: 20px 0 6px;
+    margin: var(--fl-space-5) 0 6px;
     font-size: 14px;
     font-weight: 600;
   }
@@ -229,13 +229,13 @@
   .mt-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .mt-check {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 16px;
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-canvas);
@@ -269,7 +269,7 @@
   .mt-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
   }
   .mt-check .mt-actions {
@@ -278,8 +278,8 @@
   .mt-status {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 10px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-1) 10px;
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -311,7 +311,7 @@
     grid-template-columns: 22px minmax(0, 1.6fr) minmax(0, 1fr) auto;
     align-items: center;
     gap: 14px;
-    padding: 12px 0;
+    padding: var(--fl-space-3) 0;
     border-top: 1px solid var(--fl-border);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);

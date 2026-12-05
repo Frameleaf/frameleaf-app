@@ -305,7 +305,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px 18px;
-    padding-top: 8px;
+    padding-top: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 11px;
   }

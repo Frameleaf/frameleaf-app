@@ -456,7 +456,7 @@
     bottom: var(--fl-space-2);
     padding: 2px 6px;
     background: rgb(0 0 0 / 0.55);
-    color: var(--fl-warning, #f5b83d);
+    color: var(--fl-warning);
   }
   .bg-rating.rejected {
     color: var(--fl-danger);

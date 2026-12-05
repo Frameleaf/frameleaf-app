@@ -176,7 +176,7 @@
   .library-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
-    gap: 20px;
+    gap: var(--fl-space-5);
   }
   .managed-grid {
     display: grid;
@@ -195,11 +195,11 @@
     /* Two faces on a small phone, three once there is room for them. */
     .library-grid {
       grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
     .managed-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
   }
 </style>

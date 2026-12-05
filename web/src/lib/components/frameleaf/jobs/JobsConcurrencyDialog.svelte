@@ -206,7 +206,7 @@
   }
   .jm-message {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
     padding: 11px 13px;
     margin: 10px 0;
@@ -219,7 +219,7 @@
   .jm-search {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -246,14 +246,14 @@
   .jm-concurrency-list {
     max-height: 50vh;
     overflow: auto;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .jm-concurrency-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 18px;
-    padding: 12px 2px;
+    padding: var(--fl-space-3) 2px;
     border-bottom: 1px solid var(--fl-border);
   }
   .jm-concurrency-row strong,

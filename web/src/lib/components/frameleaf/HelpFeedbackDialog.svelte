@@ -204,13 +204,13 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .help-link {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
+    gap: var(--fl-space-3);
+    padding: 10px var(--fl-space-3);
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -256,7 +256,7 @@
     font-size: var(--fl-font-small);
   }
   .help-notices td {
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
     vertical-align: top;
   }
@@ -274,7 +274,7 @@
   }
   .help-credit {
     margin: 0;
-    padding: 8px 12px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);

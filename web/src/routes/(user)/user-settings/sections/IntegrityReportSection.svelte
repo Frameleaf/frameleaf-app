@@ -329,7 +329,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--fl-space-4);
     flex-wrap: wrap;
     margin-bottom: var(--fl-space-4);
   }
@@ -347,7 +347,7 @@
   .row-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     align-items: center;
   }
   .row-actions {
@@ -373,8 +373,8 @@
   .toolbar {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-bottom: 12px;
+    gap: var(--fl-space-3);
+    margin-bottom: var(--fl-space-3);
   }
   .toolbar input {
     flex: 1;
@@ -403,11 +403,11 @@
     text-align: start;
     color: var(--fl-muted);
     font-weight: 500;
-    padding: 8px 6px;
+    padding: var(--fl-space-2) 6px;
     border-bottom: 1px solid var(--fl-border);
   }
   td {
-    padding: 8px 6px;
+    padding: var(--fl-space-2) 6px;
     border-bottom: 1px solid var(--fl-border);
     vertical-align: middle;
   }
@@ -415,14 +415,14 @@
     word-break: break-all;
   }
   .empty {
-    padding: 16px;
+    padding: var(--fl-space-4);
     text-align: center;
     color: var(--fl-muted);
   }
   .pager {
     display: flex;
     justify-content: center;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .sr-only {
     position: absolute;

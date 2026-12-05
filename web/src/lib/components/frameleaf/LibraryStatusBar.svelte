@@ -102,7 +102,7 @@
     position: fixed;
     left: calc(var(--fl-left, 0px) + 12px);
     right: calc(var(--fl-right, 0px) + 12px);
-    bottom: max(18px, var(--fl-safe-bottom, 0px));
+    bottom: max(18px, var(--fl-safe-bottom));
     z-index: 25;
     display: flex;
     align-items: center;
@@ -111,7 +111,7 @@
     max-width: calc(100vw - var(--fl-left, 0px) - var(--fl-right, 0px) - 24px);
     min-height: 52px;
     margin-inline: auto;
-    padding: 4px 18px;
+    padding: var(--fl-space-1) 18px;
     border: 1px solid var(--fl-material-edge);
     border-radius: var(--fl-radius-capsule);
     background: var(--fl-material);
@@ -149,7 +149,7 @@
     font-variant-numeric: tabular-nums;
   }
   .fl-status-counts i {
-    margin: 0 12px;
+    margin: 0 var(--fl-space-3);
     border-inline-start: 1px solid var(--fl-material-edge);
   }
   /* A view this device could not keep warns; a kept view says nothing. */

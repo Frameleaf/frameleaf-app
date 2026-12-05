@@ -115,7 +115,7 @@
   .mv-choice-list button {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 48px;
     padding: 6px 10px;

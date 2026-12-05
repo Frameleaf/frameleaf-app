@@ -325,11 +325,11 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 64px;
     /* media-viewer.css:47-56: 16px on the trailing side, 12px before Close. */
-    padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
-      max(12px, env(safe-area-inset-left));
+    padding: max(var(--fl-space-2), env(safe-area-inset-top)) max(var(--fl-space-4), env(safe-area-inset-right))
+      var(--fl-space-2) max(12px, env(safe-area-inset-left));
     border-bottom: 1px solid var(--fl-viewer-border);
     color: var(--fl-viewer-text);
   }
@@ -359,9 +359,9 @@
   .fl-viewer-actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     margin: -4px;
-    padding: 4px;
+    padding: var(--fl-space-1);
     overflow-x: auto;
   }
 
@@ -400,7 +400,7 @@
     gap: 6px;
     flex-shrink: 0;
     min-height: 36px;
-    padding: 0 10px 0 12px;
+    padding: 0 10px 0 var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-problem);
     background: color-mix(in srgb, var(--fl-problem) 16%, var(--fl-viewer-panel));
@@ -416,7 +416,7 @@
       min-width: 36px;
       justify-content: center;
       gap: 2px;
-      padding: 0 8px;
+      padding: 0 var(--fl-space-2);
     }
 
     .fl-file-problem-label {
@@ -445,8 +445,9 @@
 
   @media (max-width: 760px) {
     .fl-viewer-header {
-      gap: 8px;
-      padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+      gap: var(--fl-space-2);
+      padding-inline: max(var(--fl-space-2), env(safe-area-inset-left))
+        max(var(--fl-space-2), env(safe-area-inset-right));
     }
 
     .fl-wide-only {
@@ -464,7 +465,8 @@
       z-index: 3;
       isolation: isolate;
       display: block;
-      padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
+      padding: var(--fl-space-1) max(var(--fl-space-2), env(safe-area-inset-right)) var(--fl-space-1)
+        max(var(--fl-space-2), env(safe-area-inset-left));
       border-top: 1px solid var(--fl-viewer-border);
       transition:
         opacity 260ms ease,
@@ -489,7 +491,7 @@
 
     /* FL-1392 (review-1110.css B6): with no footer under it, a photo's toolbar keeps the safe area clear itself. */
     :global(.phone-one-bar) .fl-viewer-toolbar {
-      padding-block: 6px max(8px, env(safe-area-inset-bottom));
+      padding-block: 6px max(var(--fl-space-2), env(safe-area-inset-bottom));
     }
   }
 

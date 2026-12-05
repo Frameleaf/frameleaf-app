@@ -1214,7 +1214,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 16px 4px 22px;
+    padding: 0 var(--fl-space-4) var(--fl-space-1) 22px;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -1235,8 +1235,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    margin: 0 12px 6px;
-    padding: 8px 10px;
+    margin: 0 var(--fl-space-3) 6px;
+    padding: var(--fl-space-2) 10px;
     color: var(--fl-muted);
     text-decoration: none;
     border-radius: var(--fl-radius-control);
@@ -1264,7 +1264,7 @@
    * apple-style.css:641-648 and wins the cascade, so the running prototype shows them this way.
    */
   .cc-nav-group > p {
-    margin: 12px 22px 6px;
+    margin: var(--fl-space-3) 22px 6px;
     color: var(--fl-muted);
     /* P5: explanatory text is at least 12px. */
     font-size: 12px;
@@ -1276,7 +1276,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     /* command-center.css: an inset rounded row, 10px in from each side of the rail. */
     width: calc(100% - 2 * var(--fl-space-2) - 2px);
     min-height: 34px;
@@ -1284,7 +1284,7 @@
     /* FL-1870: a tighter end and gap, so the longest area name ("Computers & background work", a few
        pixels too wide, more when it is the current page and bold) fits the rail on one line instead
        of clipping to "background w…". */
-    padding: 8px 4px 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-1) var(--fl-space-2) var(--fl-space-3);
     line-height: 1.3;
     text-align: start;
     color: var(--fl-muted);
@@ -1299,7 +1299,7 @@
   @media (pointer: fine) {
     .area {
       min-height: var(--fl-nav-row-height);
-      padding-block: calc((var(--fl-nav-row-height) - 24px) / 2);
+      padding-block: calc((var(--fl-nav-row-height) - var(--fl-space-6)) / 2);
     }
   }
   .area:hover {
@@ -1335,7 +1335,7 @@
   .cc-nav-children {
     display: flex;
     flex-direction: column;
-    padding: 2px 12px 6px 44px;
+    padding: 2px var(--fl-space-3) 6px 44px;
   }
   /* A page with unsaved changes carries the area's pending dot at its end (finding 70). */
   .cc-nav-children button.has-pending {
@@ -1354,7 +1354,7 @@
   }
   .cc-nav-children button {
     min-height: 32px;
-    padding: 4px 8px;
+    padding: var(--fl-space-1) var(--fl-space-2);
     text-align: start;
     color: var(--fl-muted);
     background: none;
@@ -1387,7 +1387,7 @@
   }
   .cc-nav-foot small {
     display: block;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     font-size: 12px;
   }
   .cc-nav-scrim {
@@ -1416,7 +1416,7 @@
   .cc-context {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     color: var(--fl-muted);
     white-space: nowrap;
   }
@@ -1428,7 +1428,7 @@
     /* Its caption sits beside the select, not over it as the base.css field labels do. */
     flex-direction: row;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     /* Beside the search at the end of the bar, not adrift in the middle (command-center.css:1589). */
     margin-inline-start: auto;
     color: var(--fl-muted);
@@ -1503,7 +1503,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 28px 30px 12px;
+    padding: 28px 30px var(--fl-space-3);
     scrollbar-width: thin;
     /* Counts, sizes, times and table columns line up everywhere in settings (apple-style.css:59-69). */
     font-variant-numeric: var(--fl-numeric);
@@ -1547,7 +1547,7 @@
     container: settings / inline-size;
     min-width: 0;
     max-width: 820px;
-    padding: 4px 18px;
+    padding: var(--fl-space-1) 18px;
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -1586,14 +1586,14 @@
     color: var(--fl-muted);
     font-size: 12px;
     line-height: 1.65;
-    margin: 12px 0 0;
+    margin: var(--fl-space-3) 0 0;
   }
   /* FL-196: the prototype's notice after skipping the tour (SettingsDraftNotices' look). */
   .cc-tour-notice {
     display: flex;
     align-items: flex-start;
     gap: 0.625rem;
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
     padding: 0.75rem 0.875rem;
     background: var(--fl-raised);
     border-inline-start: 2px solid var(--fl-accent);
@@ -1617,8 +1617,8 @@
     background: var(--fl-panel);
   }
   .cc-notice {
-    margin: 0 0 16px;
-    padding: 12px 14px;
+    margin: 0 0 var(--fl-space-4);
+    padding: var(--fl-space-3) 14px;
     color: var(--fl-text);
     background: color-mix(in srgb, var(--fl-warning) 12%, var(--fl-panel));
     border: 1px solid color-mix(in srgb, var(--fl-warning) 40%, var(--fl-border));
@@ -1651,7 +1651,7 @@
   .cc-search-results button > span {
     display: grid;
     flex: 1;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .cc-search-results small,
   .cc-search-results button > span > span {
