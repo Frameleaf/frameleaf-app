@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { MediaOperation } from 'src/repositories/media-operation.repository.js';
@@ -2688,6 +2689,35 @@ describe(CloudMlJobService.name, () => {
         'already in colour',
       );
       expect(mocks.frameleafCloudMl.createEstimate).not.toHaveBeenCalled();
+    });
+
+    it('sends a hand-tinted print to Colourise only after Suggest colours anyway', async () => {
+      // the hand-tinted vector the colourise runtime itself answered (tint-vectors.json)
+      const { vectors } = JSON.parse(
+        await fs.readFile(
+          new URL('../../../machine-learning/video-restoration/qualification/tint-vectors.json', import.meta.url),
+          'utf8',
+        ),
+      ) as { vectors: { name: string; width: number; height: number; rgb: string }[] };
+      const painted = vectors.find(({ name }) => name === 'light-paint')!;
+      mocks.media.decodeImage.mockResolvedValue({
+        data: new Uint8Array(inflateSync(Buffer.from(painted.rgb, 'base64'))),
+        info: { width: painted.width, height: painted.height, channels: 3 },
+      } as never);
+      const colourise = (overrides: Partial<CloudMlJobEstimateRequestDto> = {}) =>
+        repair({ operation: 'colourise' as never, ...overrides });
+
+      await expect(sut.estimate(owner, colourise(), now)).rejects.toThrow('coloured by hand');
+      expect(mocks.frameleafCloudMl.createEstimate).not.toHaveBeenCalled();
+
+      mocks.frameleafCloudMl.createEstimate.mockResolvedValue({
+        ...(priced as object),
+        modelSku: 'ms_AYG80R46',
+      } as never);
+      await sut.estimate(owner, colourise({ allowHandTinted: true }), now);
+      const body = mocks.frameleafCloudMl.createEstimate.mock.calls[0][1];
+      expect(body.request).toMatchObject({ operation: 'colourise', allowHandTinted: true });
+      expect(estimateRequestSchema.safeParse(body).success).toBe(true);
     });
 
     it('leaves a plain photo upscale request without an operation', async () => {
