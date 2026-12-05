@@ -125,7 +125,7 @@ describe('LibraryAnalytics', () => {
         ],
       }),
     });
-    const band = container.querySelector('#an-growth .band');
+    const band = container.querySelector(':scope #an-growth .band');
     expect(band).toHaveAttribute('data-band-from', '0');
     expect(band).toHaveAttribute('data-band-to', '1');
     expect(band).toHaveTextContent('Rebuilt');
@@ -141,7 +141,7 @@ describe('LibraryAnalytics', () => {
 
   it('draws no rebuilt band or note when every bucket is a reading', () => {
     const { container } = render(LibraryAnalytics, { report: analyticsReportFixture() });
-    expect(container.querySelector('#an-growth .band')).toBeNull();
+    expect(container.querySelector(':scope #an-growth .band')).toBeNull();
     expect(screen.queryByTestId('growth-rebuilt-note')).not.toBeInTheDocument();
   });
 
