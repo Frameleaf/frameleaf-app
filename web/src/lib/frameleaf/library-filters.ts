@@ -37,7 +37,6 @@ const FIELD_LABEL_KEYS: Record<string, Translations> = {
   durationMs: 'frameleaf_filter_duration',
   personIds: 'people',
   hasPeople: 'people',
-  personCategoryIds: 'frameleaf_person_categories_in',
   petIds: 'frameleaf_pets_title',
   takenAt: 'frameleaf_search_field_taken_at',
   localDateTime: 'frameleaf_search_field_taken_at',

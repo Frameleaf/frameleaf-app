@@ -19,7 +19,7 @@ import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
  * name set: the owner decision this ships under is explicit that a hidden identity's name must
  * never leak into a filename, and an empty name is not a name.
  */
-export type FilterEntityKind = 'person' | 'pet' | 'tag' | 'album' | 'landmark' | 'namedPlace' | 'personCategory';
+export type FilterEntityKind = 'person' | 'pet' | 'tag' | 'album' | 'landmark' | 'namedPlace';
 
 const nameCache = new Map<string, Promise<string | null>>();
 let watchesAccess = false;
@@ -44,16 +44,6 @@ const fetchEntityName = async (kind: FilterEntityKind, id: string): Promise<stri
     // FL-353: a landmark has no read of its own; the visited list names every one a search can match
     const landmarks = await getVisitedLandmarks();
     return landmarks.find((landmark) => landmark.id === id)?.name ?? null;
-  }
-  if (kind === 'personCategory') {
-    // FL-874: the signed-in person's own categories; another account's, or a shared link, has none to name
-    const { authManager } = await import('$lib/managers/auth-manager.svelte');
-    if (authManager.isSharedLink) {
-      return null;
-    }
-    const { loadPersonCategories } = await import('$lib/frameleaf/person-categories.svelte');
-    const categories = await loadPersonCategories();
-    return categories.find((category) => category.id === id)?.name ?? null;
   }
   if (kind === 'namedPlace') {
     // FL-1019: the signed-in person's own list; a shared link has no filter of this kind to name

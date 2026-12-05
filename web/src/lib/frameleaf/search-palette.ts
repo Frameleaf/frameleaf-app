@@ -206,8 +206,7 @@ export type OperatorKey =
   | 'file'
   | 'text'
   | 'path'
-  | 'albums'
-  | 'category';
+  | 'albums';
 
 /** The operators the palette understands; `hint` is shown in the syntax help, as in the prototype. */
 export const SEARCH_OPERATORS: readonly { key: OperatorKey; hint: string; labelKey: Translations }[] = [
@@ -228,7 +227,6 @@ export const SEARCH_OPERATORS: readonly { key: OperatorKey; hint: string; labelK
   { key: 'text', hint: 'text:"lake agnes"', labelKey: 'frameleaf_search_operator_text' },
   { key: 'path', hint: 'path:2026/', labelKey: 'frameleaf_search_operator_path' },
   { key: 'albums', hint: 'albums:2', labelKey: 'frameleaf_search_operator_albums' },
-  { key: 'category', hint: 'category:Family', labelKey: 'frameleaf_search_operator_category' },
 ];
 
 const OPERATOR_KEYS: ReadonlySet<string> = new Set(SEARCH_OPERATORS.map((operator) => operator.key));
@@ -256,8 +254,6 @@ export type PaletteCatalog = {
   landmarks: { id: string; name: string; count?: number }[];
   /** FL-1019: the places this person named; `place:` finds these first. */
   namedPlaces?: { id: string; name: string }[];
-  /** FL-874: the person's own categories of people; `category:` names them. */
-  categories?: { id: string; name: string }[];
   makes: CatalogValue[];
   models: CatalogValue[];
   lenses: CatalogValue[];
@@ -272,7 +268,6 @@ export const emptyPaletteCatalog = (): PaletteCatalog => ({
   places: [],
   landmarks: [],
   namedPlaces: [],
-  categories: [],
   makes: [],
   models: [],
   lenses: [],
@@ -461,15 +456,6 @@ const resolveToken = (
       filter.personIds = withId(filter.personIds as IdsCondition, person.id, exclude);
       return { display: person.name, fields: ['personIds'], id: person.id };
     }
-    case 'category': {
-      // FL-874: someone in any of the categories typed; excluded, nobody from it
-      const category = byName(catalog.categories ?? [], value, (item) => item.name);
-      if (!category) {
-        return null;
-      }
-      filter.personCategoryIds = withId(filter.personCategoryIds as IdsCondition, category.id, exclude, 'any');
-      return { display: category.name, fields: ['personCategoryIds'], id: category.id };
-    }
     case 'tag': {
       const tag = byName(catalog.tags, value, (item) => item.label);
       if (!tag) {
@@ -633,10 +619,6 @@ export const tokenLabel = ($t: MessageFormatter, token: Pick<PaletteToken, 'key'
       label = $t(text.key, { values: text.values });
       break;
     }
-    case 'category': {
-      label = $t('frameleaf_search_token_category', { values: { value } });
-      break;
-    }
     case 'decade': {
       label = $t('frameleaf_search_token_decade', { values: { value } });
       break;
@@ -731,8 +713,7 @@ export const withoutTokensForFields = (tokens: string[], fields: Iterable<string
 /* Typeahead                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export type SuggestionKind =
-  'person' | 'place' | 'tag' | 'category' | 'camera' | 'year' | 'type' | 'is' | 'albums' | 'operator';
+export type SuggestionKind = 'person' | 'place' | 'tag' | 'camera' | 'year' | 'type' | 'is' | 'albums' | 'operator';
 
 export type PaletteSuggestion = {
   kind: SuggestionKind;
@@ -825,9 +806,6 @@ export const suggestSearchTokens = (
   }
   for (const tag of catalog.tags) {
     push('tag', 'tag', tag.label, tag.label, tag.count);
-  }
-  for (const category of catalog.categories ?? []) {
-    push('category', 'category', category.name, category.name, undefined);
   }
   for (const make of catalog.makes) {
     push('camera', 'camera', make.value, make.value, make.count);
@@ -922,7 +900,6 @@ export const buildPaletteCatalog = (
     places: withCounts(options.cities, facets[SearchFacetField.City]),
     landmarks: options.landmarks,
     namedPlaces: options.namedPlaces ?? [],
-    categories: options.personCategories ?? [],
     makes: withCounts(options.makes, facets[SearchFacetField.Make]),
     models: withCounts(options.models, facets[SearchFacetField.Model]),
     lenses: withCounts(options.lenses, facets[SearchFacetField.LensModel]),
@@ -1269,21 +1246,6 @@ const candidateTokens = (field: string, condition: Condition, catalog: PaletteCa
     }
     case 'city': {
       return both('place', [...values('eq'), ...values('in')], [...values('ne'), ...values('notIn')]);
-    }
-    case 'personCategoryIds': {
-      if (condition.all !== undefined) {
-        return undefined;
-      }
-      const name = (id: unknown) => catalog.categories?.find((item) => item.id === id)?.name;
-      const ids = [...values('any'), ...values('none')];
-      if (ids.some((id) => !name(id))) {
-        return undefined;
-      }
-      return both(
-        'category',
-        values('any').map((id) => name(id)),
-        values('none').map((id) => name(id)),
-      );
     }
     case 'namedPlaceIds':
     case 'landmarkIds': {

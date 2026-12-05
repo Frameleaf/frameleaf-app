@@ -25,7 +25,6 @@ import {
 } from '@frameleaf/sdk';
 import type { DiscoverySearchDto } from '$lib/components/discovery/query';
 import { albumSelectionOptions } from '$lib/frameleaf/album-tree';
-import { loadPersonCategories } from '$lib/frameleaf/person-categories.svelte';
 import { sortPets } from '$lib/frameleaf/pets';
 import {
   bucketsByYear,
@@ -43,8 +42,6 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 export type FilterPanelOptions = {
   people: PersonResponseDto[];
   pets: PetResponseDto[];
-  /** FL-874: the signed-in person's own categories of people. Never on a shared link. */
-  personCategories?: { id: string; name: string }[];
   tags: { value: string; label: string }[];
   albums: { value: string; label: string }[];
   cities: string[];
@@ -81,7 +78,6 @@ export type FilterPanelOptions = {
 export const emptyFilterPanelOptions = (): FilterPanelOptions => ({
   people: [],
   pets: [],
-  personCategories: [],
   tags: [],
   albums: [],
   cities: [],
@@ -202,7 +198,7 @@ export const loadFilterPanelOptions = async (
     });
   }
   const suggestions = (type: SearchSuggestionType) => vocabulary('suggestions', type);
-  const [people, pets, tags, albums, cities, states, countries, makes, models, lenses, landmarks, places, categories] =
+  const [people, pets, tags, albums, cities, states, countries, makes, models, lenses, landmarks, places] =
     await Promise.all([
       vocabulary('people'),
       vocabulary('pets'),
@@ -216,7 +212,6 @@ export const loadFilterPanelOptions = async (
       suggestions(SearchSuggestionType.CameraLensModel),
       vocabulary('landmarks'),
       authManager.isSharedLink ? [] : vocabulary('places'),
-      authManager.isSharedLink ? [] : loadPersonCategories().catch(() => []),
     ]);
   // A caller that has gone (a closed panel) gets its abort, as it did when each request carried the signal.
   signal?.throwIfAborted();
@@ -225,7 +220,6 @@ export const loadFilterPanelOptions = async (
     people: people ?? [],
     // Favorites first, then by name, as the Pets page lists them
     pets: sortPets(pets ?? []),
-    personCategories: categories.map(({ id, name }) => ({ id, name })),
     tags: tags.map((tag) => ({ value: tag.id, label: tag.value })),
     albums: albumSelectionOptions(albums ?? []),
     cities: (cities ?? []).filter(Boolean),
