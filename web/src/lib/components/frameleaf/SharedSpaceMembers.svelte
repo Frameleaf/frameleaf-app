@@ -640,7 +640,7 @@
     gap: 10px;
     width: 100%;
     min-height: 40px;
-    padding: 5px 8px;
+    padding: 5px var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: none;
@@ -663,7 +663,7 @@
     font-size: var(--fl-font-micro);
   }
   .cl-empty-row {
-    padding: 8px;
+    padding: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }

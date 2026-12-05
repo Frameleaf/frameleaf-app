@@ -1038,7 +1038,7 @@
   .tm-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 16px;
+    gap: var(--fl-space-4);
   }
   .tm-grid article {
     min-width: 0;
@@ -1154,7 +1154,7 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    padding: 4px var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-2);
     font-size: var(--fl-font-micro);
     color: var(--fl-viewer-text);
     background: color-mix(in srgb, var(--fl-viewer-canvas) 73%, transparent);
@@ -1164,7 +1164,7 @@
     display: flex;
     flex-direction: column;
     align-items: start;
-    gap: 8px;
+    gap: var(--fl-space-2);
     padding: 13px;
   }
   .tm-detail strong {
@@ -1180,7 +1180,7 @@
   .tm-more {
     display: flex;
     justify-content: center;
-    padding: 20px 0 0;
+    padding: var(--fl-space-5) 0 0;
   }
   .tm-all {
     display: flex;
@@ -1193,7 +1193,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 9px 12px;
+    padding: 9px var(--fl-space-3);
     font-size: var(--fl-font-small);
     background: var(--fl-panel);
     border-inline-start: 2px solid var(--fl-accent);
@@ -1205,7 +1205,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 12px;
+    padding: var(--fl-space-3);
     background: var(--fl-panel);
     border-inline-start: 2px solid var(--fl-danger);
   }
@@ -1216,9 +1216,9 @@
   .tm-dialog {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: min(32rem, 100%);
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
     font-size: var(--fl-font-small);
   }
   .tm-dialog p {
@@ -1235,7 +1235,7 @@
     background: var(--fl-canvas);
   }
   .tm-delete-list {
-    padding: 12px 12px 12px 30px;
+    padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-3) 30px;
     list-style: disc;
     line-height: 1.8;
     overflow-wrap: anywhere;
@@ -1245,7 +1245,7 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   @media (max-width: 700px) {
     .tm-toolbar > input {

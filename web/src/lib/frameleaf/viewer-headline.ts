@@ -11,6 +11,7 @@ import { get } from 'svelte/store';
 import { formatApproximateDate } from '$lib/frameleaf/approximate-date';
 import { formatLuxon } from '$lib/frameleaf/date-format';
 import { locale } from '$lib/stores/preferences.store';
+import { placeNames } from '$lib/utils/place-names';
 import { fromISODateTime, fromISODateTimeUTC } from '$lib/utils/timeline-util';
 
 export const formatFileSize = (bytes: number | null | undefined): string | null => {
@@ -157,7 +158,8 @@ export const viewerWhenWhere = (
     (captured
       ? formatLuxon(captured, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }, dateLocale)
       : '');
-  const place = [asset.exifInfo?.city, namedPlace ? null : asset.exifInfo?.state].filter(Boolean).join(', ');
+  const names = placeNames(asset.exifInfo);
+  const place = [names.city, namedPlace ? null : names.state].filter(Boolean).join(', ');
   return {
     title: [date, namedPlace, place].filter(Boolean).join(' · ') || asset.originalFileName,
     time: captured && !approximate ? formatLuxon(captured, { hour: 'numeric', minute: '2-digit' }, dateLocale) : '',

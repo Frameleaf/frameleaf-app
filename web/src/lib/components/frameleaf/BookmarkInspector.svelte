@@ -300,7 +300,7 @@
   .fl-bookmark-open {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     color: var(--fl-accent);
     overflow-wrap: anywhere;
   }

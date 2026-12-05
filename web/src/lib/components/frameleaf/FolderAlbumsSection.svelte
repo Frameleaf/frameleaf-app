@@ -498,7 +498,7 @@
     gap: var(--fl-space-3);
     padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control, 10px);
+    border-radius: var(--fl-radius-control);
   }
   .inside li > :global(svg) {
     flex-shrink: 0;
@@ -557,7 +557,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     min-height: 28px;
-    padding-inline-start: calc(var(--depth, 0) * 24px);
+    padding-inline-start: calc(var(--depth, 0) * var(--fl-space-6));
     overflow-wrap: anywhere;
   }
   .tree li :global(svg) {

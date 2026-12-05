@@ -1018,7 +1018,7 @@
   .pick input {
     width: 18px;
     height: 18px;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     accent-color: var(--fl-accent);
   }
   .pick strong {

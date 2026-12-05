@@ -51,7 +51,7 @@
   li {
     display: grid;
     justify-items: start;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
     font-size: var(--fl-font-small);
   }

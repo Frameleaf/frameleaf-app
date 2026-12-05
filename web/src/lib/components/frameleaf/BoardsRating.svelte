@@ -60,7 +60,7 @@
   .fl-boards-rating {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   button {
     display: grid;

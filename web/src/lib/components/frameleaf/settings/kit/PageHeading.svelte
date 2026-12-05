@@ -43,7 +43,7 @@
     align-items: flex-end;
     justify-content: space-between;
     gap: var(--fl-space-4);
-    margin-bottom: 22px;
+    margin-bottom: var(--fl-space-6);
   }
   .kit-page-heading > div:first-child {
     min-width: 0;
@@ -58,7 +58,7 @@
   }
   p {
     max-width: 72ch;
-    margin: 6px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
     line-height: 1.5;

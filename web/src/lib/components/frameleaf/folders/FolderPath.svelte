@@ -56,7 +56,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 3px;
+    gap: var(--fl-space-1) 3px;
     min-width: 0;
   }
   .path > :global(svg) {

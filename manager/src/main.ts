@@ -369,8 +369,8 @@ class Api {
       installation,
       operations: operations.history(),
       autoUpdate: store.get<boolean>('auto-update') !== false,
-      /** FL-973: the last update can be undone until `until`. */
-      rollback: operations.rollbackOffer(),
+      /** FL-973: the last update can be undone until `until`; `check` is the library check after it (FL-954). */
+      rollback: await operations.rollbackStatus(),
       /** Other containers that can write to the library's folders: shown as a warning, never blocks. */
       otherWriters: await operations.otherWriters(),
       /** Why the last automatic update check could not start an update, until a later check does. */

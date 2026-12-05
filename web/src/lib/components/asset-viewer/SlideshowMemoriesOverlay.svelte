@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   /**
    * The Memories slideshow transition's copy (FL-36, FL-62): a title card once per run, then a
    * lower third with the place over the day for each item (MediaViewer.jsx:834-851, 1569-1580;
@@ -81,7 +82,7 @@
     return formatLuxon(date, DateTime.DATE_FULL, $locale);
   });
   const lowerThird = $derived(
-    memoryLowerThird({ city: asset.exifInfo?.city }, { fallbackTitle: collectionTitle, day, video: false }),
+    memoryLowerThird({ city: placeNames(asset.exifInfo).city }, { fallbackTitle: collectionTitle, day, video: false }),
   );
 </script>
 
@@ -111,10 +112,10 @@
     z-index: 3;
     display: grid;
     place-content: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     text-align: center;
-    color: #fff;
-    background: #000a;
+    color: var(--fl-viewer-text);
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
     pointer-events: none;
     animation: fl-memories-title-card 3.2s ease both;
   }
@@ -147,8 +148,8 @@
     z-index: 3;
     display: flex;
     flex-direction: column;
-    color: #fff;
-    text-shadow: 0 1px 12px #000a;
+    color: var(--fl-viewer-text);
+    text-shadow: 0 1px 12px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
     pointer-events: none;
     animation: fl-memories-lower-third 1.2s 600ms ease both;
   }

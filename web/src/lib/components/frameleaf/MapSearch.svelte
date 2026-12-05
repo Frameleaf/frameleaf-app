@@ -465,8 +465,8 @@
   .group-title {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: var(--fl-space-2) var(--fl-space-2) 6px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-micro);
     font-weight: 600;
@@ -479,7 +479,7 @@
     align-items: center;
     gap: var(--fl-space-3);
     min-height: 48px;
-    padding: 6px var(--fl-space-2);
+    padding: var(--fl-space-2);
     border-radius: var(--fl-radius-sm);
     cursor: pointer;
   }
@@ -497,7 +497,7 @@
   }
   .copy {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .copy strong {
@@ -520,7 +520,7 @@
     place-items: center;
     min-width: 20px;
     height: 20px;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-xs);
     background: var(--fl-raised);
@@ -564,7 +564,7 @@
   .keys span {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .keys {
     gap: var(--fl-space-3);
@@ -578,7 +578,7 @@
     text-align: center;
   }
   .none strong {
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     color: var(--fl-text);
     font-size: var(--fl-font-size);
     font-weight: 600;

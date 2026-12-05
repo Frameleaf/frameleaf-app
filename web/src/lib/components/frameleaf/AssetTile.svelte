@@ -937,7 +937,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
     max-width: calc(100% - 12px);
     pointer-events: none;
   }
@@ -992,7 +992,7 @@
   }
   .fl-tile[data-layout='list'] .fl-badge {
     height: 16px;
-    padding: 0 4px;
+    padding: 0 var(--fl-space-1);
     font-size: 10px;
   }
   .fl-tile[data-layout='list'] .fl-badge-icon {
@@ -1055,7 +1055,7 @@
     z-index: 2;
     min-height: 32px;
     overflow: hidden;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     border-radius: var(--fl-radius-control);
     line-height: 32px;
     text-align: center;
@@ -1174,7 +1174,7 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--fl-space-2);
     padding: 6px 6px 0;
     color: var(--fl-text);
     font-size: var(--fl-font-small);
@@ -1196,7 +1196,7 @@
   }
   /* review-1110.css `.at-caption.is-time-only`: a time on its own starts under the photo's edge. */
   .fl-tile-caption.is-time-only {
-    padding-top: 4px;
+    padding-top: var(--fl-space-1);
   }
   .fl-tile-caption.is-time-only time {
     margin-inline-start: 0;
@@ -1229,7 +1229,7 @@
     grid-template-columns: 96px minmax(140px, 1fr) 110px 70px 120px;
     gap: 14px;
     align-items: center;
-    padding: 6px 8px;
+    padding: 6px var(--fl-space-2);
     overflow: visible;
     border-radius: 0;
     border-bottom: 1px solid var(--fl-border);

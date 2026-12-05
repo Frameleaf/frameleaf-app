@@ -269,7 +269,7 @@
     position: relative;
     width: 100%;
     height: 100%;
-    background: #000;
+    background: var(--fl-viewer-canvas);
     overflow: hidden;
     border-radius: var(--fl-radius-card);
   }
@@ -279,7 +279,7 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
-    background: #000;
+    background: var(--fl-viewer-canvas);
   }
   .rc-after {
     z-index: 1;
@@ -290,12 +290,12 @@
     width: 140px;
     height: 140px;
     border-radius: 50%;
-    border: 2px solid #fff;
-    box-shadow: 0 6px 24px #000a;
+    border: 2px solid var(--fl-viewer-text);
+    box-shadow: 0 6px 24px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
     transform: translate(-50%, -50%);
     pointer-events: none;
     overflow: hidden;
-    background: #000;
+    background: var(--fl-viewer-canvas);
     z-index: 4;
   }
   .rc-loupe canvas {
@@ -309,9 +309,9 @@
     left: 50%;
     transform: translateX(-50%);
     font-size: 10px;
-    background: #000b;
-    color: #fff;
-    padding: 1px 6px;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 73%, transparent);
+    color: var(--fl-viewer-text);
+    padding: 1px var(--fl-space-2); /* fl-tokens-allow: hairline under the 2px step */
     border-radius: var(--fl-radius-pill);
   }
 </style>

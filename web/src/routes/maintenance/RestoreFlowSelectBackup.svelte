@@ -39,6 +39,6 @@
   .button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
 </style>

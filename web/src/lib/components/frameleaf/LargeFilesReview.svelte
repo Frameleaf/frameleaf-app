@@ -594,7 +594,7 @@
 <style>
   /* UtilitiesManager.jsx:946-956, utilities-manager.css .um-history */
   .lf-history {
-    margin-top: 24px;
+    margin-top: var(--fl-space-6);
     border-top: 1px solid var(--fl-border);
     padding: 18px 0;
   }
@@ -603,7 +603,7 @@
   }
   /* command-center.css:1012-1051 (.cc-history) */
   .cc-history article {
-    padding: 20px 0;
+    padding: var(--fl-space-5) 0;
     border-bottom: 1px solid var(--fl-border);
   }
   .cc-history article > div {
@@ -636,7 +636,7 @@
   }
   .cc-history details p {
     display: flex;
-    gap: 20px;
+    gap: var(--fl-space-5);
     margin: 6px 0 0;
     font-size: 11px;
   }
@@ -652,14 +652,14 @@
     display: flex;
     flex-wrap: wrap;
     align-items: end;
-    gap: 12px;
+    gap: var(--fl-space-3);
     padding: 14px 0;
   }
   .lf-toolbar > label {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 140px;
     max-width: 280px;
     font-size: var(--fl-font-micro);
@@ -684,8 +684,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 16px 30px;
-    margin: 8px 0;
+    gap: var(--fl-space-4) 30px;
+    margin: var(--fl-space-2) 0;
     padding: 18px 0;
     color: var(--fl-muted);
     border-block: 1px solid var(--fl-border);
@@ -699,8 +699,8 @@
   .lf-message {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px 14px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) 14px;
     background: var(--fl-panel);
     border-inline-start: 2px solid var(--fl-accent);
   }
@@ -730,7 +730,7 @@
     background: var(--fl-canvas);
   }
   td {
-    padding: 14px 12px;
+    padding: 14px var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
   td:first-child {
@@ -751,7 +751,7 @@
   .lf-file {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 200px;
   }
   .lf-file button {
@@ -783,9 +783,9 @@
   .lf-dialog {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: min(32rem, 100%);
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
     font-size: var(--fl-font-small);
   }
   .lf-dialog p {
@@ -812,7 +812,7 @@
     color: var(--fl-muted);
   }
   .lf-evidence dd {
-    margin: 4px 0 16px;
+    margin: var(--fl-space-1) 0 var(--fl-space-4);
     overflow-wrap: anywhere;
   }
   .lf-review-rows {
@@ -834,7 +834,7 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   @media (max-width: 700px) {
     .lf-evidence {

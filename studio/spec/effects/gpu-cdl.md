@@ -5,7 +5,7 @@
 | Category | color |
 | Temporal | no |
 | Pass | single fragment pass |
-| HDR | refused |
+| HDR | linear-display-bt709-v1 (grade on the encoding) [C4] |
 
 ## What it does
 The ASC Color Decision List (FL-1559): slope, offset and power per channel, then saturation, the exchange grade that other editors and colour pipelines write into projects and CDL files.
@@ -38,7 +38,7 @@ Passed through unchanged.
 
 ## SDR and HDR
 - SDR: as above. Negative values before the power become 0, as the ASC CDL specification requires; the only other clamp is the final one to [0, 1].
-- HDR: refused [C4]. A native client must refuse it too.
+- HDR [C4], GRADE (FL-1556): c.rgb is replaced by E = SRGB of each linear channel (hdr.md H5, odd), the definition above runs on E without its final clamp01, and out.rgb is SRGB⁻¹ of x, limited to ±65504. Alpha is unchanged. So a CDL authored on display-encoded values grades an SDR source in an HDR project as in an SDR project wherever the SDR result lies in [0, 1] (where SDR clips, HDR keeps the light above reference white or the negative component); light above reference white reaches E above 1 and keeps its slope, offset and power; a negative encoded value before the power still becomes 0.
 
 ## Notes
 - The defaults are the identity (within GPU `pow` precision at power 1).

@@ -85,9 +85,9 @@
   .fl-setup-complete {
     width: min(520px, calc(100vw - 32px));
     margin: auto;
-    padding: 40px 40px 32px;
+    padding: var(--fl-space-10) var(--fl-space-10) var(--fl-space-8);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card, 10px);
+    border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
     color: var(--fl-text);
     box-shadow: var(--fl-shadow-2);
@@ -101,10 +101,10 @@
     place-items: center;
     width: 80px;
     height: 80px;
-    margin: 0 auto 24px;
+    margin: 0 auto var(--fl-space-6);
     border-radius: 999px;
     background: var(--fl-accent);
-    color: var(--fl-accent-text, #072211);
+    color: var(--fl-accent-text);
     animation: fl-setup-complete-pop 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
   h2 {
@@ -114,22 +114,22 @@
   }
   p {
     max-width: 400px;
-    margin: 12px auto 0;
+    margin: var(--fl-space-3) auto 0;
     color: var(--fl-muted);
   }
   .fl-setup-complete-facts {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    margin: 32px 0 0;
+    gap: var(--fl-space-2);
+    margin: var(--fl-space-8) 0 0;
     padding: 0;
     list-style: none;
   }
   .fl-setup-complete-facts li {
     display: grid;
     justify-items: center;
-    gap: 4px;
-    padding: 16px 8px;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-4) var(--fl-space-2);
     border-radius: 6px;
     background: var(--fl-raised);
     color: var(--fl-accent);
@@ -146,9 +146,9 @@
   .fl-setup-complete-flag {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 34px;
-    margin-top: 24px;
+    margin-top: var(--fl-space-6);
     color: var(--fl-warning);
   }
   .fl-setup-complete-flag:hover {
@@ -157,7 +157,7 @@
   .fl-setup-complete-actions {
     display: flex;
     justify-content: center;
-    margin-top: 24px;
+    margin-top: var(--fl-space-6);
   }
   .fl-setup-complete-actions .button {
     min-width: 200px;
@@ -176,7 +176,7 @@
   }
   @media (max-width: 700px) {
     .fl-setup-complete {
-      padding: 32px 16px 24px;
+      padding: var(--fl-space-8) var(--fl-space-4) var(--fl-space-6);
     }
     h2 {
       font-size: 24px;

@@ -398,10 +398,10 @@
   ul {
     display: grid;
     align-content: start;
-    gap: 2px;
+    gap: var(--fl-space-half);
     list-style: none;
     margin: 0;
-    padding: 4px;
+    padding: var(--fl-space-1);
     height: min(40dvh, 18rem);
     overflow: auto;
     border: 1px solid var(--fl-border);
@@ -414,7 +414,7 @@
     width: 100%;
     min-width: 0;
     min-height: 48px;
-    padding: 4px 0.75rem;
+    padding: var(--fl-space-1) 0.75rem;
     border: 0;
     border-radius: var(--fl-radius);
     background: none;

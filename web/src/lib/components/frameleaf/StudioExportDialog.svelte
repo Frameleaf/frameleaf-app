@@ -1334,8 +1334,8 @@
   /* studio-delivery.css `.flx-unavailable` (FL-1116 UI audit). */
   .unavailable {
     display: grid;
-    gap: 8px;
-    padding: 8px 12px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     color: var(--fl-muted);
@@ -1348,7 +1348,7 @@
   }
   .unavailable ul {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -1359,9 +1359,9 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 8px 12px;
+    gap: var(--fl-space-2) var(--fl-space-3);
     min-height: 48px;
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     font-size: 13px;
@@ -1373,7 +1373,7 @@
   .delivery-pick {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .delivery-status,
   .delivery-here {
@@ -1393,7 +1393,7 @@
   }
   .delivery-results {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -1417,21 +1417,21 @@
   .shape-choice {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
   .shapes {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .shape {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 48px;
-    padding: 10px 12px;
+    padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
@@ -1465,7 +1465,7 @@
     height: 18px;
   }
   .reframe-status {
-    padding-bottom: 24px;
+    padding-bottom: var(--fl-space-6);
     border-bottom: 1px solid var(--fl-border);
   }
   .presets {
@@ -1544,8 +1544,8 @@
   .segmented {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: 2px;
-    padding: 2px;
+    gap: var(--fl-space-half);
+    padding: var(--fl-space-half);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-canvas);

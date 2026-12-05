@@ -207,7 +207,7 @@
   }
   dd {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
     margin: 0;
     overflow-wrap: anywhere;

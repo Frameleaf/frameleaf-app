@@ -1002,6 +1002,34 @@ describe('RestorationPanel Repair & colourise (FL-955)', () => {
     expect(sdkMock.requestAssetRestoration).not.toHaveBeenCalled();
   });
 
+  it('sends Suggest colours anyway to Frameleaf Cloud too', async () => {
+    const cloudRow = { ...place(true), id: 'cloud', kind: MlDestinationKind.FrameleafCloud, name: 'Frameleaf Cloud' };
+    sdkMock.getAssetRestorationOptions.mockImplementation((({ operation }: { operation?: string }) =>
+      Promise.resolve({
+        assetId: photo.id,
+        sourceType: AssetRestorationSourceType.Image,
+        mode: AssetRestorationMode.Faithful,
+        upscale: 1,
+        destinations: [place(false), cloudRow],
+        route: AssetRestorationRoute.Local,
+        ...(operation === 'colourise' && {
+          colourRefusal: 'Looks coloured by hand. A guess would replace those colours.',
+          colourRefusalReason: 'hand-tinted',
+        }),
+      })) as never);
+    sdkMock.estimateCloudMlJob.mockRejectedValue({ status: 409, data: { code: 'photo-operation-unavailable' } });
+    const card = await renderCard();
+
+    await fireEvent.click(await within(card).findByRole('button', { name: 'frameleaf_repair_anyway' }));
+    await fireEvent.click(within(card).getByRole('button', { name: 'frameleaf_repair_try_cloud' }));
+
+    await waitFor(() =>
+      expect(sdkMock.estimateCloudMlJob).toHaveBeenCalledWith({
+        cloudMlJobEstimateRequestDto: expect.objectContaining({ operation: 'colourise', allowHandTinted: true }),
+      }),
+    );
+  });
+
   it('is not offered on a video', async () => {
     sdkMock.getAssetRestorationOptions.mockImplementation(optionsFor(true));
     render(RestorationPanel, { asset, onCompare: vi.fn(), enhance: true });

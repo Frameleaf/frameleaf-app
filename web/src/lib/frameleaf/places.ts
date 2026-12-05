@@ -1,4 +1,5 @@
 import type { AssetResponseDto, MetadataSearchDto } from '@frameleaf/sdk';
+import { placeNames } from '$lib/utils/place-names';
 
 /**
  * The Places tree (FL-51), a port of the prototype's `placesTree` (`discovery-data.mjs:398-474`)
@@ -9,10 +10,14 @@ import type { AssetResponseDto, MetadataSearchDto } from '@frameleaf/sdk';
  *
  * A place with no country is grouped under "Unknown country" and opens the search for items with no
  * country; a state-less city sits under "Other" in its country.
+ *
+ * FL-987: `name` is in the viewer's language when the server sent translations; ids, grouping and the
+ * searches stay on the stored English names, and `englishName` keeps the box matching what was typed in English.
  */
 export type PlaceCity = {
   id: string;
   name: string;
+  englishName: string;
   count: number;
   /** the representative photo the places endpoint returned for the city */
   coverId: string;
@@ -24,6 +29,7 @@ export type PlaceCity = {
 export type PlaceState = {
   id: string;
   name: string;
+  englishName: string;
   count: number;
   cities: PlaceCity[];
   query: MetadataSearchDto;
@@ -32,6 +38,7 @@ export type PlaceState = {
 export type PlaceCountry = {
   id: string;
   name: string;
+  englishName: string;
   count: number;
   states: PlaceState[];
   query: MetadataSearchDto;
@@ -55,7 +62,15 @@ export const buildPlacesTree = (
   counts: Map<string, number>,
   labels: { unknownCountry: string; unknownState: string },
 ): PlacesTree => {
-  const countries = new Map<string, { country: string | null; states: Map<string, PlaceCity[]> }>();
+  const countries = new Map<
+    string,
+    {
+      country: string | null;
+      countryName: string | null;
+      states: Map<string, PlaceCity[]>;
+      stateNames: Map<string, string>;
+    }
+  >();
 
   for (const place of places) {
     const city = place.exifInfo?.city;
@@ -64,18 +79,28 @@ export const buildPlacesTree = (
     }
     const country = place.exifInfo?.country ?? null;
     const state = place.exifInfo?.state ?? null;
+    const shown = placeNames(place.exifInfo);
     const countryKey = country ?? '';
     if (!countries.has(countryKey)) {
-      countries.set(countryKey, { country, states: new Map() });
+      countries.set(countryKey, { country, countryName: null, states: new Map(), stateNames: new Map() });
     }
-    const states = countries.get(countryKey)!.states;
+    const entry = countries.get(countryKey)!;
+    // the first city with a translation names its country and state
+    if (country && shown.country && (!entry.countryName || entry.countryName === country)) {
+      entry.countryName = shown.country;
+    }
+    const states = entry.states;
     const stateKey = state ?? '';
     if (!states.has(stateKey)) {
       states.set(stateKey, []);
     }
+    if (state && shown.state && (entry.stateNames.get(stateKey) ?? state) === state) {
+      entry.stateNames.set(stateKey, shown.state);
+    }
     states.get(stateKey)!.push({
       id: `city:${countryKey}:${stateKey}:${city}`,
-      name: city,
+      name: shown.city ?? city,
+      englishName: city,
       // the counts endpoint counts videos too; a city it has not counted still has this photo
       count: Math.max(counts.get(city) ?? 1, 1),
       coverId: place.id,
@@ -85,13 +110,14 @@ export const buildPlacesTree = (
     });
   }
 
-  const tree = [...countries.values()].map(({ country, states }): PlaceCountry => {
+  const tree = [...countries.values()].map(({ country, countryName, states, stateNames }): PlaceCountry => {
     const children = [...states]
       .map(([stateKey, cities]): PlaceState => {
         const sorted = [...cities].sort(byCount);
         return {
           id: `state:${country ?? ''}:${stateKey}`,
-          name: stateKey || labels.unknownState,
+          name: stateNames.get(stateKey) ?? (stateKey || labels.unknownState),
+          englishName: stateKey || labels.unknownState,
           count: sorted.reduce((sum, city) => sum + city.count, 0),
           cities: sorted,
           query: stateKey ? { state: stateKey, country } : { country, state: null },
@@ -100,7 +126,8 @@ export const buildPlacesTree = (
       .sort(byCount);
     return {
       id: `country:${country ?? ''}`,
-      name: country ?? labels.unknownCountry,
+      name: countryName ?? country ?? labels.unknownCountry,
+      englishName: country ?? labels.unknownCountry,
       count: children.reduce((sum, state) => sum + state.count, 0),
       states: children,
       query: { country },
@@ -129,21 +156,22 @@ export const filterPlacesTree = (
   if (!needle) {
     return tree;
   }
-  const matches = (name: string) => normalize(name).includes(needle);
+  const matches = (place: { name: string; englishName: string }) =>
+    normalize(place.name).includes(needle) || normalize(place.englishName).includes(needle);
   const countries = tree.countries
     .map((country) => ({
       ...country,
       states: country.states
         .map((state) => ({
           ...state,
-          cities: state.cities.filter((city) => matches(city.name) || matches(state.name) || matches(country.name)),
+          cities: state.cities.filter((city) => matches(city) || matches(state) || matches(country)),
         }))
         .filter((state) => state.cities.length > 0 || keepState(state.id)),
     }))
     .filter((country) => country.states.length > 0);
   return {
     countries,
-    cities: tree.cities.filter((city) => matches(city.name)),
+    cities: tree.cities.filter((city) => matches(city)),
     total: tree.total,
   };
 };

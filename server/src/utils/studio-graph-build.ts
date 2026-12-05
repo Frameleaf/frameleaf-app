@@ -109,6 +109,8 @@ export type StudioProjectGraphOptions<M, T, K, C> = {
   transitions?: T[];
   keyframes?: K[];
   compositions?: C[];
+  /** FL-1560: where the sequence's timecode starts, in project frames, and drop-frame labels. */
+  timecode?: { startFrame: number; dropFrame?: boolean } | null;
 };
 
 /** The project envelope in normal form (protocol 2.6): optional lists only when not empty. */
@@ -130,6 +132,7 @@ export const studioProjectGraph = <M = unknown, T = unknown, K = unknown, C = un
       height: options.canvas.height,
       fps,
       frameRate: { num: options.rate.num, den: options.rate.den },
+      ...(options.timecode && { timecode: options.timecode }),
     },
     timeline: {
       tracks: options.tracks,

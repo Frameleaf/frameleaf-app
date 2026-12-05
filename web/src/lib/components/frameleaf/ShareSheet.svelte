@@ -522,7 +522,7 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    margin-bottom: 16px;
+    margin-bottom: var(--fl-space-4);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -535,15 +535,15 @@
   .ss-shortcuts {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
     padding-top: 14px;
     border-top: 1px solid var(--fl-border);
   }
   .ss-link-form {
-    margin-bottom: 16px;
+    margin-bottom: var(--fl-space-4);
   }
   .ss-link-copy {
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.55;
@@ -552,7 +552,7 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
-    margin-bottom: 16px;
+    margin-bottom: var(--fl-space-4);
     /* Use the approved bundled fallback on non-Apple hosts: system-ui varies by OS and can
      * wrap these compact descriptions to three lines before Inter is ever considered. */
     font-family: -apple-system, BlinkMacSystemFont, Inter, 'Segoe UI', sans-serif;
@@ -599,7 +599,7 @@
   .ss-people {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 18px 0 6px;
     max-height: 16rem;
     overflow-y: auto;
@@ -612,17 +612,17 @@
     flex-direction: column;
     align-items: center;
     gap: 9px;
-    padding: 12px 8px 10px;
+    padding: var(--fl-space-3) var(--fl-space-2) 10px;
   }
   .ss-load-failed {
-    margin: 0 0 12px;
+    margin: 0 0 var(--fl-space-3);
   }
   .ss-person {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 9px;
-    padding: 12px 8px 10px;
+    padding: var(--fl-space-3) var(--fl-space-2) 10px;
     border-radius: var(--fl-radius-card);
     border: 1px solid transparent;
     background: transparent;

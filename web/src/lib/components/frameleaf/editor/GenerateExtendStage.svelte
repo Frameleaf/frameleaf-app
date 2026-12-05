@@ -92,7 +92,7 @@
 <style>
   .gx-stage {
     position: absolute;
-    inset: var(--fl-space-6, 24px);
+    inset: var(--fl-space-6);
     display: grid;
     place-items: center;
     container-type: size;

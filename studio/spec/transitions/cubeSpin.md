@@ -6,7 +6,7 @@
 | Directions | from-left, from-right, from-top, from-bottom [T3] |
 | Duration (frames) | default 30, min 10, max 90 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | linear [T5] |
 
 ## What it does
 The two clips are adjacent faces of a box seen in perspective. The box turns a quarter turn, carrying the outgoing clip away and bringing the incoming clip, which enters from the named side, to face the viewer (FL-1564). Where neither face covers the frame, the output is opaque black.
@@ -55,6 +55,9 @@ Face outlines are hard (no anti-aliasing); a face seen at a steep angle is minif
 
 ## Alpha
 The used face's alpha; the surround is opaque. Converted to straight alpha per [T2].
+
+## HDR
+Renders in an HDR project by T5: the arithmetic above on premultiplied linear light, with no SDR clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. Where neither face is hit the opaque black is zero light; each face is a selection of one clip's pixels.
 
 ## Notes
 - Endpoints: p = 0 gives A exactly (θ = 0); p = 1 gives B (θ = π/2, within GPU cos and sin precision).

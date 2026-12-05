@@ -601,7 +601,7 @@
   .tiles > div {
     display: grid;
     align-content: start;
-    gap: 10px;
+    gap: var(--fl-space-3);
     padding: var(--fl-space-6);
     border-inline-start: 1px solid var(--fl-border);
   }
@@ -628,7 +628,7 @@
   }
   .tiles dd small {
     display: block;
-    margin-top: 6px;
+    margin-top: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     font-weight: 400;
@@ -866,7 +866,7 @@
   }
   .months li {
     display: grid;
-    gap: 6px;
+    gap: var(--fl-space-2);
     padding: var(--fl-space-4) 0;
     border-top: 1px solid var(--fl-border);
   }
@@ -905,7 +905,7 @@
   }
   .main > .bone.is-short {
     width: min(180px, 45%);
-    margin-top: 10px;
+    margin-top: var(--fl-space-3);
   }
   .list.is-loading .row {
     grid-template-columns: 44px minmax(0, 1fr);

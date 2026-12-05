@@ -39,34 +39,42 @@
 
 ## What's new in Frameleaf
 
-*November 2026.* The newest additions, most recent first. Release by release, see the [release notes](https://github.com/Frameleaf/frameleaf-app/releases).
+*December 2026, up to [Frameleaf 1.3.4](https://github.com/Frameleaf/frameleaf-app/releases/tag/frameleaf-v1.3.4).* The biggest additions since November. Release by release, see the [release notes](https://github.com/Frameleaf/frameleaf-app/releases).
+
+### Back up your whole server with Frameleaf Manager
+
+**[Server Backup](https://frameleaf.app/docs/cloud/server-backup/)** protects more than your photos. Frameleaf Manager backs up the whole server — Manager's recovery points and settings, your photo library's backup keys, and any other folders you choose, such as documents, appdata and family shares — to Frameleaf Cloud on a schedule, with a speed limit and a time window. Everything is encrypted on your server before it leaves, and only you hold the key.
+
+If a server is lost, a replacement restores everything at once from a list of what was protected, as it was on any kept date, or just the files you pick. A recovery kit and an optional locked copy of the recovery key in Frameleaf Cloud get the new server going, and it picks up the old server's backup settings. Server Backup is an early preview: it uses your server's existing licence, is off until you turn it on, and shows on every Docker install, Unraid, TrueNAS and HexOS included. Manager can also [go back](https://frameleaf.app/docs/admin/manager/) to the version before the last update, database and all.
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/date-and-time-doctor/"><img src="https://frameleaf.app/shots/docs/date-and-time-doctor-2026-11.jpg" alt="Date and Time Doctor listing photos with the wrong time zone, each with its corrected time"></a><br><sub><b>Date & Time Doctor</b> — finds wrong clocks, time zones and missing dates, shows before and after, and fixes a whole group with Undo</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/connect-ai-agents/"><img src="https://frameleaf.app/web/connected-apps.webp" alt="Connected apps in Frameleaf settings"></a><br><sub><b>Frameleaf Assistant & connected apps</b> — ask about your library, or let Claude, ChatGPT and Home Assistant work with it, on your terms</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/account-activity/"><img src="https://frameleaf.app/shots/docs/account-activity-2026-11.jpg" alt="Account activity listing sign-ins and sharing links"></a><br><sub><b>Account activity & two-step sign-in</b> — every sign-in and change to your account, a code from your phone after your password, and passkeys</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/admin/jobs/"><img src="https://frameleaf.app/shots/docs/background-work-advanced-2026-11.jpg" alt="Background work on Advanced, showing what needs a look"></a><br><sub><b>Background work you can read</b> — new uploads go first, and Advanced says what went wrong and what to do about it</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/search-models/"><img src="https://frameleaf.app/shots/docs/search-quality-2026-11.jpg" alt="The Search quality slider in Visual search settings"></a><br><sub><b>Search quality slider</b> — pick Good, Better or Best for search, faces and descriptions, and see what each costs your hardware</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/admin/manager/"><img src="https://frameleaf.app/shots/docs/manager-containers-2026-11.jpg" alt="The Containers page in Frameleaf Manager"></a><br><sub><b>Frameleaf Manager</b> — a Containers page, automatic updates, and choosing your folders on Unraid, TrueNAS and plain Docker</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/cloud/server-backup/"><img src="https://frameleaf.app/shots/docs/server-backup-overview-2026-11.jpg" alt="Server Backup in Frameleaf Manager, showing last night's backup and the protected folders"></a><br><sub><b>Server Backup</b> — Manager, its settings, your library's keys and your other folders, every night</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/cloud/server-backup/"><img src="https://frameleaf.app/shots/docs/server-backup-restore-server-2026-11.jpg" alt="Restoring a server from Server Backup, choosing a date and what to restore"></a><br><sub><b>Restore this server</b> — pick a date, then everything or just what you need</sub></td>
   </tr>
 </table>
 
-Also new:
+### Also new
 
-- **[Frameleaf Desktop](https://frameleaf.app/docs/apps/desktop/)** for Mac, Windows and Linux, which can lend its graphics card to your server.
-- **[Tidy up](https://frameleaf.app/docs/using/tidy-up/)** suggests memes, receipts and screenshots for the Archive, and **[Album cleanup](https://frameleaf.app/docs/using/tidy-your-albums/)** merges duplicate albums. Nothing is deleted.
-- **[Identical files](https://frameleaf.app/docs/admin/physical-deduplication/)** are stored once automatically, with Undo.
-- **[Damaged and missing files](https://frameleaf.app/docs/using/damaged-and-missing-files/)** are found, repaired from a good copy where there is one, and listed with what was tried.
-- **[Switch from other photo apps](https://frameleaf.app/docs/migrate/from-other-photo-apps/)** (Beta): PhotoPrism, Photoview, PiGallery2, Lychee, Nextcloud, Piwigo, LibrePhotos and Ente. iCloud Photos is built in.
-- **[Locked encryption](https://frameleaf.app/docs/using/locked-encryption/)** — optionally encrypt your Locked photos with a PIN or passphrase.
-- **Computers at home** can work on everyone's photos, and [each person chooses](https://frameleaf.app/docs/using/account-settings/#where-your-photos-are-processed) whether theirs may use Frameleaf Cloud.
-- **For photographers:** a [RAW editor](https://frameleaf.app/docs/using/raw-develop/), [Clients](https://frameleaf.app/docs/using/clients/), [client galleries](https://frameleaf.app/docs/using/client-galleries/) and a [studio website](https://frameleaf.app/docs/using/studio-website/).
-- **More formats:** Log and 360 video, wider RAW support, and design files and fonts in Boards. [Supported formats](https://frameleaf.app/docs/help/supported-formats/)
+<table>
+  <tr>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/family-archive/"><img src="https://frameleaf.app/shots/docs/family-archive-split-2026-11.jpg" alt="Splitting a flatbed scan into four separate photos"></a><br><sub><b>Family archive</b> — split a flatbed scan into photos, keep the back of a print, date to a decade, build the family tree, repair and colourise</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/sharing/"><img src="https://frameleaf.app/web/partner-library.webp" alt="People and sharing settings with a partner library"></a><br><sub><b>Partner sharing and Linked Households</b> — share only chosen albums, people, folders or dates, and share spaces with another Frameleaf household</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/albums/"><img src="https://frameleaf.app/web/albums.webp" alt="The Albums page with collections"></a><br><sub><b>Albums</b> — one Albums page with Group by, Pinned and Recent in the sidebar, folder albums, your own order and text cards</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/clients-contracts/"><img src="https://frameleaf.app/shots/docs/clients-contracts-sign-2026-11.png" alt="A client signing a portrait session agreement online"></a><br><sub><b>Clients: contracts, invoices and bookings</b> — signed online, paid online, booked from your studio website</sub></td>
+  </tr>
+</table>
+
+- **[Generate and Redact](https://frameleaf.app/docs/using/editing/)** in the photo editor: describe a change, extend the frame, relight or change the sky, or move someone in from another photo, on your own server or on Frameleaf Cloud with a price you confirm first. Each try is a new version beside the original. A Redact pen hides faces, number plates and text.
+- **[Bring video projects into Studio](https://frameleaf.app/docs/studio/import-from-another-editor/)** from Premiere Pro, DaVinci Resolve, Final Cut Pro, Avid, OpenTimelineIO and EDL, and send them back out. Studio also has a new layout with Basic and Advanced views, sound crossfades, more colour tools and new transitions.
+- **[Cloud Backup restores by date and folder](https://frameleaf.app/docs/cloud/cloud-backup/)**, brings back earlier versions of a file, and has a speed limit and set hours.
+- **More ways to bring photos in:** Dropbox, Google Drive, OneDrive, WebDAV and Nextcloud folders, [location history](https://frameleaf.app/docs/using/location-history/), Lightroom and darktable edits, and a [Lightroom Classic publish plugin](https://frameleaf.app/docs/using/lightroom/). iCloud Photos syncs large libraries faster and keeps going after a photo it can't download.
+- **Pets, one animal at a time** — each cat, dog, bird and horse in a photo is recognised on its own. People can be grouped as Family, Friends and Work, with a date of passing and private notes.
+- **Places** — named places, missing locations filled in with Undo, and city and country names in your language.
+- **More hardware** — Intel NPUs, NVIDIA GPUs on arm64 servers, DirectML on Windows desktops, and Frameleaf Desktop can make video playback copies and write photo descriptions.
+- **Quieter drives** — file checks and nightly scans read each photo once, and finish much sooner on large libraries.
 
 ## What is Frameleaf?
 
@@ -95,7 +103,7 @@ Every photo and video your family has taken, in one place that stays fast at any
 - **Tags** — nested, coloured, and browsable as cards on their own page. [Docs](https://frameleaf.app/docs/using/tags/)
 - **Video that scrubs** — preview thumbnails on the seek bar, and live seeking as you drag. [Docs](https://frameleaf.app/docs/using/video-previews/)
 - **Originals never change** — edits to dates, ratings and places go to the database and XMP sidecars.
-- **Bring everything home** — import a Google Photos Takeout, sync iCloud Photos in the background, add folders already on your disks, [switch from another photo app](https://frameleaf.app/docs/migrate/from-another-library/), or [move a whole library to a new server](https://frameleaf.app/docs/admin/move-to-a-new-server/).
+- **Bring everything home** — import a Google Photos Takeout, sync iCloud Photos in the background, add folders already on your disks or in Dropbox, Google Drive and OneDrive, [switch from another photo app](https://frameleaf.app/docs/migrate/from-another-library/), or [move a whole library to a new server](https://frameleaf.app/docs/admin/move-to-a-new-server/).
 
 <p align="center">
   <img src="https://frameleaf.app/web/best-photos.webp" alt="Best photos in the web app" width="100%">
@@ -108,7 +116,8 @@ Search the way you remember, and let the library bring old moments back to you.
 - **Ask in plain words** — "photos of Alice in Banff last summer" becomes the right filters. [Docs](https://frameleaf.app/docs/using/search/)
 - **Text in photos and spoken words** — signs, receipts and screenshots, plus what was said in your videos, played from that moment. [Docs](https://frameleaf.app/docs/using/spoken-words/)
 - **People & pets** — faces and pets recognised on your own server. Name someone once and find every moment with them. [Docs](https://frameleaf.app/docs/using/people/)
-- **Memories, places & landmarks** — on this day, trips, a world map, and "A day at…" memories for the parks and museums you visited. [Docs](https://frameleaf.app/docs/using/memories/)
+- **Memories, places & landmarks** — on this day, trips, a world map, named places, and "A day at…" memories for the parks and museums you visited. [Docs](https://frameleaf.app/docs/using/memories/)
+- **Family archive** — split scans, keep the backs of prints, date photos to a decade, and record a family tree. [Docs](https://frameleaf.app/docs/using/family-archive/)
 - **AI descriptions & smart albums** — optional on-server captions and tags that use the names of people you know, and albums for Travel, Receipts, Pets and more that fill themselves. [Docs](https://frameleaf.app/docs/using/ai-descriptions/)
 - **Explore** — familiar faces, favourite places, documents and a few photos worth another look.
 
@@ -133,7 +142,7 @@ A photo editor, a video editor and a design workspace, all over the same library
 
 ### Photo editor
 
-Light, colour, crop, masks, looks and RAW development, saved as a new version beside the untouched original — on web, iPhone and Android. RAW photos open in the [RAW editor](https://frameleaf.app/docs/using/raw-develop/). Or [edit in another app](https://frameleaf.app/docs/using/editing/#edit-in-another-app) and bring the results back as versions. [Docs](https://frameleaf.app/docs/using/editing/)
+Light, colour, crop, masks, looks, RAW development, generative edits and Redact, saved as a new version beside the untouched original — on web, iPhone and Android. RAW photos open in the [RAW editor](https://frameleaf.app/docs/using/raw-develop/). Or [edit in another app](https://frameleaf.app/docs/using/editing/#edit-in-another-app) and bring the results back as versions. [Docs](https://frameleaf.app/docs/using/editing/)
 
 <p align="center">
   <img src="https://frameleaf.app/web/editor-masks.webp" alt="Photo editor with masks" width="100%">
@@ -141,7 +150,7 @@ Light, colour, crop, masks, looks and RAW development, saved as a new version be
 
 ### Studio
 
-A real video editor inside your photo library. [Make a movie](https://frameleaf.app/docs/studio/make-a-movie/) from an album in one step, or edit on a multitrack timeline: colour wheels and scopes, [edit by transcript](https://frameleaf.app/docs/studio/edit-by-transcript/), word-by-word captions in eleven languages, music written for your film, [stabilising](https://frameleaf.app/docs/studio/stabilise/), [voice clean-up](https://frameleaf.app/docs/studio/clean-up-voice/), [subject cut-out](https://frameleaf.app/docs/studio/cut-out/), restoration for old footage, and vertical or square exports that follow faces — all rendered on your own hardware. [Studio guide](https://frameleaf.app/docs/studio/overview/)
+A real video editor inside your photo library. [Make a movie](https://frameleaf.app/docs/studio/make-a-movie/) from an album in one step, or edit on a multitrack timeline: colour wheels and scopes, [edit by transcript](https://frameleaf.app/docs/studio/edit-by-transcript/), word-by-word captions in eleven languages, music written for your film, [stabilising](https://frameleaf.app/docs/studio/stabilise/), [voice clean-up](https://frameleaf.app/docs/studio/clean-up-voice/), [subject cut-out](https://frameleaf.app/docs/studio/cut-out/), restoration for old footage, vertical or square exports that follow faces, and [projects imported from Premiere Pro, DaVinci Resolve and Final Cut Pro](https://frameleaf.app/docs/studio/import-from-another-editor/) — all rendered on your own hardware. [Studio guide](https://frameleaf.app/docs/studio/overview/)
 
 <table>
   <tr>
@@ -171,7 +180,7 @@ A free workspace for references, mood boards and design files, on the same serve
 
 ### Clients
 
-For photography studios: bring shoots into projects, cull and develop RAW files, proof with clients in branded, password-protected galleries, and deliver the exact version they approved — then publish a portfolio website. [Frameleaf for photographers](https://frameleaf.app/photographers/) · [Clients guide](https://frameleaf.app/docs/using/clients/)
+For photography studios: take bookings from your website, send contracts that clients sign online and invoices they pay online, bring shoots into projects, cull and develop RAW files, proof with clients in branded, password-protected galleries, and deliver the exact version they approved — then publish a portfolio website. [Frameleaf for photographers](https://frameleaf.app/photographers/) · [Clients guide](https://frameleaf.app/docs/using/clients/)
 
 <table>
   <tr>
@@ -184,7 +193,8 @@ For photography studios: bring shoots into projects, cull and develop RAW files,
 
 Give each person their own library, then share exactly as much as you mean to.
 
-- **Partner sharing** — see each other's photos in your own timeline. [Docs](https://frameleaf.app/docs/using/sharing/)
+- **Partner sharing** — see each other's photos in your own timeline, or share only chosen albums, people, folders or dates. [Docs](https://frameleaf.app/docs/using/sharing/)
+- **Linked Households** — link with another Frameleaf household, share spaces, keep your own copies, and comment across homes. [Docs](https://frameleaf.app/docs/using/linked-households/)
 - **Albums & shared spaces** — nested albums with custom icons, and shared spaces with roles. [Docs](https://frameleaf.app/docs/using/albums/)
 - **Links** — with passwords, expiry and download control.
 - **A library for everyone** — separate accounts with their own albums, favourites and storage limits; family copies of the same file are stored once.
@@ -199,7 +209,8 @@ Photos are a forty-year project. Frameleaf looks after the files and the people 
 - **Tidy up** — clutter such as memes, receipts and screenshots is suggested for the Archive; nothing is deleted. [Docs](https://frameleaf.app/docs/using/tidy-up/)
 - **Locked content** — lock sensitive photos behind your PIN, with rules by tag or person, and optional [encryption](https://frameleaf.app/docs/using/locked-encryption/). [Docs](https://frameleaf.app/docs/using/private-content/)
 - **Safe sign-in** — passkeys, [two-step sign-in](https://frameleaf.app/docs/using/two-step-sign-in/), and an [account activity](https://frameleaf.app/docs/using/account-activity/) page that shows every sign-in and change.
-- **Backup** — encrypted off-site Cloud backup, Buddy backup to a friend's server, and automatic database backups with a guided restore. [Docs](https://frameleaf.app/docs/admin/backup-and-restore/)
+- **Backup** — encrypted off-site Cloud backup you can restore by date and folder, Buddy backup to a friend's server, and automatic database backups with a guided restore. [Docs](https://frameleaf.app/docs/admin/backup-and-restore/)
+- **Server Backup** — Frameleaf Manager backs up the whole server, not just your photos, and restores it on a new machine. [Docs](https://frameleaf.app/docs/cloud/server-backup/)
 - **A patient trash** — deleted items wait 30 days, and come back with their albums and tags.
 
 <table>
@@ -325,7 +336,7 @@ docker compose up -d
 Edit `.env` first if you want your photos (`UPLOAD_LOCATION`) or database (`DB_DATA_LOCATION`) somewhere other than the current folder. To upgrade later, run `docker compose pull && docker compose up -d` — see [Upgrading](https://frameleaf.app/docs/admin/upgrading/).
 
 > [!TIP]
-> Your library on one server is a single copy. Protect it with [Cloud backup](https://frameleaf.app/docs/cloud/cloud-backup/), [Buddy backup](https://frameleaf.app/docs/cloud/buddy-backup/) or your own copies — see [Backup and restore](https://frameleaf.app/docs/admin/backup-and-restore/).
+> Your library on one server is a single copy. Protect it with [Cloud backup](https://frameleaf.app/docs/cloud/cloud-backup/), [Server Backup](https://frameleaf.app/docs/cloud/server-backup/), [Buddy backup](https://frameleaf.app/docs/cloud/buddy-backup/) or your own copies — see [Backup and restore](https://frameleaf.app/docs/admin/backup-and-restore/).
 
 ### Switching from another service?
 
@@ -340,7 +351,8 @@ Edit `.env` first if you want your photos (`UPLOAD_LOCATION`) or database (`DB_D
 Self-hosting is free. [Frameleaf Cloud](https://frameleaf.app/docs/cloud/overview/) adds:
 
 - 🌐 [Remote access](https://frameleaf.app/docs/cloud/remote-access/) — encrypted access from anywhere, for the apps, Apple TV and Android TV
-- ☁️ [Cloud backup](https://frameleaf.app/docs/cloud/cloud-backup/) — off-site backup
+- ☁️ [Cloud backup](https://frameleaf.app/docs/cloud/cloud-backup/) — off-site backup of your library
+- 🛡️ [Server Backup](https://frameleaf.app/docs/cloud/server-backup/) — your whole server, from Frameleaf Manager
 - ⚡ [Cloud GPU](https://frameleaf.app/docs/cloud/cloud-gpu/) — run heavy AI jobs without local hardware
 
 A Server licence on its own gives your server a Frameleaf direct address for remote access, and lets it trade backups with a friend's licensed server through [Buddy backup](https://frameleaf.app/docs/cloud/buddy-backup/) over a direct connection; Frameleaf Cloud adds the relay when a direct connection isn't possible. See [frameleaf.app](https://frameleaf.app/pricing/) for current pricing.

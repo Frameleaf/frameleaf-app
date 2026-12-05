@@ -648,12 +648,12 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
-    padding: 20px 20px 16px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-5) var(--fl-space-5) var(--fl-space-4);
     border-bottom: 1px solid var(--fl-border);
   }
   .pd-fix-header h2 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     font-size: 17px;
     font-weight: 600;
   }
@@ -676,7 +676,7 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     margin: 0;
     padding: 10px;
     overflow: auto;
@@ -686,8 +686,8 @@
     display: grid;
     grid-template-columns: auto auto 1fr auto;
     align-items: center;
-    gap: 12px;
-    padding: 8px 10px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-2) 10px;
     border-radius: var(--fl-radius-card);
     transition: background var(--fl-motion) var(--fl-ease);
   }
@@ -710,8 +710,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    padding: 10px 20px;
+    gap: var(--fl-space-2);
+    padding: 10px var(--fl-space-5);
     border-top: 1px solid var(--fl-border);
   }
   .pd-fix-selection strong {
@@ -720,7 +720,7 @@
     font-weight: 600;
   }
   .pd-fix-picker {
-    padding: 12px 20px;
+    padding: var(--fl-space-3) var(--fl-space-5);
     border-top: 1px solid var(--fl-border);
   }
   .pd-fix-thumb {
@@ -756,7 +756,7 @@
     white-space: nowrap;
   }
   .pd-fix-menu :global([role='menu'] hr) {
-    margin: 6px 4px;
+    margin: 6px var(--fl-space-1);
     border: 0;
     border-top: 1px solid var(--fl-border);
   }
@@ -773,20 +773,20 @@
     max-width: none;
   }
   .note {
-    padding: 0 20px 12px;
+    padding: 0 var(--fl-space-5) var(--fl-space-3);
     color: var(--fl-muted);
   }
   .more {
     display: flex;
     justify-content: center;
-    padding: 0 20px 12px;
+    padding: 0 var(--fl-space-5) var(--fl-space-3);
   }
   .pd-fix-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 14px 20px;
+    gap: var(--fl-space-3);
+    padding: 14px var(--fl-space-5);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     border-top: 1px solid var(--fl-border);

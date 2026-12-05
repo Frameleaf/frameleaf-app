@@ -100,8 +100,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 12px;
-    padding: 14px 0;
+    gap: var(--fl-space-2) var(--fl-space-3);
+    padding: var(--fl-space-4) 0;
     border-top: 1px solid var(--fl-border);
   }
   .credential:first-child {

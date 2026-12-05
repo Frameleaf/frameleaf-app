@@ -150,8 +150,8 @@
   .text-style {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 12px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
   }
@@ -159,13 +159,13 @@
   .field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
   select {
     min-height: 36px;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     color: var(--fl-text);
   }
   small {
@@ -178,7 +178,7 @@
   .colours {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .colours button {
     width: 28px;
@@ -195,7 +195,7 @@
   }
   .missing {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -203,7 +203,7 @@
   }
   .missing > :global(svg) {
     flex: none;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
   }
   input[type='range'] {
     width: 100%;

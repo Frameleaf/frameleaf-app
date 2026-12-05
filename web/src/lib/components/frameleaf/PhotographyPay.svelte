@@ -196,12 +196,12 @@
     min-height: 100dvh;
     width: 100%;
     overflow: auto;
-    background: #f3f5f0;
-    color: #252e29;
-    --pay-panel: #fff;
-    --pay-border: #d6ded4;
-    --pay-muted: #525d54;
-    --pay-accent: var(--pay-studio, #33483f);
+    background: #f3f5f0; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    color: #252e29; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    --pay-panel: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    --pay-border: #d6ded4; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    --pay-muted: #525d54; /* fl-tokens-allow: fixed studio palette, not the app theme */
+    --pay-accent: var(--pay-studio, #33483f); /* fl-tokens-allow: fixed studio palette, not the app theme */
   }
   .inner {
     max-width: 31.25rem;
@@ -288,10 +288,10 @@
     padding: 0.75rem;
     border: 1px solid var(--pay-border);
     border-radius: 0.5rem;
-    background: #fff;
+    background: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
     color: inherit;
   }
   .error {
-    color: #c23442;
+    color: #c23442; /* fl-tokens-allow: fixed studio palette, not the app theme */
   }
 </style>

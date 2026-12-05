@@ -309,7 +309,7 @@
   p {
     margin: 0;
   }
-  /* with the 12px gap: a heading stands 44px clear of the section above and 16px from its own content */
+  /* with the 12px gap: a heading stands 44px clear of the section above and var(--fl-space-4) from its own content */
   h3:not(:first-child) {
     margin-top: var(--fl-space-8);
   }

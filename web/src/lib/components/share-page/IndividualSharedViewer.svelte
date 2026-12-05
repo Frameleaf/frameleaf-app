@@ -4,6 +4,7 @@
   import PublicViewerShell from '$lib/components/frameleaf/PublicViewerShell.svelte';
   import ResultsAssetViewer from '$lib/components/frameleaf/ResultsAssetViewer.svelte';
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
+  import { addToLibraryWithFeedback, linkSource } from '$lib/frameleaf/add-to-library';
   import { namedArchiveName } from '$lib/frameleaf/archive-name';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { sendCopiesWithFeedback } from '$lib/frameleaf/send-copy';
@@ -150,6 +151,7 @@
   onDownloadAll={() => download(assets.map((asset) => asset.id))}
   onDownloadSelected={() => download([...librarySession.selection])}
   onSendCopy={() => void sendCopiesWithFeedback([...librarySession.selection])}
+  onAddToLibrary={() => void addToLibraryWithFeedback([...librarySession.selection], linkSource(sharedLink))}
   onSelectAll={() => librarySession.selectAll(assets.map((asset) => asset.id))}
   onClear={() => librarySession.clearSelection()}
   noSelectBar={isOwned}
