@@ -45,10 +45,14 @@ export class FaceFolderExclusionService extends BaseService {
   async create(auth: AuthDto, dto: FaceFolderExclusionCreateDto): Promise<FaceFolderExclusionCreateResponseDto> {
     const ownerId = auth.user.id;
     const pathPrefix = this.requirePrefix(dto.pathPrefix);
-    const exclusion = await this.personRepository.createFaceFolderExclusion(ownerId, pathPrefix);
-
-    const removed = await this.personRepository.withMergeWrite(
-      () => this.personRepository.removeUnconfirmedFolderFaces(ownerId, pathPrefix),
+    // The exclusion and the removal commit together under the owner's face-write lock, which a face
+    // publication also takes (`publishDetectedFaces`): faces published before it are removed here, and a
+    // publication after it sees the folder left out.
+    const { exclusion, removed } = await this.personRepository.withMergeWrite(
+      async () => ({
+        exclusion: await this.personRepository.createFaceFolderExclusion(ownerId, pathPrefix),
+        removed: await this.personRepository.removeUnconfirmedFolderFaces(ownerId, pathPrefix),
+      }),
       ownerId,
     );
     // the photos' faces are settled, so the overnight check does not queue them

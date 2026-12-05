@@ -224,9 +224,15 @@ describe('FL-934 face folder exclusions', () => {
 
     it('does not store faces that arrive after the folder was left out', async () => {
       const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).exif().build();
-      mocks.assetJob.getForDetectFacesJob.mockResolvedValue({
-        ...getForDetectedFaces(asset),
-        isFaceFolderExcluded: true,
+      // the check waits for the owner's face-write lock, which leaving a folder out holds
+      const order: string[] = [];
+      mocks.assetJob.getOwnerId.mockResolvedValue(asset.ownerId);
+      mocks.person.lockOwnerFaceWrites.mockImplementation(async () => {
+        order.push('lock');
+      });
+      mocks.assetJob.getForDetectFacesJob.mockImplementation(async () => {
+        order.push('read');
+        return { ...getForDetectedFaces(asset), isFaceFolderExcluded: true };
       });
 
       await sut.publishDetectedFaces(asset.id, {
@@ -237,6 +243,8 @@ describe('FL-934 face folder exclusions', () => {
         faces: [{ boundingBox: { x1: 1, y1: 1, x2: 5, y2: 5 }, embedding: '[1,2,3]' }],
       });
 
+      expect(mocks.person.lockOwnerFaceWrites).toHaveBeenCalledWith(asset.ownerId);
+      expect(order).toEqual(['lock', 'read']);
       expect(mocks.person.refreshFaces).not.toHaveBeenCalled();
       expect(mocks.job.queueAll).not.toHaveBeenCalled();
       expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({

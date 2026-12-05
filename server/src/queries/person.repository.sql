@@ -3409,3 +3409,6 @@ where
         face_folder_exclusion."pathPrefix"
       )
   )
+  and "asset"."libraryScope" in ($4, $5)
+  and "asset"."deletedAt" is null
+  and "asset"."visibility" != $6

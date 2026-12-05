@@ -3011,6 +3011,16 @@ export class PersonRepository {
       .execute();
   }
 
+  /**
+   * FL-934: waits for, then holds until the surrounding transaction ends, the lock `withMergeWrite` takes for
+   * this owner, so a face publication and leaving a folder out of face recognition never interleave.
+   */
+  async lockOwnerFaceWrites(ownerId: string): Promise<void> {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`partner-person-owner:v1:${ownerId.toLowerCase()}`},0))`.execute(
+      this.db,
+    );
+  }
+
   /** FL-934: the exclusion table, which the shared `DB` interface leaves out (see `FaceFolderExclusionTables`). */
   private get exclusionDb() {
     return this.db.withTables<FaceFolderExclusionTables>();
@@ -3138,6 +3148,10 @@ export class PersonRepository {
       .where('asset.ownerId', '=', ownerId)
       .where(inFaceFolder(pathPrefix))
       .where(sql<boolean>`not ${faceFolderExcluded()}`)
+      // only photos face detection reads (`selectionForDetectFacesJob`), so nothing else looks unfinished
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', '!=', AssetVisibility.Hidden)
       .executeTakeFirst();
     return Number(result.numUpdatedRows ?? 0);
   }

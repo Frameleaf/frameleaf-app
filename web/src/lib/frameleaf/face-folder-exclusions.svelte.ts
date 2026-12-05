@@ -44,6 +44,9 @@ class FaceFolderExclusionsStore {
       return this.list;
     }
     if (!this.pending) {
+      // the list belongs to whoever is signed in now; an old one is never shown while it is read again
+      this.list = [];
+      this.loaded = false;
       this.pending = (async () => {
         try {
           // a test double that answers nothing reads as no folders left out

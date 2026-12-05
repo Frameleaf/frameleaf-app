@@ -1750,6 +1750,11 @@ export class PersonService extends BaseService {
     const checksum = Buffer.from(detection.checksum, 'hex');
     await publishJobResult(async () => {
       await assertPublicationSource(id, checksum);
+      // FL-934: leaving a folder out holds this lock while it removes the folder's faces
+      const owner = await this.assetJobRepository.getOwnerId(id);
+      if (owner) {
+        await this.personRepository.lockOwnerFaceWrites(owner);
+      }
       const latest = await this.assetJobRepository.getForDetectFacesJob(id);
       // FL-934: faces found before the owner left this folder out (a Frameleaf Cloud batch, a computer's
       // Frameleaf Desktop, a job already running) are not stored
