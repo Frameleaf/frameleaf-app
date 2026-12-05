@@ -126,10 +126,13 @@ git add .gitignore
 git commit -qm 'add a private rule'
 HYGIENE_BASE_SHA="$base" bash check.sh
 # Git applies the last matching pattern: a kept rule plus a later `!` exception un-ignores the report.
+# A counter, not $RANDOM: two cases drawing the same number failed the checkout (FL-1871 CI).
+case_number=0
 for case in '!reports/ reports/private.md' '!CLAUDE.md CLAUDE.md' '!*-report.md status-report.md'; do
   exception=${case% *}
   path=${case#* }
-  git checkout -qb "excepted-$RANDOM" "$base"
+  case_number=$((case_number + 1))
+  git checkout -qb "excepted-$case_number" "$base"
   printf '%s\n' '' '# Local exception' "$exception" >> .gitignore
   mkdir -p "$(dirname "$path")"
   printf '%s\n' private > "$path"
