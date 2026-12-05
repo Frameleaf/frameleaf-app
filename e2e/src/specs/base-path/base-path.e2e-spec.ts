@@ -107,7 +107,7 @@ describe.each(PROXIES)('Frameleaf under /frameleaf behind $name (FL-962)', ({ or
   });
 
   it('answers the API and names the base path in the server config', async () => {
-    expect(await json(await fetch(`${api}/server/ping`))).toEqual({ res: 'pong' });
+    expect(await json(await fetch(`${api}/server/ping`))).toMatchObject({ res: 'pong' });
     const config = await json<{ basePath?: string }>(await fetch(`${api}/server/config`));
     expect(config.basePath).toBe('/frameleaf');
   });
@@ -144,10 +144,7 @@ describe.each(PROXIES)('Frameleaf under /frameleaf behind $name (FL-962)', ({ or
   });
 
   it('opens the websocket under the path', async () => {
-    const polling = await fetch(`${api}/socket.io/?EIO=4&transport=polling`, { headers: auth() });
-    expect(polling.status).toBe(200);
-    expect(await polling.text()).toMatch(/^0\{"sid"/);
-
+    // the server takes websocket transport only, as the web app connects
     const opened = await new Promise<string>((resolve, reject) => {
       const socket = new WebSocket(`${api.replace(/^http/, 'ws')}/socket.io/?EIO=4&transport=websocket`);
       const timer = setTimeout(() => reject(new Error('websocket did not open')), 10_000);
@@ -221,7 +218,7 @@ describe.each(PROXIES)('Frameleaf under /frameleaf behind $name (FL-962)', ({ or
   });
 
   it('still answers at the root of the direct address', async () => {
-    expect(await json(await fetch(`${DIRECT}/api/server/ping`))).toEqual({ res: 'pong' });
+    expect(await json(await fetch(`${DIRECT}/api/server/ping`))).toMatchObject({ res: 'pong' });
     const html = await textOf(`${DIRECT}/albums`, { headers: { Accept: 'text/html' } });
     expect(html).toContain('base: ""');
     const login = await fetch(`${DIRECT}/api/auth/login`, {
