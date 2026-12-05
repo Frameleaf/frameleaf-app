@@ -42,7 +42,12 @@ import {
   studioMediaFingerprint,
   waveformChannelCount,
 } from 'src/utils/studio-media.js';
-import { frameHash } from 'src/utils/video-fingerprint.js';
+import {
+  VideoFingerprint,
+  compareVideoFingerprints,
+  frameHash,
+  middleFrameHashes,
+} from 'src/utils/video-fingerprint.js';
 
 /** Filmstrip variants (count x height x format) kept per video; older ones are removed. */
 const MAX_FILMSTRIP_VARIANTS = 8;
@@ -212,6 +217,64 @@ export class StudioMediaService extends BaseService {
       await this.jobRepository.queue({ name: JobName.FileDelete, data: { files } });
     }
     return JobStatus.Success;
+  }
+
+  /**
+   * FL-1543: the owner's videos that are the same footage as a file not in the library yet (a
+   * clip carried inside an editor's project archive), renamed or re-encoded. The file is
+   * fingerprinted the way the library's videos are (FL-651) and confirmed against each candidate's
+   * own fingerprint. `work` is a scratch folder the caller owns and removes. Best effort: empty when
+   * look-alike matching is off, the file has no decodable picture or the media workers are busy.
+   * The caller still checks each result is an item the owner may be offered.
+   */
+  async findVideoLookAlikes(
+    ownerId: string,
+    path: string,
+    work: string,
+  ): Promise<Array<{ assetId: string; matchFraction: number }>> {
+    const { machineLearning } = await this.getConfig({ withCache: true });
+    const { enabled, maxHashDistance, minMatchFraction } = machineLearning.duplicateDetection.enhancedVideo;
+    if (!isDuplicateDetectionEnabled(machineLearning) || !enabled) {
+      return [];
+    }
+    let fingerprint: VideoFingerprint;
+    try {
+      const folder = join(work, 'filmstrip');
+      const spritePath = join(folder, 'filmstrip.jpg');
+      const index = await this.generateFilmstripFrom(
+        { assetId: 'editor-import', ownerId, path, version: 'editor-import', folder, viewerId: null },
+        { ...PLAYER_FILMSTRIP, format: 'jpeg', spritePath, indexPath: join(folder, 'filmstrip.json') },
+      );
+      const grids = await this.mediaRepository.filmstripFrameGrids(
+        spritePath,
+        index.frames.map(({ x, y }) => ({ left: x, top: y, width: index.frameWidth, height: index.frameHeight })),
+      );
+      fingerprint = { durationMs: index.durationMs, hashes: grids.map((grid) => frameHash(grid)) };
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof ServiceUnavailableException) {
+        return [];
+      }
+      throw error;
+    }
+    const hits = await this.duplicateRepository.searchVideoFingerprints({
+      // Not an item: nothing in the library has this id, so no candidate is left out.
+      assetId: randomUUID(),
+      hashes: middleFrameHashes(fingerprint),
+      maxBits: maxHashDistance,
+      userIds: [ownerId],
+    });
+    if (hits.length === 0) {
+      return [];
+    }
+    const others = await this.duplicateRepository.getVideoFingerprints(hits.map(({ assetId }) => assetId));
+    return others
+      .map((other) => ({
+        assetId: other.assetId,
+        match: compareVideoFingerprints(fingerprint, other, { maxBits: maxHashDistance, minMatchFraction }),
+      }))
+      .filter(({ match }) => match.isDuplicate)
+      .map(({ assetId, match }) => ({ assetId, matchFraction: match.matchFraction }))
+      .toSorted((a, b) => b.matchFraction - a.matchFraction || a.assetId.localeCompare(b.assetId));
   }
 
   /** FL-650: every frame of a short video's filmstrip from one ffmpeg run; empty if it could not run. */

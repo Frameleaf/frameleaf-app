@@ -1,7 +1,9 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { crc32 } from 'node:zlib';
 import { MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
 import { MediaOperation } from 'src/repositories/media-operation.repository.js';
 import { StudioEditorImportService, studioEditorImportStep } from 'src/services/studio-editor-import.service.js';
@@ -11,6 +13,45 @@ import { authStub } from 'test/fixtures/auth.stub.js';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/studio-interchange/', import.meta.url));
 const fcpxml = readFileSync(join(fixtures, 'lake-day.fcpxml'));
+
+/** A ZIP of stored (uncompressed) entries. */
+const storedZip = (entries: Array<{ name: string; data: Buffer }>) => {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const { name: raw, data } of entries) {
+    const name = Buffer.from(raw, 'utf8');
+    const local = Buffer.alloc(30 + name.length);
+    local.writeUInt32LE(0x04_03_4b_50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc32(data), 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    name.copy(local, 30);
+    const central = Buffer.alloc(46 + name.length);
+    central.writeUInt32LE(0x02_01_4b_50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(crc32(data), 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    name.copy(central, 46);
+    locals.push(local, data);
+    centrals.push(central);
+    offset += local.length + data.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06_05_4b_50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+};
 
 const operationId = '0195e2a0-0000-7000-8000-000000000012';
 const claimToken = '0195e2a0-0000-7000-8000-000000000013';
@@ -97,7 +138,18 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
   const assetMedia = { uploadAsset: vi.fn() };
   const albums = { create: vi.fn().mockResolvedValue({ id: 'album' }) };
   const users = { get: vi.fn().mockResolvedValue(owner.user) };
+  const media = { findVideoLookAlikes: vi.fn().mockResolvedValue([]) };
   const storage = {
+    mkdirSync: vi.fn(),
+    unlinkDir: vi.fn().mockResolvedValue(undefined),
+    createWriteStream: vi.fn().mockImplementation(
+      () =>
+        new Writable({
+          write(_chunk, _encoding, callback) {
+            callback();
+          },
+        }),
+    ),
     readFile: vi.fn(),
     openForRandomRead: vi.fn().mockResolvedValue({
       size: fcpxml.length,
@@ -117,8 +169,9 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
     albums as never,
     users as never,
     storage as never,
+    media as never,
   );
-  return { sut, operation, operations, projects, repository, bundles, albums };
+  return { sut, operation, operations, projects, repository, bundles, albums, media, storage };
 };
 
 const checkSnapshot = {
@@ -207,6 +260,61 @@ describe(StudioEditorImportService.name, () => {
     expect(byName['Kayak.mp4']).toMatchObject({ match: 'likely', assetId: ids.kayak });
     expect(byName['Ridge.jpg']).toMatchObject({ match: 'missing', assetId: null });
     expect(result.notices).toEqual([expect.objectContaining({ code: 'clips-disabled', subject: '1' })]);
+  });
+
+  it('finds a carried video in the library by its pictures, renamed and re-encoded, and never a Locked one', async () => {
+    const paddle = '0195e2a0-0000-4000-8000-000000000104';
+    const locked = '0195e2a0-0000-4000-8000-000000000105';
+    const archive = storedZip([
+      { name: 'Lake day/content.otio', data: readFileSync(join(fixtures, 'lake-day.otio')) },
+      { name: 'Lake day/media/Kayak.mp4', data: Buffer.from('kayak footage') },
+    ]);
+    const { sut, operations, projects, repository, media, storage } = setup({
+      ...checkSnapshot,
+      fileName: 'Lake day.otioz',
+    });
+    projects.getUpload.mockResolvedValue({ ...upload, originalFileName: 'Lake day.otioz' });
+    storage.openForRandomRead.mockResolvedValue({
+      size: archive.length,
+      read: (position: number, length: number) => Promise.resolve(archive.subarray(position, position + length)),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    repository.getCandidates.mockResolvedValue([]);
+    media.findVideoLookAlikes.mockResolvedValue([
+      { assetId: locked, matchFraction: 1 },
+      { assetId: paddle, matchFraction: 0.95 },
+    ]);
+    repository.getUsableFacts.mockImplementation((_owner: string, wanted: string[]) =>
+      Promise.resolve(
+        new Map(
+          wanted
+            .filter((id) => id === paddle)
+            .map((id) => [
+              id,
+              { id, name: 'Paddle export.mov', kind: 'video', durationSeconds: 31, width: 1920, height: 1080 },
+            ]),
+        ),
+      ),
+    );
+
+    await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
+
+    expect(operations.fail).not.toHaveBeenCalled();
+    expect(media.findVideoLookAlikes).toHaveBeenCalledTimes(1);
+    expect(media.findVideoLookAlikes).toHaveBeenCalledWith(
+      owner.user.id,
+      expect.stringMatching(/media\.mp4$/),
+      expect.any(String),
+    );
+    const { result } = operations.complete.mock.calls[0][2];
+    const kayak = result.media.find((file: { name: string }) => file.name === 'Kayak.mp4');
+    expect(kayak).toMatchObject({ match: 'very-likely', assetId: paddle, assetName: 'Paddle export.mov', carried: true });
+    expect(JSON.stringify(result)).not.toContain(locked);
+    // The scratch copy is always removed.
+    expect(storage.unlinkDir).toHaveBeenCalledWith(expect.stringContaining('.studio-editor-import-work'), {
+      recursive: true,
+      force: true,
+    });
   });
 
   it('refuses a malformed project without retrying', async () => {

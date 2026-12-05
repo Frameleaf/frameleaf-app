@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   InterchangeCandidate,
   interchangeMediaFiles,
+  matchByPictures,
   matchInterchangeFile,
   scoreCandidate,
 } from 'src/utils/studio-interchange/media.js';
@@ -77,5 +78,49 @@ describe('matchInterchangeFile', () => {
     expect(
       scoreCandidate({ ...lake, kind: 'audio', width: undefined, height: undefined }, candidate({})),
     ).toBeGreaterThan(0.8);
+  });
+
+  describe('by pictures', () => {
+    const paddle = candidate({ id: '0198a1c2-0000-4000-8000-000000000003', name: 'Paddle export.mp4' });
+    const twin = candidate({ id: '0198a1c2-0000-4000-8000-000000000004', name: 'Paddle copy.mp4' });
+    const locked = '0198a1c2-0000-4000-8000-000000000005';
+
+    it('offers the same footage under another name, never as found', () => {
+      expect(
+        matchByPictures([{ assetId: paddle.id, matchFraction: 0.95 }], new Map([[paddle.id, paddle]])),
+      ).toEqual({ status: 'very-likely', assetId: paddle.id, assetName: 'Paddle export.mp4', confidence: 0.93 });
+      expect(matchByPictures([{ assetId: paddle.id, matchFraction: 1 }], new Map([[paddle.id, paddle]]))?.status).toBe(
+        'very-likely',
+      );
+    });
+
+    it('never reveals an item the owner may not be offered, such as a Locked one', () => {
+      expect(matchByPictures([{ assetId: locked, matchFraction: 1 }], new Map([[paddle.id, paddle]]))).toBeNull();
+      expect(
+        matchByPictures(
+          [
+            { assetId: locked, matchFraction: 1 },
+            { assetId: paddle.id, matchFraction: 0.8 },
+          ],
+          new Map([[paddle.id, paddle]]),
+        ),
+      ).toMatchObject({ assetId: paddle.id });
+    });
+
+    it('asks when two copies look equally alike', () => {
+      const usable = new Map([
+        [paddle.id, paddle],
+        [twin.id, twin],
+      ]);
+      expect(
+        matchByPictures(
+          [
+            { assetId: twin.id, matchFraction: 0.97 },
+            { assetId: paddle.id, matchFraction: 0.99 },
+          ],
+          usable,
+        ),
+      ).toMatchObject({ status: 'likely', assetId: paddle.id });
+    });
   });
 });
