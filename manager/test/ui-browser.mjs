@@ -734,6 +734,34 @@ try {
     await screenshot('restore-review');
     assert.equal(await page.locator('.nav-item.active > span').first().innerText(), 'Recovery points');
   });
+  await check('a problem the library check found after the update leads with going back, on Updates and Overview', async () => {
+    // FL-973 with FL-954: the server's library check after the update found a drive away and fewer photos.
+    dashboard.rollback = {
+      from: installation.release,
+      to: 'frameleaf-v3.1.9',
+      updatedAt: Date.now() - 86_400_000,
+      until: Date.now() + 13 * 86_400_000,
+      check: {
+        state: 'attention',
+        findings: [
+          { reason: 'drive-missing', path: '/mnt/disks/usb', name: 'Photos 2018–2020 (USB)', before: 3648, after: null },
+          { reason: 'photos-fewer', path: null, name: null, before: 12000, after: 8352 },
+        ],
+      },
+    };
+    await nav('Updates');
+    const card = page.locator('section.up-back');
+    await card.getByText('Something looks different since the update', { exact: true }).waitFor();
+    const text = await card.innerText();
+    assert.ok(text.includes('3,648 photos and videos aren’t showing and “Photos 2018–2020 (USB)” can’t be reached.'), text);
+    assert.ok(text.includes('Check that the drive is connected first'), text);
+    assert.ok(!/immich/i.test(text));
+    assert.equal(await card.getByRole('button', { name: 'Go back to 3.1.9…' }).isVisible(), true);
+    await screenshot('rollback-offer-check-failed');
+    await nav('Overview');
+    await page.getByText('Something looks different since the update', { exact: true }).first().waitFor();
+    dashboard.rollback = null;
+  });
   await check('going back to the version before the last update reviews what is undone and asks to type go back', async () => {
     // FL-973: offered for 14 days after an update.
     dashboard.rollback = { from: installation.release, to: 'frameleaf-v3.1.9', updatedAt: Date.now() - 86_400_000, until: Date.now() + 13 * 86_400_000 };

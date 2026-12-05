@@ -10,7 +10,7 @@ import { Operations, ROLLBACK_DAYS } from '../src/operations.js';
 // FL-973: going back to the release before the last update, with the database as it was just before it.
 const image = (name: string) => `fixture.invalid/${name}@sha256:${'a'.repeat(64)}`;
 
-async function fixture(options: { snapshotRelease?: string; snapshotUnreadable?: boolean } = {}) {
+async function fixture(options: { snapshotRelease?: string; snapshotUnreadable?: boolean; check?: () => string } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'manager-rollback-'));
   const store = new Store(directory);
   const media = join(directory, 'photos');
@@ -64,7 +64,13 @@ async function fixture(options: { snapshotRelease?: string; snapshotUnreadable?:
         Mounts: [{ Type: 'bind', Source: store.get<any>('installation').databasePath, RW: true, Destination: '/var/lib/postgresql' }],
       },
     ],
-    sql: async () => JSON.stringify({ uploads: 6, libraryFiles: 3, albums: 2, names: 1 }),
+    sql: async (_database: unknown, query: string) => {
+      if (query.includes('upgrade-fingerprint')) {
+        events.push('read-check');
+        return options.check?.() ?? '';
+      }
+      return JSON.stringify({ uploads: 6, libraryFiles: 3, albums: 2, names: 1 });
+    },
     verifyDump: async () => { events.push('verify-dump'); },
     restore: async () => { events.push('restore'); },
   };
@@ -296,6 +302,54 @@ test('starting a move, restore or import withdraws the offer for good', async ()
     await settle(f.operations, operation.id);
     assert.equal(f.store.get('rollback-point'), null);
     assert.equal(f.operations.rollbackOffer(), null);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('the library check after the update comes with the offer, so a problem it found brings going back forward', async () => {
+  const finding = { reason: 'drive-missing', path: '/mnt/usb', name: 'Photos (USB)', before: 3648, after: null, beforeAt: null, afterAt: null };
+  let answer = JSON.stringify({ state: 'attention', toVersion: '1.2.14', findings: [finding] });
+  const f = await fixture({ check: () => answer });
+  try {
+    const status = await f.operations.rollbackStatus();
+    assert.equal(status?.to, 'frameleaf-v1.2.13');
+    assert.deepEqual(status?.check, {
+      state: 'attention',
+      findings: [{ reason: 'drive-missing', path: '/mnt/usb', name: 'Photos (USB)', before: 3648, after: null }],
+    });
+    // The check runs once, as the release starts: its answer is kept, not read again on every dashboard.
+    answer = JSON.stringify({ state: 'ok', toVersion: '1.2.14', findings: [] });
+    assert.equal((await f.operations.rollbackStatus())?.check?.state, 'attention');
+    assert.equal(f.events.filter((e) => e === 'read-check').length, 1);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('a check for another version, none yet, or an unreadable database leaves the offer as it is and asks again later', async () => {
+  let answer: () => string = () => JSON.stringify({ state: 'attention', toVersion: '1.2.12', findings: [] });
+  const f = await fixture({ check: () => answer() });
+  try {
+    const now = Date.now();
+    // An earlier update's check says nothing about this one.
+    assert.equal((await f.operations.rollbackStatus(now))?.check, null);
+    answer = () => '';
+    assert.equal((await f.operations.rollbackStatus(now + 1000))?.check, null);
+    assert.equal(f.events.filter((e) => e === 'read-check').length, 1, 'asked again only after a minute');
+    answer = () => {
+      throw new Error('database not running');
+    };
+    const offline = await f.operations.rollbackStatus(now + 61_000);
+    assert.equal(offline?.check, null);
+    assert.equal(offline?.from, 'frameleaf-v1.2.14');
+    answer = () => JSON.stringify({ state: 'ok', toVersion: '1.2.14', findings: [] });
+    assert.deepEqual((await f.operations.rollbackStatus(now + 122_000))?.check, { state: 'ok', findings: [] });
+    assert.equal(f.events.filter((e) => e === 'read-check').length, 3);
+    // No offer, no check: nothing is read.
+    f.store.delete('rollback-point');
+    assert.equal(await f.operations.rollbackStatus(now + 200_000), null);
+    assert.equal(f.events.filter((e) => e === 'read-check').length, 3);
   } finally {
     await f.cleanup();
   }

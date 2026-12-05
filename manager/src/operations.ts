@@ -216,6 +216,29 @@ type RollbackPoint = {
   snapshot: string;
   at: number;
 };
+/**
+ * FL-973: the server's library check after the update (FL-954, `upgrade-fingerprint` in system_metadata), read so
+ * Manager can bring the Go back offer forward when the check found something. Only the fields Manager shows.
+ */
+const LibraryCheck = z.object({
+  state: z.enum(['ok', 'attention']),
+  toVersion: z.string(),
+  findings: z
+    .array(
+      z.object({
+        reason: z.string(),
+        path: z.string().nullable().catch(null),
+        name: z.string().nullable().catch(null),
+        before: z.number().nullable().catch(null),
+        after: z.number().nullable().catch(null),
+      }),
+    )
+    .catch([]),
+});
+export type LibraryCheckResult = { state: 'ok' | 'attention'; findings: z.infer<typeof LibraryCheck>['findings'] };
+/** The check's version (`1.3.4`) is the release tag's (`frameleaf-v1.3.4`, maybe with a `-2` build suffix). */
+const checkedRelease = (tag: string, version: string) =>
+  tag.replace(/^frameleaf-v/, '').replace(/-.*$/, '') === version.replace(/^v/, '').replace(/-.*$/, '');
 type RollbackReview = {
   id: string;
   expires: number;
@@ -3186,6 +3209,37 @@ export class Operations {
       .history()
       .some((o) => o.createdAt > point.at && ROLLBACK_INVALIDATING_KINDS.includes(o.kind) && o.state === 'complete' && !o.error);
     return changed ? null : { from: point.installed, to: point.previous, updatedAt: point.at, until };
+  }
+  private libraryCheckCache: { update: string; at: number; value: LibraryCheckResult | null } | null = null;
+  /**
+   * FL-973: the Go back offer, with the server's library check after that update (FL-954). The check runs once, as
+   * the new release starts; its answer is kept once read. Until it has run (or while the database cannot be read)
+   * `check` is null and Manager asks again a minute later.
+   */
+  async rollbackStatus(now = Date.now()) {
+    const offer = this.rollbackOffer(now);
+    const point = this.store.get<RollbackPoint>('rollback-point');
+    if (!offer || !point) return null;
+    const cached = this.libraryCheckCache;
+    if (cached?.update === point.update && (cached.value || now - cached.at < 60_000)) return { ...offer, check: cached.value };
+    let value: LibraryCheckResult | null = null;
+    try {
+      const text = (
+        await this.docker.sql(
+          await this.targetDatabase(),
+          `SELECT json_build_object('state',value#>>'{latest,state}','toVersion',value#>>'{latest,toVersion}',
+            'findings',COALESCE(value#>'{latest,findings}','[]'::jsonb)) FROM system_metadata WHERE key='upgrade-fingerprint';`,
+        )
+      ).trim();
+      const parsed = text ? LibraryCheck.safeParse(JSON.parse(text)) : null;
+      // A check for another version (an earlier update) says nothing about this one.
+      if (parsed?.success && checkedRelease(point.installed, parsed.data.toVersion))
+        value = { state: parsed.data.state, findings: parsed.data.state === 'attention' ? parsed.data.findings : [] };
+    } catch {
+      // Frameleaf stopped or its database busy: the offer stands without the check, asked again shortly.
+    }
+    this.libraryCheckCache = { update: point.update, at: now, value };
+    return { ...offer, check: value };
   }
   /**
    * FL-973: review going back to the release before the last update, with the database as it was just before

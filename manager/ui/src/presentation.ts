@@ -816,3 +816,29 @@ export function ownerEmailProblems(owners: { sourceId: string; email: string }[]
 /** A capture from another photo app that has not been approved for import yet. */
 export const isPhotoAppCapture = (operation: JournalOperation | null | undefined) =>
   !!operation && operation.kind === 'import' && !!operation.photoApp && !operation.commonImport;
+
+/** FL-973: one difference the server's library check found after the last update (FL-954). */
+export type LibraryCheckFinding = { reason: string; path: string | null; name: string | null; before: number | null; after: number | null };
+/**
+ * FL-973: the library check's findings as one or two sentences, a drive that can't be reached first. Like the
+ * approved design: "3,648 photos aren't showing and "Photos 2018–2020 (USB)" can't be reached. Check that the
+ * drive is connected first: often that's all it is."
+ */
+export function libraryCheckSummary(findings: LibraryCheckFinding[]) {
+  const where = (finding: LibraryCheckFinding) => `“${finding.name ?? finding.path ?? 'a library folder'}”`;
+  const parts: string[] = [];
+  const missing = findings.filter((f) => f.reason === 'drive-missing');
+  if (missing.length) parts.push(`${missing.map(where).join(', ')} can’t be reached`);
+  for (const finding of findings) {
+    if (finding.reason === 'photos-fewer' && finding.before != null && finding.after != null && finding.before > finding.after)
+      parts.unshift(
+        `${plural(finding.before - finding.after, 'photo or video isn’t', 'photos and videos aren’t')} showing${finding.path ? ` in ${where(finding)}` : ''}`,
+      );
+    else if (finding.reason === 'folder-empty') parts.push(`${where(finding)} is empty now`);
+    else if (finding.reason === 'newest-earlier') parts.push('the newest photo is older than before the update');
+  }
+  if (!parts.length) parts.push('the library isn’t as it was before the update');
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+  const sentence = `${text[0].toUpperCase()}${text.slice(1)}.`;
+  return missing.length ? `${sentence} Check that the drive is connected first: often that’s all it is.` : sentence;
+}
