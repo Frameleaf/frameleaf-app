@@ -41,6 +41,7 @@
     historyNotice,
     inventoryRows,
     oneFullStop,
+    rebuiltGrowthRun,
     type AnalyticsTable,
     type GrowthMetric,
     type Translate,
@@ -109,6 +110,12 @@
   const added = $derived(report.series.reduce((sum, row) => sum + row.photos + row.videos, 0));
   // A line needs two nightly readings; with one, say so instead of drawing a lone dot among gaps.
   const growthReadings = $derived(table('growth').rows.filter((row) => row[1] !== null));
+  // FL-1455: months before the first nightly reading, rebuilt from today's items, are hatched and
+  // labelled on the chart, explained under it, and named in the table's Source column.
+  const rebuilt = $derived(rebuiltGrowthRun(report));
+  const rebuiltBands = $derived(
+    rebuilt ? [{ from: rebuilt.from, to: rebuilt.to, label: $t('frameleaf_analytics_rebuilt_band') }] : [],
+  );
   // People and places come only with the owner's own scope, which the hero calls "Your library".
   const heroKicker = $derived(
     report.insights?.peopleAndPlaces ? $t('frameleaf_analytics_your_library') : selectedLabel,
@@ -364,6 +371,7 @@
           {labels}
           unit={metric === 'storage' ? 'GB' : $t('frameleaf_analytics_unit_items')}
           height={260}
+          bands={rebuiltBands}
           datasets={metric === 'storage'
             ? [
                 {
@@ -386,6 +394,17 @@
                 },
               ]}
         />
+      {/if}
+      {#if rebuilt && notice !== 'unknown'}
+        <p class="note rebuilt-note" data-testid="growth-rebuilt-note">
+          <i class="rebuilt-swatch" aria-hidden="true"></i>
+          <span>
+            <strong>{$t('frameleaf_analytics_rebuilt_title')}</strong>
+            {rebuilt.firstReading
+              ? $t('frameleaf_analytics_rebuilt_note', { values: { date: day(rebuilt.firstReading) } })
+              : $t('frameleaf_analytics_rebuilt_note_undated')}
+          </span>
+        </p>
       {/if}
       <p class="note">
         {metric === 'storage'
@@ -1006,6 +1025,29 @@
     color: var(--fl-muted);
     font-size: 10px;
     line-height: 1.6;
+  }
+  .rebuilt-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .rebuilt-note strong {
+    color: var(--fl-text);
+    font-weight: 600;
+  }
+  .rebuilt-swatch {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    border: 1px solid var(--fl-border);
+    border-radius: 3px;
+    background: repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--fl-muted) 30%, transparent) 0 1px,
+      transparent 1px 6px
+    );
   }
   .empty {
     display: grid;

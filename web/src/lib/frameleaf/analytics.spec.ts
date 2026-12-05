@@ -13,10 +13,12 @@ import {
   yearRows,
   columnTotal,
   CSV_HEADER,
+  hasRebuiltGrowth,
   historyNotice,
   oneFullStop,
   parseCsv,
   printRecords,
+  rebuiltGrowthRun,
   scopeLabel,
   type Translate,
 } from '$lib/frameleaf/analytics';
@@ -93,6 +95,45 @@ describe('analytics tables, charts and CSV', () => {
     );
     expect(missing[0]).toMatchObject({ value: '', state: 'missing' });
     expect(missing[1]).toMatchObject({ value: '100', state: 'measured' });
+  });
+
+  it('FL-1455: names each growth row rebuilt or read in a half-rebuilt window, and leaves others unchanged', () => {
+    const bucket = analyticsReportFixture().series[1];
+    const report = analyticsReportFixture({
+      series: [
+        { ...bucket, key: 'a', through: '2026-06-30', items: 40, observedAt: '2026-06-30T23:59:59.999Z', rebuilt: true },
+        { ...bucket, key: 'b', through: '2026-07-31', items: 60, observedAt: '2026-07-31T23:59:59.999Z', rebuilt: true },
+        { ...bucket, key: 'c', through: '2026-08-31', items: 80, observedAt: '2026-08-31T00:05:00.000Z', rebuilt: false },
+        { ...bucket, key: 'd', through: '2026-09-30', items: null, observedAt: null, rebuilt: false },
+        { ...bucket, key: 'e', through: '2026-10-31', items: 100, observedAt: '2026-10-31T00:05:00.000Z', rebuilt: false },
+      ],
+    });
+    expect(hasRebuiltGrowth(report)).toBe(true);
+    expect(rebuiltGrowthRun(report)).toEqual({ from: 0, to: 1, firstReading: '2026-08-31' });
+
+    for (const metric of ['items', 'storage'] as const) {
+      const growth = analyticsTables(report, metric, t).find((table) => table.id === 'growth')!;
+      expect(growth.columns.at(-1)).toEqual({ label: 'frameleaf_analytics_col_source', unit: 'text' });
+      expect(growth.rows.map((row) => row.at(-1))).toEqual([
+        'frameleaf_analytics_source_rebuilt',
+        'frameleaf_analytics_source_rebuilt',
+        'frameleaf_analytics_source_reading',
+        'frameleaf_analytics_not_observed',
+        'frameleaf_analytics_source_reading',
+      ]);
+    }
+    // The CSV keeps one record per number; the source travels in the row label.
+    const records = csvRecords(analyticsCsv(report, 'items', t)).rows.filter(
+      (row) => row.section === 'frameleaf_analytics_growth',
+    );
+    expect(records).toHaveLength(5);
+    expect(records[0]).toMatchObject({ row: '2026-06-30 · frameleaf_analytics_source_rebuilt', value: '40' });
+
+    // A window with nothing rebuilt (or an older server that leaves the field out) keeps two columns.
+    const plain = analyticsReportFixture();
+    expect(hasRebuiltGrowth(plain)).toBe(false);
+    expect(rebuiltGrowthRun(plain)).toBeNull();
+    expect(analyticsTables(plain, 'items', t).find((table) => table.id === 'growth')!.columns).toHaveLength(2);
   });
 
   it('never invents host usage from the selection: no "other" row, host figures labelled whole server', () => {
