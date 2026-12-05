@@ -52,7 +52,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--fl-space-6) var(--fl-space-6) 96px;
+  padding: var(--fl-space-6) var(--fl-space-6) 96px; /* fl-tokens-allow: layout offset larger than the spacing scale */
   display: flex;
   flex-direction: column;
   gap: var(--fl-space-8);
@@ -71,7 +71,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-bottom: 96px;
+  padding-bottom: 96px; /* fl-tokens-allow: layout offset larger than the spacing scale */
   scrollbar-width: thin;
 }
 .fl-creators .cr-head > p {
@@ -84,7 +84,7 @@
   font-weight: 600;
 }
 .fl-creators .cr-scroll h2 small {
-  margin-inline-start: 6px;
+  margin-inline-start: var(--fl-space-2);
   color: var(--fl-muted);
   font-size: var(--fl-font-callout);
   font-weight: 400;
@@ -111,7 +111,7 @@
 .fl-creators .cr-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
   height: 36px;
   min-height: 36px;
   padding: 0 var(--fl-space-3);
@@ -195,7 +195,7 @@
 }
 .fl-creators .cr-unread svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--fl-space-half);
 }
 .fl-creators .cr-result {
   display: flex;
@@ -241,8 +241,8 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-2) var(--fl-space-3);
   border-radius: var(--fl-radius-pill);
   background: var(--fl-accent-soft);
   font-size: var(--fl-font-small);
@@ -314,14 +314,14 @@
 .fl-creators .cr-switch > span {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
 }
 .fl-creators .cr-radio input[type='date'] {
   flex-basis: 100%;
   max-width: 180px;
   height: 36px;
   min-height: 36px;
-  margin-inline-start: 26px;
+  margin-inline-start: var(--fl-space-8);
   padding: 0 var(--fl-space-2);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
@@ -381,7 +381,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--fl-space-2);
   min-width: 0;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
@@ -457,7 +457,7 @@
 .fl-creators .cr-found label > span {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -486,7 +486,7 @@
 }
 .fl-creators :is(.cr-length, .cr-new) {
   position: absolute;
-  padding: 2px 6px;
+  padding: var(--fl-space-half) var(--fl-space-2);
   border-radius: var(--fl-radius-xs);
   font-size: var(--fl-font-micro);
   font-variant-numeric: tabular-nums;
@@ -495,7 +495,7 @@
   inset-inline-end: 6px;
   bottom: 6px;
   background: rgb(0 0 0 / 0.75);
-  color: #fff;
+  color: var(--fl-viewer-text);
 }
 .fl-creators .cr-new {
   inset-inline-start: 6px;
@@ -520,7 +520,7 @@
 .fl-creators .cr-watched {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--fl-space-half);
   margin-inline-start: var(--fl-space-2);
   color: var(--fl-accent);
 }
@@ -544,7 +544,7 @@
 .fl-creators .cr-card > a {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--fl-space-2);
   width: 100%;
   min-height: 0;
   padding: 0;
@@ -627,7 +627,7 @@
 .fl-creators .cr-covers {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px;
+  gap: var(--fl-space-half);
   aspect-ratio: 4 / 3;
   border-radius: var(--fl-radius-card);
   overflow: hidden;
@@ -732,7 +732,7 @@
   position: absolute;
   inset: 0;
   margin: auto;
-  color: #fff;
+  color: var(--fl-viewer-text);
   filter: drop-shadow(0 1px 4px rgb(0 0 0 / 0.5));
 }
 .fl-creators .cr-more {
@@ -762,7 +762,7 @@
 }
 .fl-creators .cr-channel-row > .cr-avatar-wrap {
   flex: none;
-  margin-top: -36px;
+  margin-top: calc(-1 * var(--fl-space-10));
   border: 3px solid var(--fl-canvas);
   border-radius: 50%;
   background: var(--fl-canvas);
@@ -786,7 +786,7 @@
 .fl-creators .cr-status {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
 }
 .fl-creators .cr-status.on svg {
   color: var(--fl-accent);
@@ -941,7 +941,7 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -985,7 +985,7 @@
 .fl-creators .cr-manage th a > span {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1020,7 +1020,7 @@
 .fl-creators .cr-dl-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1049,7 +1049,7 @@
 .fl-creators .cr-dl-state {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--fl-space-2);
   max-width: 320px;
 }
 .fl-creators .cr-dl-file :is(th, td) {
@@ -1125,7 +1125,7 @@
   display: flex;
   align-items: center;
   gap: var(--fl-space-3);
-  padding: 10px var(--fl-space-3);
+  padding: var(--fl-space-3);
 }
 .fl-creators .cr-tray li + li {
   border-top: 1px solid var(--fl-border);
@@ -1251,7 +1251,7 @@
   max-height: 62vh;
   border-radius: var(--fl-radius-card);
   overflow: hidden;
-  background: #000;
+  background: var(--fl-viewer-canvas);
 }
 .fl-creators .cr-player video {
   display: block;
@@ -1268,7 +1268,7 @@
   padding: var(--fl-space-1) var(--fl-space-3);
   border-radius: var(--fl-radius-xs);
   background: rgb(0 0 0 / 75%);
-  color: #fff;
+  color: var(--fl-viewer-text);
   font-size: var(--fl-font-headline);
   line-height: 1.35;
   text-align: center;
@@ -1283,7 +1283,7 @@
   gap: var(--fl-space-3);
   padding: var(--fl-space-6) var(--fl-space-4) var(--fl-space-3);
   background: linear-gradient(transparent, rgb(0 0 0 / 70%));
-  color: #fff;
+  color: var(--fl-viewer-text);
 }
 .fl-creators .cr-control {
   flex: none;
@@ -1344,7 +1344,7 @@
 .fl-creators .cr-scrub-part span {
   display: block;
   height: 4px;
-  margin-top: -4px;
+  margin-top: calc(-1 * var(--fl-space-1));
   border-radius: 2px;
   background: var(--fl-accent);
 }
@@ -1388,7 +1388,7 @@
 }
 .fl-creators .cr-chapters button {
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fl-space-half);
 }
 .fl-creators :is(.cr-chapters, .cr-said) button:hover {
   background: var(--fl-raised);

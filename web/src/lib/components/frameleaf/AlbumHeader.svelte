@@ -1446,7 +1446,7 @@
   }
   .consequences li > :global(svg) {
     flex-shrink: 0;
-    margin-block-start: 2px;
+    margin-block-start: var(--fl-space-half);
     color: var(--fl-teal, var(--fl-accent));
   }
   .consequences li.warn > :global(svg) {
@@ -1456,7 +1456,7 @@
   .sub-card {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
     color: var(--fl-text);
     text-decoration: none;
@@ -1490,7 +1490,7 @@
   .sub-name {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
     font-size: 0.8125rem;
   }
@@ -1862,7 +1862,7 @@
     grid-template-rows: auto auto;
     align-content: center;
     column-gap: var(--fl-space-3);
-    row-gap: 2px;
+    row-gap: var(--fl-space-half);
     padding: var(--fl-space-2);
     border: 1px solid var(--fl-border);
   }

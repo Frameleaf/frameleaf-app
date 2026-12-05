@@ -1827,7 +1827,7 @@
     padding-inline-start: var(--fl-space-2);
   }
   .fl-album-rows .nested-branch > .fl-nested {
-    padding-inline-start: 58px;
+    padding-inline-start: var(--fl-space-16);
   }
   .fl-album-rows .nested-branch .nested-branch {
     margin-inline-start: var(--fl-space-4);
@@ -1838,7 +1838,7 @@
    */
   .fl-subhead {
     margin: var(--fl-space-3) 0 var(--fl-space-1);
-    padding: 0 22px;
+    padding: 0 var(--fl-space-6);
     color: var(--fl-muted);
     font-size: var(--fl-font-micro);
     font-weight: 600;
@@ -1849,7 +1849,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-2);
-    padding-inline-end: 22px;
+    padding-inline-end: var(--fl-space-6);
   }
   .fl-subhead-row .fl-subhead {
     flex: 1;
@@ -1898,7 +1898,7 @@
   .fl-rail-footer {
     flex-shrink: 0;
     gap: 0.125rem;
-    padding-top: 10px;
+    padding-top: var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
   .fl-rail-footer.fl-icon-only {
@@ -1943,13 +1943,13 @@
     justify-content: space-between;
     gap: 0.5rem;
     margin: var(--fl-space-2) 0 0;
-    padding: 10px 22px 6px 21px;
+    padding: var(--fl-space-3) var(--fl-space-6) var(--fl-space-2);
     border-top: 1px solid var(--fl-border);
     color: var(--fl-muted);
   }
   .fl-heading-rule {
     height: 1px;
-    margin: 10px var(--fl-space-3);
+    margin: var(--fl-space-3);
     padding: 0;
   }
   .fl-heading h2 {
@@ -1967,7 +1967,7 @@
     justify-content: space-between;
     gap: 0.5rem;
     height: 44px;
-    padding: 0 var(--fl-space-3) 0 22px;
+    padding: 0 var(--fl-space-3) 0 var(--fl-space-6);
     color: var(--fl-muted);
     background: var(--fl-panel);
   }
@@ -2141,10 +2141,10 @@
   .fl-link {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: var(--fl-space-3);
     min-height: 34px;
     width: 100%;
-    padding: 7px 22px;
+    padding: var(--fl-space-2) var(--fl-space-6);
     border: 0;
     /* `.sidebar button { border-radius: 0 }`: flat, full-width rows. */
     border-radius: 0;
@@ -2171,7 +2171,7 @@
     box-shadow: inset -3px 0 var(--fl-accent);
   }
   .fl-nested {
-    padding-inline-start: 42px;
+    padding-inline-start: var(--fl-space-12);
   }
   /* Rename in place (approved design, 2026-11-04): the row keeps its height and icon. */
   .fl-renaming,
@@ -2183,8 +2183,8 @@
     min-width: 0;
     min-height: 0;
     height: 24px;
-    margin-block: -3px;
-    padding: 0 6px;
+    margin-block: calc(-1 * var(--fl-space-1));
+    padding: 0 var(--fl-space-2);
     font: inherit;
     color: var(--fl-text);
     background: var(--fl-panel);
@@ -2204,7 +2204,7 @@
     display: flex;
     align-items: center;
     gap: 0.125rem;
-    padding-inline-start: 14px;
+    padding-inline-start: var(--fl-space-4);
     border-radius: var(--fl-radius-sm);
   }
   .fl-branch .fl-link {
@@ -2303,9 +2303,9 @@
   .fl-area a {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     height: 40px;
-    margin-bottom: -1px;
+    margin-bottom: -1px; /* fl-tokens-allow: hairline under the 2px step */
     padding: 0 var(--fl-space-2);
     border-bottom: 2px solid transparent;
     color: var(--fl-muted);
@@ -2322,7 +2322,7 @@
   /* Prototype `.cr-count` and `.cr-warn`: what is new from a creator, or that they need a sign-in. */
   .fl-creator-new {
     min-width: 20px;
-    padding: 2px 6px;
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-accent-soft);
     color: var(--fl-text);
@@ -2342,7 +2342,7 @@
   }
   /* Prototype .pro-free: a soft accent pill in sentence case. */
   .fl-free {
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-accent);
     background: var(--fl-accent-soft);
@@ -2352,7 +2352,7 @@
   }
   .fl-empty {
     margin: 0;
-    padding: 6px 22px;
+    padding: var(--fl-space-2) var(--fl-space-6);
     color: var(--fl-muted);
     font-size: 12px;
   }
@@ -2369,11 +2369,11 @@
   :global(html[data-fl-boards-rail]) .fl-branch {
     width: calc(100% - 24px);
     margin-inline: var(--fl-space-3);
-    padding-inline: 10px;
+    padding-inline: var(--fl-space-3);
     border-radius: var(--fl-radius-control);
   }
   :global(html[data-fl-boards-rail]) .fl-link {
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   /*
    * A collection with children: the twisty, then its name as the pill (prototype .pro-tree-row). The
@@ -2391,7 +2391,7 @@
     flex: 1;
     min-width: 0;
     margin-inline: 0;
-    padding-inline: var(--fl-space-1) 10px;
+    padding-inline: var(--fl-space-1) var(--fl-space-3);
     border-radius: var(--fl-radius-control);
   }
   :global(html[data-fl-boards-rail]) .fl-branch.fl-current {
@@ -2425,7 +2425,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0 var(--fl-space-3) var(--fl-space-2) 22px;
+    padding: 0 var(--fl-space-3) var(--fl-space-2) var(--fl-space-6);
   }
   .fl-boards-sheet-head h2 {
     margin: 0;
@@ -2446,7 +2446,7 @@
       width: 100% !important;
       max-height: min(80dvh, 40rem);
       margin-bottom: 0;
-      padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(var(--fl-space-4) + env(safe-area-inset-bottom, 0px));
       border: 0;
       border-top: 1px solid var(--fl-border);
       border-radius: var(--fl-radius-sheet) var(--fl-radius-sheet) 0 0;

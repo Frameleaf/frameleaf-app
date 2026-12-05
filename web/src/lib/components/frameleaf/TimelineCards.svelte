@@ -322,7 +322,7 @@
   .fl-tl-card-open {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     width: 100%;
     padding: 0;
     border: 0;
@@ -380,16 +380,16 @@
     inset: auto 0 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: var(--fl-space-10) 18px 14px;
-    color: #fff;
+    gap: var(--fl-space-half);
+    padding: var(--fl-space-10) var(--fl-space-5) var(--fl-space-4);
+    color: var(--fl-viewer-text);
     background: linear-gradient(transparent, rgb(0 0 0 / 62%));
     text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
   }
   /* Years put the title at the top, as in Photos, clear of the floating toolbar. */
   .is-year .fl-tl-card-caption {
     inset: 0 0 auto;
-    padding: 18px 22px 56px;
+    padding: var(--fl-space-5) var(--fl-space-6) var(--fl-space-16);
     background: linear-gradient(rgb(0 0 0 / 55%), transparent);
   }
   .fl-tl-card-title {
@@ -414,7 +414,7 @@
   .fl-tl-card-strip {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .fl-tl-card-strip img {
     display: block;
@@ -423,7 +423,7 @@
     object-fit: cover;
   }
   .fl-tl-cards-status {
-    padding: 45px var(--fl-space-3);
+    padding: var(--fl-space-12) var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 13px;
     text-align: center;

@@ -192,7 +192,7 @@
   }
   .alert :global(svg) {
     flex-shrink: 0;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-danger);
   }
   .alert strong {

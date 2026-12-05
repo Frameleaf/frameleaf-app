@@ -870,7 +870,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--fl-space-2);
-    padding: 14px var(--fl-space-4) var(--fl-space-4);
+    padding: var(--fl-space-4) var(--fl-space-4);
     min-width: 0;
   }
   .slf-preview-body > strong {
@@ -879,21 +879,21 @@
     overflow-wrap: anywhere;
   }
   .slf-preview-body > small {
-    margin-top: -4px;
+    margin-top: calc(-1 * var(--fl-space-1));
     font-size: var(--fl-font-small);
   }
   .slf-url {
     display: flex;
     align-items: flex-start;
-    gap: 6px;
-    margin: 2px 0;
+    gap: var(--fl-space-2);
+    margin: var(--fl-space-half) 0;
     font-size: var(--fl-font-small);
     overflow-wrap: anywhere;
     word-break: break-all;
   }
   .slf-url :global(svg) {
     flex-shrink: 0;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-muted);
   }
   .slf-muted {
@@ -910,13 +910,13 @@
   .slf-badge {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     line-height: 1;
     color: var(--fl-muted);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-pill);
-    padding: 5px 9px;
+    padding: var(--fl-space-2) var(--fl-space-3);
   }
   .slf-badge[data-tone='danger'] {
     color: var(--fl-danger);
@@ -1003,7 +1003,7 @@
     align-items: flex-start;
     gap: var(--fl-space-2);
     margin: var(--fl-space-1) 0 0;
-    padding: 10px var(--fl-space-3);
+    padding: var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     font-size: var(--fl-font-small);
     line-height: 1.5;
@@ -1019,7 +1019,7 @@
   .slf-warning :global(svg),
   .slf-error :global(svg) {
     flex-shrink: 0;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
   }
   /* The options as one bordered group of rows (sharing.css:397-433). */
   .slf-toggles {
@@ -1034,7 +1034,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-4);
-    padding: 11px 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .slf-toggle + .slf-toggle {
     border-top: 1px solid var(--fl-border);
@@ -1083,7 +1083,7 @@
   .slf-slug span {
     display: inline-flex;
     align-items: center;
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: color-mix(in srgb, var(--fl-raised), var(--fl-canvas) 40%);

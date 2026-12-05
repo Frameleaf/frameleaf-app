@@ -327,7 +327,7 @@
   .fl-view-menu.is-full {
     width: 300px;
     gap: 0;
-    padding: 6px 0 0;
+    padding: var(--fl-space-2) 0 0;
     /*
      * However far down the page its button is (`--fl-view-top`), the menu ends above the floating
      * status bar, which is drawn over the photos' scroller and so over this menu, and scrolls inside.
@@ -357,14 +357,14 @@
   }
   .fl-view-segmented {
     display: flex;
-    padding: 2px;
+    padding: var(--fl-space-half);
     border-radius: var(--fl-radius-control);
     background: var(--fl-canvas);
     box-shadow: inset 0 0 0 1px var(--fl-border);
   }
   .fl-view-segmented button {
     min-height: 28px;
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     border: 0;
     border-radius: var(--fl-radius-xs);
     background: transparent;
@@ -383,7 +383,7 @@
   footer {
     display: flex;
     justify-content: flex-end;
-    padding: 6px var(--fl-space-4) var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-4);
     border-top: 1px solid var(--fl-border);
   }
   .fl-view-reset {
@@ -408,7 +408,7 @@
   .fl-view-value {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -431,7 +431,7 @@
   .fl-view-back {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     width: 100%;
     min-height: 44px;
     padding: 0 var(--fl-space-3);

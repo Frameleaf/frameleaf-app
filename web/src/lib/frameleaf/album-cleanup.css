@@ -1,6 +1,6 @@
 /* Magic Albums cleanup (FL-1300), from the prototype's album-cleanup.css. Page gutters come from .ac-page. */
 .ac-page {
-  padding: 18px var(--fl-page-inline, var(--fl-space-4)) 0;
+  padding: var(--fl-space-5) var(--fl-page-inline, var(--fl-space-4)) 0;
   color: var(--fl-text);
 }
 .ac-page > * {
@@ -75,7 +75,7 @@
   gap: var(--fl-space-1);
   width: 74%;
   max-width: 160px;
-  padding: 6px var(--fl-space-1) var(--fl-space-1);
+  padding: var(--fl-space-2) var(--fl-space-1) var(--fl-space-1);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
   box-shadow: var(--fl-shadow-1);
@@ -152,7 +152,7 @@
   flex: 0 0 auto;
   grid-template-columns: repeat(2, 22px);
   grid-auto-rows: 22px;
-  gap: 2px;
+  gap: var(--fl-space-half);
 }
 .ac-tidy-mosaic img,
 .ac-tidy-mosaic i {
@@ -165,7 +165,7 @@
 }
 .ac-tidy-text {
   display: grid;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
 }
 .ac-tidy-text strong {
@@ -386,13 +386,13 @@ dl.ac-stats {
 .ac-switch input {
   flex: 0 0 auto;
   width: auto;
-  margin: 2px 0 0;
+  margin: var(--fl-space-half) 0 0;
   accent-color: var(--fl-accent);
 }
 .ac-choice span,
 .ac-switch span {
   display: grid;
-  gap: 2px;
+  gap: var(--fl-space-half);
 }
 .ac-choice strong,
 .ac-switch strong {
@@ -438,7 +438,7 @@ dl.ac-stats {
 }
 .ac-tabs button {
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0 var(--fl-space-4);
   border: 0;
   border-radius: var(--fl-radius-pill);
   background: var(--fl-raised);
@@ -550,7 +550,7 @@ button.ac-chevron:hover {
 .ac-row-text {
   display: grid;
   flex: 1;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
 }
 .ac-row-text strong {
@@ -585,7 +585,7 @@ button.ac-chevron:hover {
   flex: 0 0 auto;
   align-items: center;
   gap: var(--fl-space-1);
-  padding: 2px var(--fl-space-2);
+  padding: var(--fl-space-half) var(--fl-space-2);
   border-radius: var(--fl-radius-sm);
   background: var(--fl-raised);
   color: var(--fl-muted);
@@ -709,7 +709,7 @@ button.ac-chevron:hover {
 .ac-heal-text {
   display: grid;
   flex: 1;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
 }
 .ac-heal-text strong {
@@ -763,7 +763,7 @@ button.ac-chevron:hover {
 }
 .ac-dupe-head > span {
   display: grid;
-  gap: 2px;
+  gap: var(--fl-space-half);
   min-width: 0;
 }
 .ac-dupe-head strong {
@@ -845,7 +845,7 @@ button.ac-chevron:hover {
 /* ---- dialogs ---- */
 .ac-picker {
   display: grid;
-  gap: 2px;
+  gap: var(--fl-space-half);
   max-height: 360px;
   overflow: auto;
 }
@@ -983,7 +983,7 @@ button.ac-chevron:hover {
   }
   .ac-heal-dates {
     flex: 1 1 100%;
-    padding-inline-start: 52px;
+    padding-inline-start: var(--fl-space-16);
   }
   .ac-section-head button {
     justify-content: center;
@@ -1003,7 +1003,7 @@ button.ac-chevron:hover {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
-    margin-inline: -16px;
+    margin-inline: calc(-1 * var(--fl-space-4));
     padding-inline: var(--fl-space-4);
   }
   .ac-tabs button {

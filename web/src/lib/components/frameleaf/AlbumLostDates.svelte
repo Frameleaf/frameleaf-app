@@ -108,7 +108,7 @@
   .text {
     display: grid;
     flex: 1;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .text strong,
@@ -154,7 +154,7 @@
     }
     .dates {
       flex: 1 1 100%;
-      padding-inline-start: 52px;
+      padding-inline-start: var(--fl-space-16);
     }
   }
 </style>

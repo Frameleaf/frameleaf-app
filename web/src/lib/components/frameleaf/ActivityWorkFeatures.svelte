@@ -374,7 +374,7 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) 140px 180px var(--fl-control-height);
     align-items: center;
-    gap: 14px;
+    gap: var(--fl-space-4);
     padding: var(--fl-space-3) var(--fl-space-4);
   }
   .fw3-feature + .fw3-feature {
@@ -431,7 +431,7 @@
   .fw3-where {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
@@ -443,7 +443,7 @@
   }
   .fw3-progress {
     display: grid;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
   }
   .fw3-tag {

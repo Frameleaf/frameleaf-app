@@ -66,7 +66,7 @@
     gap: var(--fl-space-2);
   }
   .chip-count {
-    margin-inline-start: 6px;
+    margin-inline-start: var(--fl-space-2);
     color: var(--fl-muted);
     font-variant-numeric: tabular-nums;
   }

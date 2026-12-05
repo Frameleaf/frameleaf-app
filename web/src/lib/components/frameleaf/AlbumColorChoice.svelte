@@ -80,7 +80,7 @@
     align-items: center;
     gap: var(--fl-space-1);
     min-width: 44px;
-    padding: var(--fl-space-1) 2px;
+    padding: var(--fl-space-1) var(--fl-space-half);
     border-radius: var(--fl-radius);
     cursor: pointer;
   }
@@ -101,12 +101,12 @@
     height: 26px;
     border-radius: 50%;
     background: var(--swatch-light);
-    color: #fff;
+    color: var(--fl-viewer-text);
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
   }
   :global([data-theme='dark']) .swatch:not(.none) {
     background: var(--swatch-dark);
-    color: #111;
+    color: var(--fl-viewer-canvas);
   }
   .swatch.none {
     background: var(--fl-raised);

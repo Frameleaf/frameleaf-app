@@ -109,7 +109,7 @@
     }
     .act-notice-actions {
       flex-wrap: wrap;
-      margin-inline-start: 56px;
+      margin-inline-start: var(--fl-space-16);
     }
   }
 </style>

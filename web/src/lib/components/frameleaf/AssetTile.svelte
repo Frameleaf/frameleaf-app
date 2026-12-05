@@ -760,7 +760,7 @@
 <style>
   .fl-tile {
     /* The favourite mark is one colour on the badge and on the quick action. */
-    --fl-tile-favorite: #ff7b8a;
+    --fl-tile-favorite: #ff7b8a; /* fl-tokens-allow: favourite mark over photos, one colour in both themes */
     position: relative;
     display: block;
     overflow: hidden;
@@ -947,9 +947,9 @@
   .fl-badge {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--fl-space-1);
     height: 20px;
-    padding: 0 6px;
+    padding: 0 var(--fl-space-2);
     border-radius: var(--fl-radius-xs);
     background: rgb(0 0 0 / 58%);
     color: var(--fl-viewer-text);
@@ -973,7 +973,7 @@
     bottom: 8px;
     display: inline-flex;
     align-items: center;
-    gap: 1px;
+    gap: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-viewer-text);
     font-size: var(--fl-font-micro);
     filter: drop-shadow(0 1px 2px rgb(0 0 0 / 70%));
@@ -988,7 +988,7 @@
   .fl-tile[data-layout='list'] .fl-tile-badges {
     inset-inline-start: 4px;
     bottom: 4px;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .fl-tile[data-layout='list'] .fl-badge {
     height: 16px;
@@ -1006,8 +1006,8 @@
     top: 6px;
     z-index: 2;
     display: flex;
-    gap: 2px;
-    padding: 2px;
+    gap: var(--fl-space-half);
+    padding: var(--fl-space-half);
     border: 1px solid rgb(255 255 255 / 12%);
     border-radius: var(--fl-radius-sm);
     background: color-mix(in srgb, var(--fl-viewer-canvas) 86%, transparent);
@@ -1175,7 +1175,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: var(--fl-space-2);
-    padding: 6px 6px 0;
+    padding: var(--fl-space-2) var(--fl-space-2) 0;
     color: var(--fl-text);
     font-size: var(--fl-font-small);
     line-height: 1.4;
@@ -1227,9 +1227,9 @@
   .fl-tile[data-layout='list'] {
     display: grid;
     grid-template-columns: 96px minmax(140px, 1fr) 110px 70px 120px;
-    gap: 14px;
+    gap: var(--fl-space-4);
     align-items: center;
-    padding: 6px var(--fl-space-2);
+    padding: var(--fl-space-2);
     overflow: visible;
     border-radius: 0;
     border-bottom: 1px solid var(--fl-border);

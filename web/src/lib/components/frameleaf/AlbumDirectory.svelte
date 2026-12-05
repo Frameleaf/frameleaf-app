@@ -1479,12 +1479,12 @@
    */
   /* With the page area's 8px, the gutter every library page uses (24px desktop, 16px phone). */
   .albums {
-    padding: 18px var(--fl-page-inline, var(--fl-space-4)) var(--fl-space-16);
+    padding: var(--fl-space-5) var(--fl-page-inline, var(--fl-space-4)) var(--fl-space-16);
     color: var(--fl-text);
   }
   /* The line under the filters takes no room while it has nothing to say (it stays a live region). */
   .status {
-    margin-block: -8px var(--fl-space-4);
+    margin-block: calc(-1 * var(--fl-space-2)) var(--fl-space-4);
     font-size: var(--fl-font-small);
   }
   .status:not(.has-message) {
@@ -1602,7 +1602,7 @@
   }
   .tile-placeholder.grid {
     aspect-ratio: 1;
-    margin-block-end: calc(var(--fl-space-2) + 1.3 * var(--fl-font-size) + var(--fl-space-1) + 28px);
+    margin-block-end: calc(var(--fl-space-2) + 1.3 * var(--fl-font-size) + var(--fl-space-1) + var(--fl-space-8));
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
   }
@@ -1688,8 +1688,8 @@
   .view {
     display: inline-flex;
     box-sizing: border-box;
-    gap: 2px;
-    padding: 3px;
+    gap: var(--fl-space-half);
+    padding: var(--fl-space-1);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
   }
@@ -1908,7 +1908,7 @@
     gap: var(--fl-space-2);
   }
   .here-folder code {
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-control, var(--fl-radius));
     background: var(--fl-raised);
     font-size: var(--fl-font-small);
@@ -2026,7 +2026,7 @@
   }
   .count {
     min-width: 24px;
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     color: var(--fl-muted);

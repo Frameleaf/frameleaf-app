@@ -1031,7 +1031,7 @@
   .tm-actions > label {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin-inline-end: auto;
     font-size: var(--fl-font-small);
   }
@@ -1153,7 +1153,7 @@
     bottom: 8px;
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--fl-space-2);
     padding: var(--fl-space-1) var(--fl-space-2);
     font-size: var(--fl-font-micro);
     color: var(--fl-viewer-text);
@@ -1165,7 +1165,7 @@
     flex-direction: column;
     align-items: start;
     gap: var(--fl-space-2);
-    padding: 13px;
+    padding: var(--fl-space-4);
   }
   .tm-detail strong {
     font-size: var(--fl-font-small);
@@ -1192,8 +1192,8 @@
   .tm-notice {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 9px var(--fl-space-3);
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3);
     font-size: var(--fl-font-small);
     background: var(--fl-panel);
     border-inline-start: 2px solid var(--fl-accent);
@@ -1204,7 +1204,7 @@
   .tm-error {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     padding: var(--fl-space-3);
     background: var(--fl-panel);
     border-inline-start: 2px solid var(--fl-danger);
@@ -1235,7 +1235,7 @@
     background: var(--fl-canvas);
   }
   .tm-delete-list {
-    padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-3) 30px;
+    padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-3) var(--fl-space-8);
     list-style: disc;
     line-height: 1.8;
     overflow-wrap: anywhere;

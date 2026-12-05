@@ -729,7 +729,7 @@
     gap: var(--fl-space-3);
     /* 12px from the header's buttons above it: stacked rows of controls (spacing review). */
     margin: var(--fl-space-3) 0;
-    padding: var(--fl-space-3) 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -741,7 +741,7 @@
   .pl-notice p {
     flex: 1;
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     margin: 0;
     font-size: 13px;
   }
@@ -767,7 +767,7 @@
   }
   .tabs button {
     min-height: 32px;
-    padding: 0 14px;
+    padding: 0 var(--fl-space-4);
     border: 0;
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
@@ -863,7 +863,7 @@
   }
   .reasons :global(svg) {
     flex: 0 0 auto;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
   }
   .not {
     justify-self: start;
@@ -871,7 +871,7 @@
     align-items: center;
     gap: var(--fl-space-1);
     min-height: 32px;
-    margin-inline-start: -8px;
+    margin-inline-start: calc(-1 * var(--fl-space-2));
     padding: 0 var(--fl-space-2);
     border: 0;
     border-radius: var(--fl-radius-control);
@@ -898,7 +898,7 @@
   }
   .note :global(svg) {
     flex: 0 0 auto;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
   }
   .dates {
     display: grid;
@@ -920,7 +920,7 @@
   }
   .date-head {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     font-size: 13px;
     overflow-wrap: anywhere;
   }
@@ -932,7 +932,7 @@
     font-size: 13px;
   }
   .date-body dt {
-    margin-bottom: 2px;
+    margin-bottom: var(--fl-space-half);
     font-size: 12px;
   }
   .date-body dd {
@@ -943,7 +943,7 @@
     margin: 0;
   }
   .precision {
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     font-size: 12px;
@@ -981,7 +981,7 @@
   }
   .auto span {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .auto small {
     font-size: 12px;
@@ -1023,11 +1023,11 @@
   @media (min-width: 701px) {
     .ma-notice {
       gap: var(--fl-space-2);
-      padding: 6px 6px 6px 14px;
+      padding: var(--fl-space-2) var(--fl-space-2) var(--fl-space-2) var(--fl-space-4);
       background: var(--fl-accent-soft);
     }
     .ma-notice > :global(svg) {
-      margin-inline-end: 2px;
+      margin-inline-end: var(--fl-space-half);
     }
     .ma-notice p {
       display: flex;

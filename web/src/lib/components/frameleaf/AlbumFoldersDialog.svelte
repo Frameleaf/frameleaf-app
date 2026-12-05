@@ -279,7 +279,7 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   h3 {
@@ -308,7 +308,7 @@
   .apply span {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .prefer {
     display: flex;
