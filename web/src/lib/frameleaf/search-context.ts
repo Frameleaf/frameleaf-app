@@ -1,6 +1,7 @@
 import { LibraryScope, LibraryViewScope, type AlbumResponseDto, type IdsFilter } from '@frameleaf/sdk';
 import { emptyDiscoveryQuery, contextDiscoveryState, type DiscoveryContext } from '$lib/components/discovery/query';
 import { writeLibraryView, createLibrarySession, readLibraryView } from '$lib/frameleaf/library-session';
+import { appPath } from '$lib/utils/base-path';
 
 /**
  * The query the top bar's search opens on (FL-48).
@@ -25,7 +26,7 @@ const requireId = (condition: IdsFilter | undefined, id: string): IdsFilter => {
 
 export const searchContextFor = (url: URL): DiscoveryContext => {
   const context = contextDiscoveryState(url);
-  if (/^\/(?:search|discover|pro)(?:\/|$)/.test(url.pathname)) {
+  if (/^\/(?:search|discover|pro)(?:\/|$)/.test(appPath(url.pathname))) {
     return context;
   }
   const view = readLibraryView(url);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { page } from '$app/state';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PublicShellFrame from '$lib/components/frameleaf/PublicShellFrame.svelte';
@@ -48,7 +49,7 @@
     {#if state.retry}
       <Button variant="primary" onclick={() => location.reload()}>{$t('frameleaf_public_try_again')}</Button>
     {:else}
-      <Button onclick={() => location.assign('/')}>{$t('frameleaf_public_go_home')}</Button>
+      <Button onclick={() => location.assign(withBase('/'))}>{$t('frameleaf_public_go_home')}</Button>
     {/if}
   </div>
 </PublicShellFrame>

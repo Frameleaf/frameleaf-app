@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { shortcuts } from '$lib/actions/shortcut';
   import DevelopBatchPanel from '$lib/components/frameleaf/DevelopBatchPanel.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -728,7 +729,7 @@
 
 <Dialog bind:open={batchOpen} title={$t('frameleaf_batch.title')} closeLabel={$t('close')} size="wide">
   {#if batchOpen}<DevelopBatchPanel assetIds={[...selectedIds]} />{/if}
-  <p><a href="/develop-batches">{$t('frameleaf_batch.manage')}</a></p>
+  <p><a href={withBase('/develop-batches')}>{$t('frameleaf_batch.manage')}</a></p>
 </Dialog>
 
 {#if dialog === 'change-date'}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -161,7 +162,9 @@
               >
             {/if}
           {/if}
-          <a href="/api/photography/invoices/view/{token}/pdf" download>{$t('frameleaf_clients_invoice_pdf')}</a>
+          <a href={withBase(`/api/photography/invoices/view/${token}/pdf`)} download
+            >{$t('frameleaf_clients_invoice_pdf')}</a
+          >
         {/if}
       </section>
       {#if invoice?.studio.email}

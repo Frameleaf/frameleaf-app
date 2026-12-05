@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appOrigin } from '$lib/utils/base-path';
   /**
    * FL-860: Connected apps (Your sign-in & privacy), as mocked in FL-778
    * (`settings-v2/cloud/ConnectedApps.jsx`). The apps you allowed into your library, each with what
@@ -106,9 +107,7 @@
   const remoteUrl = $derived(
     featureFlagsManager.value.remoteAccess ? serverConfigManager.value.frameleaf?.publicUrl : null,
   );
-  const homeOrigin = $derived(
-    serverConfigManager.value.externalDomain || (typeof location === 'undefined' ? '' : location.origin),
-  );
+  const homeOrigin = $derived(serverConfigManager.value.externalDomain || appOrigin());
   const directHttps = $derived(
     serverConfigManager.value.externalDomain?.startsWith('https://') ? serverConfigManager.value.externalDomain : null,
   );

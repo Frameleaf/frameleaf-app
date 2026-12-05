@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   /**
    * FL-326 (spec §4.9, prototype `PartnerLockedNotice.jsx`): Locked items a partner shares arrive as your
    * own locked copies, which only your PIN opens. Without a PIN they stay hidden, and this notice offers
@@ -14,7 +15,7 @@
   import { t } from 'svelte-i18n';
 
   /** The Locked PIN section of user settings (`UserSettingsList`). */
-  const PIN_SETTINGS = '/user-settings?isOpen=user-pin-code-settings';
+  const PIN_SETTINGS = withBase('/user-settings?isOpen=user-pin-code-settings');
 
   let show = $state(false);
 

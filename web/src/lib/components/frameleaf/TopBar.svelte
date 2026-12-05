@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPath } from '$lib/utils/base-path';
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { clickOutside } from '$lib/actions/click-outside';
@@ -87,7 +88,7 @@
     libraryUploadScope(new URL(page.url.href), (page.data as { album?: AlbumResponseDto } | undefined)?.album) ===
       LibraryScope.Design,
   );
-  const currentPrimary = $derived(currentPrimaryDestination(page.url.pathname, proContext));
+  const currentPrimary = $derived(currentPrimaryDestination(appPath(page.url.pathname), proContext));
 
   let showNotifications = $state(false);
   let bellButton = $state<HTMLButtonElement>();

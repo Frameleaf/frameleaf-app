@@ -1,6 +1,7 @@
 import { createFrameleafHandoff, startFrameleafSignIn } from '@frameleaf/sdk';
 import { recordOAuthRequest } from '$lib/frameleaf/auth-session-preference';
 import { newRequestKey } from '$lib/frameleaf/request-key';
+import { withBase } from '$lib/utils/base-path';
 
 /**
  * Sign in with Frameleaf (FL-158) in the browser: the provider returns to the same callbacks as the
@@ -102,7 +103,7 @@ export const startFrameleaf = async (
   isCurrent?: () => boolean,
   verified?: boolean,
 ) => {
-  const redirectUri = purpose === 'link' ? `${location.origin}/link` : location.href.split('?', 1)[0];
+  const redirectUri = purpose === 'link' ? `${location.origin}${withBase('/link')}` : location.href.split('?', 1)[0];
   // "Use your Frameleaf passkey": Frameleaf asks for a passkey or two steps before it returns
   const { url } = await startFrameleafSignIn({ oAuthConfigDto: { redirectUri, ...(verified && { verified }) } });
   if (isCurrent && !isCurrent()) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPath } from '$lib/utils/base-path';
   import { LibraryScope, type AlbumResponseDto } from '@frameleaf/sdk';
   import { libraryUploadScope } from '$lib/frameleaf/search-context';
   import { page } from '$app/state';
@@ -53,8 +54,8 @@
             LibraryScope.Design),
     ),
   );
-  const visible = $derived(showsTabBar(page.url.pathname));
-  const current = $derived(currentTab(page.url.pathname));
+  const visible = $derived(showsTabBar(appPath(page.url.pathname)));
+  const current = $derived(currentTab(appPath(page.url.pathname)));
 
   const openSearch = () => dispatchEvent(new CustomEvent(SEARCH_SHORTCUT_EVENT));
 </script>

@@ -27,6 +27,7 @@
 </script>
 
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { goto } from '$app/navigation';
   import AlbumDestinationPicker from '$lib/components/frameleaf/AlbumDestinationPicker.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -664,7 +665,7 @@
     void goto(
       rootAlbumId
         ? workspaceHref(Route.viewAlbum({ id: rootAlbumId }), LibraryViewScope.Design, location.origin)
-        : '/pro',
+        : withBase('/pro'),
     );
   };
 

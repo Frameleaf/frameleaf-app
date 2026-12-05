@@ -20,6 +20,7 @@ import {
 import { AppReleaseConfig, parseAppReleases, parseHelpLinks } from 'src/utils/app-releases.js';
 import { EnvAlias, deprecatedEnvWarning, describeEnvName, resolveEnvAliases } from 'src/utils/env-aliases.js';
 import { MetricsEnvSchema } from 'src/utils/environment-schema.js';
+import { parseBasePath } from 'src/utils/base-path.js';
 import { parseWorkerSelection } from 'src/utils/environment-values.js';
 import { parseTrustedLanCidrs } from 'src/utils/frameleaf-cloud.js';
 import { FRAMELEAF_RELEASES_API, FRAMELEAF_RELEASE_FEED } from 'src/utils/frameleaf-release.js';
@@ -39,6 +40,8 @@ export interface EnvData {
   logFormat?: LogFormat;
   /** FRAMELEAF_LOG_REQUESTS: API request lines at `log` level (true) or `debug` (false). */
   logRequests: boolean;
+  /** FL-962: FRAMELEAF_BASE_PATH, the sub-path a reverse proxy serves Frameleaf under (`/photos`), or `''`. */
+  basePath: string;
   logRetentionDays: number;
 
   buildMetadata: {
@@ -271,6 +274,7 @@ const getEnv = (): EnvData => {
     // Read directly, not through EnvSchema: its keys are a response enum the native apps decode strictly.
     logRetentionDays: parseLogRetentionDays(process.env.FRAMELEAF_LOG_RETENTION_DAYS),
     logRequests: !/^(?:false|0|no|off)$/i.test(process.env.FRAMELEAF_LOG_REQUESTS?.trim() ?? ''),
+    basePath: parseBasePath(process.env.FRAMELEAF_BASE_PATH),
 
     buildMetadata: {
       build: dto.FRAMELEAF_BUILD,

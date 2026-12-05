@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { formatMoney } from '$lib/frameleaf/number-format';
@@ -133,7 +134,7 @@
               ? $t('frameleaf_clients_payment_links_paid')
               : $t('frameleaf_clients_payment_links_active')}</span
           >
-          <a href={`/photography/pay/${link.slug}`} target="_blank" rel="noopener"
+          <a href={withBase(`/photography/pay/${link.slug}`)} target="_blank" rel="noopener"
             >{$t('frameleaf_clients_payment_links_preview')}</a
           >
         </li>

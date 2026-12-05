@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { withBasePath } from 'src/utils/base-path.js';
 import type { FrameleafKeySigner } from 'src/utils/frameleaf-dpop.js';
 import { serverVersion } from 'src/constants.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -377,7 +378,9 @@ export class ServerService extends BaseService {
       isOnboarded: setup?.completed === true,
       // setup saves the new-server flow as soon as the administrator exists; an existing library has none yet
       isNewServerSetup: setup?.completed !== true && setup?.flow === 'new',
-      externalDomain: config.server.externalDomain,
+      // FL-962: the public web address, with the sub-path a reverse proxy serves it under
+      externalDomain: withBasePath(config.server.externalDomain, this.configRepository.getEnv().basePath),
+      basePath: this.configRepository.getEnv().basePath,
       publicUsers: config.server.publicUsers,
       mapDarkStyleUrl: config.map.darkStyle,
       mapLightStyleUrl: config.map.lightStyle,

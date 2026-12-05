@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
   import { debounce } from 'lodash-es';
   import { LIVE_ADDITIONS_MAX_WAIT_MS, LIVE_ADDITIONS_QUIET_MS } from '$lib/constants';
@@ -127,7 +128,7 @@
     query,
     onQueryChange,
     header,
-    context = '/pro',
+    context = withBase('/pro'),
     workspace = 'design',
     album,
     bulkContext,

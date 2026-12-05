@@ -3,6 +3,7 @@ import { OutgoingHttpHeaders, STATUS_CODES, ServerResponse, validateHeaderName, 
 import { Writable } from 'node:stream';
 import { CookieResponse } from 'src/dtos/auth.dto.js';
 import { AuthCookie } from 'src/enum.js';
+import { requestBasePath } from 'src/utils/base-path.js';
 import { TWO_FACTOR_TRUST_DAYS } from 'src/utils/two-factor.js';
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
@@ -68,9 +69,15 @@ export const writeInformation = (response: ServerResponse, statusCode: number, h
   target._writeRaw(head + '\r\n', 'latin1');
 };
 
+/** FL-962: cookies set under the base path belong to it, so another app on the same host never receives them. */
+const cookiePath = (res: Response) => requestBasePath(res.req) || '/';
+
+/** Clears a cookie at the path it was set on. */
+export const clearCookie = (res: Response, name: AuthCookie) => res.clearCookie(name, { path: cookiePath(res) });
+
 export const respondWithCookie = <T>(res: Response, body: T, { isSecure, values, rememberMe }: CookieResponse) => {
   const defaults: CookieOptions = {
-    path: '/',
+    path: cookiePath(res),
     sameSite: 'lax',
     httpOnly: true,
     secure: isSecure,
@@ -104,7 +111,7 @@ export const respondWithCookie = <T>(res: Response, body: T, { isSecure, values,
 
 export const respondWithoutCookie = <T>(res: Response, body: T, cookies: AuthCookie[]) => {
   for (const cookie of cookies) {
-    res.clearCookie(cookie);
+    clearCookie(res, cookie);
   }
   if (cookies.includes(AuthCookie.AccessToken)) {
     clearBrowserCache(res);

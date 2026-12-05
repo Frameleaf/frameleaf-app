@@ -1,0 +1,10 @@
+# FL-962: the Caddy set-up from the reverse-proxy docs, on plain HTTP for the test stack.
+:80 {
+	# handle keeps the path; handle_path would remove it
+	handle /photos* {
+		reverse_proxy frameleaf-server:2285
+	}
+	handle {
+		respond "another site" 200
+	}
+}

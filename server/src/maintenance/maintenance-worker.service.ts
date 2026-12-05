@@ -38,6 +38,7 @@ import { getConfig } from 'src/utils/config.js';
 import { createMaintenanceLoginUrl, detectPriorInstall, maintenanceLoginHint } from 'src/utils/maintenance.js';
 import { discoverMediaLocation } from 'src/utils/media-location.js';
 import { resolvePublicUrl } from 'src/utils/public-url.js';
+import { rebaseIndexHtml, requestBasePath } from 'src/utils/base-path.js';
 
 /**
  * This service is available inside of maintenance mode to manage maintenance mode
@@ -162,7 +163,7 @@ export class MaintenanceWorkerService {
    * {@link _ApiService.ssr}
    */
   ssr(excludePaths: string[]) {
-    const { resourcePaths } = this.configRepository.getEnv();
+    const { resourcePaths, basePath } = this.configRepository.getEnv();
 
     let index = '';
     try {
@@ -170,6 +171,7 @@ export class MaintenanceWorkerService {
     } catch {
       this.logger.warn(`Unable to open ${resourcePaths.web.indexHtml}, skipping SSR.`);
     }
+    const basedIndex = rebaseIndexHtml(index, basePath);
 
     return (request: Request, res: Response, next: NextFunction) => {
       if (
@@ -181,16 +183,22 @@ export class MaintenanceWorkerService {
       }
 
       const maintenancePath = '/maintenance';
+      // FL-962: under the base path the page and the address it returns to both carry it
+      const prefix = requestBasePath(request);
       if (!request.url.startsWith(maintenancePath)) {
         const params = new URLSearchParams();
         // The whole address, query included: Command Center sections live in the query
         // (`/user-settings?area=maintenance&section=backups`); the web page checks it is same-origin.
         // An auth page keeps only its path, so a callback's one-time `code`/`state` is not copied.
-        params.set('continue', request.path.startsWith('/auth/') ? request.path : request.originalUrl);
-        return res.redirect(`${maintenancePath}?${params}`);
+        params.set('continue', prefix + (request.path.startsWith('/auth/') ? request.path : request.originalUrl));
+        return res.redirect(`${prefix}${maintenancePath}?${params}`);
       }
 
-      res.status(200).type('text/html').header('Cache-Control', 'no-store').send(index);
+      res
+        .status(200)
+        .type('text/html')
+        .header('Cache-Control', 'no-store')
+        .send(prefix ? basedIndex : index);
     };
   }
 

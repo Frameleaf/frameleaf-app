@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import Button from './Button.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiImageEditOutline } from '@mdi/js';
@@ -295,7 +296,7 @@
         <h2>{$t('frameleaf_batch.empty_title')}</h2>
         <p>{$t('frameleaf_batch.empty_body')}</p>
         <div class="buttons">
-          <a class="button" href="/photos">{$t('frameleaf_batch.empty_open_library')}</a>
+          <a class="button" href={withBase('/photos')}>{$t('frameleaf_batch.empty_open_library')}</a>
           <Button disabled={busy || uploading} onclick={() => void perform(load)}>{$t('refresh')}</Button>
         </div>
       </div>
@@ -485,7 +486,7 @@
         </ul>
       </div>
       <div class="buttons footer">
-        <a href={`/develop-batches?batch=${batch.id}`}>{$t('frameleaf_batch.resume_link')}</a>
+        <a href={withBase(`/develop-batches?batch=${batch.id}`)}>{$t('frameleaf_batch.resume_link')}</a>
         {#if batch.status !== 'cancelled'}<Button variant="danger" disabled={busy} onclick={() => void cancel()}
             >{$t('frameleaf_batch.cancel')}</Button
           >{/if}

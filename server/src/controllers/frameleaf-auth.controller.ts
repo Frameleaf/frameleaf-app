@@ -22,7 +22,7 @@ import { ApiTag, AuthCookie, AuthType, Permission } from 'src/enum.js';
 import { Auth, Authenticated, GetLoginDetails } from 'src/middleware/auth.guard.js';
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { FrameleafAuthService } from 'src/services/frameleaf-auth.service.js';
-import { respondWithCookie } from 'src/utils/response.js';
+import { clearCookie, respondWithCookie } from 'src/utils/response.js';
 
 /**
  * Sign in with Frameleaf (FL-158, CLD-005): the second OpenID Connect provider slot, beside the
@@ -85,8 +85,8 @@ export class FrameleafAuthController {
     @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<LoginResponseDto> {
     const body = await this.service.callback(dto, request.headers, loginDetails);
-    res.clearCookie(AuthCookie.OAuthState);
-    res.clearCookie(AuthCookie.OAuthCodeVerifier);
+    clearCookie(res, AuthCookie.OAuthState);
+    clearCookie(res, AuthCookie.OAuthCodeVerifier);
     return this.signedIn(res, body, loginDetails, dto.rememberMe);
   }
 

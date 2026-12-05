@@ -543,7 +543,7 @@ export class PhotographySiteService {
         { configRepo: this.configRepository, metadataRepo: this.metadata, logger: this.logger },
         { withCache: true },
       );
-      const baseUrl = getExternalDomain(server);
+      const baseUrl = getExternalDomain(server, undefined, this.configRepository.getEnv().basePath);
       const { html, text } = await this.email.renderEmail({
         template: EmailTemplate.STUDIO_INQUIRY,
         data: {
@@ -583,7 +583,7 @@ export class PhotographySiteService {
         { configRepo: this.configRepository, metadataRepo: this.metadata, logger: this.logger },
         { withCache: true },
       );
-      const baseUrl = getExternalDomain(server);
+      const baseUrl = getExternalDomain(server, undefined, this.configRepository.getEnv().basePath);
       if (!notifications.smtp.enabled || !baseUrl) {
         return;
       }

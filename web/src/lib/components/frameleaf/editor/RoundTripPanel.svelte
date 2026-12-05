@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { locale } from '$lib/stores/preferences.store';
   /**
@@ -109,7 +110,7 @@
   };
 </script>
 
-<p><a href="/develop-batches">{$t('frameleaf_batch.manage')}</a></p>
+<p><a href={withBase('/develop-batches')}>{$t('frameleaf_batch.manage')}</a></p>
 
 <h3>{$t('frameleaf_editor_roundtrip_heading')}</h3>
 <p>{$t('frameleaf_editor_roundtrip_help')}</p>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPath } from '$lib/utils/base-path';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { shortcuts } from '$lib/actions/shortcut';
@@ -199,7 +200,7 @@
    * page, not only server administration (`openSettings()` sets the same screen for account
    * preferences too).
    */
-  const isSettings = $derived(isSettingsRoute(page.url.pathname));
+  const isSettings = $derived(isSettingsRoute(appPath(page.url.pathname)));
 
   const refreshCatalogue = (term: string) => {
     catalogueController?.abort();
@@ -264,7 +265,7 @@
     if (command.href) {
       handlePromiseError(
         goto(
-          command.href.startsWith('/albums')
+          appPath(command.href).startsWith('/albums')
             ? workspaceHref(command.href, currentQuery.filter.libraryScope, page.url.origin)
             : command.href,
         ),

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
   import type { Translations } from 'svelte-i18n';
   import { goto } from '$app/navigation';
@@ -1159,7 +1160,7 @@
               label={$t('frameleaf_activity_edits_label', {
                 values: { action, name: $t('frameleaf_batch.photo_count', { values: { count: batch.itemCount } }) },
               })}
-              onclick={() => goto(`/develop-batches?batch=${batch.id}`)}>{action}</Button
+              onclick={() => goto(withBase(`/develop-batches?batch=${batch.id}`))}>{action}</Button
             >
           </li>
         {/each}

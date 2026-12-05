@@ -39,6 +39,7 @@ import {
   getHiddenContentQueryOptions,
 } from 'src/utils/hidden-content.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { withBasePath } from 'src/utils/base-path.js';
 import { OpenGraphTags, findOrFail, getExternalDomain } from 'src/utils/misc.js';
 import { getPreferences } from 'src/utils/preferences.js';
 import { getSharedLinkToken, requireSharedLinkUnlocked, sharedLinkSecretEqual } from 'src/utils/shared-link.js';
@@ -423,12 +424,15 @@ export class SharedLinkService extends BaseService {
 
     // FL-190: the image needs an absolute address; without one the tag is left out, never pointed at
     // another project's host.
-    const base = getExternalDomain(config.server, defaultDomain) ?? (await this.getPublicUrl(config.server));
+    const base =
+      getExternalDomain(config.server, defaultDomain, this.configRepository.getEnv().basePath) ??
+      (await this.getPublicUrl(config.server));
 
     return {
       title: sharedLink.album ? sharedLink.album.albumName : 'Public Share',
       description: sharedLink.description || `${assetCount} shared photos & videos`,
-      imageUrl: base ? new URL(imagePath, base).href : undefined,
+      // FL-962: joined, not resolved, so a base path in the address is kept
+      imageUrl: base ? new URL(`${base.replace(/\/+$/, '')}${imagePath}`).href : undefined,
     };
   }
 
@@ -576,7 +580,7 @@ export class SharedLinkService extends BaseService {
   /** FL-305: the configured public address links are built on. */
   private async externalDomain() {
     const { server } = await this.getConfig({ withCache: true });
-    return server.externalDomain;
+    return withBasePath(server.externalDomain, this.configRepository.getEnv().basePath);
   }
 
   private async applyNsfwPrivacy(auth: AuthDto, sharedLink: SharedLink): Promise<SharedLink> {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appOrigin } from '$lib/utils/base-path';
   /**
    * Who can sign in › Sign-in methods (the approved prototype's `settings-v2/cloud/SignInMethods.jsx`):
    * a hero that says how many ways people can sign in, "Ways to sign in" with a switch for the
@@ -59,7 +60,7 @@
     // click runs before bind
     const previouslyEnabled = configToEdit.oauth.mobileOverrideEnabled;
     if (!previouslyEnabled && !configToEdit.oauth.mobileRedirectUri) {
-      configToEdit.oauth.mobileRedirectUri = location.origin + '/api/oauth/mobile-redirect';
+      configToEdit.oauth.mobileRedirectUri = appOrigin() + '/api/oauth/mobile-redirect';
     }
   };
 
@@ -136,7 +137,7 @@
   const either = (items: string[]) => new Intl.ListFormat($locale, { type: 'disjunction' }).format(items);
 
   /** The addresses a provider asks for, from this server's own address. */
-  const origin = typeof location === 'undefined' ? '' : location.origin;
+  const origin = appOrigin();
 
   const checkHelp = $derived(
     checking

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appOrigin } from '$lib/utils/base-path';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { photographyErrorKey } from '$lib/components/frameleaf/PhotographyStatus.svelte';
@@ -129,7 +130,7 @@
   const slugOk = $derived(!!draft && validSlug(draft.slug));
   const domainOk = $derived(!!draft && validDomain(draft.domain));
   const seo = $derived(draft ? seoPreview(draft, brand?.tagline || draft.about.slice(0, 160)) : null);
-  const origin = typeof location === 'undefined' ? '' : location.origin;
+  const origin = appOrigin();
   /** Why Save is off, in words beside it (FL-1120): what to fix, or whether anything is unsaved. */
   const saveState = $derived(
     !draft || !stored || busy

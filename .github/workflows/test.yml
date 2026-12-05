@@ -1220,6 +1220,23 @@ jobs:
       - name: Capture description accounting Docker logs
         if: ${{ always() && matrix.suite == 'accounting' }}
         run: docker compose -f docker-compose.yml -f docker-compose.frameleaf-cloud-fixture.yml logs --no-color > docker-cloud-accounting-logs.txt
+      # FL-962: a fresh stack with FRAMELEAF_BASE_PATH=/photos behind Caddy and nginx, after the accounting lane.
+      - name: Start the sub-path fixture
+        id: base-path-fixture
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.base-path.yml up -d --no-build --force-recreate --renew-anon-volumes --remove-orphans --wait --wait-timeout 300
+          for port in 2285 2291 2292; do
+            prefix=/photos
+            [ "$port" = 2285 ] && prefix=
+            timeout 120s bash -c 'until curl --fail --silent --max-time 2 "http://127.0.0.1:$1$2/api/server/ping" > /dev/null; do sleep 2; done' -- "$port" "$prefix"
+          done
+        if: ${{ !cancelled() && steps.load-image.outcome == 'success' && matrix.suite == 'accounting' }}
+      - name: Run e2e tests (sub-path behind Caddy and nginx)
+        run: pnpm test:base-path
+        if: ${{ !cancelled() && steps.base-path-fixture.outcome == 'success' && matrix.suite == 'accounting' }}
+      - name: Capture sub-path Docker logs
+        if: ${{ always() && matrix.suite == 'accounting' }}
+        run: docker compose -f docker-compose.yml -f docker-compose.base-path.yml logs --no-color > docker-base-path-logs.txt
       - name: Archive Docker logs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -1234,6 +1251,7 @@ jobs:
             e2e/docker-buddy-logs.txt
             e2e/buddy-evidence.json
             e2e/docker-cloud-accounting-logs.txt
+            e2e/docker-base-path-logs.txt
     # The server image compiles its own media libraries (FL-191), which lengthens the Compose build.
     timeout-minutes: 120
   e2e-tests-web:

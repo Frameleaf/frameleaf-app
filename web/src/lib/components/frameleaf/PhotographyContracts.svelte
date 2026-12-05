@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -203,10 +204,10 @@
             </div>
             <span class="pill" data-status={contract.status}>{$t(statusLabels[contract.status])}</span>
             {#if contract.status === 'signed'}
-              <a href="/api/photography/contracts/{contract.id}/pdf" download
+              <a href={withBase(`/api/photography/contracts/${contract.id}/pdf`)} download
                 >{$t('frameleaf_clients_contract_download')}</a
               >
-              <a href="/api/photography/contracts/{contract.id}/export" download
+              <a href={withBase(`/api/photography/contracts/${contract.id}/export`)} download
                 >{$t('frameleaf_clients_contract_export')}</a
               >
             {:else if contract.status !== 'void'}

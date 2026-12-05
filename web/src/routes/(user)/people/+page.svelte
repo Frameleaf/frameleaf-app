@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { goto } from '$app/navigation';
   import { page as appPage } from '$app/state';
   import { scrollMemory } from '$lib/actions/scroll-memory';
@@ -739,7 +740,7 @@
             <Icon icon={showHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
             {showHidden ? $t('frameleaf_people_hide_hidden') : $t('frameleaf_people_show_hidden')}
           </FrameleafButton>
-          <FrameleafButton onclick={() => goto('/people/manage')}>
+          <FrameleafButton onclick={() => goto(withBase('/people/manage'))}>
             <Icon icon={mdiAccountMultipleOutline} size={ICON_SIZE.lg} aria-hidden="true" />
             <!-- FL-1394 (S1): was "Show and hide people", which read like "Show hidden" beside it. -->
             {$t('frameleaf_people_choose_who_appears')}

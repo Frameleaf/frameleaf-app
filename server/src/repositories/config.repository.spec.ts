@@ -46,6 +46,7 @@ const resetEnv = () => {
     'FRAMELEAF_EDGE_SECRET',
     'FRAMELEAF_LOCAL_URL',
     'FRAMELEAF_LICENSE_EXTRA_JWKS_FILE',
+    'FRAMELEAF_BASE_PATH',
   ]) {
     delete process.env[env];
   }
@@ -83,6 +84,22 @@ describe('getEnv', () => {
     }
     process.env.FRAMELEAF_LOG_REQUESTS = 'true';
     expect(getEnv().logRequests).toBe(true);
+  });
+
+  describe('FRAMELEAF_BASE_PATH (FL-962)', () => {
+    it('serves at the root when unset', () => {
+      expect(getEnv().basePath).toBe('');
+    });
+
+    it('reads a sub-path', () => {
+      process.env.FRAMELEAF_BASE_PATH = ' /photos ';
+      expect(getEnv().basePath).toBe('/photos');
+    });
+
+    it('refuses a bad value at startup with the reason', () => {
+      process.env.FRAMELEAF_BASE_PATH = 'photos/';
+      expect(() => getEnv()).toThrow(/FRAMELEAF_BASE_PATH "photos\/" is not valid: it must start with a slash/);
+    });
   });
 
   describe('shutdown (FL-291)', () => {

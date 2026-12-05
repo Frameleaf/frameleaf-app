@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
@@ -489,7 +490,7 @@
       }
       if ('invitation' in result) {
         const url = new URL(
-          `/photography/gallery/${shoot.id}`,
+          withBase(`/photography/gallery/${shoot.id}`),
           serverConfigManager.value.externalDomain || location.origin,
         );
         url.hash = new URLSearchParams({ invitation: result.invitation.token }).toString();
@@ -705,7 +706,7 @@
     error = '';
     try {
       const { session, expiresAt } = await galleryPreviewSession(shoot.id);
-      const url = new URL(`/photography/gallery/${shoot.id}`, location.origin);
+      const url = new URL(withBase(`/photography/gallery/${shoot.id}`), location.origin);
       url.hash = new URLSearchParams({ preview: session, expires: expiresAt }).toString();
       if (tab && !tab.closed) {
         tab.location.href = url.href;
