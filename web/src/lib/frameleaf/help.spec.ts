@@ -53,11 +53,16 @@ describe('helpScreenFor', () => {
   it('opens Settings on the area a person would land on', () => {
     expect(helpScreenFor(new URL('/user-settings', 'https://frameleaf.local'), false)).toBe('settings:preferences');
   });
+
+  it('is the editor while the editor is open over a photo', () => {
+    expect(helpScreenFor(new URL('/photos/abc', 'https://frameleaf.local'), false, true)).toBe('editor');
+  });
 });
 
 describe('screenNameKey', () => {
   it('names pages and Settings areas', () => {
     expect(screenNameKey('photos')).toBe('library');
+    expect(screenNameKey('editor')).toBe('editor');
     expect(screenNameKey('settings:processing')).toBe('frameleaf_settings_area_processing');
     expect(screenNameKey('somewhere')).toBe('frameleaf_help_panel_general');
   });

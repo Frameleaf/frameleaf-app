@@ -35,11 +35,15 @@ const SAME_HELP: Record<string, string> = {
   share: 'sharing',
 };
 
-/** The help screen key for a page, such as `photos` or `settings:processing`. */
+/** The help screen key for a page, such as `photos` or `settings:processing`; `editor` while the editor is open (FL-966). */
 export const helpScreenFor = (
   url: { pathname: string; searchParams: { get: (name: string) => string | null } },
   isAdmin = false,
+  editorOpen = false,
 ): string => {
+  if (editorOpen) {
+    return 'editor';
+  }
   const [first = '', second = ''] = url.pathname.split('/', 4).filter(Boolean);
   if (first === 'user-settings') {
     const area = resolveSettingsArea({
@@ -77,6 +81,7 @@ const SCREEN_NAMES: Record<string, string> = {
   trash: 'trash',
   utilities: 'utilities',
   workflows: 'workflows',
+  editor: 'editor',
 };
 export const screenNameKey = (screen: string): Translations => {
   if (!screen.startsWith('settings:')) {

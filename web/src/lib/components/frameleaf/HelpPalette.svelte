@@ -18,6 +18,7 @@
   import { leave, prefersReducedMotion } from '$lib/frameleaf/motion';
   import { openSupportDialog } from '$lib/frameleaf/system-dialogs';
   import '$lib/frameleaf/tokens.css';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { searchStore } from '$lib/stores/search.svelte';
   import { handlePromiseError } from '$lib/utils';
@@ -98,7 +99,7 @@
 
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
   const reducedMotion = $derived(prefersReducedMotion());
-  const screen = $derived(helpScreenFor(page.url, authManager.user?.isAdmin ?? false));
+  const screen = $derived(helpScreenFor(page.url, authManager.user?.isAdmin ?? false, assetViewerManager.isShowEditor));
   const screenName = $derived($t(screenNameKey(screen)));
   const forScreen = $derived(index ? screenArticles(index, screen) : []);
   const query = $derived(text.trim());
