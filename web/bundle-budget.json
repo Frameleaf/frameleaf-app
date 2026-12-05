@@ -256,11 +256,11 @@
       }
     },
     {
-      "date": "2026-12-05",
-      "reason": "FL-874: people categories (chips, edit dialog, person card) and the category filter in search",
-      "raised": 5,
-      "bytes": 82789,
       "added": 0,
+      "bytes": 82789,
+      "date": "2026-12-05",
+      "raised": 5,
+      "reason": "FL-874: people categories (chips, edit dialog, person card) and the category filter in search",
       "removed": 0,
       "routes": {
         "/(user)/albums": 16401,
