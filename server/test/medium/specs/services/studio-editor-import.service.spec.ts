@@ -99,6 +99,7 @@ const setup = async () => {
     { create: vi.fn().mockResolvedValue({ id: randomUUID() }) } as never,
     { get: vi.fn().mockResolvedValue({ ...user, quotaSizeInBytes: null, quotaUsageInBytes: 0 }) } as never,
     storage,
+    { isVideoLookAlikeEnabled: vi.fn().mockResolvedValue(false), findVideoLookAlikes: vi.fn() } as never,
     { keepEditorOriginal, getEditorOriginal: vi.fn().mockResolvedValue(undefined) } as never,
   );
 
