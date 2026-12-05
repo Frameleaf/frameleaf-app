@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { placeNames } from '$lib/utils/place-names';
   import { SvelteSet } from 'svelte/reactivity';
 
   /**
@@ -599,7 +600,7 @@
       locked: asset.visibility === AssetVisibility.Locked,
       title: asset.originalFileName,
       artist: MEDIA_SESSION_ARTIST,
-      album: asset.exifInfo?.city ?? undefined,
+      album: placeNames(asset.exifInfo).city ?? undefined,
       artwork: getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey }),
       controls: {
         play: () => void player.play().catch(() => {}),

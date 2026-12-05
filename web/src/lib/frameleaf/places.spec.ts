@@ -74,6 +74,30 @@ describe('places tree (FL-51)', () => {
     expect(filterPlacesTree(tree, 'zzz').countries).toEqual([]);
   });
 
+  it("FL-987: shows names in the viewer's language but keeps ids, searches and English matching", () => {
+    const munich = place('munich', { city: 'Munich', state: 'Bavaria', country: 'Germany' });
+    munich.exifInfo!.placeNamesLocalized = { city: 'München', state: 'Bayern', country: 'Deutschland', lang: 'de' };
+    const tree = buildPlacesTree(
+      [munich, place('augsburg', { city: 'Augsburg', state: 'Bavaria', country: 'Germany' })],
+      new Map(),
+      labels,
+    );
+    const germany = tree.countries[0];
+    expect(germany).toMatchObject({
+      id: 'country:Germany',
+      name: 'Deutschland',
+      englishName: 'Germany',
+      query: { country: 'Germany' },
+    });
+    expect(germany.states[0]).toMatchObject({ name: 'Bayern', query: { state: 'Bavaria', country: 'Germany' } });
+    const city = germany.states[0].cities.find(({ coverId }) => coverId === 'munich')!;
+    expect(city).toMatchObject({ id: 'city:Germany:Bavaria:Munich', name: 'München', query: { city: 'Munich' } });
+    // a city with no translation keeps its English name
+    expect(germany.states[0].cities.map(({ name }) => name)).toContain('Augsburg');
+    expect(filterPlacesTree(tree, 'munich').cities.map(({ name }) => name)).toEqual(['München']);
+    expect(filterPlacesTree(tree, 'munchen').cities.map(({ name }) => name)).toEqual(['München']);
+  });
+
   it('draws the located cities of a state inside its card, larger for more items', () => {
     const tree = buildPlacesTree(places, counts, labels);
     const dots = stateMapDots(tree.countries[1].states[0].cities, 240, 180);

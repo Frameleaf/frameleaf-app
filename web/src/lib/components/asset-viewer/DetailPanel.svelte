@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   import { goto } from '$app/navigation';
   import DetailPanelAllMetadata from '$lib/components/asset-viewer/DetailPanelAllMetadata.svelte';
   import DetailPanelCameraIdentification from '$lib/components/asset-viewer/DetailPanelCameraIdentification.svelte';
@@ -175,9 +176,7 @@
                 lat: latlng.lat,
                 lon: latlng.lng,
                 id: asset.id,
-                city: asset.exifInfo?.city ?? null,
-                state: asset.exifInfo?.state ?? null,
-                country: asset.exifInfo?.country ?? null,
+                ...placeNames(asset.exifInfo),
               },
             ]}
             center={latlng}

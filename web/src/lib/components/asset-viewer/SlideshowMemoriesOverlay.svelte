@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   /**
    * The Memories slideshow transition's copy (FL-36, FL-62): a title card once per run, then a
    * lower third with the place over the day for each item (MediaViewer.jsx:834-851, 1569-1580;
@@ -81,7 +82,7 @@
     return formatLuxon(date, DateTime.DATE_FULL, $locale);
   });
   const lowerThird = $derived(
-    memoryLowerThird({ city: asset.exifInfo?.city }, { fallbackTitle: collectionTitle, day, video: false }),
+    memoryLowerThird({ city: placeNames(asset.exifInfo).city }, { fallbackTitle: collectionTitle, day, video: false }),
   );
 </script>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   /**
    * Run one task on one photo or video, now (approved design, 2026-11-04, `RunOneDialog.jsx`). Shared
    * by Background work › Advanced and Library care. Pick the item from the library by name, or paste
@@ -149,7 +150,9 @@
               <small
                 >{asset.type === AssetTypeEnum.Video
                   ? $t('frameleaf_run_one_video')
-                  : $t('frameleaf_run_one_photo')}{asset.exifInfo?.city ? ` · ${asset.exifInfo.city}` : ''}</small
+                  : $t('frameleaf_run_one_photo')}{placeNames(asset.exifInfo).city
+                  ? ` · ${placeNames(asset.exifInfo).city}`
+                  : ''}</small
               >
             </span>
           </label>

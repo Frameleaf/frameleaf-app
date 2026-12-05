@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNamesLine } from '$lib/utils/place-names';
   /**
    * Copies of one photo, compared (FL-61, FL-558): the prototype's `dt-compare` table.
    *
@@ -66,8 +67,7 @@
     const body = [asset.exifInfo?.make, asset.exifInfo?.model].filter(Boolean).join(' ');
     return [body, asset.exifInfo?.lensModel].filter(Boolean).join(' · ') || NONE;
   };
-  const placeOf = (asset: Asset) =>
-    [asset.exifInfo?.city, asset.exifInfo?.state, asset.exifInfo?.country].filter(Boolean).join(', ') || NONE;
+  const placeOf = (asset: Asset) => placeNamesLine(asset.exifInfo) || NONE;
   const albumsOf = (asset: Asset) =>
     group.albums?.find((entry) => entry.assetId === asset.id)?.names.join(', ') || NONE;
   const sourceOf = (asset: Asset) => {

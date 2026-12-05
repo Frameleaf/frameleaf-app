@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   /**
    * Moments inside videos for a search (FL-59, `REC-101`; FL-1393, UI review 11-10 B4).
    *
@@ -121,7 +122,7 @@
           $locale,
         )
       : '';
-    return [day, asset.exifInfo?.city].filter(Boolean).join(' · ');
+    return [day, placeNames(asset.exifInfo).city].filter(Boolean).join(' · ');
   };
 
   const open = async (assetId: string, firstMs: number) => {

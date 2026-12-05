@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   import { formatDate as formatDisplayDate } from '$lib/frameleaf/date-format';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
   import { motionFade } from '$lib/frameleaf/motion';
@@ -154,7 +155,7 @@
       <figcaption>
         <strong>{previewAsset.originalFileName}</strong>
         <span>
-          {[formatDate(previewAsset.localDateTime), previewAsset.exifInfo?.city].filter(Boolean).join(' · ')}
+          {[formatDate(previewAsset.localDateTime), placeNames(previewAsset.exifInfo).city].filter(Boolean).join(' · ')}
         </span>
       </figcaption>
     </figure>

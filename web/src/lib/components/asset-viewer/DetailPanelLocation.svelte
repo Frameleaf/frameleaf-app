@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   /**
    * The information panel's inline location edit (FL-36).
    *
@@ -133,7 +134,7 @@
     void namedPlaces.load();
     void modalManager.show(NamedPlaceDialog, {
       point: { latitude: point.lat, longitude: point.lng },
-      where: asset.exifInfo?.city ?? undefined,
+      where: placeNames(asset.exifInfo).city ?? undefined,
     });
   };
 

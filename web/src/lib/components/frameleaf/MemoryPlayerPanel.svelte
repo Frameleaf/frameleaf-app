@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { isForwardKey } from '$lib/frameleaf/reading-direction';
   /**
@@ -264,7 +265,7 @@
         if (stale) {
           return;
         }
-        currentCity = asset?.exifInfo?.city ?? undefined;
+        currentCity = placeNames(asset?.exifInfo).city ?? undefined;
         currentPeople = (asset?.people ?? []).filter((person) => person.name && !person.isHidden);
       })
       .catch(() => {

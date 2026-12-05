@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   /**
    * Work's information panel (FL-33): the selected item's details beside the results, the
    * template's `<aside className="inspector">` in `App.jsx` — heading with a close control, a
@@ -615,8 +616,12 @@
             <div class="location">
               <Icon icon={mdiMapMarker} size="28" aria-hidden />
               <span>
-                {detail.exifInfo.city ?? detail.exifInfo.country}
-                <small>{[detail.exifInfo.state, detail.exifInfo.country].filter(Boolean).join(', ')}</small>
+                {placeNames(detail.exifInfo).city ?? placeNames(detail.exifInfo).country}
+                <small
+                  >{[placeNames(detail.exifInfo).state, placeNames(detail.exifInfo).country]
+                    .filter(Boolean)
+                    .join(', ')}</small
+                >
               </span>
             </div>
           {/if}
