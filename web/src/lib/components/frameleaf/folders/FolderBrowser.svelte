@@ -548,7 +548,11 @@
         <div class="group-head">
           <h2>
             {$t('frameleaf_folders_in_this_folder')}
-            <small>{itemCount(assetsFailed || assetsDeferred ? folder.directCount : complete ? files.length : fileTotal)}</small>
+            <small
+              >{itemCount(
+                assetsFailed || assetsDeferred ? folder.directCount : complete ? files.length : fileTotal,
+              )}</small
+            >
           </h2>
           {#if !assetsFailed && files.length > 0}
             <button

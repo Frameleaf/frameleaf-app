@@ -319,7 +319,9 @@ describe('duplicate triage (FL-558)', () => {
 
 it('counts every group from the first page, and reads the rest before keeping the best copy in all (FL-1907)', async () => {
   const many = (from: number, count: number) =>
-    Array.from({ length: count }, (_, i) => group(`page-${String(from + i).padStart(4, '0')}`, [`a${from + i}`, `b${from + i}`]));
+    Array.from({ length: count }, (_, i) =>
+      group(`page-${String(from + i).padStart(4, '0')}`, [`a${from + i}`, `b${from + i}`]),
+    );
   const total = DUPLICATE_REVIEW_PAGE + 2;
   const submit = vi.fn().mockResolvedValue({ id: 'job' });
   const getPage = vi.fn().mockResolvedValue(many(DUPLICATE_REVIEW_PAGE, 2));

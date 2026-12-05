@@ -189,7 +189,11 @@ export class DuplicateRepository {
       .$narrowType<{ duplicateId: NotNull }>()
       .where('asset.deletedAt', 'is', null)
       .where('asset.stackId', 'is', null)
-      .where((eb) => eb.exists(eb.selectFrom('asset_exif').select('asset_exif.assetId').whereRef('asset_exif.assetId', '=', 'asset.id')))
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('asset_exif').select('asset_exif.assetId').whereRef('asset_exif.assetId', '=', 'asset.id'),
+        ),
+      )
       .$call((qb) => withHiddenContentFilter(qb, options));
   }
 

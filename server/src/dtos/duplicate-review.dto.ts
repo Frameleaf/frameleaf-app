@@ -143,7 +143,9 @@ const DuplicateReviewSummarySchema = z
     bestGroups: z
       .int()
       .min(0)
-      .describe('Groups "Keep best copy in all" decides: copies with one suggested keeper and nothing to look at closer'),
+      .describe(
+        'Groups "Keep best copy in all" decides: copies with one suggested keeper and nothing to look at closer',
+      ),
     bestCopies: z.int().min(0).describe('Copies those groups would remove'),
     bestBytes: z.int().min(0).describe('Size of those copies, in bytes'),
   })

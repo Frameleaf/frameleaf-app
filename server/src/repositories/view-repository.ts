@@ -104,9 +104,7 @@ export class ViewRepository {
         // FL-1907: the folder's paths as a range `asset_owner_display_path_idx` reads, whatever the plan
         // makes of the patterns below; `0` is the byte after `/`
         .$if(absolute, (qb) =>
-          qb.where(
-            sql<boolean>`${displayPathSql()} ~>=~ ${`${folder}/`} and ${displayPathSql()} ~<~ ${`${folder}0`}`,
-          ),
+          qb.where(sql<boolean>`${displayPathSql()} ~>=~ ${`${folder}/`} and ${displayPathSql()} ~<~ ${`${folder}0`}`),
         )
         .where(displayPathSql(), 'like', `${prefix}${normalizedPath}/%`)
         .where(displayPathSql(), 'not like', `${prefix}${normalizedPath}/%/%`)

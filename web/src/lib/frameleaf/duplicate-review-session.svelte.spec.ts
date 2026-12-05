@@ -329,7 +329,10 @@ describe('reading the review a page at a time (FL-1907)', () => {
     vi.mocked(getDuplicateReview).mockResolvedValueOnce([group('lake', ['a', 'b'])]);
     vi.mocked(getDuplicateReviewSummary).mockResolvedValueOnce(figures);
 
-    await expect(readDuplicateReview()).resolves.toEqual({ groups: [expect.objectContaining({ duplicateId: 'lake' })], figures });
+    await expect(readDuplicateReview()).resolves.toEqual({
+      groups: [expect.objectContaining({ duplicateId: 'lake' })],
+      figures,
+    });
     expect(getDuplicateReview).toHaveBeenCalledExactlyOnceWith({ take: DUPLICATE_REVIEW_PAGE, after: undefined });
   });
 
