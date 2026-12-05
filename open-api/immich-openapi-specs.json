@@ -25291,7 +25291,7 @@
         "x-immich-state": "Beta"
       },
       "post": {
-        "description": "Work out what making an album, adding to one, tagging, favouriting, culling bursts, moving to Locked, sharing with a partner or making a movie would change for a frozen list of items, and store it as a proposal. Nothing in the library changes: the answer is the count, a sample of the items and what was left out. Locked items and other people’s items are always left out; no change deletes or trashes anything. A move to Locked answers `needsUnlock` while the session is not unlocked with the PIN.",
+        "description": "Work out what making an album, adding to one, tagging, favouriting, culling bursts, moving to Locked, sharing with a partner or making a movie would change for a frozen list of items, and store it as a proposal. Nothing in the library changes: the answer is the count, a sample of the items and what was left out. Locked items and other people’s items are always left out; no change deletes or trashes library items. A move to Locked answers `needsUnlock` while the session is not unlocked with the PIN.",
         "operationId": "proposeAssistantAction",
         "parameters": [],
         "requestBody": {
@@ -25414,7 +25414,7 @@
     },
     "/assistant/actions/{id}/undo": {
       "post": {
-        "description": "Put back what a confirmed change did, within 30 days. Each item is restored only if it is still as the change left it; anything changed since is left alone and reported in `undo.skipped`. An album the change made is removed only when it holds nothing else. Undoing a move to Locked needs a session unlocked with the PIN; undoing a share removes only the shares it added; undoing a movie stops it, or moves it to the Studio trash unless it was edited since.",
+        "description": "Put back what a confirmed change did, within 30 days. Each item is restored only if it is still as the change left it; anything changed since is left alone and reported in `undo.skipped`. An album the change made is removed only when it holds nothing else. Undoing a move to Locked needs a session unlocked with the PIN; undoing a share removes only the shares it added, and needs the PIN when one of the items is Locked now; undoing a movie stops it, or moves it to the Studio trash unless it was edited since.",
         "operationId": "undoAssistantAction",
         "parameters": [
           {
