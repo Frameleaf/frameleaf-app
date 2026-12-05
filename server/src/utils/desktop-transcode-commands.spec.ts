@@ -26,7 +26,7 @@ const command = (ffmpeg: Partial<typeof defaults.ffmpeg>, video: typeof sdr) =>
       accel: TranscodeHardwareAcceleration.Disabled,
       accelDecode: false,
     },
-    {},
+    { dri: [], mali: false },
   ).getCommand(TranscodeTarget.All, video, audio);
 
 describe('desktop conversion commands', () => {
