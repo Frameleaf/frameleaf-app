@@ -191,7 +191,6 @@ const TOOLS: Record<string, string> = {
   sharedLinks: 'shared_links',
   tags: 'tags',
   ratings: 'ratings',
-  autoStack: 'autostack',
   recentlyAdded: 'recent',
   pets: 'pets',
   bestPhotos: 'best',
@@ -206,6 +205,8 @@ const toolWords = Object.fromEntries(
 /** Personal preferences, by their path in the account's preferences. */
 export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   ...toolWords,
+  // FL-953: a tool with no sidebar entry
+  'autoStack.enabled': { label: 'frameleaf_prefs_tools_autostack' },
   'cast.gCastEnabled': { label: 'frameleaf_prefs_tools_cast' },
   'clients.enabled': { label: 'frameleaf_prefs_tools_clients' },
   'lockedPin.relockMinutes': {
