@@ -7,7 +7,6 @@
   import AlbumMergeIntoDialog from '$lib/components/frameleaf/AlbumMergeIntoDialog.svelte';
   import AlbumMoveDialog from '$lib/components/frameleaf/AlbumMoveDialog.svelte';
   import AlbumShareDialog from '$lib/components/frameleaf/AlbumShareDialog.svelte';
-  import AlbumTransferDialog from '$lib/components/frameleaf/AlbumTransferDialog.svelte';
   import SharedLinkForm from '$lib/components/frameleaf/SharedLinkForm.svelte';
   import SmartAlbumReevaluateDialog from '$lib/components/frameleaf/SmartAlbumReevaluateDialog.svelte';
   import SmartAlbumRuleDialog from '$lib/components/frameleaf/SmartAlbumRuleDialog.svelte';
@@ -570,7 +569,11 @@
 {/if}
 
 {#if transferDialog.album}
-  <AlbumTransferDialog album={transferDialog.album} bind:open={transferDialog.open} onTransferred={refresh} />
+  {@const album = transferDialog.album}
+  <!-- Loaded only when first asked for, so it adds nothing to the pages that show these menus. -->
+  {#await import('$lib/components/frameleaf/AlbumTransferDialog.svelte') then { default: AlbumTransferDialog }}
+    <AlbumTransferDialog {album} bind:open={transferDialog.open} onTransferred={refresh} />
+  {/await}
 {/if}
 {#if mergeDialog.album}
   {@const album = mergeDialog.album}
