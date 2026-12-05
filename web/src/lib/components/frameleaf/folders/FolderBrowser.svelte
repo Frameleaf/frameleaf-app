@@ -369,9 +369,9 @@
     faceFolderExclusions.load({ refresh: true }).catch(() => {});
   });
   const facesOff = (node: FolderNode) => isFaceFolderExcluded(faceFolderExclusions.list, node.path);
-  let facesFolder = $state<FolderNode | null>(null);
+  let facesFolder = $state.raw<FolderNode | null>(null);
   let facesOpen = $state(false);
-  let facesPreview = $state<FaceFolderExclusionPreviewResponseDto | null>(null);
+  let facesPreview = $state.raw<FaceFolderExclusionPreviewResponseDto | null>(null);
   const askNoFaces = async (node: FolderNode) => {
     facesFolder = node;
     facesPreview = null;
