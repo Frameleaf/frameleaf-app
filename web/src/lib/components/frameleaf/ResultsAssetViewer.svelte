@@ -19,14 +19,21 @@
   import { navigate } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
   import type { AlbumResponseDto, AssetResponseDto } from '@frameleaf/sdk';
+  import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
+  import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { afterNavigate, goto } from '$app/navigation';
-  import { onDestroy, type Snippet } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { t } from 'svelte-i18n';
 
   let {
     /** The list the viewer navigates, in the order the page loaded it. */
-    assets,
+    assets = [],
+    /**
+     * FL-869: the list as timeline items (an album in its custom order), for a page that holds no full
+     * assets. The viewer reads the items before and after the open one when it gets there.
+     */
+    ordered,
     /** Replace one entry after the viewer changed it. */
     onAssetChange,
     /** Drop entries the viewer removed (trash, delete, archive). */
@@ -40,7 +47,8 @@
     /** What the viewer's activity side panel shows for the open item (FL-55 shared spaces). */
     activityPanel,
   }: {
-    assets: AssetResponseDto[];
+    assets?: AssetResponseDto[];
+    ordered?: TimelineAsset[];
     onAssetChange?: (asset: AssetResponseDto) => void;
     onRemove?: (id: string) => void;
     emptyRoute?: string;
@@ -49,16 +57,10 @@
     activityPanel?: Snippet<[AssetResponseDto]>;
   } = $props();
 
-  const filmstripAssets = $derived(assets.map((asset) => toTimelineAsset(asset)));
+  const filmstripAssets = $derived(ordered ?? assets.map((asset) => toTimelineAsset(asset)));
+  const listIds = $derived(ordered ? ordered.map(({ id }) => id) : assets.map(({ id }) => id));
   // V-12: "n of N" in the list the page holds.
-  const position = $derived(
-    assetViewerManager.asset
-      ? positionInList(
-          assets.map((asset) => asset.id),
-          assetViewerManager.asset.id,
-        )
-      : null,
-  );
+  const position = $derived(assetViewerManager.asset ? positionInList(listIds, assetViewerManager.asset.id) : null);
 
   /**
    * How many history entries the viewer has added since it opened over this list (FL-50). Closing
@@ -80,11 +82,40 @@
     }
   });
 
-  const cursor = $derived<AssetCursor>({
-    current: assetViewerManager.asset!,
-    nextAsset: getNextAsset(assets, assetViewerManager.asset),
-    previousAsset: getPreviousAsset(assets, assetViewerManager.asset),
+  /** The neighbours of the open item in an `ordered` list, read when it opens. */
+  let orderedNeighbours = $state<{ id: string; next?: AssetResponseDto; previous?: AssetResponseDto }>();
+  $effect(() => {
+    const current = assetViewerManager.asset;
+    if (!ordered || !current) {
+      return;
+    }
+    const index = listIds.indexOf(current.id);
+    const nextId = index === -1 ? undefined : listIds[index + 1];
+    const previousId = index === -1 ? undefined : listIds[index - 1];
+    const read = (id: string | undefined) =>
+      id ? assetCacheManager.getAsset({ ...authManager.params, id }).catch(() => undefined) : undefined;
+    untrack(() => {
+      void Promise.all([read(nextId), read(previousId)]).then(([next, previous]) => {
+        if (assetViewerManager.asset?.id === current.id) {
+          orderedNeighbours = { id: current.id, next, previous };
+        }
+      });
+    });
   });
+  const cursor = $derived<AssetCursor>(
+    ordered
+      ? {
+          current: assetViewerManager.asset!,
+          nextAsset: orderedNeighbours?.id === assetViewerManager.asset?.id ? orderedNeighbours?.next : undefined,
+          previousAsset:
+            orderedNeighbours?.id === assetViewerManager.asset?.id ? orderedNeighbours?.previous : undefined,
+        }
+      : {
+          current: assetViewerManager.asset!,
+          nextAsset: getNextAsset(assets, assetViewerManager.asset),
+          previousAsset: getPreviousAsset(assets, assetViewerManager.asset),
+        },
+  );
 
   let alive = true;
   const randomSession = authManager.captureSession();
@@ -93,12 +124,12 @@
     alive = false;
   });
   const handleRandom = async (): Promise<{ id: string } | undefined> => {
-    if (!active() || assets.length === 0) {
+    if (!active() || listIds.length === 0) {
       return;
     }
     const originalId = assetViewerManager.asset?.id;
     try {
-      const asset = assets[Math.floor(Math.random() * assets.length)];
+      const asset = { id: listIds[Math.floor(Math.random() * listIds.length)] };
       await navigateToAsset(asset);
       if (active() && assetViewerManager.asset?.id === asset.id) {
         return asset;
@@ -112,8 +143,8 @@
 
   // FL-1834: the slideshow's ends of the results, in screen order.
   const getEdgeAsset = (edge: 'first' | 'last') => {
-    const found = edge === 'first' ? assets[0] : assets.at(-1);
-    return Promise.resolve(found ? { id: found.id } : undefined);
+    const found = edge === 'first' ? listIds[0] : listIds.at(-1);
+    return Promise.resolve(found ? { id: found } : undefined);
   };
 
   const removalTarget = (action: Action) => {
