@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { crc32 } from 'node:zlib';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
 import { MediaOperation } from 'src/repositories/media-operation.repository.js';
 import { StudioEditorImportService, studioEditorImportStep } from 'src/services/studio-editor-import.service.js';
@@ -81,6 +82,7 @@ const upload = {
 };
 
 const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation> = {}) => {
+  StorageCore.setMediaLocation('/data');
   const operation = {
     id: operationId,
     ownerId: owner.user.id,
@@ -374,7 +376,7 @@ describe(StudioEditorImportService.name, () => {
         Promise.resolve({ mtimeMs: path.endsWith('old') ? Date.now() - 2 * 86_400_000 : Date.now() }),
       );
       await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
-      const removed = storage.unlinkDir.mock.calls.map(([path]: [string]) => path);
+      const removed = storage.unlinkDir.mock.calls.map((call) => call[0] as string);
       expect(removed).toContainEqual(expect.stringMatching(/\.studio-editor-import-work\/old$/));
       expect(removed).not.toContainEqual(expect.stringMatching(/recent$/));
     });
