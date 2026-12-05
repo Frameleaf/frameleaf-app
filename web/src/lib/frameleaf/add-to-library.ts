@@ -1,16 +1,16 @@
-import { goto } from '$app/navigation';
-import { toastAction } from '$lib/frameleaf/toast';
-import { authManager } from '$lib/managers/auth-manager.svelte';
-import { Route } from '$lib/route';
 import {
   copyAssetsToLibrary,
   type AssetCopyToLibraryDto,
   type AssetCopyToLibraryResponseDto,
   type SharedLinkResponseDto,
 } from '@frameleaf/sdk';
-import { toastManager, type ToastShow } from '@frameleaf/ui';
+import { toastManager } from '@frameleaf/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
+import { goto } from '$app/navigation';
+import { stickyToast, toastAction } from '$lib/frameleaf/toast';
+import { authManager } from '$lib/managers/auth-manager.svelte';
+import { Route } from '$lib/route';
 
 /**
  * "Add to my library" (FL-837, prototype `notes/sharing-scope` §5): a signed-in person keeps their
@@ -56,9 +56,7 @@ export const linkAddOffer = (
 export const signInToAddHref = (url: URL): string => Route.login({ continue: url.pathname + url.search });
 
 export type AddToLibraryOutcome =
-  | { kind: 'done'; added: number; already: number; notAdded: number }
-  | { kind: 'no-space' }
-  | { kind: 'failed' };
+  { kind: 'done'; added: number; already: number; notAdded: number } | { kind: 'no-space' } | { kind: 'failed' };
 
 /** Reads the server's answer; a refusal leaves nothing copied, whatever the reason. */
 export const toOutcome = (response: AssetCopyToLibraryResponseDto): AddToLibraryOutcome => ({
@@ -141,16 +139,15 @@ export const addToLibraryWithFeedback = async (
   const deps = { ...defaultDeps(), ...overrides };
   const $t = get(t);
   const isCurrent = authManager.captureSession();
-  const progress: ToastShow & { onClose?: () => void } = {
+  const closeProgress = stickyToast({
     color: 'info',
     description: $t('frameleaf_add_to_library_adding', { values: { count: unique.length } }),
-  };
-  toastManager.show(progress, { timeout: 0 });
+  });
   let outcome: AddToLibraryOutcome;
   try {
     outcome = await addToLibrary(unique, source, deps.copy);
   } finally {
-    progress.onClose?.();
+    closeProgress();
     adding = false;
   }
   if (!isCurrent()) {

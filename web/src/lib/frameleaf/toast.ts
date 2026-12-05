@@ -1,4 +1,4 @@
-import { toastManager } from '@frameleaf/ui';
+import { toastManager, type ToastShow } from '@frameleaf/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import Toast from '$lib/components/frameleaf/Toast.svelte';
@@ -71,3 +71,14 @@ export const toastAction = (
  */
 export const toastUndo = (message: string, onUndo: () => unknown, timeout = TOAST_ACTION_TIMEOUT_MS): void =>
   toastAction(message, { label: get(t)('undo'), onAction: onUndo, timeout });
+
+/**
+ * A toast that stays until it is closed, and the function that closes it. It is handed over as the
+ * Frameleaf `Toast` itself: `installFrameleafToasts` wraps a plain toast in a new object, so the
+ * close the toast manager attaches would land on that wrapper and never reach the caller.
+ */
+export const stickyToast = (item: ToastShow): (() => void) => {
+  const toast = { component: Toast, props: { ...item } as ToastShow & { onClose?: () => void } };
+  toastManager.show(toast as unknown as ToastItem, { timeout: 0, closable: true });
+  return () => toast.props.onClose?.();
+};

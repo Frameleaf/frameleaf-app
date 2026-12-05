@@ -216,7 +216,9 @@ export const ownedAssets = (assets: BulkAsset[], currentUserId?: string): BulkAs
 /** FL-837: loaded assets someone else owns, which Add to my library copies. Needs a signed-in user. */
 export const foreignAssets = (assets: BulkAsset[], currentUserId?: string): BulkAsset[] =>
   currentUserId
-    ? assets.filter((asset) => !!asset.ownerId && asset.ownerId !== currentUserId && !asset.isLocked && !asset.isTrashed)
+    ? assets.filter(
+        (asset) => !!asset.ownerId && asset.ownerId !== currentUserId && !asset.isLocked && !asset.isTrashed,
+      )
     : [];
 
 /** The single photo/video pair that can become a Live Photo, or null. */
