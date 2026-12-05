@@ -133,7 +133,7 @@
   /* The prototype's quick-wins.css `.qw-about*` and `.qw-note*`; the side gutter is the person header's. */
   .notes {
     /* The header's band overlaps the next section by about 12px, so 36px leaves the prototype's 24px. */
-    padding: 36px calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-2);
+    padding: var(--fl-space-10) calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-2);
     background: var(--fl-canvas);
   }
   .card {

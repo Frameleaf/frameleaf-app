@@ -83,7 +83,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .tile {
     position: relative;
@@ -111,8 +111,8 @@
     inset-block-start: 8px;
     inset-inline-start: 8px;
     display: inline-flex;
-    padding: 2px 6px;
-    color: #fff;
+    padding: var(--fl-space-half) var(--fl-space-2);
+    color: var(--fl-viewer-text);
     background: rgb(0 0 0 / 0.55);
     border-radius: 999px;
   }

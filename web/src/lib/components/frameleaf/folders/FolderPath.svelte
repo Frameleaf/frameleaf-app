@@ -56,7 +56,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--fl-space-1) 3px;
+    gap: var(--fl-space-1) var(--fl-space-1);
     min-width: 0;
   }
   .path > :global(svg) {
@@ -86,16 +86,16 @@
   .go {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
-    padding: 0 13px;
+    padding: 0 var(--fl-space-4);
     border-radius: var(--fl-radius-pill);
     color: inherit;
     text-decoration: none;
     transition: color var(--fl-motion-fast) var(--fl-ease);
   }
   .pill.has-menu .go {
-    padding-inline-end: 5px;
+    padding-inline-end: var(--fl-space-2);
     border-start-end-radius: 0;
     border-end-end-radius: 0;
   }

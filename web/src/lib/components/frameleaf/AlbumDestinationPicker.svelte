@@ -246,12 +246,12 @@
     list-style: none;
   }
   .tree .tree {
-    margin-inline-start: 14px;
+    margin-inline-start: var(--fl-space-4);
   }
   .line {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .twisty {
     display: inline-flex;

@@ -109,11 +109,11 @@
     z-index: 3;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     box-sizing: border-box;
     margin: 0;
     /* The lead is the gap above the group (LibraryTimeline), inside the height it reserves. */
-    padding: var(--fl-group-header-lead, 0px) 0 6px;
+    padding: var(--fl-group-header-lead, 0px) 0 var(--fl-space-2);
     background: linear-gradient(var(--fl-canvas) 78%, transparent);
     pointer-events: auto;
   }
@@ -149,7 +149,7 @@
   /* messy-1110.css M4 `.tl-group-flag`: why these photos wait apart. */
   .fl-group-flag {
     flex: none;
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: color-mix(in srgb, var(--fl-warning) 16%, transparent);
     color: var(--fl-warning);
@@ -162,8 +162,8 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-content: center;
-    column-gap: 10px;
-    row-gap: 2px;
+    column-gap: var(--fl-space-3);
+    row-gap: var(--fl-space-half);
   }
   .is-stacked.has-places .fl-group-select {
     grid-row: 1 / span 2;
@@ -197,7 +197,7 @@
     place-items: center;
     width: 32px;
     height: 32px;
-    margin-inline-start: -6px;
+    margin-inline-start: -6px; /* fl-tokens-allow: cancels the 20px circle's inset in its 32px box, (32 - 20) / 2 */
     cursor: pointer;
     opacity: 0;
     transition: opacity var(--fl-motion-fast) var(--fl-ease);
@@ -251,7 +251,7 @@
     .fl-group-select {
       width: 36px;
       height: 36px;
-      margin-inline-start: -8px;
+      margin-inline-start: calc(-1 * var(--fl-space-2));
     }
   }
   @media (prefers-reduced-motion: reduce) {

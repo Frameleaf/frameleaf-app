@@ -16,7 +16,7 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--fl-space-6);
-  margin-bottom: 28px;
+  margin-bottom: var(--fl-space-8);
 }
 
 .fl-libraries .resource-heading h1 {
@@ -45,12 +45,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
   /* App controls are one height (44px, 48 on touch); the label stays at its size. */
   min-height: var(--fl-control-height);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
-  padding: 7px var(--fl-space-3);
+  padding: var(--fl-space-2) var(--fl-space-3);
   background: var(--fl-raised);
   color: var(--fl-text);
   font: inherit;
@@ -209,7 +209,7 @@
   display: inline-block;
   font-size: 10px;
   line-height: 1.6;
-  padding: 2px 7px;
+  padding: var(--fl-space-half) var(--fl-space-2);
   border: 1px solid var(--fl-border);
   border-radius: 4px;
   color: var(--fl-muted);
@@ -274,7 +274,7 @@
   display: flex;
   gap: var(--fl-space-5);
   border-bottom: 1px solid var(--fl-border);
-  margin: 22px 0;
+  margin: var(--fl-space-6) 0;
   overflow: auto;
 }
 
@@ -283,7 +283,7 @@
   border-bottom: 2px solid transparent;
   color: var(--fl-muted);
   background: none;
-  padding: 10px 0;
+  padding: var(--fl-space-3) 0;
   font: inherit;
   font-size: 12px;
   text-transform: capitalize;
@@ -300,12 +300,12 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--fl-space-4);
-  margin: var(--fl-space-6) 0 10px;
+  margin: var(--fl-space-6) 0 var(--fl-space-3);
 }
 
 .fl-libraries .resource-stats div {
   border-inline-start: 1px solid var(--fl-border);
-  padding-inline-start: 18px;
+  padding-inline-start: var(--fl-space-5);
 }
 
 .fl-libraries .resource-stats div:first-child {
@@ -338,7 +338,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--fl-space-8);
-  margin: 28px 0;
+  margin: var(--fl-space-8) 0;
 }
 
 .fl-libraries .resource-detail h3 {
@@ -366,8 +366,8 @@
 
 .fl-libraries .resource-danger-zone {
   border-top: 1px solid var(--fl-border);
-  padding-top: 18px;
-  margin-top: 28px;
+  padding-top: var(--fl-space-5);
+  margin-top: var(--fl-space-8);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -423,8 +423,8 @@
 
 .fl-libraries .resource-history li {
   display: grid;
-  gap: 5px;
-  padding: 15px 0;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-4) 0;
   border-bottom: 1px solid var(--fl-border);
 }
 
@@ -483,7 +483,7 @@
 .fl-libraries .resource-notice {
   background: var(--fl-raised);
   border-inline-start: 2px solid var(--fl-muted);
-  padding: var(--fl-space-3) 14px;
+  padding: var(--fl-space-3) var(--fl-space-4);
   font-size: 12px;
   line-height: 1.6;
   color: var(--fl-muted);
@@ -500,7 +500,7 @@
   display: grid;
   gap: var(--fl-space-2);
   font-size: 12px;
-  margin-bottom: 14px;
+  margin-bottom: var(--fl-space-4);
 }
 
 .fl-libraries .resource-field small {
@@ -513,7 +513,7 @@
   display: flex;
   flex-direction: row;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--fl-space-3);
   margin: var(--fl-space-4) 0;
   font-size: 12px;
   line-height: 1.6;
@@ -555,7 +555,7 @@
 }
 
 .fl-libraries .resource-validation p {
-  margin: 6px 0;
+  margin: var(--fl-space-2) 0;
 }
 
 /* The template's container rules, against the page's own width. */
@@ -580,12 +580,12 @@
     gap: var(--fl-space-3);
   }
   .fl-libraries .resource-detail {
-    padding: 18px;
+    padding: var(--fl-space-5);
   }
   .fl-libraries .resource-danger-zone {
     align-items: flex-start;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .fl-libraries .resource-heading h1 {
     font-size: 25px;
@@ -594,7 +594,7 @@
 @media (max-width: 540px) {
   .fl-libraries .resource-form-grid {
     grid-template-columns: 1fr;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .fl-libraries .resource-heading h1 {
     font-size: 24px;
@@ -621,8 +621,8 @@
 .fl-libraries dialog footer {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  margin-top: 28px;
+  gap: var(--fl-space-3);
+  margin-top: var(--fl-space-8);
   padding-top: var(--fl-space-5);
   border-top: 1px solid var(--fl-border);
 }
@@ -635,7 +635,7 @@
 }
 .fl-libraries .resource-consequences {
   margin: var(--fl-space-3) 0;
-  padding-inline-start: 18px;
+  padding-inline-start: var(--fl-space-5);
   font-size: 12px;
   line-height: 1.7;
   color: var(--fl-muted);

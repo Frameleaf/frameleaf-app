@@ -364,7 +364,7 @@
     flex-direction: column;
     gap: var(--fl-space-1);
     min-width: 0;
-    padding: 0 2px;
+    padding: 0 var(--fl-space-half);
   }
   .name {
     align-self: flex-start;

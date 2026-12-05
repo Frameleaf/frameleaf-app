@@ -370,7 +370,7 @@
   .switch {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: var(--fl-space-1) 10px;
+    gap: var(--fl-space-1) var(--fl-space-3);
     align-items: center;
     cursor: pointer;
   }

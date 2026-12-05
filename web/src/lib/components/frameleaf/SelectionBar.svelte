@@ -889,7 +889,7 @@
     border: 1px solid var(--fl-material-edge);
     border-radius: var(--fl-radius-capsule);
     box-shadow: var(--fl-shadow-3);
-    padding: 6px 10px 6px 18px;
+    padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-2) var(--fl-space-5);
     font-size: 0.875rem;
   }
   @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
@@ -941,7 +941,7 @@
       padding-inline: var(--fl-space-2);
     }
     .pill.is-compact .action.is-leading {
-      padding-inline: 10px;
+      padding-inline: var(--fl-space-3);
     }
     .pill.is-compact .action span {
       display: none;
@@ -981,15 +981,15 @@
      sizes below. */
   @media (min-width: 701px) {
     .pill {
-      gap: 6px;
-      padding: 6px var(--fl-space-2) 6px var(--fl-space-4);
+      gap: var(--fl-space-2);
+      padding: var(--fl-space-2) var(--fl-space-2) var(--fl-space-2) var(--fl-space-4);
       font-size: 13px;
     }
     .count {
       gap: var(--fl-space-1);
     }
     .actions {
-      gap: 2px;
+      gap: var(--fl-space-half);
     }
     .menu {
       font-size: 0.875rem;
@@ -1095,9 +1095,9 @@
       flex: 0 0 auto;
       flex-direction: column;
       justify-content: center;
-      gap: 2px;
+      gap: var(--fl-space-half);
       min-inline-size: 3.5rem;
-      padding: var(--fl-space-1) 6px;
+      padding: var(--fl-space-1) var(--fl-space-2);
       /* Icon over name: a pill would stretch into an oval, so the stacked buttons keep the control radius. */
       border-radius: var(--fl-radius-control);
     }

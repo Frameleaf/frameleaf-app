@@ -1901,7 +1901,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     height: 44px;
-    padding: 0 18px 0 14px;
+    padding: 0 var(--fl-space-5) 0 var(--fl-space-4);
     border: 1px solid var(--fl-material-edge);
     border-radius: 999px;
     background: var(--fl-material);
@@ -2050,7 +2050,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: var(--fl-space-4);
     /* Clear of the toolbar band above it (the prototype's `.timeline-library` starts 20px under it). */
     margin-block: var(--fl-space-5) var(--fl-space-3);
   }
@@ -2071,7 +2071,7 @@
     align-items: center;
     gap: var(--fl-space-3);
     margin: 0 0 var(--fl-space-4);
-    padding: 10px var(--fl-space-3) 10px var(--fl-space-4);
+    padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
     box-shadow: inset 0 0 0 1px var(--fl-border);
@@ -2116,7 +2116,7 @@
       flex: 1 1 calc(100% - 40px);
     }
     .fl-dates-notice > :global(button) {
-      margin-inline-start: 30px;
+      margin-inline-start: 30px; /* fl-tokens-allow: lines up with the text after the 18px icon and its 12px gap */
     }
   }
   .fl-grouping-hint {
@@ -2127,7 +2127,7 @@
   .fl-grouping-modes {
     position: relative;
     display: flex;
-    padding: 2px;
+    padding: var(--fl-space-half);
     border-radius: var(--fl-radius-control-compact);
     background: var(--fl-panel);
     box-shadow: inset 0 0 0 1px var(--fl-border);

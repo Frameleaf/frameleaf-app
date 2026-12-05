@@ -215,7 +215,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .tile {
     position: relative;

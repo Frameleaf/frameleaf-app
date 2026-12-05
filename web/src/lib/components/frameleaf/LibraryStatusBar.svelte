@@ -111,7 +111,7 @@
     max-width: calc(100vw - var(--fl-left, 0px) - var(--fl-right, 0px) - 24px);
     min-height: 52px;
     margin-inline: auto;
-    padding: var(--fl-space-1) 18px;
+    padding: var(--fl-space-1) var(--fl-space-5);
     border: 1px solid var(--fl-material-edge);
     border-radius: var(--fl-radius-capsule);
     background: var(--fl-material);

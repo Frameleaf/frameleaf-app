@@ -351,7 +351,7 @@
     flex-direction: column;
     gap: var(--fl-space-1);
     margin: 0;
-    padding: 10px;
+    padding: var(--fl-space-3);
     overflow: auto;
     list-style: none;
   }
@@ -360,7 +360,7 @@
     grid-template-columns: auto 1fr auto;
     align-items: center;
     gap: var(--fl-space-3);
-    padding: var(--fl-space-2) 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-card);
   }
   .pd-history-row:hover {
@@ -388,7 +388,7 @@
   .pd-history-copy {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .pd-history-copy strong {
@@ -420,7 +420,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-3);
-    padding: 14px var(--fl-space-5);
+    padding: var(--fl-space-4) var(--fl-space-5);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     border-top: 1px solid var(--fl-border);
