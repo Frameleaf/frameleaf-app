@@ -129,7 +129,8 @@
     }
     const originalId = assetViewerManager.asset?.id;
     try {
-      const asset = { id: listIds[Math.floor(Math.random() * listIds.length)] };
+      const index = Math.floor(Math.random() * listIds.length);
+      const asset = ordered ? { id: listIds[index] } : assets[index];
       await navigateToAsset(asset);
       if (active() && assetViewerManager.asset?.id === asset.id) {
         return asset;

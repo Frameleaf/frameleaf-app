@@ -71,7 +71,7 @@ describe('AlbumCustomOrderView (FL-869, FL-881)', () => {
 
     expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
     expect(screen.getByText(/<b>bold<\/b>/)).toBeInTheDocument();
-    expect(container.querySelector('.fl-text-card img, .fl-text-card b')).toBeNull();
+    expect(container.querySelector(':scope .fl-text-card img, :scope .fl-text-card b')).toBeNull();
     expect(sdkMock.getTimelineOrdered).toHaveBeenCalledWith(
       expect.objectContaining({ albumId: album.id, sort: 'custom' }),
     );
