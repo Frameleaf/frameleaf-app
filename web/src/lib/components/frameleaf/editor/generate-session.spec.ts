@@ -215,6 +215,19 @@ describe('GenerateSession (FL-945)', () => {
     expect(session.running?.id).toBe('b');
   });
 
+  it('on leaving, keeps asking until putting the version back succeeds, however long it fails', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    vi.mocked(revertAssetDevelop).mockRejectedValue(new Error('offline'));
+    await expect(session.close()).rejects.toThrow('offline');
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 10 * 8);
+    expect(vi.mocked(revertAssetDevelop).mock.calls.length).toBeGreaterThan(6);
+    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+    vi.mocked(revertAssetDevelop).mockResolvedValue({} as never);
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 10);
+    expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: 'asset', editId: 'one' });
+    expect(session.unsaved).toBe(false);
+  });
+
   it('keeps the baseline of the first accepted try, not of a refused one', async () => {
     vi.mocked(createAssetGenerativeEdit).mockRejectedValueOnce(new Error('refused'));
     await expect(session.start('a')).rejects.toThrow('refused');

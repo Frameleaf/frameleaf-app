@@ -597,7 +597,7 @@ export class GenerateSession {
 
   private retryExit() {
     clearTimeout(this.exitTimer);
-    this.exitTimer = setTimeout(() => this.discardOnExit(1), BACKOFF_POLL_MS);
+    this.exitTimer = setTimeout(() => this.discardOnExit(), BACKOFF_POLL_MS);
   }
 
   private afterSettle() {
@@ -607,13 +607,14 @@ export class GenerateSession {
     }
   }
 
-  /** Nobody is left to press Retry: a failed put-back or removal is asked again a few times, then left in Activity. */
-  private discardOnExit(attempt = 0) {
+  /**
+   * Nobody is left to press Retry: a failed put-back or removal is asked again until it succeeds, for as long as the
+   * page is open. ponytail: held in the page only; a server-side record of unsaved tries would outlive a closed tab.
+   */
+  private discardOnExit() {
     clearTimeout(this.exitTimer);
     const again = () => {
-      if (attempt < 5) {
-        this.exitTimer = setTimeout(() => this.discardOnExit(attempt + 1), BACKOFF_POLL_MS);
-      }
+      this.exitTimer = setTimeout(() => this.discardOnExit(), BACKOFF_POLL_MS);
     };
     this.discard()
       .then(() => {
