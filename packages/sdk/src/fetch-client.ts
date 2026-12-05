@@ -4515,6 +4515,12 @@ export type AlbumsResponse = {
     /** Whether albums a partner shared appear in the album list */
     showPartnerAlbums: boolean;
 };
+export type AutoStackResponse = {
+    /** Whether to ask once to turn automatic stacking on (accounts from before it) */
+    ask: boolean;
+    /** Whether bursts and quick retakes stack themselves, best photo on top */
+    enabled: boolean;
+};
 export type BackupSkipDeletedResponse = {
     /** Whether photos and videos you permanently delete are refused when uploaded again */
     enabled: boolean;
@@ -4733,6 +4739,7 @@ export type TrashPreferencesResponse = {
 };
 export type UserPreferencesResponseDto = {
     albums: AlbumsResponse;
+    autoStack?: AutoStackResponse;
     backup?: BackupPreferencesResponse;
     bestPhotos?: BestPhotosResponse;
     cast: CastResponse;
@@ -4784,6 +4791,12 @@ export type AlbumsUpdate = {
     pinnedCustomOrder?: boolean;
     /** Whether albums a partner shared appear in the album list */
     showPartnerAlbums?: boolean;
+};
+export type AutoStackUpdate = {
+    /** Whether to ask once to turn automatic stacking on (accounts from before it) */
+    ask?: boolean;
+    /** Whether bursts and quick retakes stack themselves, best photo on top */
+    enabled?: boolean;
 };
 export type AvatarUpdate = {
     color?: UserAvatarColor;
@@ -4996,6 +5009,7 @@ export type TrashPreferencesUpdate = {
 };
 export type UserPreferencesUpdateDto = {
     albums?: AlbumsUpdate;
+    autoStack?: AutoStackUpdate;
     avatar?: AvatarUpdate;
     backup?: BackupPreferencesUpdate;
     bestPhotos?: BestPhotosUpdate;
@@ -21040,6 +21054,8 @@ export type StackResponseDto = {
     assets: AssetResponseDto[];
     /** Stack ID */
     id: string;
+    /** Whether automatic burst stacking made this stack */
+    isAutomatic: boolean;
     /** Primary asset ID */
     primaryAssetId: string;
 };

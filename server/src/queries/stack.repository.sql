@@ -386,8 +386,8 @@ FROM
   chained
 WHERE
   "autoStackId" IS NOT NULL
-  OR "fileCreatedAt" - "prevAt" <= $5 * interval '1 millisecond'
-  OR "nextAt" - "fileCreatedAt" <= $6 * interval '1 millisecond'
+  OR "fileCreatedAt" - "prevAt" <= $5::int * interval '1 millisecond'
+  OR "nextAt" - "fileCreatedAt" <= $6::int * interval '1 millisecond'
 ORDER BY
   "partitionKey",
   "fileCreatedAt",
@@ -454,9 +454,9 @@ order by
   "id"
 
 -- StackRepository.getUnstackedAssetIds
-select
+SELECT
   "assetId"
-from
-  "auto_stack_exclusion"
-where
-  "assetId" in ($1)
+FROM
+  auto_stack_exclusion
+WHERE
+  "assetId" = ANY ($1::uuid[])
