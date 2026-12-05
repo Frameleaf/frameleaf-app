@@ -375,7 +375,13 @@ export class GenerateSession {
   /** Stop asked for before it could be sent, or that failed: sent now, and again at the next read if it fails. */
   private stopAgain() {
     this.stopWanted = false;
-    void this.stop().catch(() => (this.stopWanted = true));
+    const id = this.running?.id;
+    void this.stop().catch(() => {
+      // only for the same edit: a failure that arrives after another one started never stops that one
+      if (id && this.running?.id === id) {
+        this.stopWanted = true;
+      }
+    });
   }
 
   private poll() {
@@ -573,10 +579,25 @@ export class GenerateSession {
         return;
       }
       this.closing = false;
-      if (this.unsaved) {
+      if (!this.unsaved) {
+        return;
+      }
+      try {
         await this.discardNow();
+      } catch (error) {
+        // as when a run ends after leaving: asked again, since the editor may be gone and nobody can press Retry
+        this.retryExit();
+        throw error;
+      }
+      if (this.unsaved) {
+        this.retryExit();
       }
     });
+  }
+
+  private retryExit() {
+    clearTimeout(this.exitTimer);
+    this.exitTimer = setTimeout(() => this.discardOnExit(1), BACKOFF_POLL_MS);
   }
 
   private afterSettle() {
