@@ -98,7 +98,7 @@ describe.each(PROXIES)('Frameleaf under /frameleaf behind $name (FL-962)', ({ or
     const html = await page.text();
     expect(html).toContain('base: "/frameleaf"');
     expect(html).toContain(`'/frameleaf/service-worker.js'`);
-    expect(html).not.toMatch(/(?:href|src)="\/(?!\/|photos\/)/);
+    expect(html).not.toMatch(/(?:href|src)="\/(?!\/|frameleaf\/)/);
     const entry = /import\("(\/frameleaf\/_app\/immutable\/entry\/start\.[^"]+\.js)"\)/.exec(html)?.[1];
     expect(entry).toBeDefined();
     expect(await statusOf(`${origin}${entry}`)).toBe(200);
