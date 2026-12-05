@@ -293,10 +293,10 @@
 <style>
   .sp-side {
     overflow: auto;
-    padding: 14px 18px;
+    padding: var(--fl-space-4) var(--fl-space-5);
     display: grid;
     align-content: start;
-    gap: 18px;
+    gap: var(--fl-space-5);
     border-inline-start: 1px solid var(--sp-edge);
     background: color-mix(in srgb, var(--fl-canvas) 30%, transparent);
     font-size: 13px;
@@ -335,7 +335,7 @@
   }
   .sp-preview figcaption {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     overflow-wrap: anywhere;
   }
   .sp-preview figcaption span {
@@ -344,7 +344,7 @@
   .sp-histogram {
     display: flex;
     align-items: flex-end;
-    gap: 2px;
+    gap: var(--fl-space-half);
     height: 64px;
   }
   .sp-histogram button {
@@ -390,14 +390,14 @@
   .sp-facet-people button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: var(--fl-space-1) 11px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 1px solid var(--sp-edge);
     border-radius: 999px;
     background: transparent;
   }
   .sp-facet-people button {
-    padding: 3px var(--fl-space-2) 3px 3px;
+    padding: var(--fl-space-1) var(--fl-space-2) var(--fl-space-1) var(--fl-space-1);
   }
   .sp-facets button:hover,
   .sp-facet-people button:hover {

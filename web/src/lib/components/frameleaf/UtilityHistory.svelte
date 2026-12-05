@@ -56,7 +56,7 @@
 <style>
   .um-history {
     margin-top: var(--fl-space-6);
-    padding: 18px 0;
+    padding: var(--fl-space-5) 0;
     border-top: 1px solid var(--fl-border);
   }
   .um-history summary {

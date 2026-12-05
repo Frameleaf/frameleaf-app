@@ -126,7 +126,7 @@
   }
   .heading {
     margin: 0;
-    padding: var(--fl-space-1) 22px var(--fl-space-1) 42px;
+    padding: var(--fl-space-1) var(--fl-space-6) var(--fl-space-1) var(--fl-space-12);
     color: var(--fl-muted);
     font: var(--fl-type-micro);
     font-weight: 600;
@@ -145,9 +145,9 @@
     flex: 1;
     min-width: 0;
     align-items: center;
-    gap: 11px;
+    gap: var(--fl-space-3);
     min-height: 34px;
-    padding: 7px 22px;
+    padding: var(--fl-space-2) var(--fl-space-6);
     border-radius: var(--fl-radius-sm);
     color: var(--fl-text);
     text-decoration: none;
@@ -161,7 +161,7 @@
     box-shadow: inset 3px 0 var(--fl-accent);
   }
   .fl-nested {
-    padding-inline-start: 42px;
+    padding-inline-start: 42px; /* fl-tokens-allow: the rail icon column, the same 42px as the Library rail */
   }
   .fl-icon-only {
     justify-content: center;

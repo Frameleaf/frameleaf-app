@@ -193,7 +193,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-2);
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
@@ -217,7 +217,7 @@
   }
   .run-one-list {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     max-height: 320px;
     margin: 0;
     padding: var(--fl-space-1);
@@ -231,8 +231,8 @@
     display: grid;
     grid-template-columns: auto 44px minmax(0, 1fr);
     align-items: center;
-    gap: 10px;
-    padding: 6px var(--fl-space-2);
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-2);
     border-radius: var(--fl-radius-sm);
     cursor: pointer;
   }

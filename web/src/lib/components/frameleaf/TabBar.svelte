@@ -98,7 +98,7 @@
       display: grid;
       grid-auto-columns: 1fr;
       grid-auto-flow: column;
-      padding: 6px;
+      padding: var(--fl-space-2);
       border: 1px solid var(--fl-material-edge);
       /* Concentric: the tabs' corner plus the bar's 6px padding. */
       border-radius: calc(var(--fl-radius-capsule) + 6px);
@@ -114,9 +114,9 @@
     .fl-tabbar button {
       display: grid;
       justify-items: center;
-      gap: 2px;
+      gap: var(--fl-space-half);
       min-height: 52px;
-      padding: 6px 0 var(--fl-space-1);
+      padding: var(--fl-space-2) 0 var(--fl-space-1);
       border: 0;
       border-radius: var(--fl-radius-capsule);
       background: transparent;

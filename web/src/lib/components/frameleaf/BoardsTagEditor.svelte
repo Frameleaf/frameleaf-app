@@ -275,7 +275,7 @@
     align-items: center;
     gap: var(--fl-space-1);
     min-height: 32px;
-    padding: 2px var(--fl-space-1) 2px var(--fl-space-3);
+    padding: var(--fl-space-half) var(--fl-space-1) var(--fl-space-half) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);

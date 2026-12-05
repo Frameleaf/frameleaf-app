@@ -58,7 +58,7 @@
     align-items: center;
     gap: var(--fl-space-3);
     margin: 0 0 var(--fl-space-3);
-    padding: var(--fl-space-3) 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -66,7 +66,7 @@
   .pl-notice p {
     flex: 1;
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     margin: 0;
     font-size: 13px;
   }
