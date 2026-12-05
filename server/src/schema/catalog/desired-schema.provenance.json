@@ -8,7 +8,7 @@
     "src/schema/enums.ts": "3c355b0611a7ee3413946504318563801b71f71de2e006e53d9603a6045f0e6c",
     "src/schema/frameleaf-feature-schema.ts": "44f6925c6ca9189fa8f845b12bb2707bd039929457ba861614b1cf37c84923ae",
     "src/schema/functions.ts": "c6e580f6b33116321fddf786cb8d56c0d15b17d1f228b1858fe5cb7495451943",
-    "src/schema/index.ts": "24993a243a84b0a61547c05dcf00a91c5c188fca36f6ba178fb2b21bb1a021e4",
+    "src/schema/index.ts": "f6d92c82afd78f2e1388ab342e5e8249e49831e2cbb96b50ba7c10f97b7f1b54",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/activity.table.ts": "c64bbf2ac009cea099c9954ecb8109948ecd20d8b2810c3996689da8e1cf936c",
