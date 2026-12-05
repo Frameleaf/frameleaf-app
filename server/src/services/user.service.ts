@@ -11,7 +11,7 @@ import { SALT_ROUNDS } from 'src/constants.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { CalendarHeatmapDto, CalendarHeatmapResponseDto } from 'src/dtos/calendar-heatmap.dto.js';
-import { UserVisibility } from 'src/dtos/config.dto.js';
+import { UserVisibility, effectiveUserVisibility } from 'src/dtos/config.dto.js';
 import { OnboardingDto, OnboardingResponseDto } from 'src/dtos/onboarding.dto.js';
 import {
   UploadSkipAllowDto,
@@ -130,7 +130,7 @@ export class UserService extends BaseService {
     }
 
     const { server } = await this.getConfig({ withCache: false });
-    const visibility = auth.user.isAdmin ? UserVisibility.Everyone : server.userVisibility;
+    const visibility = auth.user.isAdmin ? UserVisibility.Everyone : effectiveUserVisibility(server);
 
     let users;
     switch (visibility) {

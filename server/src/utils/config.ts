@@ -128,7 +128,7 @@ export const readConfig = async (repos: RepoDeps): Promise<SystemConfig> => {
 const configDigest = (value: SystemConfig) => createHash('sha256').update(canonicalJson(value)).digest('hex');
 
 /** Newest first, so an approved file can still match the defaults from its own version. */
-const ADDED_CONFIG_PATHS = ['connectedApps.allowMcp', 'localFeatures.assistant'] as const;
+const ADDED_CONFIG_PATHS = ['server.userVisibility', 'connectedApps.allowMcp', 'localFeatures.assistant'] as const;
 const epochFor = (value: SystemConfig, sourceKind: Epoch['sourceKind'], epoch: number): Epoch => ({
   format: 1,
   epoch,
@@ -471,22 +471,17 @@ const keepFormattedWelcome = (partial: object) => {
  * configuration (stored or in a config file) that chose publicUsers and not the new setting keeps what
  * it did: on lists everyone, off lists nobody. Existing servers that never chose get "everyone" stored
  * by migration 1795920000000; new servers start on "only people they already share with". A config file
- * is not touched by the migration, so one that names neither keeps the old default, everyone.
+ * approved before the setting existed keeps it unset (ADDED_CONFIG_PATHS), which reads as publicUsers did
+ * (`effectiveUserVisibility`).
  */
-const keepPublicUsersChoice = (partial: object, fromFile: boolean) => {
-  const holder = partial as { server?: unknown };
-  if (fromFile && (holder.server === undefined || holder.server === null)) {
-    holder.server = {};
-  }
-  const server = holder.server;
+const keepPublicUsersChoice = (partial: object) => {
+  const server = (partial as { server?: unknown }).server;
   if (!server || typeof server !== 'object') {
     return;
   }
   const saved = server as { publicUsers?: unknown; userVisibility?: unknown };
   if (saved.userVisibility === undefined && typeof saved.publicUsers === 'boolean') {
     saved.userVisibility = saved.publicUsers ? UserVisibility.Everyone : UserVisibility.Nobody;
-  } else if (saved.userVisibility === undefined && fromFile) {
-    saved.userVisibility = UserVisibility.Everyone;
   }
 };
 
@@ -504,7 +499,7 @@ const buildConfig = async (repos: RepoDeps, privateErrors = false) => {
       delete (partial as Record<string, unknown>)[key];
     }
     keepFormattedWelcome(partial);
-    keepPublicUsersChoice(partial, !!configFile);
+    keepPublicUsersChoice(partial);
   }
 
   // merge with defaults

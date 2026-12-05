@@ -128,6 +128,13 @@ export enum UserVisibility {
   Nobody = 'nobody',
 }
 
+/**
+ * FL-865: the share-list choice in effect. A config file approved before the setting existed leaves it
+ * unset; that server keeps what publicUsers did (on: everyone, off: nobody).
+ */
+export const effectiveUserVisibility = (server: { publicUsers: boolean; userVisibility?: UserVisibility }) =>
+  server.userVisibility ?? (server.publicUsers ? UserVisibility.Everyone : UserVisibility.Nobody);
+
 /** FL-865: one schema for the setting and the server config the apps read, so both name the same enum. */
 export const UserVisibilitySchema = z
   .enum(UserVisibility)

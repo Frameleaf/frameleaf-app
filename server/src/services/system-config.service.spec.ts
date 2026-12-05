@@ -543,12 +543,6 @@ describe(SystemConfigService.name, () => {
   let sut: SystemConfigService;
   let mocks: ServiceMocks;
 
-  /** FL-865: a config file that names neither sharing-list setting keeps the old default, everyone. */
-  const fromFile = (config: SystemConfig) => {
-    const mapped = mapConfig(config);
-    return { ...mapped, server: { ...mapped.server, userVisibility: UserVisibility.Everyone } };
-  };
-
   const configWrites = () =>
     mocks.systemMetadata.set.mock.calls
       .filter(([key]) => key === SystemMetadataKey.SystemConfig)
@@ -819,14 +813,6 @@ describe(SystemConfigService.name, () => {
         server: { userVisibility: UserVisibility.Nobody },
       });
 
-      // the migration never reaches a config file, so one that names neither keeps the old default
-      for (const file of [{}, { server: {} }]) {
-        mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify(file));
-        await expect(sut.getAdminConfig()).resolves.toMatchObject({
-          server: { userVisibility: UserVisibility.Everyone },
-        });
-      }
-
       mocks.systemMetadata.readFile.mockResolvedValue(
         JSON.stringify({ server: { userVisibility: UserVisibility.SharedWith } }),
       );
@@ -881,7 +867,7 @@ describe(SystemConfigService.name, () => {
       mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
       mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify(partialConfig));
 
-      await expect(sut.getAdminConfig()).resolves.toEqual(fromFile(updatedConfig));
+      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(updatedConfig));
 
       expect(mocks.systemMetadata.readFile).toHaveBeenCalledWith('immich-config.json');
     });
@@ -974,7 +960,7 @@ describe(SystemConfigService.name, () => {
       `;
       mocks.systemMetadata.readFile.mockResolvedValue(partialConfig);
 
-      await expect(sut.getAdminConfig()).resolves.toEqual(fromFile(updatedConfig));
+      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(updatedConfig));
 
       expect(mocks.systemMetadata.readFile).toHaveBeenCalledWith('immich-config.yaml');
     });
@@ -983,7 +969,7 @@ describe(SystemConfigService.name, () => {
       mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
       mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({}));
 
-      await expect(sut.getAdminConfig()).resolves.toEqual(fromFile(defaults));
+      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(defaults));
 
       expect(mocks.systemMetadata.readFile).toHaveBeenCalledWith('immich-config.json');
     });

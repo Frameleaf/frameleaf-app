@@ -191,7 +191,11 @@
 
   // FL-865: "Who people can see when sharing" (prototype People.jsx), saved with the same Save. The older
   // publicUsers switch is kept in step: on only while everyone is listed.
-  const visibility = $derived(settingsDraft?.draft.server.userVisibility ?? UserVisibility.SharedWith);
+  // A config file approved before this setting leaves it unset: publicUsers still decides.
+  const visibility = $derived(
+    settingsDraft?.draft.server.userVisibility ??
+      (settingsDraft?.draft.server.publicUsers ? UserVisibility.Everyone : UserVisibility.Nobody),
+  );
   const setVisibility = (value: string) => {
     const draft = settingsDraft?.draft;
     if (!draft) {
