@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
+import { randomUUID } from 'node:crypto';
 import { AssetDevelopRevisionKind, AssetDevelopRevisionStatus } from 'src/dtos/asset-develop.dto.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
@@ -570,6 +571,57 @@ describe('generative edit masks (FL-871)', () => {
         model: 'Qwen-Image-2.1',
       }),
     ).resolves.toBe(false);
+  });
+
+  it('discards a generative try with its edit, but never the working version or one still being made (FL-945)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const tryVersion = await generativeVersion(sut, asset.id, user.id);
+    await sut.createGenerativeEdit({ ...edit(asset.id, user.id, tryVersion.id, sha('b')), params: {} }, []);
+
+    const queued: string[][] = [];
+    const queue = (files: string[]) => {
+      queued.push(files);
+      return Promise.resolve();
+    };
+    // still being made
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBe('in-use');
+    // a version to put back that is not rendered yet does not matter while another version is current: it is kept
+    await expect(sut.setCurrent(asset.id, tryVersion.id, [randomUUID()])).resolves.toBe('kept');
+    await expect(sut.setCurrent(asset.id, tryVersion.id, [])).resolves.toBe('kept');
+    await sut.update(tryVersion.id, {
+      status: AssetDevelopRevisionStatus.Rendered,
+      masterPath: '/thumbs/try.png',
+      previewPath: '/thumbs/try.jpg',
+    });
+    // the working version
+    await sut.setCurrent(asset.id, tryVersion.id);
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBe('in-use');
+    // put back only while a try is current: with the try current it is, with the original current nothing changes
+    await expect(sut.setCurrent(asset.id, null, [tryVersion.id])).resolves.toBe(true);
+    await expect(sut.setCurrent(asset.id, tryVersion.id, [tryVersion.id])).resolves.toBe('kept');
+    // a version to put back that is gone does not matter while another version is current: it is kept
+    await expect(sut.setCurrent(asset.id, randomUUID(), [tryVersion.id])).resolves.toBe('kept');
+    await expect(sut.get(tryVersion.id)).resolves.toMatchObject({ isCurrent: false });
+
+    // a failure to queue its files keeps the try for another attempt
+    await expect(
+      sut.deleteGenerativeTry(asset.id, tryVersion.id, () => Promise.reject(new Error('queue down'))),
+    ).rejects.toThrow('queue down');
+    await expect(sut.get(tryVersion.id)).resolves.toMatchObject({ id: tryVersion.id });
+
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toEqual([
+      '/thumbs/try.jpg',
+      '/thumbs/try.png',
+    ]);
+    expect(queued).toEqual([['/thumbs/try.jpg', '/thumbs/try.png']]);
+    await expect(sut.get(tryVersion.id)).resolves.toBeUndefined();
+    await expect(sut.getGenerativeEditOfRevision(tryVersion.id)).resolves.toBeUndefined();
+    // asked again once it is gone: missing, not in use
+    await expect(sut.deleteGenerativeTry(asset.id, tryVersion.id, queue)).resolves.toBe('missing');
+    // a removed version is never made current
+    await expect(sut.setCurrent(asset.id, tryVersion.id)).resolves.toBe(false);
   });
 
   it('waits for a cleanup in progress and refuses an edit whose mask it released', async () => {

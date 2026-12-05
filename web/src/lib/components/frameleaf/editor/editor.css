@@ -1492,6 +1492,12 @@
   position: absolute;
   inset: 28px;
 }
+/* FL-945: a Generate result, shown on its own until it is saved or discarded. */
+.ed-generate-result {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 /* FL-115: the video under restoration, so "Use current frame" reads its playhead. */
 .ed-restore-source {
   width: 100%;

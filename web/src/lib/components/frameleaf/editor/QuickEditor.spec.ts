@@ -4,7 +4,12 @@ import {
   AssetTypeEnum,
   DynamicRange,
   cancelAssetDevelopRender,
+  createAssetGenerativeEdit,
+  deleteAssetGenerativeEdit,
   getAssetDevelop,
+  getAssetGenerativeEdit,
+  getAssetGenerativeEdits,
+  revertAssetDevelop,
   getAssetEdits,
   getVideoEditVersions,
   previewAssetDevelop,
@@ -46,6 +51,11 @@ vi.mock('@frameleaf/sdk', async () => {
     getDevelopPresets: vi.fn().mockResolvedValue([]),
     getAssetDevelopExports: vi.fn().mockResolvedValue([]),
     getVideoEditVersions: vi.fn().mockResolvedValue([]),
+    getAssetGenerativeEdits: vi.fn().mockResolvedValue({ generativeDestinations: [], edits: [] }),
+    createAssetGenerativeEdit: vi.fn(),
+    getAssetGenerativeEdit: vi.fn(),
+    cancelAssetGenerativeEdit: vi.fn(),
+    deleteAssetGenerativeEdit: vi.fn().mockResolvedValue(undefined),
     getAssetEdits: vi.fn().mockResolvedValue({
       assetId: 'asset',
       edits: [],
@@ -399,6 +409,54 @@ describe('QuickEditor', () => {
     const sent = vi.mocked(saveAssetDevelop).mock.calls[0][0].assetDevelopSaveDto;
     expect(sent.recipe).toMatchObject({ version: 1 });
     expect(sent.recipe).not.toHaveProperty('future');
+  });
+
+  it('goes on from an older Generate version made current, showing it as made (FL-945)', async () => {
+    const current = revision({ id: 'recipe-current', assetId: photo.id, isCurrent: true });
+    const generated = revision({
+      id: 'gen-older',
+      assetId: photo.id,
+      kind: AssetDevelopRevisionKind.External,
+      status: AssetDevelopRevisionStatus.Rendered,
+      hasPreview: true,
+      isCurrent: false,
+    });
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: current.id,
+      revisions: [current, generated],
+    });
+    vi.mocked(revertAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: generated.id,
+      revisions: [
+        { ...current, isCurrent: false },
+        { ...generated, isCurrent: true },
+      ],
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 600,
+      bottom: 400,
+      width: 600,
+      height: 400,
+      toJSON: () => ({}),
+    });
+    render(QuickEditor, { asset: photo, onClose: vi.fn() });
+    await ready();
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_tool_versions' }));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: /frameleaf_editor_manage_versions/ }));
+    // Original's comes first; the older Generate version's is the last one (the current version has none)
+    const makeCurrentButtons = await screen.findAllByRole('button', { name: /frameleaf_editor_make_current/ });
+    await fireEvent.click(makeCurrentButtons.at(-1)!);
+    await waitFor(() =>
+      expect(document.querySelector<HTMLImageElement>('.ed-frame.after img')?.getAttribute('src')).toContain(
+        'gen-older',
+      ),
+    );
   });
 
   it('does not retry a Save transport failure', async () => {
@@ -980,12 +1038,145 @@ describe('QuickEditor', () => {
 
       await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_generate' }));
       const panel = screen.getByRole('tabpanel', { name: 'frameleaf_editor_tool_generate' });
+      await fireEvent.click(within(panel).getByRole('tab', { name: 'frameleaf_generate_mode_redact' }));
       expect(within(panel).getByRole('radio', { name: 'frameleaf_editor_redact_style_blur' })).toBeChecked();
       await fireEvent.click(within(panel).getByRole('radio', { name: 'frameleaf_editor_redact_style_solid' }));
       expect(within(panel).getByRole('radio', { name: 'frameleaf_editor_redact_style_solid' })).toBeChecked();
       // nothing painted yet: nothing to undo or clear
       expect(within(panel).getByRole('button', { name: /frameleaf_editor_redact_undo/ })).toBeDisabled();
       expect(within(panel).getByText('frameleaf_editor_redact_share_note')).toBeInTheDocument();
+    });
+
+    it('makes a Describe edit on this server and saves the result as the working version (FL-945)', async () => {
+      vi.mocked(getAssetGenerativeEdits).mockResolvedValue({
+        generativeDestinations: [
+          { destination: 'local', destinationId: null, available: true, reason: null },
+          { destination: 'cloud', destinationId: null, available: false, reason: 'not-set-up' },
+        ],
+        edits: [],
+      });
+      const edit = {
+        id: 'edit-1',
+        assetId: photo.id,
+        revisionId: 'generated',
+        mode: 'instruct',
+        prompt: 'Make the water bluer',
+        seed: 7,
+        model: null,
+        destination: null,
+        referenceAssetId: null,
+        cloudJobId: null,
+        createdAt: '2026-12-04T12:00:00.000Z',
+        revision: revision({ id: 'generated', status: AssetDevelopRevisionStatus.Queued }),
+      };
+      vi.mocked(createAssetGenerativeEdit).mockResolvedValue(edit);
+      vi.mocked(getAssetGenerativeEdit).mockResolvedValue({
+        ...edit,
+        model: 'Qwen-Image-2.1',
+        destination: 'local',
+        // a generative version is made outside the recipe renderer, like an external one
+        revision: revision({
+          id: 'generated',
+          status: AssetDevelopRevisionStatus.Rendered,
+          label: 'Make the water bluer',
+          kind: AssetDevelopRevisionKind.External,
+          hasPreview: true,
+        }),
+      });
+      vi.mocked(revertAssetDevelop).mockResolvedValue({
+        assetId: photo.id,
+        currentRevisionId: 'generated',
+        revisions: [],
+      });
+      // a stage with a size, so the photo is drawn on it
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 600,
+        bottom: 400,
+        width: 600,
+        height: 400,
+        toJSON: () => ({}),
+      });
+      render(QuickEditor, { asset: photo, onClose: vi.fn() });
+      await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
+
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_generate' }));
+      const panel = screen.getByRole('tabpanel', { name: 'frameleaf_editor_tool_generate' });
+      await waitFor(() => expect(within(panel).getByText('frameleaf_generate_runs_local')).toBeInTheDocument());
+      const button = within(panel).getByRole('button', { name: /frameleaf_generate_action_describe/ });
+      expect(button).toBeDisabled();
+      await fireEvent.click(within(panel).getByRole('button', { name: 'frameleaf_generate_example_water' }));
+      expect(button).toBeEnabled();
+      await fireEvent.click(button);
+
+      expect(createAssetGenerativeEdit).toHaveBeenCalledWith({
+        id: photo.id,
+        assetGenerativeEditCreateDto: expect.objectContaining({
+          mode: 'instruct',
+          prompt: 'frameleaf_generate_example_water',
+          seed: expect.any(Number),
+        }),
+      });
+      await waitFor(
+        () => expect(within(panel).getByRole('button', { name: /frameleaf_generate_save/ })).toBeInTheDocument(),
+        { timeout: 4000 },
+      );
+      expect(screen.getByRole('img', { name: 'Make the water bluer' })).toBeInTheDocument();
+      await fireEvent.click(within(panel).getByRole('button', { name: /frameleaf_generate_save/ }));
+      await waitFor(() =>
+        expect(revertAssetDevelop).toHaveBeenCalledWith({
+          id: photo.id,
+          assetDevelopRevertDto: { revisionId: 'generated' },
+        }),
+      );
+      // the kept try stays; there were no others to remove
+      expect(deleteAssetGenerativeEdit).not.toHaveBeenCalled();
+      // the stage goes on from the saved version's own pixels, not the original's
+      await waitFor(() =>
+        expect(document.querySelector<HTMLImageElement>('.ed-frame.after img')?.getAttribute('src')).toContain(
+          'generated',
+        ),
+      );
+
+      // a second edit, discarded: the working version goes back to the saved one and the try is removed
+      vi.mocked(createAssetGenerativeEdit).mockResolvedValue({ ...edit, id: 'edit-2', revisionId: 'second' });
+      vi.mocked(getAssetGenerativeEdit).mockResolvedValue({
+        ...edit,
+        id: 'edit-2',
+        revisionId: 'second',
+        revision: revision({ id: 'second', status: AssetDevelopRevisionStatus.Rendered, label: 'Second' }),
+      });
+      await fireEvent.click(within(panel).getByRole('button', { name: 'frameleaf_generate_example_mist' }));
+      await fireEvent.click(within(panel).getByRole('button', { name: /frameleaf_generate_action_describe/ }));
+      await waitFor(
+        () => expect(within(panel).getByRole('button', { name: 'frameleaf_generate_discard' })).toBeInTheDocument(),
+        { timeout: 4000 },
+      );
+      await fireEvent.click(within(panel).getByRole('button', { name: 'frameleaf_generate_discard' }));
+      await waitFor(() => expect(deleteAssetGenerativeEdit).toHaveBeenCalledWith({ id: photo.id, editId: 'edit-2' }));
+    });
+
+    it('says what is needed when neither this server nor Frameleaf Cloud can make edits (FL-945)', async () => {
+      vi.mocked(getAssetGenerativeEdits).mockResolvedValue({
+        generativeDestinations: [
+          { destination: 'local', destinationId: null, available: false, reason: 'below-vram-floor' },
+          { destination: 'cloud', destinationId: null, available: false, reason: 'not-set-up' },
+        ],
+        edits: [],
+      });
+      render(QuickEditor, { asset: photo, onClose: vi.fn() });
+      await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
+
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_generate' }));
+      const panel = screen.getByRole('tabpanel', { name: 'frameleaf_editor_tool_generate' });
+      const alert = await within(panel).findByRole('alert');
+      expect(alert).toHaveTextContent('frameleaf_generate_cant_here');
+      expect(within(alert).getByRole('link', { name: 'frameleaf_generate_set_up_cloud' })).toBeInTheDocument();
+      await fireEvent.click(within(panel).getByRole('button', { name: 'frameleaf_generate_example_water' }));
+      expect(within(panel).getByRole('button', { name: /frameleaf_generate_action_describe/ })).toBeDisabled();
     });
 
     it('opens Masks from the Adjust panel, keeps Adjust selected and returns to it', async () => {

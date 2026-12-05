@@ -7944,6 +7944,14 @@ export type CloudMlJobEstimateResponseDto = {
     upscale: (CloudMlJobUpscaleDto) | null;
     workload: MlWorkload;
 };
+export type AssetGenerativeSubjectDto = {
+    /** The photo to take the subject from */
+    referenceAssetId: string;
+    /** Where it was tapped, as a fraction of the photo width */
+    x: number;
+    /** Where it was tapped, as a fraction of the photo height */
+    y: number;
+};
 export type AssetDevelopImportDto = {
     /** The export this file was developed from */
     exportId?: string;
@@ -7972,6 +7980,8 @@ export type AssetDevelopPreviewDto = {
     size?: number;
 };
 export type AssetDevelopRevertDto = {
+    /** FL-945: change the working version only while one of these versions is it; otherwise nothing changes, so a version made current elsewhere meanwhile is kept */
+    onlyIfCurrent?: string[];
     /** Rendered revision to make current again; omitted, the original becomes current */
     revisionId?: string;
 };
@@ -31552,6 +31562,34 @@ export function estimateAssetGenerativeEdit({ id, assetGenerativeEditEstimateDto
         method: "POST",
         body: assetGenerativeEditEstimateDto
     })));
+}
+/**
+ * Cut out a subject to bring in
+ */
+export function cutAssetGenerativeSubject({ id, assetGenerativeSubjectDto }: {
+    id: string;
+    assetGenerativeSubjectDto: AssetGenerativeSubjectDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: AssetDevelopArtifactResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/develop/generative/subject`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: assetGenerativeSubjectDto
+    })));
+}
+/**
+ * Discard a generative edit
+ */
+export function deleteAssetGenerativeEdit({ editId, id }: {
+    editId: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/develop/generative/${encodeURIComponent(editId)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
 }
 /**
  * Get a generative edit

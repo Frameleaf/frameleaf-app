@@ -36,6 +36,10 @@
   import MaskOverlay from '$lib/components/frameleaf/editor/MaskOverlay.svelte';
   import RedactOverlay from '$lib/components/frameleaf/editor/RedactOverlay.svelte';
   import RedactPanel from '$lib/components/frameleaf/editor/RedactPanel.svelte';
+  import GenerateExtendStage from '$lib/components/frameleaf/editor/GenerateExtendStage.svelte';
+  import GeneratePanel from '$lib/components/frameleaf/editor/GeneratePanel.svelte';
+  import GeneratePlaceOverlay from '$lib/components/frameleaf/editor/GeneratePlaceOverlay.svelte';
+  import { GenerateSession } from '$lib/components/frameleaf/editor/generate-session.svelte';
   import MaskPanel from '$lib/components/frameleaf/editor/MaskPanel.svelte';
   import PresetStrip from '$lib/components/frameleaf/editor/PresetStrip.svelte';
   import RestorationCompare from '$lib/components/frameleaf/editor/RestorationCompare.svelte';
@@ -145,6 +149,7 @@
     saveAssetDevelop,
     type AssetDevelopResponseDto,
     type AssetDevelopRevisionResponseDto,
+    type AssetGenerativeEditResponseDto,
     type AssetResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
@@ -315,7 +320,10 @@
           const after = next.revisions.find((revision) => revision.id === before.id);
           if (after?.status === AssetDevelopRevisionStatus.Rendered) {
             saveChangedCurrent = true;
-            toastManager.primary($t('frameleaf_editor_version_rendered', { values: { revision: after.revision } }));
+            // a Generate try is shown in its panel; it is a version only once saved
+            if (!(tool === 'generate' && after.software === 'Frameleaf Generate')) {
+              toastManager.primary($t('frameleaf_editor_version_rendered', { values: { revision: after.revision } }));
+            }
           } else if (after?.status === AssetDevelopRevisionStatus.Failed) {
             toastManager.danger(
               $t('frameleaf_editor_version_failed', { values: { revision: after.revision, error: after.error ?? '' } }),
@@ -377,6 +385,7 @@
   });
 
   onDestroy(() => {
+    generate.dispose();
     destroyed = true;
     stopFollowing?.();
     previewAbort?.abort();
@@ -569,7 +578,76 @@
   const filterInfo = $derived(cssFilterFor(recipe));
   const rect = $derived(dragRect ?? recipe.crop);
   const cropping = $derived(tool === 'crop');
-  const source = $derived({ w: asset.width || 16, h: asset.height || 9 });
+  /** The Generate version saved last, until the versions are read again. */
+  let savedGenerated = $state<AssetDevelopRevisionResponseDto | null>(null);
+  /**
+   * The version the editor goes on from when its pixels are not the original's (made by Generate or another app): the
+   * stage shows it as made, at its own size, also after the editor is opened again.
+   */
+  const externalBase = $derived(
+    [savedGenerated, ...(develop?.revisions ?? [])].find(
+      (revision) =>
+        !!sourceRevisionId &&
+        revision?.id === sourceRevisionId &&
+        revision.kind === AssetDevelopRevisionKind.External &&
+        revision.hasPreview,
+    ) ?? null,
+  );
+  const serverShown = $derived((!identityTone || hdrEditing) && !!serverPreview && (previewMatches || hdrEditing));
+  // ponytail: an External base is shown as made; adjusting on top of it still renders from the original
+  const baseShown = $derived(!!externalBase && !serverShown && !showingOriginal);
+  const source = $derived(
+    baseShown && externalBase?.width && externalBase.height
+      ? { w: externalBase.width, h: externalBase.height }
+      : { w: asset.width || 16, h: asset.height || 9 },
+  );
+
+  /* Generate (FL-945) ------------------------------------------------------ */
+  // svelte-ignore state_referenced_locally
+  const generate = new GenerateSession({ id: asset.id, width: asset.width ?? 0, height: asset.height ?? 0 }, () =>
+    follow(),
+  );
+  let generateOpen = false;
+  $effect(() => {
+    const open = tool === 'generate' && !isVideo;
+    if (open && !generateOpen) {
+      generate.load().catch((error: unknown) => handleError(error, $t('frameleaf_generate_error')));
+    }
+    if (!open && generateOpen) {
+      // another tool: a try still running is stopped, and tries that were not saved are discarded once it ends, so
+      // none stays the working version
+      generate.close().catch((error: unknown) => handleError(error, $t('frameleaf_generate_error')));
+    }
+    generateOpen = open;
+  });
+  /** A try kept by Save: it is the working version, and this editor goes on from it. */
+  const generatedSaved = (edit: AssetGenerativeEditResponseDto) => {
+    savedGenerated = edit.revision ?? null;
+    ownRevisionIds.add(edit.revisionId);
+    baseCurrentRevisionId = edit.revisionId;
+    saveChangedCurrent = true;
+    if (edit.revision) {
+      loadRevision(edit.revision);
+    }
+    toastManager.primary(
+      $t('frameleaf_generate_saved', { values: { name: edit.revision?.label || $t('frameleaf_generate_result') } }),
+    );
+  };
+  const saveGenerated = async () => {
+    try {
+      const edit = await generate.save();
+      if (edit) {
+        generatedSaved(edit);
+      }
+    } catch (error) {
+      handleError(error, $t('frameleaf_generate_error'));
+    }
+  };
+  const generateResult = $derived(
+    tool === 'generate' && generate.phase === 'result' && generate.shownEdit?.revision
+      ? generate.shownEdit.revision
+      : null,
+  );
   const frame = $derived.by(() => {
     if (!stage.w || !stage.h) {
       return null;
@@ -638,11 +716,15 @@
       ? `left:${rect.x * frame.fw}px;top:${rect.y * frame.fh}px;width:${rect.w * frame.fw}px;height:${rect.h * frame.fh}px`
       : '',
   );
-  const afterSrc = $derived(
-    (!identityTone || hdrEditing) && serverPreview && (previewMatches || hdrEditing)
-      ? serverPreview.url
-      : originalPreviewUrl,
-  );
+  const afterSrc = $derived.by(() => {
+    if (serverShown && serverPreview) {
+      return serverPreview.url;
+    }
+    if (externalBase) {
+      return developFileUrl(asset.id, externalBase.id, AssetDevelopFileKind.Preview, externalBase.renderedAt);
+    }
+    return originalPreviewUrl;
+  });
   const cropFrame = $derived(
     frame
       ? { width: frame.fw, height: frame.fh, left: stage.w / 2 - frame.fw / 2, top: stage.h / 2 - frame.fh / 2 }
@@ -1061,6 +1143,10 @@
       develop = await revertAssetDevelop({ id: asset.id, assetDevelopRevertDto: { revisionId: revision?.id } });
       baseCurrentRevisionId = develop.currentRevisionId ?? null;
       saveChangedCurrent = true;
+      // a version made by Generate or another app has no settings to load, but the stage goes on from it, as made
+      if (revision?.kind === AssetDevelopRevisionKind.External) {
+        loadRevision(revision);
+      }
       toastManager.primary(
         revision
           ? $t('frameleaf_editor_version_made_current', { values: { revision: revision.revision } })
@@ -1550,8 +1636,8 @@
           <button
             type="button"
             class="ed-tool primary labelled"
-            disabled={saving || !!developError || !!studioAfter}
-            onclick={() => saveVersion()}
+            disabled={saving || !!developError || !!studioAfter || generate.phase === 'working'}
+            onclick={() => (generateResult ? saveGenerated() : saveVersion())}
             title={$t('frameleaf_editor_save_version_title')}
           >
             <span>{saving ? $t('frameleaf_editor_saving') : $t('frameleaf_editor_save_version')}</span>
@@ -1573,6 +1659,40 @@
               <div class="ed-restore-stage" aria-label={$t('frameleaf_editor_version_compare_stage')}>
                 <RestorationCompare {...versionCompare} alt={asset.originalFileName} />
               </div>
+            {:else if generateResult}
+              {@const after = developFileUrl(
+                asset.id,
+                generateResult.id,
+                AssetDevelopFileKind.Preview,
+                generateResult.renderedAt,
+              )}
+              <div class="ed-restore-stage" aria-label={$t('frameleaf_generate_result_stage')}>
+                <!-- the top bar's Compare, held, shows the original in either view; the view comes back on release -->
+                {#if generate.compare && !before}
+                  <RestorationCompare
+                    before={originalPreviewUrl}
+                    {after}
+                    isVideo={false}
+                    beforeLabel={$t('frameleaf_editor_version_original')}
+                    afterLabel={generateResult.label ?? $t('frameleaf_generate_result')}
+                    alt={asset.originalFileName}
+                  />
+                {:else}
+                  <img
+                    class="ed-generate-result"
+                    src={before ? originalPreviewUrl : after}
+                    alt={before ? asset.originalFileName : (generateResult.label ?? asset.originalFileName)}
+                  />
+                {/if}
+              </div>
+            {:else if tool === 'generate' && generate.mode === 'extend' && generate.box && generate.box.grows !== 'none' && generate.target && !before}
+              <GenerateExtendStage
+                src={afterSrc}
+                alt={asset.originalFileName}
+                box={generate.box}
+                aspect={generate.target}
+                bind:offset={generate.offset}
+              />
             {:else if frame}
               {#if split}
                 <div class="ed-frame before" style={frameStyle('before')} aria-hidden="true">
@@ -1591,7 +1711,10 @@
                     style={mediaStyle(before)}
                     onload={() => (imageTick += 1)}
                   />
-                  {#if tool === 'generate' && recipe.version === RECIPE_VERSION && !before && !split}
+                  {#if tool === 'generate' && generate.mode === 'move' && generate.subject && generate.phase !== 'result' && !before && !split}
+                    <GeneratePlaceOverlay bind:place={generate.place} style={mediaStyle(true)} />
+                  {/if}
+                  {#if tool === 'generate' && generate.mode === 'redact' && recipe.version === RECIPE_VERSION && !before && !split}
                     <RedactOverlay
                       redactions={recipe.redactions}
                       radius={redactRadius}
@@ -1850,22 +1973,32 @@
               onChange={(masks) => change({ masks })}
             />
           {:else if tool === 'generate' && recipe.version === RECIPE_VERSION}
-            <RedactPanel
-              redactions={recipe.redactions}
-              bind:style={redactStyle}
-              bind:strength={redactStrength}
-              bind:radius={redactRadius}
-              full={redactFull}
-              onUndo={() => {
-                redactFull = false;
-                change({ redactions: undoRedactStroke(recipe.redactions) });
-              }}
-              onClear={() => {
-                redactFull = false;
-                // an area drawn as a region in another app has no strokes here, so it stays
-                change({ redactions: recipe.redactions.filter((item) => item.strokes.length === 0) });
-              }}
-            />
+            <GeneratePanel
+              session={generate}
+              fileName={asset.originalFileName}
+              currentRevisionId={develop?.currentRevisionId ?? null}
+              onSaved={generatedSaved}
+            >
+              {#snippet redact()}
+                <RedactPanel
+                  embedded
+                  redactions={recipe.redactions}
+                  bind:style={redactStyle}
+                  bind:strength={redactStrength}
+                  bind:radius={redactRadius}
+                  full={redactFull}
+                  onUndo={() => {
+                    redactFull = false;
+                    change({ redactions: undoRedactStroke(recipe.redactions) });
+                  }}
+                  onClear={() => {
+                    redactFull = false;
+                    // an area drawn as a region in another app has no strokes here, so it stays
+                    change({ redactions: recipe.redactions.filter((item) => item.strokes.length === 0) });
+                  }}
+                />
+              {/snippet}
+            </GeneratePanel>
           {:else if tool === 'enhance'}
             <RestorationPanel
               title={$t('frameleaf_editor_tool_enhance')}

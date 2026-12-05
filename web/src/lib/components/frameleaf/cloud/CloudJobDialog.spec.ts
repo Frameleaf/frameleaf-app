@@ -286,3 +286,28 @@ describe('CloudJobDialog: photo upscale under the 64 MP output cap (FC-46)', () 
     await vi.waitFor(() => expect(onDismissed).toHaveBeenCalledOnce());
   });
 });
+
+describe('CloudJobDialog: removed without a job (FL-945)', () => {
+  const props = {
+    open: true,
+    title: 'Generate on Frameleaf Cloud',
+    request: {
+      assetId: 'asset-1',
+      purpose: CloudMlJobPurpose.Restoration,
+      stage: CloudMlJobStage.Full,
+      destinationId: 'cloud-1',
+    },
+  };
+
+  it('counts as dismissed when asked to, and only then', async () => {
+    const onDismissed = vi.fn();
+    const asked = render(CloudJobDialog, { ...props, onDismissed, dismissOnDestroy: true });
+    asked.unmount();
+    expect(onDismissed).toHaveBeenCalledTimes(1);
+
+    const quiet = vi.fn();
+    const plain = render(CloudJobDialog, { ...props, onDismissed: quiet });
+    plain.unmount();
+    expect(quiet).not.toHaveBeenCalled();
+  });
+});

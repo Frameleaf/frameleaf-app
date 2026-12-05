@@ -32,6 +32,7 @@ import {
   AssetGenerativeEditListResponseDto,
   AssetGenerativeEditParamDto,
   AssetGenerativeEditResponseDto,
+  AssetGenerativeSubjectDto,
 } from 'src/dtos/asset-develop.dto.js';
 import { CloudMlJobEstimateResponseDto } from 'src/dtos/cloud-ml-job.dto.js';
 import { ApiTag, Permission, RouteKey } from 'src/enum.js';
@@ -217,6 +218,32 @@ export class AssetDevelopController {
     return this.service.estimateGenerativeEdit(auth, id, dto);
   }
 
+  @Post(':id/develop/generative/subject')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @Endpoint({
+    summary: 'Cut out a subject to bring in',
+    description:
+      'FL-945: the person or thing tapped on another photo, for a Move in edit of this one. The cut-out is made on this server (or a computer at home), never on Frameleaf Cloud, and stored as a mask artifact of this photo covering the other one; name it as `referenceMaskArtifactId`. The other photo must be one the person can see and not Locked.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  async cutAssetGenerativeSubject(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: AssetGenerativeSubjectDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AssetDevelopArtifactResponseDto> {
+    // a request that is gone stops the cut-out, so no mask is stored for it
+    const controller = new AbortController();
+    const abandon = () => controller.abort();
+    res.once('close', abandon);
+    if (res.destroyed) abandon();
+    try {
+      return await this.service.cutGenerativeSubject(auth, id, dto, controller.signal);
+    } finally {
+      res.removeListener('close', abandon);
+    }
+  }
+
   @Get(':id/develop/generative')
   @Authenticated({ permission: Permission.AssetEditCreate })
   @Endpoint({
@@ -244,6 +271,22 @@ export class AssetDevelopController {
     @Param() { id, editId }: AssetGenerativeEditParamDto,
   ): Promise<AssetGenerativeEditResponseDto> {
     return this.service.getGenerativeEdit(auth, id, editId);
+  }
+
+  @Delete(':id/develop/generative/:editId')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Discard a generative edit',
+    description:
+      'FL-945: removes a generative try for good, its version and what it asked for, when it is not the working version and nothing is still making it (409 `generative-try-in-use` otherwise). The original is never touched.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  deleteAssetGenerativeEdit(
+    @Auth() auth: AuthDto,
+    @Param() { id, editId }: AssetGenerativeEditParamDto,
+  ): Promise<void> {
+    return this.service.deleteGenerativeEdit(auth, id, editId);
   }
 
   @Post(':id/develop/generative/:editId/cancel')

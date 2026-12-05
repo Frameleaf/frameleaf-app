@@ -44,6 +44,12 @@ import { authStub } from 'test/fixtures/auth.stub.js';
 import { getForGenerateThumbnail } from 'test/mappers.js';
 import { ServiceMocks, getMocks } from 'test/utils.js';
 
+vi.mock('src/utils/ml-destination.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/utils/ml-destination.js')>()),
+  homeMlDestinationId: vi.fn().mockResolvedValue('home'),
+  selectMlDestination: vi.fn().mockResolvedValue({ workload: 'studio-ai', endpoint: { url: 'http://ml' } }),
+}));
+
 vi.mock('src/utils/darktable-renderer.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('src/utils/darktable-renderer.js')>()),
   renderDarktable: vi.fn(),
@@ -129,7 +135,7 @@ describe(AssetDevelopService.name, () => {
         .mockImplementation((id: string, patch: Partial<AssetDevelopRevision>) =>
           Promise.resolve(revisionStub({ id, ...patch })),
         ),
-      setCurrent: vi.fn().mockResolvedValue(void 0),
+      setCurrent: vi.fn().mockResolvedValue(true),
       recoverBatchImports: vi.fn(),
       failBatchRender: vi.fn(),
       reserveBatchMaster: vi.fn(),
@@ -155,6 +161,7 @@ describe(AssetDevelopService.name, () => {
       clearCancelledGenerativeMaster: vi.fn().mockResolvedValue(true),
       attachCloudGenerativeMaster: vi.fn().mockResolvedValue(true),
       settleCloudGenerative: vi.fn().mockResolvedValue(true),
+      deleteGenerativeTry: vi.fn().mockResolvedValue([]),
       addArtifact: vi.fn().mockResolvedValue(true),
       releaseArtifacts: vi.fn().mockResolvedValue([]),
       syncUsage: vi.fn().mockResolvedValue(true),
@@ -652,7 +659,7 @@ describe(AssetDevelopService.name, () => {
   describe('revert', () => {
     it('makes the original current when no revision is named', async () => {
       await sut.revert(authStub.user1, asset.id, {});
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null);
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, undefined);
       expect(mocks.event.emit).toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
     });
 
@@ -667,7 +674,36 @@ describe(AssetDevelopService.name, () => {
         revisionStub({ id: 'rev', assetId: asset.id, status: AssetDevelopRevisionStatus.Rendered }),
       );
       await sut.revert(authStub.user1, asset.id, { revisionId: 'rev' });
-      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'rev');
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, 'rev', undefined);
+    });
+
+    it('changes nothing when the version was removed meanwhile (FL-945)', async () => {
+      developRepository.get.mockResolvedValue(
+        revisionStub({ id: 'rev', assetId: asset.id, status: AssetDevelopRevisionStatus.Rendered }),
+      );
+      developRepository.setCurrent.mockResolvedValue(false);
+      await expect(sut.revert(authStub.user1, asset.id, { revisionId: 'rev' })).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
+    });
+
+    it('keeps a version made current elsewhere when asked to change only while a try is current (FL-945)', async () => {
+      developRepository.setCurrent.mockResolvedValue('kept');
+      await sut.revert(authStub.user1, asset.id, { onlyIfCurrent: ['try'] });
+      expect(developRepository.setCurrent).toHaveBeenCalledWith(asset.id, null, ['try']);
+      // the version to put back was removed or requeued meanwhile: decided under the lock, not refused up front
+      developRepository.get.mockResolvedValue(
+        revisionStub({ id: 'requeued', assetId: asset.id, status: AssetDevelopRevisionStatus.Queued }),
+      );
+      await sut.revert(authStub.user1, asset.id, { revisionId: 'requeued', onlyIfCurrent: ['try'] });
+      expect(developRepository.setCurrent).toHaveBeenLastCalledWith(asset.id, 'requeued', ['try']);
+      // but never made current when it is not rendered
+      developRepository.setCurrent.mockResolvedValue('not-rendered');
+      await expect(
+        sut.revert(authStub.user1, asset.id, { revisionId: 'requeued', onlyIfCurrent: ['try'] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetDevelopCurrentChanged', { assetId: asset.id });
     });
   });
 
@@ -2797,6 +2833,19 @@ describe(AssetDevelopService.name, () => {
           expect(result.edits[0].cloudJobId).toBe('cloud-job');
         });
 
+        it('never offers Frameleaf Cloud for a Locked photo (FL-945)', async () => {
+          mocks.asset.getById.mockResolvedValue({ ...asset, visibility: AssetVisibility.Locked } as never);
+
+          const result = await sut.listGenerativeEdits(authStub.user1, asset.id);
+
+          expect(result.generativeDestinations[1]).toEqual({
+            destination: 'cloud',
+            destinationId: DESTINATION,
+            available: false,
+            reason: 'kept-on-this-server',
+          });
+        });
+
         it('never renders a Cloud version before its edit arrives', async () => {
           developRepository.get.mockResolvedValue(
             revisionStub({
@@ -2828,6 +2877,79 @@ describe(AssetDevelopService.name, () => {
             AssetDevelopRevisionStatus.Cancelled,
             null,
           );
+        });
+
+        it('cuts out the tapped subject of another photo at home and keeps it as a mask of this one (FL-945)', async () => {
+          sut = new AssetDevelopService(
+            mocks.logger as never,
+            mocks.access as never,
+            mocks.asset as never,
+            mocks.assetJob as never,
+            developRepository as unknown as AssetDevelopRepository,
+            mocks.config as never,
+            mocks.crypto as never,
+            mocks.job as never,
+            mocks.media as never,
+            photoTools as unknown as PhotoToolsRepository,
+            mocks.storage as never,
+            mocks.systemMetadata as never,
+            mocks.mediaOperation as never,
+            mocks.machineLearning as never,
+            mocks.event as never,
+            cloud as never,
+            mocks.mlDestination as never,
+          );
+          const reference = '7c1f6a2b-1111-4222-8333-444455556666';
+          mocks.access.asset.checkOwnerAccess.mockImplementation((_user, ids) => Promise.resolve(new Set(ids)));
+          mocks.asset.getById.mockImplementation((id: string) =>
+            Promise.resolve({ ...asset, id, ...(id === reference && { ownerId: 'partner' }) } as never),
+          );
+          const matte = await sharp({
+            create: { width: 64, height: 48, channels: 3, background: { r: 0, g: 0, b: 0 } },
+          })
+            .composite([
+              {
+                input: await sharp({
+                  create: { width: 16, height: 16, channels: 3, background: { r: 255, g: 255, b: 255 } },
+                })
+                  .png()
+                  .toBuffer(),
+                left: 20,
+                top: 10,
+              },
+            ])
+            .png()
+            .toBuffer();
+          mocks.machineLearning.subjectMatte.mockImplementation(
+            async (_selection, frames, options, _signal, onFrame) => {
+              expect(frames).toHaveLength(1);
+              expect(options.points).toEqual([{ frame: 0, x: 0.4, y: 0.3, label: 1 }]);
+              // the worker makes a matte at most 512 pixels a side
+              expect(Math.max(options.matteWidth, options.matteHeight)).toBeLessThanOrEqual(512);
+              await onFrame(0, matte);
+            },
+          );
+          const upload = vi
+            .spyOn(sut, 'uploadArtifact')
+            .mockResolvedValue({ id: 'mask', kind: 'mask', width: 64, height: 48 } as never);
+
+          await expect(
+            sut.cutGenerativeSubject(authStub.user1, asset.id, { referenceAssetId: reference, x: 0.4, y: 0.3 }),
+          ).resolves.toMatchObject({ id: 'mask' });
+          expect(upload).toHaveBeenCalledWith(authStub.user1, asset.id, { kind: 'mask' }, expect.anything());
+        });
+
+        it('cuts nothing out of a Locked photo (FL-945)', async () => {
+          const reference = '7c1f6a2b-1111-4222-8333-444455556666';
+          mocks.access.asset.checkOwnerAccess.mockImplementation((_user, ids) => Promise.resolve(new Set(ids)));
+          mocks.asset.getById.mockImplementation((id: string) =>
+            Promise.resolve({ ...asset, id, ...(id === reference && { visibility: AssetVisibility.Locked }) } as never),
+          );
+
+          await expect(
+            sut.cutGenerativeSubject(authStub.user1, asset.id, { referenceAssetId: reference, x: 0.5, y: 0.5 }),
+          ).rejects.toBeInstanceOf(BadRequestException);
+          expect(mocks.machineLearning.subjectMatte).not.toHaveBeenCalled();
         });
 
         it('cancelling a Cloud edit stops its job and its version', async () => {
@@ -3008,6 +3130,32 @@ describe(AssetDevelopService.name, () => {
         await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Failed);
         expect(mocks.storage.createFile).not.toHaveBeenCalled();
       });
+    });
+
+    it('discards a try for good and deletes its files, but never the working version (FL-945)', async () => {
+      developRepository.getGenerativeEdit.mockResolvedValue(editStub());
+      developRepository.deleteGenerativeTry.mockImplementation(async (_assetId, _revisionId, queue) => {
+        await queue(['/thumbs/master.png', '/thumbs/preview.jpg']);
+        return ['/thumbs/master.png', '/thumbs/preview.jpg'];
+      });
+
+      await sut.deleteGenerativeEdit(authStub.user1, asset.id, editStub().id);
+
+      expect(developRepository.deleteGenerativeTry).toHaveBeenCalledWith(asset.id, 'generated', expect.any(Function));
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.FileDelete,
+        data: { files: ['/thumbs/master.png', '/thumbs/preview.jpg'] },
+      });
+
+      developRepository.deleteGenerativeTry.mockResolvedValue('in-use');
+      await expect(sut.deleteGenerativeEdit(authStub.user1, asset.id, editStub().id)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      // removed meanwhile by another request: gone, not in use
+      developRepository.deleteGenerativeTry.mockResolvedValue('missing');
+      await expect(sut.deleteGenerativeEdit(authStub.user1, asset.id, editStub().id)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
 
     it('lists where generative edits can run and the edits asked for', async () => {

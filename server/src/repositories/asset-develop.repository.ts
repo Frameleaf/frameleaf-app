@@ -289,6 +289,48 @@ export class AssetDevelopRepository {
     `.execute(this.db);
     return rows.length > 0;
   }
+  /**
+   * FL-945: remove a generative try the person discarded: the edit and its version, together, only while the version
+   * is not the working one and nothing is making it (rendered, failed or cancelled). Waits for the photo's version
+   * changes (`setCurrent`), so a Revert to this try either happens first, and the try stays, or finds it gone. Its
+   * files are queued for deletion in the same transaction, holding their path locks (FL-169): a failure to queue keeps
+   * the try for another attempt. Answers the files it released, or null when it may not be removed now.
+   */
+  async deleteGenerativeTry(
+    assetId: string,
+    revisionId: string,
+    queue: (files: string[]) => Promise<void>,
+  ): Promise<string[] | 'missing' | 'in-use'> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
+      const { rows } = await sql<
+        Pick<AssetDevelopRevision, 'masterPath' | 'previewPath' | 'hdrMasterPath' | 'hdrPreviewPath'>
+      >`
+        DELETE FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid AND NOT "isCurrent"
+          AND status IN (${AssetDevelopRevisionStatus.Rendered}, ${AssetDevelopRevisionStatus.Failed},
+            ${AssetDevelopRevisionStatus.Cancelled})
+          AND EXISTS (SELECT 1 FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid)
+        RETURNING "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath"
+      `.execute(trx);
+      if (rows.length === 0) {
+        // under the lock: a try removed meanwhile is gone, one that is current or still being made is in use
+        const { rows: left } = await sql`
+          SELECT 1 FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
+        `.execute(trx);
+        return left.length > 0 ? 'in-use' : 'missing';
+      }
+      await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
+      const row = rows[0];
+      const files = [...new Set([row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath])]
+        .filter((file): file is string => !!file)
+        .toSorted();
+      if (files.length > 0) {
+        for (const file of files) await lockFilePath(trx, file);
+        await queue(files);
+      }
+      return files;
+    });
+  }
   /** FL-871: a version saved for a generative edit whose request could not be recorded; nothing refers to it yet. */
   async discardUnstartedRevision(id: string): Promise<void> {
     await this.db.transaction().execute(async (trx) => {
@@ -598,13 +640,33 @@ export class AssetDevelopRepository {
    * original. One statement pair inside a transaction so the partial unique index never
    * sees two current rows.
    */
-  async setCurrent(assetId: string, revisionId: string | null): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
+  /**
+   * Make `revisionId` (null: the original) the working version; false when it was removed meanwhile. With
+   * `onlyIfCurrent`, only while one of those versions is the working version; otherwise nothing changes ('kept'), and
+   * only to a rendered version ('not-rendered' otherwise).
+   */
+  async setCurrent(
+    assetId: string,
+    revisionId: string | null,
+    onlyIfCurrent?: string[],
+  ): Promise<boolean | 'kept' | 'not-rendered'> {
+    return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${assetId}`},0))`.execute(trx);
       const current = await sql<{
         id: string;
       }>`SELECT id FROM ${TABLE} WHERE "assetId"=${assetId}::uuid AND "isCurrent"`.execute(trx);
-      if ((current.rows[0]?.id ?? null) !== revisionId) await this.invalidateBatchConfirmations(trx, assetId);
+      const currentId = current.rows[0]?.id ?? null;
+      // first: a version made current elsewhere is kept, whether or not the one to put back still exists
+      if (onlyIfCurrent && !(currentId && onlyIfCurrent.includes(currentId))) return 'kept';
+      // FL-945: a version removed meanwhile (a discarded generative try) is never made current; nothing changes
+      if (revisionId) {
+        const target = await sql<{ status: string }>`
+          SELECT status FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
+        `.execute(trx);
+        if (target.rows.length === 0) return false;
+        if (onlyIfCurrent && target.rows[0].status !== AssetDevelopRevisionStatus.Rendered) return 'not-rendered';
+      }
+      if (currentId !== revisionId) await this.invalidateBatchConfirmations(trx, assetId);
       await sql`
         UPDATE ${TABLE} SET "isCurrent" = false, "updatedAt" = now()
         WHERE "assetId" = ${assetId}::uuid AND "isCurrent"
@@ -615,6 +677,7 @@ export class AssetDevelopRepository {
           WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid
         `.execute(trx);
       }
+      return true;
     });
   }
   private async invalidateBatchConfirmations(tx: Kysely<DB>, assetId: string, except?: string) {

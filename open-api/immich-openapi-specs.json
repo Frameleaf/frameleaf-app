@@ -20955,7 +20955,134 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/assets/{id}/develop/generative/subject": {
+      "post": {
+        "description": "FL-945: the person or thing tapped on another photo, for a Move in edit of this one. The cut-out is made on this server (or a computer at home), never on Frameleaf Cloud, and stored as a mask artifact of this photo covering the other one; name it as `referenceMaskArtifactId`. The other photo must be one the person can see and not Locked.",
+        "operationId": "cutAssetGenerativeSubject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetGenerativeSubjectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetDevelopArtifactResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Cut out a subject to bring in",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.edit.create",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/assets/{id}/develop/generative/{editId}": {
+      "delete": {
+        "description": "FL-945: removes a generative try for good, its version and what it asked for, when it is not the working version and nothing is still making it (409 `generative-try-in-use` otherwise). The original is never touched.",
+        "operationId": "deleteAssetGenerativeEdit",
+        "parameters": [
+          {
+            "name": "editId",
+            "required": true,
+            "in": "path",
+            "description": "Generative edit ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Asset ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Discard a generative edit",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.edit.create",
+        "x-immich-state": "Alpha"
+      },
       "get": {
         "description": "What was asked, what made it and the state of its version.",
         "operationId": "getAssetGenerativeEdit",
@@ -95855,6 +95982,16 @@
       },
       "AssetDevelopRevertDto": {
         "properties": {
+          "onlyIfCurrent": {
+            "description": "FL-945: change the working version only while one of these versions is it; otherwise nothing changes, so a version made current elsewhere meanwhile is kept",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
           "revisionId": {
             "description": "Rendered revision to make current again; omitted, the original becomes current",
             "format": "uuid",
@@ -97664,6 +97801,36 @@
           "revision",
           "revisionId",
           "seed"
+        ],
+        "type": "object"
+      },
+      "AssetGenerativeSubjectDto": {
+        "properties": {
+          "referenceAssetId": {
+            "description": "The photo to take the subject from",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "x": {
+            "description": "Where it was tapped, as a fraction of the photo width",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "y": {
+            "description": "Where it was tapped, as a fraction of the photo height",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "referenceAssetId",
+          "x",
+          "y"
         ],
         "type": "object"
       },
