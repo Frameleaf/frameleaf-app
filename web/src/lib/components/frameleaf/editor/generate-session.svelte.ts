@@ -563,9 +563,14 @@ export class GenerateSession {
    */
   close() {
     // the opening this leave belongs to: if Generate opens again meanwhile, its deferred cleanup stands down
-    this.closedAt = this.opened;
+    const opened = this.opened;
+    this.closedAt = opened;
     // after a Save or Discard in progress, so what it kept or removed is seen
     return this.serial(async () => {
+      // Generate opened again while this leave waited its turn: nothing of the earlier visit is left to clean up here
+      if (opened !== this.opened) {
+        return;
+      }
       this.closing = true;
       this.away = true;
       if (this.running) {
@@ -585,12 +590,11 @@ export class GenerateSession {
   private afterSettle() {
     if (this.closing && !this.running && !this.cloudRevision && !this.creating) {
       this.closing = false;
-      // Generate opened again since this leave: what is unsaved now is cleaned up by the next leave
-      if (this.closedAt !== this.opened) {
-        return;
-      }
-      // nobody is left to press Retry: what fails is left to the server's cleanup
-      this.discard().catch(() => undefined);
+      // nobody is left to press Retry: what fails is left to the server's cleanup. Checked when its turn comes:
+      // Generate may have opened again since this leave (or while it waited behind a Save or Discard), and what is
+      // unsaved then is cleaned up by the next leave
+      const opened = this.closedAt;
+      this.serial(() => (opened === this.opened ? this.discardNow() : Promise.resolve())).catch(() => undefined);
     }
   }
 

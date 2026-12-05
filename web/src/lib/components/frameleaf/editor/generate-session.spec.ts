@@ -257,6 +257,26 @@ describe('GenerateSession (FL-945)', () => {
     expect(session.tries.map((item) => item.id)).toEqual(['one']);
   });
 
+  it('a leave still waiting behind a Discard does nothing once Generate opened again', async () => {
+    await runTo(edit('one', AssetDevelopRevisionStatus.Rendered));
+    let deleted!: () => void;
+    vi.mocked(deleteAssetGenerativeEdit).mockReturnValueOnce(
+      new Promise((resolve) => (deleted = () => resolve(undefined as never))),
+    );
+    const discarding = session.discard();
+    await vi.advanceTimersByTimeAsync(0);
+    const leaving = session.close();
+    await session.load();
+    // a new try made after reopening, while the leave is still queued
+    await runTo(edit('two', AssetDevelopRevisionStatus.Rendered));
+    deleted();
+    await discarding;
+    await leaving;
+    await vi.advanceTimersByTimeAsync(GENERATE_POLL_MS * 20);
+    expect(deleteAssetGenerativeEdit).not.toHaveBeenCalledWith({ id: 'asset', editId: 'two' });
+    expect(session.tries.map((item) => item.id)).toEqual(['two']);
+  });
+
   it("puts back the baseline the server remembered for the session's first try", async () => {
     await runTo({ ...edit('one', AssetDevelopRevisionStatus.Rendered), baselineRevisionId: 'b' });
     // a later try remembers the same version, not the try that was current when it was asked for
