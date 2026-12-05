@@ -87,8 +87,8 @@ for (const [id, job] of Object.entries(workflow.jobs)) {
   const writes = Object.values(job.permissions ?? {}).includes("write");
   if (job.uses && text.includes("secrets.")) {
     // FL-1683: a job that calls a reusable workflow cannot name an environment, so it may pass secrets
-    // only after production-environment jobs. FL-1896: never the signing key; the called job reads
-    // that from its own production environment.
+    // only after production-environment jobs. FL-1896: the signing key only to the mirror, passed by
+    // name; the mirror job runs in production, so it gets the environment's value.
     const needs = [job.needs ?? []].flat();
     assert(needs.length > 0, `${id}: must follow verification`);
     for (const need of needs)
@@ -97,10 +97,16 @@ for (const [id, job] of Object.entries(workflow.jobs)) {
         "production",
         `${id}: passes secrets only after production jobs`,
       );
+    for (const [name, value] of Object.entries(job.secrets ?? {}))
+      if (name.startsWith("COSIGN_"))
+        assert(
+          job.uses === "./.github/workflows/mirror-images.yml" && value === `\${{ secrets.${name} }}`,
+          `${id}: passes the signing key only to the mirror, by name`,
+        );
     assert.doesNotMatch(
-      text,
+      JSON.stringify(job.with ?? {}),
       /COSIGN_/,
-      `${id}: passes the signing key to a reusable workflow`,
+      `${id}: passes the signing key as an input`,
     );
     if (job.uses === "./.github/workflows/mirror-images.yml")
       assert.equal(

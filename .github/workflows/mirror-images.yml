@@ -22,8 +22,8 @@ on:
         required: true
       DOCKERHUB_TOKEN:
         required: true
-      # Declared so the production environment's signing key reaches this job; callers don't pass them
-      # (FL-1896: undeclared, they came through empty and the CLI mirror stopped).
+      # The production environment's signing key: callers pass these by name and the job, running in
+      # production, gets the environment's values (FL-1896: undeclared, they came through empty).
       COSIGN_PRIVATE_KEY:
         required: false
       COSIGN_PASSWORD:

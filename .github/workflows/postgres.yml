@@ -313,3 +313,6 @@ jobs:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Only in the production environment; passed by name so the mirror job gets its value (FL-1896).
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
