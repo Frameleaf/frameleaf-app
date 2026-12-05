@@ -651,7 +651,7 @@
   .segmented {
     display: flex;
     width: 100%;
-    padding: 3px;
+    padding: var(--fl-space-1);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -698,7 +698,7 @@
     display: flex;
     align-items: flex-start;
     gap: var(--fl-space-3);
-    padding: var(--fl-space-3) 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .choice > span,
   .song > span {
@@ -720,9 +720,9 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: var(--fl-space-3);
-    row-gap: 2px;
+    row-gap: var(--fl-space-half);
     align-items: center;
-    padding: 10px 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .mood :global(svg) {
     grid-row: span 2;
@@ -757,7 +757,7 @@
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);
-    padding: 10px 14px;
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .song > span:nth-of-type(1) {
     flex: 1;
@@ -844,7 +844,7 @@
     aspect-ratio: 16 / 9;
     border-radius: var(--fl-radius-card);
     overflow: hidden;
-    background: #000;
+    background: var(--fl-viewer-canvas);
   }
   .stage img {
     width: 100%;
@@ -872,12 +872,12 @@
     justify-content: center;
     padding: var(--fl-space-6);
     text-align: center;
-    color: #fff;
+    color: var(--fl-viewer-text);
     font:
       600 clamp(20px, 3.4vw, 34px) / 1.2 Georgia,
       'Times New Roman',
       serif;
-    text-shadow: 0 2px 18px #000a;
+    text-shadow: 0 2px 18px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent);
   }
   .beat {
     position: absolute;
@@ -886,7 +886,7 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--fl-viewer-text);
   }
   .play {
     position: absolute;
@@ -899,18 +899,18 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #0008;
-    color: #fff;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 53%, transparent);
+    color: var(--fl-viewer-text);
     backdrop-filter: blur(8px);
   }
   .time {
     position: absolute;
     right: 16px;
     bottom: 16px;
-    padding: var(--fl-space-1) 10px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
-    background: #0008;
-    color: #fff;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 53%, transparent);
+    color: var(--fl-viewer-text);
     font-size: var(--fl-font-small);
     font-variant-numeric: tabular-nums;
   }
@@ -943,8 +943,8 @@
     top: 0;
     bottom: 0;
     width: 2px;
-    background: #fff;
-    box-shadow: 0 0 0 1px #0006;
+    background: var(--fl-viewer-text);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fl-viewer-canvas) 40%, transparent);
   }
   .beats {
     position: relative;
