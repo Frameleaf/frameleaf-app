@@ -34,6 +34,7 @@ import {
   person_group_delete_audit,
   photo_location_invalidate,
   stack_delete_audit,
+  timeline_change_log,
   updated_at,
   user_delete_audit,
   user_metadata_audit,
@@ -359,6 +360,7 @@ import {
   TakeoutPairTable,
   TakeoutSourceTable,
 } from 'src/schema/tables/takeout.table.js';
+import { TimelineChangeTable } from 'src/schema/tables/timeline-change.table.js';
 import { TimelineSummaryTable } from 'src/schema/tables/timeline-summary.table.js';
 import { UserAuditTable } from 'src/schema/tables/user-audit.table.js';
 import { UserKnownDeviceTable } from 'src/schema/tables/user-known-device.table.js';
@@ -550,6 +552,7 @@ export class ImmichDatabase {
     GeodataPlaceNameTable,
     AssetGeonameTable,
     TimelineSummaryTable,
+    TimelineChangeTable,
     LandmarkTable,
     LandmarkAreaTable,
     AssetLandmarkTable,
@@ -755,6 +758,7 @@ export class ImmichDatabase {
     asset_face_audit,
     asset_ocr_delete_audit,
     album_user_delete,
+    timeline_change_log,
   ];
 
   enum = [album_user_role_enum, assets_status_enum, asset_face_source_type, asset_visibility_enum, library_scope_enum];
@@ -903,6 +907,7 @@ export interface DB extends QueueDatabase {
   geodata_place_name: GeodataPlaceNameTable;
   asset_geoname: AssetGeonameTable;
   timeline_summary: TimelineSummaryTable;
+  timeline_change: TimelineChangeTable;
   landmark: LandmarkTable;
   landmark_area: LandmarkAreaTable;
   asset_landmark: AssetLandmarkTable;

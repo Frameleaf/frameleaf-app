@@ -7,7 +7,7 @@ import {
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import { stack_delete_audit } from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
@@ -20,6 +20,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
 })
+@TimelineChangeTrigger('stack_timeline_change')
 export class StackTable {
   @PrimaryGeneratedColumn()
   id!: Generated<string>;

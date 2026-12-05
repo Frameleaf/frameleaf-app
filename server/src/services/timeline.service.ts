@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import z from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { OnEvent } from 'src/decorators.js';
 import { BEST_PHOTOS_MIN_SCORE } from 'src/dtos/best-photos.dto.js';
 import {
   TIMELINE_HIGHLIGHT_DEFAULT,
@@ -13,7 +14,7 @@ import {
   TimelineHighlightsDto,
   TimelineOrderedDto,
 } from 'src/dtos/time-bucket.dto.js';
-import { AssetVisibility, Permission } from 'src/enum.js';
+import { AssetVisibility, FrameleafWorker, Permission } from 'src/enum.js';
 import { TimeBucketOptions, TimelineOrderedPage } from 'src/repositories/asset.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
@@ -25,6 +26,7 @@ import {
   requireSuppressedOnlyAccess,
 } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
+import { handlePromiseError } from 'src/utils/misc.js';
 import {
   collectFilterIds,
   filterNamesPeople,
@@ -32,8 +34,28 @@ import {
   requireSourceFilterAllowed,
 } from 'src/utils/search-filter.js';
 
+/** FL-1817: how often the background worker looks at pruning `timeline_change` (it prunes about hourly) */
+const TIMELINE_CHANGE_PRUNE_INTERVAL_MS = 15 * 60 * 1000;
+
 @Injectable()
 export class TimelineService extends BaseService {
+  private timelineChangePrune: NodeJS.Timeout | undefined;
+
+  /** FL-1817: in the background worker, `timeline_change` rows no timeline can still need are removed. */
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  onBootstrapTimelineChangePrune(): void {
+    this.timelineChangePrune ??= setInterval(
+      () => handlePromiseError(this.assetRepository.pruneTimelineChanges(), this.logger),
+      TIMELINE_CHANGE_PRUNE_INTERVAL_MS,
+    ).unref();
+  }
+
+  @OnEvent({ name: 'AppShutdown' })
+  onShutdownTimelineChangePrune(): void {
+    clearInterval(this.timelineChangePrune);
+    this.timelineChangePrune = undefined;
+  }
+
   async getTimeBuckets(auth: AuthDto, dto: TimeBucketDto): Promise<TimeBucketsResponseDto[]> {
     // FL-869: an album's custom order reveals nothing about the files, so any link may use it
     if (dto.sort && dto.sort !== 'custom' && auth.sharedLink && !auth.sharedLink.showExif) {
