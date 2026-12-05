@@ -30,7 +30,7 @@
   } from '$lib/frameleaf/album-custom-order';
   import type { BulkActionContext } from '$lib/frameleaf/bulk-actions';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
-  import { draggedPhotos, providePhotoSelection } from '$lib/frameleaf/photo-drag';
+  import { draggedPhotos, endPhotoDrag, providePhotoSelection } from '$lib/frameleaf/photo-drag';
   import { toastUndo } from '$lib/frameleaf/toast';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { bucketTimelineAssets } from '$lib/managers/timeline-manager/timeline-month.svelte';
@@ -149,9 +149,7 @@
     void reload();
   });
 
-  /** The first photo, for the header's slideshow. */
-  export const firstAssetId = () => entries.find(({ kind }) => kind === 'asset')?.id;
-  /** Every photo, for Select all. */
+  /** Every photo, in order: Select all and the header's slideshow. */
   export const assetIds = () => entries.filter(({ kind }) => kind === 'asset').map(({ id }) => id);
 
   /* ------------------------------------------------------------------ */
@@ -163,9 +161,9 @@
   let deleting = $state<AlbumTextCardResponseDto | null>(null);
 
   /** A new card opens its editor in place; nothing is saved until it has a heading or some text. */
-  export const addCard = (placement: Placement = { afterAssetId: null }) => {
+  export const addCard = (placement?: Placement) => {
     editingId = null;
-    draft = placement;
+    draft = placement ?? { afterAssetId: null };
   };
 
   const draftCard = (): AlbumTextCardResponseDto => ({
@@ -268,7 +266,9 @@
       for (const card of cards) {
         await updateAlbumTextCard({ id: album.id, cardId: card.id, albumTextCardUpdateDto: placement });
       }
-      if (announce) {
+      // Undo puts back a block that was together; a scattered selection was gathered, so it has no one place.
+      const contiguous = moving.every((entry, index) => before[before.indexOf(moving[0]) + index] === entry);
+      if (announce && contiguous) {
         const restore = placementBack(before, ids);
         toastUndo(
           $t('frameleaf_album_order_moved', { values: { count: moving.length } }),
@@ -285,10 +285,7 @@
   const placementBack = (before: OrderedEntry<TimelineAsset>[], ids: string[]): Placement | null => {
     const moving = new Set(ids);
     const first = before.findIndex(({ id }) => moving.has(id));
-    const previous = before
-      .slice(0, first)
-      .filter(({ id }) => !moving.has(id))
-      .at(-1);
+    const previous = before.slice(0, first).findLast(({ id }) => !moving.has(id));
     if (!previous) {
       return { afterAssetId: null };
     }
@@ -343,7 +340,7 @@
       return;
     }
     const targetId = element.dataset.cardId ?? element.dataset.assetId!;
-    if (moving.includes(targetId) || !entries.some(({ id }) => id === targetId)) {
+    if (moving.includes(targetId) || !entryIds.has(targetId)) {
       drop = null;
       return;
     }
@@ -365,6 +362,8 @@
 
   const onDrop = (event: DragEvent) => {
     const moving = movingNow();
+    // the dragged tile may leave the page with the move, before its own dragend could clear this
+    endPhotoDrag();
     const target = drop;
     drop = null;
     draggedCard = null;

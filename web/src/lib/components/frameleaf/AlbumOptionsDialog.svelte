@@ -43,14 +43,16 @@
     holdsScans = album.holdsScans ?? false;
   });
 
+  const customChanged = $derived((order === 'custom') !== Boolean(album.isCustomOrder));
+
   const save = async () => {
     saving = true;
     try {
       const updated = await handleUpdateAlbumInfo(
         album.id,
         {
-          ...(order === 'custom' ? {} : { order }),
-          ...((order === 'custom') !== (album.isCustomOrder ?? false) && { isCustomOrder: order === 'custom' }),
+          ...(order !== 'custom' && { order }),
+          ...(customChanged && { isCustomOrder: order === 'custom' }),
           isActivityEnabled: activityEnabled,
           ...(holdsScans !== (album.holdsScans ?? false) && { holdsScans }),
           // Only the owner may send it; unchanged it stays out so editors can still save.

@@ -29,7 +29,7 @@ export const mergeOrder = <T extends { id: string }>(
   const sortedCards = [...cards].sort((a, b) => a.position - b.position);
   const entries: OrderedEntry<T>[] = [];
   let cardIndex = 0;
-  let last = Number.NEGATIVE_INFINITY;
+  let last = -Infinity;
   for (const { asset, position } of photos) {
     const at = position ?? last;
     while (cardIndex < sortedCards.length && sortedCards[cardIndex].position < at) {

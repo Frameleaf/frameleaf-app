@@ -432,7 +432,11 @@
       if (!isCurrent()) {
         return;
       }
-      const customFirst = customOrder ? customView?.firstAssetId() : undefined;
+      const customIds = customOrder ? (customView?.assetIds() ?? []) : [];
+      const customFirst =
+        $slideshowNavigation === SlideshowNavigation.Shuffle
+          ? customIds[Math.floor(Math.random() * customIds.length)]
+          : customIds[0];
       const first =
         (customFirst ? { id: customFirst } : undefined) ??
         asset ??
