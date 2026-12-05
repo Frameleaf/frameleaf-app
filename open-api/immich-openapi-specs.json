@@ -49377,6 +49377,217 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/people/face-exclusions": {
+      "get": {
+        "description": "Retrieve the folders whose photos you leave out of face recognition.",
+        "operationId": "getFaceFolderExclusions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FaceFolderExclusionResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get folders left out of face recognition",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.read",
+        "x-immich-state": "Alpha"
+      },
+      "post": {
+        "description": "Stop finding faces in your photos in a folder and its subfolders, on this server, Frameleaf Cloud and Frameleaf Desktop. Faces found automatically that no one confirmed are removed from those photos; faces added or confirmed by a person, and faces on a named person, stay. Leaving out a folder that is already left out returns the existing entry.",
+        "operationId": "createFaceFolderExclusion",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceFolderExclusionCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceFolderExclusionCreateResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Leave a folder out of face recognition",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/people/face-exclusions/preview": {
+      "get": {
+        "description": "Count your photos in a folder, and how many of their faces leaving it out would remove (found automatically, never confirmed, not on a named person) and keep. Nothing changes.",
+        "operationId": "previewFaceFolderExclusion",
+        "parameters": [
+          {
+            "name": "pathPrefix",
+            "required": true,
+            "in": "query",
+            "description": "Absolute folder path, as in the folders view (for example `/photos/scans`); a trailing `/` is optional",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceFolderExclusionPreviewResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Preview leaving a folder out of face recognition",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/people/face-exclusions/{id}": {
+      "delete": {
+        "description": "Find faces in your photos in this folder again, except in a subfolder you still leave out separately.",
+        "operationId": "deleteFaceFolderExclusion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Take a folder back into face recognition",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.update",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/people/merge": {
       "post": {
         "description": "Merge an ordered list of people together into a single person. The final name and birth date are always the first defined value, following the order. Also automatically merges people for other users in the cluster group, skipping people that would result in overriding a previously set name or birth date.",
@@ -118495,6 +118706,124 @@
           "assetId",
           "box",
           "faceId"
+        ],
+        "type": "object"
+      },
+      "FaceFolderExclusionCreateDto": {
+        "properties": {
+          "pathPrefix": {
+            "description": "Absolute folder path, as in the folders view (for example `/photos/scans`); a trailing `/` is optional",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "pathPrefix"
+        ],
+        "type": "object"
+      },
+      "FaceFolderExclusionCreateResponseDto": {
+        "properties": {
+          "createdAt": {
+            "description": "When the folder was left out",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Exclusion ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "pathPrefix": {
+            "description": "The folder, as an absolute path ending in `/`",
+            "type": "string"
+          },
+          "removedFaceCount": {
+            "description": "How many unconfirmed faces were removed from photos in the folder",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "pathPrefix",
+          "removedFaceCount"
+        ],
+        "type": "object"
+      },
+      "FaceFolderExclusionPreviewQueryDto": {
+        "properties": {
+          "pathPrefix": {
+            "description": "Absolute folder path, as in the folders view (for example `/photos/scans`); a trailing `/` is optional",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "pathPrefix"
+        ],
+        "type": "object"
+      },
+      "FaceFolderExclusionPreviewResponseDto": {
+        "properties": {
+          "assetCount": {
+            "description": "How many of your photos and videos are in the folder",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "keptFaceCount": {
+            "description": "How many faces would stay: added or confirmed by a person, or on a named person",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pathPrefix": {
+            "description": "The folder as it would be stored, an absolute path ending in `/`",
+            "type": "string"
+          },
+          "removableFaceCount": {
+            "description": "How many faces would be removed: found automatically, never confirmed and not on a named person",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetCount",
+          "keptFaceCount",
+          "pathPrefix",
+          "removableFaceCount"
+        ],
+        "type": "object"
+      },
+      "FaceFolderExclusionResponseDto": {
+        "properties": {
+          "createdAt": {
+            "description": "When the folder was left out",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Exclusion ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "pathPrefix": {
+            "description": "The folder, as an absolute path ending in `/`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "pathPrefix"
         ],
         "type": "object"
       },

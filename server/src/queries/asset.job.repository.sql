@@ -791,6 +791,18 @@ select
   "asset"."id",
   "asset"."visibility",
   "asset"."checksum",
+  exists (
+    select
+      1
+    from
+      face_folder_exclusion
+    where
+      face_folder_exclusion."ownerId" = "asset"."ownerId"
+      and starts_with(
+        coalesce("asset"."libraryPath", "asset"."originalPath"),
+        face_folder_exclusion."pathPrefix"
+      )
+  ) as "isFaceFolderExcluded",
   to_json("asset_exif") as "exifInfo",
   (
     select
@@ -1413,6 +1425,18 @@ where
       and "asset_file"."type" = $2
   )
   and "asset"."libraryScope" in ($3, $4)
+  and not exists (
+    select
+      1
+    from
+      face_folder_exclusion
+    where
+      face_folder_exclusion."ownerId" = "asset"."ownerId"
+      and starts_with(
+        coalesce("asset"."libraryPath", "asset"."originalPath"),
+        face_folder_exclusion."pathPrefix"
+      )
+  )
 order by
   "asset"."fileCreatedAt" desc
 

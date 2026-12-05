@@ -15043,6 +15043,38 @@ export type PersonCorrectionDto = {
     /** When the decision was undone */
     undoneAt: string | null;
 };
+export type FaceFolderExclusionResponseDto = {
+    /** When the folder was left out */
+    createdAt: string;
+    /** Exclusion ID */
+    id: string;
+    /** The folder, as an absolute path ending in `/` */
+    pathPrefix: string;
+};
+export type FaceFolderExclusionCreateDto = {
+    /** Absolute folder path, as in the folders view (for example `/photos/scans`); a trailing `/` is optional */
+    pathPrefix: string;
+};
+export type FaceFolderExclusionCreateResponseDto = {
+    /** When the folder was left out */
+    createdAt: string;
+    /** Exclusion ID */
+    id: string;
+    /** The folder, as an absolute path ending in `/` */
+    pathPrefix: string;
+    /** How many unconfirmed faces were removed from photos in the folder */
+    removedFaceCount: number;
+};
+export type FaceFolderExclusionPreviewResponseDto = {
+    /** How many of your photos and videos are in the folder */
+    assetCount: number;
+    /** How many faces would stay: added or confirmed by a person, or on a named person */
+    keptFaceCount: number;
+    /** The folder as it would be stored, an absolute path ending in `/` */
+    pathPrefix: string;
+    /** How many faces would be removed: found automatically, never confirmed and not on a named person */
+    removableFaceCount: number;
+};
 export type MergePersonDto = {
     /** Person IDs to merge */
     ids: string[];
@@ -24396,6 +24428,10 @@ export type DuplicateReviewPageDto = {
 export type EagleImportQueryDto = {
     /** Include what became of every item, for the finish report */
     outcomes?: boolean;
+};
+export type FaceFolderExclusionPreviewQueryDto = {
+    /** Absolute folder path, as in the folders view (for example `/photos/scans`); a trailing `/` is optional */
+    pathPrefix: string;
 };
 export type FaceSearchDto = {
     /** Face ID */
@@ -38598,6 +38634,58 @@ export function undoCorrection({ id }: {
     }>(`/people/corrections/${encodeURIComponent(id)}/undo`, {
         ...opts,
         method: "POST"
+    }));
+}
+/**
+ * Get folders left out of face recognition
+ */
+export function getFaceFolderExclusions(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FaceFolderExclusionResponseDto[];
+    }>("/people/face-exclusions", {
+        ...opts
+    }));
+}
+/**
+ * Leave a folder out of face recognition
+ */
+export function createFaceFolderExclusion({ faceFolderExclusionCreateDto }: {
+    faceFolderExclusionCreateDto: FaceFolderExclusionCreateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: FaceFolderExclusionCreateResponseDto;
+    }>("/people/face-exclusions", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: faceFolderExclusionCreateDto
+    })));
+}
+/**
+ * Preview leaving a folder out of face recognition
+ */
+export function previewFaceFolderExclusion({ pathPrefix }: {
+    pathPrefix: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FaceFolderExclusionPreviewResponseDto;
+    }>(`/people/face-exclusions/preview${QS.query(QS.explode({
+        pathPrefix
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Take a folder back into face recognition
+ */
+export function deleteFaceFolderExclusion({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/people/face-exclusions/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
     }));
 }
 /**
