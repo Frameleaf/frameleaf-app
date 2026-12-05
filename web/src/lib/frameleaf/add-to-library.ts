@@ -53,7 +53,8 @@ export const linkAddOffer = (
 };
 
 /** The sign-in page, coming back to this link afterwards. */
-export const signInToAddHref = (url: URL): string => Route.login({ continue: url.pathname + url.search });
+export const signInToAddHref = (url: Pick<URL, 'pathname' | 'search'>): string =>
+  Route.login({ continue: url.pathname + url.search });
 
 export type AddToLibraryOutcome =
   { kind: 'done'; added: number; already: number; notAdded: number } | { kind: 'no-space' } | { kind: 'failed' };
