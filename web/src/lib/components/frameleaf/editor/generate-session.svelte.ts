@@ -105,6 +105,8 @@ export class GenerateSession {
   /** Successful lookups in a row that no longer list the confirmed Cloud job: it was removed elsewhere. */
   private absent = 0;
   private exitTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Bumped each time Generate opens: a retry asked for by an earlier leave never acts after that. */
+  private opened = 0;
   /** A local edit asked for whose answer has not come back yet. */
   private creating = false;
   /** Save, Discard and leaving run one after another, so they never act on the same try at once. */
@@ -189,6 +191,7 @@ export class GenerateSession {
   async load() {
     // Generate is open again: the page is in use, so a pending exit retry must not discard what is made now; the
     // next leave cleans up whatever is still unsaved
+    this.opened += 1;
     clearTimeout(this.exitTimer);
     try {
       const { generativeDestinations } = await getAssetGenerativeEdits({ id: this.asset.id });
@@ -570,6 +573,8 @@ export class GenerateSession {
    * the working version any more, the version before the first try is put back and every unsaved try removed.
    */
   close() {
+    // the opening this leave belongs to: if Generate opens again meanwhile, its retries stand down
+    const opened = this.opened;
     // after a Save or Discard in progress, so what it kept or removed is seen
     return this.serial(async () => {
       this.closing = true;
@@ -589,24 +594,27 @@ export class GenerateSession {
         await this.discardNow();
       } catch (error) {
         // as when a run ends after leaving: asked again, since the editor may be gone and nobody can press Retry
-        this.retryExit();
+        this.retryExit(opened);
         throw error;
       }
       if (this.unsaved) {
-        this.retryExit();
+        this.retryExit(opened);
       }
     });
   }
 
-  private retryExit() {
+  private retryExit(opened: number) {
+    if (opened !== this.opened) {
+      return;
+    }
     clearTimeout(this.exitTimer);
-    this.exitTimer = setTimeout(() => this.discardOnExit(), BACKOFF_POLL_MS);
+    this.exitTimer = setTimeout(() => this.discardOnExit(opened), BACKOFF_POLL_MS);
   }
 
   private afterSettle() {
     if (this.closing && !this.running && !this.cloudRevision && !this.creating) {
       this.closing = false;
-      this.discardOnExit();
+      this.discardOnExit(this.opened);
     }
   }
 
@@ -614,10 +622,14 @@ export class GenerateSession {
    * Nobody is left to press Retry: a failed put-back or removal is asked again until it succeeds, for as long as the
    * page is open. ponytail: held in the page only; a server-side record of unsaved tries would outlive a closed tab.
    */
-  private discardOnExit() {
+  private discardOnExit(opened: number) {
+    // Generate opened again since this leave: what is unsaved now is cleaned up by the next leave
+    if (opened !== this.opened) {
+      return;
+    }
     clearTimeout(this.exitTimer);
     const again = () => {
-      this.exitTimer = setTimeout(() => this.discardOnExit(), BACKOFF_POLL_MS);
+      this.retryExit(opened);
     };
     this.discard()
       .then(() => {
