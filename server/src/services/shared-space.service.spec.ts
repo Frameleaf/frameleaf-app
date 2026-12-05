@@ -1629,7 +1629,7 @@ describe(SharedSpaceService.name, () => {
         undoOfId: null,
         createdAt: newDate(),
       });
-      currently({ latitude: 51.050_001, longitude: -114.07 });
+      currently({ latitude: 51.050001, longitude: -114.07 });
 
       await sut.undoChange(AuthFactory.create(editor), space.id, changeId);
 
@@ -1637,7 +1637,7 @@ describe(SharedSpaceService.name, () => {
       expect(mocks.albumUser.createSpaceChange).toHaveBeenCalledWith(
         expect.objectContaining({
           undoOfId: changeId,
-          before: { latitude: 51.050_001, longitude: -114.07 },
+          before: { latitude: 51.050001, longitude: -114.07 },
           after: { latitude: null, longitude: null },
         }),
       );
