@@ -91,7 +91,7 @@ test('a release that dropped asset.isFavorite is one the importer refuses', asyn
   assert.equal(statements.length, 1);
   const review = galleryReview(preview, 'v5.9.0');
   assert.equal(review.state, 'unreadable');
-  assert.match(review.state === 'unreadable' ? review.detail : '', /^Release v5\.9\.0 keeps favourites in a way Manager doesn’t know\./u);
+  assert.match(review.state === 'unreadable' ? review.detail : '', /^Release v5\.9\.0 stores its library in a way Manager doesn’t know\./u);
   assert.equal(gallerySummary(preview), null);
 });
 
@@ -155,10 +155,10 @@ test('the review shows the real counts and names what stays behind', () => {
   assert.equal(review.state, 'full');
   if (review.state !== 'full') return;
   assert.deepEqual(review.carried.map(({ value, name, detail }) => [value, name, detail]), [
-    [4, 'Spaces', '11 members · 6,120 photos'],
+    [4, 'Spaces', '11 members · 6,120 photos across Spaces'],
     [23, 'People named in Spaces', 'Their names stay on each Space’s photos'],
     [3, 'Pets', 'Named pets, with the photos they are in'],
-    [1284, 'Favourites', 'Everyone keeps their own, on shared photos too'],
+    [1284, 'Favourites on shared photos', 'Everyone keeps their own, on shared photos too'],
   ]);
   assert.equal(review.spacesTitle, 'The 4 Spaces');
   assert.deepEqual(review.spaces, [{ name: 'Family', detail: '5 members · 3,410 photos' }, { name: 'Solo', detail: '1 member · 1 photo' }]);
@@ -184,7 +184,7 @@ test('a Gallery with nothing of its own says so', () => {
 test('ready to switch and done repeat the counts; a part that could not be read is said plainly', () => {
   const ready = gallerySummary(full);
   assert.equal(ready?.carriedTitle, 'Also from Noodle Gallery');
-  assert.deepEqual(ready?.carried.map(({ value, name }) => `${value} ${name}`), ['4 Spaces', '23 People named in Spaces', '3 Pets', '1,284 Favourites']);
+  assert.deepEqual(ready?.carried.map(({ value, name }) => `${value} ${name}`), ['4 Spaces', '23 People named in Spaces', '3 Pets', '1,284 Favourites on shared photos']);
   assert.equal(ready?.behindTitle, 'Stays behind');
   assert.equal(ready?.behind, 'Albums and libraries linked to a Space · People shared between accounts · User groups · Edits made in Gallery · Clean-up decisions');
   assert.equal(ready?.kept, null);
@@ -196,7 +196,7 @@ test('ready to switch and done repeat the counts; a part that could not be read 
   assert.ok(imported);
   const done = gallerySummary(imported, true);
   assert.equal(done?.carriedTitle, 'Came across from Noodle Gallery');
-  assert.deepEqual(done?.carried.map(({ name }) => name), ['Spaces', 'People named in Spaces', 'Favourites']);
+  assert.deepEqual(done?.carried.map(({ name }) => name), ['Spaces', 'People found in Gallery’s Spaces', 'Favourites on shared photos']);
   assert.deepEqual(done?.leftOut, [{
     kind: 'pets',
     title: 'Pets could not be read, so they were left out.',
