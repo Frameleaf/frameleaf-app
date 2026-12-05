@@ -900,7 +900,6 @@ export interface DB extends QueueDatabase {
   duplicate_decision: DuplicateDecisionTable;
 
   face_search: FaceSearchTable;
-  face_folder_exclusion: FaceFolderExclusionTable;
 
   geodata_places: GeodataPlacesTable;
   geodata_place_name: GeodataPlaceNameTable;

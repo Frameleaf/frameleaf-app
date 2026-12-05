@@ -17,3 +17,9 @@ export class FaceFolderExclusionTable {
   @Column({ type: 'text' }) pathPrefix!: string;
   @Column({ type: 'timestamp with time zone', default: () => 'now()' }) createdAt!: Generated<Timestamp>;
 }
+
+/**
+ * Kept out of the shared `DB` interface, which is at the size TypeScript can still check, and added to a
+ * query builder with `db.withTables<FaceFolderExclusionTables>()` where it is used.
+ */
+export type FaceFolderExclusionTables = { face_folder_exclusion: FaceFolderExclusionTable };

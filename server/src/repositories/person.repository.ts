@@ -14,6 +14,7 @@ import { publicationDatabase, publicationTransaction } from 'src/queue/transacti
 import { uuidV7Floor } from 'src/repositories/album-summary.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
+import type { FaceFolderExclusionTables } from 'src/schema/tables/face-folder-exclusion.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
 import { PersonTable } from 'src/schema/tables/person.table.js';
@@ -3010,10 +3011,15 @@ export class PersonRepository {
       .execute();
   }
 
+  /** FL-934: the exclusion table, which the shared `DB` interface leaves out (see `FaceFolderExclusionTables`). */
+  private get exclusionDb() {
+    return this.db.withTables<FaceFolderExclusionTables>();
+  }
+
   /** FL-934: the folders this owner left out of face recognition. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getFaceFolderExclusions(ownerId: string) {
-    return this.db
+    return this.exclusionDb
       .selectFrom('face_folder_exclusion')
       .select(['id', 'pathPrefix', 'createdAt'])
       .where('ownerId', '=', ownerId)
@@ -3023,7 +3029,7 @@ export class PersonRepository {
 
   /** FL-934: leaves a folder out of face recognition; the same folder twice keeps the first one. */
   async createFaceFolderExclusion(ownerId: string, pathPrefix: string) {
-    const created = await this.db
+    const created = await this.exclusionDb
       .insertInto('face_folder_exclusion')
       .values({ ownerId, pathPrefix })
       .onConflict((oc) => oc.columns(['ownerId', 'pathPrefix']).doNothing())
@@ -3031,7 +3037,7 @@ export class PersonRepository {
       .executeTakeFirst();
     return (
       created ??
-      this.db
+      this.exclusionDb
         .selectFrom('face_folder_exclusion')
         .select(['id', 'pathPrefix', 'createdAt'])
         .where('ownerId', '=', ownerId)
@@ -3042,7 +3048,7 @@ export class PersonRepository {
 
   /** FL-934: takes a folder back into face recognition; undefined when the owner has no such exclusion. */
   async deleteFaceFolderExclusion(ownerId: string, id: string) {
-    return this.db
+    return this.exclusionDb
       .deleteFrom('face_folder_exclusion')
       .where('id', '=', id)
       .where('ownerId', '=', ownerId)
