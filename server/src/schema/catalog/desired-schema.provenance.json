@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "ca34cf294a8dec1f5692eb4faf33473ef707564c",
+  "sourceCommit": "55eba1a154f6a07f24d288aef5336a3bf9f083a2",
   "sourceHashes": {
     "src/enum.ts": "3ae9134b12467772d407dee97ba6845499b1aef88daf21a5cebce1f8df585cae",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -8,7 +8,7 @@
     "src/schema/enums.ts": "3c355b0611a7ee3413946504318563801b71f71de2e006e53d9603a6045f0e6c",
     "src/schema/frameleaf-feature-schema.ts": "44f6925c6ca9189fa8f845b12bb2707bd039929457ba861614b1cf37c84923ae",
     "src/schema/functions.ts": "8ed4b11427fb5adb820920e5d49823430b04f4af922eabccf5de73ff81dd6c80",
-    "src/schema/index.ts": "83430395ad16be32d3910fa45fb54098fef4777053257435471112914b0a213d",
+    "src/schema/index.ts": "6929c369640e1e11acf6889712ab0a9848d424846768b96f5db27ae1efeec250",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/activity.table.ts": "c64bbf2ac009cea099c9954ecb8109948ecd20d8b2810c3996689da8e1cf936c",
@@ -95,7 +95,7 @@
     "src/schema/tables/develop-style-profile.table.ts": "7c9a915277451068e64751c4539a7afbf0f5370f1af20eaad8e81582218b8121",
     "src/schema/tables/duplicate-decision.table.ts": "40e198b76121bafe69c17f282136a480e78658c2f3efcc884987fe56c4cd4316",
     "src/schema/tables/eagle-import.table.ts": "83ff2d9755ea335e9d36caef5ffb8df9e46af9bbdbf90cdc5f18215d3c0a19a5",
-    "src/schema/tables/face-folder-exclusion.table.ts": "6a8bd911477e9446ff23ebc38fb6caa12cf4c6240ab60ecd0753b55a40f6f58b",
+    "src/schema/tables/face-folder-exclusion.table.ts": "792685a6d1f1614dc933038ecb1fbd741f469b7119f37a48ffaf34590b741d1e",
     "src/schema/tables/face-search.table.ts": "dcf3d20474ef65a7fc155081d9b04a5151be688268cfd113df1cf2e040f0bde9",
     "src/schema/tables/found-file.table.ts": "d062b30cd3346069520d7361c7fd8009592d1c6e050f92503e3da7a376e189c6",
     "src/schema/tables/geodata-place-name.table.ts": "1dbb2bc077223df0fdd403af6d9e322d95faae185bc954b92ff3bc0235d8b16c",
@@ -219,6 +219,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "28070476be96b8a226dc1740235892f2476f1cf3411a1262bedfc250b56f7e7e",
+  "dumpSha256": "648b7531e461ab617bfcfdff96ff67873d5df061404ddf13710c0a2e52c5da29",
   "rawMetadataSha256": "11050ba64277406ee7d7f03689007001aee02fb55f8f2c496d36065ae8523e8b"
 }
