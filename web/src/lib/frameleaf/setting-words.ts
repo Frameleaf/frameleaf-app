@@ -205,6 +205,8 @@ const toolWords = Object.fromEntries(
 /** Personal preferences, by their path in the account's preferences. */
 export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   ...toolWords,
+  // FL-953: a tool with no sidebar entry
+  'autoStack.enabled': { label: 'frameleaf_prefs_tools_autostack' },
   'cast.gCastEnabled': { label: 'frameleaf_prefs_tools_cast' },
   'clients.enabled': { label: 'frameleaf_prefs_tools_clients' },
   'lockedPin.relockMinutes': {
@@ -282,6 +284,8 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'libraryView.partnerPhotos': { label: 'frameleaf_library_partner_photos' },
   'libraryView.archived': { label: 'frameleaf_library_view_also_archived' },
   'libraryView.ratings': { label: 'frameleaf_library_view_rating' },
+  // FL-953: the one-time question over the timeline
+  'autoStack.ask': { label: 'frameleaf_auto_stack_question_words' },
   'libraryView.favorites': { label: 'frameleaf_library_view_favorite' },
   'libraryView.badges': { label: 'frameleaf_library_view_badges' },
   'libraryView.timelineTime': { label: 'frameleaf_library_view_time_timeline' },

@@ -14,7 +14,7 @@ import {
   ItemShareReceivedResponseDto,
   ItemShareResponseDto,
 } from 'src/dtos/item-share.dto.js';
-import { UserResponseDto, mapUser } from 'src/dtos/user.dto.js';
+import { UserResponseDto, mapMember } from 'src/dtos/user.dto.js';
 import { AccountEventAction, AssetVisibility } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { everyOwnersRules, getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -238,7 +238,7 @@ export class ItemShareService extends BaseService {
     for (const id of ids) {
       const user = await repository.get(id, { withDeleted: false });
       if (user) {
-        users.set(user.id, mapUser(user));
+        users.set(user.id, mapMember(user));
       }
     }
     return users;

@@ -97,8 +97,11 @@ export type RemoteSourceSignIn = {
   label: string;
   /** Who signed in: a stable account id, and a name to show. */
   account(accessToken: string): Promise<{ id: string; name: string }>;
-  /** What a browser needs to open the provider's own file picker, when the provider has one (FL-974). */
-  picker?(): { apiKey: string; appId: string } | null;
+  /**
+   * Present when what a connection reads is chosen in the provider's own window, shown on Frameleaf Cloud's page
+   * (FL-974): the access token that window opens with, renewed through `session` when it has run out.
+   */
+  pick?: { accessToken(credentials: Record<string, unknown>, session: RemoteSourceSession): Promise<string> };
 };
 
 /** A kind of source: `webdav`, `dropbox`. Registered once at startup by the story that adds it. */

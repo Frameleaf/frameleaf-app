@@ -80,7 +80,9 @@
      * FL-1393: the results under headings (a search's "Best matches" and "More results"), one grid
      * per section on this one selection and selection bar. `assets` stays the whole list.
      */
-    sections?: { assets: TimelineAsset[]; header: Snippet }[];
+    sections?: { assets: TimelineAsset[]; header?: Snippet }[];
+    /** Drawn above each section's grid instead of its own `header`, given the section's index (FL-881 text cards). */
+    sectionHeader?: Snippet<[number]>;
     /** A bulk action finished on these items (FL-1452: Change date moves a date to check). */
     onApplied?: (action: BulkActionId, ids: string[]) => void;
   };
@@ -111,6 +113,7 @@
     header,
     empty,
     sections,
+    sectionHeader,
     onApplied,
   }: Props = $props();
   let selectionBar = $state<SelectionBar>();
@@ -256,6 +259,7 @@
 <div class="frameleaf fl-results" data-testid="frameleaf-results">
   <!-- Each section's grid is given the whole order, so a shift-click range can cross the headings. -->
   {#each sections ?? [{ assets, header }] as section, index (index)}
+    {#snippet indexedHeader()}{@render sectionHeader?.(index)}{/snippet}
     <AssetGrid
       items={sections ? undefined : items}
       {preferences}
@@ -272,7 +276,7 @@
       {layout}
       {caption}
       {offlineFor}
-      header={section.header}
+      header={sectionHeader ? indexedHeader : section.header}
       rangeIds={sections ? rangeIds : undefined}
       {empty}
     />

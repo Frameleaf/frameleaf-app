@@ -134,6 +134,9 @@ const REPEATABLE_JOBS = new Set<JobName>([
   JobName.AssetEditThumbnailGeneration,
   JobName.OcrQueueAll,
   JobName.PetRecognitionQueueAll,
+  // FL-953: a rerun stacks only what is still unstacked and picks the same top photo
+  JobName.AutoStack,
+  JobName.AutoStackQueueAll,
   JobName.PetRecognitionNearest,
   JobName.SmartSearchPostprocess,
   JobName.ImageEnrichmentPostprocess,

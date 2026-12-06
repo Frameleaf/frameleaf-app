@@ -105,6 +105,9 @@ export const studioMovieStep = (status: MediaOperationStatus, progress: number):
   return progress >= PROGRESS.music ? 'music' : 'moments';
 };
 
+/** The client id, and the creation request key, of the Studio project a movie job makes. */
+export const studioMovieClientId = (operationId: string) => `studio-movie:${operationId}`;
+
 const musicKey = (music: MusicChoice, lengthSeconds: number) =>
   music.kind === 'generated' ? `generated:${music.mood}:${lengthSeconds}` : `song:${music.assetId}`;
 
@@ -373,7 +376,7 @@ export class StudioMovieService {
           writing = undefined;
         });
     }, TICK_MS);
-    const clientId = `studio-movie:${operation.id}`;
+    const clientId = studioMovieClientId(operation.id);
     let projectId: string | null = null;
     let leased = false;
     let auth: AuthDto | undefined;
