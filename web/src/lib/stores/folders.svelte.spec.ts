@@ -161,6 +161,35 @@ describe('foldersStore', () => {
     expect(foldersStore.isComplete('/a')).toBe(true);
   });
 
+  it('walks back past a file before it that was deleted too, never ending the folder early (FL-1907)', async () => {
+    const page = Array.from({ length: FOLDER_FILES_PAGE }, (_, index) => ({ id: `file-${index}` }) as AssetResponseDto);
+    vi.mocked(getAssetsByOriginalPath)
+      .mockResolvedValueOnce(page)
+      // the last two files read are gone: neither tells the server where to read on from
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'next' } as AssetResponseDto]);
+    await foldersStore.fetchAssetsByPath('/a');
+    await foldersStore.loadMoreByPath('/a');
+
+    expect(getAssetsByOriginalPath).toHaveBeenLastCalledWith({
+      path: '/a',
+      take: FOLDER_FILES_PAGE,
+      after: `file-${FOLDER_FILES_PAGE - 3}`,
+    });
+    const ids = foldersStore.cachedFiles('/a')!.map(({ id }) => id);
+    expect(ids.at(-1)).toBe('next');
+    expect(ids).not.toContain(`file-${FOLDER_FILES_PAGE - 2}`);
+    expect(ids).not.toContain(`file-${FOLDER_FILES_PAGE - 1}`);
+  });
+
+  it('says whether Select all found the whole folder (FL-1907)', async () => {
+    vi.mocked(getAssetsByOriginalPath).mockResolvedValueOnce([{ id: 'only' } as AssetResponseDto]);
+    await foldersStore.fetchAssetsByPath('/small');
+    await expect(foldersStore.loadAllByPath('/small')).resolves.toBe(true);
+    await expect(foldersStore.loadAllByPath('/never-opened')).resolves.toBe(false);
+  });
+
   it('keeps the files of the last few folders only, the ones opened most recently (FL-1795)', async () => {
     vi.mocked(getAssetsByOriginalPath).mockResolvedValue([]);
     for (let index = 0; index < FOLDER_FILES_KEPT; index++) {

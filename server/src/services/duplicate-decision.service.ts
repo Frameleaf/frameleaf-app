@@ -60,6 +60,16 @@ const REVIEW_SUMMARY_CHUNK = 250;
  */
 const REVIEW_SUMMARY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+/** FL-1907: a group's own share of up to six more hours, so figures stored together are not all built again together. */
+const reviewSummaryMaxAgeOf = (duplicateId: string) =>
+  REVIEW_SUMMARY_MAX_AGE_MS * (1 + Number.parseInt(duplicateId.slice(0, 4), 16) / 0xff_ff / 4);
+
+/**
+ * FL-1907: figures worth storing. A group whose evidence could not be read is counted as it reads now,
+ * but not stored, so a passing database error is not kept as the group's figures.
+ */
+const storable = (group: DuplicateReviewGroupDto) => !group.reviewRequiredReasons?.includes('evidence-unavailable');
+
 /** FL-1907: the photos a group was built from and the keep rules it was built under. */
 const memberKeyOf = (assetIds: readonly string[], rulesKey: string) =>
   createHash('sha256')
@@ -207,7 +217,9 @@ export class DuplicateDecisionService {
     ]);
     const review = await this.buildReview(auth, groups);
     try {
-      await this.repository.saveReviewSummaries(review.map((group) => reviewSummaryOf(auth.user.id, group, rulesKey)));
+      await this.repository.saveReviewSummaries(
+        review.filter((group) => storable(group)).map((group) => reviewSummaryOf(auth.user.id, group, rulesKey)),
+      );
     } catch (error) {
       // the figures are built again from the groups when they are next counted
       this.logger.warn(`Could not store duplicate review figures: ${error}`);
@@ -233,19 +245,22 @@ export class DuplicateDecisionService {
         const share = shares.get(duplicateId);
         return (
           share?.memberKey !== memberKeyOf(assetIds, rulesKey) ||
-          !(Date.now() - new Date(share.computedAt).getTime() < REVIEW_SUMMARY_MAX_AGE_MS)
+          !(Date.now() - new Date(share.computedAt).getTime() < reviewSummaryMaxAgeOf(duplicateId))
         );
       })
       .map(({ duplicateId }) => duplicateId);
     for (let index = 0; index < stale.length; index += REVIEW_SUMMARY_CHUNK) {
-      const built = await this.buildReview(
-        auth,
-        await this.duplicates.getDuplicates(auth, { ids: stale.slice(index, index + REVIEW_SUMMARY_CHUNK) }),
+      const chunk = stale.slice(index, index + REVIEW_SUMMARY_CHUNK);
+      // a group that left the review since it was listed is built as nothing: its old figures go with it
+      for (const duplicateId of chunk) {
+        shares.delete(duplicateId);
+      }
+      const built = await this.buildReview(auth, await this.duplicates.getDuplicates(auth, { ids: chunk }));
+      await this.repository.saveReviewSummaries(
+        built.filter((group) => storable(group)).map((group) => reviewSummaryOf(auth.user.id, group, rulesKey)),
       );
-      const rows = built.map((group) => reviewSummaryOf(auth.user.id, group, rulesKey));
-      await this.repository.saveReviewSummaries(rows);
-      for (const row of rows) {
-        shares.set(row.duplicateId, row);
+      for (const group of built) {
+        shares.set(group.duplicateId, reviewSummaryOf(auth.user.id, group, rulesKey));
       }
     }
     await this.repository.deleteReviewSummariesExcept(

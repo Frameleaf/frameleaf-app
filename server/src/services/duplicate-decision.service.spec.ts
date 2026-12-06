@@ -189,9 +189,9 @@ describe(DuplicateDecisionService.name, () => {
       await expect(sut.getReviewSummary(owner)).resolves.toEqual(expect.objectContaining({ bestCopies: 2 }));
       expect(duplicates.getDuplicates).not.toHaveBeenCalled();
 
-      // figures stored a day ago are built again
+      // figures stored over a day ago (and past the group's share of six more hours) are built again
       repository.getReviewSummaries.mockResolvedValueOnce([
-        { ...stored[0], computedAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+        { ...stored[0], computedAt: new Date(Date.now() - 31 * 60 * 60 * 1000) },
         stored[1],
       ]);
       duplicates.getDuplicates.mockResolvedValueOnce([]);
@@ -241,6 +241,43 @@ describe(DuplicateDecisionService.name, () => {
 
       await expect(sut.getReviewSummary(owner)).resolves.toEqual(
         expect.objectContaining({ same: { groups: 1, editable: 1 }, bestGroups: 0, bestCopies: 0 }),
+      );
+    });
+
+    it('counts a group whose evidence could not be read, but does not store its figures', async () => {
+      duplicates.getDuplicates.mockResolvedValue([
+        { ...copies, reviewRequiredReasons: ['evidence-unavailable'] },
+        burst,
+      ]);
+
+      await expect(sut.getReviewSummary(owner)).resolves.toEqual(
+        expect.objectContaining({ same: { groups: 1, editable: 1 }, alike: { groups: 1, editable: 1 } }),
+      );
+      expect(repository.saveReviewSummaries).toHaveBeenCalledWith([expect.objectContaining({ duplicateId: second })]);
+
+      await sut.getReview(owner, { take: 250 });
+      expect(repository.saveReviewSummaries).toHaveBeenLastCalledWith([
+        expect.objectContaining({ duplicateId: second }),
+      ]);
+    });
+
+    it('drops the old figures of a stale group that left the review while it was counted', async () => {
+      repository.getReviewSummaries.mockResolvedValue([
+        {
+          duplicateId,
+          memberKey: 'members since changed',
+          same: true,
+          suggestable: true,
+          removeCount: 2,
+          removeBytes: 2000,
+          computedAt: new Date(),
+        },
+      ]);
+      // only the burst is still there when the stale groups are built
+      duplicates.getDuplicates.mockResolvedValue([burst]);
+
+      await expect(sut.getReviewSummary(owner)).resolves.toEqual(
+        expect.objectContaining({ same: { groups: 0, editable: 0 }, bestGroups: 0, bestCopies: 0 }),
       );
     });
 

@@ -300,13 +300,22 @@
   // FL-1907: the folder's files are read a page at a time, in name order; the store holds the pages read so far
   const loaded = $derived(foldersStore.cachedFiles(path) ?? assets);
   const complete = $derived(assetsFailed || assetsDeferred || foldersStore.isComplete(path));
-  /** The folder's file count while pages are still to come: the tree's, less what left it here. */
-  const fileTotal = $derived(Math.max(0, folder.directCount - removed.size));
-  const readMore = async (all = false) => {
+  /**
+   * The folder's file count while pages are still to come: the tree's, less what left it here. Only files
+   * of this folder's pages count, so a removal elsewhere, or one a fresh read already left out, is not taken off.
+   */
+  const fileTotal = $derived(Math.max(0, folder.directCount - loaded.filter((asset) => removed.has(asset.id)).length));
+  /** Whether the read finished: for `all`, with every file of the folder read. */
+  const readMore = async (all = false): Promise<boolean> => {
     try {
-      await (all ? foldersStore.loadAllByPath(path) : foldersStore.loadMoreByPath(path));
+      if (all) {
+        return await foldersStore.loadAllByPath(path);
+      }
+      await foldersStore.loadMoreByPath(path);
+      return true;
     } catch (error) {
       handleError(error, $t('errors.frameleaf_folders_unable_to_load'));
+      return false;
     }
   };
   // Only name order comes from the server a page at a time; the other orders need every file first.
@@ -579,8 +588,12 @@
               knownTotal={complete ? undefined : fileTotal}
               onEndReached={complete ? undefined : () => void readMore()}
               onSelectAll={async () => {
-                // every file of the folder, not only the pages read so far
-                await readMore(true);
+                // every file of the folder, not only the pages read so far: the selection is left as it was when
+                // a page failed, the folder was read afresh meanwhile, or another folder was opened
+                const asked = path;
+                if (!(await readMore(true)) || path !== asked || !foldersStore.isComplete(asked)) {
+                  return;
+                }
                 librarySession.selectAll(files.map((asset) => asset.id));
               }}
               caption={fileNames ? fileCaption : undefined}

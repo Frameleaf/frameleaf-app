@@ -368,6 +368,23 @@ describe('reading the review a page at a time (FL-1907)', () => {
     session.destroy();
   });
 
+  it('reads every page when a fresh read could not read the figures', async () => {
+    const gateway = gatewayFor();
+    const session = new DuplicateReviewSession(
+      { groups: page(0, 2), figures, history: emptyHistory() },
+      { gateway: gateway as unknown as DuplicateReviewGateway },
+    );
+    expect(session.complete).toBe(true);
+    gateway.getFigures.mockResolvedValueOnce(null);
+    gateway.getPage
+      .mockResolvedValueOnce(page(0, DUPLICATE_REVIEW_PAGE))
+      .mockResolvedValueOnce(page(DUPLICATE_REVIEW_PAGE, 1));
+    await session.refresh();
+    await vi.waitFor(() => expect(session.complete).toBe(true));
+    expect(session.groups).toHaveLength(DUPLICATE_REVIEW_PAGE + 1);
+    session.destroy();
+  });
+
   it('reads as many pages again as it had read, and drops a page asked for before', async () => {
     const gateway = gatewayFor();
     const session = new DuplicateReviewSession(

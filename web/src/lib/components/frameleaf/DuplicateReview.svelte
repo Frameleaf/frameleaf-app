@@ -538,6 +538,9 @@
 
   const keepBestEverywhere = async () => {
     bulkOpen = false;
+    // the search and lane the owner confirmed: one changed while the rest was read asks again, so the groups
+    // decided are never more than the ones confirmed
+    const confirmed = { query, lane, filter };
     // FL-1907: every group it counts, not only the pages read so far. A read that failed shows its error; one
     // a refresh cut short asks again, with the counts as they now stand.
     if (!(await readAll())) {
@@ -545,6 +548,10 @@
         bulkOpen = true;
         void readAll();
       }
+      return;
+    }
+    if (query !== confirmed.query || lane !== confirmed.lane || filter !== confirmed.filter) {
+      bulkOpen = true;
       return;
     }
     decide('suggested', bestTargets);
@@ -1060,7 +1067,7 @@
 
 <Dialog
   bind:open={bulkOpen}
-  title={$t('frameleaf_duplicates_keep_best_all_title', { values: { count: bestTargets.length } })}
+  title={$t('frameleaf_duplicates_keep_best_all_title', { values: { count: bestSummary.count } })}
   closeLabel={$t('frameleaf_duplicates_cancel')}
 >
   <p class="fl-dr-confirm">
@@ -1077,7 +1084,7 @@
   <div class="fl-dr-confirm-actions">
     <Button onclick={() => (bulkOpen = false)}>{$t('frameleaf_duplicates_cancel')}</Button>
     <Button variant="primary" initialFocus onclick={() => void keepBestEverywhere()}>
-      {$t('frameleaf_duplicates_keep_best_all_confirm', { values: { count: bestTargets.length } })}
+      {$t('frameleaf_duplicates_keep_best_all_confirm', { values: { count: bestSummary.count } })}
     </Button>
   </div>
 </Dialog>

@@ -178,10 +178,6 @@ export class DuplicateReviewSession {
     this.#onSettled = onSettled;
     this.#start(initial, 1);
     this.#resumeActive();
-    if (!this.complete && !this.#figures) {
-      // without the figures only every group gives the right counts
-      void this.loadAll().catch(() => {});
-    }
   }
 
   /** Take a fresh read of the review: its first `pages` pages and the figures. */
@@ -195,6 +191,10 @@ export class DuplicateReviewSession {
     this.groups = groups;
     this.complete = groups.length < DUPLICATE_REVIEW_PAGE * pages;
     this.#figure();
+    if (!this.complete && !this.#figures && !this.#destroyed) {
+      // without the figures only every group gives the right counts, on the first read and every fresh one
+      void this.loadAll().catch(() => {});
+    }
   }
 
   #figure() {

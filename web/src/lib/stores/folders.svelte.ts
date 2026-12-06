@@ -33,6 +33,8 @@ export const FOLDER_FILES_KEPT = 5;
 
 /** FL-1907: files read at a time, in name order; the grid asks for the next page as its end scrolls into view. */
 export const FOLDER_FILES_PAGE = 500;
+/** FL-1907: earlier files tried as the next page's start when the last one read is gone, before the folder's start. */
+const FOLDER_CURSOR_WALK_BACK = 3;
 
 /**
  * The Folders browser's data (FL-46): the folder tree with every folder's direct and total file
@@ -157,21 +159,30 @@ class FoldersStore {
     const after = loaded.at(-1)?.id;
     const pending = getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE, after })
       .then(async (page) => {
-        let lastGone = false;
+        // how many of the last files read to drop, as read again below
+        let gone = 0;
         if (page.length === 0 && after) {
           // nothing after the last file: the folder ended, or that file was deleted since and the server no
-          // longer knows where it sorted. Reading again from the file before it tells which.
-          const again = await getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE, after: loaded.at(-2)?.id });
-          if (again[0]?.id !== after) {
-            page = again;
-            lastGone = true;
+          // longer knows where it sorted. Reading again from a file before it tells which: the first earlier
+          // file with anything after it is still there, and what follows it is the folder's rest. A file
+          // before it may be gone too, so this walks back, and past a few reads from the folder's start.
+          for (let back = 1; back <= loaded.length; back++) {
+            const from = back > FOLDER_CURSOR_WALK_BACK ? undefined : loaded.at(-1 - back)?.id;
+            const again = await getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE, after: from });
+            if (again.length > 0 || from === undefined) {
+              if (again[0]?.id !== after) {
+                page = again;
+                gone = from === undefined ? loaded.length : back;
+              }
+              break;
+            }
           }
         }
         // a page answered after the folder was read afresh, or let go, is not this folder's next one
         if (cache !== this.assets || this.moreLoads.get(path) !== pending || cache[key]?.at(-1)?.id !== after) {
           return;
         }
-        const kept = lastGone ? cache[key].slice(0, -1) : cache[key];
+        const kept = cache[key].slice(0, cache[key].length - gone);
         const known = new Set(kept.map(({ id }) => id));
         cache[key] = [...kept, ...page.filter(({ id }) => !known.has(id))];
         if (page.length < FOLDER_FILES_PAGE) {
@@ -187,16 +198,20 @@ class FoldersStore {
     return pending;
   }
 
-  /** FL-1907: read the rest of the folder, for Select all and the orders the server does not page in. */
-  async loadAllByPath(path: string): Promise<void> {
+  /**
+   * FL-1907: read the rest of the folder, for Select all and the orders the server does not page in.
+   * Whether the folder's files are now all cached: not when it was read afresh or let go meanwhile.
+   */
+  async loadAllByPath(path: string): Promise<boolean> {
     while (!this.isComplete(path)) {
       const before = this.cachedFiles(path)?.length;
       await this.loadMoreByPath(path);
       if (this.cachedFiles(path)?.length === before && !this.isComplete(path)) {
         // the folder was read afresh or let go meanwhile; whoever shows it asks again
-        return;
+        return false;
       }
     }
+    return this.cachedFiles(path) !== undefined;
   }
 
   /** Lets go of the folders opened longest ago. The page showing a folder holds its own files, so none it shows is lost. */

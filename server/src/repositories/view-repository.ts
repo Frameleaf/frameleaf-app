@@ -85,10 +85,10 @@ export class ViewRepository {
     // relative one keeps matching a folder of that name wherever it is.
     const absolute = partialPath.startsWith('/');
     const prefix = absolute ? '' : '%';
-    // the file name from the path, as the unpaged read orders by, in ICU's numeric collation, as
-    // `localeCompare(…, { numeric: true })` in the browser
-    const nameOf = (table: string) =>
-      sql`regexp_replace(${displayPathSql(table)}, '.*/(.+)', '\\1') collate "fl_natural"`;
+    // the file's name as the web's grid sorts it (`sortFolderFiles`: `originalFileName`, then id), in ICU's
+    // numeric collation, as `localeCompare(…, { numeric: true })` in the browser. Not the name on disk: a
+    // storage template can name it otherwise, and moving a file there never changes this one.
+    const nameOf = (table: string) => sql`${sql.ref(`${table}.originalFileName`)} collate "fl_natural"`;
     const name = nameOf('asset');
 
     return (
