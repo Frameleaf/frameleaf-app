@@ -2,6 +2,7 @@ import { Kysely, RawBuilder, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { AlbumKind, JobName } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ICloudMetadataRepository } from 'src/repositories/icloud-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetService } from 'src/services/asset.service.js';
@@ -679,6 +680,33 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
         overridden: [],
       });
       expect(jobs.queueAll).not.toHaveBeenCalled();
+    });
+  });
+
+  // FL-1957: the asset info read of who added a Shared Library photo
+  describe('iCloud Shared Library contributors (FL-1957)', () => {
+    const contributorsOf = (assetId: string, ownerId: string) =>
+      new AssetRepository(db).getICloudContributors(assetId, ownerId);
+    const library = (connectionId: string, area: string, zoneName: string, ownerRecordName: string) =>
+      sql`INSERT INTO public.icloud_record("connectionId","libraryKey","recordId","recordType",fields)
+        VALUES(${connectionId}::uuid,'',${randomUUID()},'Library',${{ area, zoneID: { zoneName, ownerRecordName } }}::jsonb)`.execute(
+        db,
+      );
+
+    it("reads the contributors and the account's own id, also for a merged duplicate's kept photo", async () => {
+      const { connectionId, ownerId, assetId, resourceId } = await setup();
+      expect(await contributorsOf(assetId, ownerId)).toBeUndefined();
+
+      await sourceUpdate(resourceId, { contributors: ['_me', '_partner'] });
+      await library(connectionId, 'private', 'PrimarySync', '_me');
+      await library(connectionId, 'shared', 'SharedSync-1', '_partner');
+      expect(await contributorsOf(assetId, ownerId)).toEqual({ contributors: ['_me', '_partner'], account: '_me' });
+      expect(await contributorsOf(assetId, randomUUID())).toBeUndefined();
+
+      const kept = randomUUID();
+      await seedCanonicalAsset(db, { id: kept, ownerId, originalPath: '/original/kept' });
+      await sourceUpdate(resourceId, { _sync: { successor: { assetId: kept } } });
+      expect(await contributorsOf(kept, ownerId)).toEqual({ contributors: ['_me', '_partner'], account: '_me' });
     });
   });
 });

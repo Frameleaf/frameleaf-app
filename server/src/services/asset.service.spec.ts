@@ -344,6 +344,34 @@ describe(AssetService.name, () => {
       expect(mocks.partnerOrigin.getOriginLabels).toHaveBeenCalledWith('asset', [asset.id], asset.ownerId);
     });
 
+    describe('who added an iCloud Shared Library photo (FL-1957)', () => {
+      const own = () => {
+        const asset = AssetFactory.create();
+        const auth = AuthFactory.create({ id: asset.ownerId });
+        mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+        mocks.asset.getById.mockResolvedValue(getForAsset(asset));
+        return { asset, auth };
+      };
+
+      it('says me or other from the connected account', async () => {
+        const { asset, auth } = own();
+        mocks.asset.getICloudContributors.mockResolvedValue({ contributors: ['_partner', '_me'], account: '_me' });
+        await expect(sut.get(auth, asset.id)).resolves.toMatchObject({ icloudAddedBy: 'me' });
+        expect(mocks.asset.getICloudContributors).toHaveBeenCalledWith(asset.id, auth.user.id);
+
+        mocks.asset.getICloudContributors.mockResolvedValue({ contributors: ['_partner'], account: '_me' });
+        await expect(sut.get(auth, asset.id)).resolves.toMatchObject({ icloudAddedBy: 'other' });
+      });
+
+      it('says nothing when it cannot be told', async () => {
+        const { asset, auth } = own();
+        await expect(sut.get(auth, asset.id)).resolves.not.toHaveProperty('icloudAddedBy');
+
+        mocks.asset.getICloudContributors.mockResolvedValue({ contributors: ['_me'], account: '__defaultOwner__' });
+        await expect(sut.get(auth, asset.id)).resolves.not.toHaveProperty('icloudAddedBy');
+      });
+    });
+
     describe('the file problem flag (FL-1337)', () => {
       const own = () => {
         const asset = AssetFactory.create();

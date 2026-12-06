@@ -130,6 +130,13 @@ export const AssetResponseSchema = SanitizedAssetResponseSchema.extend(
     lockedEncryption: PartnerLockedEncryptionSchema.optional().describe(
       "Present on your own Locked copy of a partner's item when the partner encrypted its files (GET /assets/{id})",
     ),
+    // FL-1957
+    icloudAddedBy: z
+      .string()
+      .optional()
+      .describe(
+        "Set on GET /assets/{id} only, on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names.",
+      ),
     // FL-1337
     fileProblem: z
       .object({

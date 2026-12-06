@@ -3001,6 +3001,29 @@ export class AssetRepository {
       .executeTakeFirstOrThrow();
     return { photos: Number(row.photos), videos: Number(row.videos) };
   }
+  /**
+   * FL-1957: who added `assetId` to an iCloud Shared Library, as iCloud lists them (`source.contributors`), and the
+   * connected account's own id: the owner of its private PrimarySync zone. Follows a merged duplicate to the photo
+   * kept (FL-1958 `source._sync.successor`). Undefined when the photo has no Shared Library record.
+   */
+  async getICloudContributors(
+    assetId: string,
+    ownerId: string,
+  ): Promise<{ contributors: unknown; account: string | null } | undefined> {
+    const { rows } = await sql<{ contributors: unknown; account: string | null }>`
+      SELECT r.source->'contributors' contributors,
+        (SELECT l.fields#>>'{zoneID,ownerRecordName}' FROM public.icloud_record l
+          WHERE l."connectionId"=r."connectionId" AND l."recordType"='Library' AND NOT l.deleted
+            AND l.fields->>'area'='private' AND l.fields#>>'{zoneID,zoneName}'='PrimarySync'
+          LIMIT 1) account
+      FROM public.icloud_resource r
+      WHERE r."ownerId"=${ownerId}::uuid AND r."auditRequestId" IS NULL AND r.source ? 'contributors'
+        AND (r."assetId"=${assetId}::uuid OR r.source#>>'{_sync,successor,assetId}'=${assetId})
+      ORDER BY (r."assetId"=${assetId}::uuid) DESC
+      LIMIT 1`.execute(this.db);
+    return rows[0];
+  }
+
   /** FL-786: of `assetIds`, the ones `userId` gave their own heart (items someone else owns). */
   async getSharedFavoriteIds(userId: string, assetIds: string[]): Promise<Set<string>> {
     if (assetIds.length === 0) {

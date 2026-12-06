@@ -69,6 +69,7 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     resendSharedDetails: vitest.fn(),
     getStatistics: vitest.fn(),
     getSharedFavoriteIds: vitest.fn(),
+    getICloudContributors: vitest.fn(),
     setSharedFavorites: vitest.fn(),
     getSharedFavoritePlaces: vitest.fn(),
     getOriginalBytes: vitest.fn(),
