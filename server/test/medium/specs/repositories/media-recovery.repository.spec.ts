@@ -754,7 +754,10 @@ describe(MediaRecoveryRepository.name, () => {
       const integrity = { validate: vi.fn().mockResolvedValue(verified) };
       const recovery = new MediaRecoveryService(sut, integrity as never);
       // the fixture's original is a path with no file behind it, so there is nothing to compare the reading with
-      vi.spyOn(recovery as never, 'unchanged').mockReturnValue((() => Promise.resolve(true)) as never);
+      vi.spyOn(
+        recovery as unknown as { unchanged: (path: string) => () => Promise<boolean> },
+        'unchanged',
+      ).mockReturnValue(() => Promise.resolve(true));
       expect(await recovery.verifyMapped(context.authority)).toMatchObject(
         visibility === 'locked'
           ? { outcome: 'needs-review', reason: 'hidden_match_requires_consent' }
