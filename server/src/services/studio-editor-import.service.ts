@@ -423,8 +423,12 @@ export class StudioEditorImportService {
     try {
       return await this.create(auth, { uploadId: reservation.id, frameRate: dto.frameRate });
     } catch (error) {
-      // No job was queued on the copy, so it is released now rather than charged until the sweep.
-      await this.bundles.abortUpload(auth, reservation.id, true).catch(() => {});
+      // Usually no job was queued on the copy, so it is released now rather than charged until the sweep. If
+      // the insert did commit unconfirmed, that job finds its upload gone and refuses; the owner checks again.
+      // A failed release is left to the expiry sweep.
+      await this.bundles
+        .abortUpload(auth, reservation.id, true)
+        .catch((abortError) => this.logger.warn(`Editor import: copy ${reservation.id} not released: ${abortError}`));
       throw error;
     }
   }
