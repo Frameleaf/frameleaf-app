@@ -21,13 +21,13 @@
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 669183,
     "/(user)/people": 713828,
     "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 917319,
-    "/(user)/people/manage": 676271,
+    "/(user)/people/manage": 689906,
     "/(user)/pets": 694221,
     "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 888777,
     "/(user)/photography": 798025,
     "/(user)/photography/develop": 727627,
     "/(user)/photos/[[assetId=id]]": 889460,
-    "/(user)/places": 688064,
+    "/(user)/places": 701865,
     "/(user)/pro/[[photos=photos]]/[[assetId=id]]": 859113,
     "/(user)/raw-support": 690707,
     "/(user)/recently-added/[[assetId=id]]": 884808,
@@ -520,6 +520,18 @@
       "removed": 0,
       "routes": {
         "/(user)/sharing": 14944
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 27436,
+      "date": "2026-12-06",
+      "raised": 2,
+      "reason": "FL-1960: album cards on an album page open the sidebar album menu (a few hundred bytes in the shell); People manage and Places were within 0.1 KB of their limits and went over on the CI build",
+      "removed": 0,
+      "routes": {
+        "/(user)/people/manage": 13635,
+        "/(user)/places": 13801
       }
     }
   ]
