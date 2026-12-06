@@ -1,5 +1,6 @@
 import {
   AssetMediaResponseDto,
+  AssetVisibility,
   getAssetInfo,
   getTimeBucket,
   getTimeBuckets,
@@ -163,6 +164,23 @@ test.describe('Explore', () => {
     {
       const headers = asBearerAuth(admin.accessToken);
       const buckets = await getTimeBuckets({ isFavorite: true, withStacked: true }, { headers });
+      const variants = await Promise.all(
+        [
+          {},
+          { isFavorite: true },
+          { withStacked: true },
+          { isFavorite: true, withStacked: true, withSharedFavorites: false },
+          { isFavorite: true, visibility: AssetVisibility.Timeline },
+          { withStacked: true, visibility: AssetVisibility.Timeline },
+        ].map(async (query) => ({
+          query,
+          buckets: await getTimeBuckets(query, { headers }).catch((error) => String(error)),
+        })),
+      );
+      const july = await getTimeBucket({ timeBucket: '2026-07-01', withStacked: true }, { headers }).catch((error) =>
+        String(error),
+      );
+      console.log('FL1948-DIAG2', JSON.stringify({ variants, july }));
       const listed = await Promise.all(
         buckets.map(({ timeBucket }) =>
           getTimeBucket({ timeBucket, isFavorite: true, withStacked: true }, { headers }),
