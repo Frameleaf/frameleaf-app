@@ -476,12 +476,15 @@ describe('bounded calendar pages', () => {
         await committed;
       });
       await lockWritten;
-      expect(months(await repository.getTimeBuckets(options, auth, { pageSize: 2 }))).toEqual([
-        ['2024-03-01', 1],
-        ['2024-02-01', 1],
-      ]);
-      commit();
-      await lockTransaction;
+      try {
+        expect(months(await repository.getTimeBuckets(options, auth, { pageSize: 2 }))).toEqual([
+          ['2024-03-01', 1],
+          ['2024-02-01', 1],
+        ]);
+      } finally {
+        commit();
+        await lockTransaction;
+      }
       expect(months(await repository.getTimeBuckets(options, auth, { pageSize: 2 }))).toEqual([['2024-02-01', 1]]);
     });
 

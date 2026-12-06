@@ -3492,7 +3492,11 @@ export class AssetRepository {
             and not pg_visible_in_snapshot(xid::text::xid8, ${known.snapshot}::pg_snapshot)
         ) as changed
       `.execute(this.db);
-      return rows[0].changed ? undefined : { snapshot: rows[0].snapshot, takenAt };
+      // a check that outlived the trust period may have run after a prune removed rows it needed
+      if (rows[0].changed || Date.now() - known.takenAt > TIMELINE_SNAPSHOT_TRUST_MS) {
+        return;
+      }
+      return { snapshot: rows[0].snapshot, takenAt };
     } catch {
       return;
     }
