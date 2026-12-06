@@ -521,7 +521,9 @@ export class StudioEditorImportService {
           errorCode: refused ? 'studio_editor_import_refused' : 'studio_editor_import_failed',
           error: refused ? (error as Error).message : 'The project could not be imported',
         },
-        { retry: !refused },
+        // Both stages repeat safely: a check only reads, and a build saves on its job id
+        // (`createWithRevision({ importOperationId })`) and adds carried media by its checksum.
+        { retry: !refused, resumable: true },
       );
       if (!refused) {
         this.logger.warn(`Editor import ${operation.id} failed: ${error}`);

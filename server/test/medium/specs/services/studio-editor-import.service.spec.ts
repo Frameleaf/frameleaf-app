@@ -125,12 +125,12 @@ const setup = async () => {
     });
   const row = (id: string) =>
     db.selectFrom('media_operation').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
-  return { ctx, user, auth, sut, storage, upload, uploadFile, row, keepEditorOriginal };
+  return { ctx, user, auth, sut, storage, upload, uploadFile, row, keepEditorOriginal, logger };
 };
 
 describe('Studio editor import job (FL-1542)', () => {
   it('checks a project, then builds it once however often its build runs', async () => {
-    const { ctx, user, auth, sut, upload, row, keepEditorOriginal } = await setup();
+    const { ctx, user, auth, sut, upload, row, keepEditorOriginal, logger } = await setup();
     const { asset } = await ctx.newAsset({
       ownerId: user.id,
       originalFileName: 'Lake morning.mov',
@@ -154,6 +154,8 @@ describe('Studio editor import job (FL-1542)', () => {
     expect(jobs).toHaveLength(1);
     await sut.drain();
     const built = await sut.get(auth, jobs[0].id);
+    // Any failure says why here, before the status does.
+    expect(logger.warn.mock.calls).toEqual([]);
     expect(built).toMatchObject({ status: MediaOperationStatus.Completed, stage: 'build' });
     const { found, matched, added, placeholders, total } = built.build!.media;
     expect(found + matched + added + placeholders).toBe(total);
