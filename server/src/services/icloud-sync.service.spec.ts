@@ -595,13 +595,16 @@ describe(ICloudSyncService.name, () => {
     repository.inventory.mockImplementation(() =>
       Promise.resolve({
         libraries: [{ id: 'lib', fields: library }],
-        albums: stored.values().toArray().map((album) => ({
-          id: `lib:${album.sourceId}`,
-          libraryId: 'lib',
-          name: album.name,
-          parentId: album.parentSourceId && `lib:${album.parentSourceId}`,
-          folder: album.source.isFolder === true,
-        })),
+        albums: stored
+          .values()
+          .toArray()
+          .map((album) => ({
+            id: `lib:${album.sourceId}`,
+            libraryId: 'lib',
+            name: album.name,
+            parentId: album.parentSourceId && `lib:${album.parentSourceId}`,
+            folder: album.source.isFolder === true,
+          })),
       }),
     );
     repository.checkpoint.mockImplementation((_id: string, scope: string) =>
