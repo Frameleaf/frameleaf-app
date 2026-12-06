@@ -370,3 +370,31 @@ export function parseICloudAlbum(
     },
   };
 }
+
+/**
+ * FL-1954: a photo-in-album record from the change feed. Its name is `{asset}-IN-{album}`; a live one also carries
+ * `itemId` and `containerId`. Removed comes hard-deleted (`deleted`, no type or fields) or soft-deleted (`isDeleted`).
+ */
+export function parseICloudRelation(
+  record: ICloudRecord,
+): { sourceAlbumId: string; sourceAssetId: string; present: boolean } | undefined {
+  const hardDeleted = record.deleted === true && !record.recordType;
+  if (!record.recordName || (record.recordType !== 'CPLContainerRelation' && !hardDeleted)) {
+    return;
+  }
+  const fields = record.fields ?? {};
+  const split = record.recordName.lastIndexOf('-IN-');
+  const item = valueOf(fields, 'itemId');
+  const container = valueOf(fields, 'containerId');
+  const sourceAssetId = typeof item === 'string' && item ? item : split > 0 ? record.recordName.slice(0, split) : '';
+  const sourceAlbumId =
+    typeof container === 'string' && container ? container : split > 0 ? record.recordName.slice(split + 4) : '';
+  if (!sourceAssetId || !sourceAlbumId) {
+    return;
+  }
+  return {
+    sourceAlbumId,
+    sourceAssetId,
+    present: record.deleted !== true && boolOf(valueOf(fields, 'isDeleted')) !== true,
+  };
+}

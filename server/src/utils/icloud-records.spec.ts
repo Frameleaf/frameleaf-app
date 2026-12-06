@@ -4,6 +4,7 @@ import {
   iCloudContributors,
   iCloudPhotoDetails,
   parseICloudAlbum,
+  parseICloudRelation,
   resourceFingerprint,
   resourcesForICloudAsset,
   sanitizeICloudFields,
@@ -273,6 +274,36 @@ describe('iCloud photo details (FL-1953)', () => {
   it('keeps every field through sanitizing', () => {
     const fields = { captionEnc: enc('t'), locationV2Enc: location, keywordsEnc: keywords, timeZoneOffset: field(0) };
     expect(sanitizeICloudFields(fields)).toEqual(fields);
+  });
+});
+
+describe('iCloud photo-in-album changes (FL-1954)', () => {
+  it('reads a live, a soft-deleted and a hard-deleted relation', () => {
+    const fields = { itemId: { value: 'asset' }, containerId: { value: 'album' } };
+    expect(parseICloudRelation({ recordName: 'asset-IN-album', recordType: 'CPLContainerRelation', fields })).toEqual({
+      sourceAlbumId: 'album',
+      sourceAssetId: 'asset',
+      present: true,
+    });
+    expect(
+      parseICloudRelation({
+        recordName: 'asset-IN-album',
+        recordType: 'CPLContainerRelation',
+        fields: { ...fields, isDeleted: { value: 1 } },
+      }),
+    ).toMatchObject({ present: false });
+    // a hard delete has no type or fields: the ids come from the name, the album id after the last -IN-
+    expect(parseICloudRelation({ recordName: 'a-IN-b-IN-album', deleted: true, fields: {} })).toEqual({
+      sourceAlbumId: 'album',
+      sourceAssetId: 'a-IN-b',
+      present: false,
+    });
+  });
+
+  it('ignores other records and names it cannot read', () => {
+    expect(parseICloudRelation({ recordName: 'asset', recordType: 'CPLAsset', fields: {} })).toBeUndefined();
+    expect(parseICloudRelation({ recordName: 'asset', deleted: true, fields: {} })).toBeUndefined();
+    expect(parseICloudRelation({ recordName: '-IN-album', deleted: true, fields: {} })).toBeUndefined();
   });
 });
 
