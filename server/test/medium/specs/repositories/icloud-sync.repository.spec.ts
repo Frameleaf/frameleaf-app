@@ -341,6 +341,19 @@ describe(ICloudSyncRepository.name, () => {
       expect(await repository.resource(resource.id)).toMatchObject({ status: 'pending', attempts: 0 });
     });
 
+    it('asks an unreadable Shared Album again on the next run, even one resuming a listing (FL-1956)', async () => {
+      await sql`UPDATE public.icloud_run SET status='failed' WHERE "connectionId"=${connection.id}::uuid`.execute(db);
+      await repository.savePage(connection.id, 'changes:SharedCollection-S', 'SharedCollection-S', [], 'token', false);
+      await repository.savePage(connection.id, 'skipped:SharedCollection-S', 'SharedCollection-S', [], null, true);
+
+      await repository.startRun(connection);
+
+      expect(await repository.checkpoint(connection.id, 'skipped:SharedCollection-S')).toBeUndefined();
+      expect(await repository.checkpoint(connection.id, 'changes:SharedCollection-S')).toMatchObject({
+        cursor: 'token',
+      });
+    });
+
     it('leaves a failed item alone on the next run when its photo is fine', async () => {
       const { resource, healthId } = await mappedItem('failed');
       await sql`UPDATE public.asset_health SET "resolvedAt"=now() WHERE id=${healthId}::uuid`.execute(db);
