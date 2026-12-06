@@ -37,7 +37,7 @@
     "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 893323,
     "/(user)/shared-links/(list)": 706496,
     "/(user)/shared-links/(list)/[id]/edit": 706962,
-    "/(user)/sharing": 734103,
+    "/(user)/sharing": 749047,
     "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 853885,
     "/(user)/sharing/sharedlinks": 669158,
     "/(user)/studio": 806715,
@@ -509,6 +509,17 @@
         "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 17738,
         "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 17738,
         "/(user)/studio/projects": 13833
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 14944,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-1949: main's merged batch (sharing, people categories, space editors) adds to the sharing page",
+      "removed": 0,
+      "routes": {
+        "/(user)/sharing": 14944
       }
     }
   ]
