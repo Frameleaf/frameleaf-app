@@ -23,6 +23,7 @@ import {
   LibraryScope,
   SourceType,
   StorageFolder,
+  UserMetadataKey,
 } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -2183,12 +2184,26 @@ describe(MetadataService.name, () => {
 
       const burstFrame = (
         id: string,
-        extra: Partial<{ stackId: string; stackPrimaryAssetId: string; isLocked: boolean }> = {},
+        extra: Partial<{
+          stackId: string;
+          stackPrimaryAssetId: string;
+          isLocked: boolean;
+          stackIsAutomatic: boolean;
+          stackAutoVersion: number | null;
+        }> = {},
       ) => ({
         id,
         stackId: extra.stackId ?? null,
         stackPrimaryAssetId: extra.stackPrimaryAssetId ?? null,
+        stackIsAutomatic: extra.stackIsAutomatic ?? null,
+        stackAutoVersion: extra.stackAutoVersion ?? null,
         isLocked: extra.isLocked ?? false,
+      });
+      const automatic = (ownerId: string) => ({ ownerId, isAutomatic: true, autoVersion: 1 });
+
+      beforeEach(() => {
+        mocks.user.getMetadata.mockResolvedValue([]);
+        mocks.stack.getUnstackedAssetIds.mockResolvedValue([]);
       });
 
       it('saves the kinds the file records', async () => {
@@ -2214,29 +2229,66 @@ describe(MetadataService.name, () => {
 
         expect(mocks.asset.getBurstFrames).toHaveBeenCalledWith(asset.ownerId, 'burst-1');
         expect(mocks.stack.create).toHaveBeenCalledWith(
-          { ownerId: asset.ownerId },
+          automatic(asset.ownerId),
           ['earlier', asset.id],
           undefined,
           expect.any(Function),
         );
       });
 
-      it('joins the stack the burst already has', async () => {
-        const asset = AssetFactory.create();
+      it.each([
+        ['a stack the owner made, which stays theirs', false, null, { ownerId: 'owner' }],
+        ['an automatic stack', true, 1, { ownerId: 'owner', isAutomatic: true, autoVersion: 1 }],
+        [
+          'an automatic stack whose top photo the owner chose, which they keep',
+          true,
+          null,
+          { ownerId: 'owner', isAutomatic: true, autoVersion: null },
+        ],
+      ])('joins the stack the burst already has: %s', async (_, stackIsAutomatic, stackAutoVersion, entity) => {
+        const asset = AssetFactory.create({ ownerId: 'owner' });
         mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
         mockReadTags({ BurstUUID: 'burst-1' });
+        const stacked = { stackId: 'stack-1', stackPrimaryAssetId: 'first', stackIsAutomatic, stackAutoVersion };
         mocks.asset.getBurstFrames.mockResolvedValue([
-          burstFrame('first', { stackId: 'stack-1', stackPrimaryAssetId: 'first' }),
-          burstFrame('second', { stackId: 'stack-1', stackPrimaryAssetId: 'first' }),
+          burstFrame('first', stacked),
+          burstFrame('second', stacked),
           burstFrame(asset.id),
         ]);
         mocks.stack.create.mockResolvedValue({ id: 'stack-1' } as never);
 
         await sut.handleMetadataExtraction({ id: asset.id });
 
+        expect(mocks.stack.create).toHaveBeenCalledWith(entity, ['first', asset.id], undefined, expect.any(Function));
+      });
+
+      it('leaves bursts alone while automatic stacking is off (FL-953)', async () => {
+        const asset = AssetFactory.create();
+        mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+        mockReadTags({ BurstUUID: 'burst-1' });
+        mocks.user.getMetadata.mockResolvedValue([
+          { key: UserMetadataKey.Preferences, value: { autoStack: { enabled: false } } },
+        ] as never);
+
+        await sut.handleMetadataExtraction({ id: asset.id });
+
+        expect(mocks.asset.getBurstFrames).not.toHaveBeenCalled();
+        expect(mocks.stack.create).not.toHaveBeenCalled();
+      });
+
+      it('never stacks a frame the owner took out of a stack (FL-953)', async () => {
+        const asset = AssetFactory.create();
+        mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+        mockReadTags({ BurstUUID: 'burst-1' });
+        mocks.asset.getBurstFrames.mockResolvedValue([burstFrame('a'), burstFrame('b'), burstFrame(asset.id)]);
+        mocks.stack.getUnstackedAssetIds.mockResolvedValue(['a']);
+        mocks.stack.create.mockResolvedValue({ id: 'stack-1' } as never);
+
+        await sut.handleMetadataExtraction({ id: asset.id });
+
         expect(mocks.stack.create).toHaveBeenCalledWith(
-          { ownerId: asset.ownerId },
-          ['first', asset.id],
+          automatic(asset.ownerId),
+          ['b', asset.id],
           undefined,
           expect.any(Function),
         );

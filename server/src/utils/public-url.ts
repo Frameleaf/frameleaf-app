@@ -1,6 +1,7 @@
 import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { FrameleafRemoteAccess, FrameleafRemoteConnection } from 'src/types.js';
 import { SystemMetadataKey } from 'src/enum.js';
+import { withBasePath } from 'src/utils/base-path.js';
 import { type CloudGatewayDeps, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   edgeStateCurrent,
@@ -29,7 +30,8 @@ export const resolvePublicUrl = async (
   remote?: Pick<RemoteSettings, 'publicUrl' | 'customHostname'>,
 ): Promise<string | undefined> => {
   if (server.externalDomain) {
-    return server.externalDomain;
+    // FL-962: a reverse-proxy install's links carry its sub-path
+    return withBasePath(server.externalDomain, deps.configRepository.getEnv().basePath);
   }
   if (!deps.configRepository.getEnv().frameleafCloud.url) {
     return undefined;
@@ -138,7 +140,7 @@ export const resolveShareBaseUrl = async (
   requestOrigin?: string | null,
 ): Promise<string | undefined> => {
   if (server.externalDomain) {
-    return server.externalDomain.replace(/\/+$/, '');
+    return withBasePath(server.externalDomain.replace(/\/+$/, ''), deps.configRepository.getEnv().basePath);
   }
   if (!deps.configRepository.getEnv().frameleafCloud.url) {
     return undefined;

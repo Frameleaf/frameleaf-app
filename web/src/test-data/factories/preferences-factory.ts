@@ -72,6 +72,10 @@ export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
   ratings: {
     enabled: false,
   },
+  autoStack: {
+    enabled: false,
+    ask: false,
+  },
   sharedLinks: {
     enabled: false,
     sidebarWeb: false,

@@ -8,6 +8,7 @@
 import type { Component } from 'svelte';
 import type { Translations } from 'svelte-i18n';
 import { isImportTool } from '$lib/frameleaf/utilities';
+import { withBase } from '$lib/utils/base-path';
 
 export type SettingsGroupId = 'command' | 'library' | 'server' | 'personal';
 
@@ -489,7 +490,8 @@ export const isAreaAvailable = (area: SettingsAreaDefinition, isAdmin: boolean) 
 /** The one address of the Command Center (FL-71), for an area and optionally one of its sections. */
 export const COMMAND_CENTER_PATH = '/user-settings';
 
-export const commandCenterUrl = (
+/** The Command Center address without the base path (FL-962); `Route` adds it. Use `commandCenterUrl` elsewhere. */
+export const commandCenterPath = (
   area?: SettingsAreaId,
   section?: string,
   params: Record<string, string | number | undefined> = {},
@@ -510,9 +512,16 @@ export const commandCenterUrl = (
   return query ? `${COMMAND_CENTER_PATH}?${query}` : COMMAND_CENTER_PATH;
 };
 
+/** The one address of the Command Center (FL-71), as the browser opens it (under the base path, FL-962). */
+export const commandCenterUrl = (...args: Parameters<typeof commandCenterPath>) => withBase(commandCenterPath(...args));
+
+/** Library analytics in the command center, without the base path; `Route` adds it. */
+export const analyticsAreaPath = (params: { scope?: string; range?: string } = {}) =>
+  commandCenterPath('analytics', undefined, { scope: params.scope, range: params.range });
+
 /** The address of Library analytics in the command center, optionally for one scope and range. */
 export const analyticsAreaUrl = (params: { scope?: string; range?: string } = {}) =>
-  commandCenterUrl('analytics', undefined, { scope: params.scope, range: params.range });
+  withBase(analyticsAreaPath(params));
 
 /**
  * Server section keys older links use for a section that now has another key. Workers & endpoints

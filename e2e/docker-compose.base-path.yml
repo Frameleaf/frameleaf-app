@@ -1,0 +1,31 @@
+# FL-962: Frameleaf served under a sub-path (FRAMELEAF_BASE_PATH=/frameleaf) behind Caddy and nginx, set up
+# as the reverse-proxy docs describe. Used only by `pnpm test:base-path`; the main run's specs expect the root.
+#
+# Start the WHOLE stack fresh with both files:
+#   docker compose -f docker-compose.yml -f docker-compose.base-path.yml \
+#     up -d --no-build --force-recreate --renew-anon-volumes --remove-orphans --wait
+# then: pnpm test:base-path
+services:
+  frameleaf-server:
+    environment:
+      FRAMELEAF_BASE_PATH: /frameleaf
+
+  base-path-caddy:
+    image: caddy:2.11-alpine
+    volumes:
+      - ./src/fixtures/base-path/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - 2291:80
+    depends_on:
+      frameleaf-server:
+        condition: service_started
+
+  base-path-nginx:
+    image: nginx:alpine
+    volumes:
+      - ./src/fixtures/base-path/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - 2292:80
+    depends_on:
+      frameleaf-server:
+        condition: service_started

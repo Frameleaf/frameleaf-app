@@ -734,6 +734,11 @@ export class QueueService extends BaseService {
       jobs.push({ name: JobName.FaceEyeScoreQueueAll, data: {} });
     }
 
+    // FL-953: bursts taken since last night stack themselves, and stacks whose photos were scored since get their best on top
+    if (tidy) {
+      jobs.push({ name: JobName.AutoStackQueueAll });
+    }
+
     // FL-79: the local analytics collector runs every night. It only reads counts and sizes and
     // writes them to this server's database, never elsewhere. FL-71: an administrator can turn it
     // off ("Collect local metrics"); the collector also checks the setting when it runs.

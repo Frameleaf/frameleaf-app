@@ -3,6 +3,7 @@ import { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import type { CookieOptions, Response } from 'express';
 import { AuthCookie } from 'src/enum.js';
+import { stripBasePath } from 'src/utils/base-path.js';
 import {
   ClientDisconnectedError,
   respondWithCookie,
@@ -11,18 +12,28 @@ import {
   writeInformation,
 } from 'src/utils/response.js';
 
-const createResponse = () => {
+const createResponse = (url?: string) => {
   const events: unknown[][] = [];
   const cookie = vi.fn((key: string, value: string | null, options: CookieOptions) => {
     events.push(['cookie', key, value, { ...options }]);
   });
-  const clearCookie = vi.fn((key: string) => {
-    events.push(['clearCookie', key]);
+  const clearCookie = vi.fn((key: string, options?: CookieOptions) => {
+    events.push(options?.path === '/' || !options ? ['clearCookie', key] : ['clearCookie', key, options]);
   });
   const setHeader = vi.fn((name: string, value: string) => {
     events.push(['header', name, value]);
   });
-  return { res: { cookie, clearCookie, setHeader } as unknown as Response, cookie, clearCookie, setHeader, events };
+  const req = url ? { url } : undefined;
+  if (req) {
+    stripBasePath(req as never, '/photos');
+  }
+  return {
+    res: { cookie, clearCookie, setHeader, req } as unknown as Response,
+    cookie,
+    clearCookie,
+    setHeader,
+    events,
+  };
 };
 
 describe('respondWithCookie', () => {
@@ -107,6 +118,24 @@ describe('respondWithCookie', () => {
       }),
     ).toThrow(error);
     expect(setHeader).not.toHaveBeenCalled();
+  });
+});
+
+describe('cookies under FRAMELEAF_BASE_PATH (FL-962)', () => {
+  it('sets and clears them on the base path for a request that came under it', () => {
+    const { res, events } = createResponse('/photos/api/auth/login');
+    respondWithCookie(res, undefined, { isSecure: true, values: [{ key: AuthCookie.AuthType, value: 'password' }] });
+    respondWithoutCookie(res, undefined, [AuthCookie.AuthType]);
+    expect(events).toEqual([
+      ['cookie', AuthCookie.AuthType, 'password', expect.objectContaining({ path: '/photos' })],
+      ['clearCookie', AuthCookie.AuthType, { path: '/photos' }],
+    ]);
+  });
+
+  it('keeps the root path for a request at the root', () => {
+    const { res, events } = createResponse('/api/auth/login');
+    respondWithCookie(res, undefined, { isSecure: true, values: [{ key: AuthCookie.AuthType, value: 'password' }] });
+    expect(events).toEqual([['cookie', AuthCookie.AuthType, 'password', expect.objectContaining({ path: '/' })]]);
   });
 });
 

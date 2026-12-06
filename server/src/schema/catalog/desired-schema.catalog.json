@@ -16145,177 +16145,6 @@
       "synchronize": true
     },
     {
-      "name": "stack",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "id",
-          "tableName": "stack",
-          "nullable": false,
-          "isArray": false,
-          "default": "uuid_generate_v4()",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "createdAt",
-          "tableName": "stack",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "updatedAt",
-          "tableName": "stack",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "updateId",
-          "tableName": "stack",
-          "nullable": false,
-          "isArray": false,
-          "default": "immich_uuid_v7()",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "primaryAssetId",
-          "tableName": "stack",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "ownerId",
-          "tableName": "stack",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "stack_ownerId_idx",
-          "definition": "CREATE INDEX \"stack_ownerId_idx\" ON public.stack USING btree (\"ownerId\")",
-          "tableName": "stack",
-          "columnNames": [
-            "ownerId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "stack_primaryAssetId_idx",
-          "definition": "CREATE INDEX \"stack_primaryAssetId_idx\" ON public.stack USING btree (\"primaryAssetId\")",
-          "tableName": "stack",
-          "columnNames": [
-            "primaryAssetId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
-      "triggers": [
-        {
-          "name": "stack_delete_audit",
-          "definition": "CREATE TRIGGER stack_delete_audit AFTER DELETE ON public.stack REFERENCING OLD TABLE AS old FOR EACH STATEMENT WHEN ((pg_trigger_depth() = 0)) EXECUTE FUNCTION stack_delete_audit()",
-          "tableName": "stack",
-          "functionName": "stack_delete_audit",
-          "referencingOldTableAs": "old",
-          "when": "(pg_trigger_depth() = 0)",
-          "synchronize": true,
-          "actions": [
-            "delete"
-          ],
-          "timing": "after",
-          "scope": "statement"
-        },
-        {
-          "name": "stack_updatedAt",
-          "definition": "CREATE TRIGGER \"stack_updatedAt\" BEFORE UPDATE ON public.stack FOR EACH ROW EXECUTE FUNCTION updated_at()",
-          "tableName": "stack",
-          "functionName": "updated_at",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "update"
-          ],
-          "timing": "before",
-          "scope": "row"
-        }
-      ],
-      "constraints": [
-        {
-          "type": "primary-key",
-          "name": "stack_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "stack",
-          "columnNames": [
-            "id"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "unique",
-          "name": "stack_primaryAssetId_uq",
-          "definition": "UNIQUE (\"primaryAssetId\")",
-          "tableName": "stack",
-          "columnNames": [
-            "primaryAssetId"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "stack_ownerId_fkey",
-          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "stack",
-          "columnNames": [
-            "ownerId"
-          ],
-          "referenceTableName": "user",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "stack_primaryAssetId_fkey",
-          "definition": "FOREIGN KEY (\"primaryAssetId\") REFERENCES asset(id)",
-          "tableName": "stack",
-          "columnNames": [
-            "primaryAssetId"
-          ],
-          "referenceTableName": "asset",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "NO ACTION",
-          "onDelete": "NO ACTION",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "studio_preview_frame",
       "columns": [
         {
@@ -62091,32 +61920,205 @@
       "synchronize": true
     },
     {
-      "name": "face_folder_exclusion",
+      "name": "stack",
       "columns": [
         {
           "type": "uuid",
           "primary": false,
           "name": "id",
-          "tableName": "face_folder_exclusion",
+          "tableName": "stack",
           "nullable": false,
           "isArray": false,
-          "default": "gen_random_uuid()",
+          "default": "uuid_generate_v4()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "stack",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "updatedAt",
+          "tableName": "stack",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "updateId",
+          "tableName": "stack",
+          "nullable": false,
+          "isArray": false,
+          "default": "immich_uuid_v7()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "primaryAssetId",
+          "tableName": "stack",
+          "nullable": false,
+          "isArray": false,
           "synchronize": true
         },
         {
           "type": "uuid",
           "primary": false,
           "name": "ownerId",
-          "tableName": "face_folder_exclusion",
+          "tableName": "stack",
           "nullable": false,
           "isArray": false,
           "synchronize": true
         },
         {
-          "type": "text",
+          "type": "boolean",
           "primary": false,
-          "name": "pathPrefix",
-          "tableName": "face_folder_exclusion",
+          "name": "isAutomatic",
+          "tableName": "stack",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "smallint",
+          "primary": false,
+          "name": "autoVersion",
+          "tableName": "stack",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 16,
+          "numericScale": 0,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "stack_ownerId_idx",
+          "definition": "CREATE INDEX \"stack_ownerId_idx\" ON public.stack USING btree (\"ownerId\")",
+          "tableName": "stack",
+          "columnNames": [
+            "ownerId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "stack_primaryAssetId_idx",
+          "definition": "CREATE INDEX \"stack_primaryAssetId_idx\" ON public.stack USING btree (\"primaryAssetId\")",
+          "tableName": "stack",
+          "columnNames": [
+            "primaryAssetId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [
+        {
+          "name": "stack_delete_audit",
+          "definition": "CREATE TRIGGER stack_delete_audit AFTER DELETE ON public.stack REFERENCING OLD TABLE AS old FOR EACH STATEMENT WHEN ((pg_trigger_depth() = 0)) EXECUTE FUNCTION stack_delete_audit()",
+          "tableName": "stack",
+          "functionName": "stack_delete_audit",
+          "referencingOldTableAs": "old",
+          "when": "(pg_trigger_depth() = 0)",
+          "synchronize": true,
+          "actions": [
+            "delete"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        },
+        {
+          "name": "stack_updatedAt",
+          "definition": "CREATE TRIGGER \"stack_updatedAt\" BEFORE UPDATE ON public.stack FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "tableName": "stack",
+          "functionName": "updated_at",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "update"
+          ],
+          "timing": "before",
+          "scope": "row"
+        }
+      ],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "stack_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "stack",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "stack_primaryAssetId_uq",
+          "definition": "UNIQUE (\"primaryAssetId\")",
+          "tableName": "stack",
+          "columnNames": [
+            "primaryAssetId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "stack_ownerId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "stack",
+          "columnNames": [
+            "ownerId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "stack_primaryAssetId_fkey",
+          "definition": "FOREIGN KEY (\"primaryAssetId\") REFERENCES asset(id)",
+          "tableName": "stack",
+          "columnNames": [
+            "primaryAssetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "NO ACTION",
+          "onDelete": "NO ACTION",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "auto_stack_exclusion",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "auto_stack_exclusion",
           "nullable": false,
           "isArray": false,
           "synchronize": true
@@ -62125,7 +62127,7 @@
           "type": "timestamp with time zone",
           "primary": false,
           "name": "createdAt",
-          "tableName": "face_folder_exclusion",
+          "tableName": "auto_stack_exclusion",
           "nullable": false,
           "isArray": false,
           "default": "now()",
@@ -62136,43 +62138,24 @@
       "triggers": [],
       "constraints": [
         {
-          "type": "check",
-          "name": "face_folder_exclusion_pathPrefix_check",
-          "definition": "CHECK ((\"pathPrefix\" ~~ '/_%/'::text))",
-          "tableName": "face_folder_exclusion",
-          "expression": "((\"pathPrefix\" ~~ '/_%/'::text))",
-          "synchronize": true
-        },
-        {
           "type": "primary-key",
-          "name": "face_folder_exclusion_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "face_folder_exclusion",
+          "name": "auto_stack_exclusion_pkey",
+          "definition": "PRIMARY KEY (\"assetId\")",
+          "tableName": "auto_stack_exclusion",
           "columnNames": [
-            "id"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "unique",
-          "name": "face_folder_exclusion_ownerId_pathPrefix_key",
-          "definition": "UNIQUE (\"ownerId\", \"pathPrefix\")",
-          "tableName": "face_folder_exclusion",
-          "columnNames": [
-            "ownerId",
-            "pathPrefix"
+            "assetId"
           ],
           "synchronize": true
         },
         {
           "type": "foreign-key",
-          "name": "face_folder_exclusion_ownerId_fkey",
-          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "face_folder_exclusion",
+          "name": "auto_stack_exclusion_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "auto_stack_exclusion",
           "columnNames": [
-            "ownerId"
+            "assetId"
           ],
-          "referenceTableName": "user",
+          "referenceTableName": "asset",
           "referenceColumnNames": [
             "id"
           ],

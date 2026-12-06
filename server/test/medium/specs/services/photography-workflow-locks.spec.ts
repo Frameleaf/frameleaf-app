@@ -236,7 +236,7 @@ it('rechecks canonical source and logo locks for published metadata, pixels and 
     { queue: vi.fn(async () => {}) } as never,
     {} as never,
     {} as never,
-    {} as never,
+    { getEnv: () => ({ basePath: '' }) } as never,
     {} as never,
     { setContext: vi.fn(), warn: vi.fn() } as never,
     { reportStudioSite: vi.fn().mockResolvedValue({ site: null, problem: null }), studioSiteStatus: vi.fn() } as never,

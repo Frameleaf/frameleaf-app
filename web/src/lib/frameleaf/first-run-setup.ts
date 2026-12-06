@@ -12,6 +12,7 @@ import type { FrameleafSetupProgressDto, AdminConfigDto } from '@frameleaf/sdk';
 import { CloudAccountLinkRefusal } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
 import { passwordStrength } from '$lib/frameleaf/auth-password';
+import { appPath, withBase } from '$lib/utils/base-path';
 
 export const SETUP_KEY = 'frameleaf:setup:v1';
 export const ACCOUNT_SETUP_KEY = 'frameleaf:account-setup:v1';
@@ -836,11 +837,11 @@ export const setupRedirect = (
     return null;
   }
   // Read only now: a route `load` that reads `url.pathname` runs again on every path change
-  const path = typeof pathname === 'function' ? pathname() : pathname;
+  const path = appPath(typeof pathname === 'function' ? pathname() : pathname);
   if (path.startsWith('/auth/') || path.startsWith('/maintenance') || path.startsWith('/link')) {
     return null;
   }
-  return '/auth/onboarding';
+  return withBase('/auth/onboarding');
 };
 
 // -------------------------------------------------- personal account tool

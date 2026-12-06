@@ -1,14 +1,14 @@
 {
-  "sourceCommit": "55eba1a154f6a07f24d288aef5336a3bf9f083a2",
+  "sourceCommit": "64f5e7995cfd381be3510030115083a2fab88648",
   "sourceHashes": {
-    "src/enum.ts": "3ae9134b12467772d407dee97ba6845499b1aef88daf21a5cebce1f8df585cae",
+    "src/enum.ts": "5828f72885efdef4187484f76fdf40dae50df49d3b4af290f3bf23983ba51b2f",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
     "src/library-import/state-schema.ts": "b4d13d8e68b85c68a14257f56062df1f4efdd7a929918f21af225fa6b4998408",
     "src/queue/schema.ts": "a7562b1877064164778469c46c67f4f16c284d7d2e91d27df0e137ff4f587401",
     "src/schema/enums.ts": "3c355b0611a7ee3413946504318563801b71f71de2e006e53d9603a6045f0e6c",
     "src/schema/frameleaf-feature-schema.ts": "44f6925c6ca9189fa8f845b12bb2707bd039929457ba861614b1cf37c84923ae",
     "src/schema/functions.ts": "8ed4b11427fb5adb820920e5d49823430b04f4af922eabccf5de73ff81dd6c80",
-    "src/schema/index.ts": "6929c369640e1e11acf6889712ab0a9848d424846768b96f5db27ae1efeec250",
+    "src/schema/index.ts": "0269daa1b4c11b718df96a1b6d7128929628e4e61090dfb174f4ccaf8e93f02e",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/activity.table.ts": "c64bbf2ac009cea099c9954ecb8109948ecd20d8b2810c3996689da8e1cf936c",
@@ -70,6 +70,7 @@
     "src/schema/tables/asset-view.table.ts": "b5092f3fc59cf93d0ddc84186381f3fd50309d17434a3f32e1774b111fad2c73",
     "src/schema/tables/asset.table.ts": "fe9281d702edfea435485ff9acc05f58e2247fca9fe6ced9da37dcd8dd3475f4",
     "src/schema/tables/assistant-action.table.ts": "8bd089e65b410f597b795cf1b77830ae65d562061ccc335a83b2185c75c21b57",
+    "src/schema/tables/auto-stack-exclusion.table.ts": "699b1cb21e0c3aa2cb9250ccfa0f73bee7572d6e23c58e978fef13b4cdbcea62",
     "src/schema/tables/backup-device.table.ts": "9daba89f4a60d835a39e787e59841ace98f2505a3261a6f5a3065e36c5a7b4d7",
     "src/schema/tables/backup-restore-report.table.ts": "a3a19775b34c67a7d2080a706261f56af46cd7a07052d8f81ff7c875a7b1bb16",
     "src/schema/tables/bookmark-tag.table.ts": "8f60c34f1bca9134da0663af0dbf5ad466b5375f1922d0fa08b9eae6b49c7a5b",
@@ -95,7 +96,6 @@
     "src/schema/tables/develop-style-profile.table.ts": "7c9a915277451068e64751c4539a7afbf0f5370f1af20eaad8e81582218b8121",
     "src/schema/tables/duplicate-decision.table.ts": "40e198b76121bafe69c17f282136a480e78658c2f3efcc884987fe56c4cd4316",
     "src/schema/tables/eagle-import.table.ts": "83ff2d9755ea335e9d36caef5ffb8df9e46af9bbdbf90cdc5f18215d3c0a19a5",
-    "src/schema/tables/face-folder-exclusion.table.ts": "792685a6d1f1614dc933038ecb1fbd741f469b7119f37a48ffaf34590b741d1e",
     "src/schema/tables/face-search.table.ts": "dcf3d20474ef65a7fc155081d9b04a5151be688268cfd113df1cf2e040f0bde9",
     "src/schema/tables/found-file.table.ts": "d062b30cd3346069520d7361c7fd8009592d1c6e050f92503e3da7a376e189c6",
     "src/schema/tables/geodata-place-name.table.ts": "1dbb2bc077223df0fdd403af6d9e322d95faae185bc954b92ff3bc0235d8b16c",
@@ -184,7 +184,7 @@
     "src/schema/tables/source-resource.table.ts": "7ed73669f874473c06033206069335260d596ef0d1920960796a0cac945f4011",
     "src/schema/tables/speech.table.ts": "cb0855fe9463bbb2591c7482cb5ae20559098411cd323e72a73972cdcef5c5da",
     "src/schema/tables/stack-audit.table.ts": "c0f1a2202dabba97fc270ac95c0510dad8f18597abe94a488ba248454076aff1",
-    "src/schema/tables/stack.table.ts": "d4aaadc5c5bcd1b25d49172c7e4d77fb03ed96b558709d3257863e86e0a3c1d5",
+    "src/schema/tables/stack.table.ts": "35a1597ba6cc2f432f2d79921f2b813706764cfe5517a7bbc0ebb35f2a58b9f9",
     "src/schema/tables/studio-export.table.ts": "0144d42cab8d7e03d49c9cfd7428ee4386173b5a5ac0cc42032b68def1b61db4",
     "src/schema/tables/studio-preview.table.ts": "4e3c16975b6382a390f6fa7988c4417ab2b682ca6187e393c9fea676f13c130d",
     "src/schema/tables/studio-project.table.ts": "3ab6a96c1ccaba17b49987d6b1b236d3b0bf6b5513c8d14beadc0ffb1f1cdaff",
@@ -219,6 +219,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "648b7531e461ab617bfcfdff96ff67873d5df061404ddf13710c0a2e52c5da29",
-  "rawMetadataSha256": "11050ba64277406ee7d7f03689007001aee02fb55f8f2c496d36065ae8523e8b"
+  "dumpSha256": "4d402bae156027667c91e228a09fd5dfde75c429f35da8aef26ab9d8f92565ca",
+  "rawMetadataSha256": "c3f2ece99b0d08b3f9d3b2b1f9f167348b9a3a0cf39c191fae9423d600856c2a"
 }

@@ -5,6 +5,7 @@ import type { RouteId } from '$app/types';
 import { COMMAND_CENTER_PATH } from '$lib/frameleaf/settings-areas';
 import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
 import { Route } from '$lib/route';
+import { appPath, withBase } from '$lib/utils/base-path';
 
 export type AssetGridRouteSearchParams = {
   at: string | null | undefined;
@@ -36,7 +37,7 @@ export const libraryUrlWithoutAsset = (url: URL, assetId: string): string => {
   const suffixes = [`/photos/${assetId}`, `/${assetId}`];
   const suffix = suffixes.find((candidate) => url.pathname.endsWith(candidate));
   const pathname = suffix ? url.pathname.slice(0, -suffix.length) || Route.photos() : url.pathname;
-  return `${pathname === '/' ? Route.photos() : pathname}${url.search}`;
+  return `${appPath(pathname) === '/' ? Route.photos() : pathname}${url.search}`;
 };
 
 /** An item that is gone or that the session may no longer read: not found, forbidden or refused. */
@@ -48,7 +49,7 @@ export const isInaccessibleAssetError = (error: unknown) =>
  * and Trash alike, and Sharing, for the items shared with you one by one (FL-83 AL-30b).
  */
 const QUERY_VIEWER_PATHS = new Set([COMMAND_CENTER_PATH, '/sharing']);
-const isCommandCenter = () => QUERY_VIEWER_PATHS.has(page.url.pathname);
+const isCommandCenter = () => QUERY_VIEWER_PATHS.has(appPath(page.url.pathname));
 
 function currentUrlWithoutAsset() {
   if (isCommandCenter()) {
@@ -66,7 +67,7 @@ function currentUrlWithoutAsset() {
   }
   return isSharedLinkSlugRoute(page.route.id)
     ? Route.viewSharedLink({ slug: page.data.slug, key: page.data.key }) + page.url.search
-    : page.url.pathname.replace(/(\/photos.*)$/, '') + page.url.search;
+    : withBase(appPath(page.url.pathname).replace(/(\/photos.*)$/, '')) + page.url.search;
 }
 
 export function currentUrlReplaceAssetId(assetId: string) {
@@ -90,7 +91,7 @@ export function currentUrlReplaceAssetId(assetId: string) {
     return `${Route.viewRecentlyAddedAsset({ id: assetId })}${searchparams}`;
   }
 
-  return `${page.url.pathname.replace(/\/photos\/[^/]+$/, '')}/photos/${assetId}${searchparams}`;
+  return `${withBase(appPath(page.url.pathname).replace(/\/photos\/[^/]+$/, ''))}/photos/${assetId}${searchparams}`;
 }
 
 function replaceScrollTarget(url: string, searchParams?: AssetGridRouteSearchParams | null) {

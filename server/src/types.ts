@@ -889,6 +889,9 @@ export type JobItem =
   // library; with one it is that owner's run, and `runId` ties its per-asset jobs to the owner's
   // `pet_recognition_run` so a cancel stops them.
   | { name: JobName.PetRecognitionQueueAll; data: IBaseJob & { userId?: string } }
+  // FL-953: each account's automatic burst stacks made, picked again, or removed to match its setting
+  | { name: JobName.AutoStackQueueAll; data?: IBaseJob }
+  | { name: JobName.AutoStack; data: { userId: string } }
   | { name: JobName.PetRecognition; data: IEntityJob & { runId?: string } }
   | { name: JobName.PetRecognitionNearest; data: { petId: string; assetId: string } }
 
@@ -1913,6 +1916,11 @@ export type UserPreferences = {
   };
   ratings: {
     enabled: boolean;
+  };
+  /** FL-953: bursts and quick retakes stack themselves; `ask` shows the one-time question to accounts from before it. */
+  autoStack: {
+    enabled: boolean;
+    ask: boolean;
   };
   /** FL-1484: false keeps AI work on this person's photos at home, never on Frameleaf Cloud */
   cloudProcessing: {

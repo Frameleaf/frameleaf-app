@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { paymentsView, type PaymentsView } from '$lib/frameleaf/photography/payments';
   import { handleError } from '$lib/utils/handle-error';
@@ -28,7 +29,7 @@
   async function connect() {
     busy = true;
     try {
-      const returnUrl = new URL('/photography?section=payments', location.origin).href;
+      const returnUrl = new URL(withBase('/photography?section=payments'), location.origin).href;
       const { url } = await clientsPaymentAccountConnect({ clientsPaymentConnectDto: { returnUrl } });
       location.assign(url);
     } catch (error) {

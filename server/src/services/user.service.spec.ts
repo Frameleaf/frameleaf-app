@@ -235,15 +235,41 @@ describe(UserService.name, () => {
       expect(mocks.user.getList).toHaveBeenCalledWith({ withDeleted: false });
     });
 
-    it('non-admin should get all users when publicUsers enabled', async () => {
+    it("non-admin gets everyone's name but only their own email when publicUsers is enabled (FL-1871)", async () => {
       const user = UserFactory.create();
+      const other = UserFactory.create();
       const auth = AuthFactory.create(user);
 
-      mocks.user.getList.mockResolvedValue([user]);
+      mocks.user.getList.mockResolvedValue([user, other]);
 
-      await expect(sut.search(auth)).resolves.toEqual([expect.objectContaining({ id: user.id, email: user.email })]);
+      await expect(sut.search(auth)).resolves.toEqual([
+        expect.objectContaining({ id: user.id, email: user.email }),
+        expect.objectContaining({ id: other.id, name: other.name, email: '' }),
+      ]);
 
       expect(mocks.user.getList).toHaveBeenCalledWith({ withDeleted: false });
+    });
+
+    it('finds one account by its full email address and returns that address (FL-1871)', async () => {
+      const user = UserFactory.create();
+      const other = UserFactory.create();
+      const auth = AuthFactory.create(user);
+
+      mocks.user.getByEmail.mockResolvedValue(other);
+
+      await expect(sut.search(auth, { email: other.email })).resolves.toEqual([
+        expect.objectContaining({ id: other.id, email: other.email }),
+      ]);
+
+      expect(mocks.user.getByEmail).toHaveBeenCalledWith(other.email);
+      expect(mocks.user.getList).not.toHaveBeenCalled();
+    });
+
+    it('finds nobody else by address when publicUsers is disabled (FL-1871)', async () => {
+      mocks.user.getByEmail.mockResolvedValue(userStub.admin);
+      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.publicUsersDisabled);
+
+      await expect(sut.search(authStub.user1, { email: userStub.admin.email })).resolves.toEqual([]);
     });
 
     it('non-admin user should only receive itself when publicUsers is disabled', async () => {
@@ -278,9 +304,8 @@ describe(UserService.name, () => {
       expect(mocks.user.get).toHaveBeenCalledWith(authStub.admin.user.id, { withDeleted: false });
     });
 
-    it("keeps another person's email from a non-admin while users are not public (FL-1743)", async () => {
+    it("keeps another person's email from a non-admin, even while users are public (FL-1743, FL-1871)", async () => {
       mocks.user.get.mockResolvedValue(userStub.admin);
-      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: false } });
 
       await expect(sut.get(authStub.user1, userStub.admin.id)).resolves.toMatchObject({
         id: userStub.admin.id,

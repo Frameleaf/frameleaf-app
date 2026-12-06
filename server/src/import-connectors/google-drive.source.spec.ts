@@ -443,10 +443,21 @@ describe('Google Drive source', () => {
       expect(calls[0].url).toContain(`${API}/about`);
     });
 
-    it('offers the picker settings only when they are set', () => {
-      expect(googleDriveRemoteSourceProvider(broker).signIn!.picker!()).toBeNull();
-      const picker = { apiKey: 'browser-key', appId: '123' };
-      expect(googleDriveRemoteSourceProvider(broker, { picker: () => picker }).signIn!.picker!()).toEqual(picker);
+    it("opens Google's picker with an access token renewed through the connection (FL-974)", async () => {
+      const refresh = vi.fn().mockResolvedValue({ accessToken: 'picker-access', expiresInSec: 3600 });
+      const pick = googleDriveRemoteSourceProvider({ ...broker, refresh }).signIn!.pick!;
+      const session = {
+        renewCredentials: async (
+          renew: (current: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
+        ) => {
+          await renew({ refreshToken: 'refresh', accountId: 'perm-1' });
+        },
+      };
+      await expect(pick.accessToken({ refreshToken: 'refresh', accountId: 'perm-1' }, session)).resolves.toBe(
+        'picker-access',
+      );
+      expect(refresh).toHaveBeenCalledWith('google-drive', 'refresh', { api: 'https://api.example', token: 'dpop' });
+      await expect(pick.accessToken({}, session)).rejects.toBeInstanceOf(RemoteSourceAuthError);
     });
 
     it('revokes through the broker', async () => {

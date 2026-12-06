@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Route } from '$lib/route';
   import PeopleInfiniteScroll from '../PeopleInfiniteScroll.svelte';
   import { goto } from '$app/navigation';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
@@ -118,7 +119,7 @@
     if (pending) {
       confirmLeave = true;
     } else {
-      void goto('/people');
+      void goto(Route.people());
     }
   };
   const setHiddenOverride = (person: PersonResponseDto, isHidden: boolean) => {
@@ -202,7 +203,7 @@
         toastManager.primary($t('visibility_changed', { values: { count: confirmed.length } }));
       }
       if (!failedCount) {
-        await goto('/people');
+        await goto(Route.people());
       }
     } catch (error) {
       if (!request.signal.aborted && !retired) {
@@ -410,7 +411,7 @@
           variant="primary"
           onclick={() => {
             confirmLeave = false;
-            void goto('/people');
+            void goto(Route.people());
           }}>{$t('frameleaf_settings_draft_discard')}</FrameleafButton
         >
       </div>
