@@ -169,6 +169,33 @@ export function iCloudPhotoDetails(fields: unknown): ICloudPhotoDetails | undefi
   };
 }
 
+/**
+ * FL-1957: who added a photo to an iCloud Shared Library. `contributors` is a REFERENCE_LIST of Apple user
+ * record ids (`_abc…`) on the CPLAsset and the CPLMaster of a SharedSync zone; there are no names.
+ */
+export function iCloudContributors(fields: unknown): string[] {
+  const list = object(fields) ? valueOf(fields, 'contributors') : undefined;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  const ids = list.map((item) => (object(item) ? item.recordName : item));
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && /^_[\w-]{1,128}$/.test(id)))];
+}
+
+/**
+ * FL-1957: whether the connected account added the photo. Only its own id can be named: the owner of its
+ * private PrimarySync zone. A placeholder owner (`__defaultOwner__`) or no contributors means unknown.
+ */
+export function iCloudAddedBy(
+  contributors: string[],
+  accountRecordName: string | undefined,
+): 'me' | 'other' | undefined {
+  if (contributors.length === 0 || !accountRecordName || accountRecordName.startsWith('__')) {
+    return;
+  }
+  return contributors.includes(accountRecordName) ? 'me' : 'other';
+}
+
 function mediaType(uti: unknown): 'IMAGE' | 'VIDEO' | undefined {
   if (typeof uti !== 'string') {
     return;
@@ -242,6 +269,11 @@ export function resourcesForICloudAsset(asset: ICloudRecord, master?: ICloudReco
     assetFields: sanitizeICloudFields(asset.fields),
     ...(master && { masterFields: sanitizeICloudFields(master.fields) }),
   };
+  const contributors = iCloudContributors(asset.fields);
+  const added = contributors.length > 0 ? contributors : iCloudContributors(master?.fields);
+  if (added.length > 0) {
+    common.contributors = added;
+  }
   const name = decodedName(master?.fields.filenameEnc ?? asset.fields.filenameEnc);
   const date = valueOf(asset.fields, 'assetDate');
   if (typeof date === 'number' && Number.isFinite(date) && Math.abs(date) <= 8_640_000_000_000_000) {
