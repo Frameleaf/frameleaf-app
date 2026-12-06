@@ -1398,6 +1398,25 @@ describe(StudioResourceService.name, () => {
       ]);
     });
 
+    it('never places another editor’s original project file kept with the project (FL-1542)', async () => {
+      const original = {
+        id: 'original',
+        contentType: 'application/x-frameleaf-editor-project',
+        checksum: 'o1',
+        sizeBytes: 10,
+        path: '/projects/p/original.fcpxml',
+      };
+      const { manifest, refused } = await sut.resolveProjectResources(
+        auth,
+        context(sequenceWith({ kind: 'overlay', mediaId: 'original' }), { imports: [...imports, original] }),
+      );
+      expect(manifest.entries.map((entry) => entry.id)).not.toContain('original');
+      expect(refused.map((item) => [item.id, item.reason])).toContainEqual([
+        'original',
+        StudioRefusalReason.UnsupportedMediaType,
+      ]);
+    });
+
     it('authorizes declared imports as project-owned render inputs and refuses the rest', async () => {
       const owner = newUuid();
       const { manifest, refused } = await sut.resolveProjectResources(

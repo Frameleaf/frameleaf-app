@@ -46,10 +46,13 @@ import {
 } from 'src/utils/studio-font-file.js';
 import { bindProcessingProvenance, parseProcessingProvenance } from 'src/utils/studio-import-provenance.js';
 import {
+  STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE,
   STUDIO_IMPORT_FONT_MAX_BYTES,
   STUDIO_IMPORT_MAX_BYTES,
   STUDIO_IMPORT_TEXT_LIMITS,
   StudioImportRefusal,
+  StudioImportType,
+  isStudioUnlistedImport,
   scanStudioVector,
   sniffStudioImport,
   studioImportKind,
@@ -82,11 +85,14 @@ export const studioImportStagePath = (ownerId: string) =>
 export const studioImportProjectFolder = (ownerId: string, projectId: string) =>
   join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), IMPORT_FOLDER, projectId);
 
-/** The kind of an import listed among a project's files; fonts are never listed there (FL-1562). */
+/**
+ * The kind of an import listed among a project's files; fonts (FL-1562) and another editor's
+ * original project file (FL-1542) are never listed there.
+ */
 const listedKind = (contentType: string): StudioProjectImportDto['kind'] => {
   const kind = studioImportKind(contentType);
-  if (kind === 'font') {
-    throw new Error('A font import is listed with the project fonts, never among its files');
+  if (kind === 'font' || kind === 'original') {
+    throw new Error('A font or an original project file is never listed among a project’s files');
   }
   return kind;
 };
@@ -103,6 +109,16 @@ export const mapStudioProjectImport = (item: StudioProjectImport | PublishedImpo
   ...(item.processingProvenance && { processingProvenance: item.processingProvenance }),
 });
 
+/** FL-1542: the stored type of another editor's project file; the extension only names the stored file. */
+const editorOriginalType = (fileName: string): StudioImportType => {
+  const extension = /\.([a-z\d]{1,12})$/i.exec(fileName)?.[1]?.toLowerCase();
+  return {
+    contentType: STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE,
+    kind: 'original',
+    extension: extension ? `.${extension}` : '.project',
+  };
+};
+
 /** Explicit projection: operational paths, identities and declarations never enter public receipts. */
 export const mapStudioImportPublication = (item: PublicationReceipt): StudioImportPublicationDto => ({
   publicationId: item.publicationId,
@@ -111,9 +127,10 @@ export const mapStudioImportPublication = (item: PublicationReceipt): StudioImpo
   createdAt: item.createdAt,
   expiresAt: item.expiresAt,
   cleanupPending: item.cleanupPending,
-  // A font's receipt names it by id only: the import DTO's kind is the six kinds native clients decode.
+  // A font's receipt, or an original project file's, names it by id only: the import DTO's kind is
+  // the six kinds native clients decode.
   ...(item.imported &&
-    !isStudioFontContentType(item.imported.contentType) && { imported: mapStudioProjectImport(item.imported) }),
+    !isStudioUnlistedImport(item.imported.contentType) && { imported: mapStudioProjectImport(item.imported) }),
 });
 
 /** What a font file said about itself, by checksum: the bytes behind a checksum never change. */
@@ -195,6 +212,45 @@ export class StudioProjectImportService {
     return mapStudioProjectFont(stored, font!);
   }
 
+  /**
+   * FL-1542: keep the project file another editor wrote with the Studio project it was imported as,
+   * so it can be imported again later. `path` is a file the caller staged with
+   * {@link studioImportStagePath}; it is moved into the project's storage or removed. Counted
+   * against the owner's storage like any kept file, never listed among the project's files, never
+   * placed in a graph, and removed with the project. A retry with the same `importId` is answered
+   * by the file already kept.
+   */
+  async keepEditorOriginal(
+    auth: AuthDto,
+    projectId: string,
+    importId: string,
+    file: { path: string; size: number; fileName: string },
+  ): Promise<StudioProjectImport> {
+    const { stored } = await this.keep(
+      auth,
+      projectId,
+      importId,
+      {
+        path: file.path,
+        size: file.size,
+        originalname: file.fileName,
+        mimetype: STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE,
+      } as Express.Multer.File,
+      undefined,
+      {},
+      'original',
+    );
+    return stored;
+  }
+
+  /** FL-1542: the original project file kept with a project imported from another editor. */
+  async getEditorOriginal(auth: AuthDto, projectId: string): Promise<StudioProjectImport | undefined> {
+    const project = await this.requireOwnedProject(auth, projectId);
+    return (await this.projects.listImports(project.id)).find(
+      (item) => item.contentType === STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE,
+    );
+  }
+
   private async keep(
     auth: AuthDto,
     projectId: string,
@@ -202,7 +258,7 @@ export class StudioProjectImportService {
     file: Express.Multer.File | undefined,
     reservationId: string | undefined,
     options: RawOptionalLineage,
-    expected: 'file' | 'font',
+    expected: 'file' | 'font' | 'original',
   ): Promise<{ stored: StudioProjectImport; font?: StudioFontDescription }> {
     let retentionStarted = false;
     let textLabel = 'The file';
@@ -226,13 +282,19 @@ export class StudioProjectImportService {
         throw new PayloadTooLargeException('The file is larger than a Studio import may be');
       }
 
-      const head = await this.storage.readFile(file.path, {
-        buffer: Buffer.alloc(1024),
-        position: 0,
-        length: 1024,
-      });
-      const type = sniffStudioImport(new Uint8Array(head.subarray(0, Math.min(file.size, 1024))), file.mimetype);
-      if ((type.kind === 'font') !== (expected === 'font')) {
+      // Another editor's project is kept as it came (FL-1542); the import job has already read it.
+      const type =
+        expected === 'original'
+          ? editorOriginalType(file.originalname)
+          : sniffStudioImport(
+              new Uint8Array(
+                (
+                  await this.storage.readFile(file.path, { buffer: Buffer.alloc(1024), position: 0, length: 1024 })
+                ).subarray(0, Math.min(file.size, 1024)),
+              ),
+              file.mimetype,
+            );
+      if (expected !== 'original' && (type.kind === 'font') !== (expected === 'font')) {
         throw new BadRequestException(
           expected === 'font'
             ? 'Choose a .ttf, .otf or .woff2 font file'
@@ -335,7 +397,7 @@ export class StudioProjectImportService {
   async list(auth: AuthDto, projectId: string): Promise<StudioProjectImportDto[]> {
     const project = await this.requireOwnedProject(auth, projectId);
     return (await this.projects.listImports(project.id))
-      .filter((item) => !isStudioFontContentType(item.contentType))
+      .filter((item) => !isStudioUnlistedImport(item.contentType))
       .map((item) => mapStudioProjectImport(item));
   }
 
@@ -409,7 +471,7 @@ export class StudioProjectImportService {
     const project = await this.requireOwnedProject(auth, projectId);
     const kept = await this.projects.listImports(project.id);
     const keptFiles = kept
-      .filter((item) => !isStudioFontContentType(item.contentType))
+      .filter((item) => !isStudioUnlistedImport(item.contentType))
       .map((item) => mapStudioProjectImport(item));
     const head =
       project.currentRevision > 0 ? await this.projects.getRevision(project.id, project.currentRevision) : undefined;

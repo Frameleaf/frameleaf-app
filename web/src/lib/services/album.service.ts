@@ -122,13 +122,17 @@ const notifyAddToAlbum = ($t: MessageFormatter, albumId: string, assetIds: strin
     }
   }
   let description: string | undefined;
+  // An item that was already in the album is in the album: only a real refusal counts against the add.
+  const inAlbumCount = successCount + duplicateCount;
 
   if (duplicateCount === assetIds.length) {
     description = $t('assets_were_part_of_album_count', { values: { count: duplicateCount } });
-  } else if (successCount === assetIds.length) {
-    description = $t('assets_added_to_album_count', { values: { count: successCount } });
-  } else if (successCount > 0) {
-    description = $t('assets_added_to_album_partial_count', { values: { successCount, totalCount: assetIds.length } });
+  } else if (inAlbumCount === assetIds.length) {
+    description = $t('assets_added_to_album_count', { values: { count: inAlbumCount } });
+  } else if (inAlbumCount > 0) {
+    description = $t('assets_added_to_album_partial_count', {
+      values: { successCount: inAlbumCount, totalCount: assetIds.length },
+    });
   }
 
   const button = { label: $t('view_album'), onclick: () => goto(Route.viewAlbum({ id: albumId })) };

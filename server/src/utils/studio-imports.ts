@@ -20,6 +20,7 @@ import {
   type StudioFontDescription,
   StudioFontFileError,
   describeStudioFont,
+  isStudioFontContentType,
   studioFontSignature,
 } from './studio-font-file.js';
 
@@ -48,15 +49,22 @@ export const STUDIO_IMPORT_FONT_MAX_BYTES = STUDIO_FONT_MAX_BYTES;
 export const STUDIO_IMPORT_MAX_PER_PROJECT = 1000;
 
 /**
- * `font` is a kind the server keeps but never lists among a project's files: those answers carry
- * the six kinds native clients decode. Fonts have their own routes (FL-1562).
+ * `font` and `original` are kinds the server keeps but never lists among a project's files: those
+ * answers carry the six kinds native clients decode. Fonts have their own routes (FL-1562);
+ * `original` is the project file another editor wrote, kept with the project it was imported as
+ * (FL-1542) so it can be imported again. Neither is ever placed in a graph.
  */
-export type StudioImportKind = 'audio' | 'image' | 'video' | 'vector' | 'captions' | 'lut' | 'font';
+export type StudioImportKind = 'audio' | 'image' | 'video' | 'vector' | 'captions' | 'lut' | 'font' | 'original';
 
 export const STUDIO_IMPORT_SUBRIP_TYPE = 'application/x-subrip';
 export const STUDIO_IMPORT_WEBVTT_TYPE = 'text/vtt';
 /** `.cube` has no registered media type; this one is the server's own. */
 export const STUDIO_IMPORT_CUBE_LUT_TYPE = 'text/x-cube-lut';
+/** FL-1542: another editor's project file, kept as it was uploaded. The server's own type. */
+export const STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE = 'application/x-frameleaf-editor-project';
+/** Kinds kept with a project that its file list, inventory and bundles never show (FL-1542, FL-1562). */
+export const isStudioUnlistedImport = (contentType: string) =>
+  contentType === STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE || isStudioFontContentType(contentType);
 
 /** What an import is, from the content type the server recorded for it. */
 export const studioImportKind = (contentType: string): StudioImportKind => {
@@ -71,6 +79,9 @@ export const studioImportKind = (contentType: string): StudioImportKind => {
     }
     case STUDIO_IMPORT_CUBE_LUT_TYPE: {
       return 'lut';
+    }
+    case STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE: {
+      return 'original';
     }
     default: {
       return contentType.split('/', 1)[0] as StudioImportKind;

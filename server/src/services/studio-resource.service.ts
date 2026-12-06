@@ -706,8 +706,10 @@ export class StudioResourceService extends BaseService {
       // An import is used only as what it is: sound from sound or video, captions from a caption
       // file and a LUT from a `.cube` file, as the upload read each from its bytes.
       const kind = studioImportKind(item.contentType);
+      // Another editor's original project file (FL-1542) is kept for importing again, never placed.
       const fits =
-        reference.kind === StudioResourceKind.Audio
+        kind !== 'original' &&
+        (reference.kind === StudioResourceKind.Audio
           ? kind === 'audio' || kind === 'video'
           : reference.kind === StudioResourceKind.Captions
             ? kind === 'captions'
@@ -715,7 +717,7 @@ export class StudioResourceService extends BaseService {
               ? kind === 'lut'
               : reference.kind === StudioResourceKind.Font
                 ? kind === 'font'
-                : true;
+                : true);
       if (!fits) {
         return {
           ok: false,
