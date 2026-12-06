@@ -1,5 +1,6 @@
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
+import { withBase } from '$lib/utils/base-path';
 /**
  * The Freecut editor as a Studio engine module (FL-88, FL-92).
  *
@@ -59,7 +60,8 @@ import type {
 } from './host-contract';
 import { studioSourceJson } from './source-resolution';
 
-export const STUDIO_ENGINE_BASE = '/studio-engine/';
+/** FL-962: next to the web app, so under the base path when it is served under one. */
+export const STUDIO_ENGINE_BASE = withBase('/studio-engine/');
 
 /** How long a frame may take to announce itself before the mount is reported as failed. */
 const HELLO_TIMEOUT_MS = 60_000;

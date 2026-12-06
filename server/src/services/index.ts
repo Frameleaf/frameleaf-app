@@ -30,6 +30,7 @@ import { AssistantService } from 'src/services/assistant.service.js';
 import { AttentionService } from 'src/services/attention.service.js';
 import { AuthAdminService } from 'src/services/auth-admin.service.js';
 import { AuthService } from 'src/services/auth.service.js';
+import { AutoStackService } from 'src/services/auto-stack.service.js';
 import { BackupDeviceService } from 'src/services/backup-device.service.js';
 import { BackupSequenceService } from 'src/services/backup-sequence.service.js';
 import { BestPhotosService } from 'src/services/best-photos.service.js';
@@ -462,6 +463,7 @@ export const services = [
   SmartInfoService,
   ZeroShotTaggingService,
   StackService,
+  AutoStackService,
   StudioExportService,
   StudioCutoutService,
   StudioReframeService,

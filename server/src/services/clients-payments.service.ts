@@ -244,7 +244,7 @@ export class ClientsPaymentsService {
       { configRepo: this.configRepository, metadataRepo: this.systemMetadataRepository, logger: this.logger },
       { withCache: true },
     );
-    return getExternalDomain(server)?.replace(/\/+$/, '') ?? null;
+    return getExternalDomain(server, undefined, this.configRepository.getEnv().basePath)?.replace(/\/+$/, '') ?? null;
   }
 
   /** A Stripe Checkout page on the studio's own account. */

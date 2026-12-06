@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import Brand from '$lib/components/frameleaf/Brand.svelte';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
   import '$lib/frameleaf/tokens.css';
@@ -31,7 +32,7 @@
 
 <div class="frameleaf public-viewer" data-theme={appTheme}>
   <header class="pv-header">
-    <a class="pv-brand" href="/" data-sveltekit-preload-data="hover">
+    <a class="pv-brand" href={withBase('/')} data-sveltekit-preload-data="hover">
       <!-- SHARING-P6: on phones the mark alone, as in the app's top bar, so the actions fit beside it. -->
       <span class="pv-brand-full"><Brand /></span>
       <span class="pv-brand-mark"><Logo variant="symbol" size="tiny" clearSpace /></span>
@@ -47,7 +48,7 @@
 
   {#if footer}
     <footer class="pv-footer">
-      <a class="pv-exit" href="/" data-sveltekit-preload-data="hover">{$t('frameleaf_public_go_home')}</a>
+      <a class="pv-exit" href={withBase('/')} data-sveltekit-preload-data="hover">{$t('frameleaf_public_go_home')}</a>
     </footer>
   {/if}
 </div>

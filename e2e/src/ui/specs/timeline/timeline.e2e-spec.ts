@@ -519,7 +519,7 @@ test.describe('Timeline', () => {
       await page.goto('/favorites');
       // It says how items get here, and offers no upload: that belongs to an empty library only.
       await expect(page.getByRole('heading', { name: 'No favorites yet' })).toBeVisible();
-      await expect(page.getByText('Mark a photo with the heart and it appears here.')).toBeVisible();
+      await expect(page.getByText('Heart a photo or video to keep it here.', { exact: false })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add photos' })).toHaveCount(0);
       // FL-1412: an empty page has no toolbar and no Thumbnail size bar.
       await expect(page.getByTestId('frameleaf-results-toolbar')).toHaveCount(0);

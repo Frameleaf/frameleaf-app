@@ -26,6 +26,8 @@ export class StackFactory {
       primaryAssetId: newUuid(),
       updatedAt: newDate(),
       updateId: newUuidV7(),
+      isAutomatic: false,
+      autoVersion: null,
       ...dto,
     });
   }

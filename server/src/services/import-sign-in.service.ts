@@ -1,6 +1,10 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
+  ImportPickCompleteDto,
+  ImportPickCompleteResponseDto,
+  ImportPickStartDto,
+  ImportPickStartResponseDto,
   ImportSignInAvailabilityResponseDto,
   ImportSignInCompleteDto,
   ImportSignInCompleteResponseDto,
@@ -24,7 +28,10 @@ import { ImportConnectorRepository } from 'src/repositories/import-connector.rep
 import { InstanceIdentityRepository } from 'src/repositories/instance-identity.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
-import { readImportCredentials, sealImportCredentials } from 'src/utils/import-connector.js';
+import { importConnectionPickToken, readImportCredentials, sealImportCredentials } from 'src/utils/import-connector.js';
+
+/** The most roots a connection holds (`ImportConnectionRootsDto`). */
+const MAX_ROOTS = 1000;
 
 /**
  * Connecting a file provider by signing in (FL-959). Generic over the provider: one that sets
@@ -66,14 +73,64 @@ export class ImportSignInService {
   }
 
   get googleDrive(): RemoteSourceProvider {
-    return googleDriveRemoteSourceProvider(this.broker, {
-      picker: () => this.configRepository.getEnv().googleDrivePicker ?? null,
-    });
+    return googleDriveRemoteSourceProvider(this.broker);
   }
 
   async availability(provider: string): Promise<ImportSignInAvailabilityResponseDto> {
     const signIn = this.signInOf(provider);
-    return { ...(await this.broker.availability(signIn.service)), picker: signIn.picker?.() ?? null };
+    return { ...(await this.broker.availability(signIn.service)), picks: !!signIn.pick, picker: null };
+  }
+
+  /**
+   * Start choosing what a connection reads in the provider's own window (FL-974). The window is on Frameleaf
+   * Cloud's page, which gets a current access token of the connection; the browser gets that page's address.
+   */
+  async startPick(auth: AuthDto, provider: string, dto: ImportPickStartDto): Promise<ImportPickStartResponseDto> {
+    this.requireSession(auth);
+    const { service, pick } = this.signInOf(provider);
+    if (!pick) {
+      throw new BadRequestException('This kind of connection is not chosen in a picker');
+    }
+    const connection = await this.findOwned(auth, dto.connectionId, provider);
+    return this.answering(async () => {
+      const accessToken = await importConnectionPickToken(this.openDeps, connection);
+      return this.broker.startPick(service, { userId: auth.user.id, connectionId: connection.id, accessToken });
+    });
+  }
+
+  /**
+   * Ask whether the person has picked. Picked items are added to the connection's roots: picking again adds,
+   * and nothing already chosen is dropped. Its next check reads them.
+   */
+  async completePick(
+    auth: AuthDto,
+    provider: string,
+    dto: ImportPickCompleteDto,
+  ): Promise<ImportPickCompleteResponseDto> {
+    this.requireSession(auth);
+    const { service } = this.signInOf(provider);
+    return this.answering(async () => {
+      // Checked before Cloud hands the pick over, so a connection that is gone doesn't lose it silently.
+      const result = await this.broker.finishPick(service, auth.user.id, dto.pickToken, async (connectionId) => {
+        await this.findOwned(auth, connectionId, provider);
+      });
+      if (result.state !== 'picked') {
+        return { state: result.state, connectionId: null, added: 0 };
+      }
+      const added = await this.repository.addRoots(
+        result.connectionId,
+        auth.user.id,
+        result.items.map((item) => item.id),
+        MAX_ROOTS,
+      );
+      if (added === null) {
+        throw new RemoteSourceError(
+          `A connection can hold ${MAX_ROOTS} picked items, so nothing was added. Pick folders instead of single files.`,
+        );
+      }
+      this.logger.log(`Import connection ${result.connectionId} (${provider}): ${added} picked item(s) added`);
+      return { state: 'picked', connectionId: result.connectionId, added };
+    });
   }
 
   async start(auth: AuthDto, provider: string, dto: ImportSignInStartDto): Promise<ImportSignInStartResponseDto> {
@@ -142,6 +199,10 @@ export class ImportSignInService {
 
   private get sealDeps() {
     return { crypto: this.cryptoRepository, config: this.configRepository };
+  }
+
+  private get openDeps() {
+    return { ...this.sealDeps, repository: this.repository };
   }
 
   private async giveBack(source: RemoteSourceProvider | undefined, credentials: Record<string, unknown>) {

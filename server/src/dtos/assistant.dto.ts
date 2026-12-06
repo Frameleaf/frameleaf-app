@@ -89,7 +89,9 @@ export type AssistantReasonItem = z.infer<typeof AssistantReasonItemSchema>;
  */
 const AssistantActionToolSchema = z
   .enum(ASSISTANT_ACTION_TOOLS)
-  .describe('The change to propose: make an album, add to an album, tag, favourite, or cull bursts')
+  .describe(
+    'The change to propose: make an album, add to an album, tag, favourite, cull bursts, move to Locked, share with a partner, or make a movie',
+  )
   .meta({ id: 'AssistantActionTool' });
 
 const AssistantActionArgumentsSchema = z
@@ -104,6 +106,15 @@ const AssistantActionArgumentsSchema = z
       .max(5)
       .optional()
       .describe('`tag`: the tags, by name. A name no tag has yet becomes a new tag when the change is confirmed'),
+    person: z.string().trim().min(1).max(200).optional().describe('`share_with`: the partner, by name'),
+    title: z.string().trim().max(80).optional().describe('`make_movie`: the title at the start of the movie'),
+    song: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('`make_movie`: a song from the library, by name. Without one, music is made for the movie'),
   })
   .meta({ id: 'AssistantActionArgumentsDto' });
 
@@ -136,7 +147,7 @@ const AssistantActionSkippedSchema = z
     reason: z
       .string()
       .describe(
-        'Why items were left out: `not_found` (not yours, in the trash or gone), `locked` (Locked or hidden by a Locked rule), `already_done`, `kept` (the best of a burst), `not_in_burst`, `not_scored`, `not_applied` (the change never reached it), `changed_since` (changed after the change was applied) or `album_gone`. Plain string; new reasons may appear',
+        'Why items were left out: `not_found` (not yours, in the trash or gone), `locked` (Locked or hidden by a Locked rule), `already_done`, `kept` (the best of a burst), `not_in_burst`, `not_scored`, `not_applied` (the change never reached it), `changed_since` (changed after the change was applied), `album_gone`, `too_many` (past the most one movie is made from) or `edited_since` (the movie was edited after it was made, so undo kept it). Plain string; new reasons may appear',
       ),
     count: z.int().min(0).describe('How many items'),
     sampleAssetIds: z.array(z.uuidv4()).describe('A few of them'),
@@ -150,6 +161,10 @@ const AssistantActionUndoSchema = z
     albumRemoved: z.boolean().describe('The album the change made was removed, because nothing else had changed in it'),
     tagsRemoved: z.array(z.string()).describe('Tags the change made that were removed again'),
     mediaOperationIds: z.array(z.uuidv7()).describe('The background jobs putting the items back'),
+    movieRemoved: z
+      .boolean()
+      .optional()
+      .describe('`make_movie`: the movie was stopped or moved to the Studio trash, because nobody had edited it'),
   })
   .meta({ id: 'AssistantActionUndoDto' });
 
@@ -158,7 +173,9 @@ const AssistantActionResponseSchema = z
     id: z.uuidv7().describe('Action ID'),
     kind: z
       .string()
-      .describe('`create_album`, `add_to_album`, `tag`, `favourite` or `cull`. Plain string; new kinds may appear'),
+      .describe(
+        '`create_album`, `add_to_album`, `tag`, `favourite`, `cull`, `move_to_locked`, `share_with` or `make_movie`. Plain string; new kinds may appear',
+      ),
     status: z.string().describe('`proposed`, `applied`, `undone` or `expired`. Plain string; new values may appear'),
     question: z.string().nullable().describe('The question the change came from'),
     total: z.int().min(0).describe('How many items the change covers'),
@@ -169,13 +186,31 @@ const AssistantActionResponseSchema = z
     tags: z.array(z.string()).describe('The tags written'),
     bursts: z.int().min(0).nullable().describe('`cull`: how many bursts are thinned out'),
     keptAssetIds: z.array(z.uuidv4()).describe('`cull`: a few of the frames that are kept'),
-    mediaOperationId: z.uuidv7().nullable().describe('The background job applying the change'),
+    mediaOperationId: z
+      .uuidv7()
+      .nullable()
+      .describe(
+        'The background job applying the change. For `make_movie` it is the movie job (`/studio/movies/{id}`); `share_with` has none',
+      ),
     createdAt: z.iso.datetime().describe('When it was proposed'),
     appliedAt: z.iso.datetime().nullable().describe('When it was confirmed'),
     undoneAt: z.iso.datetime().nullable().describe('When it was undone'),
     undoExpiresAt: z.iso.datetime().nullable().describe('Until when it can be undone'),
     canUndo: z.boolean().describe('Whether it can be undone now'),
     undo: AssistantActionUndoSchema.nullable().describe('What undo did, once it was undone'),
+    needsUnlock: z
+      .boolean()
+      .optional()
+      .describe(
+        '`move_to_locked`: confirming it, or undoing it, needs this session unlocked with the PIN first. Never applied without it',
+      ),
+    sharedWith: z.string().nullable().optional().describe('`share_with`: the partner the items are shared with'),
+    movieTitle: z.string().nullable().optional().describe('`make_movie`: the title of the movie'),
+    studioProjectId: z
+      .uuidv7()
+      .nullable()
+      .optional()
+      .describe('`make_movie`: the Studio project the movie is saved in, once it is made'),
   })
   .meta({ id: 'AssistantActionResponseDto' });
 

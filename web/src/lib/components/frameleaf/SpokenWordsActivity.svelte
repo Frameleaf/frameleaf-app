@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { onMount, onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
   import { getSpeechStatus, retrySpeechIndexing, type SpeechStatusDto } from '@frameleaf/sdk';
@@ -95,7 +96,7 @@
     {#if status.error === 'unavailable'}<p role="status">{$t('frameleaf_speech_unavailable')}</p>{/if}
     {#if failed}<p role="alert">{$t('frameleaf_speech_failed')}</p>{/if}
     <div>
-      <a href="/user-settings?section=feature#spoken-words">{$t('frameleaf_speech_settings')}</a>
+      <a href={withBase('/user-settings?section=feature#spoken-words')}>{$t('frameleaf_speech_settings')}</a>
       <Button disabled={busy} onclick={() => void retry()}>{$t('frameleaf_speech_retry')}</Button>
     </div>
   </section>
