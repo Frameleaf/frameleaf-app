@@ -26469,6 +26469,10 @@ export type UserAdminSearchDto = {
     /** Include deleted users */
     withDeleted?: boolean;
 };
+export type UserSearchDto = {
+    /** Find the one account with this full email address; the result keeps the address the caller typed */
+    email?: string;
+};
 export type UtilityActivityQueryDto = {
     tool: UtilityActivityTool;
 };
@@ -45898,11 +45902,15 @@ export function getTrashSummary(opts?: Oazapfts.RequestOpts) {
 /**
  * Get all users
  */
-export function searchUsers(opts?: Oazapfts.RequestOpts) {
+export function searchUsers({ email }: {
+    email?: string;
+}, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: UserResponseDto[];
-    }>("/users", {
+    }>(`/users${QS.query(QS.explode({
+        email
+    }))}`, {
         ...opts
     }));
 }
