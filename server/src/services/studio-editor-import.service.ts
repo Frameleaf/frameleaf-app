@@ -11,6 +11,7 @@ import {
   StudioEditorImportBuild,
   StudioEditorImportBuildSchema,
   StudioEditorImportCheck,
+  StudioEditorImportCheckAgainDto,
   StudioEditorImportCheckSchema,
   StudioEditorImportCreateDto,
   StudioEditorImportDto,
@@ -31,7 +32,11 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { StudioEditorImportRepository } from 'src/repositories/studio-editor-import.repository.js';
-import { StudioBundleUpload, StudioProjectRepository } from 'src/repositories/studio-project.repository.js';
+import {
+  StudioBundleUpload,
+  StudioProjectImport,
+  StudioProjectRepository,
+} from 'src/repositories/studio-project.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
@@ -51,6 +56,7 @@ import {
   matchByPictures,
   matchInterchangeFile,
   studioEditorImportDigest,
+  studioEditorImportSourceOf,
 } from 'src/utils/studio-interchange/media.js';
 import { InterchangeReadError } from 'src/utils/studio-interchange/readers/common.js';
 import {
@@ -131,6 +137,13 @@ export const studioEditorImportStep = (
   }
   return progress >= PROGRESS.media ? 'media' : 'reading';
 };
+
+/** The kept project file as the notes name it. */
+const keptOriginal = ({ id, fileName, sizeBytes }: StudioProjectImport) => ({
+  id,
+  fileName,
+  sizeBytes: Number(sizeBytes),
+});
 
 const notesOf = (losses: readonly InterchangeLoss[], fps: number) =>
   losses.map((loss) => ({
@@ -380,7 +393,11 @@ export class StudioEditorImportService {
    * imported. The kept file is copied to a fresh upload, so the check and import that follow are
    * exactly those of a new upload. CDL and LUT files are not kept; send them again with a new upload.
    */
-  async checkAgain(auth: AuthDto, projectId: string): Promise<StudioEditorImportQueuedDto> {
+  async checkAgain(
+    auth: AuthDto,
+    projectId: string,
+    dto: StudioEditorImportCheckAgainDto = {},
+  ): Promise<StudioEditorImportQueuedDto> {
     this.requireOwner(auth);
     const original = await this.projectImports.getEditorOriginal(auth, projectId);
     if (!original) {
@@ -403,7 +420,13 @@ export class StudioEditorImportService {
       await this.bundles.abortUpload(auth, reservation.id, true);
       throw error;
     }
-    return this.create(auth, { uploadId: reservation.id });
+    try {
+      return await this.create(auth, { uploadId: reservation.id, frameRate: dto.frameRate });
+    } catch (error) {
+      // No job was queued on the copy, so it is released now rather than charged until the sweep.
+      await this.bundles.abortUpload(auth, reservation.id, true).catch(() => {});
+      throw error;
+    }
   }
 
   /** The notes of a project this import built, for the editor (FL-1545). Owner only. */
@@ -418,20 +441,19 @@ export class StudioEditorImportService {
       operation?.kind === MediaOperationKind.StudioEditorImport
         ? StudioEditorImportBuildSchema.safeParse(operation.result)
         : undefined;
-    if (!build?.success) {
+    if (build?.success) {
+      const { source, fileName, notes, notices } = build.data;
+      const original = await this.projectImports.getEditorOriginal(auth, projectId);
+      return { source, fileName, notes, notices, original: original ? keptOriginal(original) : null };
+    }
+    // A project Buddy restored keeps its lineage and project file but not the job that built it, so
+    // it still offers that file; the notes lived on the job.
+    const source = project?.ownerId === auth.user.id ? studioEditorImportSourceOf(project.importedFromDigest) : null;
+    const original = source ? await this.projectImports.getEditorOriginal(auth, projectId) : undefined;
+    if (!source || !original) {
       throw new NotFoundException('This project was not imported from another editor');
     }
-    const { source, fileName, notes, notices } = build.data;
-    const original = await this.projectImports.getEditorOriginal(auth, projectId);
-    return {
-      source,
-      fileName,
-      notes,
-      notices,
-      original: original
-        ? { id: original.id, fileName: original.fileName, sizeBytes: Number(original.sizeBytes) }
-        : null,
-    };
+    return { source, fileName: original.fileName, notes: [], notices: [], original: keptOriginal(original) };
   }
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
@@ -896,7 +918,11 @@ export class StudioEditorImportService {
           requestKey: `editor-import:${operation.id}`,
         },
       });
-      await this.keepOriginal(auth, operation.id, saved.id, snapshot, document);
+      // Copying a large project file can outlive the lease; keep the claim so the saved build is recorded.
+      await this.keepingClaim(
+        () => step(PROGRESS.checking),
+        () => this.keepOriginal(auth, operation.id, saved.id, snapshot, document),
+      );
       if (added.length > 0) {
         // The files the person sent and those the archive carried, together, named after the project.
         const app = STUDIO_EDITOR_APP_NAMES[project.source];
@@ -934,9 +960,10 @@ export class StudioEditorImportService {
     snapshot: Snapshot,
     document: InterchangeReadResult['document'],
   ) {
-    const staged = studioImportStagePath(auth.user.id);
+    let staged: string | undefined;
     let file: { path: string; size: number; fileName: string };
     try {
+      staged = studioImportStagePath(auth.user.id);
       this.storage.mkdirSync(dirname(staged));
       if (document) {
         await this.storage.createOrOverwriteFile(staged, document.bytes);
@@ -948,7 +975,9 @@ export class StudioEditorImportService {
         file = { path: staged, size: Number(upload.sizeBytes), fileName: snapshot.fileName };
       }
     } catch (error) {
-      await this.storage.unlink(staged).catch(() => {});
+      if (staged) {
+        await this.storage.unlink(staged).catch(() => {});
+      }
       this.logger.warn(`Editor import ${operationId}: the project file could not be staged: ${error}`);
       return;
     }

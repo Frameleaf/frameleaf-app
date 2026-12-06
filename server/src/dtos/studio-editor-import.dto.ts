@@ -29,6 +29,16 @@ export class StudioEditorImportUploadDto extends createZodDto(
     .meta({ id: 'StudioEditorImportUploadDto' }),
 ) {}
 
+/** A fresh schema each use, so the OpenAPI document inlines it in each DTO. */
+const frameRateSchema = () =>
+  z
+    .number()
+    .positive()
+    .max(240)
+    .optional()
+    .meta({ format: 'double' })
+    .describe('For an edit decision list, which does not state its frame rate: frames a second, e.g. 23.976');
+
 export class StudioEditorImportCreateDto extends createZodDto(
   z
     .object({
@@ -38,15 +48,13 @@ export class StudioEditorImportCreateDto extends createZodDto(
         .max(6)
         .optional()
         .describe('CDL (.cdl, .cc, .ccc) and LUT (.cube) files to apply to the clips they name'),
-      frameRate: z
-        .number()
-        .positive()
-        .max(240)
-        .optional()
-        .meta({ format: 'double' })
-        .describe('For an edit decision list, which does not state its frame rate: frames a second, e.g. 23.976'),
+      frameRate: frameRateSchema(),
     })
     .meta({ id: 'StudioEditorImportCreateDto' }),
+) {}
+
+export class StudioEditorImportCheckAgainDto extends createZodDto(
+  z.object({ frameRate: frameRateSchema() }).meta({ id: 'StudioEditorImportCheckAgainDto' }),
 ) {}
 
 export class StudioEditorImportQueuedDto extends createZodDto(
@@ -216,7 +224,7 @@ export class StudioEditorImportProjectNotesDto extends createZodDto(
         .nullable()
         .optional()
         .describe(
-          'The project file the other editor wrote, kept with the project (FL-1542); import it again with `POST /studio/editor-imports/projects/{id}/check`',
+          'The project file the other editor wrote, kept with the project (FL-1542). Check it again with `POST /studio/editor-imports/projects/{id}/check`; once that check completes, import it with `POST /studio/editor-imports/{jobId}/import`',
         ),
     })
     .meta({ id: 'StudioEditorImportProjectNotesDto' }),

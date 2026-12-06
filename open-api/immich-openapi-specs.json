@@ -68545,6 +68545,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioEditorImportCheckAgainDto"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "201": {
             "content": {
@@ -182095,6 +182105,19 @@
         ],
         "type": "object"
       },
+      "StudioEditorImportCheckAgainDto": {
+        "properties": {
+          "frameRate": {
+            "description": "For an edit decision list, which does not state its frame rate: frames a second, e.g. 23.976",
+            "exclusiveMinimum": true,
+            "format": "double",
+            "maximum": 240,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "StudioEditorImportCheckDto": {
         "properties": {
           "fileName": {
@@ -182447,7 +182470,7 @@
             "type": "array"
           },
           "original": {
-            "description": "The project file the other editor wrote, kept with the project (FL-1542); import it again with `POST /studio/editor-imports/projects/{id}/check`",
+            "description": "The project file the other editor wrote, kept with the project (FL-1542). Check it again with `POST /studio/editor-imports/projects/{id}/check`; once that check completes, import it with `POST /studio/editor-imports/{jobId}/import`",
             "nullable": true,
             "properties": {
               "fileName": {

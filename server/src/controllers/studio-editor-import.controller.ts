@@ -18,6 +18,7 @@ import { StudioBundleUploadInterceptor } from 'src/controllers/studio-bundle.con
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { StudioBundleUploadCreateDto } from 'src/dtos/studio-bundle.dto.js';
 import {
+  StudioEditorImportCheckAgainDto,
   StudioEditorImportCreateDto,
   StudioEditorImportDto,
   StudioEditorImportProjectNotesDto,
@@ -109,11 +110,13 @@ export class StudioEditorImportController {
       'Owner only. For a project imported from another editor: queues a check of the project file kept with it, as `POST /studio/editor-imports` does for an upload. CDL and LUT files are not kept. A project that keeps no such file answers `404`.',
     history: new HistoryBuilder().added('v3.5.0').beta('v3.5.0'),
   })
+  @ApiBody({ required: false, type: StudioEditorImportCheckAgainDto })
   checkStudioEditorImportAgain(
     @Auth() auth: AuthDto,
     @Param() { id }: UUIDv7ParamDto,
+    @Body() dto?: StudioEditorImportCheckAgainDto,
   ): Promise<StudioEditorImportQueuedDto> {
-    return this.service.checkAgain(auth, id);
+    return this.service.checkAgain(auth, id, dto ?? {});
   }
 
   @Get(':id')

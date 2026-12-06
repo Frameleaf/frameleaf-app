@@ -631,6 +631,21 @@ describe(StudioEditorImportService.name, () => {
     expect(operations.create).not.toHaveBeenCalled();
   });
 
+  it('checks an edit decision list again at the frame rate the person picks', async () => {
+    const { sut, operations } = setup(checkSnapshot);
+    await sut.checkAgain(owner, projectId, { frameRate: 25 });
+    expect(operations.create).toHaveBeenCalledWith(
+      expect.objectContaining({ snapshot: expect.objectContaining({ uploadId, frameRate: 25 }) }),
+    );
+  });
+
+  it('gives up the fresh upload when its check cannot be queued', async () => {
+    const { sut, bundles, operations } = setup(checkSnapshot);
+    operations.create.mockRejectedValue(new Error('connection reset'));
+    await expect(sut.checkAgain(owner, projectId)).rejects.toThrow('connection reset');
+    expect(bundles.abortUpload).toHaveBeenCalledWith(owner, uploadId, true);
+  });
+
   it('gives the editor a built project’s notes, and nobody else', async () => {
     const built = {
       projectId,
@@ -657,5 +672,25 @@ describe(StudioEditorImportService.name, () => {
       original: { id: '0195e2a0-0000-7000-8000-000000000041', fileName: 'Lake day.fcpxml', sizeBytes: fcpxml.length },
     });
     await expect(sut.getProjectNotes(authStub.admin, projectId)).rejects.toThrow(NotFoundException);
+  });
+
+  it('still offers the kept project file of a project Buddy restored without its job', async () => {
+    const { sut, projects, projectImports } = setup(checkSnapshot);
+    projects.getById.mockResolvedValue({
+      id: projectId,
+      ownerId: owner.user.id,
+      importOperationId: null,
+      importedFromDigest: `editor:finalcut:${'a'.repeat(64)}`,
+    });
+    await expect(sut.getProjectNotes(owner, projectId)).resolves.toEqual({
+      source: 'finalcut',
+      fileName: 'Lake day.fcpxml',
+      notes: [],
+      notices: [],
+      original: { id: '0195e2a0-0000-7000-8000-000000000041', fileName: 'Lake day.fcpxml', sizeBytes: fcpxml.length },
+    });
+
+    projectImports.getEditorOriginal.mockResolvedValue(undefined);
+    await expect(sut.getProjectNotes(owner, projectId)).rejects.toThrow(NotFoundException);
   });
 });

@@ -170,7 +170,11 @@ export const buddyStudioProjectSchema = z.object({
   archivedAt: date.nullable(),
   thumbnailAssetId: uuid.nullable(),
   duplicatedFromId: uuid.nullable(),
-  importedFromDigest: sha.nullable(),
+  // A bundle's sha256, or `editor:<source>:<sha256>` for a project imported from another editor (FL-1542).
+  importedFromDigest: z
+    .string()
+    .regex(/^(?:editor:[a-z0-9]+:)?[a-f0-9]{64}$/)
+    .nullable(),
   revisions: z.array(buddyStudioRevisionSchema).max(100_000),
   comments: z.array(buddyStudioCommentSchema).max(100_000),
   imports: z.array(buddyStudioImportSchema).max(STUDIO_IMPORT_MAX_PER_PROJECT),

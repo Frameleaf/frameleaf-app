@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateRawSync } from 'node:zlib';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetType, AssetVisibility, MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
@@ -37,6 +38,8 @@ beforeAll(async () => {
   projects = new StudioProjectRepository(db);
   repository = new StudioEditorImportRepository(db);
   directory = await mkdtemp(join(tmpdir(), 'editor-import-medium-'));
+  // Keeping the project file builds its staging path under the media folder.
+  StorageCore.setMediaLocation(directory);
 });
 afterAll(async () => {
   await rm(directory, { recursive: true, force: true });
