@@ -1,30 +1,45 @@
 import { Injectable } from '@nestjs/common';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import { OnEvent } from 'src/decorators.js';
+import { JobName } from 'src/enum.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { ICloudMetadataRepository } from 'src/repositories/icloud-metadata.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
 
 @Injectable()
 export class ICloudMetadataService {
   constructor(
     private readonly repository: ICloudMetadataRepository,
     private readonly eventRepository: EventRepository,
+    private readonly jobRepository: JobRepository,
   ) {}
 
   async reconcile(connectionId: string, ownerId: string): Promise<boolean> {
     const locked: string[] = [];
-    const complete = await this.repository.reconcile(connectionId, ownerId, undefined, locked);
-    await this.afterLocked(locked, ownerId);
-    return complete;
+    const relocated: string[] = [];
+    try {
+      return await this.repository.reconcile(connectionId, ownerId, undefined, locked, relocated);
+    } finally {
+      try {
+        await this.afterLocked(locked, ownerId);
+      } finally {
+        await this.afterRelocated(relocated);
+      }
+    }
   }
 
   @OnEvent({ name: 'AssetMetadataExtracted', priority: -100 })
   async onAssetMetadataExtracted({ assetId, userId }: ArgOf<'AssetMetadataExtracted'>): Promise<void> {
     const locked: string[] = [];
+    const relocated: string[] = [];
     try {
-      await this.repository.afterExtraction(assetId, userId, locked);
+      await this.repository.afterExtraction(assetId, userId, locked, relocated);
     } finally {
-      await this.afterLocked(locked, userId);
+      try {
+        await this.afterLocked(locked, userId);
+      } finally {
+        await this.afterRelocated(relocated);
+      }
     }
   }
 
@@ -36,6 +51,13 @@ export class ICloudMetadataService {
   private async afterLocked(assetIds: string[], userId: string) {
     if (assetIds.length > 0) {
       await this.eventRepository.emit('AssetLockAll', { assetIds, userId });
+    }
+  }
+
+  /** FL-1953: a location set in Apple Photos is named by a metadata read, which geocodes a locked location. */
+  private async afterRelocated(assetIds: string[]) {
+    if (assetIds.length > 0) {
+      await this.jobRepository.queueAll(assetIds.map((id) => ({ name: JobName.AssetExtractMetadata, data: { id } })));
     }
   }
 }
