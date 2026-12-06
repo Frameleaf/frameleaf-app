@@ -52,7 +52,9 @@ export type ExtensionRequest =
   | MediaRequest
   | { type: 'sign-in-state' | 'dismiss-notice' }
   // FL-655: sign out of this browser only, leaving the access listed in Frameleaf
-  | { type: 'disconnect'; localOnly: true };
+  | { type: 'disconnect'; localOnly: true }
+  /** The "Ask before downloading" setting. */
+  | { type: 'ask-first'; on: boolean };
 export interface QueueItem {
   id: string;
   label: string;
@@ -255,4 +257,25 @@ export async function activeTabAddress(): Promise<string | null> {
     lastFocusedWindow: true,
   });
   return tab?.url ?? null;
+}
+
+/**
+ * Tells the background the toolbar window is open, for as long as it is. While it is, a click on
+ * the toolbar button closes the window (the browser's own behaviour) and saves nothing.
+ */
+export function holdToolbarWindow() {
+  let closed = false;
+  let port: chrome.runtime.Port | undefined;
+  const connect = () => {
+    port = chrome.runtime.connect({ name: 'popup' });
+    // the browser put the background to sleep: tell the next one
+    port.onDisconnect.addListener(() => {
+      if (!closed) connect();
+    });
+  };
+  connect();
+  return () => {
+    closed = true;
+    port?.disconnect();
+  };
 }

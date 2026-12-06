@@ -356,3 +356,17 @@ export async function addPendingRemoval(origin: string, token: string) {
   const list = (await pendingRemovals()).filter((item) => item.token !== token);
   await setPendingRemovals([...list, { origin, token, at: Date.now() }]);
 }
+
+/**
+ * Whether the toolbar button opens its window on every click. Off (the default): one click saves a
+ * video or post, or follows a channel or profile, and the window opens only when it has to ask.
+ */
+const askFirstKey = 'frameleafAskFirstV1';
+export async function askFirst(): Promise<boolean> {
+  await initializeStorage();
+  return (await trustedStorage().get(askFirstKey))[askFirstKey] === true;
+}
+export async function setAskFirst(on: boolean) {
+  await initializeStorage();
+  await trustedStorage().set({ [askFirstKey]: on });
+}

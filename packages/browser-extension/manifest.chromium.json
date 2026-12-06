@@ -41,7 +41,7 @@
     "48": "icons/icon48.png"
   },
   "manifest_version": 3,
-  "minimum_chrome_version": "116",
+  "minimum_chrome_version": "127",
   "name": "Save to Frameleaf",
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "optional_permissions": ["cookies", "webRequest"],

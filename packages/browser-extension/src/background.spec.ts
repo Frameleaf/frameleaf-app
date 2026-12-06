@@ -396,7 +396,10 @@ describe('trusted extension operations', () => {
         untrusted,
       );
       expect(result.ok).toBe(false);
-      expect(chrome.storage.local.get).not.toHaveBeenCalled();
+      // starting up reads only the toolbar's "Ask before downloading" setting
+      expect(chrome.storage.local.get).not.toHaveBeenCalledWith(
+        'frameleafConnectionV1',
+      );
       expect(connectServer).not.toHaveBeenCalled();
     },
   );
