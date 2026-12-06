@@ -184,6 +184,37 @@ export class ImportConnectorRepository {
   }
 
   /**
+   * Add roots in one statement (FL-974): ids it already has are skipped, so two picks finishing at once, or a pick
+   * and an owner's edit, never drop each other's. The cursor is forgotten only when something was added. Answers
+   * how many were added, or null when the connection is gone or would pass `limit` (then nothing changes).
+   */
+  async addRoots(id: string, ownerId: string, roots: string[], limit: number): Promise<number | null> {
+    const { rows } = await sql<{ added: number }>`
+      with fresh as (
+        select coalesce(jsonb_agg(root order by position), '[]'::jsonb) as ids
+        from (
+          select root, min(position) as position
+          from jsonb_array_elements_text(${json(roots)}) with ordinality as picked(root, position)
+          where not exists (
+            select 1 from import_connection c, jsonb_array_elements_text(c.roots) as known(root)
+            where c.id = ${id}::uuid and known.root = picked.root
+          )
+          group by root
+        ) as unseen
+      )
+      update import_connection
+      set roots = import_connection.roots || fresh.ids,
+          cursor = case when jsonb_array_length(fresh.ids) > 0 then null else import_connection.cursor end,
+          "updatedAt" = now()
+      from fresh
+      where import_connection.id = ${id}::uuid and import_connection."ownerId" = ${ownerId}::uuid
+        and jsonb_array_length(import_connection.roots) + jsonb_array_length(fresh.ids) <= ${limit}
+      returning jsonb_array_length(fresh.ids) as added
+    `.execute(this.db);
+    return rows.length > 0 ? Number(rows[0].added) : null;
+  }
+
+  /**
    * Change a connection's sealed credentials, so two workers renewing a rotating refresh token take
    * turns. `change` gets the current value and returns the new one, or null to keep it. The turn is an
    * advisory lock, because `change` makes a network call and a row lock would hold up every other write

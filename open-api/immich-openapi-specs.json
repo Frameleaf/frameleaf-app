@@ -38602,6 +38602,138 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/import-connections/{provider}/pick": {
+      "post": {
+        "description": "Answers Frameleaf Cloud's page with the provider's window (Google Drive), to open in the browser. A server that is not linked to a Frameleaf account is told to link it first.",
+        "operationId": "startImportPick",
+        "parameters": [
+          {
+            "name": "provider",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportPickStartDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPickStartResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Start choosing in the provider's own window",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.0.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.upload",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/import-connections/{provider}/pick/complete": {
+      "post": {
+        "description": "Ask until the state is no longer `pending`. Picked items are added to the connection; nothing already chosen is dropped.",
+        "operationId": "completeImportPick",
+        "parameters": [
+          {
+            "name": "provider",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportPickCompleteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPickCompleteResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Finish choosing in the provider's own window",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.0.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.upload",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/import-connections/{provider}/sign-in": {
       "get": {
         "operationId": "getImportSignIn",
@@ -126735,6 +126867,83 @@
         },
         "type": "object"
       },
+      "ImportPickCompleteDto": {
+        "properties": {
+          "pickToken": {
+            "description": "The value the start of this choice returned",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "pickToken"
+        ],
+        "type": "object"
+      },
+      "ImportPickCompleteResponseDto": {
+        "properties": {
+          "added": {
+            "description": "How many picked items were new to the connection",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "connectionId": {
+            "description": "The connection, once `picked`",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "state": {
+            "description": "`pending` (ask again), `picked`, `cancelled` or `expired`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "added",
+          "connectionId",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ImportPickStartDto": {
+        "properties": {
+          "connectionId": {
+            "description": "The connection to choose for",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectionId"
+        ],
+        "type": "object"
+      },
+      "ImportPickStartResponseDto": {
+        "properties": {
+          "expiresAt": {
+            "description": "When this choice stops working (ISO 8601)",
+            "type": "string"
+          },
+          "pickToken": {
+            "description": "Send this back to finish",
+            "type": "string"
+          },
+          "pickerUrl": {
+            "description": "Frameleaf Cloud's page with the provider's window, to open in the browser. Works once",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "pickToken",
+          "pickerUrl"
+        ],
+        "type": "object"
+      },
       "ImportSignInAvailabilityResponseDto": {
         "properties": {
           "available": {
@@ -126742,15 +126951,16 @@
             "type": "boolean"
           },
           "picker": {
-            "description": "What a browser needs to open the provider's own file picker; null when it has none or it is not set up",
+            "deprecated": true,
+            "description": "Always null: the provider's window is now on Frameleaf Cloud's page (see `picks`). Kept so older clients still read this answer",
             "nullable": true,
             "properties": {
               "apiKey": {
-                "description": "The browser API key for the provider's file picker",
+                "description": "Unused",
                 "type": "string"
               },
               "appId": {
-                "description": "The app id the picker grants access to (for Google, the Cloud project number)",
+                "description": "Unused",
                 "type": "string"
               }
             },
@@ -126759,6 +126969,10 @@
               "appId"
             ],
             "type": "object"
+          },
+          "picks": {
+            "description": "Whether what a connection reads is chosen in the provider's own window (Google Drive), started with `POST /import-connections/{provider}/pick`",
+            "type": "boolean"
           },
           "reason": {
             "description": "Why not: `not-linked`, `not-configured`, `not-offered` or `cloud-unreachable`",
@@ -126769,6 +126983,7 @@
         "required": [
           "available",
           "picker",
+          "picks",
           "reason"
         ],
         "type": "object"

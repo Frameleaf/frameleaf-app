@@ -395,6 +395,47 @@ describe('import connections on PostgreSQL (FL-920)', () => {
     expect(JSON.stringify(operations)).not.toContain(SECRET);
   });
 
+  it('adds picked roots in one statement: no duplicates, nothing dropped, owner and limit kept (FL-974)', async () => {
+    const { owner, stranger, service, repository, connect } = await setup();
+    const connection = await connect();
+    await service.setRoots(owner, connection.id, { roots: ['a', 'b'] });
+    await db
+      .updateTable('import_connection')
+      .set({ cursor: sql`'{"v":1}'::jsonb` })
+      .where('id', '=', connection.id)
+      .execute();
+
+    expect(await repository.addRoots(connection.id, owner.user.id, ['b', 'c', 'c', 'd'], 1000)).toBe(2);
+    const added = await repository.get(owner.user.id, connection.id);
+    expect(added!.roots).toEqual(['a', 'b', 'c', 'd']);
+    expect(added!.cursor).toBeNull();
+
+    // Nothing new keeps the cursor; another account's connection and the limit change nothing.
+    await db
+      .updateTable('import_connection')
+      .set({ cursor: sql`'{"v":1}'::jsonb` })
+      .where('id', '=', connection.id)
+      .execute();
+    expect(await repository.addRoots(connection.id, owner.user.id, ['a', 'd'], 1000)).toBe(0);
+    expect((await repository.get(owner.user.id, connection.id))!.cursor).not.toBeNull();
+    expect(await repository.addRoots(connection.id, stranger.user.id, ['e'], 1000)).toBeNull();
+    expect(await repository.addRoots(connection.id, owner.user.id, ['e'], 4)).toBeNull();
+
+    // Two picks at once both land.
+    await Promise.all([
+      repository.addRoots(connection.id, owner.user.id, ['x'], 1000),
+      repository.addRoots(connection.id, owner.user.id, ['y'], 1000),
+    ]);
+    expect((await repository.get(owner.user.id, connection.id))!.roots.toSorted()).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+      'x',
+      'y',
+    ]);
+  });
+
   it('shows a connection and its runs to its owner only; an administrator gets counts', async () => {
     const { owner, stranger, source, service, worker, takeout, remote, connect } = await setup();
     source.files = [remote({ path: 'Trips/a.jpg' })];
