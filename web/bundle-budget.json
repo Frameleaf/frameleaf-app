@@ -42,7 +42,7 @@
     "/(user)/sharing/sharedlinks": 669158,
     "/(user)/studio": 806715,
     "/(user)/studio/projects": 702988,
-    "/(user)/suppressed/[[photos=photos]]/[[assetId=id]]": 878056,
+    "/(user)/suppressed/[[photos=photos]]/[[assetId=id]]": 895879,
     "/(user)/suppressed/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 886057,
     "/(user)/tags/[[photos=photos]]/[[assetId=id]]": 686211,
     "/(user)/takeout": 669262,
@@ -434,6 +434,17 @@
         "/(user)/recently-added/[[assetId=id]]": 17504,
         "/(user)/recently-added/[[photos=photos]]/[[assetId=id]]": 17504,
         "/(user)/suppressed/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 17528
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 17823,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-874: the person-category chips reach the suppressed viewer route",
+      "removed": 0,
+      "routes": {
+        "/(user)/suppressed/[[photos=photos]]/[[assetId=id]]": 17823
       }
     }
   ]
