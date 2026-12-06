@@ -16,7 +16,7 @@
     "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 870210,
     "/(user)/map/[[photos=photos]]/[[assetId=id]]": 1017810,
     "/(user)/memories": 692595,
-    "/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]": 819330,
+    "/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]": 835866,
     "/(user)/memory/[[photos=photos]]/[[assetId=id]]": 654959,
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 654985,
     "/(user)/people": 713828,
@@ -28,7 +28,7 @@
     "/(user)/photography/develop": 712079,
     "/(user)/photos/[[assetId=id]]": 871558,
     "/(user)/places": 688064,
-    "/(user)/pro/[[photos=photos]]/[[assetId=id]]": 841932,
+    "/(user)/pro/[[photos=photos]]/[[assetId=id]]": 859113,
     "/(user)/raw-support": 676599,
     "/(user)/recently-added/[[assetId=id]]": 867304,
     "/(user)/recently-added/[[photos=photos]]/[[assetId=id]]": 867304,
@@ -313,6 +313,18 @@
       "removed": 0,
       "routes": {
         "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 16099
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 33717,
+      "date": "2026-12-06",
+      "raised": 2,
+      "reason": "FL-874: the shared search code with the category filter on Memories and Boards",
+      "removed": 0,
+      "routes": {
+        "/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]": 16536,
+        "/(user)/pro/[[photos=photos]]/[[assetId=id]]": 17181
       }
     }
   ]
