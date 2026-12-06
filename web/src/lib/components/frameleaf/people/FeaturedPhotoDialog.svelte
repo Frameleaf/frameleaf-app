@@ -208,14 +208,14 @@
 <style>
   /* template/src/people.css `.pp-featured-*`. */
   .hint {
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
     color: var(--fl-muted);
     line-height: 1.5;
   }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .tile {
     position: relative;
@@ -266,7 +266,7 @@
   .more {
     display: flex;
     justify-content: center;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   @media (max-width: 700px) {
     .grid {

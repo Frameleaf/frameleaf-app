@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   import { formatDate as formatDisplayDate } from '$lib/frameleaf/date-format';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
   import { motionFade } from '$lib/frameleaf/motion';
@@ -154,7 +155,7 @@
       <figcaption>
         <strong>{previewAsset.originalFileName}</strong>
         <span>
-          {[formatDate(previewAsset.localDateTime), previewAsset.exifInfo?.city].filter(Boolean).join(' · ')}
+          {[formatDate(previewAsset.localDateTime), placeNames(previewAsset.exifInfo).city].filter(Boolean).join(' · ')}
         </span>
       </figcaption>
     </figure>
@@ -292,10 +293,10 @@
 <style>
   .sp-side {
     overflow: auto;
-    padding: 14px 18px;
+    padding: var(--fl-space-4) var(--fl-space-5);
     display: grid;
     align-content: start;
-    gap: 18px;
+    gap: var(--fl-space-5);
     border-inline-start: 1px solid var(--sp-edge);
     background: color-mix(in srgb, var(--fl-canvas) 30%, transparent);
     font-size: 13px;
@@ -324,7 +325,7 @@
   .sp-preview {
     margin: 0;
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .sp-preview img {
     width: 100%;
@@ -334,7 +335,7 @@
   }
   .sp-preview figcaption {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     overflow-wrap: anywhere;
   }
   .sp-preview figcaption span {
@@ -343,7 +344,7 @@
   .sp-histogram {
     display: flex;
     align-items: flex-end;
-    gap: 2px;
+    gap: var(--fl-space-half);
     height: 64px;
   }
   .sp-histogram button {
@@ -367,7 +368,7 @@
   .sp-histogram-axis {
     display: flex;
     justify-content: space-between;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     color: var(--fl-muted);
     font-size: 11px;
   }
@@ -389,14 +390,14 @@
   .sp-facet-people button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 11px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 1px solid var(--sp-edge);
     border-radius: 999px;
     background: transparent;
   }
   .sp-facet-people button {
-    padding: 3px 8px 3px 3px;
+    padding: var(--fl-space-1) var(--fl-space-2) var(--fl-space-1) var(--fl-space-1);
   }
   .sp-facets button:hover,
   .sp-facet-people button:hover {

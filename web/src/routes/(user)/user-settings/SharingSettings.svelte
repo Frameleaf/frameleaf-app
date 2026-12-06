@@ -285,7 +285,7 @@
     const current = () => isCurrentView() && request === accountsRequest;
     accountsStatus = 'loading';
     try {
-      const result = await searchUsers();
+      const result = await searchUsers({});
       if (current()) {
         accounts = result;
         accountsStatus = 'loaded';
@@ -890,7 +890,7 @@
         {$t('frameleaf_sharing_choose')}
         <select id={selectId} bind:value={dialog.userId} data-initial-focus>
           {#each choices as user (user.id)}
-            <option value={user.id}>{user.name} · {user.email}</option>
+            <option value={user.id}>{user.email ? `${user.name} · ${user.email}` : user.name}</option>
           {/each}
         </select>
       </label>
@@ -1018,7 +1018,7 @@
   .pick input {
     width: 18px;
     height: 18px;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     accent-color: var(--fl-accent);
   }
   .pick strong {

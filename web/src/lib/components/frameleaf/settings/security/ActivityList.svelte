@@ -412,7 +412,7 @@
   .main > .bone.is-short {
     width: min(180px, 45%);
     height: 12px;
-    margin-top: 10px;
+    margin-top: var(--fl-space-3);
   }
   @keyframes activity-pulse {
     50% {

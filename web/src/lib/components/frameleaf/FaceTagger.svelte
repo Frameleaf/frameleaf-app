@@ -1125,15 +1125,15 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 18px 22px;
-    gap: 16px;
+    padding: var(--fl-space-5) var(--fl-space-6);
+    gap: var(--fl-space-4);
     border-bottom: 1px solid var(--fl-border);
     flex-shrink: 0;
   }
   .ft-header h2 {
     font-size: 17px;
     font-weight: 550;
-    margin: 0 0 5px;
+    margin: 0 0 var(--fl-space-2);
   }
   .ft-header p {
     font-size: 12px;
@@ -1156,8 +1156,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    padding: 12px 16px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-3) var(--fl-space-4);
   }
   .ft-toolbar > span {
     margin-inline-start: auto;
@@ -1169,7 +1169,7 @@
     min-height: 160px;
     flex: 1;
     overflow: hidden;
-    background: #08090c;
+    background: var(--fl-viewer-canvas);
     touch-action: none;
   }
   .ft-stage > img {
@@ -1201,8 +1201,8 @@
   }
   .ft-face-box {
     position: absolute;
-    border: 2px solid #b9c4dc;
-    box-shadow: 0 0 0 1px #05080a88;
+    border: 2px solid var(--fl-viewer-focus);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fl-viewer-canvas) 53%, transparent);
     pointer-events: auto;
     /* The regions arrive one after another once the photo is in, and a selection changes colour rather than snapping. */
     animation: ft-box-in var(--fl-motion) var(--fl-ease) both;
@@ -1218,8 +1218,8 @@
     }
   }
   .ft-face-box.selected {
-    border-color: #a1dbad;
-    background: #96d3a316;
+    border-color: color-mix(in srgb, var(--fl-accent) 45%, var(--fl-viewer-text));
+    background: color-mix(in srgb, var(--fl-accent) 9%, transparent);
     z-index: 2;
   }
   /* FL-38 provenance: detected faces are dashed, faces a person placed or corrected are solid. */
@@ -1231,7 +1231,7 @@
     color: var(--fl-muted);
   }
   .ft-section-title.ft-assign-title {
-    margin: 0 0 10px;
+    margin: 0 0 var(--fl-space-3);
   }
   .ft-face-move {
     position: static;
@@ -1251,10 +1251,10 @@
     bottom: calc(100% + 3px);
     max-width: 220px;
     width: max-content;
-    padding: 4px 6px;
+    padding: var(--fl-space-1) var(--fl-space-2);
     font-size: 10px;
-    background: #11161bea;
-    color: #fff;
+    background: color-mix(in srgb, var(--fl-viewer-canvas) 92%, transparent);
+    color: var(--fl-viewer-text);
     border-radius: 3px;
     text-align: start;
     white-space: nowrap;
@@ -1269,10 +1269,10 @@
     height: 14px;
     min-height: 0;
     min-width: 0;
-    border: 1px solid #17291d;
+    border: 1px solid var(--fl-viewer-canvas);
     border-radius: 2px;
     padding: 0;
-    background: #b7e7c1;
+    background: color-mix(in srgb, var(--fl-accent) 45%, var(--fl-viewer-text));
     cursor: nwse-resize;
   }
   .ft-stage.drawing .ft-face-box {
@@ -1280,12 +1280,12 @@
   }
   .ft-drawing-box {
     position: absolute;
-    border: 2px dashed #b7e7c1;
-    background: #96d3a322;
+    border: 2px dashed color-mix(in srgb, var(--fl-accent) 45%, var(--fl-viewer-text));
+    background: color-mix(in srgb, var(--fl-accent) 13%, transparent);
   }
   .ft-help {
     margin: 0;
-    padding: 12px 16px;
+    padding: var(--fl-space-3) var(--fl-space-4);
     font-size: 11px;
     line-height: 1.5;
     color: var(--fl-muted);
@@ -1293,13 +1293,13 @@
   }
   .ft-sidebar {
     border-inline-start: 1px solid var(--fl-border);
-    padding: 16px;
+    padding: var(--fl-space-4);
     overflow: auto;
   }
   .ft-face-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .ft-face-list button,
   .ft-person-list button {
@@ -1307,13 +1307,13 @@
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
-    padding: 6px 11px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     font-size: 12px;
   }
   .ft-face-list button {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1331,9 +1331,9 @@
   .ft-section-title {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     justify-content: space-between;
-    margin: 18px 0 12px;
+    margin: var(--fl-space-5) 0 var(--fl-space-3);
   }
   .ft-sidebar h3 {
     font-size: 12px;
@@ -1343,12 +1343,12 @@
   .ft-coordinates {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .ft-coordinates label,
   .ft-create-person label {
     display: grid;
-    gap: 6px;
+    gap: var(--fl-space-2);
     font-size: 11px;
     color: var(--fl-muted);
   }
@@ -1390,19 +1390,19 @@
   }
   .ft-person-list {
     display: grid;
-    gap: 5px;
+    gap: var(--fl-space-2);
     max-height: 224px;
     overflow-y: auto;
-    margin-top: 10px;
+    margin-top: var(--fl-space-3);
   }
   .ft-person-list button {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: var(--fl-space-3);
     text-align: start;
     background: transparent;
     border-color: transparent;
-    padding: 6px;
+    padding: var(--fl-space-2);
   }
   .ft-person-name {
     flex: 1;
@@ -1419,23 +1419,23 @@
   }
   .ft-new-person {
     display: grid;
-    margin-top: 12px;
+    margin-top: var(--fl-space-3);
   }
   .ft-create-person {
     display: grid;
-    gap: 10px;
-    margin-top: 12px;
+    gap: var(--fl-space-3);
+    margin-top: var(--fl-space-3);
   }
   .ft-empty {
-    padding-top: 12px;
+    padding-top: var(--fl-space-3);
   }
   .ft-footer {
     display: flex;
     justify-content: flex-end;
-    gap: 9px;
+    gap: var(--fl-space-3);
     align-items: center;
     border-top: 1px solid var(--fl-border);
-    padding: 14px 18px;
+    padding: var(--fl-space-4) var(--fl-space-5);
     flex-shrink: 0;
   }
   .ft-footer > span {
@@ -1444,7 +1444,7 @@
     color: var(--fl-muted);
   }
   .ft-message {
-    padding: 10px 18px;
+    padding: var(--fl-space-3) var(--fl-space-5);
     font-size: 12px;
     border-top: 1px solid var(--fl-border);
     flex-shrink: 0;
@@ -1454,7 +1454,7 @@
   }
   .ft-image-error {
     color: var(--fl-muted);
-    padding: 30px;
+    padding: var(--fl-space-8);
     font-size: 13px;
     text-align: center;
   }
@@ -1469,10 +1469,10 @@
       grid-template-columns: minmax(0, 1fr) 275px;
     }
     .ft-header {
-      padding: 12px 16px;
+      padding: var(--fl-space-3) var(--fl-space-4);
     }
     .ft-sidebar {
-      padding: 12px;
+      padding: var(--fl-space-3);
     }
   }
   @media (max-width: 560px) {
@@ -1501,17 +1501,17 @@
     }
     .ft-footer {
       flex-wrap: wrap;
-      padding: 10px 12px;
+      padding: var(--fl-space-3);
     }
     .ft-footer > span {
       flex-basis: 100%;
     }
     .ft-toolbar {
-      gap: 6px;
-      padding: 10px 12px;
+      gap: var(--fl-space-2);
+      padding: var(--fl-space-3);
     }
     .ft-help {
-      padding: 8px 12px;
+      padding: var(--fl-space-2) var(--fl-space-3);
     }
   }
 </style>

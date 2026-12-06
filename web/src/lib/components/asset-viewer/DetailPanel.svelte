@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   import { goto } from '$app/navigation';
   import DetailPanelAllMetadata from '$lib/components/asset-viewer/DetailPanelAllMetadata.svelte';
   import DetailPanelCameraIdentification from '$lib/components/asset-viewer/DetailPanelCameraIdentification.svelte';
@@ -184,9 +185,7 @@
                 lat: latlng.lat,
                 lon: latlng.lng,
                 id: asset.id,
-                city: asset.exifInfo?.city ?? null,
-                state: asset.exifInfo?.state ?? null,
-                country: asset.exifInfo?.country ?? null,
+                ...placeNames(asset.exifInfo),
               },
             ]}
             center={latlng}
@@ -427,7 +426,7 @@
   .fl-info :global(.fl-info-heading) {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     margin: 0;
     color: var(--fl-viewer-muted);
     font-size: var(--fl-font-micro);
@@ -449,7 +448,7 @@
     width: calc(100% + 16px);
     min-height: 52px;
     margin: 0 calc(-1 * var(--fl-space-2));
-    padding: 6px var(--fl-space-2);
+    padding: var(--fl-space-2);
     border-radius: var(--fl-radius-control);
     color: var(--fl-viewer-text);
     text-decoration: none;
@@ -471,7 +470,7 @@
   .fl-info-albums span {
     display: grid;
     flex: 1;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .fl-info-albums strong {
@@ -490,11 +489,11 @@
   .fl-owner {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
-    padding: 16px 0;
+    padding: var(--fl-space-4) 0;
     border-bottom: 1px solid var(--fl-viewer-border, rgb(255 255 255 / 8%));
     color: var(--fl-viewer-muted);
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
   }
 </style>

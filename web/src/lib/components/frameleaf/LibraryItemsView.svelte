@@ -1770,8 +1770,8 @@
   .fl-boards-pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: var(--fl-space-1) 6px var(--fl-space-1) 10px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-2) var(--fl-space-1) var(--fl-space-3);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     font-size: var(--fl-font-callout);

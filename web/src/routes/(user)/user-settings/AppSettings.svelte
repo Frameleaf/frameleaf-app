@@ -380,15 +380,15 @@
 <style>
   .font-samples {
     display: grid;
-    gap: 8px;
-    margin-top: 12px;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-3);
   }
   .font-sample {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 12px;
-    padding: 8px 12px;
+    gap: var(--fl-space-1) var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     color: var(--fl-text);
     font-size: var(--fl-font-size);
     border: 1px solid var(--fl-border);

@@ -6,7 +6,7 @@
 | Directions | none (any stored direction is ignored) |
 | Duration (frames) | default 30, min 5, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 A is cut into four quadrant panels that shrink toward the four corners. B appears in a plus-shaped (cross) opening centred on the frame's horizontal and vertical centre lines, whose arms widen until B fills the frame. A's content does not move; it is only cropped.
@@ -41,6 +41,9 @@ Panel edges at fractional coordinates are clip edges, decided at pixel centres [
 
 ## Alpha
 Background transparent. Opaque inputs → opaque output.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. Every pixel is inside the clip or outside it [T6], so each weight is 0 or 1 and each pixel is one clip's linear light.
 
 ## Notes
 - Same machinery as barnDoor (see barnDoor.md §Route); the only difference is the four corner panels instead of two side panels.

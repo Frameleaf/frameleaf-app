@@ -7,7 +7,7 @@
 
 .fl-discovery {
   color: var(--fl-text);
-  padding: 26px 30px 36px;
+  padding: var(--fl-space-8) var(--fl-space-8) var(--fl-space-10);
   max-width: 1400px;
   width: 100%;
   box-sizing: border-box;
@@ -37,7 +37,7 @@
 .fl-discovery h3 {
   font-size: var(--fl-font-small);
   font-weight: 560;
-  margin: 0 0 8px;
+  margin: 0 0 var(--fl-space-2);
   color: var(--fl-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -53,29 +53,29 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: var(--fl-space-4);
+  margin-bottom: var(--fl-space-6);
   flex-wrap: wrap;
 }
 .fl-discovery .dv-header p {
   color: var(--fl-muted);
   font-size: 13px;
-  margin: 8px 0 0;
+  margin: var(--fl-space-2) 0 0;
   line-height: 1.6;
 }
 .fl-discovery .dv-header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   flex-wrap: wrap;
 }
 .fl-discovery .dv-search {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   min-height: var(--fl-control-height);
-  padding: 0 10px;
+  padding: 0 var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
@@ -84,7 +84,7 @@
 .fl-discovery .dv-search input {
   border: 0;
   background: none;
-  padding: 6px 0;
+  padding: var(--fl-space-2) 0;
   min-width: 150px;
   color: var(--fl-text);
   font: inherit;
@@ -101,13 +101,13 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
   font-size: var(--fl-font-small);
   color: var(--fl-muted);
 }
 .fl-discovery .dv-select select {
   min-height: 34px;
-  padding: 5px 8px;
+  padding: var(--fl-space-2);
   font-size: var(--fl-font-small);
   color: var(--fl-text);
   background: var(--fl-raised);
@@ -124,22 +124,22 @@
   color: var(--fl-muted);
 }
 .fl-discovery .dv-empty {
-  padding: 50px 12px;
+  padding: var(--fl-space-16) var(--fl-space-3);
   text-align: center;
   color: var(--fl-muted);
 }
 .fl-discovery .dv-empty.compact {
-  padding: 34px 12px;
+  padding: var(--fl-space-10) var(--fl-space-3);
 }
 .fl-discovery .dv-empty strong {
   display: block;
   color: var(--fl-text);
-  margin-top: 14px;
+  margin-top: var(--fl-space-4);
   font-size: 15px;
 }
 .fl-discovery .dv-empty p {
   font-size: 13px;
-  margin: 8px auto 0;
+  margin: var(--fl-space-2) auto 0;
   max-width: 42ch;
   line-height: 1.55;
 }
@@ -151,14 +151,14 @@
 .fl-discovery .dv-chip-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .fl-discovery .dv-chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--fl-space-2);
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-pill);
   background: var(--fl-panel);
@@ -172,7 +172,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--dv-swatch, #8b95a1);
+  background: var(--dv-swatch, var(--fl-muted));
   flex-shrink: 0;
 }
 .fl-discovery .dv-tag-dot.large {
@@ -182,14 +182,14 @@
 .fl-discovery .dv-swatches {
   border: 0;
   padding: 0;
-  margin: 0 0 18px;
+  margin: 0 0 var(--fl-space-5);
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   flex-wrap: wrap;
 }
 .fl-discovery .dv-swatches legend {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: var(--fl-space-2);
   font-size: var(--fl-font-small);
   color: var(--fl-muted);
 }
@@ -211,7 +211,7 @@
 .fl-discovery .dv-split {
   display: grid;
   grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--fl-space-4);
   min-height: 420px;
 }
 .fl-discovery .dv-pane {
@@ -224,7 +224,7 @@
   border: 1px solid var(--fl-border);
 }
 .fl-discovery .dv-tree-pane {
-  padding: 8px;
+  padding: var(--fl-space-2);
   max-height: calc(100dvh - 240px);
   overflow: auto;
 }
@@ -240,9 +240,9 @@
 .fl-discovery .dv-tree-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
   min-height: 34px;
-  padding: 0 8px 0 calc(6px + var(--depth, 0) * 18px);
+  padding: 0 var(--fl-space-2) 0 calc(var(--fl-space-2) + var(--depth, 0) * var(--fl-space-5));
   border-radius: var(--fl-radius-control);
   cursor: pointer;
   font-size: var(--fl-font-small);
@@ -288,29 +288,29 @@
   font-variant-numeric: tabular-nums;
 }
 .fl-discovery .dv-detail {
-  padding: 18px 20px 20px;
+  padding: var(--fl-space-5) var(--fl-space-5);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--fl-space-5);
 }
 .fl-discovery .dv-breadcrumb {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--fl-space-1);
   font-size: var(--fl-font-small);
   color: var(--fl-muted);
 }
 .fl-discovery .dv-breadcrumb button {
   border: 0;
   background: none;
-  padding: 4px 6px;
+  padding: var(--fl-space-1) var(--fl-space-2);
   min-height: 30px;
   border-radius: var(--fl-radius-control);
   color: var(--fl-muted);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--fl-space-2);
 }
 .fl-discovery .dv-breadcrumb button:hover {
   color: var(--fl-text);
@@ -318,15 +318,15 @@
 }
 .fl-discovery .dv-breadcrumb [aria-current] {
   color: var(--fl-text);
-  padding: 4px 6px;
+  padding: var(--fl-space-1) var(--fl-space-2);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--fl-space-2);
   font-weight: 560;
 }
 .fl-discovery .dv-breadcrumb-bar {
-  margin: -8px 0 16px;
-  padding: 6px 8px;
+  margin: calc(-1 * var(--fl-space-2)) 0 var(--fl-space-4);
+  padding: var(--fl-space-2);
   background: var(--fl-panel);
   border-radius: var(--fl-radius-card);
   min-height: 42px;
@@ -337,7 +337,7 @@
 .fl-discovery .dv-detail-title {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--fl-space-3);
   flex-wrap: wrap;
 }
 .fl-discovery .dv-detail-title > div:first-of-type {
@@ -349,47 +349,47 @@
   letter-spacing: -0.02em;
 }
 .fl-discovery .dv-detail-title p {
-  margin: 4px 0 0;
+  margin: var(--fl-space-1) 0 0;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
 .fl-discovery .dv-detail-title .dv-tag-dot.large {
-  margin-top: 6px;
+  margin-top: var(--fl-space-2);
 }
 .fl-discovery .dv-detail-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: center;
   flex-wrap: wrap;
 }
 .fl-discovery .dv-menu-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
 }
 .fl-discovery .dv-menu-trigger-label {
   font-size: var(--fl-font-small);
 }
 .fl-discovery .dv-menu-separator {
   height: 1px;
-  margin: 4px 6px;
+  margin: var(--fl-space-1) var(--fl-space-2);
   background: var(--fl-border);
 }
 .fl-discovery .dv-menu-danger {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--fl-space-3);
   color: var(--fl-danger);
 }
 .fl-discovery .dv-menu-item {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--fl-space-3);
 }
 .fl-discovery .dv-strip {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 6px;
+  gap: var(--fl-space-2);
 }
 .fl-discovery .dv-strip img {
   width: 100%;
@@ -401,8 +401,8 @@
 .fl-discovery .dv-strip-empty {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 16px;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-4);
   border: 1px dashed var(--fl-border);
   border-radius: var(--fl-radius-card);
   color: var(--fl-muted);
@@ -410,20 +410,20 @@
 }
 .fl-discovery .dv-detail-cta {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .fl-discovery .dv-overview p {
   color: var(--fl-muted);
   font-size: 13px;
   line-height: 1.6;
-  margin: 8px 0 20px;
+  margin: var(--fl-space-2) 0 var(--fl-space-5);
   max-width: 52ch;
 }
 .fl-discovery .dv-form label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 14px;
+  gap: var(--fl-space-2);
+  margin-bottom: var(--fl-space-4);
   font-size: var(--fl-font-small);
   color: var(--fl-muted);
 }
@@ -431,13 +431,13 @@
 .fl-discovery .dv-form select {
   font-size: var(--fl-font-size);
   color: var(--fl-text);
-  padding: 7px 11px;
+  padding: var(--fl-space-2) var(--fl-space-3);
   background: var(--fl-raised);
   border: 1px solid var(--fl-border);
   border-radius: var(--fl-radius-control);
 }
 .fl-discovery .dv-form p {
-  margin: 0 0 12px;
+  margin: 0 0 var(--fl-space-3);
   line-height: 1.55;
 }
 .fl-discovery .dv-error {
@@ -452,15 +452,15 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--fl-space-1);
 }
 .fl-discovery .dv-folder-rows button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fl-space-3);
   width: 100%;
   min-height: 46px;
-  padding: 6px 10px;
+  padding: var(--fl-space-2) var(--fl-space-3);
   border: 0;
   border-radius: var(--fl-radius-control);
   background: var(--fl-raised);
@@ -492,8 +492,8 @@
 .fl-discovery .dv-file-grid-host .fl-grid-caption {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding-top: 5px;
+  gap: var(--fl-space-1);
+  padding-top: var(--fl-space-2);
 }
 .fl-discovery .dv-file-detail {
   overflow: hidden;
@@ -510,10 +510,10 @@
 .fl-discovery .dv-details-bar {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: var(--fl-space-5);
   flex-wrap: wrap;
   margin-top: auto;
-  padding-top: 14px;
+  padding-top: var(--fl-space-4);
   border-top: 1px solid var(--fl-border);
   font-size: var(--fl-font-small);
   color: var(--fl-muted);
@@ -521,7 +521,7 @@
 .fl-discovery .dv-details-bar span {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
 }
 .fl-discovery .dv-details-path {
   margin-inline-start: auto;
@@ -540,7 +540,7 @@
 }
 @media (max-width: 700px) {
   .fl-discovery {
-    padding: 20px 16px 30px;
+    padding: var(--fl-space-5) var(--fl-space-4) var(--fl-space-8);
   }
   .fl-discovery h1 {
     font-size: 22px;

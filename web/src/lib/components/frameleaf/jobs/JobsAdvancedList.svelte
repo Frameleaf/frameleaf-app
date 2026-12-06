@@ -703,7 +703,7 @@
     font-size: var(--fl-font-title);
     font-weight: 600;
     letter-spacing: -0.6px;
-    margin: 2px 0 10px;
+    margin: var(--fl-space-half) 0 var(--fl-space-3);
   }
   .ja-eyebrow {
     font-size: var(--fl-font-micro);
@@ -715,7 +715,7 @@
   .ja-sum {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 10px;
+    gap: var(--fl-space-1) var(--fl-space-3);
     margin: 0;
     color: var(--fl-muted);
     font-variant-numeric: tabular-nums;
@@ -765,12 +765,12 @@
     gap: var(--fl-space-2);
   }
   .ja-problem-text .ja-safe {
-    margin-top: 10px;
+    margin-top: var(--fl-space-3);
     color: var(--fl-text);
   }
   .ja-safe :global(svg) {
     flex: none;
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-accent);
   }
   .ja-risk :global(svg) {
@@ -779,7 +779,7 @@
   .ja-head-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .ja-section {
     min-width: 0;
@@ -788,7 +788,7 @@
     margin-bottom: var(--fl-space-4);
   }
   .ja-section-head h3 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     font-size: var(--fl-font-headline);
     font-weight: 600;
   }
@@ -806,7 +806,7 @@
   .ja-search {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     flex: 0 1 280px;
     min-width: 0;
     min-height: var(--fl-control-height);
@@ -871,8 +871,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 12px;
-    margin: 0 0 4px;
+    gap: var(--fl-space-1) var(--fl-space-3);
+    margin: 0 0 var(--fl-space-1);
     font-size: var(--fl-font-size);
     font-weight: 600;
   }
@@ -891,18 +891,18 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 16px;
-    margin-top: 10px;
+    gap: var(--fl-space-1) var(--fl-space-4);
+    margin-top: var(--fl-space-3);
     font-size: var(--fl-font-small);
   }
   .ja-problem-text .ja-action-failed {
-    margin-top: 10px;
+    margin-top: var(--fl-space-3);
     color: var(--fl-danger);
   }
   .ja-said {
     display: block;
-    margin-top: 10px;
-    padding: 10px 12px;
+    margin-top: var(--fl-space-3);
+    padding: var(--fl-space-3);
     border-radius: var(--fl-radius-sm);
     background: var(--fl-canvas);
     border: 1px solid var(--fl-border);
@@ -914,7 +914,7 @@
   .ja-link {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     padding: 0;
     border: 0;
     background: none;
@@ -975,7 +975,7 @@
   .ja-state {
     display: flex;
     align-items: baseline;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
@@ -1018,7 +1018,7 @@
     justify-content: center;
   }
   .ja-atonce {
-    padding: 4px 0;
+    padding: var(--fl-space-1) 0;
     border: 0;
     background: none;
     color: var(--fl-muted);
@@ -1054,9 +1054,9 @@
   .ja-fold {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin-top: var(--fl-space-4);
-    padding: 8px 0;
+    padding: var(--fl-space-2) 0;
     border: 0;
     background: none;
     color: var(--fl-muted);
@@ -1067,7 +1067,7 @@
     color: var(--fl-text);
   }
   .ja-quiet {
-    margin-top: 8px;
+    margin-top: var(--fl-space-2);
   }
   .ja-none {
     padding: var(--fl-space-6);
@@ -1077,7 +1077,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     padding-top: var(--fl-space-6);
     border-top: 1px solid var(--fl-border);
   }
@@ -1089,7 +1089,7 @@
     .ja-problems {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 1px;
+      gap: 1px; /* fl-tokens-allow: hairline under the 2px step */
       background: var(--fl-border);
     }
     .ja-problem.ja-problem {
@@ -1123,7 +1123,7 @@
       align-self: end;
     }
     .ja-task-actions {
-      margin-inline-start: 73px;
+      margin-inline-start: 73px; /* fl-tokens-allow: layout offset larger than the spacing scale */
     }
   }
   @container (max-width: 640px) {
@@ -1139,7 +1139,7 @@
       padding-inline-start: var(--fl-space-4);
     }
     .ja-task-actions {
-      margin-inline-start: 65px;
+      margin-inline-start: 65px; /* fl-tokens-allow: layout offset larger than the spacing scale */
       flex-wrap: wrap;
     }
     .ja-atonce {

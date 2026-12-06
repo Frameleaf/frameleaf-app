@@ -3,7 +3,7 @@
   import type AlbumActions from '$lib/components/frameleaf/AlbumActions.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
-  import { canEdit, canMerge, isOwner } from '$lib/frameleaf/album-directory';
+  import { canEdit, canMerge, canTransfer, isOwner } from '$lib/frameleaf/album-directory';
   import { pendingPins, togglePinned } from '$lib/frameleaf/pinned-albums';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
@@ -14,6 +14,7 @@
   import {
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
+    mdiAccountSwitchOutline,
     mdiArrowCollapseUp,
     mdiAutoFix,
     mdiCallMerge,
@@ -218,6 +219,18 @@
         <MenuItem onSelect={() => runFor(album.id, (loaded, album) => loaded.move(album, null))}>
           <Icon icon={mdiArrowCollapseUp} size="18" aria-hidden={true} />
           {$t('frameleaf_albums_take_out', { values: { name: nameOf(parent) } })}
+        </MenuItem>
+      {/if}
+    {/if}
+    {#if owner && album.kind !== AlbumKind.Collection && !album.isSmart && !album.isLocked}
+      {@const fullAlbum = full?.find(({ id }) => id === album.id)}
+      <!-- FL-846: only the full album says whether this is a partner's copy or a rule album, which stay put. -->
+      {#if !fullAlbum || canTransfer(fullAlbum, currentUserId)}
+        <MenuItem
+          disabled={!fullAlbum}
+          onSelect={() => runFor(album.id, (loaded, album) => loaded.openTransfer(album))}
+        >
+          <Icon icon={mdiAccountSwitchOutline} size="18" aria-hidden={true} />{$t('frameleaf_album_transfer_menu')}
         </MenuItem>
       {/if}
     {/if}

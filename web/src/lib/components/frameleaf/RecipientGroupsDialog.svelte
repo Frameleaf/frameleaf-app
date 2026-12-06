@@ -5,6 +5,7 @@
   import Status from '$lib/components/frameleaf/Status.svelte';
   import PersonPhoto from '$lib/components/frameleaf/PersonPhoto.svelte';
   import { handleError } from '$lib/utils/handle-error';
+  import { findUserByAddress, withAddressMatch } from '$lib/utils/user-address-search';
   import {
     createRecipientGroup,
     deleteRecipientGroup,
@@ -43,8 +44,21 @@
   let error = $state('');
 
   const needle = $derived(query.trim().toLowerCase());
+  // FL-1871: `people` has names only; an address typed in full is looked up on the server.
+  let found = $state<UserResponseDto | undefined>();
+  $effect(() => {
+    const typed = needle;
+    found = undefined;
+    void findUserByAddress(typed).then((user) => {
+      if (typed === needle) {
+        found = user;
+      }
+    });
+  });
   const matches = $derived(
-    people.filter((user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle),
+    (found ? withAddressMatch(people, found) : people).filter(
+      (user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle,
+    ),
   );
 
   const startNew = () => {
@@ -236,12 +250,12 @@
   .cl-invite {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .cl-field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
   }
   .cl-field > span {
@@ -257,7 +271,7 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     min-height: 34px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     width: 100%;
     box-sizing: border-box;
   }
@@ -273,7 +287,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
   .cl-people {
     max-height: 16rem;
@@ -282,10 +296,10 @@
   .cl-people button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 40px;
-    padding: 5px 8px;
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: none;
@@ -307,16 +321,16 @@
     font-size: var(--fl-font-micro);
   }
   .cl-empty-row {
-    padding: 8px;
+    padding: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
   .cl-members li {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-height: 44px;
-    padding: 4px 0;
+    padding: var(--fl-space-1) 0;
     border-bottom: 1px solid var(--fl-border);
   }
   .cl-members li:last-child {

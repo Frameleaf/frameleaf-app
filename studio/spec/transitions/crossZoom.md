@@ -6,7 +6,7 @@
 | Directions | none |
 | Duration (frames) | default 24, min 8, max 72 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | linear [T5] |
 
 ## What it does
 The outgoing clip zooms in towards the frame centre while the incoming clip zooms out from close up to its normal size, both blurred along the radius from the centre; the clips cross in the middle (FL-1564).
@@ -35,6 +35,9 @@ None.
 
 ## Alpha
 Alpha follows the same taps and mix. The result is converted to straight alpha per [T2].
+
+## HDR
+Renders in an HDR project by T5: the arithmetic above on premultiplied linear light, with no SDR clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. The twelve zoom taps of each clip average premultiplied light and coverage, so a highlight smears its light, not its encoding.
 
 ## Notes
 - Endpoints: p = 0 gives A (β = 0, z_A = 1, every tap at uv); p = 1 gives B (β = sin π, within GPU sin precision of 0, and z_B = 1).

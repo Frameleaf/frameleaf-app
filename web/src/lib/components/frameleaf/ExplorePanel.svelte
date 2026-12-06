@@ -509,7 +509,7 @@
     box-sizing: border-box;
     margin: 0 auto;
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
-    padding: 26px var(--fl-page-inline) 36px;
+    padding: var(--fl-space-8) var(--fl-page-inline) var(--fl-space-10);
     color: var(--fl-text);
   }
   .explore-library a,
@@ -529,24 +529,24 @@
     letter-spacing: var(--fl-tracking-display);
   }
   .el-header {
-    margin-bottom: 28px;
+    margin-bottom: var(--fl-space-8);
   }
   .el-header p {
-    margin: 8px 0 0;
+    margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
     font-size: 13px;
     line-height: 1.6;
   }
   .el-section {
     min-width: 0;
-    margin: 0 0 28px;
+    margin: 0 0 var(--fl-space-8);
   }
   .el-section-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 14px;
+    gap: var(--fl-space-3);
+    margin-bottom: var(--fl-space-4);
   }
   .explore-library h2 {
     margin: 0;
@@ -556,8 +556,8 @@
   .el-section-heading a {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 5px 0 5px 8px;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-2) 0 var(--fl-space-2) var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 12px;
   }
@@ -581,9 +581,9 @@
   }
   .el-people {
     display: flex;
-    gap: 22px;
+    gap: var(--fl-space-6);
     overflow: auto;
-    padding: 4px 4px 10px;
+    padding: var(--fl-space-1) var(--fl-space-1) var(--fl-space-3);
   }
   .el-person {
     display: flex;
@@ -602,7 +602,7 @@
     white-space: nowrap;
   }
   .el-person small {
-    margin-top: -2px;
+    margin-top: calc(-1 * var(--fl-space-half));
   }
   .el-person-placeholder {
     width: 88px;
@@ -612,7 +612,7 @@
   .el-highlights {
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr);
-    gap: 18px;
+    gap: var(--fl-space-5);
   }
   .el-highlights.is-plain {
     grid-template-columns: 1fr;
@@ -653,7 +653,7 @@
    */
   .el-best > .el-cover-empty {
     place-items: start;
-    padding: 22px 24px;
+    padding: var(--fl-space-6);
     background: var(--fl-viewer-raised);
     color: var(--fl-viewer-muted);
   }
@@ -673,8 +673,8 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin: 72px 24px 22px;
+    gap: var(--fl-space-2);
+    margin: 72px var(--fl-space-6) var(--fl-space-6); /* fl-tokens-allow: layout offset larger than the spacing scale */
     text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
   }
   /*
@@ -683,9 +683,9 @@
    */
   .el-best-copy > .el-overline {
     align-self: flex-start;
-    margin-bottom: 4px;
-    margin-inline-start: -8px;
-    padding: 2px 8px;
+    margin-bottom: var(--fl-space-1);
+    margin-inline-start: calc(-1 * var(--fl-space-2));
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: 999px;
     background: rgb(0 0 0 / 60%);
     font-weight: 600;
@@ -698,12 +698,12 @@
     letter-spacing: -0.025em;
   }
   .explore-library .el-best-copy small {
-    color: #e3e7e5;
+    color: var(--fl-viewer-text);
   }
   .el-overline {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--fl-space-2);
     font-size: 12px;
   }
   .el-cover-arrow {
@@ -714,14 +714,14 @@
   .el-shortcuts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .el-shortcut {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
-    padding: 16px;
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -739,7 +739,7 @@
     font-size: 12px;
   }
   .el-shortcut small {
-    margin-top: 6px;
+    margin-top: var(--fl-space-2);
   }
   .el-shortcut-icon {
     display: inline-flex;
@@ -748,7 +748,7 @@
   .el-places {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 14px;
+    gap: var(--fl-space-4);
   }
   .el-place {
     position: relative;
@@ -776,9 +776,9 @@
   .lm-suggestion {
     display: flex;
     align-items: center;
-    gap: 14px;
-    margin-top: 14px;
-    padding: 10px 12px 10px 10px;
+    gap: var(--fl-space-4);
+    margin-top: var(--fl-space-4);
+    padding: var(--fl-space-3) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: 10px;
     background: var(--fl-raised);
@@ -811,12 +811,12 @@
     display: block;
   }
   .lm-copy small {
-    margin-top: 3px;
+    margin-top: var(--fl-space-1);
     color: var(--fl-muted);
   }
   .lm-actions {
     display: flex;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   /* FL-354: a landmark card names its kind beside its badge, over the cover's top corner. */
   .el-landmark-kind {
@@ -825,8 +825,8 @@
     left: 10px;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 3px 10px 3px 3px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-1) var(--fl-space-1);
     border-radius: var(--fl-radius-pill);
     background: rgb(10 14 12 / 62%);
     backdrop-filter: blur(12px);
@@ -838,16 +838,16 @@
     text-transform: capitalize;
   }
   .explore-library .el-place small {
-    margin-top: 5px;
-    color: #e3e7e5;
+    margin-top: var(--fl-space-2);
+    color: var(--fl-viewer-text);
   }
   .el-memory-row {
     display: grid;
     grid-auto-columns: minmax(180px, 1fr);
     grid-auto-flow: column;
-    gap: 12px;
+    gap: var(--fl-space-3);
     overflow-x: auto;
-    padding-bottom: 6px;
+    padding-bottom: var(--fl-space-2);
   }
   .el-memory {
     position: relative;
@@ -879,20 +879,20 @@
   }
   .explore-library .el-memory-copy small {
     display: block;
-    margin-top: 5px;
-    color: #e3e7e5;
+    margin-top: var(--fl-space-2);
+    color: var(--fl-viewer-text);
   }
   .el-things,
   .el-collections {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .el-things a,
   .el-collections a {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
     overflow: hidden;
     border: 1px solid var(--fl-border);
@@ -916,7 +916,7 @@
   .el-things a > :global(svg),
   .el-collections a > :global(svg) {
     flex: 0 0 auto;
-    margin-inline-end: 12px;
+    margin-inline-end: var(--fl-space-3);
     color: var(--fl-muted);
   }
   .el-things strong,
@@ -933,12 +933,12 @@
   .el-things small,
   .el-collections small {
     display: block;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   .el-recent {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
+    gap: var(--fl-space-4);
   }
   .el-recent button {
     position: relative;
@@ -965,7 +965,7 @@
   }
   .el-recent small {
     display: block;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
   }
   .el-media-label {
     position: absolute;
@@ -973,8 +973,8 @@
     right: 7px;
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px 5px;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-1) var(--fl-space-2);
     border-radius: 3px;
     background: rgb(0 0 0 / 65%);
     color: white;
@@ -982,16 +982,16 @@
   }
   .el-more {
     display: flex;
-    gap: 12px;
-    padding-top: 20px;
+    gap: var(--fl-space-3);
+    padding-top: var(--fl-space-5);
     border-top: 1px solid var(--fl-border);
   }
   .el-more a {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-inline-end: 16px;
-    padding: 8px 0;
+    gap: var(--fl-space-2);
+    margin-inline-end: var(--fl-space-4);
+    padding: var(--fl-space-2) 0;
     font-size: 12px;
   }
   .el-cover-empty {
@@ -1093,8 +1093,8 @@
       grid-template-columns: repeat(4, 1fr);
     }
     .el-shortcut {
-      gap: 8px;
-      padding: 12px;
+      gap: var(--fl-space-2);
+      padding: var(--fl-space-3);
     }
     .el-shortcut > :global(svg:last-child) {
       display: none;
@@ -1102,20 +1102,20 @@
   }
   @media (max-width: 600px) {
     .explore-library {
-      padding-bottom: 30px;
+      padding-bottom: var(--fl-space-8);
     }
     .explore-library h1 {
       font-size: var(--fl-font-title);
     }
     .el-people {
-      gap: 13px;
+      gap: var(--fl-space-4);
     }
     .el-shortcuts {
       grid-template-columns: 1fr 1fr;
     }
     .el-places {
       grid-template-columns: 1fr 1fr;
-      gap: 10px;
+      gap: var(--fl-space-3);
     }
     .el-place {
       min-height: 160px;
@@ -1125,7 +1125,7 @@
     }
     .el-things {
       grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
     .el-things img,
     .el-things .el-cover-empty {
@@ -1134,7 +1134,7 @@
       height: 52px;
     }
     .el-things a {
-      gap: 8px;
+      gap: var(--fl-space-2);
       /* The arrow that ends the card on wider screens is hidden here; the name still stops short of the edge. */
       padding-inline-end: var(--fl-space-3);
     }
@@ -1142,10 +1142,10 @@
       display: none;
     }
     .el-best-copy {
-      margin-inline-start: 18px;
+      margin-inline-start: var(--fl-space-5);
     }
     .el-best > .el-cover-empty {
-      padding-inline: 18px;
+      padding-inline: var(--fl-space-5);
     }
     .el-more a {
       min-height: 40px;
@@ -1154,6 +1154,6 @@
   /* FL-707 P1: one top padding above every library-side page heading (28px, 16px on phones);
      the page area already adds 8px. */
   .explore-library {
-    padding-top: calc(var(--fl-page-top) - 8px);
+    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
 </style>

@@ -1,0 +1,1476 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/source-timecode-row.tsx b/src/features/editor/components/properties-sidebar/clip-panel/source-timecode-row.tsx
+new file mode 100644
+index 0000000..1a648e1
+--- /dev/null
++++ b/src/features/editor/components/properties-sidebar/clip-panel/source-timecode-row.tsx
+@@ -0,0 +1,40 @@
++/**
++ * Frameleaf (FL-1560): a clip's source timecode in its info (FL-1615 mock, panel 7): the camera's
++ * own label of the frame under the playhead, or of the clip's first frame when the playhead is
++ * elsewhere. Shown when the media carries a timecode and the Timecode settings keep it on.
++ */
++import { useTranslation } from 'react-i18next'
++import { Clock } from 'lucide-react'
++import type { VideoItem } from '@/types/timeline'
++import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
++import { useThrottledFrame } from '@/features/editor/deps/preview'
++import { useTimelineStore } from '@/features/editor/deps/timeline-store'
++import { clipSourceFrameAt } from '@/shared/timeline/clip-markers'
++import { useSourceTimecodePreference } from '@/shared/state/sequence-timecode'
++import { sourceTimecodeAt } from '@/shared/utils/smpte-timecode'
++
++export function SourceTimecodeRow({ item }: { item: VideoItem }) {
++  const { t } = useTranslation()
++  const show = useSourceTimecodePreference((s) => s.showSourceTimecode)
++  const fps = useTimelineStore((s) => s.fps)
++  const media = useMediaLibraryStore((s) => (item.mediaId ? s.mediaById[item.mediaId] : undefined))
++  const currentFrame = useThrottledFrame()
++  if (!show || !media?.sourceTimecode) return null
++
++  const mediaFps = item.sourceFps ?? media.fps
++  const sourceFrame =
++    clipSourceFrameAt(item, currentFrame - item.from, fps) ??
++    clipSourceFrameAt(item, 0, fps) ??
++    item.sourceStart ??
++    0
++  const label = sourceTimecodeAt(media.sourceTimecode, mediaFps, sourceFrame)
++  if (!label) return null
++
++  return (
++    <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground" aria-live="off">
++      <Clock className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
++      <span>{t('engineControls.timecode.sourceTimecode')}</span>
++      <span className="tabular-nums text-foreground">{label}</span>
++    </p>
++  )
++}
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx
+index da882b4..d873e68 100644
+--- a/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx
+@@ -29,6 +29,7 @@ import {
+ } from '@/features/editor/deps/keyframes'
+ import { PropertySection, PropertyRow, SliderInput } from '../components'
+ import { SpeedRampSection } from './speed-ramp-section'
++import { SourceTimecodeRow } from './source-timecode-row'
+ import { ColourMatchSection } from './colour-match-section'
+ import { SubjectCutoutSection } from './subject-cutout-section'
+ import { getMixedValue } from '../utils'
+@@ -546,6 +547,7 @@ export function VideoSection({ items }: VideoSectionProps) {
+     <>
+       {videoItems.length > 0 && (
+         <PropertySection title={t('editor.videoSection.playback')} icon={Video} defaultOpen={true}>
++          {videoItems.length === 1 && <SourceTimecodeRow item={videoItems[0]!} />}
+           <PropertyRow label={t('editor.videoSection.speed')}>
+             <div className="flex items-center gap-1 w-full">
+               <SliderInput
+@@ -620,9 +622,13 @@ export function VideoSection({ items }: VideoSectionProps) {
+         </PropertySection>
+       )}
+ 
+-      {videoItems.length === 1 && items.length <= 2 && <SpeedRampSection itemId={videoItems[0]!.id} />}
++      {videoItems.length === 1 && items.length <= 2 && (
++        <SpeedRampSection itemId={videoItems[0]!.id} />
++      )}
+ 
+-      {videoItems.length > 0 && <ColourMatchSection key={videoItemIds.join(',')} items={videoItems} />}
++      {videoItems.length > 0 && (
++        <ColourMatchSection key={videoItemIds.join(',')} items={videoItems} />
++      )}
+ 
+       {/* Frameleaf (FL-639): Cut out the subject, for one video clip. */}
+       {videoItems.length === 1 && items.length <= 2 && (
+diff --git a/src/features/media-library/workers/media-processor.worker.ts b/src/features/media-library/workers/media-processor.worker.ts
+index 233a7bc..2f36d40 100644
+--- a/src/features/media-library/workers/media-processor.worker.ts
++++ b/src/features/media-library/workers/media-processor.worker.ts
+@@ -219,6 +219,8 @@ function snapCommonFrameRate(fps: number): number {
+     25,
+     30000 / 1001,
+     30,
++    // Frameleaf (FL-1560): 47.952 fps sources keep their exact rate.
++    48000 / 1001,
+     48,
+     50,
+     60000 / 1001,
+diff --git a/src/features/preview/components/timecode-display.test.tsx b/src/features/preview/components/timecode-display.test.tsx
+index c980ad5..52d82b2 100644
+--- a/src/features/preview/components/timecode-display.test.tsx
++++ b/src/features/preview/components/timecode-display.test.tsx
+@@ -2,6 +2,12 @@ import { fireEvent, render, screen } from '@testing-library/react'
+ import { beforeEach, describe, expect, it } from 'vite-plus/test'
+ import { usePlaybackStore } from '@/shared/state/playback'
+ import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
++import {
++  setSequenceTimecode,
++  setSequenceTimecodeWriter,
++  useSourceTimecodePreference,
++} from '@/shared/state/sequence-timecode'
++import type { ProjectTimecode } from '@/shared/utils/smpte-timecode'
+ import { TimecodeDisplay } from './timecode-display'
+ 
+ function resetPlaybackStore() {
+@@ -34,6 +40,9 @@ function resetPlaybackStore() {
+ describe('TimecodeDisplay', () => {
+   beforeEach(() => {
+     resetPlaybackStore()
++    setSequenceTimecode(null)
++    setSequenceTimecodeWriter(null)
++    useSourceTimecodePreference.setState({ showSourceTimecode: true })
+   })
+ 
+   it('keeps the same reserved width when toggling between SMPTE and frames', () => {
+@@ -46,7 +55,9 @@ describe('TimecodeDisplay', () => {
+     expect(button).toHaveTextContent('00:00:12')
+     expect(button).toHaveTextContent('00:33:09')
+ 
++    // FL-1560: the timecode opens its settings; frame numbers are one of them.
+     fireEvent.click(button)
++    fireEvent.click(screen.getByRole('switch', { name: /Frame numbers/ }))
+ 
+     expect(button.style.width).toBe('calc(17ch + 0.75rem)')
+     expect(currentTime).not.toHaveStyle({ width: '11ch' })
+@@ -86,4 +97,69 @@ describe('TimecodeDisplay', () => {
+ 
+     expect(button).toHaveTextContent('00:01:20')
+   })
++
++  describe('FL-1560: sequence timecode', () => {
++    it('reads from where the sequence starts, in full', () => {
++      setSequenceTimecode({ startFrame: 108_000 })
++      render(<TimecodeDisplay fps={30} totalFrames={1000} />)
++
++      const button = screen.getByRole('button', { name: /01:00:00:12/ })
++      // 11 characters for the playhead, 8 for the compact length, and the slash.
++      expect(button.style.width).toBe('calc(20ch + 0.75rem)')
++      expect(button).toHaveTextContent('00:33:09')
++    })
++
++    it('shows drop-frame labels at 29.97', () => {
++      setSequenceTimecode({ startFrame: 107_892, dropFrame: true })
++      usePlaybackStore.setState({ currentFrame: 1800 })
++      render(<TimecodeDisplay fps={30_000 / 1001} totalFrames={4000} />)
++
++      expect(screen.getByRole('button')).toHaveTextContent('01:01:00;02')
++    })
++
++    it('keeps a new start typed in the settings, and refuses one that is not a timecode', async () => {
++      const saved: Array<ProjectTimecode | null> = []
++      setSequenceTimecodeWriter(async (timecode) => {
++        saved.push(timecode)
++        setSequenceTimecode(timecode)
++      })
++      render(<TimecodeDisplay fps={25} totalFrames={1000} />)
++      fireEvent.click(screen.getByRole('button'))
++
++      const start = screen.getByLabelText('Sequence starts at')
++      expect(start).toHaveValue('00:00:00:00')
++      fireEvent.change(start, { target: { value: 'soon' } })
++      fireEvent.keyDown(start, { key: 'Enter' })
++      expect(screen.getByText('Enter a timecode such as 01:00:00:00.')).toBeInTheDocument()
++      expect(saved).toEqual([])
++
++      fireEvent.change(start, { target: { value: '01:00:00:00' } })
++      fireEvent.keyDown(start, { key: 'Enter' })
++      expect(saved).toEqual([{ startFrame: 90_000 }])
++      expect(await screen.findByText('The playhead reads 01:00:00:12.')).toBeInTheDocument()
++    })
++
++    it('offers drop-frame only at 29.97 and 59.94', () => {
++      const saved: Array<ProjectTimecode | null> = []
++      setSequenceTimecodeWriter(async (timecode) => {
++        saved.push(timecode)
++      })
++      const { unmount } = render(<TimecodeDisplay fps={25} totalFrames={1000} />)
++      fireEvent.click(screen.getByRole('button'))
++      expect(screen.getByRole('switch', { name: /Drop-frame display/ })).toBeDisabled()
++      unmount()
++
++      render(<TimecodeDisplay fps={30_000 / 1001} totalFrames={1000} />)
++      fireEvent.click(screen.getByRole('button'))
++      fireEvent.click(screen.getByRole('switch', { name: /Drop-frame display/ }))
++      expect(saved).toEqual([{ startFrame: 0, dropFrame: true }])
++    })
++
++    it('turns the source timecode in clip info off and on', () => {
++      render(<TimecodeDisplay fps={25} totalFrames={1000} />)
++      fireEvent.click(screen.getByRole('button'))
++      fireEvent.click(screen.getByRole('switch', { name: /Source timecode in clip info/ }))
++      expect(useSourceTimecodePreference.getState().showSourceTimecode).toBe(false)
++    })
++  })
+ })
+diff --git a/src/features/preview/components/timecode-display.tsx b/src/features/preview/components/timecode-display.tsx
+index 3526abd..2415ab6 100644
+--- a/src/features/preview/components/timecode-display.tsx
++++ b/src/features/preview/components/timecode-display.tsx
+@@ -1,7 +1,19 @@
+ import { useState, useEffect, useRef, useCallback } from 'react'
++import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+ import { getResolvedPlaybackFrame, usePlaybackStore } from '@/shared/state/playback'
+ import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
++import { useSequenceTimecodeStore } from '@/shared/state/sequence-timecode'
++import { formatSequenceTimecode, type ProjectTimecode } from '@/shared/utils/smpte-timecode'
+ import { formatTimecodeCompact } from '@/shared/utils/time-utils'
++import { TimecodeSettings } from './timecode-settings'
++
++/**
++ * Frameleaf (FL-1560): the playhead's label. A sequence with its own timecode (a start other
++ * than zero, or drop-frame) reads in full from that start; otherwise the compact form.
++ */
++function playheadLabel(frame: number, fps: number, timecode: ProjectTimecode | null): string {
++  return timecode ? formatSequenceTimecode(frame, fps, timecode) : formatTimecodeCompact(frame, fps)
++}
+ 
+ interface TimecodeDisplayProps {
+   fps: number
+@@ -12,25 +24,31 @@ interface TimecodeDisplayProps {
+  * Timecode Display Component
+  *
+  * Displays current time and total duration in SMPTE format (HH:MM:SS:FF)
+- * - Click to toggle between SMPTE timecode and frame numbers
++ * - Frameleaf (FL-1560): click to open the Timecode settings: where the sequence starts,
++ *   drop-frame display, source timecode in clip info, and frame numbers instead of timecode
+  * - Synchronized with playback store via manual subscription (no re-renders during playback)
+  * - Tabular numbers for consistent width
+  * - Primary color for current time
+  */
+ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
+   const [showFrames, setShowFrames] = useState(false)
++  const [settingsOpen, setSettingsOpen] = useState(false)
++  const timecode = useSequenceTimecodeStore((s) => s.timecode)
+   const currentTimeRef = useRef<HTMLSpanElement>(null)
+   const frameDigits = Math.max(totalFrames.toString().length, 1)
+   const lastFrame = Math.max(0, totalFrames - 1)
+-  const timecodeDigits = formatTimecodeCompact(lastFrame, fps).length
+-  const reservedCharWidth = Math.max(frameDigits, timecodeDigits)
+-  const reservedDisplayWidth = `calc(${reservedCharWidth * 2 + 1}ch + 0.75rem)`
++  // The playhead's label may be longer than the length's (a sequence timecode is never compact).
++  const currentChars = Math.max(frameDigits, playheadLabel(lastFrame, fps, timecode).length)
++  const totalChars = Math.max(frameDigits, formatTimecodeCompact(lastFrame, fps).length)
++  const reservedDisplayWidth = `calc(${currentChars + totalChars + 1}ch + 0.75rem)`
+ 
+   // Use refs for values accessed in subscription to avoid stale closures
+   const showFramesRef = useRef(showFrames)
+   showFramesRef.current = showFrames
+   const fpsRef = useRef(fps)
+   fpsRef.current = fps
++  const timecodeRef = useRef(timecode)
++  timecodeRef.current = timecode
+   const totalFramesRef = useRef(totalFrames)
+   totalFramesRef.current = totalFrames
+ 
+@@ -59,7 +77,7 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
+       if (!currentTimeRef.current) return
+       currentTimeRef.current.textContent = showFramesRef.current
+         ? formatFrameNumber(frame)
+-        : formatTimecodeCompact(frame, fpsRef.current)
++        : playheadLabel(frame, fpsRef.current, timecodeRef.current)
+     }
+ 
+     // Initial update
+@@ -84,25 +102,36 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
+     const frame = getVisibleFrame()
+     currentTimeRef.current.textContent = showFrames
+       ? formatFrameNumber(frame)
+-      : formatTimecodeCompact(frame, fps)
+-  }, [showFrames, fps, formatFrameNumber, getVisibleFrame])
++      : playheadLabel(frame, fps, timecode)
++  }, [showFrames, fps, timecode, formatFrameNumber, getVisibleFrame])
+ 
+   return (
+-    <button
+-      type="button"
+-      className="inline-flex items-center gap-1.5 bg-transparent p-0 font-mono text-[11px] tabular-nums text-left transition-colors select-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
+-      style={{ width: reservedDisplayWidth }}
+-      onClick={() => setShowFrames((prev) => !prev)}
+-    >
+-      <span ref={currentTimeRef} className="text-primary font-semibold">
+-        {showFrames
+-          ? formatFrameNumber(getVisibleFrame())
+-          : formatTimecodeCompact(getVisibleFrame(), fps)}
+-      </span>
+-      <span className="text-muted-foreground">/</span>
+-      <span>
+-        {showFrames ? formatFrameNumber(lastFrame) : formatTimecodeCompact(lastFrame, fps)}
+-      </span>
+-    </button>
++    <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
++      <PopoverTrigger asChild>
++        <button
++          type="button"
++          className="inline-flex items-center gap-1.5 bg-transparent p-0 font-mono text-[11px] tabular-nums text-left transition-colors select-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
++          style={{ width: reservedDisplayWidth }}
++        >
++          <span ref={currentTimeRef} className="text-primary font-semibold">
++            {showFrames
++              ? formatFrameNumber(getVisibleFrame())
++              : playheadLabel(getVisibleFrame(), fps, timecode)}
++          </span>
++          <span className="text-muted-foreground">/</span>
++          <span>
++            {showFrames ? formatFrameNumber(lastFrame) : formatTimecodeCompact(lastFrame, fps)}
++          </span>
++        </button>
++      </PopoverTrigger>
++      <PopoverContent side="top" align="start" className="w-[300px]">
++        <TimecodeSettings
++          fps={fps}
++          playheadFrame={getVisibleFrame()}
++          showFrames={showFrames}
++          onShowFramesChange={setShowFrames}
++        />
++      </PopoverContent>
++    </Popover>
+   )
+ }
+diff --git a/src/features/preview/components/timecode-settings.tsx b/src/features/preview/components/timecode-settings.tsx
+new file mode 100644
+index 0000000..2a89028
+--- /dev/null
++++ b/src/features/preview/components/timecode-settings.tsx
+@@ -0,0 +1,184 @@
++/**
++ * Frameleaf (FL-1560): the Timecode settings the playhead timecode opens (FL-1615 mock, panel 7):
++ * where the sequence starts, drop-frame display, the source timecode in clip info, and frame
++ * numbers in place of timecode.
++ */
++import { useId, useState } from 'react'
++import { useTranslation } from 'react-i18next'
++import { Switch } from '@/components/ui/switch'
++import {
++  saveSequenceTimecode,
++  useSequenceTimecodeStore,
++  useSourceTimecodePreference,
++} from '@/shared/state/sequence-timecode'
++import {
++  formatSequenceTimecode,
++  formatSmpteTimecode,
++  isDropFrameRate,
++  parseSmpteTimecode,
++  type ProjectTimecode,
++} from '@/shared/utils/smpte-timecode'
++
++interface TimecodeSettingsProps {
++  fps: number
++  playheadFrame: number
++  showFrames: boolean
++  onShowFramesChange: (show: boolean) => void
++}
++
++/** The stored form: nothing when the sequence starts at zero without drop-frame. */
++function storedTimecode(startFrame: number, dropFrame: boolean): ProjectTimecode | null {
++  if (startFrame === 0 && !dropFrame) return null
++  return { startFrame, ...(dropFrame && { dropFrame: true }) }
++}
++
++function SettingSwitch({
++  label,
++  hint,
++  checked,
++  disabled,
++  onChange,
++}: {
++  label: string
++  hint: string
++  checked: boolean
++  disabled?: boolean
++  onChange: (checked: boolean) => void
++}) {
++  const id = useId()
++  return (
++    <div className="flex items-start justify-between gap-3">
++      <label htmlFor={id} className="min-w-0 text-xs">
++        <span className="block font-medium text-foreground">{label}</span>
++        <span className="block text-muted-foreground">{hint}</span>
++      </label>
++      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
++    </div>
++  )
++}
++
++/** "Sequence starts at": a draft until Enter or leaving the field; keyed by the stored start. */
++function StartField({
++  startLabel,
++  onCommit,
++}: {
++  startLabel: string
++  /** False when the text is not a timecode at this rate. */
++  onCommit: (text: string) => boolean
++}) {
++  const { t } = useTranslation()
++  const [draft, setDraft] = useState(startLabel)
++  const [invalid, setInvalid] = useState(false)
++  const inputId = useId()
++
++  const commit = () => {
++    if (draft.trim() === startLabel) return
++    setInvalid(!onCommit(draft))
++  }
++
++  return (
++    <div className="flex flex-col gap-1">
++      <label htmlFor={inputId} className="text-xs font-medium text-foreground">
++        {t('engineControls.timecode.startsAt')}
++      </label>
++      <input
++        id={inputId}
++        value={draft}
++        inputMode="numeric"
++        spellCheck={false}
++        aria-invalid={invalid}
++        onChange={(event) => setDraft(event.target.value)}
++        onBlur={commit}
++        onKeyDown={(event) => {
++          if (event.key === 'Enter') commit()
++          if (event.key === 'Escape') {
++            setDraft(startLabel)
++            setInvalid(false)
++          }
++        }}
++        className="h-7 w-full rounded-md border border-input bg-background px-2 text-xs tabular-nums aria-[invalid=true]:border-destructive"
++      />
++      {invalid ? (
++        <p className="text-xs text-destructive">{t('engineControls.timecode.invalid')}</p>
++      ) : null}
++    </div>
++  )
++}
++
++export function TimecodeSettings({
++  fps,
++  playheadFrame,
++  showFrames,
++  onShowFramesChange,
++}: TimecodeSettingsProps) {
++  const { t } = useTranslation()
++  const timecode = useSequenceTimecodeStore((s) => s.timecode)
++  const showSourceTimecode = useSourceTimecodePreference((s) => s.showSourceTimecode)
++  const setShowSourceTimecode = useSourceTimecodePreference((s) => s.setShowSourceTimecode)
++  const dropFrameRate = isDropFrameRate(fps)
++  const dropFrame = dropFrameRate && timecode?.dropFrame === true
++  const startFrame = timecode?.startFrame ?? 0
++  const startLabel = formatSmpteTimecode(startFrame, fps, dropFrame)
++  const [failed, setFailed] = useState(false)
++
++  const save = (next: ProjectTimecode | null) => {
++    setFailed(false)
++    saveSequenceTimecode(next).catch(() => setFailed(true))
++  }
++
++  const commitStart = (text: string): boolean => {
++    const frame = parseSmpteTimecode(text, fps, dropFrame)
++    if (frame === null) return false
++    save(storedTimecode(frame, dropFrame))
++    return true
++  }
++
++  return (
++    <div
++      className="flex flex-col gap-3"
++      aria-label={t('engineControls.timecode.title')}
++      role="group"
++    >
++      <h4 className="text-sm font-semibold text-foreground">
++        {t('engineControls.timecode.title')}
++      </h4>
++      <StartField key={startLabel} startLabel={startLabel} onCommit={commitStart} />
++      <SettingSwitch
++        label={t('engineControls.timecode.dropFrame')}
++        hint={t(
++          dropFrameRate
++            ? 'engineControls.timecode.dropFrameHint'
++            : 'engineControls.timecode.dropFrameUnavailable',
++        )}
++        checked={dropFrame}
++        disabled={!dropFrameRate}
++        // The start keeps its frame; only its label changes.
++        onChange={(checked) => save(storedTimecode(startFrame, checked))}
++      />
++      <SettingSwitch
++        label={t('engineControls.timecode.sourceInClipInfo')}
++        hint={t('engineControls.timecode.sourceInClipInfoHint')}
++        checked={showSourceTimecode}
++        onChange={setShowSourceTimecode}
++      />
++      <SettingSwitch
++        label={t('engineControls.timecode.frameNumbers')}
++        hint={t('engineControls.timecode.frameNumbersHint')}
++        checked={showFrames}
++        onChange={onShowFramesChange}
++      />
++      <p className="text-xs text-muted-foreground">
++        {t('engineControls.timecode.playheadReads', {
++          timecode: formatSequenceTimecode(
++            playheadFrame,
++            fps,
++            storedTimecode(startFrame, dropFrame),
++          ),
++        })}
++      </p>
++      {failed ? (
++        <p className="text-xs text-destructive">{t('engineControls.timecode.saveFailed')}</p>
++      ) : null}
++    </div>
++  )
++}
+diff --git a/src/features/projects/stores/project-store.ts b/src/features/projects/stores/project-store.ts
+index 07e955e..aca71a4 100644
+--- a/src/features/projects/stores/project-store.ts
++++ b/src/features/projects/stores/project-store.ts
+@@ -26,6 +26,12 @@ import {
+   type ProjectFontFace,
+ } from '@/shared/typography/project-fonts'
+ import { clearUnsavedMetadata, queueProjectWrite } from '@/shared/projects/project-write-queue'
++import { setSequenceTimecode, setSequenceTimecodeWriter } from '@/shared/state/sequence-timecode'
++import {
++  readProjectTimecode,
++  retimeProjectTimecode,
++  type ProjectTimecode,
++} from '@/shared/utils/smpte-timecode'
+ 
+ const logger = createLogger('ProjectStore')
+ 
+@@ -54,7 +60,12 @@ interface ProjectActions {
+   /** Frameleaf (FL-94): `timeline` is written with the metadata, in one project write. */
+   updateProject: (
+     id: string,
+-    data: Partial<ProjectFormData> & { timeline?: Project['timeline']; fonts?: ProjectFontFace[] },
++    data: Partial<ProjectFormData> & {
++      timeline?: Project['timeline']
++      fonts?: ProjectFontFace[]
++      /** Frameleaf (FL-1560): null removes it, so the sequence starts at 00:00:00:00. */
++      timecode?: ProjectTimecode | null
++    },
+   ) => Promise<Project>
+   /**
+    * Soft-delete: moves the project to the workspace trash (marker file;
+@@ -179,6 +190,7 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
+           data: Partial<ProjectFormData> & {
+             timeline?: Project['timeline']
+             fonts?: ProjectFontFace[]
++            timecode?: ProjectTimecode | null
+           },
+         ) => {
+           set({ error: null })
+@@ -220,6 +232,20 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
+             },
+             updatedAt: Date.now(),
+           }
++          // Frameleaf (FL-1560): a rate change keeps the sequence start's label (protocol 14.3.7).
++          const fromFps = existingProject.metadata.fps
++          const timecode =
++            data.timecode === undefined &&
++            data.fps !== undefined &&
++            data.fps !== fromFps &&
++            existingProject.metadata.timecode
++              ? retimeProjectTimecode(existingProject.metadata.timecode, fromFps, data.fps)
++              : data.timecode
++          // Frameleaf (FL-1560): the sequence's timecode, set from the playhead timecode.
++          if (timecode !== undefined) {
++            const { timecode: _previous, ...metadata } = updatedProject.metadata
++            updatedProject.metadata = timecode ? { ...metadata, timecode } : metadata
++          }
+ 
+           // Optimistic update - update projects array if project is there
+           if (projectIndex !== -1) {
+@@ -610,6 +636,21 @@ useProjectStore.subscribe((state, prevState) => {
+   }
+ })
+ 
++// Frameleaf (FL-1560): the playhead timecode and the ruler label frames from the sequence's start.
++setSequenceTimecode(
++  readProjectTimecode(useProjectStore.getState().currentProject?.metadata?.timecode),
++)
++useProjectStore.subscribe((state, prevState) => {
++  if (state.currentProject?.metadata?.timecode !== prevState.currentProject?.metadata?.timecode) {
++    setSequenceTimecode(readProjectTimecode(state.currentProject?.metadata?.timecode))
++  }
++})
++setSequenceTimecodeWriter(async (timecode) => {
++  const { currentProject, updateProject } = useProjectStore.getState()
++  if (!currentProject) throw new Error('No project is open')
++  await updateProject(currentProject.id, { timecode })
++})
++
+ // Frameleaf (FL-1562): "Add font…" lists the kept face in the open project's `metadata.fonts`.
+ setProjectFontWriter(async (fonts) => {
+   const { currentProject, updateProject } = useProjectStore.getState()
+diff --git a/src/features/projects/utils/project-fps.test.ts b/src/features/projects/utils/project-fps.test.ts
+index 79679c8..3cdb0d6 100644
+--- a/src/features/projects/utils/project-fps.test.ts
++++ b/src/features/projects/utils/project-fps.test.ts
+@@ -1,23 +1,48 @@
+ // @vitest-environment node
+ 
+ import { describe, expect, it } from 'vite-plus/test'
+-import { formatFpsValue, getProjectFpsOptions, resolveAutoMatchProjectFps } from './project-fps'
++import {
++  formatFpsValue,
++  getProjectFpsOptions,
++  isAllowedProjectFps,
++  resolveAutoMatchProjectFps,
++} from './project-fps'
+ 
+ describe('project-fps helpers', () => {
+   it('keeps legacy fps visible when editing an older project', () => {
+     const options = getProjectFpsOptions(120)
+ 
+-    expect(options.map((option) => option.value)).toEqual([24, 25, 30, 50, 60, 120])
++    expect(options.map((option) => option.value)).toEqual([
++      24_000 / 1001,
++      24,
++      25,
++      30_000 / 1001,
++      30,
++      50,
++      60_000 / 1001,
++      60,
++      120,
++    ])
+     expect(options.at(-1)?.label).toContain('Legacy')
+   })
+ 
+   it('maps common source rates to the closest supported project fps', () => {
+-    expect(resolveAutoMatchProjectFps(29.97)).toEqual({ fps: 30, exact: false })
+-    expect(resolveAutoMatchProjectFps(59.94)).toEqual({ fps: 60, exact: false })
++    expect(resolveAutoMatchProjectFps(29.97)).toEqual({ fps: 30_000 / 1001, exact: true })
++    expect(resolveAutoMatchProjectFps(30_000 / 1001)).toEqual({ fps: 30_000 / 1001, exact: true })
++    expect(resolveAutoMatchProjectFps(59.94)).toEqual({ fps: 60_000 / 1001, exact: true })
++    expect(resolveAutoMatchProjectFps(29.5)).toEqual({ fps: 30_000 / 1001, exact: false })
+     expect(resolveAutoMatchProjectFps(120)).toEqual({ fps: 60, exact: false })
+     expect(resolveAutoMatchProjectFps(240)).toEqual({ fps: 60, exact: false })
+   })
+ 
++  it('lists the broadcast x/1001 rates, read from their three-place decimals too (FL-1560)', () => {
++    expect(isAllowedProjectFps(24_000 / 1001)).toBe(true)
++    expect(isAllowedProjectFps(23.976)).toBe(true)
++    expect(isAllowedProjectFps(48_000 / 1001)).toBe(false)
++    expect(isAllowedProjectFps(29.5)).toBe(false)
++    expect(getProjectFpsOptions(119.88).at(-1)?.value).toBe(120_000 / 1001)
++  })
++
+   it('formats integer and decimal fps values cleanly', () => {
+     expect(formatFpsValue(60)).toBe('60')
+     expect(formatFpsValue(59.94)).toBe('59.94')
+diff --git a/src/features/projects/utils/project-fps.ts b/src/features/projects/utils/project-fps.ts
+index 602a15d..edc0e4d 100644
+--- a/src/features/projects/utils/project-fps.ts
++++ b/src/features/projects/utils/project-fps.ts
+@@ -3,15 +3,21 @@ export interface ProjectFpsOption {
+   value: number
+ }
+ 
++// Frameleaf (FL-1560): the broadcast x/1001 rates of the project rates (graph protocol 14.6.1) as
++// their exact float, as library media and imported projects carry them, beside the whole rates.
+ const DEFAULT_PROJECT_FPS_OPTIONS: readonly ProjectFpsOption[] = [
++  { label: '23.976 fps (Film, NTSC)', value: 24_000 / 1001 },
+   { label: '24 fps (Film)', value: 24 },
+   { label: '25 fps (PAL)', value: 25 },
++  { label: '29.97 fps (NTSC)', value: 30_000 / 1001 },
+   { label: '30 fps (Standard)', value: 30 },
+   { label: '50 fps (PAL High)', value: 50 },
++  { label: '59.94 fps (NTSC High)', value: 60_000 / 1001 },
+   { label: '60 fps (Smooth)', value: 60 },
+ ] as const
+ 
+ const LEGACY_PROJECT_FPS_OPTIONS: readonly ProjectFpsOption[] = [
++  { label: '119.88 fps (Legacy)', value: 120_000 / 1001 },
+   { label: '120 fps (Legacy)', value: 120 },
+   { label: '240 fps (Legacy)', value: 240 },
+ ] as const
+@@ -25,22 +31,31 @@ const AUTO_MATCH_PROJECT_FPS_VALUES = [
+   ...DEFAULT_PROJECT_FPS_OPTIONS.map((option) => option.value),
+ ] as const
+ 
++/** The listed rate `value` stands for; a three-place decimal (29.97, 23.976) reads as its x/1001 rate. */
++function listedFps(value: number): number | undefined {
++  return ALLOWED_PROJECT_FPS_VALUES.find(
++    (allowed) =>
++      allowed === value || (!Number.isInteger(allowed) && Math.abs(allowed - value) < 0.001),
++  )
++}
++
+ export function isAllowedProjectFps(value: number): boolean {
+-  return ALLOWED_PROJECT_FPS_VALUES.includes(value as (typeof ALLOWED_PROJECT_FPS_VALUES)[number])
++  return listedFps(value) !== undefined
+ }
+ 
+ export function getProjectFpsOptions(currentFps?: number): ProjectFpsOption[] {
+   const options = [...DEFAULT_PROJECT_FPS_OPTIONS]
+ 
+-  if (!currentFps || !isAllowedProjectFps(currentFps)) {
++  const listed = currentFps ? listedFps(currentFps) : undefined
++  if (listed === undefined) {
+     return options
+   }
+ 
+-  if (options.some((option) => option.value === currentFps)) {
++  if (options.some((option) => option.value === listed)) {
+     return options
+   }
+ 
+-  const legacyOption = LEGACY_PROJECT_FPS_OPTIONS.find((option) => option.value === currentFps)
++  const legacyOption = LEGACY_PROJECT_FPS_OPTIONS.find((option) => option.value === listed)
+   return legacyOption ? [...options, legacyOption] : options
+ }
+ 
+@@ -75,6 +90,7 @@ export function resolveAutoMatchProjectFps(sourceFps: number): {
+     }
+   }
+ 
++  // Frameleaf (FL-1560): the x/1001 rates are listed, so a 29.97 source matches 30000/1001 exactly.
+   return {
+     fps: closest,
+     exact: Math.abs(sourceFps - closest) < 0.001,
+diff --git a/src/features/projects/utils/validation.ts b/src/features/projects/utils/validation.ts
+index d0a7744..7853150 100644
+--- a/src/features/projects/utils/validation.ts
++++ b/src/features/projects/utils/validation.ts
+@@ -38,9 +38,9 @@ export function createProjectFormSchema(t: (key: string) => string) {
+       .min(240, t('projects.validation.heightMin'))
+       .max(4320, t('projects.validation.heightMax')),
+ 
++    // Frameleaf (FL-1560): the x/1001 rates are fractional; the list below admits only listed rates.
+     fps: z
+       .number()
+-      .int(t('projects.validation.fpsInteger'))
+       .min(1, t('projects.validation.fpsMin'))
+       .max(240, t('projects.validation.fpsMax'))
+       .refine((fps) => isAllowedProjectFps(fps), {
+diff --git a/src/features/timeline/components/timeline-markers.tsx b/src/features/timeline/components/timeline-markers.tsx
+index 9fa308c..d97e9e9 100644
+--- a/src/features/timeline/components/timeline-markers.tsx
++++ b/src/features/timeline/components/timeline-markers.tsx
+@@ -35,6 +35,7 @@ import { sanitizeInOutPoints } from '../utils/in-out-points'
+ import { frameToPixelsNow, pixelsToFrameNow } from '../utils/zoom-conversions'
+ import { getEdgeScrollDelta, getPlayheadEdgeScrollVelocity } from '../utils/playhead-edge-scroll'
+ import { drawTimelineRulerViewportCanvas } from './timeline-ruler-viewport-canvas'
++import { useSequenceTimecodeStore } from '@/shared/state/sequence-timecode'
+ 
+ interface TimelineMarkersProps {
+   duration: number // Total timeline duration in seconds
+@@ -738,6 +739,9 @@ export const TimelineMarkers = memo(function TimelineMarkers({
+       syncLabels(labelsContainer, labelPoolRef.current, sl, vw, qPPS, fpsRef.current)
+     }
+   }, [])
++
++  // Frameleaf (FL-1560): relabel the ruler when the sequence's timecode changes.
++  useEffect(() => useSequenceTimecodeStore.subscribe(() => syncRulerScroll()), [syncRulerScroll])
+   syncRulerScrollRef.current = syncRulerScroll
+ 
+   // Redraw only the small visible tile/label pool at live zoom. Tick spacing
+diff --git a/src/features/timeline/components/timeline-ruler-viewport-canvas.ts b/src/features/timeline/components/timeline-ruler-viewport-canvas.ts
+index f67771a..b62055b 100644
+--- a/src/features/timeline/components/timeline-ruler-viewport-canvas.ts
++++ b/src/features/timeline/components/timeline-ruler-viewport-canvas.ts
+@@ -1,3 +1,5 @@
++import { useSequenceTimecodeStore } from '@/shared/state/sequence-timecode'
++import { formatSequenceTimecode } from '@/shared/utils/smpte-timecode'
+ import { formatTimecode, secondsToFrames } from '@/shared/utils/time-utils'
+ 
+ interface TimelineRulerInterval {
+@@ -104,10 +106,17 @@ export function drawTimelineRulerViewportCanvas({
+   const styles = getComputedStyle(canvas)
+   context.font = `${styles.fontWeight} ${styles.fontSize} ${styles.fontFamily}`
+   context.textBaseline = 'top'
++  // Frameleaf (FL-1560): a sequence with its own timecode labels the ruler from its start.
++  const timecode = useSequenceTimecodeStore.getState().timecode
+   for (let index = firstIndex; index <= lastIndex; index++) {
+     const timeInSeconds = index * markerConfig.intervalInSeconds
+     const x = index * markerWidth - scrollLeft
+     if (x < -markerWidth || x > viewportWidth + 1) continue
+-    context.fillText(formatTimecode(secondsToFrames(timeInSeconds, fps), fps), x + 6, 2)
++    const frame = secondsToFrames(timeInSeconds, fps)
++    context.fillText(
++      timecode ? formatSequenceTimecode(frame, fps, timecode) : formatTimecode(frame, fps),
++      x + 6,
++      2,
++    )
+   }
+ }
+diff --git a/src/i18n/locales/partials/de/engine-controls.json b/src/i18n/locales/partials/de/engine-controls.json
+index e17da11..de92b25 100644
+--- a/src/i18n/locales/partials/de/engine-controls.json
++++ b/src/i18n/locales/partials/de/engine-controls.json
+@@ -90,6 +90,21 @@
+         "hint": "Click the curve to add a point; drag it up or down. Double-click a point to remove it.",
+         "addPoint": "Add point"
+       }
++    },
++    "timecode": {
++      "title": "Timecode",
++      "startsAt": "Sequence starts at",
++      "invalid": "Enter a timecode such as 01:00:00:00.",
++      "dropFrame": "Drop-frame display",
++      "dropFrameHint": "For 29.97 and 59.94 fps. Shows ; before the frames.",
++      "dropFrameUnavailable": "Only for 29.97 and 59.94 fps projects.",
++      "sourceInClipInfo": "Source timecode in clip info",
++      "sourceInClipInfoHint": "The camera's own timecode for each clip",
++      "frameNumbers": "Frame numbers",
++      "frameNumbersHint": "Count frames instead of showing timecode",
++      "playheadReads": "The playhead reads {{timecode}}.",
++      "saveFailed": "The timecode could not be saved. Try again.",
++      "sourceTimecode": "Source timecode"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/en/engine-controls.json b/src/i18n/locales/partials/en/engine-controls.json
+index e17da11..de92b25 100644
+--- a/src/i18n/locales/partials/en/engine-controls.json
++++ b/src/i18n/locales/partials/en/engine-controls.json
+@@ -90,6 +90,21 @@
+         "hint": "Click the curve to add a point; drag it up or down. Double-click a point to remove it.",
+         "addPoint": "Add point"
+       }
++    },
++    "timecode": {
++      "title": "Timecode",
++      "startsAt": "Sequence starts at",
++      "invalid": "Enter a timecode such as 01:00:00:00.",
++      "dropFrame": "Drop-frame display",
++      "dropFrameHint": "For 29.97 and 59.94 fps. Shows ; before the frames.",
++      "dropFrameUnavailable": "Only for 29.97 and 59.94 fps projects.",
++      "sourceInClipInfo": "Source timecode in clip info",
++      "sourceInClipInfoHint": "The camera's own timecode for each clip",
++      "frameNumbers": "Frame numbers",
++      "frameNumbersHint": "Count frames instead of showing timecode",
++      "playheadReads": "The playhead reads {{timecode}}.",
++      "saveFailed": "The timecode could not be saved. Try again.",
++      "sourceTimecode": "Source timecode"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/es/engine-controls.json b/src/i18n/locales/partials/es/engine-controls.json
+index e17da11..de92b25 100644
+--- a/src/i18n/locales/partials/es/engine-controls.json
++++ b/src/i18n/locales/partials/es/engine-controls.json
+@@ -90,6 +90,21 @@
+         "hint": "Click the curve to add a point; drag it up or down. Double-click a point to remove it.",
+         "addPoint": "Add point"
+       }
++    },
++    "timecode": {
++      "title": "Timecode",
++      "startsAt": "Sequence starts at",
++      "invalid": "Enter a timecode such as 01:00:00:00.",
++      "dropFrame": "Drop-frame display",
++      "dropFrameHint": "For 29.97 and 59.94 fps. Shows ; before the frames.",
++      "dropFrameUnavailable": "Only for 29.97 and 59.94 fps projects.",
++      "sourceInClipInfo": "Source timecode in clip info",
++      "sourceInClipInfoHint": "The camera's own timecode for each clip",
++      "frameNumbers": "Frame numbers",
++      "frameNumbersHint": "Count frames instead of showing timecode",
++      "playheadReads": "The playhead reads {{timecode}}.",
++      "saveFailed": "The timecode could not be saved. Try again.",
++      "sourceTimecode": "Source timecode"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/fr/engine-controls.json b/src/i18n/locales/partials/fr/engine-controls.json
+index e17da11..de92b25 100644
+--- a/src/i18n/locales/partials/fr/engine-controls.json
++++ b/src/i18n/locales/partials/fr/engine-controls.json
+@@ -90,6 +90,21 @@
+         "hint": "Click the curve to add a point; drag it up or down. Double-click a point to remove it.",
+         "addPoint": "Add point"
+       }
++    },
++    "timecode": {
++      "title": "Timecode",
++      "startsAt": "Sequence starts at",
++      "invalid": "Enter a timecode such as 01:00:00:00.",
++      "dropFrame": "Drop-frame display",
++      "dropFrameHint": "For 29.97 and 59.94 fps. Shows ; before the frames.",
++      "dropFrameUnavailable": "Only for 29.97 and 59.94 fps projects.",
++      "sourceInClipInfo": "Source timecode in clip info",
++      "sourceInClipInfoHint": "The camera's own timecode for each clip",
++      "frameNumbers": "Frame numbers",
++      "frameNumbersHint": "Count frames instead of showing timecode",
++      "playheadReads": "The playhead reads {{timecode}}.",
++      "saveFailed": "The timecode could not be saved. Try again.",
++      "sourceTimecode": "Source timecode"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ja/engine-controls.json b/src/i18n/locales/partials/ja/engine-controls.json
+index e17da11..de92b25 100644
+--- a/src/i18n/locales/partials/ja/engine-controls.json
++++ b/src/i18n/locales/partials/ja/engine-controls.json
+@@ -90,6 +90,21 @@
+         "hint": "Click the curve to add a point; drag it up or down. Double-click a point to remove it.",
+         "addPoint": "Add point"
+       }
++    },
++    "timecode": {
++      "title": "Timecode",
++      "startsAt": "Sequence starts at",
++      "invalid": "Enter a timecode such as 01:00:00:00.",
++      "dropFrame": "Drop-frame display",
++      "dropFrameHint": "For 29.97 and 59.94 fps. Shows ; before the frames.",
++      "dropFrameUnavailable": "Only for 29.97 and 59.94 fps projects.",
++      "sourceInClipInfo": "Source timecode in clip info",
++      "sourceInClipInfoHint": "The camera's own timecode for each clip",
++      "frameNumbers": "Frame numbers",
++      "frameNumbersHint": "Count frames instead of showing timecode",
++      "playheadReads": "The playhead reads {{timecode}}.",
++      "saveFailed": "The timecode could not be saved. Try again.",
++      "sourceTimecode": "Source timecode"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ko/engine-controls.json b/src/i18n/locales/partials/ko/engine-controls.json
+index e17da11..de92b25 100644
+--- a/src/i18n/locales/partials/ko/engine-controls.json
++++ b/src/i18n/locales/partials/ko/engine-controls.json
+@@ -90,6 +90,21 @@
+         "hint": "Click the curve to add a point; drag it up or down. Double-click a point to remove it.",
+         "addPoint": "Add point"
+       }
++    },
++    "timecode": {
++      "title": "Timecode",
++      "startsAt": "Sequence starts at",
++      "invalid": "Enter a timecode such as 01:00:00:00.",
++      "dropFrame": "Drop-frame display",
++      "dropFrameHint": "For 29.97 and 59.94 fps. Shows ; before the frames.",
++      "dropFrameUnavailable": "Only for 29.97 and 59.94 fps projects.",
++      "sourceInClipInfo": "Source timecode in clip info",
++      "sourceInClipInfoHint": "The camera's own timecode for each clip",
++      "frameNumbers": "Frame numbers",
++      "frameNumbersHint": "Count frames instead of showing timecode",
++      "playheadReads": "The playhead reads {{timecode}}.",
++      "saveFailed": "The timecode could not be saved. Try again.",
++      "sourceTimecode": "Source timecode"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/pt-BR/engine-controls.json b/src/i18n/locales/partials/pt-BR/engine-controls.json
+index e17da11..de92b25 100644
+--- a/src/i18n/locales/partials/pt-BR/engine-controls.json
++++ b/src/i18n/locales/partials/pt-BR/engine-controls.json
+@@ -90,6 +90,21 @@
+         "hint": "Click the curve to add a point; drag it up or down. Double-click a point to remove it.",
+         "addPoint": "Add point"
+       }
++    },
++    "timecode": {
++      "title": "Timecode",
++      "startsAt": "Sequence starts at",
++      "invalid": "Enter a timecode such as 01:00:00:00.",
++      "dropFrame": "Drop-frame display",
++      "dropFrameHint": "For 29.97 and 59.94 fps. Shows ; before the frames.",
++      "dropFrameUnavailable": "Only for 29.97 and 59.94 fps projects.",
++      "sourceInClipInfo": "Source timecode in clip info",
++      "sourceInClipInfoHint": "The camera's own timecode for each clip",
++      "frameNumbers": "Frame numbers",
++      "frameNumbersHint": "Count frames instead of showing timecode",
++      "playheadReads": "The playhead reads {{timecode}}.",
++      "saveFailed": "The timecode could not be saved. Try again.",
++      "sourceTimecode": "Source timecode"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/tr/engine-controls.json b/src/i18n/locales/partials/tr/engine-controls.json
+index e17da11..de92b25 100644
+--- a/src/i18n/locales/partials/tr/engine-controls.json
++++ b/src/i18n/locales/partials/tr/engine-controls.json
+@@ -90,6 +90,21 @@
+         "hint": "Click the curve to add a point; drag it up or down. Double-click a point to remove it.",
+         "addPoint": "Add point"
+       }
++    },
++    "timecode": {
++      "title": "Timecode",
++      "startsAt": "Sequence starts at",
++      "invalid": "Enter a timecode such as 01:00:00:00.",
++      "dropFrame": "Drop-frame display",
++      "dropFrameHint": "For 29.97 and 59.94 fps. Shows ; before the frames.",
++      "dropFrameUnavailable": "Only for 29.97 and 59.94 fps projects.",
++      "sourceInClipInfo": "Source timecode in clip info",
++      "sourceInClipInfoHint": "The camera's own timecode for each clip",
++      "frameNumbers": "Frame numbers",
++      "frameNumbersHint": "Count frames instead of showing timecode",
++      "playheadReads": "The playhead reads {{timecode}}.",
++      "saveFailed": "The timecode could not be saved. Try again.",
++      "sourceTimecode": "Source timecode"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/zh/engine-controls.json b/src/i18n/locales/partials/zh/engine-controls.json
+index e17da11..de92b25 100644
+--- a/src/i18n/locales/partials/zh/engine-controls.json
++++ b/src/i18n/locales/partials/zh/engine-controls.json
+@@ -90,6 +90,21 @@
+         "hint": "Click the curve to add a point; drag it up or down. Double-click a point to remove it.",
+         "addPoint": "Add point"
+       }
++    },
++    "timecode": {
++      "title": "Timecode",
++      "startsAt": "Sequence starts at",
++      "invalid": "Enter a timecode such as 01:00:00:00.",
++      "dropFrame": "Drop-frame display",
++      "dropFrameHint": "For 29.97 and 59.94 fps. Shows ; before the frames.",
++      "dropFrameUnavailable": "Only for 29.97 and 59.94 fps projects.",
++      "sourceInClipInfo": "Source timecode in clip info",
++      "sourceInClipInfoHint": "The camera's own timecode for each clip",
++      "frameNumbers": "Frame numbers",
++      "frameNumbersHint": "Count frames instead of showing timecode",
++      "playheadReads": "The playhead reads {{timecode}}.",
++      "saveFailed": "The timecode could not be saved. Try again.",
++      "sourceTimecode": "Source timecode"
+     }
+   }
+ }
+diff --git a/src/shared/state/sequence-timecode.ts b/src/shared/state/sequence-timecode.ts
+new file mode 100644
+index 0000000..f348ebe
+--- /dev/null
++++ b/src/shared/state/sequence-timecode.ts
+@@ -0,0 +1,51 @@
++import { create } from 'zustand'
++import { persist } from 'zustand/middleware'
++import type { ProjectTimecode } from '@/shared/utils/smpte-timecode'
++
++/**
++ * Frameleaf (FL-1560): the open project's timecode, for the displays that label timeline
++ * frames (the playhead timecode, the ruler). The project store sets it from
++ * `metadata.timecode` and writes it back through `setSequenceTimecodeWriter`.
++ */
++interface SequenceTimecodeState {
++  timecode: ProjectTimecode | null
++}
++
++export const useSequenceTimecodeStore = create<SequenceTimecodeState>()(() => ({ timecode: null }))
++
++export function setSequenceTimecode(timecode: ProjectTimecode | null): void {
++  useSequenceTimecodeStore.setState({ timecode })
++}
++
++type SequenceTimecodeWriter = (timecode: ProjectTimecode | null) => Promise<void>
++
++let writer: SequenceTimecodeWriter | null = null
++
++export function setSequenceTimecodeWriter(next: SequenceTimecodeWriter | null): void {
++  writer = next
++}
++
++/** Keeps a new sequence timecode with the project; null goes back to 00:00:00:00, non-drop. */
++export async function saveSequenceTimecode(timecode: ProjectTimecode | null): Promise<void> {
++  if (!writer) throw new Error('No project is open')
++  await writer(timecode)
++}
++
++/** Whether a clip's info shows its source timecode; a person's preference, kept on this device. */
++interface SourceTimecodePreference {
++  showSourceTimecode: boolean
++  setShowSourceTimecode: (show: boolean) => void
++}
++
++export const useSourceTimecodePreference = create<SourceTimecodePreference>()(
++  persist(
++    (set) => ({
++      showSourceTimecode: true,
++      setShowSourceTimecode: (showSourceTimecode) => set({ showSourceTimecode }),
++    }),
++    {
++      name: 'frameleaf-source-timecode',
++      partialize: (state) => ({ showSourceTimecode: state.showSourceTimecode }),
++    },
++  ),
++)
+diff --git a/src/shared/utils/smpte-timecode.test.ts b/src/shared/utils/smpte-timecode.test.ts
+new file mode 100644
+index 0000000..375f9d7
+--- /dev/null
++++ b/src/shared/utils/smpte-timecode.test.ts
+@@ -0,0 +1,126 @@
++// @vitest-environment node
++
++import { describe, expect, it } from 'vite-plus/test'
++import {
++  formatSequenceTimecode,
++  formatSmpteTimecode,
++  framesPerDay,
++  isDropFrameRate,
++  parseSmpteTimecode,
++  readProjectTimecode,
++  retimeProjectTimecode,
++  sourceTimecodeAt,
++} from './smpte-timecode'
++
++const NTSC = 30_000 / 1001
++const NTSC_HIGH = 60_000 / 1001
++
++describe('SMPTE timecode (FL-1560)', () => {
++  it('labels whole-number rates frame by frame', () => {
++    expect(formatSmpteTimecode(0, 25)).toBe('00:00:00:00')
++    expect(formatSmpteTimecode(90_000, 25)).toBe('01:00:00:00')
++    expect(formatSmpteTimecode(24 * 3661 + 5, 24)).toBe('01:01:01:05')
++  })
++
++  it('counts x/1001 rates on their nominal base, non-drop unless asked', () => {
++    expect(formatSmpteTimecode(1800, NTSC)).toBe('00:01:00:00')
++    expect(formatSmpteTimecode(24, 24_000 / 1001)).toBe('00:00:01:00')
++    expect(formatSmpteTimecode(48, 48_000 / 1001)).toBe('00:00:01:00')
++    // 23.976 has no drop-frame timecode: the request is ignored.
++    expect(formatSmpteTimecode(24, 24_000 / 1001, true)).toBe('00:00:01:00')
++  })
++
++  it('skips labels the SMPTE way at 29.97 and 59.94 drop-frame', () => {
++    expect(formatSmpteTimecode(1799, NTSC, true)).toBe('00:00:59;29')
++    expect(formatSmpteTimecode(1800, NTSC, true)).toBe('00:01:00;02')
++    expect(formatSmpteTimecode(17_982, NTSC, true)).toBe('00:10:00;00')
++    expect(formatSmpteTimecode(107_892, NTSC, true)).toBe('01:00:00;00')
++    expect(formatSmpteTimecode(3600, NTSC_HIGH, true)).toBe('00:01:00;04')
++    expect(formatSmpteTimecode(35_964, NTSC_HIGH, true)).toBe('00:10:00;00')
++  })
++
++  it('reads back every label it writes, and refuses labels drop-frame skips', () => {
++    for (const fps of [25, NTSC, NTSC_HIGH]) {
++      for (const frame of [0, 1, 1799, 1800, 1801, 17_981, 17_982, 107_892, 2_000_003]) {
++        for (const drop of [false, true]) {
++          const label = formatSmpteTimecode(frame, fps, drop)
++          expect(parseSmpteTimecode(label, fps, drop), `${fps} ${drop} ${label}`).toBe(
++            frame % framesPerDay(fps, drop),
++          )
++        }
++      }
++    }
++    expect(parseSmpteTimecode('00:01:00;00', NTSC, true)).toBeNull()
++    expect(parseSmpteTimecode('00:10:00;00', NTSC, true)).toBe(17_982)
++    expect(parseSmpteTimecode('01000000', 25)).toBe(90_000)
++    expect(parseSmpteTimecode('1:00:00:00', 25)).toBe(90_000)
++    for (const bad of ['', '01:00:00', '24:00:00:00', '00:60:00:00', '00:00:00:25', 'soon']) {
++      expect(parseSmpteTimecode(bad, 25), bad).toBeNull()
++    }
++  })
++
++  it('wraps after a day', () => {
++    expect(formatSmpteTimecode(framesPerDay(25) + 3, 25)).toBe('00:00:00:03')
++    expect(formatSmpteTimecode(framesPerDay(NTSC, true) - 1, NTSC, true)).toBe('23:59:59;29')
++  })
++
++  it('labels timeline frames from the sequence start', () => {
++    expect(formatSequenceTimecode(25, 25, null)).toBe('00:00:01:00')
++    expect(formatSequenceTimecode(25, 25, { startFrame: 90_000 })).toBe('01:00:01:00')
++    expect(formatSequenceTimecode(0, NTSC, { startFrame: 107_892, dropFrame: true })).toBe(
++      '01:00:00;00',
++    )
++  })
++
++  it('keeps the start label when the project rate changes', () => {
++    expect(retimeProjectTimecode({ startFrame: 90_000 }, 25, 30)).toEqual({ startFrame: 108_000 })
++    expect(retimeProjectTimecode({ startFrame: 24 * 3600 + 12 }, 24, 30)).toEqual({
++      startFrame: 30 * 3600 + 15,
++    })
++    expect(retimeProjectTimecode({ startFrame: 107_892, dropFrame: true }, NTSC, 30)).toEqual({
++      startFrame: 108_000,
++      dropFrame: true,
++    })
++    expect(retimeProjectTimecode({ startFrame: 108_000, dropFrame: true }, 30, NTSC)).toEqual({
++      startFrame: 107_892,
++      dropFrame: true,
++    })
++    // 00:01:00:00 has no drop-frame label: the minute's first label, 00:01:00;02, is used.
++    expect(retimeProjectTimecode({ startFrame: 1800, dropFrame: true }, 30, NTSC)).toEqual({
++      startFrame: 1800,
++      dropFrame: true,
++    })
++    expect(retimeProjectTimecode({ startFrame: 0 }, 25, 30)).toBeNull()
++    expect(retimeProjectTimecode(undefined, 25, 30)).toBeNull()
++  })
++
++  it('reads a stored sequence timecode, and nothing else', () => {
++    expect(readProjectTimecode({ startFrame: 90_000 })).toEqual({ startFrame: 90_000 })
++    expect(readProjectTimecode({ startFrame: 0, dropFrame: true })).toEqual({
++      startFrame: 0,
++      dropFrame: true,
++    })
++    expect(readProjectTimecode({ startFrame: 0, dropFrame: 'yes' })).toEqual({ startFrame: 0 })
++    for (const bad of [undefined, null, 'x', {}, { startFrame: -1 }, { startFrame: 1.5 }]) {
++      expect(readProjectTimecode(bad)).toBeNull()
++    }
++  })
++
++  it("labels a source frame from the media's own first-frame timecode", () => {
++    expect(sourceTimecodeAt('14:22:31:07', 25, 18)).toBe('14:22:32:00')
++    expect(sourceTimecodeAt('00:00:59;28', NTSC, 2)).toBe('00:01:00;02')
++    // A `;` label at a rate without drop-frame reads as non-drop.
++    expect(sourceTimecodeAt('00:00:59;23', 24, 1)).toBe('00:01:00:00')
++    expect(sourceTimecodeAt(undefined, 25, 0)).toBeNull()
++    expect(sourceTimecodeAt('soon', 25, 0)).toBeNull()
++    expect(sourceTimecodeAt('00:00:00:30', 25, 0)).toBeNull()
++  })
++
++  it('knows the drop-frame rates', () => {
++    expect(isDropFrameRate(NTSC)).toBe(true)
++    expect(isDropFrameRate(29.97)).toBe(true)
++    expect(isDropFrameRate(59.94)).toBe(true)
++    expect(isDropFrameRate(30)).toBe(false)
++    expect(isDropFrameRate(24_000 / 1001)).toBe(false)
++  })
++})
+diff --git a/src/shared/utils/smpte-timecode.ts b/src/shared/utils/smpte-timecode.ts
+new file mode 100644
+index 0000000..f0b2474
+--- /dev/null
++++ b/src/shared/utils/smpte-timecode.ts
+@@ -0,0 +1,166 @@
++/**
++ * Frameleaf (FL-1560): SMPTE timecode for the sequence and for source media.
++ *
++ * A sequence may start at a timecode other than zero (`metadata.timecode.startFrame`, graph
++ * protocol 14.3.7), as most edits start at 01:00:00:00. At 29.97 and 59.94 fps it may show
++ * drop-frame timecode, which skips labels (never frames) so the clock keeps to real time:
++ * frames :00 and :01 (:00 to :03 at 59.94) of every minute except each tenth minute. Drop-frame
++ * labels put `;` before the frames.
++ *
++ * Every timecode counts frames on the rate's nominal base (30 for 29.97, 24 for 23.976), as
++ * editors and cameras do; a day wraps to 00:00:00:00.
++ */
++
++export interface ProjectTimecode {
++  /** Project frames before the first frame of the sequence: 01:00:00:00 at 25 fps is 90000. */
++  startFrame: number
++  /** Drop-frame labels; read only at 30000/1001 and 60000/1001. */
++  dropFrame?: boolean
++}
++
++/** Whole frames per second the labels count in. */
++export function nominalRate(fps: number): number {
++  return Math.max(1, Math.round(fps))
++}
++
++/** 29.97 or 59.94 fps, the rates drop-frame timecode exists for. */
++export function isDropFrameRate(fps: number): boolean {
++  return [30_000, 60_000].some(
++    (num) => Math.abs(fps - num / 1001) < 1e-6 || Math.round((num / 1001) * 1000) / 1000 === fps,
++  )
++}
++
++/** Labels skipped each minute (other than every tenth); 0 when drop-frame does not apply. */
++function droppedPerMinute(fps: number, dropFrame: boolean): number {
++  return dropFrame && isDropFrameRate(fps) ? (nominalRate(fps) / 30) * 2 : 0
++}
++
++/** Frames in a day of labels, after which timecode wraps. */
++export function framesPerDay(fps: number, dropFrame = false): number {
++  const nominal = nominalRate(fps)
++  return nominal * 86_400 - droppedPerMinute(fps, dropFrame) * (1440 - 144)
++}
++
++const pad = (value: number) => value.toString().padStart(2, '0')
++
++/** The label of frame `frames` (counted from 00:00:00:00). */
++export function formatSmpteTimecode(frames: number, fps: number, dropFrame = false): string {
++  const nominal = nominalRate(fps)
++  const drop = droppedPerMinute(fps, dropFrame)
++  const day = framesPerDay(fps, dropFrame)
++  let count = ((Math.floor(Number.isFinite(frames) ? frames : 0) % day) + day) % day
++  if (drop > 0) {
++    const perTenMinutes = nominal * 600 - drop * 9
++    const perMinute = nominal * 60 - drop
++    const tens = Math.floor(count / perTenMinutes)
++    const rest = count % perTenMinutes
++    count += drop * 9 * tens + (rest > drop ? drop * Math.floor((rest - drop) / perMinute) : 0)
++  }
++  const frame = count % nominal
++  const totalSeconds = Math.floor(count / nominal)
++  const hours = Math.floor(totalSeconds / 3600)
++  const minutes = Math.floor((totalSeconds % 3600) / 60)
++  const seconds = totalSeconds % 60
++  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}${drop > 0 ? ';' : ':'}${pad(frame)}`
++}
++
++/**
++ * The frame a label stands for, or null when it is not a timecode at this rate. Takes
++ * HH:MM:SS:FF with `:`, `;` or `.` before the frames, or the eight digits alone. A label that
++ * drop-frame skips (00:01:00;00 at 29.97) is not a timecode.
++ */
++export function parseSmpteTimecode(text: string, fps: number, dropFrame = false): number | null {
++  const trimmed = text.trim()
++  const match =
++    /^(\d{1,2})[:.;](\d{2})[:.;](\d{2})[:.;](\d{2})$/.exec(trimmed) ??
++    /^(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(trimmed)
++  if (!match) return null
++  const [hours, minutes, seconds, frame] = match.slice(1).map(Number) as [
++    number,
++    number,
++    number,
++    number,
++  ]
++  const nominal = nominalRate(fps)
++  if (hours > 23 || minutes > 59 || seconds > 59 || frame >= nominal) return null
++  const drop = droppedPerMinute(fps, dropFrame)
++  if (drop > 0 && seconds === 0 && minutes % 10 !== 0 && frame < drop) return null
++  const totalMinutes = hours * 60 + minutes
++  return (
++    (hours * 3600 + minutes * 60 + seconds) * nominal +
++    frame -
++    drop * (totalMinutes - Math.floor(totalMinutes / 10))
++  )
++}
++
++/** A stored sequence timecode, or null when it is missing or not one. */
++export function readProjectTimecode(value: unknown): ProjectTimecode | null {
++  if (!value || typeof value !== 'object') return null
++  const { startFrame, dropFrame } = value as { startFrame?: unknown; dropFrame?: unknown }
++  if (typeof startFrame !== 'number' || !Number.isSafeInteger(startFrame) || startFrame < 0)
++    return null
++  return { startFrame, ...(dropFrame === true && { dropFrame: true }) }
++}
++
++/**
++ * The same start at a new project rate (protocol 14.3.7): a rate change keeps the start's label,
++ * not its frame count, so 01:00:00:00 stays 01:00:00:00. The label's frames field is scaled to the
++ * new rate's nominal base (12 of 24 becomes 15 of 30), and a label drop-frame skips takes the
++ * minute's first label. `dropFrame` is kept as the person set it; it reads only at 29.97 and 59.94.
++ */
++export function retimeProjectTimecode(
++  timecode: ProjectTimecode | null | undefined,
++  fromFps: number,
++  toFps: number,
++): ProjectTimecode | null {
++  if (!timecode) return null
++  const keep = timecode.dropFrame === true
++  const label = formatSmpteTimecode(timecode.startFrame, fromFps, keep)
++  const [hours, minutes, seconds, frames] = label.split(/[:;]/).map(Number) as [
++    number,
++    number,
++    number,
++    number,
++  ]
++  let frame = Math.floor((frames * nominalRate(toFps)) / nominalRate(fromFps))
++  const drop = droppedPerMinute(toFps, keep)
++  if (drop > 0 && seconds === 0 && minutes % 10 !== 0 && frame < drop) frame = drop
++  const startFrame =
++    parseSmpteTimecode(
++      `${pad(hours)}:${pad(minutes)}:${pad(seconds)}:${pad(frame)}`,
++      toFps,
++      keep,
++    ) ?? 0
++  return startFrame === 0 && !keep ? null : { startFrame, ...(keep && { dropFrame: true }) }
++}
++
++/** The sequence's own label of timeline frame `frame`. */
++export function formatSequenceTimecode(
++  frame: number,
++  fps: number,
++  timecode?: ProjectTimecode | null,
++): string {
++  return formatSmpteTimecode(frame + (timecode?.startFrame ?? 0), fps, timecode?.dropFrame === true)
++}
++
++/** A media file's own timecode: its first frame's label, as the camera wrote it. */
++export function isSourceTimecode(value: unknown): value is string {
++  return typeof value === 'string' && /^\d{2}:\d{2}:\d{2}[:;.]\d{2}$/.test(value)
++}
++
++/**
++ * The camera's label of source frame `sourceFrame` (in the media's own frames), from the
++ * media's first-frame timecode. Drop-frame when the media's label says so (`;`) and its rate
++ * has drop-frame. Null when the media has no timecode, or it does not read at that rate.
++ */
++export function sourceTimecodeAt(
++  sourceTimecode: string | undefined,
++  mediaFps: number,
++  sourceFrame: number,
++): string | null {
++  if (!isSourceTimecode(sourceTimecode) || !(mediaFps > 0)) return null
++  const dropFrame = sourceTimecode.includes(';') && isDropFrameRate(mediaFps)
++  const start = parseSmpteTimecode(sourceTimecode, mediaFps, dropFrame)
++  if (start === null) return null
++  return formatSmpteTimecode(start + Math.max(0, Math.floor(sourceFrame)), mediaFps, dropFrame)
++}
+diff --git a/src/types/project.ts b/src/types/project.ts
+index f8df421..d4a212e 100644
+--- a/src/types/project.ts
++++ b/src/types/project.ts
+@@ -1,4 +1,5 @@
+ import type { ProjectFontFace } from '@/shared/typography/project-fonts'
++import type { ProjectTimecode } from '@/shared/utils/smpte-timecode'
+ import type { ItemKeyframes } from './keyframe'
+ import type { AudioEqSettings } from './audio'
+ import type { Transition } from './transition'
+@@ -242,25 +243,37 @@ export interface ProjectTimeline {
+       // Video properties
+       fadeIn?: number
+       fadeOut?: number
+-    } & TextStyleFields & (
+-      | { type: 'video' | 'audio' | 'text' | 'image' | 'shape' | 'composition' | 'adjustment' | 'controller' }
+-      | Pick<LottieItem,
+-          | 'type'
+-          | 'frameRate'
+-          | 'totalFrames'
+-          | 'loop'
+-          | 'reversed'
+-          | 'loopMode'
+-          | 'segmentStart'
+-          | 'segmentEnd'
+-          | 'animationId'
+-          | 'themeId'
+-          | 'textOverrides'
+-          | 'colorOverrides'
+-          | 'slotOverrides'
+-        >
+-      | Pick<SubtitleSegmentItem, 'type' | 'source' | 'cues' | 'color' | 'sourceLabel'>
+-    )
++    } & TextStyleFields &
++      (
++        | {
++            type:
++              | 'video'
++              | 'audio'
++              | 'text'
++              | 'image'
++              | 'shape'
++              | 'composition'
++              | 'adjustment'
++              | 'controller'
++          }
++        | Pick<
++            LottieItem,
++            | 'type'
++            | 'frameRate'
++            | 'totalFrames'
++            | 'loop'
++            | 'reversed'
++            | 'loopMode'
++            | 'segmentStart'
++            | 'segmentEnd'
++            | 'animationId'
++            | 'themeId'
++            | 'textOverrides'
++            | 'colorOverrides'
++            | 'slotOverrides'
++          >
++        | Pick<SubtitleSegmentItem, 'type' | 'source' | 'cues' | 'color' | 'sourceLabel'>
++      )
+   >
+   // Playback and view state
+   currentFrame?: number
+@@ -319,4 +332,6 @@ export interface ProjectResolution {
+   colorManagement?: ProjectColorManagement
+   /** Frameleaf (FL-1562): fonts kept with the project, read by `setProjectFonts`. */
+   fonts?: ProjectFontFace[]
++  /** Frameleaf (FL-1560): where the sequence's timecode starts, and drop-frame labels. */
++  timecode?: ProjectTimecode
+ }
+diff --git a/src/types/storage.ts b/src/types/storage.ts
+index 8c072a6..64938c8 100644
+--- a/src/types/storage.ts
++++ b/src/types/storage.ts
+@@ -74,6 +74,11 @@ export interface MediaMetadata {
+   width: number
+   height: number
+   fps: number
++  /**
++   * Frameleaf (FL-1560): the media's own timecode, its first frame's label as the camera wrote
++   * it (HH:MM:SS:FF, `;` before the frames for drop-frame). Absent when the file has none.
++   */
++  sourceTimecode?: string
+   codec: string
+   bitrate: number
+   /**

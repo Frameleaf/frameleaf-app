@@ -70,7 +70,7 @@
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--ss-soft);
-  margin-bottom: 16px !important;
+  margin-bottom: var(--fl-space-4) !important;
 }
 .ss-page > section {
   padding: var(--ss-section) var(--ss-gutter) 0;
@@ -79,9 +79,9 @@
   display: flex;
   justify-content: space-between;
   align-items: end;
-  gap: 24px;
+  gap: var(--fl-space-6);
   flex-wrap: wrap;
-  margin-bottom: clamp(24px, 3cqi, 48px);
+  margin-bottom: clamp(var(--fl-space-6), 3cqi, var(--fl-space-12));
 }
 
 /* Header */
@@ -89,8 +89,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  padding: 22px var(--ss-gutter);
+  gap: var(--fl-space-6);
+  padding: var(--fl-space-6) var(--ss-gutter);
   position: relative;
   z-index: 2;
 }
@@ -105,13 +105,13 @@
 .ss-header nav {
   display: flex;
   align-items: center;
-  gap: clamp(16px, 2.4cqi, 36px);
+  gap: clamp(var(--fl-space-4), 2.4cqi, var(--fl-space-10));
   font-size: 14px;
 }
 .ss-login {
   border: 1px solid var(--ss-line);
   border-radius: 999px;
-  padding: 7px 14px;
+  padding: var(--fl-space-2) var(--fl-space-4);
 }
 /* FL-1053: "Book a session" is a button that looks like the header's client-login pill. */
 button.ss-login {
@@ -129,8 +129,8 @@ button.ss-login {
   position: relative;
   height: clamp(420px, 62cqi, 860px);
   padding: 0 !important;
-  margin-top: -78px;
-  color: #fff;
+  margin-top: -84px; /* fl-tokens-allow: the header height, 2 x 24px padding plus its 36px row */
+  color: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
 }
 .ss-cover-full img,
 .ss-cover-film img {
@@ -164,7 +164,7 @@ button.ss-login {
 }
 .ss[data-template='editorial'] .ss-header,
 .ss[data-template='cinematic'] .ss-header {
-  color: #fff;
+  color: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
   position: absolute;
   inset: 0 0 auto;
 }
@@ -174,52 +174,52 @@ button.ss-login {
 }
 .ss-cta {
   display: inline-block;
-  margin-top: 28px;
+  margin-top: var(--fl-space-8);
   font-family: var(--ss-body);
   font-size: 15px;
-  padding: 13px 22px;
+  padding: var(--fl-space-4) var(--fl-space-6);
   border-radius: 2px;
   background: var(--ss-accent);
-  color: #fff !important;
+  color: #fff !important; /* fl-tokens-allow: fixed studio palette, not the app theme */
   border: 0;
   cursor: pointer;
 }
 .ss-cover-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: clamp(24px, 5cqi, 80px);
+  gap: clamp(var(--fl-space-6), 5cqi, 80px); /* fl-tokens-allow: layout offset larger than the spacing scale */
   align-items: center;
-  padding-top: clamp(24px, 4cqi, 56px) !important;
+  padding-top: clamp(var(--fl-space-6), 4cqi, var(--fl-space-16)) !important;
 }
 .ss-cover-split img {
   aspect-ratio: 4 / 5;
   object-position: var(--ss-focal);
 }
 .ss-trusted {
-  margin-top: 40px !important;
+  margin-top: var(--fl-space-10) !important;
   font-size: 13px;
   color: var(--ss-soft);
 }
 .ss-trusted span {
   display: block;
-  margin-top: 6px;
+  margin-top: var(--fl-space-2);
   color: var(--ss-text);
   font-weight: 600;
   letter-spacing: 0.04em;
 }
 .ss-cover-plate {
   text-align: center;
-  padding-top: clamp(40px, 7cqi, 112px) !important;
+  padding-top: clamp(var(--fl-space-10), 7cqi, 112px) !important; /* fl-tokens-allow: 112px cap is above the scale */
 }
 .ss-cover-plate img {
   width: min(100%, 760px);
   height: auto;
   aspect-ratio: 3 / 2;
-  margin: 0 auto 48px;
+  margin: 0 auto var(--fl-space-12);
   object-position: var(--ss-focal);
 }
 .ss-cover-plate p {
-  margin: 14px auto 0;
+  margin: var(--fl-space-4) auto 0;
   color: var(--ss-soft);
   font-style: italic;
   font-family: var(--ss-heading);
@@ -229,8 +229,8 @@ button.ss-login {
   position: relative;
   height: clamp(420px, 56.25cqi, 900px);
   padding: 0 !important;
-  margin-top: -78px;
-  color: #fff;
+  margin-top: -84px; /* fl-tokens-allow: the header height, 2 x 24px padding plus its 36px row */
+  color: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
   overflow: hidden;
 }
 .ss-cover-film img {
@@ -265,14 +265,14 @@ button.ss-login {
 /* Portfolio */
 .ss-collections {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   flex-wrap: wrap;
 }
 .ss-collections button {
   border: 1px solid var(--ss-line);
   background: none;
   border-radius: 999px;
-  padding: 8px 16px;
+  padding: var(--fl-space-2) var(--fl-space-4);
   font-size: 14px;
   cursor: pointer;
 }
@@ -299,21 +299,21 @@ button.ss-login {
   display: none;
   font-size: 13px;
   color: var(--ss-soft);
-  margin-top: 10px;
+  margin-top: var(--fl-space-3);
 }
 
 /* About, services, words, questions */
 .ss-about {
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
-  gap: clamp(24px, 6cqi, 96px);
+  gap: clamp(var(--fl-space-6), 6cqi, 96px); /* fl-tokens-allow: layout offset larger than the spacing scale */
   align-items: center;
 }
 .ss-about img {
   aspect-ratio: 4 / 5;
 }
 .ss-about h2 {
-  margin-bottom: 20px;
+  margin-bottom: var(--fl-space-5);
 }
 .ss-about p:last-child {
   max-width: 34em;
@@ -326,9 +326,9 @@ button.ss-login {
 }
 .ss-packages article {
   border-top: 1px solid var(--ss-line);
-  padding-top: 20px;
+  padding-top: var(--fl-space-5);
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .ss-packages strong {
   font-weight: 500;
@@ -343,12 +343,12 @@ button.ss-login {
 }
 .ss-booking .ss-book {
   justify-self: start;
-  margin-top: 8px;
+  margin-top: var(--fl-space-2);
 }
 .ss-testimonials {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(24px, 5cqi, 72px);
+  gap: clamp(var(--fl-space-6), 5cqi, 72px); /* fl-tokens-allow: layout offset larger than the spacing scale */
 }
 .ss-testimonials blockquote {
   margin: 0;
@@ -358,7 +358,7 @@ button.ss-login {
 }
 .ss-testimonials cite {
   display: block;
-  margin-top: 16px;
+  margin-top: var(--fl-space-4);
   font-family: var(--ss-body);
   font-size: 13px;
   font-style: normal;
@@ -368,7 +368,7 @@ button.ss-login {
 }
 .ss-faq details {
   border-top: 1px solid var(--ss-line);
-  padding: 18px 0;
+  padding: var(--fl-space-5) 0;
   max-width: 760px;
 }
 .ss-faq summary {
@@ -376,7 +376,7 @@ button.ss-login {
   font-size: 18px;
 }
 .ss-faq details p {
-  margin-top: 10px;
+  margin-top: var(--fl-space-3);
   color: var(--ss-soft);
 }
 
@@ -384,23 +384,23 @@ button.ss-login {
 .ss-inquiry {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: clamp(24px, 6cqi, 96px);
+  gap: clamp(var(--fl-space-6), 6cqi, 96px); /* fl-tokens-allow: layout offset larger than the spacing scale */
 }
 .ss-inquiry h2 {
-  margin-bottom: 16px;
+  margin-bottom: var(--fl-space-4);
 }
 .ss-direct {
-  margin-top: 24px !important;
+  margin-top: var(--fl-space-6) !important;
   color: var(--ss-soft);
 }
 .ss-inquiry form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .ss :where(.ss-inquiry, .ss-clients) label {
   display: grid;
-  gap: 6px;
+  gap: var(--fl-space-2);
   font-size: 13px;
   color: var(--ss-soft);
 }
@@ -409,7 +409,7 @@ button.ss-login {
   border: 1px solid var(--ss-line);
   background: color-mix(in srgb, var(--ss-paper) 92%, var(--ss-text));
   border-radius: 2px;
-  padding: 12px;
+  padding: var(--fl-space-3);
   min-height: 46px;
   color: var(--ss-text);
 }
@@ -417,30 +417,30 @@ button.ss-login {
   grid-column: 1 / -1;
 }
 .ss-inquiry .ss-cta {
-  margin-top: 4px;
+  margin-top: var(--fl-space-1);
   justify-self: start;
 }
 .ss-problems {
   margin: 0;
-  padding-inline-start: 18px;
-  color: #b3261e;
+  padding-inline-start: var(--fl-space-5);
+  color: #b3261e; /* fl-tokens-allow: fixed studio palette, not the app theme */
   font-size: 14px;
 }
 .ss[data-dark] .ss-problems {
-  color: #ffb4ab;
+  color: #ffb4ab; /* fl-tokens-allow: fixed studio palette, not the app theme */
 }
 .ss-sent {
   border: 1px solid var(--ss-line);
-  padding: 32px;
+  padding: var(--fl-space-8);
   display: grid;
-  gap: 12px;
+  gap: var(--fl-space-3);
   align-content: start;
 }
 .ss-sent button {
   justify-self: start;
   background: none;
   border: 1px solid var(--ss-line);
-  padding: 10px 16px;
+  padding: var(--fl-space-3) var(--fl-space-4);
   cursor: pointer;
 }
 .ss-clients {
@@ -448,33 +448,33 @@ button.ss-login {
 }
 .ss-clients > p {
   color: var(--ss-soft);
-  margin-top: 10px;
+  margin-top: var(--fl-space-3);
 }
 .ss-clients form {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   justify-content: center;
-  margin: 24px auto 0;
+  margin: var(--fl-space-6) auto 0;
   max-width: 480px;
 }
 .ss-clients form button {
   border: 1px solid var(--ss-text);
   background: var(--ss-text);
   color: var(--ss-paper);
-  padding: 0 18px;
+  padding: 0 var(--fl-space-5);
   white-space: nowrap;
   cursor: pointer;
 }
 .ss-clients [role='status'] {
-  margin-top: 14px;
+  margin-top: var(--fl-space-4);
 }
 .ss-footer {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--fl-space-4);
   flex-wrap: wrap;
   margin-top: var(--ss-section);
-  padding: 28px var(--ss-gutter);
+  padding: var(--fl-space-8) var(--ss-gutter);
   border-top: 1px solid var(--ss-line);
   font-size: 13px;
   color: var(--ss-soft);
@@ -482,7 +482,7 @@ button.ss-login {
 
 /* Editorial: magazine rhythm, every third photograph runs full width. */
 .ss[data-template='editorial'] .ss-work {
-  gap: clamp(16px, 3cqi, 48px);
+  gap: clamp(var(--fl-space-4), 3cqi, var(--fl-space-12));
 }
 .ss[data-template='editorial'] .ss-work figure:nth-child(3n + 1) {
   grid-column: 1 / -1;
@@ -520,7 +520,7 @@ button.ss-login {
 .ss[data-template='gallery'] .ss-header {
   justify-content: center;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--fl-space-3);
 }
 .ss[data-template='gallery'] .ss-section-head {
   justify-content: center;
@@ -531,7 +531,7 @@ button.ss-login {
 .ss[data-template='gallery'] .ss-collections button {
   border: 0;
   border-radius: 0;
-  padding: 4px 2px;
+  padding: var(--fl-space-1) var(--fl-space-half);
   font-size: 13px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -588,7 +588,7 @@ button.ss-login {
   padding: 0;
   text-align: start;
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
   opacity: 0.55;
   background: none;
   color: var(--ss-text);
@@ -632,7 +632,7 @@ button.ss-login {
 .ss[data-template='noir'] .ss-cover-full > div {
   position: static;
   max-width: none;
-  padding-bottom: 8px;
+  padding-bottom: var(--fl-space-2);
 }
 .ss[data-template='noir'] .ss-cover-full h1 {
   font-size: clamp(48px, 9cqi, 150px);
@@ -683,10 +683,10 @@ button.ss-login {
 }
 .ss[data-template='commercial'] .ss-collections button {
   border-radius: 6px;
-  padding: 0 0 14px;
+  padding: 0 0 var(--fl-space-4);
   overflow: hidden;
   display: grid;
-  gap: 4px;
+  gap: var(--fl-space-1);
   text-align: start;
   background: color-mix(in srgb, var(--ss-paper) 90%, var(--ss-text));
   border: 2px solid transparent;
@@ -700,10 +700,10 @@ button.ss-login {
 .ss[data-template='commercial'] .ss-collections img {
   display: block;
   aspect-ratio: 16 / 10;
-  margin-bottom: 10px;
+  margin-bottom: var(--fl-space-3);
 }
 .ss[data-template='commercial'] .ss-collections :where(span, small) {
-  padding: 0 14px;
+  padding: 0 var(--fl-space-4);
 }
 .ss[data-template='commercial'] .ss-collections span {
   font-weight: 600;
@@ -721,7 +721,7 @@ button.ss-login {
 .ss[data-template='commercial'] .ss-packages article {
   border: 1px solid var(--ss-line);
   border-radius: 6px;
-  padding: 24px;
+  padding: var(--fl-space-6);
 }
 .ss[data-template='commercial'] .ss-cta {
   border-radius: 6px;
@@ -778,7 +778,7 @@ button.ss-login {
   opacity: 0;
 }
 .ss [aria-invalid='true'] {
-  border-color: #b3261e;
+  border-color: #b3261e; /* fl-tokens-allow: fixed studio palette, not the app theme */
 }
 /* Editor preview only: a quiet dashed prompt where the chosen photographs will go. */
 .ss-work-empty {

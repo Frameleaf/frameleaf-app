@@ -117,7 +117,7 @@
   .others {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin-top: var(--fl-space-1);
   }
   h3 {
@@ -143,10 +143,10 @@
   li button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 48px;
-    padding: 5px 8px;
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: none;
@@ -182,13 +182,13 @@
   .invite-row {
     display: flex;
     align-items: end;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .invite-row label {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -207,7 +207,7 @@
     align-items: flex-start;
     gap: var(--fl-space-2);
     margin: 0;
-    padding: 10px var(--fl-space-3);
+    padding: var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
     font-size: var(--fl-font-small);
@@ -215,7 +215,7 @@
   }
   .said :global(svg) {
     flex-shrink: 0;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
     color: var(--fl-muted);
   }
 </style>

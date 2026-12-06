@@ -1,5 +1,6 @@
 import {
   AfterDeleteTrigger,
+  Column,
   CreateDateColumn,
   ForeignKeyColumn,
   PrimaryGeneratedColumn,
@@ -39,4 +40,12 @@ export class StackTable {
 
   @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   ownerId!: string;
+
+  /** FL-953: made by automatic burst stacking, so turning that off removes it and unstacking it is remembered. */
+  @Column({ type: 'boolean', default: false })
+  isAutomatic!: Generated<boolean>;
+
+  /** FL-953: the pick rule that chose the primary; null once the owner picks the top photo themselves. */
+  @Column({ type: 'smallint', nullable: true })
+  autoVersion!: number | null;
 }

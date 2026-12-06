@@ -107,7 +107,7 @@
 
   .mv-choice-list {
     display: grid;
-    gap: 6px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
   }
@@ -115,10 +115,10 @@
   .mv-choice-list button {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 48px;
-    padding: 6px 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: transparent;

@@ -2023,6 +2023,19 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
     evidence: 'ratings.enabled',
   },
+  // FL-953: the Tools switch, and the one-time question an account from before automatic stacking answers
+  {
+    pattern: 'autoStack.enabled',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'autoStack.enabled',
+  },
+  {
+    pattern: 'autoStack.ask',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/AutoStackQuestion.svelte',
+    evidence: 'autoStack.ask',
+  },
   // FL-1398: the Library View menu. Time taken and File name are one pair of switches kept per layout.
   {
     pattern: 'libraryView.archived',

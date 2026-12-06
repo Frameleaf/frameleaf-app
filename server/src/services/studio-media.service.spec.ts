@@ -399,6 +399,71 @@ describe(StudioMediaService.name, () => {
     });
   });
 
+  describe('findVideoLookAlikes (FL-1543)', () => {
+    const work = '/data/exports/owner/.studio-editor-import-work/job/0';
+    /** A picture that differs from frame to frame, so each frame has its own hash. */
+    const grid = (seed: number) =>
+      Array.from({ length: 72 }, (_, pixel) => ((pixel * 37 + seed * 101) ^ (seed * 7)) % 256);
+    const frames = (offset: number) => Array.from({ length: 12 }, (_, frame) => grid(frame + offset));
+    const index = {
+      durationMs: 12_000,
+      frameWidth: 32,
+      frameHeight: 18,
+      frames: Array.from({ length: 12 }, (_, frame) => ({
+        index: frame,
+        timeMs: frame * 1000 + 500,
+        x: frame * 32,
+        y: 0,
+      })),
+    };
+    const same = '00000000-0000-4000-8000-0000000000a1';
+    const other = '00000000-0000-4000-8000-0000000000a2';
+
+    it('finds the same footage under another name and keeps only confirmed look-alikes', async () => {
+      const cut = vi.spyOn(sut as never as { generateFilmstripFrom: () => unknown }, 'generateFilmstripFrom');
+      cut.mockResolvedValue(index as never);
+      mocks.media.filmstripFrameGrids.mockResolvedValue(frames(0));
+      const { frameHash } = await import('src/utils/video-fingerprint.js');
+      const hashes = (offset: number) => frames(offset).map((value) => frameHash(value));
+      mocks.duplicateRepository.searchVideoFingerprints.mockResolvedValue([
+        { assetId: same, duplicateId: null, distance: 0 },
+        { assetId: other, duplicateId: null, distance: 4 },
+      ] as never);
+      mocks.duplicateRepository.getVideoFingerprints.mockResolvedValue([
+        { assetId: same, durationMs: 12_000, hashes: hashes(0) },
+        { assetId: other, durationMs: 12_000, hashes: hashes(500) },
+      ] as never);
+
+      const found = await sut.findVideoLookAlikes(ownerId, `${work}/media.mov`, work);
+
+      expect(found).toEqual([{ assetId: same, matchFraction: expect.any(Number) }]);
+      expect(found[0].matchFraction).toBeGreaterThan(0.9);
+      expect(cut).toHaveBeenCalledWith(
+        expect.objectContaining({ path: `${work}/media.mov`, folder: `${work}/filmstrip`, viewerId: null }),
+        expect.objectContaining({ count: 120, height: 180, format: 'jpeg' }),
+      );
+      expect(mocks.duplicateRepository.searchVideoFingerprints).toHaveBeenCalledWith(
+        expect.objectContaining({ userIds: [ownerId], maxBits: 8 }),
+      );
+    });
+
+    it('finds nothing in a file with no picture, or when look-alike matching is off', async () => {
+      mocks.media.probe.mockResolvedValue({ ...videoInfo(true), videoStreams: [] } as never);
+      await expect(sut.findVideoLookAlikes(ownerId, `${work}/media.mov`, work)).resolves.toEqual([]);
+      expect(mocks.duplicateRepository.searchVideoFingerprints).not.toHaveBeenCalled();
+      await expect(sut.isVideoLookAlikeEnabled()).resolves.toBe(true);
+
+      clearConfigCache();
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: { duplicateDetection: { enhancedVideo: { enabled: false } } },
+      });
+      mocks.media.probe.mockClear();
+      await expect(sut.isVideoLookAlikeEnabled()).resolves.toBe(false);
+      await expect(sut.findVideoLookAlikes(ownerId, `${work}/media.mov`, work)).resolves.toEqual([]);
+      expect(mocks.media.probe).not.toHaveBeenCalled();
+    });
+  });
+
   describe('waveform', () => {
     it('decodes the first audio track, caches the peaks and resamples them', async () => {
       mocks.media.probe.mockResolvedValue(videoInfo(true));

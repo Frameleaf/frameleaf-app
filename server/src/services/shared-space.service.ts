@@ -270,7 +270,7 @@ export class SharedSpaceService extends BaseService {
       users: group.userIds
         .map((id) => byId.get(id))
         .filter((user) => user !== undefined)
-        .map((user) => mapUser(user))
+        .map((user) => mapMember(user))
         .sort((left, right) => left.name.localeCompare(right.name)),
       createdAt: asDateTimeString(group.createdAt),
       updatedAt: asDateTimeString(group.updatedAt),

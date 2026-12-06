@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeNames } from '$lib/utils/place-names';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { formatApproximateDate } from '$lib/frameleaf/approximate-date';
   import { isForwardKey } from '$lib/frameleaf/reading-direction';
@@ -251,7 +252,7 @@
       album: [
         formatApproximateDate(asset.localDateTime, asset.dateAccuracy, $locale, { heading: true }) ??
           (date.isValid ? formatLuxon(date, DateTime.DATE_MED, $locale) : ''),
-        asset.exifInfo?.city,
+        placeNames(asset.exifInfo).city,
       ]
         .filter(Boolean)
         .join(' · '),

@@ -976,7 +976,7 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .steps {
     padding: 0 var(--fl-space-6) var(--fl-space-6);

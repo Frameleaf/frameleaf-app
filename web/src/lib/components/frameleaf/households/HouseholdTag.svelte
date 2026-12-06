@@ -17,7 +17,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--fl-space-1);
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     color: var(--fl-muted);

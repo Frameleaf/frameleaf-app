@@ -237,10 +237,10 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--fl-space-4);
     min-height: 60px;
-    padding: 8px max(18px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
-      max(18px, env(safe-area-inset-left));
+    padding: var(--fl-space-2) max(var(--fl-space-5), env(safe-area-inset-right))
+      max(var(--fl-space-2), env(safe-area-inset-bottom)) max(var(--fl-space-5), env(safe-area-inset-left));
     overflow-x: auto;
     border-top: 1px solid var(--fl-viewer-border);
     color: var(--fl-viewer-text);
@@ -259,7 +259,7 @@
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 4px;
+    gap: var(--fl-space-1);
   }
 
   .fl-tool {
@@ -269,7 +269,7 @@
     justify-content: center;
     min-width: 38px;
     height: 38px;
-    padding: 7px;
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: transparent;
@@ -315,13 +315,13 @@
   }
 
   .fl-key-hint span {
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
   }
 
   .fl-fit {
     min-width: 46px;
     height: 34px;
-    padding: 5px 8px;
+    padding: var(--fl-space-2);
     border: 0;
     border-radius: var(--fl-radius-control);
     background: transparent;
@@ -334,15 +334,15 @@
 
   .fl-segment {
     display: inline-flex;
-    margin-inline-end: 6px;
-    padding: 3px;
+    margin-inline-end: var(--fl-space-2);
+    padding: var(--fl-space-1);
     border: 1px solid var(--fl-viewer-border);
     border-radius: var(--fl-radius-control);
   }
 
   .fl-segment button {
     min-height: 28px;
-    padding: 3px 10px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 0;
     border-radius: var(--fl-radius-sm);
     background: transparent;
@@ -364,8 +364,9 @@
 
   @media (max-width: 760px) {
     .fl-viewer-foot {
-      gap: 8px;
-      padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+      gap: var(--fl-space-2);
+      padding-inline: max(var(--fl-space-3), env(safe-area-inset-left))
+        max(var(--fl-space-3), env(safe-area-inset-right));
     }
 
     .fl-key-hint {
@@ -394,7 +395,7 @@
     /* media-viewer.css `.with-video-zoom`: the video's zoom wraps onto a centred row of its own. */
     .with-video-zoom {
       flex-wrap: wrap;
-      row-gap: 12px;
+      row-gap: var(--fl-space-3);
     }
 
     .fl-zoom.fl-video-zoom {
@@ -402,7 +403,7 @@
       flex: 1 1 100%;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
 
     .fl-segment button {
@@ -427,7 +428,7 @@
 
     .fl-segment button {
       min-height: var(--fl-control-height);
-      padding-inline: 12px;
+      padding-inline: var(--fl-space-3);
       border-radius: var(--fl-radius-control);
     }
   }
