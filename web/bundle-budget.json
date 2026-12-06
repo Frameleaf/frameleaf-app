@@ -4,7 +4,7 @@
     "/(user)/activity": 712914,
     "/(user)/albums": 778056,
     "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1020799,
-    "/(user)/albums/cleanup": 691203,
+    "/(user)/albums/cleanup": 705289,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 867333,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 871646,
     "/(user)/buy": 655461,
@@ -12,14 +12,14 @@
     "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 794339,
     "/(user)/explore": 692178,
     "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 884684,
-    "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 791236,
+    "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 807322,
     "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 870210,
     "/(user)/map/[[photos=photos]]/[[assetId=id]]": 1017810,
     "/(user)/memories": 692595,
     "/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]": 819330,
     "/(user)/memory/[[photos=photos]]/[[assetId=id]]": 654959,
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 654985,
-    "/(user)/people": 697300,
+    "/(user)/people": 711613,
     "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 898359,
     "/(user)/people/manage": 676271,
     "/(user)/pets": 679635,
@@ -32,16 +32,16 @@
     "/(user)/raw-support": 676599,
     "/(user)/recently-added/[[assetId=id]]": 867304,
     "/(user)/recently-added/[[photos=photos]]/[[assetId=id]]": 867304,
-    "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 873809,
+    "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 891547,
     "/(user)/search/[[photos=photos]]/[[assetId=id]]": 828544,
-    "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 873809,
+    "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 891547,
     "/(user)/shared-links/(list)": 692284,
     "/(user)/shared-links/(list)/[id]/edit": 692741,
     "/(user)/sharing": 734103,
     "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 835554,
     "/(user)/sharing/sharedlinks": 654961,
     "/(user)/studio": 806715,
-    "/(user)/studio/projects": 688950,
+    "/(user)/studio/projects": 702783,
     "/(user)/suppressed/[[photos=photos]]/[[assetId=id]]": 878056,
     "/(user)/suppressed/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 868529,
     "/(user)/tags/[[photos=photos]]/[[assetId=id]]": 686211,
@@ -324,6 +324,22 @@
       "routes": {
         "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 654,
         "messages/core": 523
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 93794,
+      "date": "2026-12-05",
+      "raised": 6,
+      "reason": "FL-934: the Don't look for faces here menu and its strings add to Folders, People and the shared pages",
+      "removed": 0,
+      "routes": {
+        "/(user)/albums/cleanup": 14086,
+        "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 16086,
+        "/(user)/people": 14313,
+        "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 17738,
+        "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 17738,
+        "/(user)/studio/projects": 13833
       }
     }
   ]
