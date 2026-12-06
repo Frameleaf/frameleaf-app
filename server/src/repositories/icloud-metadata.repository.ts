@@ -330,6 +330,9 @@ export class ICloudMetadataRepository {
       timeZone: target.timeZone,
       rating: target.rating || null,
     };
+    // zones are compared at the capture time iCloud gives, when it gives one (the asset's may be the file's)
+    const sourceDate = state.source.fileCreatedAt ? new Date(state.source.fileCreatedAt) : undefined;
+    const capturedAt = sourceDate && !Number.isNaN(sourceDate.getTime()) ? sourceDate : target.fileCreatedAt;
     const changes: Updateable<DB['asset_exif']> = {};
     const locks: LockableProperty[] = [];
     let moved = false;
@@ -337,7 +340,7 @@ export class ICloudMetadataRepository {
       const value = details[key];
       const prior = previous?.applied[key];
       const locked = detailLocks[key].some((property) => target.lockedProperties?.includes(property));
-      const matches = equivalent(key, current[key], value, target.fileCreatedAt);
+      const matches = equivalent(key, current[key], value, capturedAt);
       if (state.overridden.includes(key) || (prior === undefined && value === null)) {
         continue;
       }
@@ -346,7 +349,7 @@ export class ICloudMetadataRepository {
       const userOwned =
         prior === undefined
           ? !matches && (locked || ((key === 'description' || key === 'rating') && current[key] !== null))
-          : !equivalent(key, current[key], prior, target.fileCreatedAt);
+          : !equivalent(key, current[key], prior, capturedAt);
       if (userOwned) {
         state.overridden.push(key);
         continue;
