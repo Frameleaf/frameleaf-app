@@ -752,14 +752,17 @@ describe(ICloudSyncRepository.name, () => {
     // a library iCloud could not count: no totals at all
     await repository.savePage(connection.id, 'counts:other', 'other', [], null, true);
     expect(await repository.counts(connection.id)).not.toHaveProperty('libraryPhotos');
-    // only the libraries taken in count, and an album selection has no totals
+    // only the libraries taken in count (a settings change drops every checkpoint, so the totals are read again)
     await repository.update(connection.id, connection.ownerId, {
       config: ICloudConfigSchema.parse({ libraries: ['library'] }),
     });
+    await repository.savePage(connection.id, 'counts:library', 'library', [], { photos: 100, videos: 20, hidden: 3 }, true);
     expect(await repository.counts(connection.id)).toMatchObject({ libraryPhotos: 100, libraryItemsFound: 1 });
+    // an album selection has no totals, even with a library's totals still kept
     await repository.update(connection.id, connection.ownerId, {
       config: ICloudConfigSchema.parse({ libraries: ['library'], albums: ['library:album'] }),
     });
+    await repository.savePage(connection.id, 'counts:library', 'library', [], { photos: 100, videos: 20, hidden: 3 }, true);
     expect(await repository.counts(connection.id)).not.toHaveProperty('libraryPhotos');
   });
 
