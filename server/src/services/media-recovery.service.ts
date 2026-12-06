@@ -1,7 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, link, mkdir, open, unlink } from 'node:fs/promises';
+import { copyFile, link, mkdir, open, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, normalize } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetStatus, AssetType, StorageFolder } from 'src/enum.js';
@@ -14,6 +14,7 @@ import {
 } from 'src/repositories/media-recovery.repository.js';
 import { ICloudScheduledStagingService } from 'src/services/icloud-scheduled-staging.service.js';
 import {
+  MediaIntegrityIdentity,
   MediaIntegrityInput,
   MediaIntegrityResult,
   MediaIntegrityService,
@@ -36,8 +37,6 @@ export class LocalEffectsPendingError extends Error {
   }
 }
 
-const VALIDATION_SLOT_WAIT_MS = 60_000;
-
 @Injectable()
 export class MediaRecoveryService {
   constructor(
@@ -47,19 +46,31 @@ export class MediaRecoveryService {
   ) {}
 
   /**
-   * More transfers run at once (FL-1724) than the integrity service reads files. A refusal for being busy says
-   * nothing about the file, and as a retry it would hold the item and its run back for minutes.
+   * More transfers run at once (FL-1724) than the integrity service reads files, so a transfer waits its turn.
+   * Owner 2026-12-05: work that is going fine is never ended by a time limit. The wait used to give up after a
+   * minute and count a failed try against the photo, and one large video holds a turn for an hour.
    */
   private async validate(input: MediaIntegrityInput): Promise<MediaIntegrityResult> {
-    const deadline = performance.now() + VALIDATION_SLOT_WAIT_MS;
     for (;;) {
       const result = await this.integrity.validate(input);
-      const busy = result.status === 'transient' && result.reason === 'validation_busy';
-      if (!busy || performance.now() >= deadline) {
+      if (!(result.status === 'transient' && result.reason === 'validation_busy')) {
         return result;
       }
+      // stops with the job: executionDelay rejects once the run is cancelled or the server shuts down
       await executionDelay(100);
     }
+  }
+
+  /** The file at `path` is still the one a verification read: same file, size and times. */
+  private unchanged(path: string) {
+    return async ({ identity }: { identity: MediaIntegrityIdentity }) => {
+      const now = await stat(path).catch(() => {});
+      return (
+        !!now &&
+        now.isFile() &&
+        Object.entries(identity).every(([key, value]) => now[key as keyof MediaIntegrityIdentity] === value)
+      );
+    };
   }
 
   async verifyMapped(input: RecoveryAuthority): Promise<RecoveryResult | undefined> {
@@ -121,6 +132,7 @@ export class MediaRecoveryService {
         candidate,
         verified,
         verifyFinal: validate,
+        unchanged: this.unchanged(candidate.originalPath),
       });
       if (
         committed.assetId &&
@@ -331,6 +343,8 @@ export class MediaRecoveryService {
         originalFileName: basename(input.originalFileName),
         reservation,
         verified: staged,
+        // a weekly check settles its own reading; its files are held under its own authority
+        unchanged: input.scheduledValidate ? undefined : this.unchanged(reservation.promotedPath),
         verifyFinal: () =>
           input.scheduledValidate
             ? input.scheduledValidate(reservation.promotedPath)

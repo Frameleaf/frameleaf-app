@@ -75,6 +75,7 @@ describe(ICloudSyncService.name, () => {
     defer: vi.fn(),
     transportRecovered: vi.fn(),
     counts: vi.fn(),
+    renew: vi.fn().mockResolvedValue(undefined),
     get: vi.fn(),
     list: vi.fn(),
     create: vi.fn(),
@@ -654,6 +655,27 @@ describe(ICloudSyncService.name, () => {
     expect(JSON.stringify(response)).not.toContain('ciphertext');
   });
 
+  it("reuses a slow count for the page's polling, for twenty times as long as it took", async () => {
+    vi.useFakeTimers();
+    try {
+      repository.list.mockResolvedValue([connection]);
+      repository.counts.mockClear();
+      repository.counts.mockImplementation(() => {
+        vi.advanceTimersByTime(1000);
+        return Promise.resolve({ resources: 1 });
+      });
+      const auth = { user: { id: 'owner' }, session: {} } as never;
+      await sut.list(auth);
+      await sut.list(auth);
+      expect(repository.counts).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(20_000);
+      await sut.list(auth);
+      expect(repository.counts).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps an account to twenty connections, counted under the insert lock', async () => {
     repository.create.mockResolvedValue(undefined);
     const config = ICloudConfigSchema.parse({});
@@ -951,15 +973,22 @@ describe(ICloudSyncService.name, () => {
       expect(staging.download).not.toHaveBeenCalled();
     });
 
-    it('waits out a database lock timeout instead of stopping the connection', async () => {
-      repository.withSession.mockRejectedValueOnce(Object.assign(new Error('lock timeout'), { code: '55P03' }));
-      operations.requeue.mockResolvedValue(true);
-      await sut.run(operation(), 'token');
-      expect(repository.block).not.toHaveBeenCalled();
-      expect(repository.defer).not.toHaveBeenCalled();
-      expect(operations.fail).not.toHaveBeenCalled();
-      expect(operations.requeue).toHaveBeenCalledWith('run', 'token', { delayMs: 60_000, returnAttempt: true });
-      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('while finding the next listing page'));
+    it('tries the step again after a database lock timeout, without stopping the connection or its downloads', async () => {
+      vi.useFakeTimers();
+      try {
+        const calls = repository.withSession.mock.calls.length;
+        repository.withSession.mockRejectedValueOnce(Object.assign(new Error('lock timeout'), { code: '55P03' }));
+        const run = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(5000);
+        await run;
+        expect(repository.withSession.mock.calls.length).toBeGreaterThan(calls + 1);
+        expect(repository.block).not.toHaveBeenCalled();
+        expect(repository.defer).not.toHaveBeenCalled();
+        expect(operations.fail).not.toHaveBeenCalled();
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('while finding the next listing page'));
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('says what a run is doing once it has made no progress for five minutes', async () => {

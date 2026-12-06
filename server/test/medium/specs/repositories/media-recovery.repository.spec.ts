@@ -225,6 +225,30 @@ describe(MediaRecoveryRepository.name, () => {
       ),
     ).toBe(bytes.length);
   });
+  it('reads the file before its locks and refuses the commit when the file has changed since (FL-1939)', async () => {
+    const { commitInput, assetId } = await arrange();
+    const order: string[] = [];
+    const verifyFinal = vi.fn(() => {
+      order.push('read');
+      return Promise.resolve(commitInput.verified);
+    });
+    const unchanged = vi.fn(() => {
+      order.push('confirm');
+      return Promise.resolve(false);
+    });
+    expect(await sut.commit({ ...commitInput, verifyFinal, unchanged })).toEqual({
+      outcome: 'retry',
+      reason: 'final_verification_failed',
+    });
+    expect(order).toEqual(['read', 'confirm']);
+    unchanged.mockResolvedValue(true);
+    expect(await sut.commit({ ...commitInput, verifyFinal, unchanged })).toEqual({
+      outcome: 'repaired-missing',
+      assetId,
+    });
+    expect(verifyFinal).toHaveBeenCalledTimes(2);
+  });
+
   it('leaves findings and original state active when final verification fails', async () => {
     const { commitInput, assetId } = await arrange();
     expect(
@@ -729,6 +753,11 @@ describe(MediaRecoveryRepository.name, () => {
       expect(candidate.hidden).toBe(visibility === 'locked');
       const integrity = { validate: vi.fn().mockResolvedValue(verified) };
       const recovery = new MediaRecoveryService(sut, integrity as never);
+      // the fixture's original is a path with no file behind it, so there is nothing to compare the reading with
+      vi.spyOn(
+        recovery as unknown as { unchanged: (path: string) => () => Promise<boolean> },
+        'unchanged',
+      ).mockReturnValue(() => Promise.resolve(true));
       expect(await recovery.verifyMapped(context.authority)).toMatchObject(
         visibility === 'locked'
           ? { outcome: 'needs-review', reason: 'hidden_match_requires_consent' }
