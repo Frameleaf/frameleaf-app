@@ -1,6 +1,6 @@
 import { Kysely, RawBuilder, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
-import { AlbumKind } from 'src/enum.js';
+import { AlbumKind, JobName } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import { ICloudMetadataRepository } from 'src/repositories/icloud-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -21,11 +21,12 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
   let service: ICloudMetadataService;
   // the lock follow-up (FL-34) runs in AssetService on this event
   const events = { emit: vi.fn() };
+  const jobs = { queueAll: vi.fn() };
   beforeAll(async () => {
     db = await getKyselyDB();
 
     repository = new ICloudMetadataRepository(db);
-    service = new ICloudMetadataService(repository, events as never);
+    service = new ICloudMetadataService(repository, events as never, jobs as never);
   });
   afterAll(async () => {
     await db?.destroy();
@@ -512,5 +513,138 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
     expect(
       await first(sql`SELECT "timeZone","lockedProperties" FROM asset_exif WHERE "assetId"=${ctx.assetId}::uuid`),
     ).toEqual({ timeZone: 'America/Edmonton', lockedProperties: ['timeZone'] });
+  });
+
+  describe('details set in Apple Photos (FL-1953)', () => {
+    const enc = (text: string) => ({ value: Buffer.from(text).toString('base64'), type: 'ENCRYPTED_BYTES' });
+    // binary plists as Photos stores them: { lat: 51.0447, lon: -114.0719, alt, speed, timestamp } and
+    // ['Beach', 'Été', '日本', 'a keyword longer than fifteen']
+    const location = {
+      value:
+        'YnBsaXN0MDDVAQIDBAUGBwgJClNhbHRTbGF0U2xvblVzcGVlZFl0aW1lc3RhbXAjQJBWAAAAAAAjQEmFuLrHEMsjwFyEmgJ1JUYjAAAAAAAAAAAjQcdstEAgAAAIExcbHyUvOEFKUwAAAAAAAAEBAAAAAAAAAAsAAAAAAAAAAAAAAAAAAABc',
+      type: 'ENCRYPTED_BYTES',
+    };
+    const keywords = {
+      value:
+        'YnBsaXN0MDCkAQIDBFVCZWFjaGMAyQB0AOliZeVnLF8QHWEga2V5d29yZCBsb25nZXIgdGhhbiBmaWZ0ZWVuCA0TGh8AAAAAAAABAQAAAAAAAAAFAAAAAAAAAAAAAAAAAAAAPw==',
+      type: 'ENCRYPTED_BYTES',
+    };
+    const assetFields = {
+      captionEnc: enc('Sunset'),
+      extendedDescEnc: enc('Over the bay'),
+      locationV2Enc: location,
+      timeZoneOffset: { value: 7200, type: 'INT64' },
+      keywordsEnc: keywords,
+      rating: { value: 4, type: 'INT64' },
+    };
+    const exif = (assetId: string) =>
+      first(
+        sql<{
+          description: string;
+          latitude: number | null;
+          longitude: number | null;
+          city: string | null;
+          timeZone: string | null;
+          rating: number | null;
+          lockedProperties: string[] | null;
+        }>`SELECT description,latitude,longitude,city,"timeZone",rating,"lockedProperties" FROM asset_exif WHERE "assetId"=${assetId}::uuid`,
+      );
+    const tags = (assetId: string) =>
+      sql<{
+        value: string;
+      }>`SELECT t.value FROM tag_asset ta JOIN tag t ON t.id=ta."tagId" WHERE ta."assetId"=${assetId}::uuid`
+        .execute(db)
+        .then(({ rows }) => rows.map(({ value }) => value).toSorted());
+    beforeEach(() => jobs.queueAll.mockClear());
+
+    it('imports the caption, title, location, time zone, keywords and rating, and names the new place', async () => {
+      const ctx = await setup({ fileCreatedAt: '2020-03-04T12:34:56.000Z', assetFields });
+      await sql`UPDATE asset_exif SET city='Calgary' WHERE "assetId"=${ctx.assetId}::uuid`.execute(db);
+
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+
+      expect(await exif(ctx.assetId)).toEqual({
+        description: 'Sunset\nOver the bay',
+        latitude: 51.0447,
+        longitude: -114.0719,
+        city: null,
+        timeZone: 'UTC+2',
+        rating: 4,
+        lockedProperties: expect.arrayContaining(['description', 'latitude', 'longitude', 'timeZone', 'rating']),
+      });
+      expect(await tags(ctx.assetId)).toEqual(['a keyword longer than fifteen', 'Beach', 'Été', '日本'].toSorted());
+      // the capture moment stays; its local time is read in the photo's own zone
+      expect(
+        await first(sql`SELECT "fileCreatedAt","localDateTime" FROM asset WHERE id=${ctx.assetId}::uuid`),
+      ).toEqual({
+        fileCreatedAt: new Date('2020-03-04T12:34:56Z'),
+        localDateTime: new Date('2020-03-04T14:34:56Z'),
+      });
+      expect(jobs.queueAll).toHaveBeenCalledExactlyOnceWith([
+        { name: JobName.AssetExtractMetadata, data: { id: ctx.assetId } },
+      ]);
+
+      // the read that names the place changes nothing iCloud set
+      await sql`UPDATE asset_job_status SET "metadataExtractedAt"=now()+interval '1 second' WHERE "assetId"=${ctx.assetId}::uuid`.execute(
+        db,
+      );
+      await service.onAssetMetadataExtracted({ assetId: ctx.assetId, userId: ctx.ownerId });
+      expect(jobs.queueAll).toHaveBeenCalledOnce();
+    });
+
+    it('keeps what the owner changed in Frameleaf and still follows iCloud for the rest', async () => {
+      const ctx = await setup({ assetFields });
+      await service.reconcile(ctx.connectionId, ctx.ownerId);
+      // the owner rewrites the caption and removes one keyword's tag
+      await sql`UPDATE asset_exif SET description='my own words' WHERE "assetId"=${ctx.assetId}::uuid`.execute(db);
+      await sql`DELETE FROM tag_asset WHERE "assetId"=${ctx.assetId}::uuid AND "tagId"=(SELECT id FROM tag WHERE "userId"=${ctx.ownerId}::uuid AND value='Beach')`.execute(
+        db,
+      );
+
+      // in Photos: a new title, five stars, a new time zone, and keywords Beach and Lake
+      const lake = 'YnBsaXN0MDCiAQJVQmVhY2hUTGFrZQgLEQAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAW';
+      await sourceUpdate(ctx.resourceId, {
+        assetFields: {
+          ...assetFields,
+          captionEnc: enc('Sunrise'),
+          rating: { value: 5, type: 'INT64' },
+          timeZoneOffset: { value: -12_600, type: 'INT64' },
+          keywordsEnc: { value: lake, type: 'ENCRYPTED_BYTES' },
+        },
+      });
+      await service.reconcile(ctx.connectionId, ctx.ownerId);
+
+      expect(await exif(ctx.assetId)).toMatchObject({
+        description: 'my own words',
+        rating: 5,
+        timeZone: 'UTC-3:30',
+      });
+      // Beach stays removed, Lake is added, the keywords Photos dropped go
+      expect(await tags(ctx.assetId)).toEqual(['Lake']);
+      expect(await baseline(ctx.resourceId)).toMatchObject({ overridden: ['description'] });
+    });
+
+    it('leaves a value the owner had locked before the first sync, and skips 0,0 and no rating', async () => {
+      const ctx = await setup({
+        assetFields: {
+          captionEnc: enc('From Photos'),
+          locationLatitude: { value: 0, type: 'DOUBLE' },
+          locationLongitude: { value: 0, type: 'DOUBLE' },
+          rating: { value: 0, type: 'INT64' },
+        },
+      });
+      await sql`UPDATE asset_exif SET "lockedProperties"=ARRAY['description'],rating=3 WHERE "assetId"=${ctx.assetId}::uuid`.execute(
+        db,
+      );
+      await service.reconcile(ctx.connectionId, ctx.ownerId);
+      expect(await exif(ctx.assetId)).toMatchObject({
+        description: 'local caption',
+        latitude: 51,
+        longitude: -114,
+        rating: 3,
+        lockedProperties: ['description'],
+      });
+      expect(jobs.queueAll).not.toHaveBeenCalled();
+    });
   });
 });

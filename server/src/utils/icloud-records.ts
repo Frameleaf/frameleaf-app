@@ -1,5 +1,7 @@
+import { FixedOffsetZone } from 'luxon';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { readBinaryPlist } from 'src/utils/bplist.js';
 
 export type ICloudRecord = {
   recordName: string;
@@ -81,14 +83,7 @@ export function resourceFingerprint(descriptor: Record<string, unknown>): string
   return createHash('sha256').update(canonical).digest('hex');
 }
 
-export function decodedName(field: unknown): string | undefined {
-  if (!object(field) || typeof field.value !== 'string') {
-    return;
-  }
-  if (field.type === 'STRING') {
-    return field.value.normalize('NFC');
-  }
-  const encoded = field.value;
+function decodedBytes(encoded: string): Buffer | undefined {
   if (!/^[\d+/A-Za-z]*={0,2}$/.test(encoded) || encoded.length % 4 === 1) {
     return;
   }
@@ -96,7 +91,83 @@ export function decodedName(field: unknown): string | undefined {
   if (decoded.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')) {
     return;
   }
-  return decoded.toString('utf8').normalize('NFC');
+  return decoded;
+}
+
+export function decodedName(field: unknown): string | undefined {
+  if (!object(field) || typeof field.value !== 'string') {
+    return;
+  }
+  if (field.type === 'STRING') {
+    return field.value.normalize('NFC');
+  }
+  return decodedBytes(field.value)?.toString('utf8').normalize('NFC');
+}
+
+export type ICloudLocation = { latitude: number; longitude: number };
+/** FL-1953: what the owner set in Apple Photos; null where iCloud has none. */
+export type ICloudPhotoDetails = {
+  description: string | null;
+  location: ICloudLocation | null;
+  timeZone: string | null;
+  keywords: string[];
+  rating: number | null;
+};
+
+const plistOf = (field: unknown) => {
+  const value = object(field) ? field.value : undefined;
+  const bytes = typeof value === 'string' ? decodedBytes(value) : undefined;
+  return bytes && readBinaryPlist(bytes);
+};
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const validLocation = (latitude: unknown, longitude: unknown): ICloudLocation | undefined =>
+  finite(latitude) &&
+  finite(longitude) &&
+  Math.abs(latitude) <= 90 &&
+  Math.abs(longitude) <= 180 &&
+  (latitude !== 0 || longitude !== 0)
+    ? { latitude, longitude }
+    : undefined;
+
+/**
+ * FL-1953: the details Photos keeps in its own database rather than the file, from the CPLAsset fields
+ * stored as `assetFields` (field names and encodings as icloudpd and pyicloud read them).
+ */
+export function iCloudPhotoDetails(fields: unknown): ICloudPhotoDetails | undefined {
+  if (!object(fields)) {
+    return;
+  }
+  const text = (key: string) => decodedName(fields[key])?.trim() || undefined;
+  const title = text('captionEnc');
+  const caption = text('extendedDescEnc');
+  const plistLocation = [plistOf(fields.locationV2Enc), plistOf(fields.locationEnc)]
+    .filter(object)
+    .map((value) => validLocation(value.lat, value.lon))
+    .find(Boolean);
+  const offset = valueOf(fields, 'timeZoneOffset');
+  // whole minutes, within the ±18 hours a UTC offset can be
+  const minutes = finite(offset) && offset % 60 === 0 && Math.abs(offset) <= 64_800 ? offset / 60 : undefined;
+  const keywords = plistOf(fields.keywordsEnc);
+  const rating = valueOf(fields, 'rating');
+  return {
+    description: [title, caption].filter(Boolean).join('\n') || null,
+    location:
+      plistLocation ?? validLocation(valueOf(fields, 'locationLatitude'), valueOf(fields, 'locationLongitude')) ?? null,
+    // the form metadata extraction stores: UTC+0, UTC+2, UTC-3:30
+    timeZone: minutes === undefined ? null : minutes === 0 ? 'UTC+0' : FixedOffsetZone.instance(minutes).name,
+    keywords: Array.isArray(keywords)
+      ? [
+          ...new Set(
+            keywords
+              .filter((keyword): keyword is string => typeof keyword === 'string')
+              .map((keyword) => keyword.normalize('NFC').trim())
+              .filter((keyword) => keyword && !keyword.includes('\0')),
+          ),
+        ]
+      : [],
+    // 0 is "no rating"
+    rating: finite(rating) && Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null,
+  };
 }
 
 function mediaType(uti: unknown): 'IMAGE' | 'VIDEO' | undefined {

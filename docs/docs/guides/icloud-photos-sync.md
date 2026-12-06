@@ -98,7 +98,17 @@ A complete source inventory can remove a membership managed by that connection. 
 
 Favorites, hidden status, and capture dates are supported. Metadata locks and tracked local changes remain authoritative; missing source data does not erase destination values. On the first sync of an existing asset, a source favorite can replace Frameleaf's default false value because an earlier untracked manual false cannot be distinguished from that default. Later comparisons use the saved sync history.
 
-Source captions, locations, and timezone fields are not imported. Existing extracted or locally entered values are preserved. Unhiding a photo in Apple does not automatically remove a Frameleaf privacy choice.
+Details you set in Apple Photos come across too, even though Photos keeps them outside the file:
+
+- the title and caption, as the description (title on the first line, caption below)
+- a location you added or changed; Frameleaf then names the place from it
+- the time zone from **Adjust Date & Time**, so the photo shows the local time it was taken
+- keywords, as tags
+- the star rating
+
+A detail you change in Frameleaf stays yours: later changes to it in Apple Photos no longer replace it, while the other details keep following iCloud. A keyword tag you remove in Frameleaf is not added again. A detail you had locked in Frameleaf before the first sync is kept, and a detail iCloud has never had leaves the file's own value in place.
+
+Unhiding a photo in Apple does not automatically remove a Frameleaf privacy choice.
 
 ## Monitor, pause, and resume
 

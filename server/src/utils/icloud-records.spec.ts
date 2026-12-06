@@ -1,4 +1,5 @@
 import {
+  iCloudPhotoDetails,
   ICloudRecord,
   parseICloudAlbum,
   resourceFingerprint,
@@ -196,5 +197,73 @@ describe('iCloud raw record normalization', () => {
     expect(parseICloudAlbum({ ...album, fields: { albumNameEnc: { type: 'STRING', value: 'Café' } } })?.name).toBe(
       'Café',
     );
+  });
+});
+
+describe('iCloud photo details (FL-1953)', () => {
+  const enc = (text: string) => ({ value: Buffer.from(text).toString('base64'), type: 'ENCRYPTED_BYTES' });
+  // binary plists: { lat: 51.0447, lon: -114.0719, alt, speed, timestamp } and ['Beach', 'Été', '日本', …]
+  const location = {
+    value:
+      'YnBsaXN0MDDVAQIDBAUGBwgJClNhbHRTbGF0U2xvblVzcGVlZFl0aW1lc3RhbXAjQJBWAAAAAAAjQEmFuLrHEMsjwFyEmgJ1JUYjAAAAAAAAAAAjQcdstEAgAAAIExcbHyUvOEFKUwAAAAAAAAEBAAAAAAAAAAsAAAAAAAAAAAAAAAAAAABc',
+    type: 'ENCRYPTED_BYTES',
+  };
+  const keywords = {
+    value:
+      'YnBsaXN0MDCkAQIDBFVCZWFjaGMAyQB0AOliZeVnLF8QHWEga2V5d29yZCBsb25nZXIgdGhhbiBmaWZ0ZWVuCA0TGh8AAAAAAAABAQAAAAAAAAAFAAAAAAAAAAAAAAAAAAAAPw==',
+    type: 'ENCRYPTED_BYTES',
+  };
+
+  it('reads every field', () => {
+    expect(
+      iCloudPhotoDetails({
+        captionEnc: enc('Sunset'),
+        extendedDescEnc: enc('Over the bay'),
+        locationV2Enc: location,
+        timeZoneOffset: field(19_800),
+        keywordsEnc: keywords,
+        rating: field(4),
+      }),
+    ).toEqual({
+      description: 'Sunset\nOver the bay',
+      location: { latitude: 51.0447, longitude: -114.0719 },
+      timeZone: 'UTC+5:30',
+      keywords: ['Beach', 'Été', '日本', 'a keyword longer than fifteen'],
+      rating: 4,
+    });
+  });
+
+  it('uses whichever of title and caption exists', () => {
+    expect(iCloudPhotoDetails({ captionEnc: enc('Only a title') })?.description).toBe('Only a title');
+    expect(iCloudPhotoDetails({ extendedDescEnc: enc('Only a caption') })?.description).toBe('Only a caption');
+    expect(iCloudPhotoDetails({ captionEnc: enc('  ') })?.description).toBeNull();
+  });
+
+  it('falls back from locationV2Enc to locationEnc to the plain coordinate fields', () => {
+    expect(iCloudPhotoDetails({ locationEnc: location })?.location).toEqual({ latitude: 51.0447, longitude: -114.0719 });
+    expect(
+      iCloudPhotoDetails({ locationV2Enc: enc('not a plist'), locationLatitude: field(-33.86), locationLongitude: field(151.2) })
+        ?.location,
+    ).toEqual({ latitude: -33.86, longitude: 151.2 });
+  });
+
+  it('ignores 0,0, out-of-range places, odd offsets and a rating of 0', () => {
+    expect(
+      iCloudPhotoDetails({
+        locationLatitude: field(0),
+        locationLongitude: field(0),
+        timeZoneOffset: field(61),
+        rating: field(0),
+      }),
+    ).toEqual({ description: null, location: null, timeZone: null, keywords: [], rating: null });
+    expect(iCloudPhotoDetails({ locationLatitude: field(91), locationLongitude: field(10) })?.location).toBeNull();
+    expect(iCloudPhotoDetails({ timeZoneOffset: field(0) })?.timeZone).toBe('UTC+0');
+    expect(iCloudPhotoDetails({ timeZoneOffset: field(-25_200) })?.timeZone).toBe('UTC-7');
+    expect(iCloudPhotoDetails(undefined)).toBeUndefined();
+  });
+
+  it('keeps every field through sanitizing', () => {
+    const fields = { captionEnc: enc('t'), locationV2Enc: location, keywordsEnc: keywords, timeZoneOffset: field(0) };
+    expect(sanitizeICloudFields(fields)).toEqual(fields);
   });
 });
