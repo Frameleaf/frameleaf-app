@@ -1,6 +1,11 @@
 import { ICloudConfigSchema } from 'src/dtos/icloud-sync.dto.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
-import { ICloudAlbumRepository, mergeICloudAlbum } from 'src/repositories/icloud-album.repository.js';
+import {
+  ICloudAlbumRepository,
+  iCloudPresentation,
+  mergeICloudAlbum,
+  mergeICloudPresentation,
+} from 'src/repositories/icloud-album.repository.js';
 import { scriptedKysely } from 'test/scripted-kysely.js';
 
 describe('manual album membership ownership', () => {
@@ -128,5 +133,56 @@ describe('iCloud membership serialization', () => {
       parentId: 'remote-parent',
       state: { appliedName: 'remote', appliedParentId: 'remote-parent' },
     });
+  });
+});
+
+describe('iCloud album order, sort and cover (FL-1952)', () => {
+  const sort = (sortType: number, sortAscending?: number) => ({
+    sortType: { value: sortType },
+    ...(sortAscending !== undefined && { sortAscending: { value: sortAscending } }),
+  });
+
+  it('maps manual, date and unsupported sorts, the sibling rank and the cover', () => {
+    expect(iCloudPresentation(sort(0), 2, 'cover')).toEqual({
+      sortOrder: 2,
+      isCustomOrder: true,
+      albumThumbnailAssetId: 'cover',
+    });
+    expect(iCloudPresentation(sort(1, 1), 0, null)).toEqual({ sortOrder: 0, isCustomOrder: false, order: 'asc' });
+    expect(iCloudPresentation(sort(1, 0), 0, null)).toEqual({ sortOrder: 0, isCustomOrder: false, order: 'desc' });
+    // import date, title, custom and unknown keep Frameleaf's default sort
+    for (const type of [2, 3, 5, 100, 42]) {
+      expect(iCloudPresentation(sort(type, 1), 1, null)).toEqual({ sortOrder: 1 });
+    }
+    expect(iCloudPresentation(undefined, 0, null)).toEqual({ sortOrder: 0 });
+  });
+
+  it('follows iCloud until the user changes a value, then keeps theirs', () => {
+    const current = { sortOrder: null, order: 'desc', isCustomOrder: false, albumThumbnailAssetId: 'auto' };
+    const incoming = { sortOrder: 1, isCustomOrder: true, albumThumbnailAssetId: 'cover' };
+    // never applied: iCloud's values go in and are recorded
+    const first = mergeICloudPresentation(current, incoming, {});
+    expect(first.changes).toEqual(incoming);
+    expect(first.state).toEqual({ appliedSortOrder: 1, appliedCustomOrder: true, appliedCover: 'cover' });
+
+    // untouched since: a new iCloud cover and order follow
+    const untouched = { ...current, ...incoming };
+    expect(
+      mergeICloudPresentation(untouched, { ...incoming, sortOrder: 0, albumThumbnailAssetId: 'new' }, first.state)
+        .changes,
+    ).toEqual({ sortOrder: 0, albumThumbnailAssetId: 'new' });
+
+    // the user picked a cover and moved the album: both stay, and the baseline is not moved
+    const edited = { ...untouched, sortOrder: 5, albumThumbnailAssetId: 'mine' };
+    const kept = mergeICloudPresentation(
+      edited,
+      { ...incoming, sortOrder: 0, albumThumbnailAssetId: 'new' },
+      first.state,
+    );
+    expect(kept.changes).toEqual({});
+    expect(kept.state).toEqual(first.state);
+
+    // a value iCloud does not set (an unsupported sort) is left alone
+    expect(mergeICloudPresentation(current, { sortOrder: 0 }, {}).changes).toEqual({ sortOrder: 0 });
   });
 });
