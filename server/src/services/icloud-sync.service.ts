@@ -1318,6 +1318,10 @@ export class ICloudSyncService {
   ): Promise<Pick<ListingFetch, 'sessionContent' | 'result'>> {
     let sessionContent: string | undefined;
     try {
+      // FL-1951: a bridge from before nested albums lists the root for any albumId, so it is asked first
+      if (request.kind === 'albums' && request.albumId && (await this.transport.capabilities()).nestedAlbums !== true) {
+        return { result: { unsupported: true } };
+      }
       const lookup = request.kind === 'lookup';
       if (lookup && (await this.transport.capabilities()).lookup !== true) {
         return { result: { unsupported: true } };
@@ -1403,6 +1407,11 @@ export class ICloudSyncService {
           }
           const response = answer.response;
           encryptedSession = answer.session;
+          // Never use a folder's listing from a bridge that doesn't say it filters by folder: it would be the root again.
+          if (kind === 'albums' && albumId && response.capabilities?.nestedAlbums !== true) {
+            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            return false;
+          }
           if (recordIds) {
             const gone = response.records.flatMap((record) => {
               const { serverErrorCode, fields, recordName } = record as typeof record & { serverErrorCode?: string };
@@ -1444,6 +1453,14 @@ export class ICloudSyncService {
               break;
             }
             case 'albums': {
+              // a folder's child without its own parentId still belongs to the folder it was listed under
+              if (albumId) {
+                records = records.map((record) =>
+                  record.fields?.parentId
+                    ? record
+                    : { ...record, fields: { ...record.fields, parentId: { value: albumId } } },
+                );
+              }
               await this.repository.saveAlbums(current.id, libraryKey, records, db);
 
               break;
@@ -1501,6 +1518,18 @@ export class ICloudSyncService {
             if (!(await page('albums', `albums:${libraryKey}`, libraryKey, library))) {
               return false;
             }
+            // FL-1951: the root listing holds only top-level albums and folders; each folder's children are listed
+            // with its own checkpoint. Every pass re-reads the inventory, so a folder found inside one is listed on
+            // the next pass, level by level, until every known folder is listed. A failure fails the run like any page.
+            for (const folder of inventory.albums) {
+              if (folder.libraryId !== libraryKey || !folder.folder) {
+                continue;
+              }
+              const sourceId = folder.id.slice(libraryKey.length + 1);
+              if (!(await page('albums', `albums:${folder.id}`, libraryKey, library, sourceId))) {
+                return false;
+              }
+            }
             if (!(await page('assets', `assets:${libraryKey}`, libraryKey, library))) {
               return false;
             }
@@ -1516,7 +1545,8 @@ export class ICloudSyncService {
               return false;
             }
             for (const album of inventory.albums) {
-              if (album.libraryId !== libraryKey) {
+              // a folder has no photos of its own in iCloud, so it is never asked for any
+              if (album.libraryId !== libraryKey || album.folder) {
                 continue;
               }
               if (current.config.albums.length > 0 && !current.config.albums.includes(album.id)) {
