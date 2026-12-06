@@ -70,7 +70,6 @@ import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { executionDelay } from 'src/utils/execution-signal.js';
 import { maskAppleAccount } from 'src/utils/icloud-identity.js';
 import { hasWeeklyAuthorityInput, isPrivateICloudOperation } from 'src/utils/icloud-weekly.js';
-import { ICLOUD_SMART_ALBUM_KINDS, type ICloudSmartAlbum } from 'src/utils/media-kinds.js';
 import { isActiveMediaOperation } from 'src/utils/media-operation.js';
 import { canonicalJson } from 'src/utils/studio-project.js';
 
@@ -175,7 +174,6 @@ type ListingRequest = {
   scope: string;
   library?: ICloudLibrary;
   albumId?: string;
-  smartAlbum?: ICloudSmartAlbum;
   cursor: unknown;
   session: string;
 };
@@ -1320,10 +1318,6 @@ export class ICloudSyncService {
   ): Promise<Pick<ListingFetch, 'sessionContent' | 'result'>> {
     let sessionContent: string | undefined;
     try {
-      // FL-1289: a bridge from before smart albums refuses the field, so it is asked what it supports first
-      if (request.smartAlbum && (await this.transport.capabilities()).smartAlbums !== true) {
-        return { result: { unsupported: true } };
-      }
       const lookup = request.kind === 'lookup';
       if (lookup && (await this.transport.capabilities()).lookup !== true) {
         return { result: { unsupported: true } };
@@ -1335,7 +1329,6 @@ export class ICloudSyncService {
         kind: request.kind,
         library: request.library,
         albumId: request.albumId,
-        smartAlbum: request.smartAlbum,
         ...(lookup ? { recordIds: request.cursor as string[] } : { cursor: request.cursor }),
       });
       return {
@@ -1364,7 +1357,6 @@ export class ICloudSyncService {
           libraryKey: string,
           library?: ICloudLibrary,
           albumId?: string,
-          smartAlbum?: ICloudSmartAlbum,
           recordIds?: string[],
         ): Promise<boolean> => {
           // a lookup has no checkpoint: the suspects it asks about are its cursor
@@ -1377,7 +1369,6 @@ export class ICloudSyncService {
             scope,
             library,
             albumId,
-            smartAlbum,
             cursor: recordIds ?? checkpoint?.cursor,
             session: encryptedSession,
           };
@@ -1408,23 +1399,10 @@ export class ICloudSyncService {
             return false;
           }
           if ('error' in answer) {
-            const error = answer.error;
-            // ponytail: kinds are an extra, so Apple refusing a smart album (or the bridge failing on one)
-            // skips it for this run instead of failing the sync; the next run asks again.
-            // the bridge supports smart albums here, so invalid_request (session, cursor) stays visible
-            if (!smartAlbum || !(error instanceof ICloudTransportError && error.code === 'icloud_transport_failed')) {
-              throw error;
-            }
-            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
-            return false;
+            throw answer.error;
           }
           const response = answer.response;
           encryptedSession = answer.session;
-          // Never use a smart album page from a bridge that doesn't say it lists them.
-          if (smartAlbum && response.capabilities?.smartAlbums !== true) {
-            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
-            return false;
-          }
           if (recordIds) {
             const gone = response.records.flatMap((record) => {
               const { serverErrorCode, fields, recordName } = record as typeof record & { serverErrorCode?: string };
@@ -1443,7 +1421,7 @@ export class ICloudSyncService {
             return false;
           }
           let records = response.records;
-          switch (smartAlbum ? 'memberships' : kind) {
+          switch (kind) {
             case 'libraries': {
               records = records.map((raw) => {
                 const zone = raw as unknown as ICloudLibrary;
@@ -1479,18 +1457,12 @@ export class ICloudSyncService {
               await this.repository.saveMembershipPage(
                 current.id,
                 libraryKey,
-                smartAlbum ? `smart:${smartAlbum}` : albumId!,
+                albumId!,
                 records,
                 snapshotId,
                 response.complete,
                 db,
               );
-              // A smart album page carries full CPLAsset/CPLMaster records; only its memberships are kept,
-              // so it never overwrites the library inventory's own copies.
-              if (smartAlbum) {
-                records = [];
-              }
-
               break;
             }
             // No default
@@ -1504,7 +1476,7 @@ export class ICloudSyncService {
             response.complete,
             db,
           );
-          if ((kind === 'assets' || kind === 'changes') && !smartAlbum && library) {
+          if ((kind === 'assets' || kind === 'changes') && library) {
             // FL-1685: this page's photos go in line for download now, not after the whole library is listed
             const assets = records.filter((record) => record.recordType === 'CPLAsset' && !record.deleted);
             await this.repository.materializeEarly(
@@ -1539,18 +1511,9 @@ export class ICloudSyncService {
             const missing = await this.repository.missingRecords(current.id, libraryKey, db);
             if (
               missing.length > 0 &&
-              !(await page('lookup', `lookup:${libraryKey}`, libraryKey, library, undefined, undefined, missing))
+              !(await page('lookup', `lookup:${libraryKey}`, libraryKey, library, undefined, missing))
             ) {
               return false;
-            }
-            // FL-1289: iCloud's Media Types smart albums, recorded as memberships of a reserved `smart:` album
-            // (no icloud_album row, so album reconciliation never sees them) and added to the photo's kinds.
-            for (const smartAlbum of Object.keys(ICLOUD_SMART_ALBUM_KINDS) as ICloudSmartAlbum[]) {
-              if (
-                !(await page('assets', `smart:${libraryKey}:${smartAlbum}`, libraryKey, library, undefined, smartAlbum))
-              ) {
-                return false;
-              }
             }
             for (const album of inventory.albums) {
               if (album.libraryId !== libraryKey) {

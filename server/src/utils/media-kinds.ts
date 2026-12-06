@@ -16,30 +16,50 @@ export const MEDIA_KINDS = [
   'selfie',
   'screenshot',
   'screen-recording',
-  // FL-1289: a Live Photo effect; the file never shows it, only iCloud's Long Exposure smart album does
+  // FL-1289: a Live Photo effect; the file never shows it, only iCloud's Long Exposure Media Type does
   'long-exposure',
 ] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
-
-/**
- * FL-1289: the iCloud Media Types smart albums the sync lists (the bridge's allowlist), and the kind each
- * one means. Time-lapse and long exposure never show in an iPhone file; the rest confirm what it shows.
- * iCloud's web API has no Cinematic or Spatial smart album, and bursts come from the file's BurstUUID.
- */
-export const ICLOUD_SMART_ALBUM_KINDS = {
-  TIMELAPSE: 'time-lapse',
-  SLOMO: 'slow-motion',
-  PANORAMA: 'panorama',
-  SCREENSHOT: 'screenshot',
-  DEPTH: 'portrait',
-  EXPOSURE: 'long-exposure',
-} as const satisfies Record<string, MediaKind>;
-export type ICloudSmartAlbum = keyof typeof ICLOUD_SMART_ALBUM_KINDS;
 
 /** `MEDIA_KINDS` order, duplicates and anything unknown dropped. */
 export const sortMediaKinds = (kinds: Iterable<unknown>): MediaKind[] => {
   const set = new Set(kinds);
   return MEDIA_KINDS.filter((kind) => set.has(kind));
+};
+
+// FL-1955: CPLAsset fields that carry iCloud's Media Types (rclone's classifySmartAlbums mapping).
+const ICLOUD_SUBTYPE_KINDS: Record<number, MediaKind> = { 1: 'panorama', 100: 'slow-motion', 101: 'time-lapse' };
+const ICLOUD_SUBTYPE_V2_SCREENSHOT = 3;
+const ICLOUD_RENDER_PORTRAIT = 2;
+const ICLOUD_RENDER_LONG_EXPOSURE = 4;
+
+/**
+ * FL-1955: the kinds iCloud's Media Types smart albums give a photo, read from its raw CPLAsset fields
+ * (`{ assetSubtype: { value: 100 } }`) instead of listing six smart albums every run. Time-lapse and long
+ * exposure never show in an iPhone file; the rest confirm what it shows.
+ */
+export const icloudMediaKinds = (fields: Record<string, unknown> | null | undefined): MediaKind[] => {
+  const int = (key: string): number => {
+    const field = fields?.[key];
+    const value = field && typeof field === 'object' ? (field as { value?: unknown }).value : undefined;
+    return typeof value === 'number' && Number.isInteger(value) ? value : 0;
+  };
+  const kinds: MediaKind[] = [];
+  const subtype = ICLOUD_SUBTYPE_KINDS[int('assetSubtype')];
+  if (subtype) {
+    kinds.push(subtype);
+  }
+  if (int('assetSubtypeV2') === ICLOUD_SUBTYPE_V2_SCREENSHOT) {
+    kinds.push('screenshot');
+  }
+  const render = int('adjustmentRenderType');
+  if (render & ICLOUD_RENDER_PORTRAIT) {
+    kinds.push('portrait');
+  }
+  if (render & ICLOUD_RENDER_LONG_EXPOSURE) {
+    kinds.push('long-exposure');
+  }
+  return sortMediaKinds(kinds);
 };
 
 /** Tags read as numbers rather than exiftool's printed labels, so the checks below compare codes. */

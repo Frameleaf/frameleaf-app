@@ -1,5 +1,5 @@
 import { AssetType } from 'src/enum.js';
-import { ICLOUD_SMART_ALBUM_KINDS, detectMediaKinds, isMediaKind, sortMediaKinds } from 'src/utils/media-kinds.js';
+import { detectMediaKinds, icloudMediaKinds, sortMediaKinds } from 'src/utils/media-kinds.js';
 
 const image = { type: AssetType.Image, originalFileName: 'IMG_0001.HEIC', width: 4032, height: 3024 };
 const video = { type: AssetType.Video, originalFileName: 'IMG_0002.MOV', fps: 30 };
@@ -119,12 +119,43 @@ describe('detectMediaKinds', () => {
     expect(detectMediaKinds({ AndroidCaptureFPS: ['240'] }, { ...video, fps: 30 })).toEqual(['slow-motion']);
   });
 
-  it('maps every iCloud smart album to a kind and sorts kinds in list order (FL-1289)', () => {
-    expect(Object.values(ICLOUD_SMART_ALBUM_KINDS).every((kind) => isMediaKind(kind))).toBe(true);
+  it('sorts kinds in list order (FL-1289)', () => {
     expect(sortMediaKinds(['long-exposure', 'portrait', 'nonsense', 'portrait', 'slow-motion'])).toEqual([
       'slow-motion',
       'portrait',
       'long-exposure',
     ]);
+  });
+});
+
+// FL-1955: the same cases as rclone's TestClassifySmartAlbums (backend/iclouddrive/api/photos_test.go), with each
+// Media Types smart album the sync used to list given as the kind it meant.
+describe('icloudMediaKinds', () => {
+  const asset = (subtype: number, subtypeV2: number, render?: number) => ({
+    assetSubtype: { value: subtype, type: 'INT64' },
+    assetSubtypeV2: { value: subtypeV2, type: 'INT64' },
+    ...(render !== undefined && { adjustmentRenderType: { value: render, type: 'INT64' } }),
+    isFavorite: { value: 0, type: 'INT64' },
+  });
+
+  it.each([
+    ['regular photo', asset(0, 0), []],
+    ['screenshot (SCREENSHOT)', asset(0, 3), ['screenshot']],
+    ['slo-mo (SLOMO)', asset(100, 0), ['slow-motion']],
+    ['time-lapse (TIMELAPSE)', asset(101, 0), ['time-lapse']],
+    ['panorama (PANORAMA)', asset(1, 0), ['panorama']],
+    ['live photo', asset(0, 2), []],
+    ['portrait (DEPTH)', asset(0, 0, 2), ['portrait']],
+    ['long exposure (EXPOSURE)', asset(0, 2, 4), ['long-exposure']],
+    ['portrait and long exposure', asset(0, 0, 6), ['portrait', 'long-exposure']],
+    ['no fields', {}, []],
+    ['unexpected shapes', { assetSubtype: 100, assetSubtypeV2: { value: '3' }, adjustmentRenderType: null }, []],
+  ])('%s', (_name, fields, expected) => {
+    expect(icloudMediaKinds(fields)).toEqual(expected);
+  });
+
+  it('reads nothing from missing fields', () => {
+    expect(icloudMediaKinds(null)).toEqual([]);
+    expect(icloudMediaKinds(undefined)).toEqual([]);
   });
 });
