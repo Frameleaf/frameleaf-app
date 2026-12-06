@@ -42,7 +42,7 @@ export const icloudMediaKinds = (fields: Record<string, unknown> | null | undefi
   const int = (key: string): number => {
     const field = fields?.[key];
     const value = field && typeof field === 'object' ? (field as { value?: unknown }).value : undefined;
-    return typeof value === 'number' && Number.isInteger(value) ? value : 0;
+    return Number.isSafeInteger(value) ? (value as number) : 0;
   };
   const kinds: MediaKind[] = [];
   const subtype = ICLOUD_SUBTYPE_KINDS[int('assetSubtype')];
