@@ -64,7 +64,7 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { Route } from '$lib/route';
-  import { foldersColumnsFit, foldersStore, foldersView } from '$lib/stores/folders.svelte';
+  import { FOLDER_FILES_PAGE, foldersColumnsFit, foldersStore, foldersView } from '$lib/stores/folders.svelte';
   import { navigateToAsset } from '$lib/utils/asset-utils';
   import { handleError } from '$lib/utils/handle-error';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
@@ -299,7 +299,12 @@
   let changed = $state<Record<string, AssetResponseDto>>({});
   // FL-1907: the folder's files are read a page at a time, in name order; the store holds the pages read so far
   const loaded = $derived(foldersStore.cachedFiles(path) ?? assets);
-  const complete = $derived(assetsFailed || assetsDeferred || foldersStore.isComplete(path));
+  // while a refresh has let the store's pages go, the page's own first page says whether more are to come
+  const complete = $derived(
+    assetsFailed ||
+      assetsDeferred ||
+      (foldersStore.cachedFiles(path) ? foldersStore.isComplete(path) : assets.length < FOLDER_FILES_PAGE),
+  );
   /**
    * The folder's file count while pages are still to come: the tree's, less what left it here. Only files
    * of this folder's pages count, so a removal elsewhere, or one a fresh read already left out, is not taken off.
@@ -308,6 +313,13 @@
   /** Whether the read finished: for `all`, with every file of the folder read. */
   const readMore = async (all = false): Promise<boolean> => {
     try {
+      if (!foldersStore.cachedFiles(path)) {
+        // let go by a refresh whose tree read failed: read the folder's first page again, then on from it
+        await foldersStore.fetchAssetsByPath(path);
+        if (!all) {
+          return true;
+        }
+      }
       if (all) {
         return await foldersStore.loadAllByPath(path);
       }
@@ -591,7 +603,12 @@
                 // every file of the folder, not only the pages read so far: the selection is left as it was when
                 // a page failed, the folder was read afresh meanwhile, or another folder was opened
                 const asked = path;
-                if (!(await readMore(true)) || path !== asked || !foldersStore.isComplete(asked)) {
+                if (
+                  !(await readMore(true)) ||
+                  path !== asked ||
+                  !foldersStore.cachedFiles(asked) ||
+                  !foldersStore.isComplete(asked)
+                ) {
                   return;
                 }
                 librarySession.selectAll(files.map((asset) => asset.id));

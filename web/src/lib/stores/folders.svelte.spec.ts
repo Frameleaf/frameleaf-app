@@ -183,6 +183,26 @@ describe('foldersStore', () => {
     expect(ids).not.toContain(`file-${FOLDER_FILES_PAGE - 1}`);
   });
 
+  it('reads on to the end when the last files read are gone and the folder is read again from its start (FL-1907)', async () => {
+    const page = (from: number) =>
+      Array.from({ length: FOLDER_FILES_PAGE }, (_, index) => ({ id: `file-${from + index}` }) as AssetResponseDto);
+    vi.mocked(getAssetsByOriginalPath)
+      .mockResolvedValueOnce(page(0))
+      // the last four files read are gone: three earlier starts find nothing after them
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      // read from the start, a full page again, then the rest
+      .mockResolvedValueOnce(page(1000))
+      .mockResolvedValueOnce([{ id: 'last' } as AssetResponseDto]);
+    await foldersStore.fetchAssetsByPath('/a');
+
+    await expect(foldersStore.loadAllByPath('/a')).resolves.toBe(true);
+    expect(foldersStore.cachedFiles('/a')?.at(-1)?.id).toBe('last');
+    expect(foldersStore.isComplete('/a')).toBe(true);
+  });
+
   it('says whether Select all found the whole folder (FL-1907)', async () => {
     vi.mocked(getAssetsByOriginalPath).mockResolvedValueOnce([{ id: 'only' } as AssetResponseDto]);
     await foldersStore.fetchAssetsByPath('/small');

@@ -204,9 +204,13 @@ class FoldersStore {
    */
   async loadAllByPath(path: string): Promise<boolean> {
     while (!this.isComplete(path)) {
-      const before = this.cachedFiles(path)?.length;
+      // progress is a new last file, not only more files: a read from the folder's start after the last files
+      // read were deleted replaces a full page with another one
+      const before = this.cachedFiles(path);
+      const [length, last] = [before?.length, before?.at(-1)?.id];
       await this.loadMoreByPath(path);
-      if (this.cachedFiles(path)?.length === before && !this.isComplete(path)) {
+      const after = this.cachedFiles(path);
+      if (after?.length === length && after?.at(-1)?.id === last && !this.isComplete(path)) {
         // the folder was read afresh or let go meanwhile; whoever shows it asks again
         return false;
       }

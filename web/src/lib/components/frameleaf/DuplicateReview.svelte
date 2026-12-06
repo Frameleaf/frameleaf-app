@@ -538,9 +538,9 @@
 
   const keepBestEverywhere = async () => {
     bulkOpen = false;
-    // the search and lane the owner confirmed: one changed while the rest was read asks again, so the groups
-    // decided are never more than the ones confirmed
-    const confirmed = { query, lane, filter };
+    // the search, lane and count the owner confirmed: any of them changed while the rest was read (a search
+    // finds more groups in later pages) asks again, so the groups decided are never more than the ones confirmed
+    const confirmed = { query, lane, filter, count: bestSummary.count };
     // FL-1907: every group it counts, not only the pages read so far. A read that failed shows its error; one
     // a refresh cut short asks again, with the counts as they now stand.
     if (!(await readAll())) {
@@ -550,7 +550,12 @@
       }
       return;
     }
-    if (query !== confirmed.query || lane !== confirmed.lane || filter !== confirmed.filter) {
+    if (
+      query !== confirmed.query ||
+      lane !== confirmed.lane ||
+      filter !== confirmed.filter ||
+      bestTargets.length !== confirmed.count
+    ) {
       bulkOpen = true;
       return;
     }
