@@ -32,6 +32,7 @@ import {
 import { DB } from 'src/schema/index.js';
 import { anyUuid, asUuid, withHiddenContentFilter } from 'src/utils/database.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { clearICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { getLockedOwnerId, isLocked, isNotLocked } from 'src/utils/locked.js';
 import { resendSharedDetails } from 'src/utils/shared-details.js';
 import {
@@ -608,6 +609,12 @@ export class TrashRepository {
       .set(changes)
       .returning('asset.id')
       .execute();
+    if (target === AssetStatus.Active) {
+      await clearICloudSuccessor(
+        trx,
+        updated.map((row) => row.id),
+      );
+    }
     return updated.map((row) => row.id);
   }
   /** Restores chosen items that are still in the trash, and says which ones actually were. */
@@ -636,6 +643,7 @@ export class TrashRepository {
       .returning('id')
       .execute();
     const restoredIds = restored.map(({ id }) => id);
+    await clearICloudSuccessor(this.db, restoredIds);
     await resendSharedDetails(this.db, restoredIds);
     return restoredIds;
   }
