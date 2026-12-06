@@ -3204,7 +3204,9 @@ export class AssetRepository {
             .leftJoin('stack', (join) =>
               join.onRef('stack.id', '=', 'asset.stackId').onRef('stack.primaryAssetId', '=', 'asset.id'),
             )
-            .where((eb) => eb.or([eb('asset.stackId', 'is', null), eb(eb.table('stack'), 'is not', null)])),
+            // FL-1948: the joined stack's id, never the whole row: `stack IS NOT NULL` is false while any column
+            // is null (a manual stack's `autoVersion`), which left every stack out of the month counts
+            .where((eb) => eb.or([eb('asset.stackId', 'is', null), eb('stack.id', 'is not', null)])),
         )
         .$if(!!options.userIds, (qb) =>
           qb.where((eb) => {
