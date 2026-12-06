@@ -190,7 +190,12 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
     // The page's heading is the settings host's; Advanced names itself under the Everyday | Advanced switch.
     expect(screen.getByRole('button', { name: 'Advanced', pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Every task' })).toBeInTheDocument();
-    for (const label of ['Resume the one you paused', 'Pause everything', 'Search and recognition tasks', 'Create a job']) {
+    for (const label of [
+      'Resume the one you paused',
+      'Pause everything',
+      'Search and recognition tasks',
+      'Create a job',
+    ]) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
     // How many run at once edits the settings draft, so it waits for the settings to load.

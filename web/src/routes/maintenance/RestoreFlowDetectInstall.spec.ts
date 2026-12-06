@@ -55,7 +55,9 @@ it('drops the earlier result and offers a retry after a session change drops a r
   pending.reject(new Error('Offline'));
   const retry = await screen.findByRole('button', { name: 'frameleaf_error_retry' });
   expect(retry).toBeEnabled();
-  expect(screen.queryByText(/frameleaf_maintenance_restore_folder_upload \(maintenance_restore_library_folder_pass\)/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/frameleaf_maintenance_restore_folder_upload \(maintenance_restore_library_folder_pass\)/),
+  ).not.toBeInTheDocument();
   expect(handleError).not.toHaveBeenCalled();
 });
 

@@ -315,14 +315,7 @@ const MENU_SECTIONS: ViewerMenuSection[] = [
   {
     id: 'fix',
     labelKey: 'frameleaf_viewer_section_fix',
-    items: [
-      'repair-photo',
-      'split-scan',
-      'refresh-faces',
-      'refresh-metadata',
-      'refresh-thumbnails',
-      'refresh-encoded',
-    ],
+    items: ['repair-photo', 'split-scan', 'refresh-faces', 'refresh-metadata', 'refresh-thumbnails', 'refresh-encoded'],
   },
   {
     id: 'viewer',
