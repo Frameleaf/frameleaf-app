@@ -1772,7 +1772,7 @@ export class ICloudSyncRepository {
       // a relation changed twice on one page ends as its later change
       const relations = new Map<string, NonNullable<ReturnType<typeof parseICloudRelation>>>();
       for (const record of records) {
-        const relation = parseICloudRelation(record);
+        const relation = parseICloudRelation({ ...record, fields: record.fields ?? {} });
         if (relation) {
           relations.set(`${relation.sourceAlbumId}\n${relation.sourceAssetId}`, relation);
         }
