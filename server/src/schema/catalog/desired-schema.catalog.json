@@ -62165,6 +62165,99 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "face_folder_exclusion",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "face_folder_exclusion",
+          "nullable": false,
+          "isArray": false,
+          "default": "gen_random_uuid()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "face_folder_exclusion",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "pathPrefix",
+          "tableName": "face_folder_exclusion",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "face_folder_exclusion",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "face_folder_exclusion_pathPrefix_check",
+          "definition": "CHECK ((\"pathPrefix\" ~~ '/_%/'::text))",
+          "tableName": "face_folder_exclusion",
+          "expression": "((\"pathPrefix\" ~~ '/_%/'::text))",
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "face_folder_exclusion_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "face_folder_exclusion",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "face_folder_exclusion_ownerId_pathPrefix_key",
+          "definition": "UNIQUE (\"ownerId\", \"pathPrefix\")",
+          "tableName": "face_folder_exclusion",
+          "columnNames": [
+            "ownerId",
+            "pathPrefix"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "face_folder_exclusion_ownerId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "face_folder_exclusion",
+          "columnNames": [
+            "ownerId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [
