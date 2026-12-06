@@ -419,7 +419,7 @@ describe(StudioEditorImportService.name, () => {
       operationId,
       claimToken,
       expect.objectContaining({ errorCode: 'studio_editor_import_refused' }),
-      { retry: false },
+      { retry: false, resumable: true },
     );
   });
 
