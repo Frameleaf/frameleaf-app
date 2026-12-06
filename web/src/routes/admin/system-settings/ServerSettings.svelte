@@ -17,7 +17,6 @@
    * keeps its own copy beside the Frameleaf address and your own domain.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
-  import { goto } from '$app/navigation';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Field from '$lib/components/frameleaf/settings/kit/Field.svelte';
@@ -30,7 +29,6 @@
   import SettingActions from '$lib/components/frameleaf/settings/SettingActions.svelte';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
   import WelcomeMessage from '$lib/components/frameleaf/WelcomeMessage.svelte';
-  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { timeZoneChoices, timeZoneLabel } from '$lib/frameleaf/time-zones';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -250,9 +248,6 @@
             held={disabled}
             onChange={(value) => (settingsDraft.draft.server.automationsLocalNetwork = value)}
           />
-        </Row>
-        <Row label={$t('frameleaf_sharing_find_label')} help={$t('frameleaf_server_identity_find_moved')}>
-          <Button onclick={() => goto(commandCenterUrl('sharing'))}>{$t('frameleaf_server_identity_find_open')}</Button>
         </Row>
       </Section>
 

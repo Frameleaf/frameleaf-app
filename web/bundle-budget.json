@@ -316,6 +316,17 @@
     },
     {
       "added": 0,
+      "bytes": 15730,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-865: the share pickers gain the exact-email lookup and the Who people can see setting",
+      "removed": 0,
+      "routes": {
+        "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 15730
+      }
+    },
+    {
+      "added": 0,
       "bytes": 82789,
       "date": "2026-12-05",
       "raised": 5,
