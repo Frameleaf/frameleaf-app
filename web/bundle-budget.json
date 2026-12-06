@@ -4,7 +4,7 @@
     "/(user)/activity": 712914,
     "/(user)/albums": 778056,
     "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1020145,
-    "/(user)/albums/cleanup": 691203,
+    "/(user)/albums/cleanup": 705081,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 867333,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 871646,
     "/(user)/buy": 655461,
@@ -19,7 +19,7 @@
     "/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]": 819330,
     "/(user)/memory/[[photos=photos]]/[[assetId=id]]": 654959,
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 654985,
-    "/(user)/people": 697300,
+    "/(user)/people": 711404,
     "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 898359,
     "/(user)/people/manage": 676271,
     "/(user)/pets": 679635,
@@ -32,9 +32,9 @@
     "/(user)/raw-support": 676599,
     "/(user)/recently-added/[[assetId=id]]": 867304,
     "/(user)/recently-added/[[photos=photos]]/[[assetId=id]]": 867304,
-    "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 873809,
+    "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 891443,
     "/(user)/search/[[photos=photos]]/[[assetId=id]]": 828544,
-    "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 873809,
+    "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 891443,
     "/(user)/shared-links/(list)": 692284,
     "/(user)/shared-links/(list)/[id]/edit": 692741,
     "/(user)/sharing": 734103,
@@ -323,6 +323,20 @@
       "removed": 0,
       "routes": {
         "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 17287
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 63250,
+      "date": "2026-12-05",
+      "raised": 4,
+      "reason": "FL-794: space editing and undo add to the shared pages, People and album cleanup",
+      "removed": 0,
+      "routes": {
+        "/(user)/albums/cleanup": 13878,
+        "/(user)/people": 14104,
+        "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 17634,
+        "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 17634
       }
     }
   ]
