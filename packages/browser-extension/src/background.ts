@@ -310,7 +310,7 @@ async function queueProgress(): Promise<QueueProgress> {
   };
 }
 /** FL-1427: the Media tab. Never queued behind other messages: the Library may take a while. */
-async function runMedia(message: { type: string }): Promise<ExtensionReply> {
+async function runMedia(message: { type: string; [key: string]: unknown }): Promise<ExtensionReply> {
   let current: Awaited<ReturnType<typeof connectionStatus>> = null;
   try {
     current = await connectionStatus();
