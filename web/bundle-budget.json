@@ -38,7 +38,7 @@
     "/(user)/shared-links/(list)": 692284,
     "/(user)/shared-links/(list)/[id]/edit": 692741,
     "/(user)/sharing": 734103,
-    "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 835554,
+    "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 852841,
     "/(user)/sharing/sharedlinks": 654961,
     "/(user)/studio": 806715,
     "/(user)/studio/projects": 688950,
@@ -300,6 +300,17 @@
       "routes": {
         "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 19998,
         "messages/core": 3630
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 17287,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-794: space editors name people and change dates, places and descriptions, with undo",
+      "removed": 0,
+      "routes": {
+        "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 17287
       }
     }
   ]
