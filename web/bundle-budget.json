@@ -11,7 +11,7 @@
     "/(user)/develop-batches": 686871,
     "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 794368,
     "/(user)/explore": 692178,
-    "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 867303,
+    "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 884684,
     "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 791236,
     "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 870210,
     "/(user)/map/[[photos=photos]]/[[assetId=id]]": 1017810,
@@ -300,6 +300,18 @@
       "routes": {
         "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 19998,
         "messages/core": 3630
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 33082,
+      "date": "2026-12-05",
+      "raised": 2,
+      "reason": "FL-786: Favorites gains Yours and Shared with you, and FL-962's sub-path support adds to every page; together they took the Favorites and Documents pages a few bytes past their limits on main",
+      "removed": 0,
+      "routes": {
+        "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 15701,
+        "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 17381
       }
     },
     {

@@ -7199,6 +7199,26 @@ export type AssetCopyToLibraryResponseDto = {
     /** Items that cannot be added, such as Locked ones */
     notAdded: string[];
 };
+export type SharedFavoriteGroupDto = {
+    /** The shared space or album the items are seen through */
+    albumId: string;
+    /** The items hearted here, newest first. Each item is listed in one group only */
+    assetIds: string[];
+    /** True for a shared space, false for a shared album */
+    isSpace: boolean;
+    /** Its name */
+    name: string;
+    /** The person who shares it: the caller, for a space or album of their own */
+    ownerId: string;
+    /** Name of the person who shares it */
+    ownerName: string;
+};
+export type SharedFavoritesResponseDto = {
+    /** Spaces first, then albums, each by name */
+    groups: SharedFavoriteGroupDto[];
+    /** How many different items the groups hold */
+    total: number;
+};
 export type AssetInfoBatchDto = {
     /** Asset IDs to read, at most 200 */
     ids: string[];
@@ -26241,6 +26261,8 @@ export type TimeBucketAssetDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;
 };
@@ -26301,6 +26323,8 @@ export type TimeBucketDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;
 };
@@ -26355,6 +26379,8 @@ export type TimelineDatesToCheckDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;
 };
@@ -26412,6 +26438,8 @@ export type TimelineHighlightsDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;
 };
@@ -26475,6 +26503,8 @@ export type TimelineOrderedDto = {
     withCoordinates?: boolean;
     /** Include partner-shared copies. Defaults to true; false hides them, except copies in an album the partner made, which always show */
     withPartners?: boolean;
+    /** On your own timeline (no albumId) with isFavorite true: false leaves out your own hearts on items someone else owns in a space or album shared with you (GET /assets/favorites/shared lists those). Defaults to true */
+    withSharedFavorites?: boolean;
     /** Include stacked assets in the response. When true, only primary assets from stacks are returned. */
     withStacked?: boolean;
 };
@@ -30981,6 +31011,17 @@ export function copyAssetsToLibrary({ assetCopyToLibraryDto }: {
         method: "POST",
         body: assetCopyToLibraryDto
     })));
+}
+/**
+ * Favorites shared with you
+ */
+export function getSharedFavorites(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SharedFavoritesResponseDto;
+    }>("/assets/favorites/shared", {
+        ...opts
+    }));
 }
 /**
  * Retrieve several assets
@@ -45440,7 +45481,7 @@ export function getTidiedAway({ kind, page, size }: {
 /**
  * Get time bucket
  */
-export function getTimeBucket({ after, albumFolder, albumId, albumSections, assetType, bbox, before, bestPhotos, dateType, datesToCheck, filter, firstAssetId, imageEnrichment, isFavorite, isTrashed, key, lastAssetId, libraryScope, lockReason, membershipAlbumId, order, orderBy, personId, petId, slug, suppressedOnly, tagId, take, timeBucket, userId, visibility, withChildTags, withCoordinates, withPartners, withStacked }: {
+export function getTimeBucket({ after, albumFolder, albumId, albumSections, assetType, bbox, before, bestPhotos, dateType, datesToCheck, filter, firstAssetId, imageEnrichment, isFavorite, isTrashed, key, lastAssetId, libraryScope, lockReason, membershipAlbumId, order, orderBy, personId, petId, slug, suppressedOnly, tagId, take, timeBucket, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked }: {
     after?: string;
     albumFolder?: string;
     albumId?: string;
@@ -45475,6 +45516,7 @@ export function getTimeBucket({ after, albumFolder, albumId, albumSections, asse
     withChildTags?: boolean;
     withCoordinates?: boolean;
     withPartners?: boolean;
+    withSharedFavorites?: boolean;
     withStacked?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
@@ -45515,6 +45557,7 @@ export function getTimeBucket({ after, albumFolder, albumId, albumSections, asse
         withChildTags,
         withCoordinates,
         withPartners,
+        withSharedFavorites,
         withStacked
     }))}`, {
         ...opts
@@ -45523,7 +45566,7 @@ export function getTimeBucket({ after, albumFolder, albumId, albumSections, asse
 /**
  * Get time buckets
  */
-export function getTimeBuckets({ albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, datesToCheck, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, locateAssetId, lockReason, order, orderBy, pageSize, personId, petId, slug, sort, suppressedOnly, tagId, userId, visibility, withChildTags, withCoordinates, withPartners, withStacked }: {
+export function getTimeBuckets({ albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, datesToCheck, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, locateAssetId, lockReason, order, orderBy, pageSize, personId, petId, slug, sort, suppressedOnly, tagId, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked }: {
     albumFolder?: string;
     albumId?: string;
     albumSections?: boolean;
@@ -45554,6 +45597,7 @@ export function getTimeBuckets({ albumFolder, albumId, albumSections, assetType,
     withChildTags?: boolean;
     withCoordinates?: boolean;
     withPartners?: boolean;
+    withSharedFavorites?: boolean;
     withStacked?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
@@ -45590,6 +45634,7 @@ export function getTimeBuckets({ albumFolder, albumId, albumSections, assetType,
         withChildTags,
         withCoordinates,
         withPartners,
+        withSharedFavorites,
         withStacked
     }))}`, {
         ...opts
@@ -45598,7 +45643,7 @@ export function getTimeBuckets({ albumFolder, albumId, albumSections, assetType,
 /**
  * Get the dates to check
  */
-export function getTimelineDatesToCheck({ albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, pageSize, personId, petId, slug, suppressedOnly, tagId, userId, visibility, withChildTags, withCoordinates, withPartners, withStacked }: {
+export function getTimelineDatesToCheck({ albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, pageSize, personId, petId, slug, suppressedOnly, tagId, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked }: {
     albumFolder?: string;
     albumId?: string;
     albumSections?: boolean;
@@ -45626,6 +45671,7 @@ export function getTimelineDatesToCheck({ albumFolder, albumId, albumSections, a
     withChildTags?: boolean;
     withCoordinates?: boolean;
     withPartners?: boolean;
+    withSharedFavorites?: boolean;
     withStacked?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
@@ -45659,6 +45705,7 @@ export function getTimelineDatesToCheck({ albumFolder, albumId, albumSections, a
         withChildTags,
         withCoordinates,
         withPartners,
+        withSharedFavorites,
         withStacked
     }))}`, {
         ...opts
@@ -45667,7 +45714,7 @@ export function getTimelineDatesToCheck({ albumFolder, albumId, albumSections, a
 /**
  * Get timeline highlights
  */
-export function getTimelineHighlights({ albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, datesToCheck, filter, grouping, highlightCount, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, personId, petId, slug, suppressedOnly, tagId, userId, visibility, withChildTags, withCoordinates, withPartners, withStacked }: {
+export function getTimelineHighlights({ albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, datesToCheck, filter, grouping, highlightCount, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, personId, petId, slug, suppressedOnly, tagId, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked }: {
     albumFolder?: string;
     albumId?: string;
     albumSections?: boolean;
@@ -45697,6 +45744,7 @@ export function getTimelineHighlights({ albumFolder, albumId, albumSections, ass
     withChildTags?: boolean;
     withCoordinates?: boolean;
     withPartners?: boolean;
+    withSharedFavorites?: boolean;
     withStacked?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
@@ -45732,6 +45780,7 @@ export function getTimelineHighlights({ albumFolder, albumId, albumSections, ass
         withChildTags,
         withCoordinates,
         withPartners,
+        withSharedFavorites,
         withStacked
     }))}`, {
         ...opts
@@ -45740,7 +45789,7 @@ export function getTimelineHighlights({ albumFolder, albumId, albumSections, ass
 /**
  * Get the timeline in a flat order
  */
-export function getTimelineOrdered({ after, albumFolder, albumId, albumSections, assetType, bbox, before, bestPhotos, dateType, datesToCheck, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, personId, petId, skip, slug, sort, suppressedOnly, tagId, take, userId, visibility, withChildTags, withCoordinates, withPartners, withStacked }: {
+export function getTimelineOrdered({ after, albumFolder, albumId, albumSections, assetType, bbox, before, bestPhotos, dateType, datesToCheck, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, personId, petId, skip, slug, sort, suppressedOnly, tagId, take, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked }: {
     after?: string;
     albumFolder?: string;
     albumId?: string;
@@ -45773,6 +45822,7 @@ export function getTimelineOrdered({ after, albumFolder, albumId, albumSections,
     withChildTags?: boolean;
     withCoordinates?: boolean;
     withPartners?: boolean;
+    withSharedFavorites?: boolean;
     withStacked?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
@@ -45811,6 +45861,7 @@ export function getTimelineOrdered({ after, albumFolder, albumId, albumSections,
         withChildTags,
         withCoordinates,
         withPartners,
+        withSharedFavorites,
         withStacked
     }))}`, {
         ...opts

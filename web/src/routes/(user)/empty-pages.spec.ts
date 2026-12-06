@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -37,9 +37,14 @@ describe('empty library pages', () => {
     expect(empty.querySelector('button, a')).toBeNull();
   };
 
-  it('Favorites says what will be here and how it gets here, and offers nothing', () => {
+  it('Favorites says what will be here and how it gets here, and offers nothing', async () => {
+    sdkMock.getSharedFavorites.mockResolvedValue({ total: 0, groups: [] });
     render(FavoritesPage, { data: { meta: { title: 'Favorites' } } as never });
-    expectEmptyPage('No favorites yet', 'Mark a photo with the heart and it appears here.');
+    await waitFor(() => expect(screen.getByTestId('frameleaf-empty-state')).toBeInTheDocument());
+    expectEmptyPage(
+      'No favorites yet',
+      'Heart a photo or video to keep it here. Hearts you give other people’s photos in shared spaces and albums show here too, and only you see them.',
+    );
   });
 
   it('Best Photos says what will be here and how it gets here, and offers nothing', () => {
