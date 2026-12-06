@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { UserAdmin } from 'src/database.js';
+import { UserVisibility } from 'src/dtos/config.dto.js';
 import {
   AssetVisibility,
   CacheControl,
@@ -225,7 +226,7 @@ describe(UserService.name, () => {
 
   describe('getAll', () => {
     it('admin should get all users', async () => {
-      const user = UserFactory.create();
+      const user = UserFactory.create({ isAdmin: true });
       const auth = AuthFactory.create(user);
 
       mocks.user.getList.mockResolvedValue([user]);
@@ -241,6 +242,7 @@ describe(UserService.name, () => {
       const auth = AuthFactory.create(user);
 
       mocks.user.getList.mockResolvedValue([user, other]);
+      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: true } });
 
       await expect(sut.search(auth)).resolves.toEqual([
         expect.objectContaining({ id: user.id, email: user.email }),
@@ -248,6 +250,55 @@ describe(UserService.name, () => {
       ]);
 
       expect(mocks.user.getList).toHaveBeenCalledWith({ withDeleted: false });
+    });
+
+    it('lists everyone when the administrator chose everyone (FL-865)', async () => {
+      const user = UserFactory.create();
+      const other = UserFactory.create();
+      mocks.user.getList.mockResolvedValue([user, other]);
+      mocks.systemMetadata.get.mockResolvedValue({ server: { userVisibility: UserVisibility.Everyone } });
+
+      await expect(sut.search(AuthFactory.create(user))).resolves.toHaveLength(2);
+
+      expect(mocks.user.getVisibleUsers).not.toHaveBeenCalled();
+    });
+
+    it('lists only the people a member already shares with on a new server (FL-865)', async () => {
+      const user = UserFactory.create();
+      const partner = UserFactory.create();
+      mocks.user.getVisibleUsers.mockResolvedValue([partner, user]);
+
+      await expect(sut.search(AuthFactory.create(user))).resolves.toEqual([
+        expect.objectContaining({ id: partner.id, name: partner.name, email: '' }),
+        expect.objectContaining({ id: user.id, email: user.email }),
+      ]);
+
+      expect(mocks.user.getVisibleUsers).toHaveBeenCalledWith(user.id);
+      expect(mocks.user.getList).not.toHaveBeenCalled();
+    });
+
+    it('keeps a stored share-list choice over the older publicUsers switch (FL-865)', async () => {
+      const user = UserFactory.create();
+      mocks.user.getVisibleUsers.mockResolvedValue([user]);
+      mocks.systemMetadata.get.mockResolvedValue({
+        server: { publicUsers: false, userVisibility: UserVisibility.SharedWith },
+      });
+
+      await sut.search(AuthFactory.create(user));
+
+      expect(mocks.user.getVisibleUsers).toHaveBeenCalledWith(user.id);
+    });
+
+    it('lists everyone for an administrator whatever the share-list choice (FL-865)', async () => {
+      mocks.user.getList.mockResolvedValue([userStub.admin, userStub.user1]);
+      mocks.systemMetadata.get.mockResolvedValue({ server: { userVisibility: UserVisibility.Nobody } });
+
+      await expect(sut.search(authStub.admin)).resolves.toEqual([
+        expect.objectContaining({ id: userStub.admin.id, email: userStub.admin.email }),
+        expect.objectContaining({ id: userStub.user1.id, email: userStub.user1.email }),
+      ]);
+
+      expect(mocks.user.getVisibleUsers).not.toHaveBeenCalled();
     });
 
     it('finds one account by its full email address and returns that address (FL-1871)', async () => {
@@ -263,17 +314,26 @@ describe(UserService.name, () => {
 
       expect(mocks.user.getByEmail).toHaveBeenCalledWith(other.email);
       expect(mocks.user.getList).not.toHaveBeenCalled();
+      expect(mocks.user.getVisibleUsers).not.toHaveBeenCalled();
     });
 
-    it('finds nobody else by address when publicUsers is disabled (FL-1871)', async () => {
+    it('finds someone new by exact address even when nobody is listed (FL-865)', async () => {
       mocks.user.getByEmail.mockResolvedValue(userStub.admin);
       mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.publicUsersDisabled);
 
-      await expect(sut.search(authStub.user1, { email: userStub.admin.email })).resolves.toEqual([]);
+      await expect(sut.search(authStub.user1, { email: userStub.admin.email })).resolves.toEqual([
+        expect.objectContaining({ id: userStub.admin.id, email: userStub.admin.email }),
+      ]);
+    });
+
+    it('finds nobody for an address with no account (FL-865)', async () => {
+      mocks.user.getByEmail.mockResolvedValue(void 0);
+
+      await expect(sut.search(authStub.user1, { email: 'nobody@example.test' })).resolves.toEqual([]);
     });
 
     it('non-admin user should only receive itself when publicUsers is disabled', async () => {
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
+      mocks.user.get.mockResolvedValue(userStub.user1);
       mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.publicUsersDisabled);
 
       await expect(sut.search(authStub.user1)).resolves.toEqual([
@@ -283,7 +343,8 @@ describe(UserService.name, () => {
         }),
       ]);
 
-      expect(mocks.user.getList).not.toHaveBeenCalledWith({ withDeleted: false });
+      expect(mocks.user.getList).not.toHaveBeenCalled();
+      expect(mocks.user.getVisibleUsers).not.toHaveBeenCalled();
     });
   });
 
