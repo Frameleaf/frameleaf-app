@@ -1114,7 +1114,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     margin-top: var(--fl-space-4);
-    font-size: var(--fl-font-sm);
+    font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
   .ic-run-note {

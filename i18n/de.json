@@ -11015,7 +11015,7 @@
   "frameleaf_icloud_run": "Fortschritt der Synchronisierung",
   "frameleaf_icloud_run_counting": "Bibliothek wird gelesen",
   "frameleaf_icloud_run_counts": "{done, number} von {total, number} Objekten erledigt",
-  "frameleaf_icloud_run_library_found": "{done, number} von {total, number} in iCloud gefunden",
+  "frameleaf_icloud_run_library_found": "{done, plural, other {# von {total, number} in iCloud gefunden}}",
   "frameleaf_icloud_run_library_here": "{done, plural, one {# von {total, number} ist hier} other {# von {total, number} sind hier}}",
   "frameleaf_icloud_save": "Speichern",
   "frameleaf_icloud_scope_albums": "{count, plural, one {# Album} other {# Alben}}",
