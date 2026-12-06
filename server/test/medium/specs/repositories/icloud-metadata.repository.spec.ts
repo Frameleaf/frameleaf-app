@@ -747,6 +747,12 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       expect(await contributorsOf(ctx.keptId)).toMatchObject({ parsed: ['_partner'] });
       expect(await contributorsOf(ctx.assetId)).toMatchObject({ parsed: ['_partner'] });
 
+      // a trashed kept photo is no live successor, though the link is still recorded
+      await sql`UPDATE asset SET "deletedAt"=now() WHERE id=${ctx.keptId}::uuid`.execute(db);
+      expect(await contributorsOf(ctx.keptId)).toBeUndefined();
+      await sql`UPDATE asset SET "deletedAt"=NULL WHERE id=${ctx.keptId}::uuid`.execute(db);
+      expect(await contributorsOf(ctx.keptId)).toMatchObject({ parsed: ['_partner'] });
+
       // restoring the copy voids the successor
       await new TrashRepository(db).restoreAll([ctx.assetId]);
       expect(await contributorsOf(ctx.keptId)).toBeUndefined();
