@@ -212,6 +212,8 @@ export type Stack = {
   ownerId: string;
   assets: ShallowDehydrateObject<MapAsset>[];
   assetCount?: number;
+  /** FL-953: made by automatic burst stacking */
+  isAutomatic?: boolean;
 };
 
 export type AuthSharedLink = {

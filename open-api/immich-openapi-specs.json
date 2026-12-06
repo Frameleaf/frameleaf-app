@@ -101919,6 +101919,36 @@
         ],
         "type": "object"
       },
+      "AutoStackResponse": {
+        "properties": {
+          "ask": {
+            "description": "Whether to ask once to turn automatic stacking on (accounts from before it)",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "Whether bursts and quick retakes stack themselves, best photo on top",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ask",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "AutoStackUpdate": {
+        "properties": {
+          "ask": {
+            "description": "Whether to ask once to turn automatic stacking on (accounts from before it)",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "Whether bursts and quick retakes stack themselves, best photo on top",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "AvatarUpdate": {
         "properties": {
           "color": {
@@ -180312,6 +180342,10 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "isAutomatic": {
+            "description": "Whether automatic burst stacking made this stack",
+            "type": "boolean"
+          },
           "primaryAssetId": {
             "description": "Primary asset ID",
             "format": "uuid",
@@ -196590,6 +196624,9 @@
           "albums": {
             "$ref": "#/components/schemas/AlbumsResponse"
           },
+          "autoStack": {
+            "$ref": "#/components/schemas/AutoStackResponse"
+          },
           "backup": {
             "$ref": "#/components/schemas/BackupPreferencesResponse"
           },
@@ -196757,6 +196794,9 @@
         "properties": {
           "albums": {
             "$ref": "#/components/schemas/AlbumsUpdate"
+          },
+          "autoStack": {
+            "$ref": "#/components/schemas/AutoStackUpdate"
           },
           "avatar": {
             "$ref": "#/components/schemas/AvatarUpdate"

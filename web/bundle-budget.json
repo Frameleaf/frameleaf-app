@@ -289,6 +289,18 @@
         "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1700,
         "messages/core": 300
       }
+    },
+    {
+      "added": 0,
+      "bytes": 23628,
+      "date": "2026-12-05",
+      "raised": 2,
+      "reason": "FL-953: the Library asks once about automatic burst stacks, and the core messages gain the Stack bursts automatically setting",
+      "removed": 0,
+      "routes": {
+        "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 19998,
+        "messages/core": 3630
+      }
     }
   ]
 }
