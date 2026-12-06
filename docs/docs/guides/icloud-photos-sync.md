@@ -92,7 +92,7 @@ Available original and RAW alternatives are preserved as their own resources. An
 
 ## Albums and metadata
 
-Source album names, nesting, and memberships are kept where reliable source information is available. Connections have their own album organization, and albums with identical names retain separate identities. Existing or repaired assets can receive their source album memberships without another import.
+Source album names, nesting, and memberships are kept where reliable source information is available. iCloud folders become collections holding the albums and folders inside them, at any depth; a folder has no photos of its own. An album moved to another folder in iCloud moves on the next sync, unless you moved it yourself. Connections have their own album organization, and albums with identical names retain separate identities. Existing or repaired assets can receive their source album memberships without another import.
 
 A complete source inventory can remove a membership managed by that connection. It does not remove an independently managed membership or delete your local albums. Source album deletion does not delete destination photos.
 
