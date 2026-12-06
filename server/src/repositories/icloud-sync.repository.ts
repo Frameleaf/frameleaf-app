@@ -600,7 +600,18 @@ export class ICloudSyncRepository {
       WHERE "connectionId"=${connectionId}::uuid AND fields ? '__icloudUnsupported' AND NOT deleted`.execute(this.db);
     const { rows: review } = await sql<{ count: number }>`SELECT count(*)::int AS count
       FROM (${this.reviewPhotos(sql`r."connectionId"=${connectionId}::uuid`, true)}) p`.execute(this.db);
+    // FL-1955: the totals Apple gave for each library this pass listed, kept as its `counts:` step's checkpoint
+    const { rows: totals } = await sql<{ libraries: number; photos: number; videos: number; hidden: number }>`SELECT
+        count(*)::int AS libraries, coalesce(sum((cursor->>'photos')::bigint),0)::float8 AS photos,
+        coalesce(sum((cursor->>'videos')::bigint),0)::float8 AS videos, coalesce(sum((cursor->>'hidden')::bigint),0)::float8 AS hidden
+      FROM public.icloud_checkpoint WHERE "connectionId"=${connectionId}::uuid AND scope LIKE 'counts:%'
+        AND jsonb_typeof(cursor)='object'`.execute(this.db);
     return {
+      ...(totals[0]?.libraries && {
+        libraryPhotos: totals[0].photos,
+        libraryVideos: totals[0].videos,
+        libraryHidden: totals[0].hidden,
+      }),
       ...Object.fromEntries(resources.rows.map(({ status, count }) => [status, count])),
       ...Object.fromEntries(outcomes.map(({ outcome, count }) => [outcome, count])),
       logicalAssets: assets.rows[0]?.count ?? 0,
