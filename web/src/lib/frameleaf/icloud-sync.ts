@@ -225,6 +225,26 @@ export const icloudRunProgress = (run: ICloudSyncRunDto | null | undefined): num
   return Math.min(100, Math.max(0, Math.round(run.progress)));
 };
 
+/**
+ * FL-1955: the iCloud library's totals, as iCloud gave them when the sync started, and how far the run has got
+ * against them: while it is still finding photos (`found`), the ones it found; after that, the ones that are here.
+ * Null when the server has no totals (a bridge from before them, iCloud could not count, or an album selection).
+ */
+export const icloudLibraryTotals = (
+  counts: Record<string, number>,
+  run: ICloudSyncRunDto | null | undefined,
+): { photos: number; videos: number; hidden: number; total: number; done: number; found: boolean } | null => {
+  const read = (key: string) => (Number.isSafeInteger(counts[key]) && counts[key] >= 0 ? counts[key] : null);
+  const [photos, videos, hidden] = [read('libraryPhotos'), read('libraryVideos'), read('libraryHidden')];
+  if (photos === null || videos === null || hidden === null) {
+    return null;
+  }
+  const total = photos + videos + hidden;
+  const found = isActiveRun(run) && read('libraryListing') === 1;
+  const done = Math.min(total, read(found ? 'libraryItemsFound' : 'libraryItemsHere') ?? 0);
+  return { photos, videos, hidden, total, done, found };
+};
+
 /* ------------------------------------------------------------------ */
 /* Sync preferences                                                    */
 /* ------------------------------------------------------------------ */

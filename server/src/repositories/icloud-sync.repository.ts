@@ -227,6 +227,10 @@ const ICLOUD_ASKED_AT = sql`to_timestamp(0)`;
 /** The item's library photo is there to be used as it is: the owner's, not in the trash, a managed file on line. */
 const hasUsablePhoto = sql`EXISTS (SELECT 1 FROM public.asset a WHERE a.id = r."assetId" AND a."ownerId" = r."ownerId"
   AND a."deletedAt" IS NULL AND a.status = ${AssetStatus.Active} AND NOT a."isExternal" AND NOT a."isOffline")`;
+
+/** Resource statuses still owed work. Everything else is settled, one way or another. */
+export const OPEN_RESOURCE_STATUSES = ['pending', 'retry', 'staging', 'validated', 'promoted', 'committed'];
+
 @Injectable()
 export class ICloudSyncRepository {
   constructor(
@@ -600,7 +604,46 @@ export class ICloudSyncRepository {
       WHERE "connectionId"=${connectionId}::uuid AND fields ? '__icloudUnsupported' AND NOT deleted`.execute(this.db);
     const { rows: review } = await sql<{ count: number }>`SELECT count(*)::int AS count
       FROM (${this.reviewPhotos(sql`r."connectionId"=${connectionId}::uuid`, true)}) p`.execute(this.db);
+    // FL-1955: the totals Apple gave for each library this pass listed, kept as its `counts:` step's checkpoint.
+    // All or none: a library whose count failed would make the others' sum read as the whole.
+    const { rows: totals } = await sql<{
+      libraries: number;
+      counted: number;
+      photos: number;
+      videos: number;
+      hidden: number;
+      listing: boolean;
+    }>`SELECT count(*)::int AS libraries, count(*) FILTER (WHERE jsonb_typeof(cursor)='object')::int AS counted,
+        coalesce(sum((cursor->>'photos')::bigint),0)::float8 AS photos,
+        coalesce(sum((cursor->>'videos')::bigint),0)::float8 AS videos, coalesce(sum((cursor->>'hidden')::bigint),0)::float8 AS hidden,
+        NOT EXISTS (SELECT 1 FROM public.icloud_checkpoint WHERE "connectionId"=${connectionId}::uuid AND scope='inventory-complete' AND complete) AS listing
+      FROM public.icloud_checkpoint WHERE "connectionId"=${connectionId}::uuid AND scope LIKE 'counts:%'`.execute(
+      this.db,
+    );
+    const total = totals[0];
+    const counted = !!total && total.libraries > 0 && total.counted === total.libraries;
+    // With totals: the photos listed in the counted libraries so far, and those whose every item has come in
+    // (a failed, unsupported or waiting item is not here).
+    const { rows: progress } = counted
+      ? await sql<{ found: number; here: number }>`SELECT
+          (SELECT count(*)::int FROM public.icloud_record r WHERE r."connectionId"=${connectionId}::uuid AND r."recordType"='CPLAsset'
+            AND NOT r.deleted AND EXISTS (SELECT 1 FROM public.icloud_checkpoint c WHERE c."connectionId"=r."connectionId"
+              AND c.scope='counts:' || r."libraryKey")) AS found,
+          (SELECT count(*)::int FROM (SELECT 1 FROM public.icloud_resource
+            WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true)
+            GROUP BY "libraryKey", "sourceAssetId" HAVING bool_and(status='finalized')) settled) AS here`.execute(
+          this.db,
+        )
+      : { rows: [] };
     return {
+      ...(counted && {
+        libraryPhotos: total.photos,
+        libraryVideos: total.videos,
+        libraryHidden: total.hidden,
+        libraryItemsFound: progress[0]?.found ?? 0,
+        libraryItemsHere: progress[0]?.here ?? 0,
+        libraryListing: total.listing ? 1 : 0,
+      }),
       ...Object.fromEntries(resources.rows.map(({ status, count }) => [status, count])),
       ...Object.fromEntries(outcomes.map(({ outcome, count }) => [outcome, count])),
       logicalAssets: assets.rows[0]?.count ?? 0,

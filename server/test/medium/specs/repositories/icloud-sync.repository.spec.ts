@@ -720,6 +720,32 @@ describe(ICloudSyncRepository.name, () => {
     expect(await kinds()).toEqual([null]);
   });
 
+  it("adds up each listed library's totals, all or none (FL-1955)", async () => {
+    expect(await repository.counts(connection.id)).not.toHaveProperty('libraryPhotos');
+    await repository.savePage(
+      connection.id,
+      'counts:library',
+      'library',
+      [],
+      { photos: 100, videos: 20, hidden: 3 },
+      true,
+    );
+    await repository.savePage(connection.id, 'counts:other', 'other', [], { photos: 5, videos: 1, hidden: 0 }, true);
+    await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, false);
+    expect(await repository.counts(connection.id)).toMatchObject({
+      libraryPhotos: 105,
+      libraryVideos: 21,
+      libraryHidden: 3,
+      // the photo listed so far; none of it has come in, and the listing is not finished
+      libraryItemsFound: 1,
+      libraryItemsHere: 0,
+      libraryListing: 1,
+    });
+    // one library iCloud could not count: no totals at all, rather than a part read as the whole
+    await repository.savePage(connection.id, 'counts:shared', 'shared', [], null, true);
+    expect(await repository.counts(connection.id)).not.toHaveProperty('libraryPhotos');
+  });
+
   it('commits page, scalar cursor and rotated session in one transaction and rolls back together', async () => {
     await repository.withSession(connection.id, connection.ownerId, async (_connection, transaction) => {
       await repository.savePage(
