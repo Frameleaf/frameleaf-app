@@ -725,10 +725,19 @@ func TestCountsReadsTheLibraryTotals(t *testing.T) {
 		out.Counts["photos"] != 100 || out.Counts["videos"] != 20 || out.Counts["hidden"] != 3 {
 		t.Fatalf("counts: %d %s", w.Code, w.Body.String())
 	}
-	// an index Apple did not answer is an upstream failure, never a zero
-	answer = `{"batch":[{"records":[{"fields":{"itemCount":{"value":120}}}]},{"records":[]},{"records":[{"fields":{"itemCount":{"value":3}}}]}]}`
+	// an index never filled has no record and counts 0, as rclone reads it
+	answer = `{"batch":[{"records":[{"fields":{"itemCount":{"value":120}}}]},{"records":[]},{"records":[]}]}`
+	if w := call(t, b, "/v1/inventory", q); w.Code != 200 || !strings.Contains(w.Body.String(), `"counts":{"hidden":0,"photos":120,"videos":0}`) {
+		t.Fatalf("empty indexes: %d %s", w.Code, w.Body.String())
+	}
+	// a malformed answer is an upstream failure, never a guess; a throttled one backs off
+	answer = `{"batch":[{"records":[{"fields":{"itemCount":{"value":120}}}]},{"records":[{"fields":{}}]},{"records":[]}]}`
 	if w := call(t, b, "/v1/inventory", q); w.Code != 502 {
-		t.Fatalf("a missing count must fail: %d", w.Code)
+		t.Fatalf("a malformed count must fail: %d", w.Code)
+	}
+	answer = `{"batch":[{"records":[{"fields":{"itemCount":{"value":120}}}]},{"serverErrorCode":"THROTTLED"},{"records":[]}]}`
+	if w := call(t, b, "/v1/inventory", q); w.Code != 429 {
+		t.Fatalf("a throttled count must back off: %d", w.Code)
 	}
 	for _, bad := range []request{
 		{Session: testSession(t), Kind: "counts"},
@@ -740,7 +749,7 @@ func TestCountsReadsTheLibraryTotals(t *testing.T) {
 			t.Fatalf("counts request accepted: %+v → %d", bad, w.Code)
 		}
 	}
-	if calls != 2 || capabilities["counts"] != true {
+	if calls != 4 || capabilities["counts"] != true {
 		t.Fatalf("rejected counts reached Apple or capability missing: %d", calls)
 	}
 }

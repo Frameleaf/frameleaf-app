@@ -772,7 +772,8 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		}
 		var out struct {
 			Batch []struct {
-				Records []struct {
+				ServerErrorCode string `json:"serverErrorCode"`
+				Records         []struct {
 					Fields struct {
 						ItemCount *struct {
 							Value int64 `json:"value"`
@@ -789,6 +790,17 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		}
 		n := make([]int64, len(countIndexes))
 		for i, answer := range out.Batch {
+			switch answer.ServerErrorCode {
+			case "":
+			case "THROTTLED", "TRY_AGAIN_LATER", "ZONE_BUSY", "SERVICE_UNAVAILABLE":
+				return fault{status: 429, code: "rate_limited"}
+			default:
+				return upstream()
+			}
+			// As rclone reads it: an index that was never filled (no hidden items, no videos) has no record, and is 0.
+			if len(answer.Records) == 0 {
+				continue
+			}
 			if len(answer.Records) != 1 || answer.Records[0].Fields.ItemCount == nil || answer.Records[0].Fields.ItemCount.Value < 0 {
 				return upstream()
 			}

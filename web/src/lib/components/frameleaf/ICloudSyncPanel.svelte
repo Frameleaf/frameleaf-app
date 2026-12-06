@@ -547,12 +547,12 @@
       <section class="ic-run" aria-label={$t('frameleaf_icloud_run')}>
         <div class="ic-run-head">
           <strong>{status ? $t(icloudStatusKey(status)) : ''}</strong>
-          {#if totals && (isActiveRun(run) || !totals.allHere)}
+          {#if totals}
             <span>
-              {$t('frameleaf_icloud_run_library_items', { values: { done: totals.done, total: totals.total } })}
+              {$t(totals.found ? 'frameleaf_icloud_run_library_found' : 'frameleaf_icloud_run_library_here', {
+                values: { done: totals.done, total: totals.total },
+              })}
             </span>
-          {:else if totals}
-            <span>{$t('frameleaf_icloud_run_library_all_here', { values: { total: totals.total } })}</span>
           {:else if run.totalUnits}
             <span>
               {$t('frameleaf_icloud_run_counts', {

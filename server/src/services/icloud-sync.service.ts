@@ -151,7 +151,6 @@ const at = (pool: TransferPool | undefined, stage: string) => {
   }
 };
 
-/** Resource statuses still owed work. Everything else is settled, one way or another. */
 const AWAITING_AUTH_STATES = new Set(['awaiting-2fa', 'awaiting-device-approval', 'reauthentication-required']);
 /** Failures that are the account's to fix; the connection has already told its owner about them. */
 const SIGN_IN_CODES = new Set([
@@ -1414,12 +1413,10 @@ export class ICloudSyncService {
             return false;
           }
           if ('error' in answer) {
-            // ponytail: totals are an extra, so Apple failing to count skips them for this run instead of
-            // failing the sync; anything about the session (sign-in, rate limit) stays visible
-            if (
-              kind !== 'counts' ||
-              !(answer.error instanceof ICloudTransportError && answer.error.code === 'icloud_transport_failed')
-            ) {
+            // ponytail: totals are an extra, so failing to count skips them for this run instead of failing the
+            // sync; a sign-in or rate limit is the session's, and stays visible
+            const code = answer.error instanceof ICloudTransportError ? answer.error.code : undefined;
+            if (kind !== 'counts' || !code || SIGN_IN_CODES.has(code) || code === 'rate_limited') {
               throw answer.error;
             }
             await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
@@ -1527,7 +1524,11 @@ export class ICloudSyncService {
             if (current.config.libraries.length > 0 && !current.config.libraries.includes(libraryKey)) {
               continue;
             }
-            if (!(await page('counts', `counts:${libraryKey}`, libraryKey, library))) {
+            // FL-1955: a library's totals mean nothing against a few albums, so an album selection has none
+            if (
+              current.config.albums.length === 0 &&
+              !(await page('counts', `counts:${libraryKey}`, libraryKey, library))
+            ) {
               return false;
             }
             if (!(await page('albums', `albums:${libraryKey}`, libraryKey, library))) {

@@ -137,32 +137,36 @@ describe('icloudRunProgress', () => {
 });
 
 describe('icloudLibraryTotals (FL-1955)', () => {
-  const totals = { libraryPhotos: 100, libraryVideos: 20, libraryHidden: 3 };
+  const totals = {
+    libraryPhotos: 100,
+    libraryVideos: 20,
+    libraryHidden: 3,
+    libraryItemsFound: 40,
+    libraryItemsHere: 10,
+  };
 
   it('shows nothing without totals from iCloud', () => {
     expect(icloudLibraryTotals({}, run())).toBeNull();
     expect(icloudLibraryTotals({ ...totals, libraryVideos: -1 }, run())).toBeNull();
   });
 
-  it('counts photos found while the sync is still finding them, then photos here', () => {
-    const counts = { ...totals, discoveredLogicalAssets: 40, libraryItemsHere: 10 };
-    expect(icloudLibraryTotals(counts, run())).toEqual({
+  it('counts photos found while the sync is still listing, then photos here', () => {
+    expect(icloudLibraryTotals({ ...totals, libraryListing: 1 }, run())).toEqual({
       photos: 100,
       videos: 20,
       hidden: 3,
       total: 123,
       done: 40,
-      allHere: false,
+      found: true,
     });
-    expect(icloudLibraryTotals({ ...counts, discoveredLogicalAssets: 130 }, run())?.done).toBe(10);
-    expect(icloudLibraryTotals(counts, run({ status: MediaOperationStatus.Completed }))?.done).toBe(10);
+    expect(icloudLibraryTotals({ ...totals, libraryListing: 0 }, run())).toMatchObject({ done: 10, found: false });
+    // a finished or stopped run only ever says how many are here
+    const finished = run({ status: MediaOperationStatus.Completed });
+    expect(icloudLibraryTotals({ ...totals, libraryListing: 1 }, finished)).toMatchObject({ done: 10, found: false });
   });
 
-  it('says all are here only when every one is', () => {
-    const done = run({ status: MediaOperationStatus.Completed });
-    expect(icloudLibraryTotals({ ...totals, libraryItemsHere: 123 }, done)).toMatchObject({ done: 123, allHere: true });
-    expect(icloudLibraryTotals({ ...totals, libraryItemsHere: 125 }, done)).toMatchObject({ done: 123, allHere: true });
-    expect(icloudLibraryTotals({ ...totals, libraryItemsHere: 122 }, done)?.allHere).toBe(false);
+  it('never counts past the total', () => {
+    expect(icloudLibraryTotals({ ...totals, libraryItemsHere: 125 }, run())?.done).toBe(123);
   });
 });
 
