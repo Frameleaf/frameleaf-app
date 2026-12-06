@@ -762,6 +762,23 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       ).toEqual({ successor: null });
     });
 
+    it('keeps a later merge’s record when an older merge’s retry comes after the copy is gone', async () => {
+      const ctx = await merged();
+      // restored and merged again into the same kept photo; then emptied from the trash
+      const later = new Date(Date.now() + 60_000);
+      await sql`UPDATE asset SET "deletedAt"=${later} WHERE id=${ctx.assetId}::uuid`.execute(db);
+      await recordICloudSuccessor(db, ctx.ownerId, ctx.keptId, [ctx.assetId], later);
+      await sql`DELETE FROM asset WHERE id=${ctx.assetId}::uuid`.execute(db);
+      await recordICloudSuccessor(db, ctx.ownerId, randomUUID(), [ctx.assetId], new Date(later.getTime() - 120_000));
+      expect(
+        await first(
+          sql<{
+            keptId: string;
+          }>`SELECT source#>>'{_sync,successor,assetId}' "keptId" FROM public.icloud_resource WHERE id=${ctx.resourceId}::uuid`,
+        ),
+      ).toEqual({ keptId: ctx.keptId });
+    });
+
     it('leaves a kept photo that has its own iCloud item to that item', async () => {
       const ctx = await merged();
       const ownId = randomUUID();
