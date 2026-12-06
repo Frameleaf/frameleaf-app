@@ -6202,6 +6202,8 @@ export type AssetResponseDto = {
     hasMetadata: boolean;
     /** Asset height */
     height: number | null;
+    /** Set on GET /assets/{id} only, on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names. */
+    icloudAddedBy?: string;
     /** Asset ID */
     id: string;
     /** Source image color encoding; unprocessed or unavailable evidence remains unknown */
@@ -9207,6 +9209,8 @@ export type BestPhotoAssetResponseDto = {
     hasMetadata: boolean;
     /** Asset height */
     height: number | null;
+    /** Set on GET /assets/{id} only, on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names. */
+    icloudAddedBy?: string;
     /** Asset ID */
     id: string;
     /** Source image color encoding; unprocessed or unavailable evidence remains unknown */
