@@ -2,12 +2,15 @@ export type PlistValue = null | boolean | number | string | PlistValue[] | { [ke
 
 const MAX_BYTES = 64 * 1024;
 const MAX_DEPTH = 8;
+// a container may point at the same child many times, so the objects read are capped as well as the depth
+const MAX_READS = 4096;
 
 /**
  * A reader for the small binary property lists iCloud keeps in CPLAsset fields (FL-1953): a location
  * dict of numbers and a keyword array of strings. Handles null/bool, int, real, date (as seconds since
  * 2001), ASCII and UTF-16 strings, arrays and dicts; anything else, or any malformed or oversized input,
- * returns undefined. The input comes from outside, so its size, depth and every offset are bounded.
+ * returns undefined. The input comes from outside, so its size, depth, objects read and every offset are
+ * bounded.
  */
 export function readBinaryPlist(data: Buffer): PlistValue | undefined {
   if (data.length > MAX_BYTES || data.length < 40 || data.toString('latin1', 0, 8) !== 'bplist00') {
@@ -34,8 +37,9 @@ export function readBinaryPlist(data: Buffer): PlistValue | undefined {
   const uint = (at: number, size: number) => (at + size > trailer ? -1 : data.readUIntBE(at, size));
   const offsetOf = (ref: number) => uint(tableAt + ref * offsetSize, offsetSize);
 
+  let reads = 0;
   const read = (ref: number, depth: number): PlistValue | undefined => {
-    if (depth > MAX_DEPTH || ref < 0 || ref >= count) {
+    if (++reads > MAX_READS || depth > MAX_DEPTH || ref < 0 || ref >= count) {
       return;
     }
     const at = offsetOf(ref);

@@ -55,4 +55,23 @@ describe(readBinaryPlist.name, () => {
     ]);
     expect(readBinaryPlist(data)).toBeUndefined();
   });
+
+  it('stops at a container that repeats its children past the read cap', () => {
+    // one array of 5,000 references, all to the same empty string
+    const refs = Buffer.alloc(5000 * 2);
+    for (let index = 0; index < 5000; index++) refs.writeUInt16BE(1, index * 2);
+    const objects = Buffer.concat([Buffer.from([0xaf, 0x11, 0x13, 0x88]), refs, Buffer.from([0x50])]);
+    const tableAt = 8 + objects.length;
+    const table = Buffer.alloc(4);
+    table.writeUInt16BE(8, 0);
+    table.writeUInt16BE(tableAt - 1, 2);
+    const trailer = Buffer.alloc(32);
+    trailer[6] = 2;
+    trailer[7] = 2;
+    trailer.writeBigUInt64BE(2n, 8);
+    trailer.writeBigUInt64BE(0n, 16);
+    trailer.writeBigUInt64BE(BigInt(tableAt), 24);
+    const data = Buffer.concat([Buffer.from('bplist00'), objects, table, trailer]);
+    expect(readBinaryPlist(data)).toBeUndefined();
+  });
 });

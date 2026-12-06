@@ -106,7 +106,7 @@ Details you set in Apple Photos come across too, even though Photos keeps them o
 - keywords, as tags
 - the star rating
 
-A detail you change in Frameleaf stays yours: later changes to it in Apple Photos no longer replace it, while the other details keep following iCloud. A keyword tag you remove in Frameleaf is not added again. A detail you had locked in Frameleaf before the first sync is kept, and a detail iCloud has never had leaves the file's own value in place.
+A detail you change in Frameleaf stays yours: later changes to it in Apple Photos no longer replace it, while the other details keep following iCloud. On the first sync, a caption or rating the photo already has is kept, as is a time zone or location you set in Frameleaf. A keyword tag you remove in Frameleaf is not added again, and once you have edited a photo's tags, a keyword removed in Apple Photos leaves its tag in place. A detail iCloud has never had leaves the file's own value in place.
 
 Unhiding a photo in Apple does not automatically remove a Frameleaf privacy choice.
 

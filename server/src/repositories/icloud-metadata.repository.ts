@@ -67,7 +67,22 @@ const comparable = (value: unknown) =>
       ? [value.latitude, value.longitude]
       : (value ?? null),
   );
-const same = (left: unknown, right: unknown) => comparable(left) === comparable(right);
+/**
+ * Whether the asset already shows iCloud's value: a location within about 10 cm (iCloud's doubles and the
+ * file's or sidecar's GPS differ in the last bits), and a named zone with the same offset at the capture
+ * time (Europe/Paris is UTC+2 in summer, and keeps its daylight saving).
+ */
+const equivalent = (key: Detail, current: unknown, value: unknown, at: Date) => {
+  if (key === 'location' && current && value) {
+    const [left, right] = [current, value] as ICloudLocation[];
+    return Math.abs(left.latitude - right.latitude) <= 1e-6 && Math.abs(left.longitude - right.longitude) <= 1e-6;
+  }
+  if (key === 'timeZone' && typeof current === 'string' && typeof value === 'string' && current !== value) {
+    const offset = (zone: string) => DateTime.fromJSDate(at).setZone(zone).offset;
+    return offset(current) === offset(value);
+  }
+  return comparable(current) === comparable(value);
+};
 const detailLocks: Record<Detail, LockableProperty[]> = {
   description: ['description'],
   location: ['latitude', 'longitude'],
@@ -169,11 +184,21 @@ export class ICloudMetadataRepository {
             Object.assign(state.source, { [key]: values[0] });
           }
         }
-        const details = resources.map(({ source }) => iCloudPhotoDetails(source.assetFields)).filter((value) => value !== undefined);
-        if (new Set(details.map((value) => JSON.stringify(value))).size > 1) {
-          state.status = 'needs-review';
-          state.reason = 'source_metadata_conflict';
-        } else if (details.length > 0) {
+        const details = resources
+          .map(({ source }) => iCloudPhotoDetails(source.assetFields))
+          .filter((value) => value !== undefined);
+        if (details.length > 0) {
+          // like the values above, a detail the source copies disagree on is left for review; the rest apply
+          for (const key of [...(Object.keys(detailLocks) as Detail[]), 'keywords'] as const) {
+            const values = details.map((value) =>
+              key === 'keywords' ? JSON.stringify(value.keywords.toSorted()) : comparable(value[key]),
+            );
+            if (new Set(values).size > 1) {
+              state.status = 'needs-review';
+              state.reason = 'source_metadata_conflict';
+              state.overridden.push(key);
+            }
+          }
           state.source.details = details[0];
           if (await this.applyDetails(db, ownerId, candidate.assetId, target, details[0], candidate.previous, state)) {
             committedRelocations.push(candidate.assetId);
@@ -307,37 +332,49 @@ export class ICloudMetadataRepository {
     };
     const changes: Updateable<DB['asset_exif']> = {};
     const locks: LockableProperty[] = [];
+    let moved = false;
     for (const key of Object.keys(detailLocks) as Detail[]) {
       const value = details[key];
       const prior = previous?.applied[key];
+      const locked = detailLocks[key].some((property) => target.lockedProperties?.includes(property));
+      const matches = equivalent(key, current[key], value, target.fileCreatedAt);
       if (state.overridden.includes(key) || (prior === undefined && value === null)) {
         continue;
       }
+      // The first time, a lock is the owner's. So may be a caption or rating already on the photo: the
+      // sidecar write releases those locks, so one typed before this sync is no longer marked.
       const userOwned =
         prior === undefined
-          ? detailLocks[key].some((property) => target.lockedProperties?.includes(property))
-          : !same(current[key], prior);
+          ? !matches && (locked || ((key === 'description' || key === 'rating') && current[key] !== null))
+          : !equivalent(key, current[key], prior, target.fileCreatedAt);
       if (userOwned) {
         state.overridden.push(key);
         continue;
       }
-      Object.assign(state.applied, { [key]: value });
-      if (!same(current[key], value)) {
-        locks.push(...detailLocks[key]);
-        if (key === 'location') {
-          changes.latitude = details.location?.latitude ?? null;
-          changes.longitude = details.location?.longitude ?? null;
-        } else if (key === 'description') {
-          changes.description = details.description ?? '';
-        } else if (key === 'timeZone') {
-          changes.timeZone = details.timeZone;
-        } else {
-          changes.rating = details.rating;
+      // recorded as the asset shows it, so the next pass compares like with like
+      Object.assign(state.applied, { [key]: matches ? current[key] : value });
+      if (matches) {
+        // locked even when unchanged, so a later metadata read can't swap it for the file's value
+        if (!locked) {
+          locks.push(...detailLocks[key]);
         }
+        continue;
+      }
+      locks.push(...detailLocks[key]);
+      if (key === 'location') {
+        moved = true;
+        changes.latitude = details.location?.latitude ?? null;
+        changes.longitude = details.location?.longitude ?? null;
+      } else if (key === 'description') {
+        changes.description = details.description ?? '';
+      } else if (key === 'timeZone') {
+        changes.timeZone = details.timeZone;
+      } else {
+        changes.rating = details.rating;
       }
     }
     const relocated =
-      locks.includes('latitude') && !placeProperties.some((property) => target.lockedProperties?.includes(property));
+      moved && !placeProperties.some((property) => target.lockedProperties?.includes(property));
     if (relocated) {
       // the place is named again from the new spot by the metadata read the caller queues
       changes.city = changes.state = changes.country = null;
@@ -352,7 +389,7 @@ export class ICloudMetadataRepository {
         .where('assetId', '=', assetId)
         .execute();
     }
-    if (locks.includes('timeZone') && details.timeZone) {
+    if (changes.timeZone) {
       // the capture time stays; its local time follows the zone
       target.timeZone = details.timeZone;
       const local = DateTime.fromJSDate(target.fileCreatedAt).setZone(details.timeZone);
@@ -366,9 +403,16 @@ export class ICloudMetadataRepository {
       }
     }
 
+    if (state.overridden.includes('keywords')) {
+      return relocated;
+    }
     const prior = previous?.applied.keywords ?? [];
     const added = details.keywords.filter((keyword) => !prior.includes(keyword));
-    const removed = prior.filter((keyword) => !details.keywords.includes(keyword));
+    // once the owner has edited this photo's tags, a keyword dropped in Photos leaves its tag in place,
+    // since the owner may have chosen that tag too
+    const removed = target.lockedProperties?.includes('tags')
+      ? []
+      : prior.filter((keyword) => !details.keywords.includes(keyword));
     const tags = new TagRepository(db, LoggingRepository.create(ICloudMetadataRepository.name));
     if (added.length > 0) {
       const results = await upsertTags(tags, { userId: ownerId, tags: added });

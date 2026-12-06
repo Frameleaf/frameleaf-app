@@ -559,7 +559,7 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
 
     it('imports the caption, title, location, time zone, keywords and rating, and names the new place', async () => {
       const ctx = await setup({ fileCreatedAt: '2020-03-04T12:34:56.000Z', assetFields });
-      await sql`UPDATE asset_exif SET city='Calgary' WHERE "assetId"=${ctx.assetId}::uuid`.execute(db);
+      await sql`UPDATE asset_exif SET city='Calgary',description='' WHERE "assetId"=${ctx.assetId}::uuid`.execute(db);
 
       expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
 
@@ -594,6 +594,7 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
 
     it('keeps what the owner changed in Frameleaf and still follows iCloud for the rest', async () => {
       const ctx = await setup({ assetFields });
+      await sql`UPDATE asset_exif SET description='' WHERE "assetId"=${ctx.assetId}::uuid`.execute(db);
       await service.reconcile(ctx.connectionId, ctx.ownerId);
       // the owner rewrites the caption and removes one keyword's tag
       await sql`UPDATE asset_exif SET description='my own words' WHERE "assetId"=${ctx.assetId}::uuid`.execute(db);
@@ -624,16 +625,18 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       expect(await baseline(ctx.resourceId)).toMatchObject({ overridden: ['description'] });
     });
 
-    it('leaves a value the owner had locked before the first sync, and skips 0,0 and no rating', async () => {
+    it('keeps a caption, rating or locked zone already on the photo at the first sync, and skips 0,0', async () => {
       const ctx = await setup({
         assetFields: {
           captionEnc: enc('From Photos'),
           locationLatitude: { value: 0, type: 'DOUBLE' },
           locationLongitude: { value: 0, type: 'DOUBLE' },
-          rating: { value: 0, type: 'INT64' },
+          timeZoneOffset: { value: 7200, type: 'INT64' },
+          rating: { value: 5, type: 'INT64' },
         },
       });
-      await sql`UPDATE asset_exif SET "lockedProperties"=ARRAY['description'],rating=3 WHERE "assetId"=${ctx.assetId}::uuid`.execute(
+      // the caption and rating may have been typed in Frameleaf: the sidecar write released their locks
+      await sql`UPDATE asset_exif SET "lockedProperties"=ARRAY['timeZone'],"timeZone"='America/Edmonton',rating=3 WHERE "assetId"=${ctx.assetId}::uuid`.execute(
         db,
       );
       await service.reconcile(ctx.connectionId, ctx.ownerId);
@@ -641,8 +644,39 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
         description: 'local caption',
         latitude: 51,
         longitude: -114,
+        timeZone: 'America/Edmonton',
         rating: 3,
-        lockedProperties: ['description'],
+        lockedProperties: ['timeZone'],
+      });
+      expect(await baseline(ctx.resourceId)).toMatchObject({
+        overridden: expect.arrayContaining(['description', 'timeZone', 'rating']),
+      });
+      expect(jobs.queueAll).not.toHaveBeenCalled();
+    });
+
+    it('treats a named zone with the same offset and a location within 10 cm as already matching', async () => {
+      const ctx = await setup({
+        fileCreatedAt: '2020-07-04T12:00:00.000Z',
+        assetFields: {
+          locationLatitude: { value: 51.000_000_3, type: 'DOUBLE' },
+          locationLongitude: { value: -114.000_000_4, type: 'DOUBLE' },
+          timeZoneOffset: { value: 7200, type: 'INT64' },
+        },
+      });
+      await sql`UPDATE asset_exif SET "timeZone"='Europe/Paris',city='Calgary' WHERE "assetId"=${ctx.assetId}::uuid`.execute(
+        db,
+      );
+      await service.reconcile(ctx.connectionId, ctx.ownerId);
+      expect(await exif(ctx.assetId)).toMatchObject({
+        latitude: 51,
+        longitude: -114,
+        city: 'Calgary',
+        timeZone: 'Europe/Paris',
+        lockedProperties: expect.arrayContaining(['latitude', 'longitude', 'timeZone']),
+      });
+      expect(await baseline(ctx.resourceId)).toMatchObject({
+        applied: { location: { latitude: 51, longitude: -114 }, timeZone: 'Europe/Paris' },
+        overridden: [],
       });
       expect(jobs.queueAll).not.toHaveBeenCalled();
     });

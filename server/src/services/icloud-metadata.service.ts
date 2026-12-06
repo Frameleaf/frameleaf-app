@@ -20,8 +20,11 @@ export class ICloudMetadataService {
     try {
       return await this.repository.reconcile(connectionId, ownerId, undefined, locked, relocated);
     } finally {
-      await this.afterLocked(locked, ownerId);
-      await this.afterRelocated(relocated);
+      try {
+        await this.afterLocked(locked, ownerId);
+      } finally {
+        await this.afterRelocated(relocated);
+      }
     }
   }
 
@@ -32,8 +35,11 @@ export class ICloudMetadataService {
     try {
       await this.repository.afterExtraction(assetId, userId, locked, relocated);
     } finally {
-      await this.afterLocked(locked, userId);
-      await this.afterRelocated(relocated);
+      try {
+        await this.afterLocked(locked, userId);
+      } finally {
+        await this.afterRelocated(relocated);
+      }
     }
   }
 
@@ -42,16 +48,16 @@ export class ICloudMetadataService {
    * same follow-up as any other lock runs: new thumbnails for people whose featured face it was,
    * replaced profile pictures, and the update pushed to the owner's open sessions.
    */
+  private async afterLocked(assetIds: string[], userId: string) {
+    if (assetIds.length > 0) {
+      await this.eventRepository.emit('AssetLockAll', { assetIds, userId });
+    }
+  }
+
   /** FL-1953: a location set in Apple Photos is named by a metadata read, which geocodes a locked location. */
   private async afterRelocated(assetIds: string[]) {
     if (assetIds.length > 0) {
       await this.jobRepository.queueAll(assetIds.map((id) => ({ name: JobName.AssetExtractMetadata, data: { id } })));
-    }
-  }
-
-  private async afterLocked(assetIds: string[], userId: string) {
-    if (assetIds.length > 0) {
-      await this.eventRepository.emit('AssetLockAll', { assetIds, userId });
     }
   }
 }
