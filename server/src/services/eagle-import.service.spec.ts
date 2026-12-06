@@ -217,6 +217,12 @@ describe('FL-653 Eagle import from a server folder', () => {
     });
   });
 
+  it('reads a library anywhere on the server’s disk when it is browsed to from the top', async () => {
+    // Only where it is looked for matters here; the stand-in library lives at another path.
+    await service.check(admin, { rootId: 'server', path: 'mnt/design/Studio References.library' }).catch(() => {});
+    expect(staging.resolveDirectory).toHaveBeenLastCalledWith('/', 'mnt/design/Studio References.library');
+  });
+
   it('reads the library for the check, with folders flat and parents first', async () => {
     const library = await service.check(admin, { rootId: '0', path: 'Design/Studio References.library' });
     expect(library.folders.map(({ id, parentId }) => [id, parentId])).toEqual([

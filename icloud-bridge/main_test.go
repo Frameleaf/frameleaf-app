@@ -871,6 +871,91 @@ func TestLookupAnswersWhichRecordsAreGone(t *testing.T) {
 	}
 }
 
+func TestCountsReadsTheLibraryTotals(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	calls := 0
+	answer := `{"batch":[{"records":[{"fields":{"itemCount":{"value":120}}}]},{"records":[{"fields":{"itemCount":{"value":20}}}]},{"records":[{"fields":{"itemCount":{"value":3}}}]}]}`
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if !strings.HasSuffix(r.URL.Path, "/private/internal/records/query/batch") {
+			t.Fatalf("counts went to %s", r.URL.Path)
+		}
+		var body struct {
+			Batch []struct {
+				ZoneWide bool `json:"zoneWide"`
+				Query    struct {
+					RecordType string `json:"recordType"`
+					FilterBy   struct {
+						FieldValue struct {
+							Value []string `json:"value"`
+						} `json:"fieldValue"`
+					} `json:"filterBy"`
+				} `json:"query"`
+			} `json:"batch"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if len(body.Batch) != 3 {
+			t.Fatalf("counts batch: %+v", body)
+		}
+		for i, query := range body.Batch {
+			if !query.ZoneWide || query.Query.RecordType != "HyperionIndexCountLookup" || len(query.Query.FilterBy.FieldValue.Value) != 1 || query.Query.FilterBy.FieldValue.Value[0] != countIndexes[i] {
+				t.Fatalf("count query %d: %+v", i, query)
+			}
+		}
+		return response(answer), nil
+	})}
+	lib := &library{Area: "private", ZoneID: map[string]string{"zoneName": "PrimarySync"}}
+	q := request{Session: testSession(t), Kind: "counts", Library: lib}
+	w := call(t, b, "/v1/inventory", q)
+	var out struct {
+		Counts   map[string]int64 `json:"counts"`
+		Complete bool             `json:"complete"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.Complete ||
+		out.Counts["photos"] != 100 || out.Counts["videos"] != 20 || out.Counts["hidden"] != 3 {
+		t.Fatalf("counts: %d %s", w.Code, w.Body.String())
+	}
+	// an index never filled has no record and counts 0, as rclone reads it
+	answer = `{"batch":[{"records":[{"fields":{"itemCount":{"value":120}}}]},{"records":[]},{"records":[]}]}`
+	if w := call(t, b, "/v1/inventory", q); w.Code != 200 || !strings.Contains(w.Body.String(), `"counts":{"hidden":0,"photos":120,"videos":0}`) {
+		t.Fatalf("empty indexes: %d %s", w.Code, w.Body.String())
+	}
+	// a malformed answer is an upstream failure, never a guess; a throttled one backs off
+	answer = `{"batch":[{"records":[{"fields":{"itemCount":{"value":120}}}]},{"records":[{"fields":{}}]},{"records":[]}]}`
+	if w := call(t, b, "/v1/inventory", q); w.Code != 502 {
+		t.Fatalf("a malformed count must fail: %d", w.Code)
+	}
+	for _, malformed := range []string{
+		`{"batch":[null,{"records":[]},{"records":[]}]}`,
+		`{"batch":[{},{"records":[]},{"records":[]}]}`,
+		`{"batch":[{"records":[{"fields":{"itemCount":{"value":null}}}]},{"records":[]},{"records":[]}]}`,
+		`{"batch":[{"records":[]},{"records":[]}]}`,
+	} {
+		answer = malformed
+		if w := call(t, b, "/v1/inventory", q); w.Code != 502 {
+			t.Fatalf("a malformed count must fail: %s → %d", malformed, w.Code)
+		}
+	}
+	// a throttle on any index backs off, even after another index failed
+	answer = `{"batch":[{"serverErrorCode":"INTERNAL_ERROR"},{"serverErrorCode":"THROTTLED"},{"records":[]}]}`
+	if w := call(t, b, "/v1/inventory", q); w.Code != 429 {
+		t.Fatalf("a throttled count must back off: %d", w.Code)
+	}
+	for _, bad := range []request{
+		{Session: testSession(t), Kind: "counts"},
+		{Session: testSession(t), Kind: "counts", Library: lib, Cursor: "x"},
+		{Session: testSession(t), Kind: "counts", Library: lib, AlbumID: "x"},
+		{Session: testSession(t), Kind: "counts", Library: lib, RecordIDs: []string{"a1"}},
+	} {
+		if w := call(t, b, "/v1/inventory", bad); w.Code != 400 {
+			t.Fatalf("counts request accepted: %+v → %d", bad, w.Code)
+		}
+	}
+	if calls != 8 || capabilities["counts"] != true {
+		t.Fatalf("rejected counts reached Apple or capability missing: %d", calls)
+	}
+}
+
 func TestCursorIsBoundToItsScope(t *testing.T) {
 	b := newBridge([]byte(testToken))
 	calls := 0

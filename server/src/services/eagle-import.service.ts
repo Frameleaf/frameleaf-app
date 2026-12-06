@@ -41,6 +41,9 @@ export const eagleServerSupported = () =>
     ),
   ]);
 
+/** The location id for a library browsed to from the top of the server's disk, not an allowed import folder. */
+export const EAGLE_SERVER_ROOT = 'server';
+
 export const isLibraryFolder = (folder: string) => path.basename(folder).toLowerCase().endsWith('.library');
 
 /**
@@ -206,7 +209,8 @@ export class EagleImportService {
    * stay inside that folder, keep out of the library's own storage, and end in `.library`.
    */
   private async resolve(rootId: string, relative: string) {
-    const root = this.roots().find((item) => item.id === rootId);
+    // `server`: anywhere on the server's disk, as an administrator can already add any folder of photos.
+    const root = rootId === EAGLE_SERVER_ROOT ? { path: '/' } : this.roots().find((item) => item.id === rootId);
     if (!root) {
       throw new BadRequestException('Choose one of the permitted import locations');
     }

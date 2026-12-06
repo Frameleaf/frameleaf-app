@@ -258,8 +258,59 @@ describe(ICloudSyncService.name, () => {
     await expect(enumerate(connection)).resolves.toBe(true);
     expect(repository.materialize).toHaveBeenCalled();
     const scopes = repository.checkpoint.mock.calls.map((call) => call[1]);
-    expect(scopes).toEqual(['libraries', 'albums:lib', 'assets:lib', 'changes:lib']);
+    expect(scopes).toEqual(['libraries', 'counts:lib', 'albums:lib', 'assets:lib', 'changes:lib']);
     expect(transport.inventory).not.toHaveBeenCalled();
+  });
+
+  it("keeps each library's totals as its counts step, and skips them when they can't be read (FL-1955)", async () => {
+    const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
+    repository.inventory.mockResolvedValue({ libraries: [{ id: 'lib', fields: library }], albums: [] });
+    repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+      Promise.resolve(scope === 'counts:lib' ? undefined : { complete: true }),
+    );
+    const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
+    const saved = (cursor: unknown) =>
+      expect(repository.savePage).toHaveBeenCalledWith('connection', 'counts:lib', 'lib', [], cursor, true, undefined);
+
+    transport.capabilities.mockResolvedValue({ counts: true });
+    transport.inventory.mockResolvedValueOnce({
+      session: {},
+      records: [],
+      complete: true,
+      capabilities: { counts: true },
+      counts: { photos: 100, videos: 20, hidden: 3 },
+    });
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).toHaveBeenCalledWith(expect.objectContaining({ kind: 'counts', library }));
+    saved({ photos: 100, videos: 20, hidden: 3 });
+
+    // a malformed answer keeps no totals
+    repository.savePage.mockClear();
+    transport.inventory.mockResolvedValueOnce({
+      session: {},
+      records: [],
+      complete: true,
+      capabilities: { counts: true },
+      counts: { photos: 100, videos: -1, hidden: 3 },
+    });
+    await expect(enumerate(connection)).resolves.toBe(false);
+    saved(null);
+
+    // Apple failing to count skips the totals; a session problem still fails the run
+    repository.savePage.mockClear();
+    transport.inventory.mockRejectedValueOnce(new ICloudTransportError('icloud_transport_failed'));
+    await expect(enumerate(connection)).resolves.toBe(false);
+    saved(null);
+    transport.inventory.mockRejectedValueOnce(new ICloudTransportError('reauthentication_required'));
+    await expect(enumerate(connection)).rejects.toThrow('reauthentication_required');
+
+    // a bridge from before totals is never asked
+    repository.savePage.mockClear();
+    transport.inventory.mockClear();
+    transport.capabilities.mockResolvedValue({});
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).not.toHaveBeenCalled();
+    saved(null);
   });
 
   it('records Shared Albums apart from libraries, and asks only a bridge that lists them (FL-1956)', async () => {
