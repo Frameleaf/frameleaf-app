@@ -161,6 +161,27 @@ export class MediaImportRepository {
     if (!row) throw new NotFoundException('Connection unavailable');
     return row;
   }
+  /**
+   * The owner's connected site that covers every address, newest first. A download saved or followed with
+   * no connection still uses the owner's sign-in for that site, as a cookies file does for every download
+   * in other downloaders: X answers a signed-out request for a sensitive or protected post with nothing.
+   */
+  async siteConnectionFor(ownerId: string, urls: string[], db: Kysely<DB> = this.db) {
+    const hosts = urls.map((url) => new URL(url).hostname.toLowerCase());
+    const rows = await db
+      .selectFrom('media_connection')
+      .selectAll()
+      .where('ownerId', '=', ownerId)
+      .where('status', '=', 'connected')
+      .where('encryptedSession', 'is not', null)
+      .orderBy('updatedAt', 'desc')
+      .execute();
+    return (
+      rows.find(({ domains }) =>
+        hosts.every((host) => domains.some((domain) => host === domain || host.endsWith(`.${domain}`))),
+      ) ?? null
+    );
+  }
   connections(ownerId: string) {
     return this.db
       .selectFrom('media_connection')
@@ -246,7 +267,9 @@ export class MediaImportRepository {
         .executeTakeFirstOrThrow();
       if (Number(pending.count) >= 20)
         throw new ConflictException('Wait for existing inspections and downloads to finish');
-      const connection = dto.connectionId ? await this.connection(ownerId, dto.connectionId, tx) : null;
+      const connection = dto.connectionId
+        ? await this.connection(ownerId, dto.connectionId, tx)
+        : await this.siteConnectionFor(ownerId, dto.urls, tx);
       if (connection && connection.status !== 'connected') throw new ConflictException('Refresh this connection first');
       return tx
         .insertInto('media_import')
@@ -394,7 +417,9 @@ export class MediaImportRepository {
       if (row.retryKeys.includes(key)) return row;
       if (!['partial', 'failed', 'paused', 'cancelled'].includes(row.state))
         throw new ConflictException('This import is not ready to retry');
-      const connection = row.connectionId ? await this.connection(ownerId, row.connectionId, tx) : null;
+      const connection = row.connectionId
+        ? await this.connection(ownerId, row.connectionId, tx)
+        : await this.siteConnectionFor(ownerId, row.urls, tx);
       if (connection && connection.status !== 'connected') throw new ConflictException('Refresh this connection first');
       if (row.subscriptionId) throw new ConflictException('Use Check now on the subscription');
       const hasItems = await tx
@@ -414,6 +439,7 @@ export class MediaImportRepository {
           state: row.albumId && hasItems ? 'queued' : 'inspecting',
           error: null,
           generation: row.generation + 1,
+          connectionId: connection?.id ?? null,
           connectionRevision: connection?.revision ?? null,
           retries: 0,
           availableAt: new Date(),
@@ -1445,7 +1471,7 @@ export class MediaImportRepository {
         if (running) continue;
         const connection = subscription.connectionId
           ? await this.connection(subscription.ownerId, subscription.connectionId, tx)
-          : null;
+          : await this.siteConnectionFor(subscription.ownerId, [subscription.extractionUrl ?? subscription.url], tx);
         await tx
           .insertInto('media_import')
           .values({
