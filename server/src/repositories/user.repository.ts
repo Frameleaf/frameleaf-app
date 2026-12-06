@@ -713,6 +713,53 @@ export class UserRepository {
       .orderBy('createdAt', 'desc')
       .execute();
   }
+
+  /**
+   * FL-865: the people one person already shares with, and themselves: partners either way, everyone
+   * in an album or space they are in (owners included, invitations not), and their household (the
+   * same cluster group). Deleted accounts and deleted albums count for nothing.
+   */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  getVisibleUsers(userId: string) {
+    return this.db
+      .selectFrom('user')
+      .select(columns.user)
+      .where('user.deletedAt', 'is', null)
+      .where((eb) =>
+        eb.or([
+          eb('user.id', '=', userId),
+          eb(
+            'user.id',
+            'in',
+            eb.selectFrom('partner').select('partner.sharedWithId').where('partner.sharedById', '=', userId),
+          ),
+          eb(
+            'user.id',
+            'in',
+            eb.selectFrom('partner').select('partner.sharedById').where('partner.sharedWithId', '=', userId),
+          ),
+          eb(
+            'user.id',
+            'in',
+            eb
+              .selectFrom('album_user as mine')
+              .innerJoin('album', (join) =>
+                join.onRef('album.id', '=', 'mine.albumId').on('album.deletedAt', 'is', null),
+              )
+              .innerJoin('album_user as theirs', 'theirs.albumId', 'mine.albumId')
+              .select('theirs.userId')
+              .where('mine.userId', '=', userId),
+          ),
+          eb(
+            'user.clusterGroupId',
+            '=',
+            eb.selectFrom('user as me').select('me.clusterGroupId').where('me.id', '=', userId),
+          ),
+        ]),
+      )
+      .orderBy('user.name')
+      .execute();
+  }
   async create(dto: Insertable<UserTable>) {
     return this.db
       .insertInto('user')

@@ -14,11 +14,17 @@ describe('findUserByAddress', () => {
     expect(sdkMock.searchUsers).toHaveBeenCalledWith({ email: 'ana@example.com' });
   });
 
-  it('only fills in an address for someone already in the list', () => {
+  it('fills in an address for someone already in the list', () => {
     const found = { id: 'u1', name: 'Ana', email: 'ana@example.com' } as UserResponseDto;
     const other = { id: 'u2', name: 'Ben', email: '' } as UserResponseDto;
 
     expect(withAddressMatch([{ ...found, email: '' }, other], found)).toEqual([found, other]);
-    expect(withAddressMatch([other], found)).toEqual([other]);
+  });
+
+  it('adds someone the list does not hold once their exact address is typed (FL-865)', () => {
+    const found = { id: 'u1', name: 'Ana', email: 'ana@example.com' } as UserResponseDto;
+    const other = { id: 'u2', name: 'Ben', email: '' } as UserResponseDto;
+
+    expect(withAddressMatch([other], found)).toEqual([other, found]);
   });
 });

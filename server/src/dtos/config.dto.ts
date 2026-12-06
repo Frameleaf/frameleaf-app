@@ -114,6 +114,35 @@ export const LoginPageMessageFormatSchema = z
   .describe('How the welcome message is shown: as typed (plain) or as cleaned web formatting (html)')
   .meta({ id: 'LoginPageMessageFormat' });
 
+/**
+ * FL-865: whose names a member can pick from when they share an album, a space or their library.
+ * Administrators always see everyone. Kept beside the setting rather than in enum.ts, whose digest the
+ * schema catalog records: it names no database type.
+ */
+export enum UserVisibility {
+  /** Everyone on this server is listed. */
+  Everyone = 'everyone',
+  /** Only people they already share with: partners, album and space co-members, household. */
+  SharedWith = 'sharedWith',
+  /** Nobody is listed; people are found by their exact email address only. */
+  Nobody = 'nobody',
+}
+
+/**
+ * FL-865: the share-list choice in effect. A config file approved before the setting existed leaves it
+ * unset; that server keeps what publicUsers did (on: everyone, off: nobody).
+ */
+export const effectiveUserVisibility = (server: { publicUsers: boolean; userVisibility?: UserVisibility }) =>
+  server.userVisibility ?? (server.publicUsers ? UserVisibility.Everyone : UserVisibility.Nobody);
+
+/** FL-865: one schema for the setting and the server config the apps read, so both name the same enum. */
+export const UserVisibilitySchema = z
+  .enum(UserVisibility)
+  .describe(
+    'Who members can pick from when they share: everyone, only people they already share with (sharedWith), or nobody. Anyone else is found by typing their exact email address. Administrators always see everyone',
+  )
+  .meta({ id: 'UserVisibility' });
+
 const AdminConfigIntegrityJobSchema = z
   .object({
     enabled: z.boolean().describe('Enabled'),
@@ -1574,6 +1603,10 @@ const AdminConfigSchemaWithVisibility = z
           )
           .meta({ visibility: Admin }),
         publicUsers: configBool.describe('Public users').meta({ visibility: User }),
+        // FL-865: replaces publicUsers as what decides the share lists. A stored publicUsers with no
+        // choice here reads as everyone/nobody (utils/config.ts); the server config tells older apps
+        // publicUsers is on only for "everyone". Defaulted: new servers list people already shared with.
+        userVisibility: UserVisibilitySchema.default(UserVisibility.SharedWith).meta({ visibility: User }),
         // FL-229 (NAPI-005, owner decision 2026-09-30): on by default on a fresh install. An app on
         // the same network finds this server without a second login (the welcome screen's "Use Home
         // Server on this Wi-Fi"). Turning it off only stops the advertisement - the server still
@@ -2158,6 +2191,7 @@ export const defaults = Object.freeze<SystemConfig>({
     loginPageMessageFormat: LoginPageMessageFormat.Plain,
     timeZone: '',
     publicUsers: true,
+    userVisibility: UserVisibility.SharedWith,
     lanDiscovery: true,
     automationsLocalNetwork: false,
   },

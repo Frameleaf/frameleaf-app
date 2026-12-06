@@ -30,6 +30,9 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: { authenticated: true, user: { id: 'b1' } },
 }));
 vi.mock('$lib/utils/auth', () => ({ requestServerInfo: vi.fn().mockResolvedValue(undefined) }));
+// FL-865: the settings page's draft, which "Who people can see when sharing" writes.
+const config = vi.hoisted(() => ({ store: undefined as unknown }));
+vi.mock('$lib/frameleaf/system-config-draft.svelte', () => ({ getSystemConfigDraft: () => config.store }));
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
   searchUsersAdmin: vi.fn(),
@@ -67,6 +70,30 @@ describe('Users manager (FL-71, AccountsLibraries.jsx)', () => {
     vi.mocked(getAccountActivityAdmin).mockResolvedValue({ events: [], hasMore: false });
     state.goto.mockReset().mockResolvedValue(undefined);
     Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  it('chooses who people can see when sharing, keeping the older switch in step (FL-865)', async () => {
+    const draft = {
+      server: { userVisibility: 'sharedWith', publicUsers: true },
+      user: { newUserStorageQuota: null },
+      oauth: { defaultStorageQuota: null },
+    };
+    config.store = { draft };
+    try {
+      render(UsersSection);
+
+      await screen.findByRole('radiogroup', { name: en.frameleaf_user_visibility_title });
+      expect(screen.getByRole('radio', { name: new RegExp(en.frameleaf_user_visibility_shared) })).toBeChecked();
+      await userEvent.click(screen.getByRole('radio', { name: new RegExp(`^${en.frameleaf_user_visibility_nobody}`) }));
+      expect(draft.server).toEqual({ userVisibility: 'nobody', publicUsers: false });
+
+      await userEvent.click(
+        screen.getByRole('radio', { name: new RegExp(`^${en.frameleaf_user_visibility_everyone}`) }),
+      );
+      expect(draft.server).toEqual({ userVisibility: 'everyone', publicUsers: true });
+    } finally {
+      config.store = undefined;
+    }
   });
 
   it("opens on the prototype's answer, then everyone as one list with Add a person on it (FL-516)", async () => {

@@ -14,7 +14,7 @@ import SharingSettings from './SharingSettings.svelte';
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 vi.mock('$lib/utils/handle-error', async (original) => ({ ...(await original<object>()), handleError: vi.fn() }));
 
-const server = vi.hoisted(() => ({ publicUsers: true, isAdmin: false, session: 0, userId: 'me' }));
+const server = vi.hoisted(() => ({ visibility: 'sharedWith', isAdmin: false, session: 0, userId: 'me' }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: {
     captureSession: () => {
@@ -34,7 +34,7 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({
 vi.mock('$lib/managers/server-config-manager.svelte', () => ({
   serverConfigManager: {
     get value() {
-      return { publicUsers: server.publicUsers };
+      return { publicUsers: server.visibility === 'everyone', userVisibility: server.visibility };
     },
   },
 }));
@@ -78,7 +78,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     server.session++;
     server.userId = 'me';
     vi.mocked(confirmFrameleaf).mockReset().mockResolvedValue(true);
-    server.publicUsers = true;
+    server.visibility = 'sharedWith';
     server.isAdmin = false;
     HTMLDialogElement.prototype.showModal ??= vi.fn(function (this: HTMLDialogElement) {
       this.open = true;
@@ -203,13 +203,78 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     await waitFor(() => expect(sdkMock.clusterGroupRegeneratePeople).toHaveBeenCalledWith({ id: 'group-1' }));
   });
 
-  it('tells a member why there is nobody to choose when people cannot find each other', async () => {
-    server.publicUsers = false;
+  it('tells a member on a server that lists nobody to type an exact email, and still lets them (FL-865)', async () => {
+    server.visibility = 'nobody';
+    sdkMock.searchUsers.mockResolvedValue([user('me', 'Taylor')]);
     render(SharingSettings);
 
-    expect(await screen.findByText('You can’t choose people to share with on this server')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add a partner' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Invite someone' })).toBeDisabled();
+    expect(await screen.findByText(en.frameleaf_user_visibility_nobody_notice_title)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add a partner' })).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Invite someone' })).toBeEnabled();
+  });
+
+  it('adds someone who is not listed as a partner by their exact email (FL-865)', async () => {
+    sdkMock.searchUsers.mockImplementation((options?: { email?: string }) =>
+      Promise.resolve(
+        options?.email === 'pat@example.test'
+          ? [{ ...(user('pat', 'Pat') as object), email: 'pat@example.test' } as never]
+          : [user('me', 'Taylor')],
+      ),
+    );
+    render(SharingSettings);
+
+    const add = await screen.findByRole('button', { name: 'Add a partner' });
+    await waitFor(() => expect(add).toBeEnabled());
+    await fireEvent.click(add);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    await fireEvent.input(screen.getByLabelText(en.frameleaf_sharing_exact_email), {
+      target: { value: 'Pat@example.test' },
+    });
+
+    const confirm = await screen.findByRole('button', { name: 'Share my library with Pat' });
+    await fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(sdkMock.createPartner).toHaveBeenCalledWith({ partnerCreateDto: { sharedWithId: 'pat' } }),
+    );
+  });
+
+  it('says when no account has the email typed in full (FL-865)', async () => {
+    sdkMock.searchUsers.mockImplementation((options?: { email?: string }) =>
+      Promise.resolve(options?.email ? [] : [user('me', 'Taylor'), user('sam', 'Sam')]),
+    );
+    render(SharingSettings);
+
+    const add = await screen.findByRole('button', { name: 'Add a partner' });
+    await waitFor(() => expect(add).toBeEnabled());
+    await fireEvent.click(add);
+    await fireEvent.input(screen.getByLabelText(en.frameleaf_sharing_exact_email), {
+      target: { value: 'nobody@example.test' },
+    });
+
+    expect(await screen.findByText(en.frameleaf_sharing_exact_email_none)).toBeInTheDocument();
+    // nobody stays chosen from the list, so the dialog cannot share with the wrong person
+    expect(screen.getByRole('button', { name: /^Share my library with/ })).toBeDisabled();
+  });
+
+  it('does not offer someone already a partner when their email is typed (FL-865)', async () => {
+    sdkMock.searchUsers.mockImplementation((options?: { email?: string }) =>
+      Promise.resolve(
+        options?.email
+          ? [{ ...(user('me', 'Taylor') as object), email: 'me@example.test' } as never]
+          : [user('sam', 'Sam')],
+      ),
+    );
+    render(SharingSettings);
+
+    const add = await screen.findByRole('button', { name: 'Add a partner' });
+    await waitFor(() => expect(add).toBeEnabled());
+    await fireEvent.click(add);
+    await fireEvent.input(screen.getByLabelText(en.frameleaf_sharing_exact_email), {
+      target: { value: 'me@example.test' },
+    });
+
+    expect(await screen.findByText(en.frameleaf_sharing_exact_email_taken)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Share my library with/ })).toBeDisabled();
   });
 
   it('still offers Add a partner when the recognition group cannot be loaded', async () => {
@@ -244,6 +309,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
   });
 
   it('says why Add a partner cannot be used when everyone already has your library', async () => {
+    server.visibility = 'everyone';
     sdkMock.getPartners.mockImplementation(({ direction }) =>
       Promise.resolve(direction === PartnerDirection.SharedBy ? [user('sam', 'Sam')] : []),
     );
@@ -252,7 +318,8 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     expect(await screen.findByText(en.frameleaf_sharing_partner_add_none)).toBeInTheDocument();
     // The hero says both ways round, so its body is never empty.
     expect(screen.getByText('Sam doesn’t share theirs with you.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add a partner' })).toBeDisabled();
+    // FL-865: someone else can still be found by their exact email.
+    expect(screen.getByRole('button', { name: 'Add a partner' })).toBeEnabled();
   });
 
   it('says when the accounts cannot be loaded and retries', async () => {

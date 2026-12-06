@@ -1,7 +1,7 @@
 import { cloneDeep } from 'lodash-es';
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { assistantSettings, defaults } from 'src/dtos/config.dto.js';
+import { UserVisibility, assistantSettings, defaults, effectiveUserVisibility } from 'src/dtos/config.dto.js';
 import { SystemMetadataKey } from 'src/enum.js';
 import {
   clearConfigCache,
@@ -218,9 +218,30 @@ describe('canonical system configuration storage', () => {
     expect(defaults.connectedApps.allowRegistration).toBe(false);
   });
 
+  it('keeps a file approved before "Who people can see when sharing" listing everyone (FL-865)', async () => {
+    const approved = cloneDeep(defaults) as typeof defaults;
+    delete (approved.server as Partial<typeof defaults.server>).userVisibility;
+    mocks.config.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
+    mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ trash: { days: defaults.trash.days } }));
+    mocks.systemMetadata.getEffectiveConfigEpoch.mockResolvedValue({
+      format: 1 as const,
+      epoch: 1,
+      sourceKind: 'file' as const,
+      digest: createHash('sha256').update(canonicalJson(approved)).digest('hex'),
+      trashEnabled: approved.trash.enabled,
+    });
+
+    const config = await readConfig(repos());
+    expect(config.server.userVisibility).toBeUndefined();
+    expect(effectiveUserVisibility(config.server)).toBe(UserVisibility.Everyone);
+    expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])('keeps a file approved before MCP, with Assistant present: %s', async (withAssistant) => {
     const approved = cloneDeep(defaults) as Partial<typeof defaults> & typeof defaults;
     delete approved.connectedApps.allowMcp;
+    // approved before MCP, so before FL-865's share-list setting too
+    delete (approved.server as Partial<typeof defaults.server>).userVisibility;
     if (!withAssistant) {
       delete (approved.localFeatures as Partial<typeof defaults.localFeatures>).assistant;
     }

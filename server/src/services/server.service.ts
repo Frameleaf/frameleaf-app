@@ -3,7 +3,7 @@ import type { FrameleafKeySigner } from 'src/utils/frameleaf-dpop.js';
 import { serverVersion } from 'src/constants.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent } from 'src/decorators.js';
-import { assistantSettings } from 'src/dtos/config.dto.js';
+import { UserVisibility, assistantSettings, effectiveUserVisibility } from 'src/dtos/config.dto.js';
 import { RemoteConnectionsResponseDto } from 'src/dtos/frameleaf-remote-access.dto.js';
 import {
   ImageCapabilitiesDto,
@@ -381,7 +381,9 @@ export class ServerService extends BaseService {
       // FL-962: the public web address, with the sub-path a reverse proxy serves it under
       externalDomain: withBasePath(config.server.externalDomain, this.configRepository.getEnv().basePath),
       basePath: this.configRepository.getEnv().basePath,
-      publicUsers: config.server.publicUsers,
+      // FL-865: true only while everyone is listed, for apps that predate userVisibility
+      publicUsers: effectiveUserVisibility(config.server) === UserVisibility.Everyone,
+      userVisibility: effectiveUserVisibility(config.server),
       mapDarkStyleUrl: config.map.darkStyle,
       mapLightStyleUrl: config.map.lightStyle,
       maintenanceMode: false,
