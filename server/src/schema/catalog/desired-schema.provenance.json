@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "e688ccbf9a677953c4667bdba6824db93d09a83a",
+  "sourceCommit": "2daacfd97518e046b56b0bf8bbb1b421f5a71d36",
   "sourceHashes": {
     "src/enum.ts": "5828f72885efdef4187484f76fdf40dae50df49d3b4af290f3bf23983ba51b2f",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -8,7 +8,7 @@
     "src/schema/enums.ts": "3c355b0611a7ee3413946504318563801b71f71de2e006e53d9603a6045f0e6c",
     "src/schema/frameleaf-feature-schema.ts": "44f6925c6ca9189fa8f845b12bb2707bd039929457ba861614b1cf37c84923ae",
     "src/schema/functions.ts": "c6e580f6b33116321fddf786cb8d56c0d15b17d1f228b1858fe5cb7495451943",
-    "src/schema/index.ts": "8a107a5a4ea1f0e393f102cd957b0bef4fad89fcb5e9f9a108f7ca3279d556ae",
+    "src/schema/index.ts": "e123fc7a1dc07df0ffebb29de811e851cc819d53c2fa8ed4a30a4b5841547b7a",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/activity.table.ts": "c64bbf2ac009cea099c9954ecb8109948ecd20d8b2810c3996689da8e1cf936c",
@@ -96,6 +96,7 @@
     "src/schema/tables/develop-style-profile.table.ts": "7c9a915277451068e64751c4539a7afbf0f5370f1af20eaad8e81582218b8121",
     "src/schema/tables/duplicate-decision.table.ts": "40e198b76121bafe69c17f282136a480e78658c2f3efcc884987fe56c4cd4316",
     "src/schema/tables/eagle-import.table.ts": "83ff2d9755ea335e9d36caef5ffb8df9e46af9bbdbf90cdc5f18215d3c0a19a5",
+    "src/schema/tables/face-folder-exclusion.table.ts": "792685a6d1f1614dc933038ecb1fbd741f469b7119f37a48ffaf34590b741d1e",
     "src/schema/tables/face-search.table.ts": "dcf3d20474ef65a7fc155081d9b04a5151be688268cfd113df1cf2e040f0bde9",
     "src/schema/tables/found-file.table.ts": "d062b30cd3346069520d7361c7fd8009592d1c6e050f92503e3da7a376e189c6",
     "src/schema/tables/geodata-place-name.table.ts": "1dbb2bc077223df0fdd403af6d9e322d95faae185bc954b92ff3bc0235d8b16c",
@@ -220,6 +221,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "7bc0c366a3ccbbbd643c2a664904a9ae954a59b7c5de883428af9e7971a056b3",
-  "rawMetadataSha256": "8771bf1def1c02ae07cf14b9362e5c5a959f2a342a39fa0ac3cdbff646b3e463"
+  "dumpSha256": "9c5e28bec68481d6ad70a7ee44f500686ddfe6e674a9084be9c602a5469bb5f9",
+  "rawMetadataSha256": "ad043dc6b72360818b87ffdf3271d51b18251f8509025e57780cd33c1943c5be"
 }
