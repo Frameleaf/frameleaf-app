@@ -565,6 +565,10 @@ const isBestPhotoOf = (eb: ExpressionBuilder<DB, 'asset'>, { ownerId, minScore }
         .where('asset_best_photo_score.score', '>=', minScore),
     ),
   ]);
+
+/** FL-1957: a photo's Shared Library contributors as stored, and the connected account's own id. */
+type ICloudContributorsRow = { parsed: unknown; asset: unknown; master: unknown; account: string | null };
+
 @Injectable()
 export class AssetRepository {
   private readonly smartAlbums: SmartAlbumRepository;
@@ -3007,8 +3011,8 @@ export class AssetRepository {
    * CPLAsset or CPLMaster field, so photos synced before it was parsed are read too. Undefined when the photo has
    * no Shared Library record. By `assetId` only, on its index (`icloud_resource_asset_idx`).
    */
-  async getICloudContributors(assetId: string, ownerId: string) {
-    const { rows } = await sql<{ parsed: unknown; asset: unknown; master: unknown; account: string | null }>`
+  async getICloudContributors(assetId: string, ownerId: string): Promise<ICloudContributorsRow | undefined> {
+    const { rows } = await sql<ICloudContributorsRow>`
       SELECT r.source->'contributors' parsed, r.source#>'{assetFields,contributors}' asset,
         r.source#>'{masterFields,contributors}' master,
         (SELECT l.fields#>>'{zoneID,ownerRecordName}' FROM public.icloud_record l
