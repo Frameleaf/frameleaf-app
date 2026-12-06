@@ -18,7 +18,11 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { CacheControl } from 'src/enum.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
-import { StudioProjectImportService, studioImportProjectFolder } from 'src/services/studio-project-import.service.js';
+import {
+  StudioProjectImportService,
+  mapStudioImportPublication,
+  studioImportProjectFolder,
+} from 'src/services/studio-project-import.service.js';
 import { makeStudioFont, makeStudioWoff2 } from 'test/fixtures/studio-font.stub.js';
 import { KEY, LINEAGE } from 'test/fixtures/studio-import-retention.js';
 
@@ -596,6 +600,73 @@ describe(StudioProjectImportService.name, () => {
 
     it('answers a stranger as if the project did not exist', async () => {
       await expect(sut.inventory(auth(STRANGER), PROJECT)).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('another editor’s original project file (FL-1542)', () => {
+    const ORIGINAL = '0198a1c2-0000-7000-8000-0000000000bb';
+    const fcpxml = Buffer.from('<?xml version="1.0"?><fcpxml version="1.11"></fcpxml>');
+
+    it('keeps the file as it came, never listed among the project files or in the inventory', async () => {
+      const file = await upload(fcpxml, 'application/octet-stream', 'Lake day.fcpxml');
+      const stored = await sut.keepEditorOriginal(auth(), PROJECT, ORIGINAL, {
+        path: file.path,
+        size: file.size,
+        fileName: 'Lake day.fcpxml',
+      });
+      expect(publications.retain).toHaveBeenLastCalledWith(
+        auth(),
+        expect.objectContaining({
+          declaration: expect.objectContaining({
+            contentType: 'application/x-frameleaf-editor-project',
+            extension: '.fcpxml',
+            fileName: 'Lake day.fcpxml',
+            checksum: createHash('sha256').update(fcpxml).digest('hex'),
+          }),
+        }),
+      );
+      const take = { ...stored, id: IMPORT, contentType: 'audio/wav', fileName: 'take.wav' };
+      projects.listImports.mockResolvedValue([take, stored]);
+      expect((await sut.list(auth(), PROJECT)).map((item) => item.id)).toEqual([IMPORT]);
+      expect(await sut.getEditorOriginal(auth(), PROJECT)).toMatchObject({ id: ORIGINAL });
+      projects.getById.mockResolvedValue({ id: PROJECT, ownerId: OWNER, currentRevision: 0, deletedAt: null });
+      expect((await sut.inventory(auth(), PROJECT)).keptFiles.map((item) => item.id)).toEqual([IMPORT]);
+      await expect(sut.getEditorOriginal(auth(STRANGER), PROJECT)).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('names a kept original by id only in a publication receipt', () => {
+      const receipt = {
+        publicationId: KEY.publicationId,
+        importId: ORIGINAL,
+        state: 'published',
+        createdAt: new Date(0).toISOString(),
+        expiresAt: new Date(0).toISOString(),
+        cleanupPending: false,
+        imported: {
+          id: ORIGINAL,
+          contentType: 'application/x-frameleaf-editor-project',
+          checksum: 'ab'.repeat(32),
+          sizeBytes: 10,
+          fileName: 'Lake day.fcpxml',
+          externalReferences: null,
+          processingProvenance: null,
+          createdAt: new Date(0).toISOString(),
+          kind: 'original',
+        },
+      };
+      const mapped = mapStudioImportPublication(receipt as never);
+      expect(mapped).toMatchObject({ importId: ORIGINAL, state: 'published' });
+      expect(mapped).not.toHaveProperty('imported');
+    });
+
+    it('keeps nothing in a trashed project and removes the staged copy', async () => {
+      projects.getById.mockResolvedValue({ id: PROJECT, ownerId: OWNER, deletedAt: new Date(), archivedAt: null });
+      const file = await upload(fcpxml, 'application/octet-stream', 'Lake day.fcpxml');
+      await expect(
+        sut.keepEditorOriginal(auth(), PROJECT, ORIGINAL, { path: file.path, size: file.size, fileName: 'x.fcpxml' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(readFile(file.path)).rejects.toThrow();
+      expect(publications.retain).not.toHaveBeenCalled();
     });
   });
 

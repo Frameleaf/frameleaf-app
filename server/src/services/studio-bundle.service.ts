@@ -91,6 +91,7 @@ import {
   studioSequenceSubsetProblem,
 } from 'src/utils/studio-bundle.js';
 import { ProcessingProvenanceInput, validateBundleImportProvenance } from 'src/utils/studio-import-provenance.js';
+import { STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE } from 'src/utils/studio-imports.js';
 import {
   STUDIO_LIFECYCLE_SWEEP_MS,
   StudioProjectEnvelope,
@@ -330,8 +331,9 @@ export class StudioBundleService {
     const placed = sequenceIds
       ? new Set(extractStudioResourceReferences(exportGraph).references.map((reference) => reference.id))
       : null;
+    // Another editor's original project file (FL-1542) stays on this server.
     const importFiles = (await this.projects.listImportDeclarations(authorized.project.id)).filter(
-      (item) => !placed || placed.has(item.id),
+      (item) => (!placed || placed.has(item.id)) && item.contentType !== STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE,
     );
     const imports = importFiles.map((item) => item.id);
     let mediaBytes = dto.includeMedia ? importFiles.reduce((total, item) => total + item.sizeBytes, 0) : 0;
