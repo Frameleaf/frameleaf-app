@@ -1,6 +1,11 @@
 import { ICloudConfigSchema } from 'src/dtos/icloud-sync.dto.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
-import { ICloudAlbumRepository, mergeICloudAlbum } from 'src/repositories/icloud-album.repository.js';
+import {
+  ICloudAlbumRepository,
+  iCloudPresentation,
+  mergeICloudAlbum,
+  mergeICloudPresentation,
+} from 'src/repositories/icloud-album.repository.js';
 import { scriptedKysely } from 'test/scripted-kysely.js';
 
 describe('manual album membership ownership', () => {
@@ -127,6 +132,80 @@ describe('iCloud membership serialization', () => {
       albumName: 'remote',
       parentId: 'remote-parent',
       state: { appliedName: 'remote', appliedParentId: 'remote-parent' },
+    });
+  });
+});
+
+describe('iCloud album order, sort and cover (FL-1952)', () => {
+  const sort = (sortType: number, sortAscending?: number) => ({
+    sortType: { value: sortType },
+    ...(sortAscending !== undefined && { sortAscending: { value: sortAscending } }),
+  });
+
+  it('maps manual, date and unsupported sorts, the sibling rank and the cover', () => {
+    expect(iCloudPresentation(sort(0), 2, 'cover')).toEqual({
+      sortOrder: 2,
+      isCustomOrder: true,
+      albumThumbnailAssetId: 'cover',
+    });
+    expect(iCloudPresentation(sort(1, 1), 0, null)).toEqual({ sortOrder: 0, isCustomOrder: false, order: 'asc' });
+    expect(iCloudPresentation(sort(1, 0), 0, null)).toEqual({ sortOrder: 0, isCustomOrder: false, order: 'desc' });
+    // import date, title, custom and unknown keep Frameleaf's default sort
+    for (const type of [2, 3, 5, 100, 42]) {
+      expect(iCloudPresentation(sort(type, 1), 1, null)).toEqual({ sortOrder: 1 });
+    }
+    expect(iCloudPresentation(undefined, 0, null)).toEqual({ sortOrder: 0 });
+  });
+
+  it('follows iCloud until the user changes a value, then keeps theirs', () => {
+    const current = { sortOrder: null, order: 'desc', isCustomOrder: false, albumThumbnailAssetId: 'auto' };
+    const incoming = { sortOrder: 1, isCustomOrder: true, albumThumbnailAssetId: 'cover' };
+    // created by the sync and never presented: iCloud's values go in and are recorded
+    const first = mergeICloudPresentation(current, incoming, { appliedName: 'a', presented: false });
+    expect(first.changes).toEqual(incoming);
+    expect(first.state).toEqual({
+      appliedName: 'a',
+      presented: true,
+      appliedSortOrder: 1,
+      appliedCustomOrder: true,
+      appliedCover: 'cover',
+    });
+
+    // untouched since: a new iCloud cover and order follow
+    const untouched = { ...current, ...incoming };
+    expect(
+      mergeICloudPresentation(untouched, { ...incoming, sortOrder: 0, albumThumbnailAssetId: 'new' }, first.state)
+        .changes,
+    ).toEqual({ sortOrder: 0, albumThumbnailAssetId: 'new' });
+
+    // the user picked a cover and moved the album: both stay for good, even once they match again
+    const edited = { ...untouched, sortOrder: 5, albumThumbnailAssetId: 'mine' };
+    const kept = mergeICloudPresentation(
+      edited,
+      { ...incoming, sortOrder: 0, albumThumbnailAssetId: 'new' },
+      first.state,
+    );
+    expect(kept.changes).toEqual({});
+    expect(kept.state).toEqual({ ...first.state, userKept: ['albumThumbnailAssetId', 'sortOrder'] });
+    expect(mergeICloudPresentation(untouched, incoming, kept.state).changes).toEqual({});
+
+    // a value iCloud does not set (an unsupported sort) is left alone
+    expect(mergeICloudPresentation(current, { sortOrder: 0 }, {}).changes).toEqual({ sortOrder: 0 });
+  });
+
+  it('keeps what the user set on an album mirrored before FL-1952, and fills in what is still the default', () => {
+    const legacy = { appliedName: 'a', appliedParentId: null };
+    const merged = mergeICloudPresentation(
+      { sortOrder: 3, order: 'desc', isCustomOrder: true, albumThumbnailAssetId: 'mine' },
+      { sortOrder: 0, order: 'asc', isCustomOrder: false, albumThumbnailAssetId: 'cover' },
+      legacy,
+    );
+    expect(merged.changes).toEqual({ order: 'asc' });
+    expect(merged.state).toEqual({
+      ...legacy,
+      presented: true,
+      appliedOrder: 'asc',
+      userKept: ['albumThumbnailAssetId', 'isCustomOrder', 'sortOrder'],
     });
   });
 });
