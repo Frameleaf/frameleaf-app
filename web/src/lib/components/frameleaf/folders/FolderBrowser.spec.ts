@@ -20,6 +20,14 @@ vi.mock('$app/state', async (original) => {
   const state = await original<typeof import('$app/state')>();
   return { ...state, page: { ...state.page, url: new URL('http://localhost/folders') } };
 });
+// FL-934: the folders left out of face recognition, read as the page opens
+const faces = vi.hoisted(() => ({
+  getFaceFolderExclusions: vi.fn(async (): Promise<unknown[]> => []),
+  previewFaceFolderExclusion: vi.fn(),
+  createFaceFolderExclusion: vi.fn(),
+  deleteFaceFolderExclusion: vi.fn(),
+}));
+vi.mock('@frameleaf/sdk', async (importOriginal) => ({ ...(await importOriginal<object>()), ...faces }));
 const assetUtils = vi.hoisted(() => ({ navigateToAsset: vi.fn() }));
 vi.mock('$lib/utils/asset-utils', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -606,6 +614,77 @@ describe('FolderBrowser', () => {
       await fireEvent.input(find, { target: { value: 'trip' } });
       await rerender({ path: '/photos/2026/trip', assets: [] });
       expect(find).toHaveValue('');
+    });
+  });
+
+  /** FL-934: "Don't look for faces here" in a folder card's menu (approved mock FL-886). */
+  describe('faces in a folder', () => {
+    const openMenu = async (name: string) => {
+      await fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+    };
+
+    it('asks with what goes and what stays, then leaves the folder out', async () => {
+      faces.getFaceFolderExclusions.mockResolvedValue([]);
+      faces.previewFaceFolderExclusion.mockResolvedValue({
+        pathPrefix: '/photos/2026/trip/',
+        assetCount: 3,
+        removableFaceCount: 13,
+        keptFaceCount: 3,
+      });
+      faces.createFaceFolderExclusion.mockResolvedValue({
+        id: 'e1',
+        pathPrefix: '/photos/2026/trip/',
+        createdAt: '2026-12-05T10:00:00.000Z',
+        removedFaceCount: 13,
+      });
+      renderBrowser();
+      await openMenu('trip');
+      await fireEvent.click(screen.getByRole('menuitem', { name: 'Don’t look for faces here' }));
+
+      expect(faces.previewFaceFolderExclusion).toHaveBeenCalledWith({ pathPrefix: '/photos/2026/trip/' });
+      expect(await screen.findByText('13 unconfirmed faces are removed.')).toBeInTheDocument();
+      expect(screen.getByText('3 named or confirmed faces are kept,')).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Don’t look for faces here' }));
+      await waitFor(() =>
+        expect(faces.createFaceFolderExclusion).toHaveBeenCalledWith({
+          faceFolderExclusionCreateDto: { pathPrefix: '/photos/2026/trip/' },
+        }),
+      );
+      const trip = within(screen.getByRole('article', { name: 'trip' }));
+      expect(await trip.findByText('Faces aren’t looked for here')).toBeInTheDocument();
+    });
+
+    it('marks a folder left out, and one inside it, and takes the folder back in from its menu', async () => {
+      faces.getFaceFolderExclusions.mockResolvedValue([
+        { id: 'e1', pathPrefix: '/photos/', createdAt: '2026-12-05T10:00:00.000Z' },
+      ]);
+      faces.deleteFaceFolderExclusion.mockResolvedValue(undefined);
+      renderBrowser('/');
+      const photos = within(screen.getByRole('article', { name: 'photos' }));
+      expect(await photos.findByText('Faces aren’t looked for here')).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('article', { name: 'uploads' })).queryByText('Faces aren’t looked for here'),
+      ).toBeNull();
+
+      await openMenu('photos');
+      await fireEvent.click(screen.getByRole('menuitem', { name: 'Look for faces here again' }));
+      await waitFor(() => expect(faces.deleteFaceFolderExclusion).toHaveBeenCalledWith({ id: 'e1' }));
+      await waitFor(() => expect(photos.queryByText('Faces aren’t looked for here')).toBeNull());
+    });
+
+    it('takes back only the folder that was left out, not one inside it', async () => {
+      faces.getFaceFolderExclusions.mockResolvedValue([
+        { id: 'e1', pathPrefix: '/photos/', createdAt: '2026-12-05T10:00:00.000Z' },
+      ]);
+      renderBrowser();
+      const trip = within(screen.getByRole('article', { name: 'trip' }));
+      expect(await trip.findByText('Faces aren’t looked for here')).toBeInTheDocument();
+      await openMenu('trip');
+      expect(screen.getByRole('menuitem', { name: 'Look for faces here again' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
     });
   });
 });

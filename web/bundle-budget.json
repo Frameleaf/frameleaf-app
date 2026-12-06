@@ -3,7 +3,7 @@
     "/": 457510,
     "/(user)/activity": 727643,
     "/(user)/albums": 779057,
-    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1020145,
+    "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1020799,
     "/(user)/albums/cleanup": 705429,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 884837,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 889132,
@@ -99,7 +99,7 @@
     "/studio/[id]": 476784,
     "messages/boards": 4386,
     "messages/clients": 22054,
-    "messages/core": 181882,
+    "messages/core": 182405,
     "messages/rest": 45509,
     "messages/settings": 270313,
     "messages/studio": 12391
@@ -481,6 +481,34 @@
         "/(user)/people": 14104,
         "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 17634,
         "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 17634
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 1177,
+      "date": "2026-12-05",
+      "raised": 2,
+      "reason": "FL-934: folder cards gain a menu with \"Don't look for faces here\" and its question; the core messages gain the Folders and Faces & identity strings",
+      "removed": 0,
+      "routes": {
+        "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 654,
+        "messages/core": 523
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 93794,
+      "date": "2026-12-05",
+      "raised": 6,
+      "reason": "FL-934: the Don't look for faces here menu and its strings add to Folders, People and the shared pages",
+      "removed": 0,
+      "routes": {
+        "/(user)/albums/cleanup": 14086,
+        "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 16086,
+        "/(user)/people": 14313,
+        "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 17738,
+        "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 17738,
+        "/(user)/studio/projects": 13833
       }
     }
   ]

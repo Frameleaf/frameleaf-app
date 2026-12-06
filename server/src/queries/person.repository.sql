@@ -3296,3 +3296,119 @@ from
 where
   "person"."ownerId" = $1
   and "person"."personGroupId" in ($2)
+
+-- PersonRepository.getFaceFolderExclusions
+select
+  "id",
+  "pathPrefix",
+  "createdAt"
+from
+  "face_folder_exclusion"
+where
+  "ownerId" = $1
+order by
+  "pathPrefix"
+
+-- PersonRepository.getFaceFolderPreview
+select
+  count(distinct asset.id)::int as "assetCount",
+  (
+    count(asset_face.id) filter (
+      where
+        (
+          asset_face."sourceType" = 'machine-learning'
+          and asset_face."correctedAt" is null
+          and not exists (
+            select
+              1
+            from
+              person named
+            where
+              named."ownerId" = asset."ownerId"
+              and named."personGroupId" = asset_face."personGroupId"
+              and named.name <> ''
+          )
+        )
+    )
+  )::int as "removableFaceCount",
+  (
+    count(asset_face.id) filter (
+      where
+        not (
+          asset_face."sourceType" = 'machine-learning'
+          and asset_face."correctedAt" is null
+          and not exists (
+            select
+              1
+            from
+              person named
+            where
+              named."ownerId" = asset."ownerId"
+              and named."personGroupId" = asset_face."personGroupId"
+              and named.name <> ''
+          )
+        )
+    )
+  )::int as "keptFaceCount"
+from
+  "asset"
+  left join "asset_face" on "asset_face"."assetId" = "asset"."id"
+  and "asset_face"."deletedAt" is null
+where
+  "asset"."ownerId" = $1
+  and starts_with(
+    coalesce("asset"."libraryPath", "asset"."originalPath"),
+    $2
+  )
+
+-- PersonRepository.markFaceFolderExcludedDetected
+update "asset_job_status"
+set
+  "facesRecognizedAt" = now()
+from
+  "asset"
+where
+  "asset_job_status"."assetId" = "asset"."id"
+  and "asset_job_status"."facesRecognizedAt" is null
+  and "asset"."ownerId" = $1
+  and exists (
+    select
+      1
+    from
+      face_folder_exclusion
+    where
+      face_folder_exclusion."ownerId" = "asset"."ownerId"
+      and starts_with(
+        coalesce("asset"."libraryPath", "asset"."originalPath"),
+        face_folder_exclusion."pathPrefix"
+      )
+  )
+
+-- PersonRepository.resetFaceFolderDetected
+update "asset_job_status"
+set
+  "facesRecognizedAt" = $1
+from
+  "asset"
+where
+  "asset_job_status"."assetId" = "asset"."id"
+  and "asset"."ownerId" = $2
+  and starts_with(
+    coalesce("asset"."libraryPath", "asset"."originalPath"),
+    $3
+  )
+  and not exists (
+    select
+      1
+    from
+      face_folder_exclusion
+    where
+      face_folder_exclusion."ownerId" = "asset"."ownerId"
+      and starts_with(
+        coalesce("asset"."libraryPath", "asset"."originalPath"),
+        face_folder_exclusion."pathPrefix"
+      )
+  )
+  and "asset"."libraryScope" in ($4, $5)
+  and "asset"."deletedAt" is null
+  and "asset"."visibility" != $6
