@@ -771,12 +771,12 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 			})
 		}
 		var out struct {
-			Batch []struct {
+			Batch []*struct {
 				ServerErrorCode string `json:"serverErrorCode"`
-				Records         []struct {
+				Records         *[]struct {
 					Fields struct {
 						ItemCount *struct {
-							Value int64 `json:"value"`
+							Value *int64 `json:"value"`
 						} `json:"itemCount"`
 					} `json:"fields"`
 				} `json:"records"`
@@ -788,23 +788,29 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		if len(out.Batch) != len(countIndexes) {
 			return upstream()
 		}
+		// Apple's retryable codes back the account off, whichever index they came on.
+		for _, answer := range out.Batch {
+			if answer != nil {
+				switch answer.ServerErrorCode {
+				case "THROTTLED", "TRY_AGAIN_LATER", "ZONE_BUSY", "SERVICE_UNAVAILABLE":
+					return fault{status: 429, code: "rate_limited"}
+				}
+			}
+		}
 		n := make([]int64, len(countIndexes))
 		for i, answer := range out.Batch {
-			switch answer.ServerErrorCode {
-			case "":
-			case "THROTTLED", "TRY_AGAIN_LATER", "ZONE_BUSY", "SERVICE_UNAVAILABLE":
-				return fault{status: 429, code: "rate_limited"}
-			default:
+			if answer == nil || answer.ServerErrorCode != "" || answer.Records == nil {
 				return upstream()
 			}
+			records := *answer.Records
 			// As rclone reads it: an index that was never filled (no hidden items, no videos) has no record, and is 0.
-			if len(answer.Records) == 0 {
+			if len(records) == 0 {
 				continue
 			}
-			if len(answer.Records) != 1 || answer.Records[0].Fields.ItemCount == nil || answer.Records[0].Fields.ItemCount.Value < 0 {
+			if len(records) != 1 || records[0].Fields.ItemCount == nil || records[0].Fields.ItemCount.Value == nil || *records[0].Fields.ItemCount.Value < 0 {
 				return upstream()
 			}
-			n[i] = answer.Records[0].Fields.ItemCount.Value
+			n[i] = *records[0].Fields.ItemCount.Value
 		}
 		// ponytail: two indexes are counted apart, so a photo added between them can tip the difference below zero
 		totals = map[string]int64{"photos": max(n[0]-n[1], 0), "videos": min(n[1], n[0]), "hidden": n[2]}

@@ -604,44 +604,48 @@ export class ICloudSyncRepository {
       WHERE "connectionId"=${connectionId}::uuid AND fields ? '__icloudUnsupported' AND NOT deleted`.execute(this.db);
     const { rows: review } = await sql<{ count: number }>`SELECT count(*)::int AS count
       FROM (${this.reviewPhotos(sql`r."connectionId"=${connectionId}::uuid`, true)}) p`.execute(this.db);
-    // FL-1955: the totals Apple gave for each library this pass listed, kept as its `counts:` step's checkpoint.
-    // All or none: a library whose count failed would make the others' sum read as the whole.
+    // FL-1955: the totals Apple gave for each library the sync takes in, kept as its `counts:` step's checkpoint.
+    // All or none: shown only once every such library has its totals, so a part never reads as the whole. An album
+    // selection takes in no library whole, so it has none. Found and here count the same libraries only.
     const { rows: totals } = await sql<{
       libraries: number;
       counted: number;
       photos: number;
       videos: number;
       hidden: number;
+      found: number;
+      here: number;
       listing: boolean;
-    }>`SELECT count(*)::int AS libraries, count(*) FILTER (WHERE jsonb_typeof(cursor)='object')::int AS counted,
+    }>`WITH expected AS (
+        SELECT l."recordId" AS key, k.cursor FROM public.icloud_record l
+          JOIN public.icloud_connection c ON c.id = l."connectionId"
+          LEFT JOIN public.icloud_checkpoint k ON k."connectionId" = l."connectionId" AND k.scope = 'counts:' || l."recordId"
+        WHERE l."connectionId"=${connectionId}::uuid AND l."recordType"='Library' AND NOT l.deleted
+          AND NOT (jsonb_typeof(c.config->'albums')='array' AND jsonb_array_length(c.config->'albums') > 0)
+          AND (jsonb_typeof(c.config->'libraries') IS DISTINCT FROM 'array' OR jsonb_array_length(c.config->'libraries') = 0
+            OR c.config->'libraries' ? l."recordId")
+      )
+      SELECT count(*)::int AS libraries, count(*) FILTER (WHERE jsonb_typeof(cursor)='object')::int AS counted,
         coalesce(sum((cursor->>'photos')::bigint),0)::float8 AS photos,
-        coalesce(sum((cursor->>'videos')::bigint),0)::float8 AS videos, coalesce(sum((cursor->>'hidden')::bigint),0)::float8 AS hidden,
+        coalesce(sum((cursor->>'videos')::bigint),0)::float8 AS videos,
+        coalesce(sum((cursor->>'hidden')::bigint),0)::float8 AS hidden,
+        (SELECT count(*)::int FROM public.icloud_record r WHERE r."connectionId"=${connectionId}::uuid AND r."recordType"='CPLAsset'
+          AND NOT r.deleted AND r."libraryKey" IN (SELECT key FROM expected)) AS found,
+        (SELECT count(*)::int FROM (SELECT 1 FROM public.icloud_resource
+          WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true)
+            AND "libraryKey" IN (SELECT key FROM expected)
+          GROUP BY "libraryKey", "sourceAssetId" HAVING bool_and(status='finalized')) settled) AS here,
         NOT EXISTS (SELECT 1 FROM public.icloud_checkpoint WHERE "connectionId"=${connectionId}::uuid AND scope='inventory-complete' AND complete) AS listing
-      FROM public.icloud_checkpoint WHERE "connectionId"=${connectionId}::uuid AND scope LIKE 'counts:%'`.execute(
-      this.db,
-    );
+      FROM expected`.execute(this.db);
     const total = totals[0];
     const counted = !!total && total.libraries > 0 && total.counted === total.libraries;
-    // With totals: the photos listed in the counted libraries so far, and those whose every item has come in
-    // (a failed, unsupported or waiting item is not here).
-    const { rows: progress } = counted
-      ? await sql<{ found: number; here: number }>`SELECT
-          (SELECT count(*)::int FROM public.icloud_record r WHERE r."connectionId"=${connectionId}::uuid AND r."recordType"='CPLAsset'
-            AND NOT r.deleted AND EXISTS (SELECT 1 FROM public.icloud_checkpoint c WHERE c."connectionId"=r."connectionId"
-              AND c.scope='counts:' || r."libraryKey")) AS found,
-          (SELECT count(*)::int FROM (SELECT 1 FROM public.icloud_resource
-            WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true)
-            GROUP BY "libraryKey", "sourceAssetId" HAVING bool_and(status='finalized')) settled) AS here`.execute(
-          this.db,
-        )
-      : { rows: [] };
     return {
       ...(counted && {
         libraryPhotos: total.photos,
         libraryVideos: total.videos,
         libraryHidden: total.hidden,
-        libraryItemsFound: progress[0]?.found ?? 0,
-        libraryItemsHere: progress[0]?.here ?? 0,
+        libraryItemsFound: total.found,
+        libraryItemsHere: total.here,
         libraryListing: total.listing ? 1 : 0,
       }),
       ...Object.fromEntries(resources.rows.map(({ status, count }) => [status, count])),

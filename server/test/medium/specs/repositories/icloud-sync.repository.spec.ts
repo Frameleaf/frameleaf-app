@@ -720,7 +720,13 @@ describe(ICloudSyncRepository.name, () => {
     expect(await kinds()).toEqual([null]);
   });
 
-  it("adds up each listed library's totals, all or none (FL-1955)", async () => {
+  it('gives totals only once every library it takes in has them, all or none (FL-1955)', async () => {
+    const zone = (name: string) => ({
+      recordName: name,
+      recordType: 'Library',
+      fields: { zoneID: { zoneName: name } },
+    });
+    await repository.savePage(connection.id, 'libraries', '', [zone('library'), zone('other')], null, true);
     expect(await repository.counts(connection.id)).not.toHaveProperty('libraryPhotos');
     await repository.savePage(
       connection.id,
@@ -730,6 +736,8 @@ describe(ICloudSyncRepository.name, () => {
       { photos: 100, videos: 20, hidden: 3 },
       true,
     );
+    // the other library is not counted yet: one library's totals would read as the whole
+    expect(await repository.counts(connection.id)).not.toHaveProperty('libraryPhotos');
     await repository.savePage(connection.id, 'counts:other', 'other', [], { photos: 5, videos: 1, hidden: 0 }, true);
     await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, false);
     expect(await repository.counts(connection.id)).toMatchObject({
@@ -741,8 +749,17 @@ describe(ICloudSyncRepository.name, () => {
       libraryItemsHere: 0,
       libraryListing: 1,
     });
-    // one library iCloud could not count: no totals at all, rather than a part read as the whole
-    await repository.savePage(connection.id, 'counts:shared', 'shared', [], null, true);
+    // a library iCloud could not count: no totals at all
+    await repository.savePage(connection.id, 'counts:other', 'other', [], null, true);
+    expect(await repository.counts(connection.id)).not.toHaveProperty('libraryPhotos');
+    // only the libraries taken in count, and an album selection has no totals
+    await repository.update(connection.id, connection.ownerId, {
+      config: ICloudConfigSchema.parse({ libraries: ['library'] }),
+    });
+    expect(await repository.counts(connection.id)).toMatchObject({ libraryPhotos: 100, libraryItemsFound: 1 });
+    await repository.update(connection.id, connection.ownerId, {
+      config: ICloudConfigSchema.parse({ libraries: ['library'], albums: ['library:album'] }),
+    });
     expect(await repository.counts(connection.id)).not.toHaveProperty('libraryPhotos');
   });
 

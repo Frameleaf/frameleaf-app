@@ -10892,7 +10892,7 @@
   "frameleaf_icloud_libraries_pending": "Fotobibliotekene dine vises her etter at den første synkroniseringen har lest kontoen. Frem til da er alle bibliotek med.",
   "frameleaf_icloud_library_personal": "Personlig bibliotek",
   "frameleaf_icloud_library_shared": "Delt bibliotek",
-  "frameleaf_icloud_library_totals": "I iCloud-biblioteket ditt: {photos, plural, one {# bilde} other {# bilder}}, {videos, plural, one {# video} other {# videoer}} og {hidden, number} skjulte",
+  "frameleaf_icloud_library_totals": "I iCloud-biblioteket ditt: {photos, plural, one {# bilde} other {# bilder}}, {videos, plural, one {# video} other {# videoer}} og {hidden, plural, one {# skjult} other {# skjulte}}",
   "frameleaf_icloud_limits_hint": "Nedlastinger venter når mellomlagringsbudsjettet er fullt. Originaler sammenlignes før import.",
   "frameleaf_icloud_next_run": "Neste synkronisering {date}",
   "frameleaf_icloud_notice_added": "Tilkobling lagt til.",

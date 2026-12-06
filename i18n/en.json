@@ -10919,7 +10919,7 @@
   "frameleaf_icloud_run_counting": "Reading the library",
   "frameleaf_icloud_run_counts": "{done, number} of {total, number} items settled",
   "frameleaf_icloud_run_library_found": "Found {done, number} of {total, number} in iCloud",
-  "frameleaf_icloud_run_library_here": "{done, number} of {total, number} are here",
+  "frameleaf_icloud_run_library_here": "{done, plural, one {# of {total, number} is here} other {# of {total, number} are here}}",
   "frameleaf_icloud_save": "Save",
   "frameleaf_icloud_scope_albums": "{count, plural, one {# album} other {# albums}}",
   "frameleaf_icloud_scope_all_libraries": "all photo libraries",

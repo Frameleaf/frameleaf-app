@@ -735,7 +735,19 @@ func TestCountsReadsTheLibraryTotals(t *testing.T) {
 	if w := call(t, b, "/v1/inventory", q); w.Code != 502 {
 		t.Fatalf("a malformed count must fail: %d", w.Code)
 	}
-	answer = `{"batch":[{"records":[{"fields":{"itemCount":{"value":120}}}]},{"serverErrorCode":"THROTTLED"},{"records":[]}]}`
+	for _, malformed := range []string{
+		`{"batch":[null,{"records":[]},{"records":[]}]}`,
+		`{"batch":[{},{"records":[]},{"records":[]}]}`,
+		`{"batch":[{"records":[{"fields":{"itemCount":{"value":null}}}]},{"records":[]},{"records":[]}]}`,
+		`{"batch":[{"records":[]},{"records":[]}]}`,
+	} {
+		answer = malformed
+		if w := call(t, b, "/v1/inventory", q); w.Code != 502 {
+			t.Fatalf("a malformed count must fail: %s → %d", malformed, w.Code)
+		}
+	}
+	// a throttle on any index backs off, even after another index failed
+	answer = `{"batch":[{"serverErrorCode":"INTERNAL_ERROR"},{"serverErrorCode":"THROTTLED"},{"records":[]}]}`
 	if w := call(t, b, "/v1/inventory", q); w.Code != 429 {
 		t.Fatalf("a throttled count must back off: %d", w.Code)
 	}
@@ -749,7 +761,7 @@ func TestCountsReadsTheLibraryTotals(t *testing.T) {
 			t.Fatalf("counts request accepted: %+v → %d", bad, w.Code)
 		}
 	}
-	if calls != 4 || capabilities["counts"] != true {
+	if calls != 8 || capabilities["counts"] != true {
 		t.Fatalf("rejected counts reached Apple or capability missing: %d", calls)
 	}
 }
