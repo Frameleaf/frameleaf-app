@@ -176,16 +176,68 @@ export class DuplicateRepository {
         .execute()
     );
   }
+  /**
+   * The owner's photos the review reads its groups from: not deleted, not in a stack, with metadata, on
+   * the timeline or in the archive (FL-195: the owner's revealed locks too) and not hidden from the session.
+   */
+  private reviewAssets(userId: string, options: DuplicatePrivacyOptions) {
+    return this.db
+      .selectFrom('asset')
+      .$call((qb) => withDefaultVisibility(qb, options.revealLockedOwnerId))
+      .where('asset.ownerId', '=', asUuid(userId))
+      .where('asset.duplicateId', 'is not', null)
+      .$narrowType<{ duplicateId: NotNull }>()
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.stackId', 'is', null)
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('asset_exif').select('asset_exif.assetId').whereRef('asset_exif.assetId', '=', 'asset.id'),
+        ),
+      )
+      .$call((qb) => withHiddenContentFilter(qb, options));
+  }
+
+  /**
+   * FL-1907: every group the review lists (two or more photos the session sees), with those photos' ids
+   * in id order: what the lane counts and totals are kept against, without building a photo.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
+  getReviewGroupMembers(userId: string, options: DuplicatePrivacyOptions = {}) {
+    return this.reviewAssets(userId, options)
+      .select(sql<string>`asset."duplicateId"`.as('duplicateId'))
+      .select(sql<string[]>`array_agg(asset.id order by asset.id)`.as('assetIds'))
+      .groupBy('asset.duplicateId')
+      .having((eb) => eb.fn.countAll(), '>', 1)
+      .execute();
+  }
+
   @GenerateSql(
     { params: [DummyValue.UUID, { excludeNsfw: true }] },
     { name: 'page', params: [DummyValue.UUID, { excludeNsfw: true }, { take: 250, after: DummyValue.UUID }] },
+    { name: 'ids', params: [DummyValue.UUID, { excludeNsfw: true }, { ids: [DummyValue.UUID] }] },
   )
   getAll(
     userId: string,
     options: DuplicatePrivacyOptions = {},
-    /** FL-1795: at most `take` groups, in group id order, starting after the group `after`. */
-    page?: { take: number; after?: string },
+    /**
+     * FL-1795: at most `take` groups, in group id order, starting after the group `after`; or (FL-1907)
+     * only the groups `ids`.
+     */
+    page?: { take: number; after?: string } | { ids: string[] },
   ) {
+    // FL-1907: a page's groups are picked by id first, so only they are built
+    const picked =
+      page && 'take' in page
+        ? this.reviewAssets(userId, options)
+            .select('asset.duplicateId')
+            .$if(!!page.after, (qb) => qb.where('asset.duplicateId', '>', asUuid(page.after!)))
+            .groupBy('asset.duplicateId')
+            // a group of one is left out before the cut, so only the last page is ever short
+            .having((eb) => eb.fn.countAll(), '>', 1)
+            .orderBy('asset.duplicateId')
+            .limit(page.take)
+        : undefined;
+    const ids = page && 'ids' in page ? page.ids : undefined;
     return (
       this.db
         .with('duplicates', (qb) =>
@@ -234,19 +286,9 @@ export class DuplicateRepository {
             .where('asset.deletedAt', 'is', null)
             .where('asset.stackId', 'is', null)
             .$call((qb) => withHiddenContentFilter(qb, options))
-            .groupBy('asset.duplicateId')
-            // A page is cut from whole groups: a group of one is left out before the cut, so only the last
-            // page is ever short.
-            // ponytail: the limit sits over the grouping and its per-photo JSON, so a page can cost close to
-            // a whole read; pick the page's group ids first, with an (ownerId, duplicateId) index, before a
-            // client pages through it. The web reads the review whole for now (FL-1795 review).
-            .$if(!!page, (qb) =>
-              qb
-                .having((eb) => eb(eb.fn.countAll(), '>', 1))
-                .orderBy('asset.duplicateId')
-                .limit(page!.take),
-            )
-            .$if(!!page?.after, (qb) => qb.where('asset.duplicateId', '>', asUuid(page!.after!))),
+            .$if(!!picked, (qb) => qb.where('asset.duplicateId', 'in', picked!))
+            .$if(!!ids, (qb) => qb.where('asset.duplicateId', '=', anyUuid(ids!)))
+            .groupBy('asset.duplicateId'),
         )
         .selectFrom('duplicates')
         .selectAll()

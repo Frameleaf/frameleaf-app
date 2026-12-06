@@ -4,6 +4,7 @@ import {
   MediaOperationStatus,
   type DuplicateDecisionBatchDto,
   type DuplicateReviewGroupDto,
+  type DuplicateReviewSummaryDto,
   type MediaOperationDetailDto,
   type MediaOperationDuplicateGroupDto,
 } from '@frameleaf/sdk';
@@ -85,6 +86,54 @@ export const isActionable = (group: Pick<ReviewGroup, 'editable'>, progress?: Gr
 
 export const canSuggest = (group: ReviewGroup, progress?: GroupProgress): boolean =>
   isActionable(group, progress) && !group.reviewRequiredReasons?.length && suggestedKeeper(group) !== null;
+
+/**
+ * FL-1907: the review's figures over every group, from the server (`GET /duplicates/review/summary`):
+ * per lane, the groups and those this session may decide; and what "Keep best copy in all" decides.
+ */
+export type ReviewFigures = DuplicateReviewSummaryDto;
+
+export const noReviewFigures = (): ReviewFigures => ({
+  same: { groups: 0, editable: 0 },
+  alike: { groups: 0, editable: 0 },
+  bestGroups: 0,
+  bestCopies: 0,
+  bestBytes: 0,
+});
+
+/**
+ * FL-1907: the server's figures less what the groups read so far add to them, as they were read: what
+ * the pages still to come hold. Never below zero, should a group have arrived after the figures.
+ */
+export const remainingFigures = (figures: ReviewFigures, read: Iterable<ReviewGroup>): ReviewFigures => {
+  const left = structuredClone(figures);
+  for (const group of read) {
+    const lane = left[laneOf(group)];
+    lane.groups--;
+    if (!group.editable) {
+      continue;
+    }
+    lane.editable--;
+    const keeper = suggestedKeeper(group);
+    if (keeper !== null && !group.reviewRequiredReasons?.length) {
+      left.bestGroups--;
+      for (const asset of group.assets) {
+        if (asset.id !== keeper) {
+          left.bestCopies--;
+          left.bestBytes -= asset.exifInfo?.fileSizeInByte ?? 0;
+        }
+      }
+    }
+  }
+  for (const lane of [left.same, left.alike]) {
+    lane.groups = Math.max(0, lane.groups);
+    lane.editable = Math.max(0, lane.editable);
+  }
+  left.bestGroups = Math.max(0, left.bestGroups);
+  left.bestCopies = Math.max(0, left.bestCopies);
+  left.bestBytes = Math.max(0, left.bestBytes);
+  return left;
+};
 
 /**
  * The groups a filter shows, in the queue's order: groups the person can decide first, in the

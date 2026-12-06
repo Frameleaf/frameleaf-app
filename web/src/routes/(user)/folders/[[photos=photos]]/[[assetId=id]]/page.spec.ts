@@ -1,6 +1,6 @@
 import { getAssetsByOriginalPath, getFolderSummary, getPartners } from '@frameleaf/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { foldersStore, foldersView } from '$lib/stores/folders.svelte';
+import { FOLDER_FILES_PAGE, foldersStore, foldersView } from '$lib/stores/folders.svelte';
 import { load } from './+page';
 
 vi.mock('@frameleaf/sdk', () => ({
@@ -73,7 +73,7 @@ describe('folders page load', () => {
     expect(data.path).toBe('/data/library/2026');
     await run('/data/library/2026');
     expect(getAssetsByOriginalPath).toHaveBeenCalledTimes(1);
-    expect(getAssetsByOriginalPath).toHaveBeenCalledWith({ path: '/data/library/2026' });
+    expect(getAssetsByOriginalPath).toHaveBeenCalledWith({ path: '/data/library/2026', take: FOLDER_FILES_PAGE });
     expect(getFolderSummary).toHaveBeenCalledTimes(1);
   });
 
@@ -119,7 +119,7 @@ describe('folders page load', () => {
     windowIs(true);
     foldersView.set({ view: 'columns', fileNames: false });
     const data = await run('/data/library/2026', 'asset-1');
-    expect(getAssetsByOriginalPath).toHaveBeenCalledWith({ path: '/data/library/2026' });
+    expect(getAssetsByOriginalPath).toHaveBeenCalledWith({ path: '/data/library/2026', take: FOLDER_FILES_PAGE });
     expect(data.assetsDeferred).toBe(false);
   });
 

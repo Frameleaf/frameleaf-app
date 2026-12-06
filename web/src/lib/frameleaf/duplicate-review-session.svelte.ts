@@ -2,6 +2,7 @@ import {
   createBulkMediaOperation,
   getDuplicateDecisions,
   getDuplicateReview,
+  getDuplicateReviewSummary,
   getMediaOperation,
   MediaOperationBulkAction,
   type DuplicateDecisionBatchDto,
@@ -16,9 +17,12 @@ import {
   decisionParts,
   groupProgressFrom,
   isFinishedOperation,
+  noReviewFigures,
+  remainingFigures,
   undoableBatches,
   undoGroupsFor,
   type GroupProgress,
+  type ReviewFigures,
   type ReviewGroup,
 } from '$lib/frameleaf/duplicate-review';
 
@@ -33,7 +37,10 @@ import {
  */
 
 export type DuplicateReviewGateway = {
-  getReview: () => Promise<ReviewGroup[]>;
+  /** One page of the review, after the group `after`. */
+  getPage: (after?: string) => Promise<ReviewGroup[]>;
+  /** The figures over every group; null when they cannot be read, and the review is then read whole. */
+  getFigures: () => Promise<ReviewFigures | null>;
   getHistory: () => Promise<DuplicateDecisionHistoryDto>;
   submit: (
     action: MediaOperationBulkAction,
@@ -43,15 +50,16 @@ export type DuplicateReviewGateway = {
   getOperation: (id: string) => Promise<MediaOperationDetailDto>;
 };
 
-/**
- * The whole review in one read. ponytail: the server can page it (`take`, `after`), but every page
- * still costs close to a whole read there, and every figure on the page counts all the groups, so
- * paging bought nothing (FL-1795 review). Page it once the server picks a page's groups cheaply.
- */
-export const readDuplicateReview = (): Promise<ReviewGroup[]> => getDuplicateReview({});
+/** FL-1907: groups read at a time; the queue asks for the next page as its end scrolls into view. */
+export const DUPLICATE_REVIEW_PAGE = 200;
+
+export type DuplicateReviewStart = { groups: ReviewGroup[]; figures: ReviewFigures | null };
+
+const readFigures = () => getDuplicateReviewSummary().catch(() => null);
 
 export const duplicateReviewGateway: DuplicateReviewGateway = {
-  getReview: readDuplicateReview,
+  getPage: (after) => getDuplicateReview({ take: DUPLICATE_REVIEW_PAGE, after }),
+  getFigures: readFigures,
   getHistory: () => getDuplicateDecisions(),
   submit: (action, groups, requestId) =>
     createBulkMediaOperation({
@@ -64,6 +72,14 @@ export const duplicateReviewGateway: DuplicateReviewGateway = {
       },
     }),
   getOperation: (id) => getMediaOperation({ id }),
+};
+
+/** FL-1907: the review's first page, and the figures over every group, read together. */
+export const readDuplicateReview = async (
+  gateway: DuplicateReviewGateway = duplicateReviewGateway,
+): Promise<DuplicateReviewStart> => {
+  const [groups, figures] = await Promise.all([gateway.getPage(), gateway.getFigures()]);
+  return { groups, figures };
 };
 
 /** How often a running decision job is asked where it is. Matches the library's tile loaders. */
@@ -106,11 +122,24 @@ export class DuplicateReviewSession {
    * refresh. A group that comes back (an undo) leaves it again.
    */
   readonly reviewed = new SvelteMap<string, ReviewGroup>();
+  /** FL-1907: whether the review's last page has been read. */
+  complete = $state(true);
+  /** FL-1907: what the pages still to come add to the lane counts and best-copy totals; nothing once complete. */
+  remaining = $state.raw<ReviewFigures>(noReviewFigures());
   /** True while an undo job this page submitted is running. */
   undoing = $state(false);
   loading = $state(false);
 
   #jobs = new Map<string, TrackedJob>();
+  /** FL-1907: the server's figures as last read, and every group read since, as it was read. */
+  #figures: ReviewFigures | null = null;
+  #read = new Map<string, ReviewGroup>();
+  /** The last group of the last page read: where the next page starts. */
+  #cursor: string | undefined;
+  #pages = 0;
+  #more: Promise<void> | null = null;
+  /** Bumped by every fresh read, so a page asked for before it is dropped. */
+  #generation = 0;
   /** A finished decision left a group whose outcome the job does not say: only reading the review again settles it. */
   #unaccounted = false;
 
@@ -132,7 +161,7 @@ export class DuplicateReviewSession {
   #destroyed = false;
 
   constructor(
-    initial: { groups: ReviewGroup[]; history: DuplicateDecisionHistoryDto },
+    initial: DuplicateReviewStart & { history: DuplicateDecisionHistoryDto },
     {
       gateway = duplicateReviewGateway,
       pollMs = DUPLICATE_REVIEW_POLL_MS,
@@ -143,12 +172,75 @@ export class DuplicateReviewSession {
       onSettled?: (outcome: { action: MediaOperationBulkAction; failed: number }) => void;
     } = {},
   ) {
-    this.groups = initial.groups;
     this.history = initial.history;
     this.#gateway = gateway;
     this.#pollMs = pollMs;
     this.#onSettled = onSettled;
+    this.#start(initial, 1);
     this.#resumeActive();
+  }
+
+  /** Take a fresh read of the review: its first `pages` pages and the figures. */
+  #start({ groups, figures }: DuplicateReviewStart, pages: number) {
+    this.#generation++;
+    this.#more = null;
+    this.#figures = figures;
+    this.#read = new Map(groups.map((group) => [group.duplicateId, group]));
+    this.#cursor = groups.at(-1)?.duplicateId;
+    this.#pages = pages;
+    this.groups = groups;
+    this.complete = groups.length < DUPLICATE_REVIEW_PAGE * pages;
+    this.#figure();
+    if (!this.complete && !this.#figures && !this.#destroyed) {
+      // without the figures only every group gives the right counts, on the first read and every fresh one
+      void this.loadAll().catch(() => {});
+    }
+  }
+
+  #figure() {
+    this.remaining =
+      this.complete || !this.#figures ? noReviewFigures() : remainingFigures(this.#figures, this.#read.values());
+  }
+
+  /** FL-1907: read the next page of the review. Concurrent calls share one read. */
+  loadMore(): Promise<void> {
+    if (this.complete || this.#destroyed) {
+      return Promise.resolve();
+    }
+    this.#more ??= this.#readPage().finally(() => {
+      this.#more = null;
+    });
+    return this.#more;
+  }
+
+  async #readPage() {
+    const generation = this.#generation;
+    const page = await this.#gateway.getPage(this.#cursor);
+    if (generation !== this.#generation || this.#destroyed) {
+      return;
+    }
+    const fresh = page.filter((group) => !this.#read.has(group.duplicateId));
+    for (const group of fresh) {
+      this.#read.set(group.duplicateId, group);
+      this.reviewed.delete(group.duplicateId);
+    }
+    this.#cursor = page.at(-1)?.duplicateId ?? this.#cursor;
+    this.#pages++;
+    this.groups = [...this.groups, ...fresh];
+    this.complete = page.length < DUPLICATE_REVIEW_PAGE;
+    this.#figure();
+  }
+
+  /** FL-1907: read every page still to come, for a search and for "Keep best copy in all". */
+  async loadAll(): Promise<void> {
+    while (!this.complete && !this.#destroyed) {
+      const pages = this.#pages;
+      await this.loadMore();
+      if (this.#pages === pages && !this.complete) {
+        // a fresh read replaced the pages meanwhile; whoever needs the rest asks again
+        return;
+      }
+    }
   }
 
   /** The decision jobs an undo can reach, newest first. */
@@ -248,11 +340,14 @@ export class DuplicateReviewSession {
     }
     this.loading = true;
     try {
-      const [groups, history] = await Promise.all([this.#gateway.getReview(), this.#gateway.getHistory()]);
+      // as many pages as were read before, so the group in front stays in the queue
+      const pages = Math.max(1, this.#pages);
+      const [start, history] = await Promise.all([this.#readPages(pages), this.#gateway.getHistory()]);
       if (this.#destroyed) {
         return;
       }
-      this.groups = groups;
+      this.#start(start, pages);
+      const groups = start.groups;
       for (const group of groups) {
         this.reviewed.delete(group.duplicateId);
       }
@@ -268,6 +363,15 @@ export class DuplicateReviewSession {
     } finally {
       this.loading = false;
     }
+  }
+
+  async #readPages(pages: number): Promise<DuplicateReviewStart> {
+    const [first, figures] = await Promise.all([this.#gateway.getPage(), this.#gateway.getFigures()]);
+    const groups = [...first];
+    for (let page = 1; page < pages && groups.length === DUPLICATE_REVIEW_PAGE * page; page++) {
+      groups.push(...(await this.#gateway.getPage(groups.at(-1)?.duplicateId)));
+    }
+    return { groups, figures };
   }
 
   /** Ask every followed job where it is, once. Concurrent calls share one round. */

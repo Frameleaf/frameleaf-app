@@ -17,8 +17,8 @@ export const loadUtility = async (tool: UtilityId, url: URL, isAdmin: boolean) =
   }
   switch (tool) {
     case 'duplicates': {
-      const [groups, history] = await Promise.all([readDuplicateReview(), getDuplicateDecisions()]);
-      return { tool, groups, history };
+      const [review, history] = await Promise.all([readDuplicateReview(), getDuplicateDecisions()]);
+      return { tool, ...review, history };
     }
     case 'large-files': {
       return { tool, assets: await searchLargeAssets({ minFileSize: 0 }) };

@@ -36,6 +36,8 @@
     session?: LibrarySessionStore;
     /** Ask for the next page. */
     onEndReached?: () => void;
+    /** How many results there are while pages are still to come (FL-1907); `assets.length` by default. */
+    knownTotal?: number;
     /** Open an item. */
     onOpen?: (asset: TimelineAsset) => void;
     /** Drop assets a bulk action removed from this page's own list. */
@@ -94,6 +96,7 @@
     onOpenBookmark,
     session = librarySession,
     onEndReached,
+    knownTotal,
     onOpen,
     onRemoved,
     onSelectAll,
@@ -287,7 +290,7 @@
       bind:this={selectionBar}
       {onDialogSettled}
       count={session.selection.length}
-      total={selectAllMode === 'matching' ? session.total : assets.length}
+      total={selectAllMode === 'matching' ? session.total : (knownTotal ?? assets.length)}
       assets={selectedAssets}
       context={{ ...bulkContext, currentUserId, snapshot: !!snapshot }}
       {tagOptions}
