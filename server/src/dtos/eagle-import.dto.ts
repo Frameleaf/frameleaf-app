@@ -14,7 +14,7 @@ const rootId = z
   .string()
   .regex(/^(?:\d{1,4}|imports|server)$/)
   .describe(
-    'Which allowed import folder: `imports` for the built-in one, `server` for the top of the server\'s disk, otherwise its position in the list',
+    "Which allowed import folder: `imports` for the built-in one, `server` for the top of the server's disk, otherwise its position in the list",
   );
 const libraryPath = z
   .string()
