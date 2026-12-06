@@ -210,6 +210,8 @@ describe('/server', () => {
         userDeleteDelay: 7,
         isInitialized: true,
         externalDomain: '',
+        // FL-962: empty unless Frameleaf runs under a sub-path
+        basePath: '',
         publicUsers: true,
         isOnboarded: false,
         isNewServerSetup: false,
