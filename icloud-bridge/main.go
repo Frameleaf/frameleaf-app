@@ -52,10 +52,14 @@ var downloadIdleTimeout = 2 * time.Minute
 // The pause before the one second try at opening a resource.
 var openRetryDelay = time.Second
 
+// FL-1956: Shared Album names are an extra on the libraries page that also carries the user's libraries, so they
+// share one budget per page and each album gets a short one; an album still waiting is listed untitled.
+var titleBudget, titleTimeout = 30 * time.Second, 10 * time.Second
+
 var capabilities = map[string]any{
 	"protocolVersion": 1, "rcloneVersion": fs.VersionTag, "rcloneCommit": revision,
 	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
-	"lookup": true, "sharedLibraries": true, "sharedAlbums": false, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": false, "cloudWrites": false,
+	"lookup": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": false, "cloudWrites": false,
 	"fingerprintAlgorithm": "sha256-descriptor-v1",
 }
 
@@ -85,6 +89,9 @@ type request struct {
 	ResourceKey         string          `json:"resourceKey,omitempty"`
 	ExpectedFingerprint string          `json:"expectedFingerprint,omitempty"`
 	RecordIDs           []string        `json:"recordIds,omitempty"`
+	// FL-1956: with kind libraries, also list the SharedCollection zones (iOS 27 Shared Albums). Opt-in, so a
+	// server from before them never mistakes one for a library.
+	Collections         bool            `json:"collections,omitempty"`
 }
 type cursor struct {
 	Scope  string `json:"s"`
@@ -536,7 +543,77 @@ func validLibrary(l *library) bool {
 		}
 	}
 	name := l.ZoneID["zoneName"]
-	return name == "PrimarySync" || strings.HasPrefix(name, "SharedSync")
+	return name == "PrimarySync" || strings.HasPrefix(name, "SharedSync") || isCollection(name)
+}
+
+// FL-1956: since iOS 27 a Shared Album is a CloudKit zone of its own in the Photos container, in the private
+// database for one this account made and in the shared database for one it joined.
+const collectionPrefix = "SharedCollection-"
+
+func isCollection(zoneName string) bool {
+	return strings.HasPrefix(zoneName, collectionPrefix) && len(zoneName) > len(collectionPrefix)
+}
+
+// stops keeps the sign-in and approval answers, which end the request, and throttling, which ends the page's
+// title lookups; every other answer about a shared album is dropped.
+func stops(err error) error {
+	var f fault
+	if errors.As(err, &f) && (f.code == "reauthentication_required" || f.code == "device_approval_required" || f.code == "rate_limited") {
+		return err
+	}
+	return nil
+}
+
+// shareTitleOf is the album name a cloudkit.share record carries, or "" for any other shape.
+func shareTitleOf(records []json.RawMessage) string {
+	for _, raw := range records {
+		var record struct {
+			RecordType string `json:"recordType"`
+			Fields     map[string]struct {
+				Value any `json:"value"`
+			} `json:"fields"`
+		}
+		if json.Unmarshal(raw, &record) != nil || record.RecordType != "cloudkit.share" {
+			continue
+		}
+		if title, ok := record.Fields["cloudkit.title"].Value.(string); ok {
+			if title = strings.TrimSpace(title); title != "" && len(title) <= 512 {
+				return title
+			}
+		}
+	}
+	return ""
+}
+
+// shareTitle is a shared album's name from its zone's cloudkit.share record: first by the zone-wide share's
+// fixed record name, then from the zone's change feed asked for share records only. Any answer this bridge
+// does not recognise leaves the title empty; only sign-in, approval and throttling answers are returned.
+func (b *bridge) shareTitle(ctx context.Context, e *envelope, area string, zoneID json.RawMessage) (string, error) {
+	var found struct {
+		Records []json.RawMessage `json:"records"`
+	}
+	lookup := map[string]any{"zoneID": zoneID, "records": []any{map[string]string{"recordName": "cloudkit.zoneshare"}}, "desiredKeys": []string{"cloudkit.title"}}
+	if err := stops(b.cloud(ctx, e, area, "records/lookup", lookup, &found)); err != nil {
+		return "", err
+	}
+	if title := shareTitleOf(found.Records); title != "" {
+		return title, nil
+	}
+	var changed struct {
+		Zones []struct {
+			Records []json.RawMessage `json:"records"`
+		} `json:"zones"`
+	}
+	zone := map[string]any{"zoneID": zoneID, "desiredRecordTypes": []string{"cloudkit.share"}, "desiredKeys": []string{"cloudkit.title"}}
+	if err := stops(b.cloud(ctx, e, area, "changes/zone", map[string]any{"zones": []any{zone}, "resultsLimit": 200}, &changed)); err != nil {
+		return "", err
+	}
+	for _, z := range changed.Zones {
+		if title := shareTitleOf(z.Records); title != "" {
+			return title, nil
+		}
+	}
+	return "", nil
 }
 func endpoint(e *envelope, area, path string) (string, error) {
 	ws := e.Upstream.AccountInfo.Webservices[api.WsPhotos]
@@ -562,6 +639,7 @@ func (b *bridge) cloud(ctx context.Context, e *envelope, area, path string, body
 var smartAlbums = map[string]bool{"TIMELAPSE": true, "SLOMO": true, "PANORAMA": true, "SCREENSHOT": true, "DEPTH": true, "EXPOSURE": true}
 
 func scope(q *request) string {
+	// Collections is left out: a listing begun before the server asked for shared albums carries on.
 	parts := []any{q.Kind, q.Library, q.AlbumID, q.Limit}
 	// Appended only when set, so cursors issued before smart albums existed stay valid.
 	if q.SmartAlbum != "" {
@@ -609,6 +687,13 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 	if q.Kind != "lookup" && len(q.RecordIDs) > 0 {
 		return bad()
 	}
+	if q.Collections && q.Kind != "libraries" {
+		return bad()
+	}
+	// A shared album has no folders, albums or Media Types of its own: only its photos and their changes.
+	if q.Library != nil && isCollection(q.Library.ZoneID["zoneName"]) && (q.Kind == "albums" || q.Kind == "memberships" || q.SmartAlbum != "") {
+		return bad()
+	}
 	if len(q.AlbumID) > 512 || (q.SmartAlbum != "" && (q.Kind != "assets" || !smartAlbums[q.SmartAlbum])) {
 		return bad()
 	}
@@ -641,6 +726,9 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		if err = b.cloud(r.Context(), e, area, "changes/database", body, &out); err != nil {
 			return err
 		}
+		titles, cancelTitles := context.WithTimeout(r.Context(), titleBudget)
+		defer cancelTitles()
+		throttled := false
 		for _, raw := range out.Zones {
 			var zone map[string]json.RawMessage
 			if json.Unmarshal(raw, &zone) != nil {
@@ -649,8 +737,30 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 			var id map[string]string
 			_ = json.Unmarshal(zone["zoneID"], &id)
 			name := id["zoneName"]
-			if name != "PrimarySync" && !strings.HasPrefix(name, "SharedSync") {
+			collection := q.Collections && isCollection(name)
+			if name != "PrimarySync" && !strings.HasPrefix(name, "SharedSync") && !collection {
 				continue
+			}
+			if collection {
+				// FL-1956: marked with a plain boolean (no new kind) and named from its share when Apple says.
+				// Throttling or a spent budget leaves the rest untitled: never a reason to fail the user's libraries.
+				title := ""
+				if !throttled && titles.Err() == nil {
+					call, cancel := context.WithTimeout(titles, titleTimeout)
+					named, failure := b.shareTitle(call, e, area, zone["zoneID"])
+					cancel()
+					var f fault
+					if errors.As(failure, &f) && f.code == "rate_limited" {
+						throttled = true
+					} else if failure != nil {
+						return failure
+					}
+					title = named
+				}
+				zone["collection"] = json.RawMessage("true")
+				if title != "" {
+					zone["title"], _ = json.Marshal(title)
+				}
 			}
 			zone["area"], _ = json.Marshal(area)
 			row, _ := json.Marshal(zone)
