@@ -6,19 +6,22 @@ import { stringToBool } from 'src/validation.js';
  * FL-653: importing an Eagle library that is in a folder the server can open. An administrator
  * allows those folders (`FRAMELEAF_IMPORT_ROOTS`, the same list Google Photos imports use); the
  * server lists the `.library` folders in them, reads the chosen one's lists for the check, and
- * imports it with the tab closed. Paths are always relative to an allowed folder.
+ * imports it with the tab closed. Paths are relative to an allowed folder, or (`server`) to the top of
+ * the server's disk, where an administrator may browse to a library anywhere the server can read.
  */
 
 const rootId = z
   .string()
-  .regex(/^(?:\d{1,4}|imports)$/)
-  .describe('Which allowed import folder: `imports` for the built-in one, otherwise its position in the list');
+  .regex(/^(?:\d{1,4}|imports|server)$/)
+  .describe(
+    "Which allowed import folder: `imports` for the built-in one, `server` for the top of the server's disk, otherwise its position in the list",
+  );
 const libraryPath = z
   .string()
   .min(1)
   .max(4096)
   .refine((value) => !value.includes('\0'), 'Invalid folder')
-  .describe('The `.library` folder, relative to the allowed import folder');
+  .describe('The `.library` folder, relative to the allowed import folder (or to `/` for `server`)');
 
 export class EagleLibraryLocationDto extends createZodDto(
   z

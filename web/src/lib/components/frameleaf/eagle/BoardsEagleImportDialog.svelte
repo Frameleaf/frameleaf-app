@@ -35,7 +35,7 @@
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import EagleNamedList from '$lib/components/frameleaf/eagle/EagleNamedList.svelte';
   import FolderChooser from '$lib/components/frameleaf/FolderChooser.svelte';
-  import { chosenTakeoutFolder, takeoutFolderReader } from '$lib/frameleaf/folder-readers';
+  import { libraryFolderReader, type FolderEntry } from '$lib/frameleaf/folder-readers';
   import { EAGLE_ANNOTATIONS_AVAILABLE } from '$lib/frameleaf/eagle/eagle-annotations';
   import {
     EAGLE_DEFAULT_COLLECTION,
@@ -78,11 +78,9 @@
     LibraryViewScope,
     checkBulkUpload,
     getAllAlbums,
-    getTakeoutRoots,
     type AlbumResponseDto,
     type EagleImportResponseDto,
     type EagleLibraryLocationDto,
-    type TakeoutRootDto,
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
@@ -277,7 +275,6 @@
     controller?.abort();
     readRequest++;
     reading = false;
-    browseRequest++;
     browsing = false;
     library = undefined;
     plan = undefined;
@@ -324,29 +321,28 @@
     }
   };
 
-  /** Browse the server's import folders for a library the list didn't find (deeper down, or the folder itself). */
-  let serverRootList = $state<TakeoutRootDto[] | undefined>();
+  /**
+   * Browse the server's disk from the top, as Add a folder does, for a library the list didn't find:
+   * on a mounted drive or share, not only in the import folders.
+   */
   let browsing = $state(false);
-  /** Changing where the library is drops a browse still waiting for the server's folders. */
-  let browseRequest = 0;
-  const browseServer = async () => {
+  const browseServer = () => {
     readError = undefined;
-    const request = ++browseRequest;
-    try {
-      const { roots } = await getTakeoutRoots();
-      // Only the latest browse counts: an earlier one neither opens, closes nor fails anything.
-      if (request === browseRequest) {
-        serverRootList = roots;
-        browsing = true;
-      }
-    } catch {
-      serverListFailed ||= request === browseRequest;
-    }
+    browsing = true;
   };
   const isLibraryName = (name: string) => name.toLowerCase().endsWith('.library');
-  /** The open folder is a library: the last folder opened, or the import folder itself. */
-  const isLibraryFolder = (root: TakeoutRootDto, parts: string[]) =>
-    isLibraryName(parts.at(-1) ?? root.path.replace(/[/\\]+$/, ''));
+  /** The server's folders, with each library marked; only a library folder can be chosen. */
+  const readServerFolders = async (trail: FolderEntry[]) => {
+    const listing = await libraryFolderReader($t)(trail);
+    return {
+      ...listing,
+      folders: listing.folders.map((folder) => ({
+        ...folder,
+        icon: isLibraryName(folder.name) ? mdiFolderZipOutline : undefined,
+      })),
+      choosable: listing.choosable && isLibraryName(listing.extra?.path ?? ''),
+    };
+  };
 
   /** The folder a server library is in, for the list: "Design › Eagle". */
   const folderOf = (path: string) => path.split(/[/\\]/).slice(0, -1).join(' › ');
@@ -1420,21 +1416,15 @@
   {/snippet}
 </Dialog>
 
-{#if browsing && serverRootList}
+{#if browsing}
   <FolderChooser
     title={$t('frameleaf_takeout_folder_chooser_title')}
-    rootName={$t('frameleaf_takeout_folder_allowed')}
-    note={$t('frameleaf_takeout_folder_only_allowed_imports')}
-    read={takeoutFolderReader(serverRootList, $t, {
-      detail: () => '',
-      folderIcon: (name) => (isLibraryName(name) ? mdiFolderZipOutline : undefined),
-      canChoose: isLibraryFolder,
-    })}
+    rootName={$t('frameleaf_cc_group_this_server')}
+    read={readServerFolders}
     onClose={() => (browsing = false)}
-    onChoose={(trail, listing) => {
-      const { rootId, parts } = chosenTakeoutFolder(trail, listing);
-      // An import folder that is itself the library is "." below it: the server's check needs a path.
-      void pickServer({ rootId, path: parts.join('/') || '.' });
+    onChoose={(_, listing) => {
+      // From the top of the server's disk: the path below `/`.
+      void pickServer({ rootId: 'server', path: listing.extra!.path.replace(/^\/+/, '') });
     }}
   />
 {/if}
