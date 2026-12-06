@@ -41,6 +41,9 @@ export type TakeoutFolderContents = { zip: number; tgz: number; bytes: number; u
 
 export type OpenArchive = { handle: FileHandle; source: TakeoutZipSource; close: () => Promise<void> };
 
+/** What a path below `root` starts with: `/mnt/a/`, or just `/` below the top of the disk. */
+const below = (root: string) => (root.endsWith(path.sep) ? root : root + path.sep);
+
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 /** No read is larger than an archive's central directory may be; chunks are far smaller. */
@@ -258,7 +261,7 @@ export class TakeoutStagingRepository {
       throw new TakeoutStagingError('The permitted import location is not available on the server');
     });
     const candidate = path.resolve(realRoot, relative || '.');
-    if (candidate !== realRoot && !candidate.startsWith(realRoot + path.sep)) {
+    if (candidate !== realRoot && !candidate.startsWith(below(realRoot))) {
       throw new TakeoutStagingError('Choose a folder inside the permitted import location');
     }
     const info = await lstat(candidate).catch(() => {
@@ -278,7 +281,7 @@ export class TakeoutStagingRepository {
   async isInsideRoots(directory: string, roots: readonly string[]): Promise<boolean> {
     for (const root of roots) {
       const realRoot = await realpath(root).catch(() => {});
-      if (realRoot && (directory === realRoot || directory.startsWith(realRoot + path.sep))) {
+      if (realRoot && (directory === realRoot || directory.startsWith(below(realRoot)))) {
         return true;
       }
     }
