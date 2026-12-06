@@ -48,12 +48,12 @@ export class DuplicateRepository {
   ) {
     this.db = publicationDatabase(db);
   }
-  /** One atomic decision; concurrent membership changes abort rather than partially dispose. */
   /** FL-1958, see `recordICloudSuccessor`. */
   recordICloudSuccessor(ownerId: string, keptId: string, trashedIds: string[], trashedAt: Date) {
     return recordICloudSuccessor(this.db, ownerId, keptId, trashedIds, trashedAt);
   }
 
+  /** One atomic decision; concurrent membership changes abort rather than partially dispose. */
   async withResolutionLock<T>(duplicateId: string, callback: (tx: Transaction<DB>) => Promise<T>): Promise<T> {
     return this.db
       .transaction()

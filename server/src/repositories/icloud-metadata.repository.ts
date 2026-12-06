@@ -26,6 +26,8 @@ type Values = {
 };
 type Detail = 'description' | 'location' | 'timeZone' | 'rating';
 type Baseline = {
+  /** The photo `applied` was written to (FL-1958); absent on older baselines, which were the mapped photo's. */
+  assetId?: string;
   signature: string;
   updatedAt: string;
   source: Values;
@@ -112,6 +114,8 @@ export class ICloudMetadataRepository {
       WHERE r."auditRequestId" IS NULL AND r."connectionId"=${connectionId}::uuid AND r."ownerId"=${ownerId}::uuid AND a."ownerId"=${ownerId}::uuid
         AND a."deletedAt" IS NULL AND r.role<>'motion' AND coalesce((r.source->>'current')::boolean,true)
         AND r.status IN ('committed','finalized','reused') AND baseline.previous->>'signature' IS DISTINCT FROM version.signature
+        AND (a.id=r."assetId" OR NOT EXISTS (SELECT 1 FROM public.icloud_resource o WHERE o."assetId"=a.id
+          AND o."ownerId"=${ownerId}::uuid AND o."auditRequestId" IS NULL AND o.role<>'motion'))
         ${assetId ? sql`AND a.id=${assetId}::uuid` : sql``}
       ORDER BY r."assetId",r.id LIMIT 1`
       .execute(db)
@@ -159,6 +163,13 @@ export class ICloudMetadataRepository {
       if (!target) {
         return false;
       }
+      // What was applied to another photo (before or after a merge, FL-1958) says nothing about this one;
+      // what the owner kept for themselves still stands.
+      const previous =
+        candidate.previous && (candidate.previous.assetId ?? candidate.mappedAssetId) !== candidate.assetId
+          ? { ...candidate.previous, source: {}, applied: {} }
+          : candidate.previous;
+      const own = candidate.assetId === candidate.mappedAssetId;
       const { rows: resources } = await sql<{
         source: Values & { assetFields?: unknown };
       }>`SELECT source FROM public.icloud_resource WHERE "ownerId"=${ownerId}::uuid AND "assetId"=${candidate.mappedAssetId}::uuid
@@ -166,11 +177,12 @@ export class ICloudMetadataRepository {
         db,
       );
       const state: Baseline = {
+        assetId: candidate.assetId,
         signature: candidate.signature,
         updatedAt: new Date().toISOString(),
         source: {},
-        applied: { ...candidate.previous?.applied },
-        overridden: [...(candidate.previous?.overridden ?? [])],
+        applied: { ...previous?.applied },
+        overridden: [...(previous?.overridden ?? [])],
         status: 'applied',
       };
       if (resources.length > 100) {
@@ -204,7 +216,7 @@ export class ICloudMetadataRepository {
             }
           }
           state.source.details = details[0];
-          if (await this.applyDetails(db, ownerId, candidate.assetId, target, details[0], candidate.previous, state)) {
+          if (await this.applyDetails(db, ownerId, candidate.assetId, target, details[0], previous, state)) {
             committedRelocations.push(candidate.assetId);
           }
         }
@@ -223,7 +235,7 @@ export class ICloudMetadataRepository {
         }
         const favorite = state.source.isFavorite;
         if (typeof favorite === 'boolean' && !state.overridden.includes('isFavorite')) {
-          const prior = candidate.previous?.applied.isFavorite;
+          const prior = previous?.applied.isFavorite;
           if (prior === undefined ? !target.isFavorite || favorite : target.isFavorite === prior) {
             await db
               .updateTable('asset')
@@ -232,6 +244,9 @@ export class ICloudMetadataRepository {
               .where('ownerId', '=', ownerId)
               .execute();
             state.applied.isFavorite = favorite;
+          } else if (prior === undefined && !own) {
+            // a kept photo the merge made a favourite: later iCloud changes still follow
+            state.applied.isFavorite = target.isFavorite;
           } else {
             state.overridden.push('isFavorite');
           }
@@ -244,7 +259,7 @@ export class ICloudMetadataRepository {
           target.visibility === AssetVisibility.Timeline &&
           !state.overridden.includes('isHidden')
         ) {
-          if (candidate.previous?.applied.visibility === undefined) {
+          if (previous?.applied.visibility === undefined) {
             // the lock also releases every cover, featured photo and face thumbnail it was (FL-53)
             const newlyLocked = await new AssetRepository(db).lock([candidate.assetId], AssetLockReason.Marked, null);
             const effects = new AssetLocalEffectRepository(db);
@@ -271,13 +286,12 @@ export class ICloudMetadataRepository {
           const parsed = DateTime.fromISO(date, { setZone: true });
           const locked = target.lockedProperties?.includes('dateTimeOriginal');
           if (parsed.isValid && !locked) {
-            const prior = candidate.previous?.applied.fileCreatedAt;
+            const prior = previous?.applied.fileCreatedAt;
             // Extraction can reset unlocked date columns; user date edits take the
             // native dateTimeOriginal lock. An existing provenance override persists.
-            // A successor is another file (FL-1958): its own extraction says nothing about the mapped one.
-            const extractedAgain =
-              candidate.assetId === candidate.mappedAssetId && candidate.previous?.source.fileCreatedAt === date;
-            if (!prior || target.fileCreatedAt.toISOString() === prior || extractedAgain) {
+            const extractedAgain = previous?.source.fileCreatedAt === date;
+            // A successor is another file (FL-1958): its date stays its own, and isn't an owner override.
+            if (own && (!prior || target.fileCreatedAt.toISOString() === prior || extractedAgain)) {
               const utc = parsed.toUTC().toJSDate();
               await new AssetRepository(db).upsertExif({
                 exif: { assetId: candidate.assetId, dateTimeOriginal: utc },
@@ -291,7 +305,7 @@ export class ICloudMetadataRepository {
                 .where('ownerId', '=', ownerId)
                 .execute();
               state.applied.fileCreatedAt = utc.toISOString();
-            } else {
+            } else if (own) {
               state.overridden.push('fileCreatedAt');
             }
           } else if (locked) {

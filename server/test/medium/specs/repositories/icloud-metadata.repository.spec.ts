@@ -724,6 +724,31 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       expect((await baseline(ctx.resourceId)).overridden).toContain('isFavorite');
     });
 
+    it('follows iCloud on a kept photo the merge already made a favourite', async () => {
+      const ctx = await merged();
+      await sql`UPDATE asset SET "isFavorite"=true WHERE id=${ctx.keptId}::uuid`.execute(db);
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: true });
+      expect((await baseline(ctx.resourceId)).overridden).not.toContain('isFavorite');
+      await sourceUpdate(ctx.resourceId, { isFavorite: true });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      await sourceUpdate(ctx.resourceId, { isFavorite: false });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: false });
+    });
+
+    it('leaves a kept photo that has its own iCloud item to that item', async () => {
+      const ctx = await merged();
+      const ownId = randomUUID();
+      await sql`INSERT INTO public.icloud_resource(id,"connectionId","ownerId","libraryKey",library,"sourceAssetId","recordId","resourceKey",role,fingerprint,source,"expectedSize",status,"assetId")
+        VALUES(${ownId}::uuid,${ctx.connectionId}::uuid,${ctx.ownerId}::uuid,'private','{}','logical-kept','master-kept','resOriginalRes','original',${ownId},${{ isFavorite: false }}::jsonb,3,'finalized',${ctx.keptId}::uuid)`.execute(
+        db,
+      );
+      await sourceUpdate(ctx.resourceId, { isFavorite: true });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: false });
+    });
+
     it('applies a later iCloud caption to the kept photo unless the owner wrote one there', async () => {
       const ctx = await merged();
       const caption = { captionEnc: { value: Buffer.from('Sunset').toString('base64'), type: 'ENCRYPTED_BYTES' } };
