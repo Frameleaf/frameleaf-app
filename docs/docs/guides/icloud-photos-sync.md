@@ -19,7 +19,7 @@ Start with a small album before selecting a large library.
 3. Enter your **Apple account email** and password, then select **Sign in to iCloud**.
 4. If prompted, enter the six-digit code from your trusted device and select **Verify code**. If device approval is required, approve access on your device, then select **Check device approval**.
 5. Select **Load libraries and albums**. If the inventory is incomplete, load it again before relying on the selection. Filter albums by name if needed.
-6. Select the libraries and albums you want. Leaving libraries unselected includes all supported libraries; leaving albums unselected includes all supported photos and videos within the selected libraries, including items outside albums. Albums retain their identity when renamed.
+6. Select the libraries and albums you want. Leaving libraries unselected includes all supported libraries; leaving albums unselected includes all supported photos and videos within the selected libraries, including items outside albums. Shared Albums belong to no library, so they all come in unless you choose albums; then only the Shared Albums you choose come in. Albums retain their identity when renamed.
 7. Choose your settings, select **Save**, then **Run now**.
 
 Passwords and verification codes clear after submission. The server stores an encrypted session so you do not have to enter them for every run. **Check saved session** checks whether that access is still valid.

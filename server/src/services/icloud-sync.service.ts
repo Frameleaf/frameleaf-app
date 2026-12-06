@@ -1437,7 +1437,10 @@ export class ICloudSyncService {
             if (!countsSkip && !collectionSkip) {
               throw answer.error;
             }
-            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            // A Shared Album's feed stays where it was (its album and membership keep their last complete state and
+            // the next run reads on from there); a marker that run start drops skips it for the rest of this run.
+            const skipped = collectionSkip ? `skipped:${libraryKey}` : scope;
+            await this.repository.savePage(current.id, skipped, libraryKey, [], null, true, db);
             return false;
           }
           const response = answer.response;
@@ -1630,6 +1633,9 @@ export class ICloudSyncService {
               current.config.albums.length > 0 &&
               !current.config.albums.includes(`${collectionKey}:${COLLECTION_ALBUM}`)
             ) {
+              continue;
+            }
+            if ((await this.repository.checkpoint(current.id, `skipped:${collectionKey}`, db))?.complete) {
               continue;
             }
             if (!(await page('changes', `changes:${collectionKey}`, collectionKey, collection))) {

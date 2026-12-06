@@ -354,7 +354,7 @@ export const icloudDraftProblems = (draft: ICloudDraft): ICloudDraftProblem[] =>
 
 /**
  * The update to send. An album of a library that is no longer selected is dropped, since it would
- * no longer be read; the staging budget keeps its exact bytes when the GiB text was not changed.
+ * no longer be read (a Shared Album, which has no library, stays); the staging budget keeps its exact bytes when the GiB text was not changed.
  */
 export const icloudDraftUpdate = (
   draft: ICloudDraft,
@@ -366,7 +366,8 @@ export const icloudDraftUpdate = (
     inventory && libraries.length > 0
       ? draft.albums.filter((id) => {
           const album = inventory.albums.find((candidate) => candidate.id === id);
-          return !album || libraries.includes(album.libraryId);
+          // a Shared Album belongs to no library, so choosing libraries never drops it
+          return !album || !!album.shared || libraries.includes(album.libraryId);
         })
       : [...draft.albums];
   const stagingBytes =

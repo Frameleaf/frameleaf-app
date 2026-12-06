@@ -286,7 +286,7 @@ export class ICloudInventoryResponseDto extends createZodDto(
             .string()
             .optional()
             .describe(
-              'FL-1956: present for an iCloud Shared Album: made (you made it), joined (you joined it) or ended (no longer shared in iCloud; kept, no longer synced). Its libraryId is the album itself, not a library.',
+              'FL-1956: present for an iCloud Shared Album: made (you made it), joined (you joined it) or ended (no longer shared in iCloud; kept, no longer synced). Its libraryId is the iCloud key of the album, not a library; choose it in config albums by its id, never by libraryId.',
             ),
         }),
       ),

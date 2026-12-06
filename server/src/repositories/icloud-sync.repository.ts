@@ -883,6 +883,11 @@ export class ICloudSyncRepository {
       const claimable = sql`"connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL
           AND NOT coalesce(verification ? 'auditValidationInputs',false)
           AND (status='committed' OR coalesce((source->>'current')::boolean,true))
+          -- FL-1956: an ended Shared Album stops syncing; its zone holds only its own photos, and seeing it again
+          -- makes it live, so its downloads resume. Committed work still finishes.
+          AND (status='committed' OR NOT EXISTS (SELECT 1 FROM public.icloud_album e
+            WHERE e."connectionId"=${connectionId}::uuid AND e."libraryKey"=public.icloud_resource."libraryKey"
+              AND e."sourceId"=${COLLECTION_ALBUM} AND e.source->>'sharedCollection'='ended'))
           AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt"<now())`;
       let candidate: ICloudResource | undefined;
       for (let count = 0; count < 100; count++) {
@@ -2063,10 +2068,12 @@ export class ICloudSyncRepository {
       // Keep the old rendition and its staging reservation; a refreshed manifest decides its successor. The
       // change feed is read on from its token, which brings the changed photo, and the library's items are
       // worked out again. The listing itself stays: one edited photo must not list a whole library twice over.
+      // FL-1956: a Shared Album's membership is written from its feed, so it is written again with it.
       // ponytail: if Apple ever reports a change the feed does not carry, the item fails after its retries;
       // "look through iCloud again" lists in full.
       await sql`DELETE FROM public.icloud_checkpoint WHERE "connectionId"=${resource.connectionId}::uuid
-        AND scope IN (${`materialize:${resource.libraryKey}`},'inventory-complete')`.execute(db);
+        AND scope IN (${`materialize:${resource.libraryKey}`},'inventory-complete',
+          ${`memberships:${resource.libraryKey}:${COLLECTION_ALBUM}`})`.execute(db);
       await sql`UPDATE public.icloud_checkpoint SET complete=false WHERE "connectionId"=${resource.connectionId}::uuid
         AND scope=${`changes:${resource.libraryKey}`}`.execute(db);
       await sql`UPDATE public.icloud_connection SET "lastError"='resource_changed',"nextRunAt"=now()+interval '5 minutes'
