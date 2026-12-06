@@ -24,7 +24,10 @@ export const iCloudTargetAssetId = (alias: string) =>
     WHEN ${liveICloudSuccessor(alias)} THEN (${sql.ref(`${alias}.source`)}#>>'{_sync,successor,assetId}')::uuid
     ELSE ${sql.ref(`${alias}.assetId`)} END`;
 
-/** Called by a merge that keeps exactly one photo; `trashedAt` must be the `deletedAt` it gave the copies. */
+/**
+ * Called after a merge that kept exactly one photo; `trashedAt` must be the `deletedAt` it gave the copies.
+ * A copy restored or trashed again since (a late retry of an older merge) is left alone.
+ */
 export const recordICloudSuccessor = (
   db: Kysely<DB>,
   ownerId: string,
@@ -34,7 +37,10 @@ export const recordICloudSuccessor = (
 ) =>
   sql`UPDATE public.icloud_resource SET source=jsonb_set(source,'{_sync}',coalesce(source->'_sync','{}')
       || jsonb_build_object('successor',jsonb_build_object('assetId',${keptId}::text,'trashedAt',${trashedAt.toISOString()}::text)))
-    WHERE "ownerId"=${ownerId}::uuid AND "assetId"=ANY(${trashedIds}::uuid[])`.execute(db);
+    WHERE "ownerId"=${ownerId}::uuid AND "assetId"=ANY(${trashedIds}::uuid[])
+      AND NOT EXISTS (SELECT 1 FROM asset o WHERE o.id=icloud_resource."assetId" AND o."deletedAt" IS DISTINCT FROM ${trashedAt}::timestamptz)`.execute(
+    db,
+  );
 
 /** A restored photo is its items' target again; undoing a merge clears what it recorded. */
 export const clearICloudSuccessor = (db: Kysely<DB>, assetIds: string[]) =>

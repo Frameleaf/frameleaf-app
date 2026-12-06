@@ -271,7 +271,7 @@ export class DuplicateService extends BaseService {
       });
     const successor = effects.successor;
     if (successor)
-      work.push(() =>
+      work.push(async () =>
         this.duplicateRepository.recordICloudSuccessor(
           effects.userId,
           successor.keptId,

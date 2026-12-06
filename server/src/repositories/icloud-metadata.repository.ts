@@ -113,7 +113,9 @@ export class ICloudMetadataRepository {
         ORDER BY s.source#>>'{_sync,metadata,updatedAt}' DESC,s.id LIMIT 1) baseline ON true
       WHERE r."auditRequestId" IS NULL AND r."connectionId"=${connectionId}::uuid AND r."ownerId"=${ownerId}::uuid AND a."ownerId"=${ownerId}::uuid
         AND a."deletedAt" IS NULL AND r.role<>'motion' AND coalesce((r.source->>'current')::boolean,true)
-        AND r.status IN ('committed','finalized','reused') AND baseline.previous->>'signature' IS DISTINCT FROM version.signature
+        AND r.status IN ('committed','finalized','reused')
+        AND (baseline.previous->>'signature' IS DISTINCT FROM version.signature
+          OR coalesce(baseline.previous->>'assetId',r."assetId"::text)<>a.id::text)
         AND (a.id=r."assetId" OR NOT EXISTS (SELECT 1 FROM public.icloud_resource o WHERE o."assetId"=a.id
           AND o."ownerId"=${ownerId}::uuid AND o."auditRequestId" IS NULL AND o.role<>'motion'))
         ${assetId ? sql`AND a.id=${assetId}::uuid` : sql``}
@@ -237,13 +239,16 @@ export class ICloudMetadataRepository {
         if (typeof favorite === 'boolean' && !state.overridden.includes('isFavorite')) {
           const prior = previous?.applied.isFavorite;
           if (prior === undefined ? !target.isFavorite || favorite : target.isFavorite === prior) {
-            await db
-              .updateTable('asset')
-              .set({ isFavorite: favorite })
-              .where('id', '=', candidate.assetId)
-              .where('ownerId', '=', ownerId)
-              .execute();
-            state.applied.isFavorite = favorite;
+            // a successor's baseline can be the value the kept photo already had: only a change iCloud made moves it
+            if (own || favorite !== previous?.source.isFavorite) {
+              await db
+                .updateTable('asset')
+                .set({ isFavorite: favorite })
+                .where('id', '=', candidate.assetId)
+                .where('ownerId', '=', ownerId)
+                .execute();
+              state.applied.isFavorite = favorite;
+            }
           } else if (prior === undefined && !own) {
             // a kept photo the merge made a favourite: later iCloud changes still follow
             state.applied.isFavorite = target.isFavorite;

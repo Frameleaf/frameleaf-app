@@ -17,7 +17,6 @@ import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-schedu
 import { DB } from 'src/schema/index.js';
 import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { parseICloudAlbum, resourcesForICloudAsset, sanitizeICloudFields } from 'src/utils/icloud-records.js';
-import { liveICloudSuccessor } from 'src/utils/icloud-successor.js';
 import {
   ICLOUD_RELEASED_REVIEW_REASONS,
   ICLOUD_REVIEW_GROUP_REASONS,
@@ -26,6 +25,7 @@ import {
   type ICloudReviewEffect,
   type ICloudReviewGroup,
 } from 'src/utils/icloud-review.js';
+import { liveICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { icloudMediaKinds } from 'src/utils/media-kinds.js';
 import { ACTIVE_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
@@ -532,7 +532,7 @@ export class ICloudSyncRepository {
             AND r.verification->>'outcome' IN ('imported','reused','repaired-missing','repaired-corrupt')
             AND NOT coalesce(r.verification ? 'auditValidationInputs',false)
             AND NOT coalesce((r.source->>'repairRequested')::boolean,false)
-            AND (${hasUsablePhoto} OR ${liveICloudSuccessor('r')}) AND NOT ${hasOpenFileProblem}`.execute(db);
+            AND ((${hasUsablePhoto} AND NOT ${hasOpenFileProblem}) OR ${liveICloudSuccessor('r')})`.execute(db);
         // FL-1958: a copy a duplicate merge put in the trash, or that went for good with it, is handled while the
         // photo kept in its place is live; its iCloud changes go there. It is neither kept-trashed nor for review.
         await sql`UPDATE public.icloud_resource r SET status='finalized',attempts=0,"lastError"=NULL,"nextAttemptAt"=NULL
@@ -546,7 +546,8 @@ export class ICloudSyncRepository {
         await sql`UPDATE public.icloud_resource r SET status='pending',attempts=0,"nextAttemptAt"=NULL
           WHERE r."connectionId"=${connection.id}::uuid AND r.status IN ('failed','needs-review') AND r."auditRequestId" IS NULL
             AND (r.status <> 'needs-review' OR r."stagingPath" IS NULL)
-            AND NOT coalesce(r.verification ? 'auditValidationInputs',false) AND ${hasOpenFileProblem}`.execute(db);
+            AND NOT coalesce(r.verification ? 'auditValidationInputs',false) AND ${hasOpenFileProblem}
+            AND NOT ${liveICloudSuccessor('r')}`.execute(db);
         // Items held back for a reason that no longer holds photos back.
         await sql`UPDATE public.icloud_resource r SET status='pending',attempts=0,"lastError"=NULL,"nextAttemptAt"=NULL
           WHERE r."connectionId"=${connection.id}::uuid AND r.status='needs-review' AND r."auditRequestId" IS NULL

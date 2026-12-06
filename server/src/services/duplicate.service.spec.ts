@@ -48,6 +48,7 @@ describe(DuplicateService.name, () => {
     mocks.duplicateRepository.getDamagedIds.mockResolvedValue(new Set());
     mocks.duplicateRepository.findMotionTransfer.mockResolvedValue(undefined);
     mocks.duplicateRepository.withResolutionLock.mockImplementation((_id, callback) => callback(undefined as never));
+    mocks.duplicateRepository.recordICloudSuccessor.mockResolvedValue(undefined as never);
   });
 
   it('should work', () => {

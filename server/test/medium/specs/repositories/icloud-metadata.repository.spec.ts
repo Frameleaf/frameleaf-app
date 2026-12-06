@@ -737,6 +737,31 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       expect(await target(ctx.keptId)).toMatchObject({ isFavorite: false });
     });
 
+    it('keeps a favourite the owner set on the kept photo before the first pass after the merge', async () => {
+      const ctx = await merged();
+      await sql`UPDATE asset SET "isFavorite"=true WHERE id=${ctx.keptId}::uuid`.execute(db);
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      await sourceUpdate(ctx.resourceId, { fileCreatedAt: '2021-01-01T00:00:00.000Z' });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: true });
+    });
+
+    it('ignores a late record from an older merge once the copy was restored', async () => {
+      const ctx = await merged();
+      const { successor } = await first(
+        sql<{
+          successor: { trashedAt: string };
+        }>`SELECT source#>'{_sync,successor}' successor FROM public.icloud_resource WHERE id=${ctx.resourceId}::uuid`,
+      );
+      await new TrashRepository(db).restoreAll([ctx.assetId]);
+      await recordICloudSuccessor(db, ctx.ownerId, ctx.keptId, [ctx.assetId], new Date(successor.trashedAt));
+      expect(
+        await first(
+          sql`SELECT source#>'{_sync,successor}' successor FROM public.icloud_resource WHERE id=${ctx.resourceId}::uuid`,
+        ),
+      ).toEqual({ successor: null });
+    });
+
     it('leaves a kept photo that has its own iCloud item to that item', async () => {
       const ctx = await merged();
       const ownId = randomUUID();
