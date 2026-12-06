@@ -37,6 +37,11 @@ export type InterchangeReadResult = {
   project: InterchangeProject;
   /** Media carried inside the archive, by the path the project uses for it. */
   carried: Map<string, ZipEntry>;
+  /**
+   * For a bundle (.fcpxmld, .otioz, .otiod): the project document inside it, as a file of its own
+   * (`fcpxml` or `otio`). The media the bundle carries is not part of it.
+   */
+  document?: { extension: 'fcpxml' | 'otio'; bytes: Buffer };
 };
 
 export const extensionOf = (name: string) => name.split('.').at(-1)?.toLowerCase() ?? '';
@@ -60,6 +65,7 @@ const readXml = (bytes: Buffer) => {
 
 const readArchive = async (
   source: ZipByteSource,
+  extension: 'fcpxml' | 'otio',
   document: (name: string) => boolean,
   read: (bytes: Buffer) => InterchangeProject,
 ): Promise<InterchangeReadResult> => {
@@ -78,7 +84,8 @@ const readArchive = async (
   if (!projectEntry) {
     throw new InterchangeReadError('empty', 'There is no project inside this bundle');
   }
-  const project = read(await readZipEntry(source, projectEntry, MAX_DOCUMENT_BYTES));
+  const bytes = await readZipEntry(source, projectEntry, MAX_DOCUMENT_BYTES);
+  const project = read(bytes);
   // Paths inside the project are relative to the folder that holds it.
   const root = projectEntry.name.includes('/')
     ? projectEntry.name.slice(0, projectEntry.name.lastIndexOf('/') + 1)
@@ -89,7 +96,7 @@ const readArchive = async (
       carried.set(entry.name.slice(root.length), entry);
     }
   }
-  return { project, carried };
+  return { project, carried, document: { extension, bytes } };
 };
 
 /**
@@ -120,7 +127,7 @@ export const readInterchangeFile = async (
       break;
     }
     case 'fcpxmld': {
-      result = await readArchive(zip, (entry) => /(^|\/)Info\.fcpxml$/i.test(entry), readFcpxml);
+      result = await readArchive(zip, 'fcpxml', (entry) => /(^|\/)Info\.fcpxml$/i.test(entry), readFcpxml);
       break;
     }
     case 'otio': {
@@ -129,7 +136,7 @@ export const readInterchangeFile = async (
     }
     case 'otioz':
     case 'otiod': {
-      result = await readArchive(zip, (entry) => /(^|\/)content\.otio$/i.test(entry), readOtio);
+      result = await readArchive(zip, 'otio', (entry) => /(^|\/)content\.otio$/i.test(entry), readOtio);
       break;
     }
     case 'drp':
