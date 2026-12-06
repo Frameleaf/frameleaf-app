@@ -595,7 +595,7 @@ describe(ICloudSyncService.name, () => {
     repository.inventory.mockImplementation(() =>
       Promise.resolve({
         libraries: [{ id: 'lib', fields: library }],
-        albums: [...stored.values()].map((album) => ({
+        albums: stored.values().toArray().map((album) => ({
           id: `lib:${album.sourceId}`,
           libraryId: 'lib',
           name: album.name,
