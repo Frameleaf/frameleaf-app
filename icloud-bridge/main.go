@@ -58,7 +58,7 @@ var titleBudget, titleTimeout = 30 * time.Second, 10 * time.Second
 
 var capabilities = map[string]any{
 	"protocolVersion": 1, "rcloneVersion": fs.VersionTag, "rcloneCommit": revision,
-	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
+	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "nestedAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
 	"lookup": true, "counts": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": false, "cloudWrites": false,
 	"fingerprintAlgorithm": "sha256-descriptor-v1",
 }
@@ -795,6 +795,11 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		query := map[string]any{}
 		if q.Kind == "albums" {
 			query["recordType"] = "CPLAlbumByPositionLive"
+			// FL-1951: unfiltered, the query returns only the library root's children; a folder's
+			// children need its recordName as parentId, one level at a time.
+			if q.AlbumID != "" {
+				query["filterBy"] = []map[string]any{field("parentId", "STRING", q.AlbumID)}
+			}
 			if c.Marker != "" {
 				body["continuationMarker"] = c.Marker
 			}
