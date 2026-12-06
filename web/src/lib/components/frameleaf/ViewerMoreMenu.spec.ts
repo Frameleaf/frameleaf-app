@@ -274,7 +274,7 @@ describe('the short list and its sections (FL-1811)', () => {
         'to_archive',
         'frameleaf_bulk_mark_sensitive',
         'download',
-        'frameleaf_viewer_show_in_library',
+        'show_in_timeline',
         'frameleaf_viewer_menu_find_similar',
         'frameleaf_viewer_menu_tag_people',
         SHARE,

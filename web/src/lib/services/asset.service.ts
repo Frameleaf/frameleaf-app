@@ -329,7 +329,7 @@ export const getAssetActions = (
   const ViewInTimeline: ActionItem = {
     title: $t('view_in_timeline'),
     icon: mdiImageSearch,
-    // "Show photo in library": the photo where it lives, so a Locked or archived one opens Locked or Archive
+    // "Show in timeline": the photo where it lives, so a Locked or archived one opens Locked or Archive
     // at it, instead of the link disappearing (sorting a shoot day from an album)
     $if: () => isOwner && !asset.isTrashed,
     onAction: () => {

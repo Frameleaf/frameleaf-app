@@ -263,7 +263,7 @@ describe('viewerMenuGroups', () => {
       expect(idsOf(baseContext({ smartSearchEnabled: false }))).not.toContain('find-similar');
     });
 
-    it('keeps Show photo in library for archived and Locked items', () => {
+    it('keeps Show in timeline for archived and Locked items', () => {
       expect(idsOf(baseContext({ isArchived: true }))).toContain('view-in-timeline');
       expect(idsOf(baseContext({ isLocked: true }))).toContain('view-in-timeline');
       expect(idsOf(baseContext({ isOwner: false }))).not.toContain('view-in-timeline');
