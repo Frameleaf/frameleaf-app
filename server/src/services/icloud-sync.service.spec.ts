@@ -329,8 +329,13 @@ describe(ICloudSyncService.name, () => {
     transport.inventory.mockResolvedValue({ session: {}, records: [], complete: true, capabilities: {} });
     const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
 
-    await enumerate(connection);
+    await expect(enumerate(connection)).resolves.toBe(false);
     expect(transport.inventory).toHaveBeenCalledWith(expect.objectContaining({ kind: 'changes', library: collection }));
+    expect(repository.saveCollectionAlbum).not.toHaveBeenCalled();
+
+    // the pass after its change feed is read in full makes the album
+    repository.checkpoint.mockResolvedValue({ complete: true });
+    await enumerate(connection);
     expect(repository.saveCollectionAlbum).toHaveBeenCalledWith(
       'connection',
       'SharedCollection-B',
@@ -340,6 +345,9 @@ describe(ICloudSyncService.name, () => {
     expect(repository.materialize).toHaveBeenCalledWith(connection, 'SharedCollection-B', collection, undefined);
 
     // one Apple or the bridge will not read is skipped for the run, never failing the library's sync
+    repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+      Promise.resolve(scope === 'changes:SharedCollection-B' ? undefined : { complete: true }),
+    );
     transport.inventory.mockRejectedValueOnce(new ICloudTransportError('resource_unavailable'));
     repository.savePage.mockClear();
     await expect(enumerate(connection)).resolves.toBe(false);

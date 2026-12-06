@@ -1137,8 +1137,8 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-xs);
     color: var(--fl-muted);
-    font-size: var(--fl-font-2xs);
-    font-weight: var(--fl-weight-medium);
+    font-size: var(--fl-font-micro);
+    font-weight: 500;
     line-height: 18px;
   }
   .ic-albums {

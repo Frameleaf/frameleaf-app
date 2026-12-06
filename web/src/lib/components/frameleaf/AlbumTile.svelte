@@ -528,8 +528,8 @@
     padding: 0 var(--fl-space-2);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-xs);
-    font-size: var(--fl-font-2xs);
-    font-weight: var(--fl-weight-medium);
+    font-size: var(--fl-font-micro);
+    font-weight: 500;
     line-height: 18px;
   }
   .tile.list .stack {

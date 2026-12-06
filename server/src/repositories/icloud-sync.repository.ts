@@ -1525,7 +1525,7 @@ export class ICloudSyncRepository {
       const title = collection.title?.trim();
       await sql`INSERT INTO public.icloud_album ("connectionId","libraryKey","sourceId","parentSourceId",name,deleted,source)
         VALUES (${connectionId}::uuid,${collectionKey},${COLLECTION_ALBUM},NULL,${title || 'Shared album'},false,
-          ${JSON.stringify({ sharedCollection: shared })}::jsonb)
+          ${JSON.stringify({ sharedCollection: shared })}::text::jsonb)
         -- a listing that could not read the name (throttled) keeps the one already known
         ON CONFLICT ("connectionId","libraryKey","sourceId") DO UPDATE SET
           name=CASE WHEN ${!!title}::boolean THEN excluded.name ELSE public.icloud_album.name END,deleted=false,
