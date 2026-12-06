@@ -702,7 +702,12 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       await sourceUpdate(resourceId, { assetFields: { contributors: raw } });
       await library(connectionId, 'private', 'PrimarySync', '_me');
       await library(connectionId, 'shared', 'SharedSync-1', '_partner');
-      expect(await contributorsOf(assetId, ownerId)).toEqual({ parsed: null, asset: raw, master: null, account: '_me' });
+      expect(await contributorsOf(assetId, ownerId)).toEqual({
+        parsed: null,
+        asset: raw,
+        master: null,
+        account: '_me',
+      });
 
       await sourceUpdate(resourceId, { contributors: ['_me', '_partner'] });
       expect(await contributorsOf(assetId, ownerId)).toMatchObject({ parsed: ['_me', '_partner'], account: '_me' });
