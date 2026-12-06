@@ -450,11 +450,16 @@ export class DuplicateService extends BaseService {
       const { trash } = await this.getConfig({ withCache: true });
       const isForce = !trash.enabled;
 
+      const deletedAt = new Date();
       await this.assetRepository.updateAll(idsToTrash, {
-        deletedAt: new Date(),
+        deletedAt,
         status: isForce ? AssetStatus.Deleted : AssetStatus.Trashed,
         duplicateId: null,
       });
+      // FL-1958: iCloud changes to a trashed copy go on to the one photo kept
+      if (idsToKeep.length === 1) {
+        await this.duplicateRepository.recordICloudSuccessor(auth.user.id, idsToKeep[0], idsToTrash, deletedAt);
+      }
 
       effects.trashIds = idsToTrash;
       effects.force = isForce;

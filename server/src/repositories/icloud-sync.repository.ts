@@ -17,6 +17,7 @@ import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-schedu
 import { DB } from 'src/schema/index.js';
 import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { parseICloudAlbum, resourcesForICloudAsset, sanitizeICloudFields } from 'src/utils/icloud-records.js';
+import { liveICloudSuccessor } from 'src/utils/icloud-successor.js';
 import {
   ICLOUD_RELEASED_REVIEW_REASONS,
   ICLOUD_REVIEW_GROUP_REASONS,
@@ -515,7 +516,7 @@ export class ICloudSyncRepository {
             attempts=0,"nextAttemptAt"=NULL,"lastError"=NULL,"stagingPath"=NULL
           WHERE r."connectionId"=${connection.id}::uuid AND r.status='finalized' AND r."auditRequestId" IS NULL
             AND coalesce((r.source->>'current')::boolean,true)
-            AND (${hasOpenFileProblem} OR NOT ${hasUsablePhoto})`.execute(db);
+            AND (${hasOpenFileProblem} OR NOT ${hasUsablePhoto}) AND NOT ${liveICloudSuccessor('r')}`.execute(db);
       }
       if (created.rows.length > 0) {
         // Runs before this one put every finished item back in line to be checked, and a run that stopped left a
@@ -531,7 +532,15 @@ export class ICloudSyncRepository {
             AND r.verification->>'outcome' IN ('imported','reused','repaired-missing','repaired-corrupt')
             AND NOT coalesce(r.verification ? 'auditValidationInputs',false)
             AND NOT coalesce((r.source->>'repairRequested')::boolean,false)
-            AND ${hasUsablePhoto} AND NOT ${hasOpenFileProblem}`.execute(db);
+            AND (${hasUsablePhoto} OR ${liveICloudSuccessor('r')}) AND NOT ${hasOpenFileProblem}`.execute(db);
+        // FL-1958: a copy a duplicate merge put in the trash, or that went for good with it, is handled while the
+        // photo kept in its place is live; its iCloud changes go there. It is neither kept-trashed nor for review.
+        await sql`UPDATE public.icloud_resource r SET status='finalized',attempts=0,"lastError"=NULL,"nextAttemptAt"=NULL
+          WHERE r."connectionId"=${connection.id}::uuid AND r."auditRequestId" IS NULL AND r."leaseToken" IS NULL
+            AND r."stagingPath" IS NULL AND r."reservedBytes"=0
+            AND (r.status='preserve-trashed' OR (r.status='needs-review' AND r."lastError"='mapped_asset_identity_changed'))
+            AND r.verification->>'outcome' IN ('imported','reused','repaired-missing','repaired-corrupt')
+            AND ${liveICloudSuccessor('r')}`.execute(db);
         // FL-1472: an item that failed or waits for review is tried again while its library photo is missing or
         // damaged; the run checks it as it did the first time
         await sql`UPDATE public.icloud_resource r SET status='pending',attempts=0,"nextAttemptAt"=NULL

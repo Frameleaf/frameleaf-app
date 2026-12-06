@@ -6,6 +6,7 @@ import { ICloudConnection, ICloudLibrary, ICloudSyncRepository } from 'src/repos
 import { ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
 import { DB } from 'src/schema/index.js';
 import { getKyselyConfig } from 'src/utils/database.js';
+import { recordICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { canonicalDatabaseUrl, seedCanonicalAsset, seedCanonicalUser } from 'test/fixtures/canonical-database.js';
 import { SCALE_ITEMS } from 'test/medium/scale.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -388,6 +389,48 @@ describe(ICloudSyncRepository.name, () => {
       it('stays in line when its last try failed', async () => {
         const resource = await leftWaiting('validation_busy');
         await repository.startRun(connection);
+        expect(await repository.resource(resource.id)).toMatchObject({ status: 'pending' });
+      });
+
+      /** FL-1958: a duplicate merge trashed the item's photo and kept another in its place. */
+      const merged = async (status: string, lastError: string | null = null) => {
+        const { resource, photo, healthId } = await mappedItem(status);
+        await sql`UPDATE public.asset_health SET "resolvedAt"=now() WHERE id=${healthId}::uuid`.execute(db);
+        await sql`UPDATE icloud_resource SET verification='{"outcome":"imported"}'::jsonb,"lastError"=${lastError}
+          WHERE id=${resource.id}::uuid`.execute(db);
+        const kept = await seedCanonicalAsset(db, { ownerId: connection.ownerId });
+        const trashedAt = new Date();
+        await sql`UPDATE asset SET "deletedAt"=${trashedAt},status='trashed' WHERE id=${photo.id}::uuid`.execute(db);
+        await recordICloudSuccessor(db, connection.ownerId, kept.id, [photo.id], trashedAt);
+        return { resource, photo, kept };
+      };
+
+      it('stays finished while the photo a duplicate merge kept in its place is live', async () => {
+        const { resource } = await merged('finalized');
+        await nextRun();
+        expect(await repository.resource(resource.id)).toMatchObject({ status: 'finalized' });
+        expect(await repository.claim(connection.id, 1000)).toBeUndefined();
+        expect(await repository.reviewItems(connection.id, connection.ownerId, true)).toEqual([]);
+      });
+
+      it.each([
+        ['preserve-trashed', 'destination_not_active'],
+        ['needs-review', 'mapped_asset_identity_changed'],
+      ])('is no longer %s once a merge kept another photo in its place', async (status, lastError) => {
+        const { resource, photo } = await merged(status, lastError);
+        await repository.startRun(connection);
+        expect(await repository.resource(resource.id)).toMatchObject({
+          status: 'finalized',
+          lastError: null,
+          assetId: photo.id,
+        });
+        expect(await repository.reviewItems(connection.id, connection.ownerId, true)).toEqual([]);
+      });
+
+      it('is checked again as before once the kept photo is trashed too', async () => {
+        const { resource, kept } = await merged('finalized');
+        await sql`UPDATE asset SET "deletedAt"=now(),status='trashed' WHERE id=${kept.id}::uuid`.execute(db);
+        await nextRun();
         expect(await repository.resource(resource.id)).toMatchObject({ status: 'pending' });
       });
 

@@ -11,6 +11,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { DB } from 'src/schema/index.js';
 import { ICloudLocation, ICloudPhotoDetails, iCloudPhotoDetails } from 'src/utils/icloud-records.js';
+import { iCloudTargetAssetId } from 'src/utils/icloud-successor.js';
 import { sortMediaKinds } from 'src/utils/media-kinds.js';
 import { normalizeTagValue, upsertTags } from 'src/utils/tag.js';
 
@@ -44,7 +45,10 @@ type Baseline = {
 };
 type Candidate = {
   id: string;
+  /** The photo changes go to: the mapped one, or its live successor after a duplicate merge (FL-1958). */
   assetId: string;
+  /** The photo the item maps to; the source family and its baseline stay keyed on it. */
+  mappedAssetId: string;
   signature: string;
   previous?: Baseline;
 };
@@ -96,8 +100,8 @@ export class ICloudMetadataRepository {
     private readonly db: Kysely<DB>,
   ) {}
   private candidate(db: Kysely<DB>, connectionId: string, ownerId: string, assetId?: string) {
-    return sql<Candidate>`SELECT DISTINCT ON (r."assetId") r.id,r."assetId",version.signature,baseline.previous
-      FROM public.icloud_resource r JOIN asset a ON a.id=r."assetId"
+    return sql<Candidate>`SELECT DISTINCT ON (r."assetId") r.id,a.id AS "assetId",r."assetId" AS "mappedAssetId",version.signature,baseline.previous
+      FROM public.icloud_resource r JOIN asset a ON a.id=${iCloudTargetAssetId('r')}
       JOIN asset_job_status jobs ON jobs."assetId"=a.id AND jobs."metadataExtractedAt" IS NOT NULL
       CROSS JOIN LATERAL (SELECT md5(coalesce(string_agg(jsonb_build_object('id',s.id,'favorite',s.source->'isFavorite','hidden',s.source->'isHidden','date',s.source->'fileCreatedAt','kinds',s.source->'mediaKinds','fields',s.source->'assetFields')::text,',' ORDER BY s.id),'') || jobs."metadataExtractedAt"::text) signature
         FROM public.icloud_resource s WHERE s."auditRequestId" IS NULL AND s."ownerId"=${ownerId}::uuid AND s."assetId"=r."assetId"
@@ -157,7 +161,7 @@ export class ICloudMetadataRepository {
       }
       const { rows: resources } = await sql<{
         source: Values & { assetFields?: unknown };
-      }>`SELECT source FROM public.icloud_resource WHERE "ownerId"=${ownerId}::uuid AND "assetId"=${candidate.assetId}::uuid
+      }>`SELECT source FROM public.icloud_resource WHERE "ownerId"=${ownerId}::uuid AND "assetId"=${candidate.mappedAssetId}::uuid
         AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true) AND role<>'motion' AND status IN ('committed','finalized','reused') ORDER BY id LIMIT 101`.execute(
         db,
       );
@@ -270,7 +274,9 @@ export class ICloudMetadataRepository {
             const prior = candidate.previous?.applied.fileCreatedAt;
             // Extraction can reset unlocked date columns; user date edits take the
             // native dateTimeOriginal lock. An existing provenance override persists.
-            const extractedAgain = candidate.previous?.source.fileCreatedAt === date;
+            // A successor is another file (FL-1958): its own extraction says nothing about the mapped one.
+            const extractedAgain =
+              candidate.assetId === candidate.mappedAssetId && candidate.previous?.source.fileCreatedAt === date;
             if (!prior || target.fileCreatedAt.toISOString() === prior || extractedAgain) {
               const utc = parsed.toUTC().toJSDate();
               await new AssetRepository(db).upsertExif({

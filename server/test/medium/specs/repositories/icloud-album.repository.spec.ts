@@ -5,6 +5,7 @@ import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { ICloudAlbumRepository, mergeICloudAlbum } from 'src/repositories/icloud-album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { ICloudAlbumService } from 'src/services/icloud-album.service.js';
+import { recordICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { seedCanonicalAsset, seedCanonicalUser } from 'test/fixtures/canonical-database.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -358,5 +359,40 @@ describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => 
       WHERE "connectionId"=${context.connectionId}::uuid AND "sourceId"='__icloud_container__'`.execute(db);
     await expect(service.reconcile(context.connectionId, context.ownerId)).rejects.toThrow('icloud_container_removed');
     expect(await rows(sql`SELECT 1 FROM album_user WHERE "userId"=${context.ownerId}::uuid`)).toHaveLength(1);
+  });
+  describe('after a duplicate merge kept another photo (FL-1958)', () => {
+    async function merge(ownerId: string, copy: string) {
+      const kept = randomUUID();
+      await seedCanonicalAsset(db, { id: kept, ownerId });
+      const trashedAt = new Date();
+      await sql`UPDATE asset SET "deletedAt"=${trashedAt},status='trashed' WHERE id=${copy}::uuid`.execute(db);
+      await recordICloudSuccessor(db, ownerId, kept, [copy], trashedAt);
+      return kept;
+    }
+    const members = (albumId: string) =>
+      rows(sql<{ assetId: string }>`SELECT "assetId" FROM album_asset WHERE "albumId"=${albumId}::uuid`).then(
+        (found) => new Set(found.map(({ assetId }) => assetId)),
+      );
+
+    it('puts a photo added to an iCloud album after the merge on the photo kept', async () => {
+      const context = await arrange();
+      await source(context.connectionId, 'album');
+      const copy = await membership(context, 'logical');
+      const kept = await merge(context.ownerId, copy);
+      await finish(context);
+      expect(await members(await mapped(context.connectionId, 'album'))).toEqual(new Set([kept]));
+    });
+
+    it('adds the kept photo and leaves the trashed copy in the album it was in', async () => {
+      const context = await arrange();
+      await source(context.connectionId, 'album');
+      const copy = await membership(context, 'logical');
+      await finish(context);
+      const albumId = await mapped(context.connectionId, 'album');
+      expect(await members(albumId)).toEqual(new Set([copy]));
+      const kept = await merge(context.ownerId, copy);
+      await finish(context);
+      expect(await members(albumId)).toEqual(new Set([copy, kept]));
+    });
   });
 });
