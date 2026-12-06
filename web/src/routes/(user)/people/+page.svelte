@@ -186,6 +186,21 @@
       ]),
     ),
   );
+  /** The picked categories hold nobody shown, so an empty grid is theirs, not the name search's. */
+  const chosenCategoriesEmpty = $derived(
+    chosenCategories.length > 0 && visible.length > 0 && visible.every((person) => !inChosen(person)),
+  );
+  /** Deleting a category takes it off people; nobody else changes. */
+  const dropDeletedCategories = (removed: string[]) => {
+    if (removed.length === 0) {
+      return;
+    }
+    people = people.map((person) =>
+      person.categoryIds?.some((id) => removed.includes(id))
+        ? { ...person, categoryIds: person.categoryIds.filter((id) => !removed.includes(id)) }
+        : person,
+    );
+  };
   const toggleCategory = (id: string) => {
     picked = chosenCategories.includes(id)
       ? chosenCategories.filter((other) => other !== id)
@@ -788,19 +803,25 @@
         </FrameleafButton>
       </div>
     </header>
-    {#if !nobody && personCategories.list.length > 0}
-      <!-- FL-874: the prototype's `CategoryChips` (QuickWinsJanMar.jsx). -->
+    {#if !nobody && personCategories.loaded}
+      <!-- FL-874: the prototype's `CategoryChips` (QuickWinsJanMar.jsx). With every category deleted,
+           Edit categories stays so one can be made again. -->
       <div class="pl-categories" role="group" aria-label={$t('frameleaf_person_categories_show')}>
-        <FrameleafButton pressed={chosenCategories.length === 0} onclick={() => (picked = [])}>
-          {$t('frameleaf_person_categories_everyone')}
-        </FrameleafButton>
-        {#each personCategories.list as category, index (category.id)}
-          <FrameleafButton pressed={chosenCategories.includes(category.id)} onclick={() => toggleCategory(category.id)}>
-            <span class="pl-dot" style:background={categoryColour(category, index)} aria-hidden="true"></span>
-            {category.name}
-            <small class="pl-chip-count">{(categoryCounts.get(category.id) ?? 0).toLocaleString($locale)}</small>
+        {#if personCategories.list.length > 0}
+          <FrameleafButton pressed={chosenCategories.length === 0} onclick={() => (picked = [])}>
+            {$t('frameleaf_person_categories_everyone')}
           </FrameleafButton>
-        {/each}
+          {#each personCategories.list as category, index (category.id)}
+            <FrameleafButton
+              pressed={chosenCategories.includes(category.id)}
+              onclick={() => toggleCategory(category.id)}
+            >
+              <span class="pl-dot" style:background={categoryColour(category, index)} aria-hidden="true"></span>
+              {category.name}
+              <small class="pl-chip-count">{(categoryCounts.get(category.id) ?? 0).toLocaleString($locale)}</small>
+            </FrameleafButton>
+          {/each}
+        {/if}
         <FrameleafButton onclick={() => (editCategoriesOpen = true)}>
           <Icon icon={mdiPencilOutline} size={ICON_SIZE.lg} aria-hidden="true" />
           {$t('frameleaf_person_categories_edit')}
@@ -869,7 +890,8 @@
           ? { label: $t('frameleaf_activity_work_settings'), href: commandCenterUrl('processing', 'queues') }
           : undefined}
       />
-    {:else if !nextPage && chosenCategories.length > 0 && filterPeopleByName(visible, search).length > 0}
+    {:else if !nextPage && chosenCategoriesEmpty}
+      <!-- the picked categories hold nobody shown; with members there, it is the name that matched nobody -->
       <EmptyState icon={mdiTagMultipleOutline} message={$t('frameleaf_person_categories_nobody')} />
     {:else if !nextPage && search.trim()}
       <EmptyState icon={mdiAccountSearchOutline} message={$t('frameleaf_people_no_match')} />
@@ -890,16 +912,10 @@
   bind:open={editCategoriesOpen}
   people={visible}
   onSaved={(_, removed) => {
-    if (removed.length > 0) {
-      // deleting a category takes it off people; nobody else changes
-      people = people.map((person) =>
-        person.categoryIds?.some((id) => removed.includes(id))
-          ? { ...person, categoryIds: person.categoryIds.filter((id) => !removed.includes(id)) }
-          : person,
-      );
-    }
+    dropDeletedCategories(removed);
     announce($t('frameleaf_person_categories_saved'));
   }}
+  onPartlySaved={dropDeletedCategories}
 />
 
 {#if dialog?.type === 'merge'}

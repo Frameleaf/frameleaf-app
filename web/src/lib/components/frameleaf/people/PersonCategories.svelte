@@ -24,7 +24,8 @@
 
   let picking = $state(false);
   let busy = $state(false);
-  let failed = $state(false);
+  /** What last went wrong: reading the categories, or saving a tick. */
+  let failed = $state<'load' | 'save'>();
   let editOpen = $state(false);
 
   const chosen = $derived(person.categoryIds ?? []);
@@ -37,7 +38,7 @@
 
   onMount(() => {
     if (person.categoryIds !== undefined) {
-      refreshPersonCategories().catch(() => (failed = true));
+      refreshPersonCategories().catch(() => (failed = 'load'));
     }
   });
   // Another person starts closed; the same person saved again (a tick, a rename) stays as it is.
@@ -45,17 +46,17 @@
   $effect(() => {
     void personId;
     picking = false;
-    failed = false;
+    failed = undefined;
   });
 
   let alive = true;
   onDestroy(() => (alive = false));
 
-  const toggle = async (id: string) => {
+  const toggle = async (id: string, box: HTMLInputElement) => {
     const personId = person.id;
     const categoryIds = chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id];
     busy = true;
-    failed = false;
+    failed = undefined;
     try {
       const response = await setPersonCategories({ id: personId, personCategoriesSetDto: { categoryIds } });
       if (!alive || person.id !== personId) {
@@ -66,10 +67,21 @@
       eventManager.emit('PersonUpdate', updated);
     } catch {
       if (alive && person.id === personId) {
-        failed = true;
+        failed = 'save';
+        // the box was ticked by the click; nothing changed, so it shows what is saved again
+        box.checked = chosen.includes(id);
       }
     } finally {
       busy = false;
+    }
+  };
+
+  /** Categories deleted in Edit categories come off this person too; the other ticks stay. */
+  const dropDeleted = (removed: string[]) => {
+    if (removed.some((id) => chosen.includes(id))) {
+      const updated = { ...person, categoryIds: chosen.filter((id) => !removed.includes(id)) };
+      onPersonChange?.(updated);
+      eventManager.emit('PersonUpdate', updated);
     }
   };
 </script>
@@ -88,7 +100,12 @@
         {#each personCategories.list as category, index (category.id)}
           {@const on = chosen.includes(category.id)}
           <label class="option" class:on>
-            <input type="checkbox" checked={on} disabled={busy} onchange={() => toggle(category.id)} />
+            <input
+              type="checkbox"
+              checked={on}
+              disabled={busy}
+              onchange={(event) => toggle(category.id, event.currentTarget)}
+            />
             <span class="dot" style:background={categoryColour(category, index)} aria-hidden="true"></span>
             {category.name}
           </label>
@@ -107,18 +124,16 @@
       <p class="quiet">{$t('frameleaf_person_categories_none')}</p>
     {/if}
     {#if failed}
-      <StatusLine state="failed" message={$t('frameleaf_person_categories_error')} />
+      <StatusLine
+        state="failed"
+        message={$t(failed === 'load' ? 'frameleaf_person_categories_load_error' : 'frameleaf_person_categories_error')}
+      />
     {/if}
   </div>
   <ManageCategoriesDialog
     bind:open={editOpen}
-    onSaved={(_, removed) => {
-      if (removed.some((id) => chosen.includes(id))) {
-        const updated = { ...person, categoryIds: chosen.filter((id) => !removed.includes(id)) };
-        onPersonChange?.(updated);
-        eventManager.emit('PersonUpdate', updated);
-      }
-    }}
+    onSaved={(_, removed) => dropDeleted(removed)}
+    onPartlySaved={dropDeleted}
   />
 {/if}
 

@@ -34,9 +34,11 @@
       ? $t('frameleaf_person_notes_label', { values: { person: person.name } })
       : $t('frameleaf_person_notes_title'),
   );
-  // Another person, or the same one read again, starts from what is saved.
+  // Another person starts from what is saved; the same person saved again elsewhere (a category tick)
+  // keeps an open note as it is.
+  const personId = $derived(person.id);
   $effect(() => {
-    void person.id;
+    void personId;
     editing = false;
     saved = undefined;
   });
@@ -56,11 +58,14 @@
     saved = undefined;
     try {
       const notes = draft.trim() ? draft : null;
-      const updated = await updatePerson({ id, personUpdateDto: { notes } });
-      eventManager.emit('PersonUpdate', updated);
+      const response = await updatePerson({ id, personUpdateDto: { notes } });
       if (!alive || person.id !== id) {
+        eventManager.emit('PersonUpdate', response);
         return;
       }
+      // a category ticked while the note was saving is newer than the categories this answer carries
+      const updated = { ...response, categoryIds: person.categoryIds ?? response.categoryIds };
+      eventManager.emit('PersonUpdate', updated);
       onPersonChange?.(updated);
       editing = false;
       saved = {

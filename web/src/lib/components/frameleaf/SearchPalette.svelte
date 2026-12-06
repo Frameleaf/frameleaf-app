@@ -270,8 +270,11 @@
   );
   /** Whether the base's typeable conditions have been read back as typed chips (needs the vocabulary). */
   let decompiled = false;
-  /** Tokens naming a person or a tag, held back across an access change until they are checked again. */
-  const NAMED_TOKEN = /^-?(?:person|tag):/i;
+  /**
+   * Tokens naming a person, a tag or a category of people, held back across an access change until they
+   * are checked again.
+   */
+  const NAMED_TOKEN = /^-?(?:person|tag|category):/i;
   let recheck: string[] = [];
   /** How many held-back chips no longer resolve and were removed, for the notice. */
   let droppedChips = $state(0);
@@ -504,6 +507,9 @@
           const pet = options.pets.find((item) => item.id === id);
           return pet ? pet.name || $t('frameleaf_pets_unnamed') : undefined;
         }
+        if (field === 'personCategoryIds') {
+          return options.personCategories?.find((category) => category.id === id)?.name;
+        }
         const list = field === 'tagIds' ? options.tags : field === 'albumIds' ? options.albums : [];
         return list.find((item) => item.value === id)?.label;
       },
@@ -700,7 +706,7 @@
 
   /** Access changed (locked, unlocked, another account): drop every answer and ask again. */
   const stopAccess = onLibraryAccessChange(() => {
-    // Person and tag chips carry a name. They leave the field at once, so a Locked name is never on
+    // Person, tag and category chips carry a name. They leave the field at once, so a Locked name is never on
     // screen, and come back only if the vocabulary for the new access state still has them
     const named = tokens.filter((raw) => NAMED_TOKEN.test(raw));
     recheck = [...recheck, ...named];

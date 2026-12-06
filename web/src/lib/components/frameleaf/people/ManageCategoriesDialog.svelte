@@ -28,8 +28,10 @@
     /** The people the counts are read from; leave out where the page has no list (the person page). */
     people?: { categoryIds?: string[] }[];
     onSaved?: (categories: PersonCategoryResponseDto[], removed: string[]) => void;
+    /** A save that failed part way: the categories it did delete before it stopped. */
+    onPartlySaved?: (removed: string[]) => void;
   }
-  let { open = $bindable(false), people, onSaved }: Props = $props();
+  let { open = $bindable(false), people, onSaved, onPartlySaved }: Props = $props();
 
   type Row = CategoryDraft & { key: string };
   let rows = $state<Row[]>([]);
@@ -50,10 +52,22 @@
     removed = [];
     name = '';
   };
-  // Each opening starts from what is saved.
+  /** Whether this opening's rows have been read from the saved categories; nothing is edited before. */
+  let ready = $state(false);
+  // Each opening starts from what is saved, once it has arrived (an early opening waits for the list).
   $effect(() => {
-    if (open) {
+    if (!open) {
+      ready = false;
+      return;
+    }
+    if (untrack(() => ready)) {
+      return;
+    }
+    if (personCategories.loaded) {
       untrack(reset);
+      ready = true;
+    } else {
+      untrack(() => refreshPersonCategories()).catch(() => {});
     }
   });
 
@@ -63,7 +77,7 @@
   const add = (event: Event) => {
     event.preventDefault();
     const clean = name.trim().slice(0, PERSON_CATEGORY_NAME_MAX);
-    if (!clean) {
+    if (!clean || !ready) {
       return;
     }
     rows = [...rows, { key: `new-${nextKey++}`, name: clean, colour: 'grey' }];
@@ -79,13 +93,20 @@
 
   const save = async () => {
     busy = true;
+    const deleted: string[] = [];
     try {
-      const saved = await saveCategoryEdits(original, rows, removed);
+      const saved = await saveCategoryEdits(original, rows, removed, (id) => {
+        deleted.push(id);
+      });
       const gone = [...removed];
       open = false;
       onSaved?.(saved, gone);
     } catch (error) {
       handleError(error, $t('frameleaf_person_categories_save_error'));
+      // a category deleted before the failure is gone from people too, so nobody keeps asking for it
+      if (deleted.length > 0) {
+        onPartlySaved?.(deleted);
+      }
       // part of it may have been saved: start again from what the server now has
       try {
         await refreshPersonCategories({ force: true });
@@ -144,9 +165,9 @@
       placeholder={$t('frameleaf_person_categories_new_placeholder')}
       bind:value={name}
       maxlength={PERSON_CATEGORY_NAME_MAX}
-      disabled={busy}
+      disabled={busy || !ready}
     />
-    <Button type="submit" disabled={busy || !name.trim()}>
+    <Button type="submit" disabled={busy || !ready || !name.trim()}>
       <Icon icon={mdiPlus} size="18" aria-hidden="true" />
       {$t('add')}
     </Button>
@@ -156,7 +177,7 @@
   {/if}
   {#snippet actions()}
     <Button disabled={busy} onclick={() => (open = false)}>{$t('cancel')}</Button>
-    <Button variant="primary" disabled={busy || rows.some((row) => !row.name.trim())} onclick={save}>
+    <Button variant="primary" disabled={busy || !ready || rows.some((row) => !row.name.trim())} onclick={save}>
       {$t('save')}
     </Button>
   {/snippet}

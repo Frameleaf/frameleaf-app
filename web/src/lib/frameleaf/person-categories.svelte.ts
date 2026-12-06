@@ -6,6 +6,7 @@ import {
   type PersonCategoryResponseDto,
 } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
+import { forgetEntityNames } from '$lib/frameleaf/filter-entity-names';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import { sessionCache } from '$lib/frameleaf/session-cache';
 
@@ -61,22 +62,37 @@ class PersonCategoriesState {
 export const personCategories = new PersonCategoriesState();
 
 let watchesAccess = false;
+/** Moves on with every access change, so work begun for one account never lands in another. */
+let accessEpoch = 0;
+/** Moves on with every refresh and access change, so only the newest refresh's answer is drawn. */
+let refreshEpoch = 0;
+
+const watchAccess = () => {
+  if (watchesAccess) {
+    return;
+  }
+  watchesAccess = true;
+  // Another account (or a lock change) never sees the categories read before it.
+  onLibraryAccessChange(() => {
+    accessEpoch++;
+    refreshEpoch++;
+    personCategories.list = [];
+    personCategories.loaded = false;
+  });
+};
 
 export const refreshPersonCategories = async ({ force = false }: { force?: boolean } = {}) => {
-  if (!watchesAccess) {
-    watchesAccess = true;
-    // Another account (or a lock change) never sees the categories read before it.
-    onLibraryAccessChange(() => {
-      personCategories.list = [];
-      personCategories.loaded = false;
-    });
-  }
+  watchAccess();
   if (force) {
     cache.invalidate();
   }
+  const ticket = ++refreshEpoch;
   const list = await loadPersonCategories();
-  personCategories.list = list;
-  personCategories.loaded = true;
+  // an answer read before an access change, or overtaken by a newer refresh, is not drawn
+  if (ticket === refreshEpoch) {
+    personCategories.list = list;
+    personCategories.loaded = true;
+  }
   return list;
 };
 
@@ -91,9 +107,39 @@ export const saveCategoryEdits = async (
   original: PersonCategoryResponseDto[],
   draft: CategoryDraft[],
   removed: string[],
+  onDeleted?: (id: string) => void,
+) => {
+  watchAccess();
+  const epoch = accessEpoch;
+  // Each write goes with whatever session the browser has when it is sent: after an access change the
+  // rest of this account's draft must not reach another one.
+  const sameAccess = () => {
+    if (epoch !== accessEpoch) {
+      throw new Error('Library access changed while the categories were being saved');
+    }
+  };
+  try {
+    return await writeCategoryEdits(original, draft, removed, sameAccess, onDeleted);
+  } finally {
+    // a renamed or deleted category's search chip reads its name again
+    forgetEntityNames(
+      'personCategory',
+      original.map((category) => category.id),
+    );
+  }
+};
+
+const writeCategoryEdits = async (
+  original: PersonCategoryResponseDto[],
+  draft: CategoryDraft[],
+  removed: string[],
+  sameAccess: () => void,
+  onDeleted?: (id: string) => void,
 ) => {
   for (const id of removed) {
+    sameAccess();
     await deletePersonCategory({ id });
+    onDeleted?.(id);
   }
   for (const row of draft) {
     const index = original.findIndex((category) => category.id === row.id);
@@ -106,6 +152,7 @@ export const saveCategoryEdits = async (
     // it keeps the colour it had by having it saved.
     const colourChanged = row.colour !== categoryColourId(before, index) || (!before.color && removed.length > 0);
     if (name !== before.name || colourChanged) {
+      sameAccess();
       await updatePersonCategory({
         id: row.id,
         personCategoryUpdateDto: {
@@ -119,9 +166,11 @@ export const saveCategoryEdits = async (
     if (row.id) {
       continue;
     }
+    sameAccess();
     await createPersonCategory({
       personCategoryCreateDto: { name: row.name.trim(), color: colourHex(row.colour) },
     });
   }
+  sameAccess();
   return refreshPersonCategories({ force: true });
 };

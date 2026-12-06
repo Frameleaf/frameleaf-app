@@ -17,6 +17,7 @@ import {
   saveCategoryEdits,
 } from '$lib/frameleaf/person-categories.svelte';
 import { resetSessionCaches } from '$lib/frameleaf/session-cache';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import { personFactory } from '@test-data/factories/person-factory';
 import en from '../../../../../../i18n/en.json';
 
@@ -102,6 +103,15 @@ describe('PersonCategories (FL-874)', () => {
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Work' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(en.frameleaf_person_categories_error);
+    // nothing was saved, so the box shows what is saved again and stays open to retry
+    expect(screen.getByRole('checkbox', { name: 'Work' })).not.toBeChecked();
+  });
+
+  it('says the categories could not be read, not that a change was lost', async () => {
+    vi.mocked(getPersonCategories).mockRejectedValue(new Error('offline'));
+    render(PersonCategories, { person: person([]) });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(en.frameleaf_person_categories_load_error);
   });
 });
 
@@ -155,5 +165,37 @@ describe('person categories (FL-874)', () => {
     expect(updatePersonCategory).not.toHaveBeenCalled();
     expect(createPersonCategory).not.toHaveBeenCalled();
     expect(deletePersonCategory).not.toHaveBeenCalled();
+  });
+
+  it('never draws categories read before an access change', async () => {
+    let answer!: (list: PersonCategoryResponseDto[]) => void;
+    vi.mocked(getPersonCategories).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const reading = refreshPersonCategories();
+    eventManager.emit('SessionLocked');
+    answer(seeded);
+    await reading;
+
+    expect(personCategories.list).toEqual([]);
+    expect(personCategories.loaded).toBe(false);
+  });
+
+  it('stops writing after an access change, and says which deletes went through', async () => {
+    vi.mocked(getPersonCategories).mockResolvedValue(seeded);
+    const original = await refreshPersonCategories();
+    vi.mocked(deletePersonCategory).mockImplementation(() => {
+      eventManager.emit('SessionLocked');
+      return Promise.resolve() as never;
+    });
+    const deleted: string[] = [];
+
+    await expect(
+      saveCategoryEdits(original, [{ name: 'Hiking club', colour: 'purple' }], ['family', 'friends'], (id) => {
+        deleted.push(id);
+      }),
+    ).rejects.toThrow();
+
+    expect(deleted).toEqual(['family']);
+    expect(deletePersonCategory).toHaveBeenCalledTimes(1);
+    expect(createPersonCategory).not.toHaveBeenCalled();
   });
 });
