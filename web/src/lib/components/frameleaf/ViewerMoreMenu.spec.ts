@@ -274,16 +274,16 @@ describe('the short list and its sections (FL-1811)', () => {
         'to_archive',
         'frameleaf_bulk_mark_sensitive',
         'download',
+        'frameleaf_viewer_show_in_library',
         'frameleaf_viewer_menu_find_similar',
         'frameleaf_viewer_menu_tag_people',
         SHARE,
         'frameleaf_viewer_group_stack',
         'frameleaf_viewer_group_set_as',
-        'frameleaf_viewer_group_go_to',
         'frameleaf_viewer_section_fix',
         VIEWER,
       ]);
-      for (const row of screen.getAllByRole('menuitem').slice(6)) {
+      for (const row of screen.getAllByRole('menuitem').slice(7)) {
         expect(row).toHaveAttribute('aria-expanded', 'false');
       }
       expect(screen.queryByRole('presentation')).not.toBeInTheDocument();
@@ -313,13 +313,13 @@ describe('the short list and its sections (FL-1811)', () => {
   it('keeps one section open at a time', async () => {
     show();
     await toggleSection('frameleaf_viewer_section_fix');
-    await toggleSection('frameleaf_viewer_group_go_to');
+    await toggleSection('frameleaf_viewer_group_set_as');
     expect(screen.getByRole('menuitem', { name: 'frameleaf_viewer_section_fix' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
     expect(screen.queryByText('refresh_metadata')).not.toBeInTheDocument();
-    expect(screen.getByText('view_in_timeline')).toBeInTheDocument();
+    expect(screen.getByText('frameleaf_viewer_menu_profile_picture')).toBeInTheDocument();
   });
 
   it('shows Restore and Delete permanently in the short list for a trashed item', () => {

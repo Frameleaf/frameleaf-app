@@ -263,9 +263,10 @@ describe('viewerMenuGroups', () => {
       expect(idsOf(baseContext({ smartSearchEnabled: false }))).not.toContain('find-similar');
     });
 
-    it('hides the timeline link for archived and locked assets', () => {
-      expect(idsOf(baseContext({ isArchived: true }))).not.toContain('view-in-timeline');
-      expect(idsOf(baseContext({ isLocked: true }))).not.toContain('view-in-timeline');
+    it('keeps Show photo in library for archived and Locked items', () => {
+      expect(idsOf(baseContext({ isArchived: true }))).toContain('view-in-timeline');
+      expect(idsOf(baseContext({ isLocked: true }))).toContain('view-in-timeline');
+      expect(idsOf(baseContext({ isOwner: false }))).not.toContain('view-in-timeline');
     });
   });
 
@@ -389,7 +390,7 @@ describe('viewerMenuLabelKey', () => {
 describe('viewerMenuSections', () => {
   const sectionsOf = (context: ViewerMenuContext) => viewerMenuSections(viewerMenuGroups(context));
 
-  it('keeps the seven everyday actions in view, in the order the mock draws them', () => {
+  it('keeps the eight everyday actions in view, in the order the mock draws them', () => {
     const { top } = sectionsOf(baseContext({ hasAlbumContext: true, canEditAlbum: true }));
     expect(top).toEqual([
       'add-to-album',
@@ -397,6 +398,7 @@ describe('viewerMenuSections', () => {
       'archive',
       'set-visibility-locked',
       'download',
+      'view-in-timeline',
       'find-similar',
       'tag-people',
     ]);
@@ -410,7 +412,7 @@ describe('viewerMenuSections', () => {
       ['share', 'frameleaf_viewer_section_share', ['download-original', 'send-copy', 'copy-image']],
       ['stack', 'frameleaf_viewer_group_stack', ['add-to-stack']],
       ['set-as', 'frameleaf_viewer_group_set_as', ['set-profile-picture']],
-      ['go-to', 'frameleaf_viewer_group_go_to', ['view-in-timeline', 'view-on-map', 'open-folder']],
+      ['go-to', 'frameleaf_viewer_group_go_to', ['view-on-map', 'open-folder']],
       [
         'fix',
         'frameleaf_viewer_section_fix',

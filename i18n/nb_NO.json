@@ -22912,6 +22912,7 @@
   "frameleaf_viewer_show_filmstrip_title": "Vis filmstripen (Shift+F)",
   "frameleaf_viewer_show_hidden_people": "Vis skjulte ({count})",
   "frameleaf_viewer_show_in_folder": "Vis i mappe",
+  "frameleaf_viewer_show_in_library": "Vis bildet i biblioteket",
   "frameleaf_viewer_slideshow_settings": "Innstillinger for lysbildefremvisning",
   "frameleaf_viewer_source_optimized": "Spill av optimalisert",
   "frameleaf_viewer_source_optimized_short": "Optimalisert",

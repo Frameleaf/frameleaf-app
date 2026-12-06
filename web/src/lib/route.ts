@@ -157,10 +157,10 @@ const routes = {
   viewRecentlyAddedAsset: ({ id }: { id: string }) => `/recently-added/${id}`,
   bestPhotos: (params?: { page?: number; limit?: number; minScore?: number }) => '/best-photos' + asQueryString(params),
   viewBestPhotosAsset: ({ id }: { id: string }) => `/best-photos/photos/${id}`,
-  archive: () => '/archive',
+  archive: (params?: { at?: string }) => '/archive' + asQueryString(params),
   favorites: () => '/favorites',
   // FL-34: `reason` narrows the Locked view by why items are locked; left out, it shows them all
-  locked: (params?: { reason?: string }) => '/locked' + asQueryString(params),
+  locked: (params?: { reason?: string; at?: string }) => '/locked' + asQueryString(params),
   suppressed: (params?: { tab?: 'timeline' | 'albums' }) => '/suppressed' + asQueryString(params),
   suppressedAlbum: ({ id }: { id: string }) => `/suppressed/albums/${id}`,
   // FL-71: the account's Trash is a Command Center area (the rail's Trash opens it); `/trash` redirects.

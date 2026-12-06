@@ -237,7 +237,8 @@ export function viewerMenuGroups(context: ViewerMenuContext): ViewerMenuGroup[] 
         id: 'navigate',
         labelKey: 'frameleaf_viewer_group_go_to',
         items: compact([
-          isOwner && !isLocked && !isArchived && 'view-in-timeline',
+          // Show photo in library: Locked and archived items open where they live (asset.service ViewInTimeline)
+          isOwner && 'view-in-timeline',
           !isLocked && !isArchived && smartSearchEnabled && 'find-similar',
           !isLocked && hasCoordinates && 'view-on-map',
           isOwner && foldersEnabled && hasOriginalPath && 'open-folder',
@@ -294,6 +295,8 @@ const MENU_TOP: ViewerActionId[] = [
   'unarchive',
   'set-visibility-locked',
   'download',
+  // Show photo in library: back in view for sorting a shoot day from an album, a folder or a search
+  'view-in-timeline',
   'find-similar',
   'tag-people',
   'restore',
@@ -313,7 +316,7 @@ const MENU_SECTIONS: ViewerMenuSection[] = [
     labelKey: 'frameleaf_viewer_group_set_as',
     items: ['set-album-cover', 'set-person-featured', 'set-profile-picture'],
   },
-  { id: 'go-to', labelKey: 'frameleaf_viewer_group_go_to', items: ['view-in-timeline', 'view-on-map', 'open-folder'] },
+  { id: 'go-to', labelKey: 'frameleaf_viewer_group_go_to', items: ['view-on-map', 'open-folder'] },
   {
     id: 'fix',
     labelKey: 'frameleaf_viewer_section_fix',
@@ -446,7 +449,7 @@ export function viewerMenuLabelKey(id: ViewerActionId, context: ViewerMenuContex
       return 'frameleaf_viewer_menu_profile_picture';
     }
     case 'view-in-timeline': {
-      return 'view_in_timeline';
+      return 'frameleaf_viewer_show_in_library';
     }
     case 'find-similar': {
       return 'frameleaf_viewer_menu_find_similar';
