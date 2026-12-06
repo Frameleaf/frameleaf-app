@@ -1,4 +1,8 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ApiService, render } from 'src/services/api.service.js';
+import { stripBasePath } from 'src/utils/base-path.js';
 
 describe(ApiService.name, () => {
   describe('render', () => {
@@ -43,8 +47,8 @@ describe(ApiService.name, () => {
       ),
     };
     const sent = { status: 0, html: '' };
-    const serve = async (url: string) => {
-      const config = { getEnv: () => ({ resourcePaths: { web: { indexHtml: '/nonexistent/index.html' } } }) };
+    const serve = async (url: string, { indexHtml = '/nonexistent/index.html', basePath = '' } = {}) => {
+      const config = { getEnv: () => ({ resourcePaths: { web: { indexHtml } }, basePath }) };
       const logger = { setContext: vi.fn(), warn: vi.fn() };
       const service = new ApiService({} as never, {} as never, site as never, config as never, logger as never);
       const headers: Record<string, string> = {};
@@ -75,6 +79,9 @@ describe(ApiService.name, () => {
         protocol: 'https',
         host: 'photos.example',
       };
+      // as the HTTP server does before Express sees the request (FL-962)
+      stripBasePath(request as never, basePath);
+      request.path = request.url.split('?', 1)[0];
       await service.ssr([])(request as never, res as never, vi.fn());
       return headers;
     };
@@ -115,6 +122,36 @@ describe(ApiService.name, () => {
         expect(sent.status).toBe(200);
       }
       expect(site.metadataTags).not.toHaveBeenCalled();
+    });
+
+    describe('under FRAMELEAF_BASE_PATH (FL-962)', () => {
+      const indexHtml = join(mkdtempSync(join(tmpdir(), 'fl962-')), 'index.html');
+      writeFileSync(
+        indexHtml,
+        '<!-- metadata:tags --><link rel="icon" href="/favicon.svg" /><script>x = { base: "" }; import("/_app/immutable/entry/start.js");</script>',
+      );
+
+      it('serves the page with its assets and runtime base under the base path', async () => {
+        await serve('/photos/albums', { indexHtml, basePath: '/photos' });
+        expect(sent.status).toBe(200);
+        expect(sent.html).toContain('href="/photos/favicon.svg"');
+        expect(sent.html).toContain('base: "/photos"');
+        expect(sent.html).toContain('import("/photos/_app/immutable/entry/start.js")');
+      });
+
+      it('keeps serving the root page at the root (direct address and relay)', async () => {
+        await serve('/albums', { indexHtml, basePath: '/photos' });
+        expect(sent.html).toContain('href="/favicon.svg"');
+        expect(sent.html).toContain('base: ""');
+      });
+
+      it('builds share metadata on the address under the base path', async () => {
+        site.metadataTags.mockClear();
+        await serve('/photos/studio/cedar-and-light', { indexHtml, basePath: '/photos' });
+        expect(site.metadataTags).toHaveBeenCalledWith('cedar-and-light', 'https://photos.example/photos');
+        expect(sent.html).toContain('<meta property="og:title" content="Cedar &amp; Light" />');
+        expect(sent.html).toContain('href="/photos/favicon.svg"');
+      });
     });
   });
 });

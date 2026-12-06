@@ -8,6 +8,8 @@ export default async () => {
   const config = await adapterConfig();
   return {
     ...config,
+    // The dev harnesses open /studio-engine/test/*.html; the production build uses a relative base (FL-962).
+    base: "/studio-engine/",
     cacheDir: path.join(
       tmpdir(),
       `frameleaf-fl100-browser-${createHash("sha256")

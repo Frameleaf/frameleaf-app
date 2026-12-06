@@ -10,13 +10,14 @@ import { asQueryString } from '@frameleaf/ui/common';
 import { omitBy } from 'lodash-es';
 import { OpenQueryParam, QueryParameter, type SharedLinkTab } from '$lib/constants';
 import {
-  analyticsAreaUrl,
+  analyticsAreaPath,
   areaForSection,
-  commandCenterUrl,
+  commandCenterPath,
   serverSectionKey as legacyServerSectionKey,
 } from '$lib/frameleaf/settings-areas';
 import { studioHandoffQuery } from '$lib/frameleaf/studio/handoff';
-import { utilitiesUrl } from '$lib/frameleaf/utilities';
+import { utilitiesPath } from '$lib/frameleaf/utilities';
+import { appPath, withBase } from '$lib/utils/base-path';
 
 /** The sections of the Command Center's Maintenance area (FL-71), as the old maintenance page's `isOpen` named them. */
 export const MAINTENANCE_SECTIONS = ['mode', 'backups', 'integrity'] as const;
@@ -52,11 +53,11 @@ const routerPath = (pathname: string) => {
 };
 
 const isSignInPage = (pathname: string) => {
-  const path = routerPath(pathname);
+  const path = routerPath(appPath(pathname));
   return path === null || (/^\/auth(?:\/|$)/.test(path) && !/^\/auth\/allow-(?:extension|app)\/?$/.test(path));
 };
 
-export const Route = {
+const routes = {
   /** `shoot` opens that shoot; `section: 'galleries'` opens its galleries (the editor's Proof, FL-420). */
   photography: (params?: { shoot?: string; section?: 'galleries' }) => '/photography' + asQueryString(params),
   /**
@@ -107,11 +108,11 @@ export const Route = {
   // libraries
   // FL-78: Libraries is an area of the Command Center, as in the design template; the
   // `/admin/library-management` addresses redirect here.
-  libraries: () => commandCenterUrl('libraries'),
-  newLibrary: () => commandCenterUrl('libraries', undefined, { new: 1 }),
-  viewLibrary: ({ id }: { id: string }) => commandCenterUrl('libraries', undefined, { selected: `library:${id}` }),
+  libraries: () => commandCenterPath('libraries'),
+  newLibrary: () => commandCenterPath('libraries', undefined, { new: 1 }),
+  viewLibrary: ({ id }: { id: string }) => commandCenterPath('libraries', undefined, { selected: `library:${id}` }),
   editLibrary: ({ id }: { id: string }) =>
-    commandCenterUrl('libraries', undefined, { selected: `library:${id}`, edit: 1 }),
+    commandCenterPath('libraries', undefined, { selected: `library:${id}`, edit: 1 }),
 
   // maintenance
   maintenanceMode: (params?: { continue?: string }) => '/maintenance' + asQueryString(params),
@@ -163,8 +164,8 @@ export const Route = {
   suppressed: (params?: { tab?: 'timeline' | 'albums' }) => '/suppressed' + asQueryString(params),
   suppressedAlbum: ({ id }: { id: string }) => `/suppressed/albums/${id}`,
   // FL-71: the account's Trash is a Command Center area (the rail's Trash opens it); `/trash` redirects.
-  trash: () => commandCenterUrl('trash', 'contents'),
-  viewTrashedAsset: ({ id }: { id: string }) => commandCenterUrl('trash', 'contents', { assetId: id }),
+  trash: () => commandCenterPath('trash', 'contents'),
+  viewTrashedAsset: ({ id }: { id: string }) => commandCenterPath('trash', 'contents', { assetId: id }),
 
   // search
   search: (dto?: MetadataSearchDto | SmartSearchDto) => {
@@ -191,7 +192,7 @@ export const Route = {
   // imports
   /** The Google Photos import dialog in Command Center → Backup & import (FL-83), optionally on one import. */
   takeout: (params?: { import?: string }) =>
-    commandCenterUrl('backup', 'takeout', { workflow: 'import', import: params?.import }),
+    commandCenterPath('backup', 'takeout', { workflow: 'import', import: params?.import }),
 
   // settings
   /**
@@ -209,7 +210,7 @@ export const Route = {
    */
   systemSettings: (params?: { isOpen?: OpenQueryParam; openSetting?: string }) =>
     // The OAuth group is part of the sign-in methods form (Access & security).
-    commandCenterUrl(
+    commandCenterPath(
       params?.isOpen ? areaForSection(serverSectionKey(params.isOpen)) : undefined,
       params?.isOpen ? serverSectionKey(params.isOpen) : undefined,
       {
@@ -218,21 +219,21 @@ export const Route = {
       },
     ),
   /** Library analytics in the command center (FL-79); `/admin/server-status` redirects here. */
-  libraryAnalytics: (params?: { scope?: string; range?: string }) => analyticsAreaUrl(params),
+  libraryAnalytics: (params?: { scope?: string; range?: string }) => analyticsAreaPath(params),
   // FL-71: the old administration pages are Command Center sections; their addresses redirect.
   // FL-413: per-account merging is retired; identical files merge automatically (Duplicates)
-  physicalDeduplication: () => commandCenterUrl('care', 'duplicates'),
+  physicalDeduplication: () => commandCenterPath('care', 'duplicates'),
   /** Maintenance (FL-71): the area's directory, or one of its sections (mode, database backups, integrity checks). */
   systemMaintenance: (params?: { section?: MaintenanceSectionKey; continue?: string }) =>
-    commandCenterUrl('maintenance', params?.section, { continue: params?.continue }),
+    commandCenterPath('maintenance', params?.section, { continue: params?.continue }),
   /** Processing destinations (FL-110): where machine-learning work may run, with consent and cost controls. */
-  systemProcessingDestinations: () => commandCenterUrl('processing', 'computers'),
+  systemProcessingDestinations: () => commandCenterPath('processing', 'computers'),
   /** Computers (FL-364): this server and every computer that helps it. */
-  computers: () => commandCenterUrl('processing', 'computers'),
+  computers: () => commandCenterPath('processing', 'computers'),
   /** Workers & endpoints (FL-72) is part of Computers; older callers keep this name. */
-  systemWorkers: () => commandCenterUrl('processing', 'computers'),
+  systemWorkers: () => commandCenterPath('processing', 'computers'),
   systemMaintenanceIntegrityReport: ({ reportType }: { reportType: IntegrityReport }) =>
-    commandCenterUrl('maintenance', 'integrity', { report: reportType }),
+    commandCenterPath('maintenance', 'integrity', { report: reportType }),
 
   // studio
   /**
@@ -255,48 +256,48 @@ export const Route = {
   tags: (params?: { path?: string }) => '/tags' + asQueryString(params),
 
   // users
-  users: () => commandCenterUrl('users', 'accounts'),
-  newUser: () => commandCenterUrl('users', 'accounts', { new: 1 }),
-  viewUser: ({ id }: { id: string }) => commandCenterUrl('users', 'accounts', { user: id }),
-  editUser: ({ id }: { id: string }) => commandCenterUrl('users', 'accounts', { user: id, edit: 1 }),
+  users: () => commandCenterPath('users', 'accounts'),
+  newUser: () => commandCenterPath('users', 'accounts', { new: 1 }),
+  viewUser: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { user: id }),
+  editUser: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { user: id, edit: 1 }),
   // FL-824: the household Activity log, for everyone or narrowed to one account.
   activityLog: (params: { who?: string } = {}) =>
-    commandCenterUrl('users', 'accounts', { show: 'activity', who: params.who }),
+    commandCenterPath('users', 'accounts', { show: 'activity', who: params.who }),
 
   // utilities
   // FL-1807: the Tools directory is gone; its address opens Library care.
-  utilities: () => commandCenterUrl('care'),
+  utilities: () => commandCenterPath('care'),
   // The rail's Library care opens the Library care area, the hub for fixes (September 24).
-  libraryCare: () => commandCenterUrl('care'),
+  libraryCare: () => commandCenterPath('care'),
   // FL-1808: the one Import page, every way to bring photos in (the rail footer's Import).
-  importPlace: () => commandCenterUrl('backup'),
-  duplicatesUtility: (params?: { index?: number }) => utilitiesUrl('duplicates', params),
-  largeFileUtility: () => utilitiesUrl('large-files'),
-  livePhotosUtility: () => utilitiesUrl('live-photos'),
-  geolocationUtility: () => utilitiesUrl('geolocation'),
-  locationHistoryUtility: () => utilitiesUrl('location-history'),
-  icloudSyncUtility: () => utilitiesUrl('icloud'),
-  missingMediaUtility: (params?: { status?: MediaHealthStatus }) => utilitiesUrl('missing-media', params),
-  corruptMediaUtility: (params?: { status?: MediaHealthStatus }) => utilitiesUrl('corrupt-media', params),
+  importPlace: () => commandCenterPath('backup'),
+  duplicatesUtility: (params?: { index?: number }) => utilitiesPath('duplicates', params),
+  largeFileUtility: () => utilitiesPath('large-files'),
+  livePhotosUtility: () => utilitiesPath('live-photos'),
+  geolocationUtility: () => utilitiesPath('geolocation'),
+  locationHistoryUtility: () => utilitiesPath('location-history'),
+  icloudSyncUtility: () => utilitiesPath('icloud'),
+  missingMediaUtility: (params?: { status?: MediaHealthStatus }) => utilitiesPath('missing-media', params),
+  corruptMediaUtility: (params?: { status?: MediaHealthStatus }) => utilitiesPath('corrupt-media', params),
 
-  downloadsUtility: () => utilitiesUrl('downloads'),
+  downloadsUtility: () => utilitiesPath('downloads'),
 
   // workflows
-  workflows: () => utilitiesUrl('workflows'),
-  viewWorkflow: ({ id }: { id: string }) => utilitiesUrl('workflows', { workflowId: id }),
+  workflows: () => utilitiesPath('workflows'),
+  viewWorkflow: ({ id }: { id: string }) => utilitiesPath('workflows', { workflowId: id }),
 
   // render workers
-  renderWorkers: () => commandCenterUrl('processing', 'computers'),
+  renderWorkers: () => commandCenterPath('processing', 'computers'),
 
   // queues
-  queues: () => commandCenterUrl('processing', 'queues'),
+  queues: () => commandCenterPath('processing', 'queues'),
   /** FL-159: Compute & jobs → Frameleaf Cloud. */
-  cloudMl: () => commandCenterUrl('cloud', 'cloud-processing'),
+  cloudMl: () => commandCenterPath('cloud', 'cloud-processing'),
   /** FL-159: Compute & jobs → Hardware & GPU. */
-  hardware: () => commandCenterUrl('processing', 'hardware'),
+  hardware: () => commandCenterPath('processing', 'hardware'),
   /** One queue in the Job manager, optionally on one of its job-state tabs (active, waiting, failed, history). */
   viewQueue: ({ name, tab }: { name: QueueName; tab?: string }) =>
-    commandCenterUrl('processing', 'queues', { queue: asQueueSlug(name), tab }),
+    commandCenterPath('processing', 'queues', { queue: asQueueSlug(name), tab }),
 
   // integrity checks
   integrityReportFile: (reportId: string) => `${getBaseUrl()}/admin/integrity/report/${reportId}/file`,
@@ -313,7 +314,7 @@ export const Route = {
     const resolved = new URL(String(target), base);
     const path = routerPath(resolved.pathname);
     return path === null || /^\/[/\\]/.test(path) || isSignInPage(resolved.pathname)
-      ? '/photos'
+      ? withBase('/photos')
       : resolved.pathname + resolved.search + resolved.hash;
   },
 
@@ -337,3 +338,24 @@ export const Route = {
     return resolved;
   },
 };
+
+/** Entries that are not app pages: API addresses (already under the base) and the same-origin checks. */
+const NOT_PAGES = new Set<keyof typeof routes>([
+  'integrityReportFile',
+  'integrityReportCsv',
+  'setupContinue',
+  'continue',
+]);
+
+/**
+ * Every app address, as the browser opens it: FL-962 puts each page under the base path (`/photos/...`
+ * behind a reverse proxy); at the root they are unchanged. Build addresses here, not by hand.
+ */
+export const Route = Object.fromEntries(
+  Object.entries(routes).map(([key, build]) => [
+    key,
+    NOT_PAGES.has(key as keyof typeof routes)
+      ? build
+      : (...args: unknown[]) => withBase((build as (...args: unknown[]) => string)(...args)),
+  ]),
+) as typeof routes;

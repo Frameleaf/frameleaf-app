@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPath } from '$lib/utils/base-path';
   import { page } from '$app/state';
   import {
     DISCOVERY_QUERY_PARAMETER,
@@ -42,7 +43,7 @@
 
   /** The saved search the results page is showing, if any. */
   const currentQuery = $derived.by(() => {
-    if (!/^\/search(?:\/|$)/.test(page.url.pathname)) {
+    if (!/^\/search(?:\/|$)/.test(appPath(page.url.pathname))) {
       return undefined;
     }
     const raw = page.url.searchParams.get(DISCOVERY_QUERY_PARAMETER);

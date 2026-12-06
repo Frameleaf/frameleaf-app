@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { originOf } from '$lib/utils/base-path';
   /**
    * FL-860: Connected apps (Your sign-in & privacy), as mocked in FL-778
    * (`settings-v2/cloud/ConnectedApps.jsx`). The apps you allowed into your library, each with what
@@ -106,12 +107,11 @@
   const remoteUrl = $derived(
     featureFlagsManager.value.remoteAccess ? serverConfigManager.value.frameleaf?.publicUrl : null,
   );
-  const homeOrigin = $derived(
-    serverConfigManager.value.externalDomain || (typeof location === 'undefined' ? '' : location.origin),
-  );
-  const directHttps = $derived(
-    serverConfigManager.value.externalDomain?.startsWith('https://') ? serverConfigManager.value.externalDomain : null,
-  );
+  // FL-962: the assistant's sign-in is found at the root of an address, so its origin is used even when
+  // the Public server URL carries a sub-path
+  const externalOrigin = $derived(originOf(serverConfigManager.value.externalDomain));
+  const homeOrigin = $derived(externalOrigin || (typeof location === 'undefined' ? '' : location.origin));
+  const directHttps = $derived(externalOrigin?.startsWith('https://') ? externalOrigin : null);
   const remote = $derived(!!(remoteUrl || directHttps));
   const address = $derived(assistantAddress(remoteUrl || directHttps || homeOrigin));
   const blocked = $derived(!remote && WEB_ASSISTANTS.includes(client));

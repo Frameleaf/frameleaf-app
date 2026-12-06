@@ -671,41 +671,44 @@ export class MapRepository {
     const { isArchived, isFavorite, fileCreatedAfter, fileCreatedBefore } = options;
     // FL-195: the viewer's own marks and detections, when their session is unlocked
     const reveal = options.revealLockedOwnerId;
-    return locatedAssets(this.db)
-      .where(libraryScopePredicate(LibraryScope.Personal))
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .$if(isArchived === true, (qb) =>
-        qb.where((eb) =>
-          eb.or([
-            isTimelineVisible('asset', reveal),
-            eb.and([eb('asset.ownerId', '=', authUserId), visibilityIs(AssetVisibility.Archive, 'asset', reveal)]),
-          ]),
-        ),
-      )
-      .$if(isArchived === false || isArchived === undefined, (qb) => qb.where(isTimelineVisible('asset', reveal)))
-      .$if(isFavorite !== undefined, (q) => q.where('isFavorite', '=', isFavorite!))
-      .$if(fileCreatedAfter !== undefined, (q) => q.where('fileCreatedAt', '>=', fileCreatedAfter!))
-      .$if(fileCreatedBefore !== undefined, (q) => q.where('fileCreatedAt', '<=', fileCreatedBefore!))
-      .where((eb) => {
-        const expression: Expression<SqlBool>[] = [];
+    return (
+      locatedAssets(this.db)
+        .where(libraryScopePredicate(LibraryScope.Personal))
+        .$call((qb) => withHiddenContentFilter(qb, options))
+        .$if(isArchived === true, (qb) =>
+          qb.where((eb) =>
+            eb.or([
+              isTimelineVisible('asset', reveal),
+              eb.and([eb('asset.ownerId', '=', authUserId), visibilityIs(AssetVisibility.Archive, 'asset', reveal)]),
+            ]),
+          ),
+        )
+        .$if(isArchived === false || isArchived === undefined, (qb) => qb.where(isTimelineVisible('asset', reveal)))
+        // FL-786: the viewer's own hearts; a shared album's owner's or a partner's never filter the viewer's map
+        .$if(isFavorite !== undefined, (q) => q.where(sql<boolean>`(${favoriteFor(authUserId)}) = ${isFavorite!}`))
+        .$if(fileCreatedAfter !== undefined, (q) => q.where('fileCreatedAt', '>=', fileCreatedAfter!))
+        .$if(fileCreatedBefore !== undefined, (q) => q.where('fileCreatedAt', '<=', fileCreatedBefore!))
+        .where((eb) => {
+          const expression: Expression<SqlBool>[] = [];
 
-        if (ownerIds.length > 0) {
-          expression.push(eb('ownerId', 'in', ownerIds));
-        }
+          if (ownerIds.length > 0) {
+            expression.push(eb('ownerId', 'in', ownerIds));
+          }
 
-        if (albumIds.length > 0) {
-          expression.push(
-            eb.exists((eb) =>
-              eb
-                .selectFrom('album_asset')
-                .whereRef('asset.id', '=', 'album_asset.assetId')
-                .where('album_asset.albumId', 'in', albumIds),
-            ),
-          );
-        }
+          if (albumIds.length > 0) {
+            expression.push(
+              eb.exists((eb) =>
+                eb
+                  .selectFrom('album_asset')
+                  .whereRef('asset.id', '=', 'album_asset.assetId')
+                  .where('album_asset.albumId', 'in', albumIds),
+              ),
+            );
+          }
 
-        return eb.or(expression);
-      });
+          return eb.or(expression);
+        })
+    );
   }
 
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID], [DummyValue.UUID]] })
@@ -833,7 +836,8 @@ export class MapRepository {
         .leftJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
         .where('asset.deletedAt', 'is', null)
         .$call((qb) => withHiddenContentFilter(qb, options))
-        .$if(isFavorite !== undefined, (qb) => qb.where('asset.isFavorite', '=', isFavorite!))
+        // FL-786: the viewer's own hearts, as the markers
+        .$if(isFavorite !== undefined, (qb) => qb.where(sql<boolean>`(${favoriteFor(authUserId)}) = ${isFavorite!}`))
         .$if(fileCreatedAfter !== undefined, (qb) => qb.where('asset.fileCreatedAt', '>=', fileCreatedAfter!))
         .$if(fileCreatedBefore !== undefined, (qb) => qb.where('asset.fileCreatedAt', '<=', fileCreatedBefore!));
 

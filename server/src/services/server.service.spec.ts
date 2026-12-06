@@ -626,6 +626,7 @@ describe(ServerService.name, () => {
         isOnboarded: false,
         isNewServerSetup: false,
         externalDomain: '',
+        basePath: '',
         publicUsers: true,
         mapDarkStyleUrl: 'https://tiles.frameleaf.cloud/v1/style/dark.json',
         mapLightStyleUrl: 'https://tiles.frameleaf.cloud/v1/style/light.json',

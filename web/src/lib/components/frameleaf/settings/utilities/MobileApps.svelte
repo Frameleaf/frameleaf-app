@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appOrigin } from '$lib/utils/base-path';
   /**
    * Utilities › Mobile apps, first screen (FL-539, after the prototype's `PhoneApps` in
    * `settings-v2/library/utilities.jsx`): whether a phone is backing up, the two stores, a code to
@@ -56,7 +57,7 @@
     })();
   });
 
-  const address = $derived(serverConfigManager.value.externalDomain || location.origin);
+  const address = $derived(serverConfigManager.value.externalDomain || appOrigin());
   const stores = $derived([
     {
       id: 'ios',

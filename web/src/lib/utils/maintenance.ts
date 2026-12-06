@@ -3,6 +3,7 @@ import { isLicenseRelay } from '$lib/frameleaf/license-relay';
 import { Route } from '$lib/route';
 import { maintenanceStore } from '$lib/stores/maintenance.store';
 import { websocketStore } from '$lib/stores/websocket';
+import { withBase } from '$lib/utils/base-path';
 
 export function maintenanceCreateUrl(url: URL) {
   // CLD-004: a licence link code (or an old key) is never carried on into another address
@@ -11,7 +12,7 @@ export function maintenanceCreateUrl(url: URL) {
 }
 
 export function maintenanceReturnUrl(searchParams: URLSearchParams) {
-  return Route.continue(searchParams.get('continue'), '/');
+  return Route.continue(searchParams.get('continue'), withBase('/'));
 }
 
 export function maintenanceShouldRedirect(maintenanceMode: boolean, currentUrl: URL | Location) {
