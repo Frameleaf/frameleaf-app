@@ -190,7 +190,7 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
     // The page's heading is the settings host's; Advanced names itself under the Everyday | Advanced switch.
     expect(screen.getByRole('button', { name: 'Advanced', pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Every task' })).toBeInTheDocument();
-    for (const label of ['Resume the one you paused', 'Pause everything', 'Enrichment tasks', 'Create a job']) {
+    for (const label of ['Resume the one you paused', 'Pause everything', 'Search and recognition tasks', 'Create a job']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
     // How many run at once edits the settings draft, so it waits for the settings to load.
@@ -693,8 +693,8 @@ describe('Job manager on returning to the window', () => {
 describe('Enrichment tasks (FL-59, JobsManager.jsx EnrichmentJobDialog)', () => {
   const openTasks = async () => {
     render(JobsManager);
-    await fireEvent.click(screen.getByRole('button', { name: 'Enrichment tasks' }));
-    return screen.getByRole('dialog', { name: 'Enrichment tasks' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Search and recognition tasks' }));
+    return screen.getByRole('dialog', { name: 'Search and recognition tasks' });
   };
 
   it('queues a description regeneration after its review, with the saved estimate', async () => {
@@ -743,7 +743,7 @@ describe('Enrichment tasks (FL-59, JobsManager.jsx EnrichmentJobDialog)', () => 
     expect(triggerImageDescriptionRequeue).not.toHaveBeenCalled();
     expect(await screen.findByText('Description regeneration is waiting for your review.')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Review reminder' }));
-    expect(screen.getByRole('dialog', { name: 'Enrichment tasks' })).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'Search and recognition tasks' })).toBeVisible();
   });
 
   it('refuses to queue descriptions while description work is already waiting', async () => {

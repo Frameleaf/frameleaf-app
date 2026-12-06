@@ -1239,8 +1239,26 @@
     border-bottom: 1px solid var(--fl-border);
   }
   .phw-studio-brand,
-  .phw-rail-bottom {
+  .phw-rail-bottom > svg,
+  .phw-rail-bottom > p {
     display: none;
+  }
+  /* The rail's foot keeps its two links on a phone, as one quiet row under the pages (FL-1960). */
+  .phw-rail-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--fl-space-4);
+    margin-top: var(--fl-space-1);
+    padding: 0;
+    border-top: 0;
+  }
+  .phw-rail .phw-rail-bottom > a,
+  .phw-rail .phw-rail-bottom > .phw-remove-top-bar {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    margin-top: 0;
   }
   .phw-rail nav {
     flex-direction: row;

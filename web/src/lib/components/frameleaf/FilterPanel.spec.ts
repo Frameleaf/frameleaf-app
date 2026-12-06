@@ -91,7 +91,7 @@ describe('FilterPanel', () => {
     const { onChange, panel } = setup(emptyDiscoveryQuery(), {
       options: { ...options, albums: [{ value: JAMIE, label: 'Brand / Packaging' }] },
     });
-    const section = within(panel).getByRole('heading', { name: 'Albums including nested albums' }).closest('section')!;
+    const section = within(panel).getByRole('heading', { name: 'Albums and the albums inside them' }).closest('section')!;
     await fireEvent.click(within(section).getByRole('checkbox', { name: /Brand \/ Packaging/ }));
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ filter: { albumSubtreeIds: { any: [JAMIE] } } }));
   });

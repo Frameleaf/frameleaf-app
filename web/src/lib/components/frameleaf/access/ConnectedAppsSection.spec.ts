@@ -73,12 +73,12 @@ describe('ConnectedAppsSection (FL-860)', () => {
     expect(
       screen.getByText('Unavailable albums will be removed from this connection when you save.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Write to Mixed' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Add to Mixed' })).not.toBeChecked();
     sdkMock.narrowOAuthAppAccessPolicy.mockResolvedValue({
       accessPolicy: { ...policy, readAlbumIds: [], writableAlbumIds: [] },
       policyRevision: 2,
     });
-    await fireEvent.click(screen.getByRole('checkbox', { name: 'Read Holiday' }));
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'See Holiday' }));
     await fireEvent.click(screen.getByRole('button', { name: en.save }));
     expect(await screen.findByText(en.frameleaf_connect_policy_saved)).toBeInTheDocument();
     expect(sdkMock.narrowOAuthAppAccessPolicy).toHaveBeenCalledWith({
@@ -107,10 +107,10 @@ describe('ConnectedAppsSection (FL-860)', () => {
       .mockResolvedValueOnce({ accessPolicy: { ...policy, readAlbumIds: [] }, policyRevision: 2 });
     render(ConnectedAppsSection);
     await fireEvent.click(await screen.findByRole('button', { name: 'What Claude can do' }));
-    await fireEvent.click(screen.getByRole('checkbox', { name: 'Read Holiday' }));
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'See Holiday' }));
     await fireEvent.click(screen.getByRole('button', { name: en.save }));
     await waitFor(() => expect(handleError).toHaveBeenCalledWith({ status: 503 }, en.frameleaf_connect_policy_failed));
-    expect(screen.getByRole('checkbox', { name: 'Read Holiday' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'See Holiday' })).not.toBeChecked();
     await fireEvent.click(screen.getByRole('button', { name: en.save }));
     expect(await screen.findByText(en.frameleaf_connect_policy_saved)).toBeInTheDocument();
     expect(sdkMock.narrowOAuthAppAccessPolicy).toHaveBeenLastCalledWith({
@@ -118,7 +118,7 @@ describe('ConnectedAppsSection (FL-860)', () => {
       connectAccessPolicy: { ...policy, readAlbumIds: [] },
     });
     await fireEvent.click(screen.getByRole('button', { name: 'What Claude can do' }));
-    expect(screen.queryByRole('checkbox', { name: 'Read Holiday' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'See Holiday' })).not.toBeInTheDocument();
   });
 
   it('offers only the currently granted albums when reducing access', async () => {
@@ -141,9 +141,9 @@ describe('ConnectedAppsSection (FL-860)', () => {
     ]);
     render(ConnectedAppsSection);
     await fireEvent.click(await screen.findByRole('button', { name: 'What Claude can do' }));
-    expect(screen.getByRole('checkbox', { name: 'Read Holiday' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Write to Artwork' })).toBeChecked();
-    expect(screen.queryByRole('checkbox', { name: 'Read Private' })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'See Holiday' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Add to Artwork' })).toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: 'See Private' })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: en.frameleaf_connect_all_read })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: en.save })).toBeInTheDocument();
   });

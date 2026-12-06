@@ -275,7 +275,7 @@ describe('FolderBrowser', () => {
       ).toBeInTheDocument();
       await waitFor(() => expect(section.querySelectorAll('.fl-grid-cell')).toHaveLength(2));
       // the offline original is marked
-      expect(section.querySelector('.fl-grid-cell')!.querySelector('[title="Asset Offline"]')).not.toBeNull();
+      expect(section.querySelector('.fl-grid-cell')!.querySelector('[title="Offline"]')).not.toBeNull();
     });
 
     it('opens a photo in the viewer', async () => {

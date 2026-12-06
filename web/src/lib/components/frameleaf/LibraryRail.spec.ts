@@ -1131,16 +1131,15 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
       // it is pinned (that is why it is in the sidebar): unpinned where the pin shows
       'Unpin from sidebar',
       'Icon and colour…',
-      'Edit details',
+      'Edit details…',
       'Move to…',
       'Merge with…',
       'Take out of “Family”',
       // FL-846
       'Transfer ownership…',
       'Lock album…',
-      'Upload photos',
-      'Share',
-      'Create link',
+      'Upload photos…',
+      'Share…',
       'Delete',
     ]);
   });

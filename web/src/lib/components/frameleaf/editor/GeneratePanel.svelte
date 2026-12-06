@@ -589,7 +589,8 @@
   }
   .gn-modes {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    /* Wraps in a narrow panel, so each tile keeps room for its label (FL-1960). */
+    grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
     gap: var(--fl-space-2);
   }
   .gn-mode {

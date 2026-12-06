@@ -101,7 +101,7 @@ test.describe('Album roles', () => {
 
       const more = await openMore(page);
       await expect(more.getByRole('menuitem', { name: 'Links', exact: true })).toHaveCount(0);
-      await expect(more.getByRole('menuitem', { name: 'Edit details' })).toHaveCount(row.edit ? 1 : 0);
+      await expect(more.getByRole('menuitem', { name: 'Edit details…' })).toHaveCount(row.edit ? 1 : 0);
       await expect(more.getByRole('menuitem', { name: /Delete album/ })).toHaveCount(row.leave ? 0 : 1);
       await expect(more.getByRole('menuitem', { name: /Leave album/ })).toHaveCount(row.leave ? 1 : 0);
       await page.keyboard.press('Escape');
@@ -178,7 +178,7 @@ test.describe('Album roles', () => {
     await page.goto(`/albums/${album.id}`);
 
     const more = await openMore(page);
-    await more.getByRole('menuitem', { name: 'Options' }).click();
+    await more.getByRole('menuitem', { name: 'Options…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Options' });
     await expect(dialog).toBeVisible();
 

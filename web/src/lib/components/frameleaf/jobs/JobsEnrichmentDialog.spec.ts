@@ -50,7 +50,7 @@ describe('JobsEnrichmentDialog (JobsManager.jsx EnrichmentJobDialog)', () => {
   it("hands the template's actions to the review", async () => {
     const onReview = vi.fn();
     render(JobsEnrichmentDialog, { open: true, onReview, onReviewSettings: vi.fn() });
-    const dialog = screen.getByRole('dialog', { name: 'Enrichment tasks' });
+    const dialog = screen.getByRole('dialog', { name: 'Search and recognition tasks' });
 
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Review task' }));
     expect(onReview).toHaveBeenLastCalledWith({ type: 'description-requeue' });
@@ -59,7 +59,7 @@ describe('JobsEnrichmentDialog (JobsManager.jsx EnrichmentJobDialog)', () => {
   it('offers every built-in category and the whole set', async () => {
     const onReview = vi.fn();
     render(JobsEnrichmentDialog, { open: true, onReview, onReviewSettings: vi.fn() });
-    const dialog = screen.getByRole('dialog', { name: 'Enrichment tasks' });
+    const dialog = screen.getByRole('dialog', { name: 'Search and recognition tasks' });
 
     await fireEvent.change(within(dialog).getByLabelText('Task'), { target: { value: 'smart-albums' } });
     const categories = within(dialog).getByLabelText('Categories');
@@ -73,7 +73,7 @@ describe('JobsEnrichmentDialog (JobsManager.jsx EnrichmentJobDialog)', () => {
     vi.mocked(getMachineLearningHardware).mockRejectedValue(new Error('offline'));
     const store = draftStore();
     render(JobsEnrichmentDialog, { open: true, store, onReview: vi.fn(), onReviewSettings: vi.fn() });
-    const dialog = screen.getByRole('dialog', { name: 'Enrichment tasks' });
+    const dialog = screen.getByRole('dialog', { name: 'Search and recognition tasks' });
 
     await fireEvent.change(within(dialog).getByLabelText('Task'), { target: { value: 'hardware' } });
     await waitFor(() => expect(getMachineLearningHardware).toHaveBeenCalled());
@@ -91,7 +91,7 @@ describe('JobsEnrichmentDialog (JobsManager.jsx EnrichmentJobDialog)', () => {
     const store = draftStore();
     const onReviewSettings = vi.fn();
     render(JobsEnrichmentDialog, { open: true, store, onReview: vi.fn(), onReviewSettings });
-    const dialog = screen.getByRole('dialog', { name: 'Enrichment tasks' });
+    const dialog = screen.getByRole('dialog', { name: 'Search and recognition tasks' });
 
     await fireEvent.change(within(dialog).getByLabelText('Task'), { target: { value: 'hardware' } });
     await fireEvent.change(within(dialog).getByLabelText('Acceleration'), { target: { value: 'cuda' } });

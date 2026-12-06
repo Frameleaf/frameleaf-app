@@ -109,7 +109,7 @@ describe('Allow an app (FL-860)', () => {
     await fireEvent.click(screen.getByRole('button', { name: en.create_album }));
     expect(screen.getByRole('button', { name: en.frameleaf_apps_allow_allow })).toBeDisabled();
     finishCreation(created);
-    expect(await screen.findByRole('checkbox', { name: 'Write to Designs' })).toBeChecked();
+    expect(await screen.findByRole('checkbox', { name: 'Add to Designs' })).toBeChecked();
     expect(createAlbum).toHaveBeenCalledWith({
       createAlbumDto: { albumName: 'Designs', libraryScope: LibraryScope.Design },
     });
@@ -148,10 +148,10 @@ describe('Allow an app (FL-860)', () => {
     vi.mocked(authorizeOAuthApp).mockResolvedValue({ redirectUrl: `${REDIRECT}?code=c` });
     render_(connectRequest);
 
-    const all = await screen.findByRole('checkbox', { name: 'Read my whole library' });
+    const all = await screen.findByRole('checkbox', { name: 'See my whole library' });
     expect(all).not.toBeChecked();
-    await fireEvent.click(screen.getByRole('checkbox', { name: 'Read Holiday' }));
-    await fireEvent.click(screen.getByRole('checkbox', { name: 'Write to Artwork' }));
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'See Holiday' }));
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Add to Artwork' }));
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_apps_allow_allow }));
 
     expect(authorizeOAuthApp).toHaveBeenCalledWith({

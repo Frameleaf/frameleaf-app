@@ -132,7 +132,7 @@
       {/if}
       {#if !original}
         <Field
-          label={$t('album_name')}
+          label={$t('frameleaf_connect_new_album_name')}
           value={albumName}
           onChange={(value) => (albumName = value)}
           disabled={disabled || creating}

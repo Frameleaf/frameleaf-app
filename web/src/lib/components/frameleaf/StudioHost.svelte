@@ -1290,7 +1290,7 @@
           {/if}
           <Button variant={blocked === 'load' && onReload ? 'quiet' : 'primary'} onclick={onBack}>
             <Icon icon={mdiArrowLeft} size={ICON_SIZE.md} />
-            {$t('frameleaf_studio_back_to_projects')}
+            {$t('frameleaf_studio_state_back_to_projects')}
           </Button>
         </div>
       </div>
@@ -1355,7 +1355,7 @@
               onclick={onBack}
             >
               <Icon icon={mdiArrowLeft} size={ICON_SIZE.md} />
-              {$t('frameleaf_studio_back_to_projects')}
+              {$t('frameleaf_studio_state_back_to_projects')}
             </Button>
           </div>
 

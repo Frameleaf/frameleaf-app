@@ -63,7 +63,7 @@
     type PetResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
-  import { mdiEyeOffOutline, mdiEyeOutline, mdiPawOutline, mdiPlus } from '@mdi/js';
+  import { mdiAccountMultipleOutline, mdiEyeOffOutline, mdiEyeOutline, mdiPawOutline, mdiPlus } from '@mdi/js';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
@@ -411,6 +411,11 @@
         <FrameleafButton variant="primary" onclick={() => (createOpen = true)}>
           <Icon icon={mdiPlus} size={ICON_SIZE.md} aria-hidden="true" />
           {$t('frameleaf_pets_create')}
+        </FrameleafButton>
+        <!-- FL-1960 (C20): People is one click from here, as Pets is from People. -->
+        <FrameleafButton onclick={() => goto(Route.people())}>
+          <Icon icon={mdiAccountMultipleOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+          {$t('people')}
         </FrameleafButton>
       </div>
     </header>

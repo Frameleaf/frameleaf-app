@@ -412,7 +412,7 @@ describe('the head and the foot (FL-1486)', () => {
     const { onConcurrency, onEnrichment, onCreate } = show([row(QueueName.VideoConversion)]);
     const tools = within(screen.getByRole('region', { name: 'Tools' }));
     await fireEvent.click(tools.getByRole('button', { name: 'How many run at once' }));
-    await fireEvent.click(tools.getByRole('button', { name: 'Enrichment tasks' }));
+    await fireEvent.click(tools.getByRole('button', { name: 'Search and recognition tasks' }));
     await fireEvent.click(tools.getByRole('button', { name: 'Create a job' }));
     expect(onConcurrency).toHaveBeenCalledOnce();
     expect(onEnrichment).toHaveBeenCalledOnce();

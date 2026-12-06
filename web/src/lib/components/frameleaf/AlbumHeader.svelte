@@ -1173,7 +1173,7 @@
             {#if editor && !album.isSmart}
               <MenuItem disabled={coverSourceIds.length === 0} onSelect={() => (coverOpen = true)}>
                 <Icon icon={mdiImageOutline} size="18" />
-                {$t('frameleaf_album_cover_title')}
+                {$t('frameleaf_album_cover_menu')}
               </MenuItem>
             {/if}
             {#if canShowOwnerBadges}
@@ -1185,7 +1185,7 @@
             {#if editor}
               <MenuItem onSelect={() => (optionsOpen = true)}>
                 <Icon icon={mdiTuneVariant} size="18" />
-                {$t('options')}
+                {$t('frameleaf_album_options_menu')}
               </MenuItem>
             {/if}
             {#if canTransferAlbum}
@@ -1230,9 +1230,11 @@
 
   <!-- FL-707 item 11: no empty "Albums 0 albums + New album" block; New album is in the … menu. -->
   {#if album.kind !== AlbumKind.Space && childAlbums.length > 0}
-    <section class="strip" class:boards aria-label={$t(boards ? 'frameleaf_boards_collections' : 'albums')}>
+    <!-- FL-1960 (B18): "Albums inside" on an album, as "3 albums inside" on the Albums page; a collection says "Albums". -->
+    {@const stripTitle = isCollection ? $t('albums') : $t('frameleaf_album_albums_inside')}
+    <section class="strip" class:boards aria-label={boards ? $t('frameleaf_boards_collections') : stripTitle}>
       {#if !boards}<div class="strip-head">
-          <h2>{$t('albums')}</h2>
+          <h2>{stripTitle}</h2>
           <small>{$t('frameleaf_albums_count', { values: { count: childAlbums.length } })}</small>
         </div>{/if}
       <div class="strip-grid">

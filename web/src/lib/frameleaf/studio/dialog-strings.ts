@@ -50,6 +50,10 @@ export const DIALOG_STRINGS = {
     host: 'frameleaf_studio_dialog_settings_make_filmstrips',
     engine: 'settings.timeline.enableFilmstripExtraction',
   },
+  dialogSettingsMakeFilmstripsHint: {
+    host: 'frameleaf_studio_dialog_settings_make_filmstrips_hint',
+    engine: 'settings.timeline.enableFilmstripExtractionDescription',
+  },
   dialogSettingsMakeProxies: {
     host: 'frameleaf_studio_dialog_settings_make_proxies',
     engine: 'settings.storage.generateMissingProxies',

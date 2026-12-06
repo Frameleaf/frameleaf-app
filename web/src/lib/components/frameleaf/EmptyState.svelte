@@ -140,7 +140,7 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: var(--fl-space-2);
+    gap: var(--fl-space-3);
     margin-top: var(--fl-space-3);
   }
   a.button {
