@@ -693,20 +693,20 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
         db,
       );
 
-    it("reads the contributors and the account's own id, also for a merged duplicate's kept photo", async () => {
+    it("reads the contributors, parsed or raw, and the account's own id", async () => {
       const { connectionId, ownerId, assetId, resourceId } = await setup();
       expect(await contributorsOf(assetId, ownerId)).toBeUndefined();
 
-      await sourceUpdate(resourceId, { contributors: ['_me', '_partner'] });
+      // synced before the list was parsed: only the raw CPLAsset field
+      const raw = { type: 'REFERENCE_LIST', value: [{ recordName: '_partner' }] };
+      await sourceUpdate(resourceId, { assetFields: { contributors: raw } });
       await library(connectionId, 'private', 'PrimarySync', '_me');
       await library(connectionId, 'shared', 'SharedSync-1', '_partner');
-      expect(await contributorsOf(assetId, ownerId)).toEqual({ contributors: ['_me', '_partner'], account: '_me' });
-      expect(await contributorsOf(assetId, randomUUID())).toBeUndefined();
+      expect(await contributorsOf(assetId, ownerId)).toEqual({ parsed: null, asset: raw, master: null, account: '_me' });
 
-      const kept = randomUUID();
-      await seedCanonicalAsset(db, { id: kept, ownerId, originalPath: '/original/kept' });
-      await sourceUpdate(resourceId, { _sync: { successor: { assetId: kept } } });
-      expect(await contributorsOf(kept, ownerId)).toEqual({ contributors: ['_me', '_partner'], account: '_me' });
+      await sourceUpdate(resourceId, { contributors: ['_me', '_partner'] });
+      expect(await contributorsOf(assetId, ownerId)).toMatchObject({ parsed: ['_me', '_partner'], account: '_me' });
+      expect(await contributorsOf(assetId, randomUUID())).toBeUndefined();
     });
   });
 });

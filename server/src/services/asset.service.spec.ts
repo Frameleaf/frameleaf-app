@@ -355,11 +355,22 @@ describe(AssetService.name, () => {
 
       it('says me or other from the connected account', async () => {
         const { asset, auth } = own();
-        mocks.asset.getICloudContributors.mockResolvedValue({ contributors: ['_partner', '_me'], account: '_me' });
+        mocks.asset.getICloudContributors.mockResolvedValue({
+          parsed: ['_partner', '_me'],
+          asset: null,
+          master: null,
+          account: '_me',
+        });
         await expect(sut.get(auth, asset.id)).resolves.toMatchObject({ icloudAddedBy: 'me' });
         expect(mocks.asset.getICloudContributors).toHaveBeenCalledWith(asset.id, auth.user.id);
 
-        mocks.asset.getICloudContributors.mockResolvedValue({ contributors: ['_partner'], account: '_me' });
+        // a photo synced before the list was parsed: the raw CPLMaster field
+        mocks.asset.getICloudContributors.mockResolvedValue({
+          parsed: null,
+          asset: null,
+          master: { type: 'REFERENCE_LIST', value: [{ recordName: '_partner' }] },
+          account: '_me',
+        });
         await expect(sut.get(auth, asset.id)).resolves.toMatchObject({ icloudAddedBy: 'other' });
       });
 
@@ -367,7 +378,12 @@ describe(AssetService.name, () => {
         const { asset, auth } = own();
         await expect(sut.get(auth, asset.id)).resolves.not.toHaveProperty('icloudAddedBy');
 
-        mocks.asset.getICloudContributors.mockResolvedValue({ contributors: ['_me'], account: '__defaultOwner__' });
+        mocks.asset.getICloudContributors.mockResolvedValue({
+          parsed: ['_me'],
+          asset: null,
+          master: null,
+          account: '__defaultOwner__',
+        });
         await expect(sut.get(auth, asset.id)).resolves.not.toHaveProperty('icloudAddedBy');
       });
     });

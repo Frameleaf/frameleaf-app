@@ -3002,24 +3002,22 @@ export class AssetRepository {
     return { photos: Number(row.photos), videos: Number(row.videos) };
   }
   /**
-   * FL-1957: who added `assetId` to an iCloud Shared Library, as iCloud lists them (`source.contributors`), and the
-   * connected account's own id: the owner of its private PrimarySync zone. Follows a merged duplicate to the photo
-   * kept (FL-1958 `source._sync.successor`). Undefined when the photo has no Shared Library record.
+   * FL-1957: who added `assetId` to an iCloud Shared Library, as iCloud lists them, and the connected account's own
+   * id: the owner of its private PrimarySync zone. The list is the parsed `source.contributors`, else the raw
+   * CPLAsset or CPLMaster field, so photos synced before it was parsed are read too. Undefined when the photo has
+   * no Shared Library record. By `assetId` only, on its index (`icloud_resource_asset_idx`).
    */
-  async getICloudContributors(
-    assetId: string,
-    ownerId: string,
-  ): Promise<{ contributors: unknown; account: string | null } | undefined> {
-    const { rows } = await sql<{ contributors: unknown; account: string | null }>`
-      SELECT r.source->'contributors' contributors,
+  async getICloudContributors(assetId: string, ownerId: string) {
+    const { rows } = await sql<{ parsed: unknown; asset: unknown; master: unknown; account: string | null }>`
+      SELECT r.source->'contributors' parsed, r.source#>'{assetFields,contributors}' asset,
+        r.source#>'{masterFields,contributors}' master,
         (SELECT l.fields#>>'{zoneID,ownerRecordName}' FROM public.icloud_record l
           WHERE l."connectionId"=r."connectionId" AND l."recordType"='Library' AND NOT l.deleted
             AND l.fields->>'area'='private' AND l.fields#>>'{zoneID,zoneName}'='PrimarySync'
           LIMIT 1) account
       FROM public.icloud_resource r
-      WHERE r."ownerId"=${ownerId}::uuid AND r."auditRequestId" IS NULL AND r.source ? 'contributors'
-        AND (r."assetId"=${assetId}::uuid OR r.source#>>'{_sync,successor,assetId}'=${assetId})
-      ORDER BY (r."assetId"=${assetId}::uuid) DESC
+      WHERE r."assetId"=${assetId}::uuid AND r."ownerId"=${ownerId}::uuid AND r."auditRequestId" IS NULL
+        AND coalesce(r.source->'contributors', r.source#>'{assetFields,contributors}', r.source#>'{masterFields,contributors}') IS NOT NULL
       LIMIT 1`.execute(this.db);
     return rows[0];
   }

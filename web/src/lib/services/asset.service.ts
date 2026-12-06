@@ -327,14 +327,15 @@ export const getAssetActions = (
   };
 
   const ViewInTimeline: ActionItem = {
-    title: $t('view_in_timeline'),
+    title: $t('show_in_timeline'),
     icon: mdiImageSearch,
     // "Show in timeline": the photo where it lives, so a Locked or archived one opens Locked or Archive
     // at it, instead of the link disappearing (sorting a shoot day from an album)
     $if: () => isOwner && !asset.isTrashed,
     onAction: () => {
       const at = asset.stackPrimaryAssetId ?? asset.id;
-      if (asset.visibility === AssetVisibility.Locked) {
+      // a revealed lock (FL-195) sits in the unlocked timeline like any other item
+      if (!actsAsRegular(asset)) {
         return goto(Route.locked({ at }));
       }
       return goto(asset.isArchived ? Route.archive({ at }) : Route.photos({ at }));

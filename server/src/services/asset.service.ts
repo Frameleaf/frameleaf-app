@@ -235,6 +235,21 @@ export class AssetService extends BaseService {
     if (!data) {
       throw new BadRequestException('Asset not found');
     }
+    // FL-1957: who added the owner's iCloud Shared Library photo; only the connected account can be named. Here only,
+    // not in the batch read: one indexed lookup for the photo being viewed.
+    if (!auth.sharedLink && 'ownerId' in data && data.ownerId === auth.user.id) {
+      const shared = await this.assetRepository.getICloudContributors(id, auth.user.id);
+      if (shared) {
+        // the CPLAsset's list first, else the CPLMaster's, each through the parser so only well-formed ids count
+        const lists = [{ value: shared.parsed }, shared.asset, shared.master].map((contributors) =>
+          iCloudContributors({ contributors }),
+        );
+        const addedBy = iCloudAddedBy(lists.find((list) => list.length > 0) ?? [], shared.account ?? undefined);
+        if (addedBy) {
+          data.icloudAddedBy = addedBy;
+        }
+      }
+    }
     return data;
   }
 
@@ -316,17 +331,6 @@ export class AssetService extends BaseService {
     await this.localizeAssetPlaces(auth, [data]);
 
     data.fileProblem = await this.fileProblemFor(auth, asset);
-
-    // FL-1957: who added the owner's iCloud Shared Library photo; only the connected account can be named
-    if (!auth.sharedLink && asset.ownerId === auth.user.id) {
-      const shared = await this.assetRepository.getICloudContributors(asset.id, auth.user.id);
-      // the stored list goes back through the parser, so only well-formed ids count
-      const contributors = iCloudContributors({ contributors: { value: shared?.contributors } });
-      const addedBy = iCloudAddedBy(contributors, shared?.account ?? undefined);
-      if (addedBy) {
-        data.icloudAddedBy = addedBy;
-      }
-    }
 
     // FL-326: the viewer's own copy from a partner names the library it came from (info panel)
     if (!auth.sharedLink && asset.ownerId === auth.user.id) {

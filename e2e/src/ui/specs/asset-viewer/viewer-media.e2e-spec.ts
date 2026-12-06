@@ -165,11 +165,11 @@ test.describe('viewer media sources', () => {
     const menu = page.getByRole('menu');
     // The everyday actions are in view; nothing heads them (prototype `viewerMenuSections`).
     await expect(menu.locator('li[role="presentation"]')).toHaveCount(0);
-    for (const name of ['Add to album', 'Download', 'Find similar']) {
+    for (const name of ['Add to album', 'Download', 'Show in timeline', 'Find similar']) {
       await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
     }
     // The rest sits in sections, closed until asked for, one open at a time.
-    for (const name of ['Go to', 'Fix', 'Viewer']) {
+    for (const name of ['Fix', 'Viewer']) {
       await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveAttribute('aria-expanded', 'false');
     }
     await expect(menu.getByRole('menuitem', { name: 'Slideshow settings' })).toHaveCount(0);
