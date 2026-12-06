@@ -16,9 +16,19 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { ApiService } from 'src/services/api.service.js';
 import { DatabaseService } from 'src/services/database.service.js';
+import { installBasePath, isBareBasePath, requestBasePath } from 'src/utils/base-path.js';
 import { useSwagger } from 'src/utils/misc.js';
 import { privateLogContext, startPrivateLogs } from 'src/utils/private-log-runtime.js';
 import { STUDIO_DOCUMENT_BODY_MAX_BYTES, STUDIO_DOCUMENT_ROUTES } from 'src/utils/studio-project.js';
+
+const basePathRedirect: RequestHandler = (req, res, next) => {
+  if (!isBareBasePath(req)) {
+    next();
+    return;
+  }
+  const query = req.url.indexOf('?');
+  res.redirect(308, `${requestBasePath(req)}/${query === -1 ? '' : req.url.slice(query)}`);
+};
 
 /** Sets up middleware (request log, cookies, body parsing, web assets) and starts listening, then logs the ready line. */
 export async function configureExpress(
@@ -44,9 +54,14 @@ export async function configureExpress(
     logRequests,
     logRetentionDays,
     storage,
+    basePath,
   } = configRepository.getEnv();
 
   app.use(privateLogContext);
+  // FL-962: `/photos` without its slash would resolve the app's relative addresses one level too high
+  if (basePath) {
+    app.use(basePathRedirect);
+  }
 
   const logger = await app.resolve(LoggingRepository);
   logger.setContext('Bootstrap');
@@ -137,6 +152,8 @@ export async function configureExpress(
 
   const server = await (host ? app.listen(port, host) : app.listen(port));
   server.requestTimeout = 24 * 60 * 60 * 1000;
+  // FL-962: after listen, so the base path comes off ahead of the websocket server's own listeners too
+  installBasePath(server, basePath);
 
   logger.log(`${IMMICH_SERVER_START} on ${await app.getUrl()} [v${serverVersion}] [${environment}] - ready`);
 }

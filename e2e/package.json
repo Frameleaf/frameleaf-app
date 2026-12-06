@@ -10,6 +10,7 @@
     "test:ui-fixtures": "vitest run --config vitest.ui-fixtures.config.ts",
     "test:maintenance": "vitest --run --config vitest.maintenance.config.ts",
     "test:cloud": "vitest --run --config vitest.cloud.config.ts",
+    "test:base-path": "vitest --run --config vitest.base-path.config.ts",
     "test:web": "pnpm exec playwright test --project=web",
     "test:web:maintenance": "pnpm exec playwright test --project=maintenance",
     "test:web:icloud": "FL144_ICLOUD_BRIDGE=true pnpm exec playwright test --project=web icloud-sync",

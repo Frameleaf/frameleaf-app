@@ -176626,6 +176626,10 @@
       },
       "ServerConfigDto": {
         "properties": {
+          "basePath": {
+            "description": "The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /frameleaf; empty at the root",
+            "type": "string"
+          },
           "defaultImageDescriptionRawPromptTemplate": {
             "description": "Canonical default for the image-description advanced raw prompt template",
             "type": "string"

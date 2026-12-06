@@ -20220,6 +20220,8 @@ export type ServerFrameleafConfigDto = {
     via: (FrameleafVia) | null;
 };
 export type ServerConfigDto = {
+    /** The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /frameleaf; empty at the root */
+    basePath?: string;
     /** Canonical default for the image-description advanced raw prompt template */
     defaultImageDescriptionRawPromptTemplate: string;
     /** External domain URL */
