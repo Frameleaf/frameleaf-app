@@ -1475,6 +1475,14 @@ export class ICloudSyncService {
               break;
             }
             case 'albums': {
+              // a folder's child without its own parentId still belongs to the folder it was listed under
+              if (albumId) {
+                records = records.map((record) =>
+                  record.fields?.parentId
+                    ? record
+                    : { ...record, fields: { ...record.fields, parentId: { value: albumId } } },
+                );
+              }
               await this.repository.saveAlbums(current.id, libraryKey, records, db);
 
               break;
@@ -1574,7 +1582,8 @@ export class ICloudSyncService {
               }
             }
             for (const album of inventory.albums) {
-              if (album.libraryId !== libraryKey) {
+              // a folder has no photos of its own in iCloud, so it is never asked for any
+              if (album.libraryId !== libraryKey || album.folder) {
                 continue;
               }
               if (current.config.albums.length > 0 && !current.config.albums.includes(album.id)) {
