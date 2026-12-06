@@ -9,7 +9,7 @@ import {
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import {
   album_asset_delete_audit,
   asset_print_back_not_shared,
@@ -51,6 +51,7 @@ import { connect_event_album_added } from 'src/schema/tables/connect-event.table
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() <= 1',
 })
+@TimelineChangeTrigger('album_asset_timeline_change')
 export class AlbumAssetTable {
   @ForeignKeyColumn(() => AlbumTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false, primary: true })
   albumId!: string;

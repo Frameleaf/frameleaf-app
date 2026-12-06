@@ -11,7 +11,7 @@ import {
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import { AlbumKind, AssetOrder, LibraryScope } from 'src/enum.js';
 import { library_scope_enum } from 'src/schema/enums.js';
 import { album_library_scope_refresh, album_parent_cycle_check } from 'src/schema/functions.js';
@@ -53,6 +53,7 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
   name: 'album_kind_check',
   expression: `kind = ANY (ARRAY['album'::text, 'collection'::text, 'space'::text])`,
 })
+@TimelineChangeTrigger('album_timeline_change')
 export class AlbumTable {
   @Column({ enum: library_scope_enum, default: LibraryScope.Personal })
   libraryScope!: Generated<LibraryScope>;

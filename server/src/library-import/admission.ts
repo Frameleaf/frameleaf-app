@@ -13,6 +13,8 @@ const BOOTSTRAP_TABLES = new Set([
   // FL-987: the downloaded place-name pack, never library data
   'geodata_place_name',
   'naturalearth_countries',
+  // FL-1817: transaction IDs that wrote a table a timeline reads (setup writes some), never library data
+  'timeline_change',
 ]);
 
 /** Fresh-destination admission; generic imports may retain one unused setup administrator. */
