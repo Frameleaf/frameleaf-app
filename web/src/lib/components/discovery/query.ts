@@ -250,6 +250,8 @@ const FIELD_OPERATORS: Readonly<Record<string, Readonly<Record<string, Check>>>>
   trashedAt: { eq: nullable(dateBound), ne: nullable(isIsoDatetime), ...dateRangeOperators },
   personIds: { any: list(idValue), all: list(idValue), none: list(idValue) },
   petIds: { any: list(idValue), all: list(idValue), none: list(idValue) },
+  // FL-874: the viewer's own categories of people (Family, Friends, Work …)
+  personCategoryIds: { any: list(idValue), all: list(idValue), none: list(idValue) },
   tagIds: { any: list(idValue), all: list(idValue), none: list(idValue) },
   albumIds: { any: list(idValue), all: list(idValue), none: list(idValue) },
   // FL-353: taken at any of (or none of) these landmarks; a photo is at several, so there is no `all`
@@ -993,7 +995,7 @@ export const DISCOVERY_FILTER_SECTIONS: readonly DiscoveryFilterSection[] = [
 ];
 
 const SECTION_FIELDS: Record<Exclude<DiscoveryFilterSection, 'all'>, readonly string[]> = {
-  people: ['personIds', 'hasPeople'],
+  people: ['personIds', 'personCategoryIds', 'hasPeople'],
   // FL-58: the owner's own pets, matched on confirmed observations only
   pets: ['petIds'],
   date: ['takenAt', 'localDateTime', 'takenDecade', 'createdAt', 'updatedAt', 'trashedAt'],

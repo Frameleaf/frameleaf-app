@@ -73,13 +73,23 @@ export class ViewRepository {
     userId: string,
     partialPath: string,
     options?: HiddenContentQueryOptions,
-    /** FL-1795: one page of the folder, in asset id order, starting after `after`. */
+    /**
+     * FL-1907: one page of the folder in file name order (numbers by value, as the browser sorts them),
+     * starting after the file `after`.
+     */
     page?: { take: number; after?: string },
   ) {
-    const normalizedPath = escapeLikeTerm(partialPath.replaceAll(/\/$/g, ''));
+    const folder = partialPath.replaceAll(/\/$/g, '');
+    const normalizedPath = escapeLikeTerm(folder);
     // An absolute path names one folder: anchored, so `/photos` never lists `/backup/photos`. A
     // relative one keeps matching a folder of that name wherever it is.
-    const prefix = partialPath.startsWith('/') ? '' : '%';
+    const absolute = partialPath.startsWith('/');
+    const prefix = absolute ? '' : '%';
+    // the file's name as the web's grid sorts it (`sortFolderFiles`: `originalFileName`, then id), in ICU's
+    // numeric collation, as `localeCompare(…, { numeric: true })` in the browser. Not the name on disk: a
+    // storage template can name it otherwise, and moving a file there never changes this one.
+    const nameOf = (table: string) => sql`${sql.ref(`${table}.originalFileName`)} collate "fl_natural"`;
+    const name = nameOf('asset');
 
     return (
       this.db
@@ -94,6 +104,11 @@ export class ViewRepository {
         .where('fileCreatedAt', 'is not', null)
         .where('fileModifiedAt', 'is not', null)
         .where('localDateTime', 'is not', null)
+        // FL-1907: the folder's paths as a range `asset_owner_display_path_idx` reads, whatever the plan
+        // makes of the patterns below; `0` is the byte after `/`
+        .$if(absolute, (qb) =>
+          qb.where(sql<boolean>`${displayPathSql()} ~>=~ ${`${folder}/`} and ${displayPathSql()} ~<~ ${`${folder}0`}`),
+        )
         .where(displayPathSql(), 'like', `${prefix}${normalizedPath}/%`)
         .where(displayPathSql(), 'not like', `${prefix}${normalizedPath}/%/%`)
         .$call((qb) => withHiddenContentFilter(qb, options))
@@ -103,12 +118,13 @@ export class ViewRepository {
             'asc',
           ),
         )
-        // a page is cut by id, which no file's name or date can reorder between two reads
-        // ponytail: no index covers the folder match, so every page scans the owner's files; add an
-        // (ownerId, coalesce(libraryPath, originalPath) text_pattern_ops) index before a client pages
-        // through a folder. The web reads a folder whole for now (FL-1795 review).
-        .$if(!!page, (qb) => qb.orderBy('asset.id', 'asc').limit(page!.take))
-        .$if(!!page?.after, (qb) => qb.where('asset.id', '>', asUuid(page!.after!)))
+        // a page is cut by (name, id): the id settles two files of one name
+        .$if(!!page, (qb) => qb.orderBy(name, 'asc').orderBy('asset.id', 'asc').limit(page!.take))
+        .$if(!!page?.after, (qb) =>
+          qb.where(
+            sql<boolean>`(${name}, ${sql.ref('asset.id')}) > (select ${nameOf('after')}, "after"."id" from "asset" as "after" where "after"."id" = ${asUuid(page!.after!)} and "after"."ownerId" = ${asUuid(userId)})`,
+          ),
+        )
         .execute()
     );
   }

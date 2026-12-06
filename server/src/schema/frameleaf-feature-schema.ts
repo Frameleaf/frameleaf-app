@@ -1,5 +1,7 @@
 /** Canonical Frameleaf feature tables. Frozen from the reviewed PR140 model; source attribution is retained in LICENSE. */
 export const FRAMELEAF_FEATURE_SCHEMA_SQL: readonly string[] = [
+  // FL-1907: natural file name order (numbers by value), the order the web uses; the catalog does not track collations.
+  "CREATE COLLATION public.fl_natural (provider = icu, locale = 'und-u-kn-true')",
   'CREATE TABLE public.album_cover_follows_newest (\n  "albumId" uuid NOT NULL,\n  "updatedAt" timestamp with time zone DEFAULT clock_timestamp() NOT NULL\n)',
   'CREATE TABLE public.album_origin (\n  "albumId" uuid NOT NULL,\n  "createdAt" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,\n  "following" boolean DEFAULT true NOT NULL,\n  "overriddenFields" text[] DEFAULT \'{}\'::text[] NOT NULL,\n  "ownerId" uuid NOT NULL,\n  "partnerSharedById" uuid NOT NULL,\n  "rootOwnerId" uuid NOT NULL,\n  "sourceAlbumId" uuid\n)',
   'CREATE TABLE public.album_position (\n  "albumId" uuid NOT NULL,\n  "position" integer NOT NULL,\n  "updatedAt" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,\n  "userId" uuid NOT NULL\n)',

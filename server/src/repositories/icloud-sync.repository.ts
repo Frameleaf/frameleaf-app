@@ -655,6 +655,11 @@ export class ICloudSyncRepository {
     await this.active(async (db) => {
       const checkpoint = await this.checkpoint(connectionId, scope, db);
       const snapshotId = checkpoint?.snapshotId ?? randomUUID();
+      // One statement for the page, not one a record: the listing holds the connection's row lock while it saves,
+      // and a page of 200 records took hundreds of round trips. On a busy server that was over a minute a page
+      // with the lock held, long enough to time out everything else that needs the connection.
+      const rows = new Map<string, Record<string, unknown>>();
+      const gone = new Set<string>();
       for (const record of records) {
         if (!record.recordName || (!record.recordType && !record.deleted)) {
           throw new Error('icloud_record_invalid');
@@ -672,19 +677,38 @@ export class ICloudSyncRepository {
         const deleted =
           record.deleted === true ||
           ((record.recordType ?? 'CPLAsset') === 'CPLAsset' && (trashed === 1 || trashed === true));
+        if (deleted) {
+          gone.add(record.recordName);
+        }
+        // a record listed twice on one page: the later copy wins, as it did when each was written in turn,
+        // and a deletion keeps the type the earlier copy gave it
+        rows.set(record.recordName, {
+          recordId: record.recordName,
+          recordType: (deleted && rows.get(record.recordName)?.recordType) || (record.recordType ?? 'CPLAsset'),
+          revision: record.recordChangeTag ?? null,
+          masterId: master?.value?.recordName ?? null,
+          fields: sanitizeICloudFields({
+            ...record.fields,
+            ...((scope.startsWith('assets:') || scope === 'libraries') && { __icloudSnapshot: snapshotId }),
+          }),
+          deleted,
+        });
+      }
+      if (rows.size > 0) {
         await sql`INSERT INTO public.icloud_record ("connectionId", "libraryKey", "recordId", "recordType", revision, "masterId", fields, deleted)
-          VALUES (${connectionId}::uuid, ${libraryKey}, ${record.recordName}, ${record.recordType ?? 'CPLAsset'}, ${record.recordChangeTag ?? null},
-            ${master?.value?.recordName ?? null}, ${sanitizeICloudFields({ ...record.fields, ...((scope.startsWith('assets:') || scope === 'libraries') && { __icloudSnapshot: snapshotId }) })}::jsonb, ${deleted})
+          SELECT ${connectionId}::uuid, ${libraryKey}, x."recordId", x."recordType", x.revision, x."masterId", x.fields, x.deleted
+          FROM jsonb_to_recordset(${JSON.stringify(rows.values().toArray())}::text::jsonb)
+            AS x("recordId" text, "recordType" text, revision text, "masterId" text, fields jsonb, deleted boolean)
           ON CONFLICT ("connectionId", "libraryKey", "recordId") DO UPDATE SET revision = excluded.revision, "masterId" = excluded."masterId",
             "recordType" = CASE WHEN excluded.deleted THEN public.icloud_record."recordType" ELSE excluded."recordType" END, fields = excluded.fields, deleted = excluded.deleted, "updatedAt" = now()`.execute(
           db,
         );
-        if (deleted) {
-          await sql`UPDATE public.icloud_resource SET source=source || '{"current":false,"sourceDisappeared":true}'::jsonb
-            WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${libraryKey} AND "sourceAssetId"=${record.recordName} AND "auditRequestId" IS NULL`.execute(
-            db,
-          );
-        }
+      }
+      if (gone.size > 0) {
+        await sql`UPDATE public.icloud_resource SET source=source || '{"current":false,"sourceDisappeared":true}'::jsonb
+          WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${libraryKey} AND "sourceAssetId" = ANY(${[...gone]}::text[]) AND "auditRequestId" IS NULL`.execute(
+          db,
+        );
       }
       if (complete && scope === 'libraries') {
         // FL-1685: a library this listing did not see is gone (another Apple Account signed in, a shared library
@@ -901,6 +925,11 @@ export class ICloudSyncRepository {
         .execute(db)
         .then(({ rows }) => rows[0]);
     });
+  }
+  /** Keeps an item's claim while work on it goes on after its download: checking, copying, committing. */
+  async renew(resource: ICloudResource): Promise<void> {
+    await sql`UPDATE public.icloud_resource SET "leaseExpiresAt" = now() + interval '30 minutes'
+      WHERE id = ${resource.id}::uuid AND "leaseToken" = ${resource.leaseToken}::uuid`.execute(this.db);
   }
   async progress(
     resource: ICloudResource,
@@ -1523,21 +1552,24 @@ export class ICloudSyncRepository {
           AND m."libraryKey" = a."libraryKey" AND m."recordId" = a."masterId" AND NOT m.deleted
         ${early ? sql`WHERE m."recordId" IS NOT NULL` : sql``}
         ORDER BY a."recordId"`.execute(db);
-    for (const row of rows) {
+    // A few statements for the batch, not several a photo: this runs under the connection's row lock (see savePage).
+    if (rows.length > 0) {
       await sql`UPDATE public.icloud_resource SET source=source || '{"current":false}'::jsonb
-          WHERE "connectionId"=${connection.id}::uuid AND "libraryKey"=${libraryKey} AND "sourceAssetId"=${row.recordName} AND "auditRequestId" IS NULL`.execute(
+          WHERE "connectionId"=${connection.id}::uuid AND "libraryKey"=${libraryKey}
+            AND "sourceAssetId" = ANY(${rows.map((row) => row.recordName)}::text[]) AND "auditRequestId" IS NULL`.execute(
         db,
       );
+    }
+    const unsupported: string[] = [];
+    const resources = new Map<string, Record<string, unknown>>();
+    for (const row of rows) {
       const normalized = resourcesForICloudAsset(row, row.master ?? undefined);
       // FL-1289: the kinds iCloud's smart albums give this photo, for the metadata reconciler to add
       const mediaKinds = sortMediaKinds(
         (row.smartAlbums ?? []).map((album) => ICLOUD_SMART_ALBUM_KINDS[album as ICloudSmartAlbum]),
       );
       if (normalized.length === 0 && !early) {
-        await sql`UPDATE public.icloud_record SET fields=fields || '{"__icloudUnsupported":"no_original_or_render_descriptor"}'::jsonb
-            WHERE "connectionId"=${connection.id}::uuid AND "libraryKey"=${libraryKey} AND "recordId"=${row.recordName}`.execute(
-          db,
-        );
+        unsupported.push(row.recordName);
       }
       for (const resource of normalized) {
         // A hidden iCloud photo always comes in, and arrives Locked (owner 2026-11-22).
@@ -1554,15 +1586,35 @@ export class ICloudSyncRepository {
             continue;
           }
         }
-        await sql`INSERT INTO public.icloud_resource ("connectionId","ownerId","libraryKey",library,"sourceAssetId","recordId","resourceKey",role,fingerprint,source,"expectedSize")
-            VALUES (${connection.id}::uuid,${connection.ownerId}::uuid,${libraryKey},${library}::jsonb,
-              ${resource.sourceAssetId},${resource.recordId},${resource.resourceKey},${resource.role},${resource.fingerprint},${{ ...resource.source, ...(mediaKinds.length > 0 && { mediaKinds }), current: true }}::jsonb,${resource.expectedSize})
-            ON CONFLICT ("connectionId","libraryKey","sourceAssetId","resourceKey",fingerprint) WHERE "auditRequestId" IS NULL
-            DO UPDATE SET source = excluded.source || CASE WHEN public.icloud_resource.source ? '_sync' THEN jsonb_build_object('_sync',public.icloud_resource.source->'_sync') ELSE '{}'::jsonb END
-              || CASE WHEN public.icloud_resource.source ? 'repairRequested' THEN jsonb_build_object('repairRequested',public.icloud_resource.source->'repairRequested') ELSE '{}'::jsonb END, "updatedAt" = now()`.execute(
-          db,
-        );
+        // the same item twice in one batch: the later copy wins, as it did when each was written in turn
+        resources.set(JSON.stringify([resource.sourceAssetId, resource.resourceKey, resource.fingerprint]), {
+          sourceAssetId: resource.sourceAssetId,
+          recordId: resource.recordId,
+          resourceKey: resource.resourceKey,
+          role: resource.role,
+          fingerprint: resource.fingerprint,
+          source: { ...resource.source, ...(mediaKinds.length > 0 && { mediaKinds }), current: true },
+          expectedSize: resource.expectedSize,
+        });
       }
+    }
+    if (unsupported.length > 0) {
+      await sql`UPDATE public.icloud_record SET fields=fields || '{"__icloudUnsupported":"no_original_or_render_descriptor"}'::jsonb
+          WHERE "connectionId"=${connection.id}::uuid AND "libraryKey"=${libraryKey} AND "recordId" = ANY(${unsupported}::text[])`.execute(
+        db,
+      );
+    }
+    if (resources.size > 0) {
+      await sql`INSERT INTO public.icloud_resource ("connectionId","ownerId","libraryKey",library,"sourceAssetId","recordId","resourceKey",role,fingerprint,source,"expectedSize")
+          SELECT ${connection.id}::uuid,${connection.ownerId}::uuid,${libraryKey},${library}::jsonb,
+            x."sourceAssetId",x."recordId",x."resourceKey",x.role,x.fingerprint,x.source,x."expectedSize"
+          FROM jsonb_to_recordset(${JSON.stringify(resources.values().toArray())}::text::jsonb)
+            AS x("sourceAssetId" text,"recordId" text,"resourceKey" text,role text,fingerprint text,source jsonb,"expectedSize" bigint)
+          ON CONFLICT ("connectionId","libraryKey","sourceAssetId","resourceKey",fingerprint) WHERE "auditRequestId" IS NULL
+          DO UPDATE SET source = excluded.source || CASE WHEN public.icloud_resource.source ? '_sync' THEN jsonb_build_object('_sync',public.icloud_resource.source->'_sync') ELSE '{}'::jsonb END
+            || CASE WHEN public.icloud_resource.source ? 'repairRequested' THEN jsonb_build_object('repairRequested',public.icloud_resource.source->'repairRequested') ELSE '{}'::jsonb END, "updatedAt" = now()`.execute(
+        db,
+      );
     }
     return rows;
   }
@@ -1573,13 +1625,19 @@ export class ICloudSyncRepository {
     transaction?: Kysely<DB>,
   ): Promise<void> {
     await this.active(async (db) => {
+      // one statement for the page; an album listed twice ends as its later copy
+      const albums = new Map<string, NonNullable<ReturnType<typeof parseICloudAlbum>>>();
       for (const row of records) {
         const album = parseICloudAlbum({ ...row, fields: row.fields ?? {} });
-        if (!album) {
-          continue;
+        if (album) {
+          albums.set(album.sourceId, album);
         }
+      }
+      if (albums.size > 0) {
         await sql`INSERT INTO public.icloud_album ("connectionId","libraryKey","sourceId","parentSourceId",name,deleted,source)
-          VALUES (${connectionId}::uuid,${libraryKey},${album.sourceId},${album.parentSourceId},${album.name},${album.deleted},${album.source}::jsonb)
+          SELECT ${connectionId}::uuid,${libraryKey},x."sourceId",x."parentSourceId",x.name,x.deleted,x.source
+          FROM jsonb_to_recordset(${JSON.stringify(albums.values().toArray())}::text::jsonb)
+            AS x("sourceId" text,"parentSourceId" text,name text,deleted boolean,source jsonb)
           ON CONFLICT ("connectionId","libraryKey","sourceId") DO UPDATE SET "parentSourceId"=excluded."parentSourceId",name=excluded.name,deleted=excluded.deleted,
             source=excluded.source || CASE WHEN public.icloud_album.source ? '_sync' THEN jsonb_build_object('_sync',public.icloud_album.source->'_sync') ELSE '{}'::jsonb END`.execute(
           db,
@@ -1597,12 +1655,14 @@ export class ICloudSyncRepository {
     transaction?: Kysely<DB>,
   ) {
     await this.active(async (db) => {
-      for (const record of records) {
-        if (record.recordType !== 'CPLAsset' || record.deleted) {
-          continue;
-        }
+      const members = [
+        ...new Set(
+          records.filter((record) => record.recordType === 'CPLAsset' && !record.deleted).map((r) => r.recordName),
+        ),
+      ];
+      if (members.length > 0) {
         await sql`INSERT INTO public.icloud_membership ("connectionId","libraryKey","sourceAlbumId","sourceAssetId","snapshotId","sourcePresent")
-          VALUES (${connectionId}::uuid,${libraryKey},${albumId},${record.recordName},${snapshotId}::uuid,true)
+          SELECT ${connectionId}::uuid,${libraryKey},${albumId},unnest(${members}::text[]),${snapshotId}::uuid,true
           ON CONFLICT ("connectionId","libraryKey","sourceAlbumId","sourceAssetId") DO UPDATE SET "snapshotId"=excluded."snapshotId","sourcePresent"=true`.execute(
           db,
         );

@@ -13,7 +13,7 @@ import { get } from 'svelte/store';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import DuplicateReview from '$lib/components/frameleaf/DuplicateReview.svelte';
 import type { ReviewGroup } from '$lib/frameleaf/duplicate-review';
-import type { DuplicateReviewGateway } from '$lib/frameleaf/duplicate-review-session.svelte';
+import { DUPLICATE_REVIEW_PAGE, type DuplicateReviewGateway } from '$lib/frameleaf/duplicate-review-session.svelte';
 import { locale } from '$lib/stores/preferences.store';
 import en from '../../../../../i18n/en.json';
 import DuplicateCompare from './DuplicateCompare.svelte';
@@ -43,7 +43,8 @@ const setup = (blocked: Partial<ReviewGroup> = {}) => {
   const lake = { ...group('lake', ['a', 'b']), ...blocked };
   const forest = { ...group('forest', ['c', 'd']), ...blocked };
   const gateway = {
-    getReview: vi.fn().mockResolvedValue([lake, forest]),
+    getPage: vi.fn().mockResolvedValue([lake, forest]),
+    getFigures: vi.fn().mockResolvedValue(null),
     getHistory: vi.fn().mockResolvedValue({ recent: [], active: [] }),
     submit: vi.fn(),
     getOperation: vi.fn(),
@@ -64,7 +65,8 @@ const empty = (onRunDetection?: () => void) =>
     groups: [],
     history: { recent: [], active: [] },
     gateway: {
-      getReview: vi.fn().mockResolvedValue([]),
+      getPage: vi.fn().mockResolvedValue([]),
+      getFigures: vi.fn().mockResolvedValue(null),
       getHistory: vi.fn().mockResolvedValue({ recent: [], active: [] }),
       submit: vi.fn(),
       getOperation: vi.fn(),
@@ -188,7 +190,7 @@ const renderReview = (groups: ReviewGroup[], submit = vi.fn().mockResolvedValue(
   view: render(DuplicateReview, {
     groups,
     history: { recent: [], active: [] },
-    gateway: { getReview: vi.fn(), getHistory: vi.fn(), submit, getOperation: vi.fn() },
+    gateway: { getPage: vi.fn(), getFigures: vi.fn(), getHistory: vi.fn(), submit, getOperation: vi.fn() },
     trashEnabled: true,
     onOpen: vi.fn(),
     onOpenTrash: vi.fn(),
@@ -315,6 +317,39 @@ describe('duplicate triage (FL-558)', () => {
   });
 });
 
+it('counts every group from the first page, and reads the rest before keeping the best copy in all (FL-1907)', async () => {
+  const many = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      group(`page-${String(from + i).padStart(4, '0')}`, [`a${from + i}`, `b${from + i}`]),
+    );
+  const total = DUPLICATE_REVIEW_PAGE + 2;
+  const submit = vi.fn().mockResolvedValue({ id: 'job' });
+  const getPage = vi.fn().mockResolvedValue(many(DUPLICATE_REVIEW_PAGE, 2));
+  render(DuplicateReview, {
+    groups: many(0, DUPLICATE_REVIEW_PAGE),
+    figures: {
+      same: { groups: total, editable: total },
+      alike: { groups: 0, editable: 0 },
+      bestGroups: total,
+      bestCopies: total,
+      bestBytes: 0,
+    },
+    history: { recent: [], active: [] },
+    gateway: { getPage, getFigures: vi.fn(), getHistory: vi.fn(), submit, getOperation: vi.fn() },
+    trashEnabled: true,
+    onOpen: vi.fn(),
+    onOpenTrash: vi.fn(),
+  });
+
+  expect(screen.getByText(new RegExp(`Group 1 of ${total}`))).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: new RegExp(`Keep best copy in all ${total}`) }));
+  await userEvent.click(await screen.findByRole('button', { name: `Keep best in ${total} groups` }));
+
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(getPage).toHaveBeenCalledExactlyOnceWith(`page-${String(DUPLICATE_REVIEW_PAGE - 1).padStart(4, '0')}`);
+  expect(submit.mock.calls[0][1]).toHaveLength(total);
+});
+
 it('keeps focus through the virtual window and decides the previously offscreen group', async () => {
   const groups = Array.from({ length: 40 }, (_, i) => group(`queue-${i}`, [`first-${i}`, `second-${i}`]));
   const submit = vi.fn().mockResolvedValue({ id: 'offscreen-job' });
@@ -323,7 +358,7 @@ it('keeps focus through the virtual window and decides the previously offscreen 
     const view = render(DuplicateReview, {
       groups,
       history: { recent: [], active: [] },
-      gateway: { getReview: vi.fn(), getHistory: vi.fn(), submit, getOperation: vi.fn() },
+      gateway: { getPage: vi.fn(), getFigures: vi.fn(), getHistory: vi.fn(), submit, getOperation: vi.fn() },
       trashEnabled: true,
       onOpen: vi.fn(),
       onOpenTrash: vi.fn(),
