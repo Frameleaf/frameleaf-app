@@ -1539,10 +1539,14 @@ export class ICloudSyncRepository {
         db,
       );
       await sql`UPDATE public.icloud_membership SET "sourcePresent"=false WHERE "connectionId"=${connectionId}::uuid
-        AND "libraryKey"=${collectionKey} AND "sourceAlbumId"=${COLLECTION_ALBUM} AND "snapshotId" <> ${snapshotId}::uuid`.execute(db);
+        AND "libraryKey"=${collectionKey} AND "sourceAlbumId"=${COLLECTION_ALBUM} AND "snapshotId" <> ${snapshotId}::uuid`.execute(
+        db,
+      );
       await sql`INSERT INTO public.icloud_checkpoint ("connectionId",scope,cursor,complete,"snapshotId")
         VALUES (${connectionId}::uuid,${scope},NULL,true,${snapshotId}::uuid)
-        ON CONFLICT ("connectionId",scope) DO UPDATE SET complete=true,"snapshotId"=excluded."snapshotId","updatedAt"=now()`.execute(db);
+        ON CONFLICT ("connectionId",scope) DO UPDATE SET complete=true,"snapshotId"=excluded."snapshotId","updatedAt"=now()`.execute(
+        db,
+      );
     }, transaction);
   }
   /** Keyset join: masters and logical assets may have arrived on different pages. */

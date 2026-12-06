@@ -5374,6 +5374,8 @@ export type AlbumResponseDto = {
     hasSharedLink: boolean;
     /** Uploads into this album are checked for several photos on one scan */
     holdsScans?: boolean;
+    /** Present when the album is one of your iCloud Shared Albums kept by iCloud sync: made (you made it), joined (someone invited you) or ended (no longer shared in iCloud; kept, no longer synced). Only the iCloud connection's owner is told. Populated by GET /albums, GET /albums/tree, GET /albums/hierarchy and GET /albums/{id}. */
+    icloudSharedAlbum?: string;
     /** Icon: a Material Design Icons name or legacy key (null = default icon) */
     icon: string | null;
     /** Album ID */
@@ -11854,6 +11856,8 @@ export type ICloudInventoryResponseDto = {
         libraryId: string;
         name: string;
         parentId: string | null;
+        /** FL-1956: present for an iCloud Shared Album: made (you made it), joined (you joined it) or ended (no longer shared in iCloud; kept, no longer synced). Its libraryId is the album itself, not a library. */
+        shared?: string;
     }[];
     complete: boolean;
     libraries: {
