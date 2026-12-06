@@ -136,7 +136,7 @@
   }
 
   ul {
-    padding: 6px;
+    padding: var(--fl-space-2);
   }
 
   @keyframes fl-context-menu-pop {

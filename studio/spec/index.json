@@ -898,15 +898,15 @@
       "category": "color",
       "temporal": false,
       "spec": "effects/gpu-cdl.md",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 12,
-        "pixel": 11,
+        "cases": 22,
+        "pixel": 22,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -914,15 +914,15 @@
       "category": "color",
       "temporal": false,
       "spec": "effects/gpu-lift-gamma-gain.md",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 11,
-        "pixel": 10,
+        "cases": 20,
+        "pixel": 20,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -930,15 +930,15 @@
       "category": "color",
       "temporal": false,
       "spec": "effects/gpu-hue-curves.md",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 4,
-        "pixel": 3,
+        "cases": 6,
+        "pixel": 6,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     }
   ],
@@ -966,12 +966,12 @@
       "directions": [],
       "spec": "transitions/barnDoor.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 5,
-        "pixel": 5,
+        "cases": 10,
+        "pixel": 10,
         "edge": 0,
         "statistical": 0,
         "refused": 0
@@ -983,13 +983,13 @@
       "directions": [],
       "spec": "transitions/split.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 5,
-        "pixel": 2,
-        "edge": 3,
+        "cases": 10,
+        "pixel": 4,
+        "edge": 6,
         "statistical": 0,
         "refused": 0
       }
@@ -1022,14 +1022,14 @@
       "directions": [],
       "spec": "transitions/bandWipe.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 5,
-        "pixel": 2,
+        "cases": 10,
+        "pixel": 4,
         "edge": 1,
-        "statistical": 2,
+        "statistical": 5,
         "refused": 0
       }
     },
@@ -1039,12 +1039,12 @@
       "directions": [],
       "spec": "transitions/centerWipe.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 5,
-        "pixel": 5,
+        "cases": 10,
+        "pixel": 10,
         "edge": 0,
         "statistical": 0,
         "refused": 0
@@ -1078,12 +1078,12 @@
       ],
       "spec": "transitions/edgeWipe.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 14,
-        "pixel": 14,
+        "cases": 28,
+        "pixel": 28,
         "edge": 0,
         "statistical": 0,
         "refused": 0
@@ -1095,16 +1095,16 @@
       "directions": [],
       "spec": "transitions/radialWipe.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "partial",
       "notSpecifiable": [
         "The row (H odd) or column (W odd) of pixel centres through the frame centre depends on the sign of a binary32 rounding error in the arc end point, which changes with p (README T6); the page gives a native rule."
       ],
       "goldens": {
-        "cases": 5,
-        "pixel": 2,
+        "cases": 10,
+        "pixel": 4,
         "edge": 0,
-        "statistical": 3,
+        "statistical": 6,
         "refused": 0
       }
     },
@@ -1114,16 +1114,16 @@
       "directions": [],
       "spec": "transitions/spiralWipe.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Stroke edges are anti-aliased by the platform rasteriser (T6) and are specified to ±1 px."
       ],
       "goldens": {
-        "cases": 5,
-        "pixel": 1,
-        "edge": 1,
-        "statistical": 3,
+        "cases": 10,
+        "pixel": 3,
+        "edge": 3,
+        "statistical": 4,
         "refused": 0
       }
     },
@@ -1133,14 +1133,14 @@
       "directions": [],
       "spec": "transitions/venetianBlindWipe.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 5,
-        "pixel": 2,
+        "cases": 10,
+        "pixel": 4,
         "edge": 0,
-        "statistical": 3,
+        "statistical": 6,
         "refused": 0
       }
     },
@@ -1150,15 +1150,15 @@
       "directions": [],
       "spec": "transitions/xWipe.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Stroke edges are anti-aliased by the platform rasteriser (T6) and are specified to ±1 px."
       ],
       "goldens": {
-        "cases": 5,
-        "pixel": 0,
-        "edge": 5,
+        "cases": 10,
+        "pixel": 2,
+        "edge": 8,
         "statistical": 0,
         "refused": 0
       }
@@ -1230,13 +1230,13 @@
       "directions": [],
       "spec": "transitions/arrowIris.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 1,
-        "edge": 5,
+        "cases": 12,
+        "pixel": 3,
+        "edge": 9,
         "statistical": 0,
         "refused": 0
       }
@@ -1247,13 +1247,13 @@
       "directions": [],
       "spec": "transitions/crossIris.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 3,
-        "edge": 2,
+        "cases": 12,
+        "pixel": 6,
+        "edge": 5,
         "statistical": 1,
         "refused": 0
       }
@@ -1264,13 +1264,13 @@
       "directions": [],
       "spec": "transitions/diamondIris.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 3,
-        "edge": 3,
+        "cases": 12,
+        "pixel": 6,
+        "edge": 6,
         "statistical": 0,
         "refused": 0
       }
@@ -1281,15 +1281,15 @@
       "directions": [],
       "spec": "transitions/eyeIris.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "partial",
       "notSpecifiable": [
         "How the canonical rasteriser flattens the two cubic Bezier curves into chords (README T6); the true curves differ from the goldens in at most 13 pixels of a case, inside the outlier allowance."
       ],
       "goldens": {
-        "cases": 6,
-        "pixel": 3,
-        "edge": 3,
+        "cases": 12,
+        "pixel": 6,
+        "edge": 6,
         "statistical": 0,
         "refused": 0
       }
@@ -1300,13 +1300,13 @@
       "directions": [],
       "spec": "transitions/hexagonIris.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
-        "edge": 1,
+        "cases": 12,
+        "pixel": 10,
+        "edge": 2,
         "statistical": 0,
         "refused": 0
       }
@@ -1317,15 +1317,15 @@
       "directions": [],
       "spec": "transitions/ovalIris.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "partial",
       "notSpecifiable": [
         "How the canonical rasteriser flattens the ellipse into chords (README T6); the true ellipse differs from the goldens in at most 12 pixels of a case, inside the outlier allowance."
       ],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
-        "edge": 1,
+        "cases": 12,
+        "pixel": 10,
+        "edge": 2,
         "statistical": 0,
         "refused": 0
       }
@@ -1336,13 +1336,13 @@
       "directions": [],
       "spec": "transitions/pentagonIris.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
-        "edge": 1,
+        "cases": 12,
+        "pixel": 10,
+        "edge": 2,
         "statistical": 0,
         "refused": 0
       }
@@ -1353,13 +1353,13 @@
       "directions": [],
       "spec": "transitions/squareIris.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
-        "edge": 1,
+        "cases": 12,
+        "pixel": 10,
+        "edge": 2,
         "statistical": 0,
         "refused": 0
       }
@@ -1370,13 +1370,13 @@
       "directions": [],
       "spec": "transitions/triangleIris.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 2,
-        "edge": 4,
+        "cases": 12,
+        "pixel": 4,
+        "edge": 8,
         "statistical": 0,
         "refused": 0
       }
@@ -1387,13 +1387,13 @@
       "directions": [],
       "spec": "transitions/boxShape.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 5,
-        "pixel": 2,
-        "edge": 3,
+        "cases": 10,
+        "pixel": 4,
+        "edge": 6,
         "statistical": 0,
         "refused": 0
       }
@@ -1404,15 +1404,15 @@
       "directions": [],
       "spec": "transitions/heartShape.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "partial",
       "notSpecifiable": [
         "How the canonical rasteriser flattens the four cubic Bezier curves into chords (README T6); the true curves differ from the goldens in at most 4 pixels of a case, inside the outlier allowance."
       ],
       "goldens": {
-        "cases": 5,
-        "pixel": 3,
-        "edge": 2,
+        "cases": 10,
+        "pixel": 6,
+        "edge": 4,
         "statistical": 0,
         "refused": 0
       }
@@ -1423,13 +1423,13 @@
       "directions": [],
       "spec": "transitions/starShape.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 5,
-        "pixel": 2,
-        "edge": 3,
+        "cases": 10,
+        "pixel": 4,
+        "edge": 6,
         "statistical": 0,
         "refused": 0
       }
@@ -1440,13 +1440,13 @@
       "directions": [],
       "spec": "transitions/triangleLeftShape.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 5,
-        "pixel": 2,
-        "edge": 3,
+        "cases": 10,
+        "pixel": 4,
+        "edge": 6,
         "statistical": 0,
         "refused": 0
       }
@@ -1457,13 +1457,13 @@
       "directions": [],
       "spec": "transitions/triangleRightShape.md",
       "route": "canvas",
-      "hdr": "refused",
+      "hdr": "mask-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 5,
-        "pixel": 2,
-        "edge": 3,
+        "cases": 10,
+        "pixel": 4,
+        "edge": 6,
         "statistical": 0,
         "refused": 0
       }
@@ -1559,17 +1559,17 @@
       "directions": [],
       "spec": "transitions/smoothCut.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
       ],
       "goldens": {
-        "cases": 7,
+        "cases": 12,
         "pixel": 0,
         "edge": 0,
-        "statistical": 6,
-        "refused": 1
+        "statistical": 12,
+        "refused": 0
       }
     },
     {
@@ -1578,17 +1578,17 @@
       "directions": [],
       "spec": "transitions/sparkles.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
       ],
       "goldens": {
-        "cases": 10,
+        "cases": 18,
         "pixel": 0,
         "edge": 0,
-        "statistical": 9,
-        "refused": 1
+        "statistical": 18,
+        "refused": 0
       }
     },
     {
@@ -1597,17 +1597,17 @@
       "directions": [],
       "spec": "transitions/glitch.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
       ],
       "goldens": {
-        "cases": 9,
+        "cases": 16,
         "pixel": 0,
         "edge": 0,
-        "statistical": 8,
-        "refused": 1
+        "statistical": 16,
+        "refused": 0
       }
     },
     {
@@ -1638,15 +1638,15 @@
       ],
       "spec": "transitions/chromatic.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 17,
-        "pixel": 16,
-        "edge": 0,
+        "cases": 32,
+        "pixel": 28,
+        "edge": 4,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -1677,17 +1677,17 @@
       ],
       "spec": "transitions/liquidDistort.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
       ],
       "goldens": {
-        "cases": 21,
+        "cases": 40,
         "pixel": 0,
         "edge": 0,
-        "statistical": 20,
-        "refused": 1
+        "statistical": 40,
+        "refused": 0
       }
     },
     {
@@ -1696,17 +1696,17 @@
       "directions": [],
       "spec": "transitions/lensWarpZoom.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "partial",
       "notSpecifiable": [
         "The ring term raises a possibly negative base to the power 2, which WGSL leaves undefined; the page specifies plain squaring as the native rule."
       ],
       "goldens": {
-        "cases": 12,
-        "pixel": 11,
-        "edge": 0,
+        "cases": 22,
+        "pixel": 21,
+        "edge": 1,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -1720,17 +1720,17 @@
       ],
       "spec": "transitions/lightLeakBurn.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
       ],
       "goldens": {
-        "cases": 20,
+        "cases": 38,
         "pixel": 0,
         "edge": 0,
-        "statistical": 19,
-        "refused": 1
+        "statistical": 38,
+        "refused": 0
       }
     },
     {
@@ -1739,17 +1739,17 @@
       "directions": [],
       "spec": "transitions/filmGateSlip.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
       ],
       "goldens": {
-        "cases": 13,
+        "cases": 24,
         "pixel": 0,
         "edge": 0,
-        "statistical": 12,
-        "refused": 1
+        "statistical": 24,
+        "refused": 0
       }
     },
     {
@@ -1758,15 +1758,15 @@
       "directions": [],
       "spec": "transitions/filmDissolve.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
+        "cases": 10,
+        "pixel": 10,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -1775,15 +1775,15 @@
       "directions": [],
       "spec": "transitions/crossZoom.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 7,
-        "pixel": 6,
+        "cases": 12,
+        "pixel": 12,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -1797,15 +1797,15 @@
       ],
       "spec": "transitions/cubeSpin.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 15,
-        "pixel": 12,
-        "edge": 1,
+        "cases": 28,
+        "pixel": 21,
+        "edge": 6,
         "statistical": 1,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -1814,15 +1814,15 @@
       "directions": [],
       "spec": "transitions/pagePeel.md",
       "route": "gpu",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
+        "cases": 10,
+        "pixel": 10,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     }
   ]

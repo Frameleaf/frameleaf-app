@@ -2417,7 +2417,7 @@
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   /* Template `.collection-header` border: one hairline across the page, over the toolbar band. */
   .fl-library-header.has-toolbar::after {

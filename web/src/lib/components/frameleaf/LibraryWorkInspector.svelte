@@ -684,7 +684,7 @@
 
 <style>
   .inspector {
-    padding: 20px 16px;
+    padding: var(--fl-space-5) var(--fl-space-4);
     color: var(--fl-text);
     font-size: 13px;
     animation: fl-inspector-in var(--fl-motion) var(--fl-ease);
@@ -708,7 +708,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
+    margin-bottom: var(--fl-space-3);
     font-weight: 600;
   }
   .icon {
@@ -767,7 +767,7 @@
     position: absolute;
     top: 50%;
     left: 50%;
-    padding: 6px;
+    padding: var(--fl-space-2);
     border-radius: var(--fl-radius-control-compact);
     color: var(--fl-viewer-text);
     background: color-mix(in srgb, var(--fl-viewer-panel) 60%, transparent);
@@ -777,14 +777,14 @@
     position: absolute;
     right: 6px;
     bottom: 6px;
-    padding: 2px 7px;
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-viewer-text);
     background: color-mix(in srgb, var(--fl-viewer-canvas) 73%, transparent);
     font-size: 12px;
   }
   h2 {
-    margin: 9px 0;
+    margin: var(--fl-space-3) 0;
     overflow-wrap: anywhere;
     font-size: 15px;
     font-weight: 600;
@@ -792,7 +792,7 @@
   /* As tall as its tabs, so the current tab's underline lies on the bar's hairline. */
   .tabbar {
     display: flex;
-    margin-bottom: 10px;
+    margin-bottom: var(--fl-space-3);
     border-bottom: 1px solid var(--fl-border);
   }
   .tabbar button {
@@ -806,9 +806,9 @@
   dl {
     display: grid;
     grid-template-columns: 96px 1fr;
-    gap: 6px 8px;
+    gap: var(--fl-space-2) var(--fl-space-2);
     margin: 0;
-    padding: 19px 0;
+    padding: var(--fl-space-5) 0;
     border-bottom: 1px solid var(--fl-border);
     color: var(--fl-muted);
   }
@@ -820,9 +820,9 @@
   .location {
     display: flex;
     align-items: center;
-    gap: 16px;
-    margin-top: 18px;
-    padding: 16px;
+    gap: var(--fl-space-4);
+    margin-top: var(--fl-space-5);
+    padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
   }
@@ -835,12 +835,12 @@
     font-size: 12px;
   }
   .part {
-    margin-top: 16px;
-    padding-top: 14px;
+    margin-top: var(--fl-space-4);
+    padding-top: var(--fl-space-4);
     border-top: 1px solid var(--fl-border);
   }
   h3 {
-    margin-bottom: 10px;
+    margin-bottom: var(--fl-space-3);
     color: var(--fl-muted);
     font-size: 12px;
   }
@@ -853,14 +853,14 @@
     list-style: none;
   }
   .chips li {
-    padding: 5px 13px;
+    padding: var(--fl-space-2) var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     font-size: 12px;
   }
   .boards .part.first {
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     padding-top: 0;
     border-top: 0;
   }
@@ -873,14 +873,14 @@
     color: var(--fl-muted);
   }
   .file-name {
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
     overflow-wrap: anywhere;
     font-size: var(--fl-font-small);
   }
   .licence {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     overflow-wrap: anywhere;
   }
   .licence a {
@@ -889,7 +889,7 @@
   .faces {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;

@@ -33,7 +33,7 @@
 <style>
   .an-stack {
     display: flex;
-    gap: 2px;
+    gap: var(--fl-space-half);
     height: 30px;
     overflow: hidden;
     background: var(--an-cell);

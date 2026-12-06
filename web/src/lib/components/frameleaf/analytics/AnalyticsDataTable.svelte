@@ -67,13 +67,13 @@
 
 <style>
   .data-table {
-    padding-top: 10px;
+    padding-top: var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
   summary {
     width: fit-content;
     min-height: 28px;
-    padding: 6px 0;
+    padding: var(--fl-space-2) 0;
     color: var(--fl-muted);
     font-size: 11px;
     cursor: pointer;
@@ -94,14 +94,14 @@
     font-variant-numeric: var(--fl-numeric);
   }
   caption {
-    padding: 10px 0;
+    padding: var(--fl-space-3) 0;
     color: var(--fl-muted);
     font-size: 11px;
     text-align: start;
   }
   th,
   td {
-    padding: 9px 10px;
+    padding: var(--fl-space-3);
     border-bottom: 1px solid var(--fl-border);
     text-align: end;
     white-space: nowrap;

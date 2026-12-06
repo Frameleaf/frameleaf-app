@@ -111,17 +111,17 @@
   }
   .sdd-records {
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
     font-size: var(--fl-font-small);
     font-variant-numeric: tabular-nums;
   }
   .sdd-records div {
     display: grid;
     grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1.4fr);
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-items: center;
-    padding: 6px 10px;
-    border-radius: var(--fl-radius-sm, 6px);
+    padding: var(--fl-space-2) var(--fl-space-3);
+    border-radius: var(--fl-radius-sm);
     background: var(--fl-raised);
     overflow-wrap: anywhere;
   }
@@ -131,7 +131,7 @@
   }
   .sdd-value {
     display: flex;
-    gap: 4px;
+    gap: var(--fl-space-1);
     align-items: center;
     justify-content: space-between;
   }

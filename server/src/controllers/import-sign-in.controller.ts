@@ -3,6 +3,10 @@ import { ApiTags } from '@nestjs/swagger';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
+  ImportPickCompleteDto,
+  ImportPickCompleteResponseDto,
+  ImportPickStartDto,
+  ImportPickStartResponseDto,
   ImportSignInAvailabilityResponseDto,
   ImportSignInCompleteDto,
   ImportSignInCompleteResponseDto,
@@ -60,5 +64,46 @@ export class ImportSignInController {
     @Body() dto: ImportSignInCompleteDto,
   ): Promise<ImportSignInCompleteResponseDto> {
     return this.service.complete(auth, provider, dto);
+  }
+}
+
+/** Choose what a connection reads in the provider's own window, on Frameleaf Cloud's page (FL-974). */
+@ApiTags(ApiTag.Assets)
+@Controller('import-connections/:provider/pick')
+export class ImportPickController {
+  constructor(private service: ImportSignInService) {}
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @Authenticated({ permission: Permission.AssetUpload })
+  @Endpoint({
+    summary: "Start choosing in the provider's own window",
+    description:
+      "Answers Frameleaf Cloud's page with the provider's window (Google Drive), to open in the browser. A server that is not linked to a Frameleaf account is told to link it first.",
+    history: history(),
+  })
+  startImportPick(
+    @Auth() auth: AuthDto,
+    @Param() { provider }: ImportSignInParamsDto,
+    @Body() dto: ImportPickStartDto,
+  ): Promise<ImportPickStartResponseDto> {
+    return this.service.startPick(auth, provider, dto);
+  }
+
+  @Post('complete')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ permission: Permission.AssetUpload })
+  @Endpoint({
+    summary: "Finish choosing in the provider's own window",
+    description:
+      'Ask until the state is no longer `pending`. Picked items are added to the connection; nothing already chosen is dropped.',
+    history: history(),
+  })
+  completeImportPick(
+    @Auth() auth: AuthDto,
+    @Param() { provider }: ImportSignInParamsDto,
+    @Body() dto: ImportPickCompleteDto,
+  ): Promise<ImportPickCompleteResponseDto> {
+    return this.service.completePick(auth, provider, dto);
   }
 }

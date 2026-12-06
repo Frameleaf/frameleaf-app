@@ -40,7 +40,7 @@
 <style>
   .an-board {
     display: grid;
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -49,7 +49,7 @@
     display: grid;
     grid-template-columns: 32px minmax(90px, 0.9fr) minmax(60px, 1.4fr) 72px;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     font-size: 13px;
   }
   .rank {

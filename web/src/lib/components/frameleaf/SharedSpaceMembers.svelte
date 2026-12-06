@@ -32,6 +32,7 @@
     type SharedSpaceMemberResponseDto,
     type UserResponseDto,
   } from '@frameleaf/sdk';
+  import { findUserByAddress, withAddressMatch } from '$lib/utils/user-address-search';
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountGroupOutline, mdiAccountPlusOutline, mdiClockOutline, mdiClose } from '@mdi/js';
   import { untrack } from 'svelte';
@@ -110,6 +111,16 @@
       .filter((user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle),
   );
 
+  // FL-1871: an address typed in full is looked up on the server; the list itself has no addresses.
+  $effect(() => {
+    const typed = needle;
+    void findUserByAddress(typed).then((found) => {
+      if (found && typed === needle) {
+        candidates = withAddressMatch(candidates, found);
+      }
+    });
+  });
+
   const roleLabel = (role: AlbumUserRole) => {
     switch (role) {
       case AlbumUserRole.Owner: {
@@ -137,7 +148,7 @@
   const openInvite = async () => {
     inviting = true;
     try {
-      [candidates] = await Promise.all([searchUsers(), loadGroups()]);
+      [candidates] = await Promise.all([searchUsers({}), loadGroups()]);
     } catch (error) {
       handleError(error, $t('frameleaf_spaces_error_members'));
     }
@@ -591,7 +602,7 @@
   .cl-invite {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--fl-space-3);
     padding: 0.75rem;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -600,7 +611,7 @@
   .cl-field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-width: 0;
   }
   .cl-field > span,
@@ -626,10 +637,10 @@
   .review-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     width: 100%;
     min-height: 40px;
-    padding: 5px 8px;
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: none;
@@ -652,20 +663,20 @@
     font-size: var(--fl-font-micro);
   }
   .cl-empty-row {
-    padding: 8px;
+    padding: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
   .cl-invite-row {
     display: flex;
     align-items: end;
-    gap: 10px;
+    gap: var(--fl-space-3);
   }
   .cl-invite-row label {
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--fl-space-2);
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
@@ -714,7 +725,7 @@
     position: absolute;
     width: 1px;
     height: 1px;
-    margin: -1px;
+    margin: -1px; /* fl-tokens-allow: hairline under the 2px step */
     padding: 0;
     overflow: hidden;
     clip: rect(0 0 0 0);

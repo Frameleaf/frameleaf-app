@@ -4515,6 +4515,12 @@ export type AlbumsResponse = {
     /** Whether albums a partner shared appear in the album list */
     showPartnerAlbums: boolean;
 };
+export type AutoStackResponse = {
+    /** Whether to ask once to turn automatic stacking on (accounts from before it) */
+    ask: boolean;
+    /** Whether bursts and quick retakes stack themselves, best photo on top */
+    enabled: boolean;
+};
 export type BackupSkipDeletedResponse = {
     /** Whether photos and videos you permanently delete are refused when uploaded again */
     enabled: boolean;
@@ -4733,6 +4739,7 @@ export type TrashPreferencesResponse = {
 };
 export type UserPreferencesResponseDto = {
     albums: AlbumsResponse;
+    autoStack?: AutoStackResponse;
     backup?: BackupPreferencesResponse;
     bestPhotos?: BestPhotosResponse;
     cast: CastResponse;
@@ -4784,6 +4791,12 @@ export type AlbumsUpdate = {
     pinnedCustomOrder?: boolean;
     /** Whether albums a partner shared appear in the album list */
     showPartnerAlbums?: boolean;
+};
+export type AutoStackUpdate = {
+    /** Whether to ask once to turn automatic stacking on (accounts from before it) */
+    ask?: boolean;
+    /** Whether bursts and quick retakes stack themselves, best photo on top */
+    enabled?: boolean;
 };
 export type AvatarUpdate = {
     color?: UserAvatarColor;
@@ -4996,6 +5009,7 @@ export type TrashPreferencesUpdate = {
 };
 export type UserPreferencesUpdateDto = {
     albums?: AlbumsUpdate;
+    autoStack?: AutoStackUpdate;
     avatar?: AvatarUpdate;
     backup?: BackupPreferencesUpdate;
     bestPhotos?: BestPhotosUpdate;
@@ -8672,7 +8686,7 @@ export type AssetWaveformResponseDto = {
 export type AssistantActionSkippedDto = {
     /** How many items */
     count: number;
-    /** Why items were left out: `not_found` (not yours, in the trash or gone), `locked` (Locked or hidden by a Locked rule), `already_done`, `kept` (the best of a burst), `not_in_burst`, `not_scored`, `not_applied` (the change never reached it), `changed_since` (changed after the change was applied) or `album_gone`. Plain string; new reasons may appear */
+    /** Why items were left out: `not_found` (not yours, in the trash or gone), `locked` (Locked or hidden by a Locked rule), `already_done`, `kept` (the best of a burst), `not_in_burst`, `not_scored`, `not_applied` (the change never reached it), `changed_since` (changed after the change was applied), `album_gone`, `too_many` (past the most one movie is made from) or `edited_since` (the movie was edited after it was made, so undo kept it). Plain string; new reasons may appear */
     reason: string;
     /** A few of them */
     sampleAssetIds: string[];
@@ -8682,6 +8696,8 @@ export type AssistantActionUndoDto = {
     albumRemoved: boolean;
     /** The background jobs putting the items back */
     mediaOperationIds: string[];
+    /** `make_movie`: the movie was stopped or moved to the Studio trash, because nobody had edited it */
+    movieRemoved?: boolean;
     /** How many items are being put back exactly as they were */
     restored: number;
     /** What undo left alone, and why */
@@ -8706,18 +8722,26 @@ export type AssistantActionResponseDto = {
     id: string;
     /** `cull`: a few of the frames that are kept */
     keptAssetIds: string[];
-    /** `create_album`, `add_to_album`, `tag`, `favourite` or `cull`. Plain string; new kinds may appear */
+    /** `create_album`, `add_to_album`, `tag`, `favourite`, `cull`, `move_to_locked`, `share_with` or `make_movie`. Plain string; new kinds may appear */
     kind: string;
-    /** The background job applying the change */
+    /** The background job applying the change. For `make_movie` it is the movie job (`/studio/movies/{id}`); `share_with` has none */
     mediaOperationId: string | null;
+    /** `make_movie`: the title of the movie */
+    movieTitle?: string | null;
+    /** `move_to_locked`: confirming it, or undoing it, needs this session unlocked with the PIN first. Never applied without it */
+    needsUnlock?: boolean;
     /** The question the change came from */
     question: string | null;
     /** A few of the items the change covers */
     sampleAssetIds: string[];
+    /** `share_with`: the partner the items are shared with */
+    sharedWith?: string | null;
     /** Items that were asked for and left out, and why */
     skipped: AssistantActionSkippedDto[];
     /** `proposed`, `applied`, `undone` or `expired`. Plain string; new values may appear */
     status: string;
+    /** `make_movie`: the Studio project the movie is saved in, once it is made */
+    studioProjectId?: string | null;
     /** The tags written */
     tags: string[];
     /** How many items the change covers */
@@ -8744,8 +8768,14 @@ export type AssistantActionArgumentsDto = {
     description?: string;
     /** `create_album`: the name of the new album */
     name?: string;
+    /** `share_with`: the partner, by name */
+    person?: string;
+    /** `make_movie`: a song from the library, by name. Without one, music is made for the movie */
+    song?: string;
     /** `tag`: the tags, by name. A name no tag has yet becomes a new tag when the change is confirmed */
     tags?: string[];
+    /** `make_movie`: the title at the start of the movie */
+    title?: string;
 };
 export type AssistantActionProposeDto = {
     arguments?: AssistantActionArgumentsDto;
@@ -9862,6 +9892,8 @@ export type CloudMlJobResponseDto = {
     stage: CloudMlJobStage;
 };
 export type CloudMlJobEstimateRequestDto = {
+    /** FL-955: colourise only. The owner chose Suggest colours anyway for a hand-tinted print. A photo already in colour is still refused. A full render inherits it from its preview. */
+    allowHandTinted?: boolean;
     /** The photo or video */
     assetId: string;
     /** The Frameleaf Cloud processing destination; never inferred */
@@ -12327,16 +12359,42 @@ export type TakeoutItemsResponseDto = {
     items: TakeoutItemResponseDto[];
     total: number;
 };
+export type ImportPickStartDto = {
+    /** The connection to choose for */
+    connectionId: string;
+};
+export type ImportPickStartResponseDto = {
+    /** When this choice stops working (ISO 8601) */
+    expiresAt: string;
+    /** Send this back to finish */
+    pickToken: string;
+    /** Frameleaf Cloud's page with the provider's window, to open in the browser. Works once */
+    pickerUrl: string;
+};
+export type ImportPickCompleteDto = {
+    /** The value the start of this choice returned */
+    pickToken: string;
+};
+export type ImportPickCompleteResponseDto = {
+    /** How many picked items were new to the connection */
+    added: number;
+    /** The connection, once `picked` */
+    connectionId: string | null;
+    /** `pending` (ask again), `picked`, `cancelled` or `expired` */
+    state: string;
+};
 export type ImportSignInAvailabilityResponseDto = {
     /** Whether signing in can be started from this server now */
     available: boolean;
-    /** What a browser needs to open the provider's own file picker; null when it has none or it is not set up */
+    /** Always null: the provider's window is now on Frameleaf Cloud's page (see `picks`). Kept so older clients still read this answer */
     picker: {
-        /** The browser API key for the provider's file picker */
+        /** Unused */
         apiKey: string;
-        /** The app id the picker grants access to (for Google, the Cloud project number) */
+        /** Unused */
         appId: string;
     } | null;
+    /** Whether what a connection reads is chosen in the provider's own window (Google Drive), started with `POST /import-connections/{provider}/pick` */
+    picks: boolean;
     /** Why not: `not-linked`, `not-configured`, `not-offered` or `cloud-unreachable` */
     reason: string | null;
 };
@@ -21040,6 +21098,8 @@ export type StackResponseDto = {
     assets: AssetResponseDto[];
     /** Stack ID */
     id: string;
+    /** Whether automatic burst stacking made this stack */
+    isAutomatic?: boolean;
     /** Primary asset ID */
     primaryAssetId: string;
 };
@@ -26440,6 +26500,10 @@ export type UserAdminSearchDto = {
     id?: string;
     /** Include deleted users */
     withDeleted?: boolean;
+};
+export type UserSearchDto = {
+    /** Find the one account with this full email address; the result keeps the address the caller typed */
+    email?: string;
 };
 export type UtilityActivityQueryDto = {
     tool: UtilityActivityTool;
@@ -35919,6 +35983,38 @@ export function scanImportConnection({ id }: {
         ...opts,
         method: "POST"
     }));
+}
+/**
+ * Start choosing in the provider's own window
+ */
+export function startImportPick({ provider, importPickStartDto }: {
+    provider: string;
+    importPickStartDto: ImportPickStartDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: ImportPickStartResponseDto;
+    }>(`/import-connections/${encodeURIComponent(provider)}/pick`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: importPickStartDto
+    })));
+}
+/**
+ * Finish choosing in the provider's own window
+ */
+export function completeImportPick({ provider, importPickCompleteDto }: {
+    provider: string;
+    importPickCompleteDto: ImportPickCompleteDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ImportPickCompleteResponseDto;
+    }>(`/import-connections/${encodeURIComponent(provider)}/pick/complete`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: importPickCompleteDto
+    })));
 }
 /**
  * Check whether signing in to a provider is possible
@@ -45838,11 +45934,15 @@ export function getTrashSummary(opts?: Oazapfts.RequestOpts) {
 /**
  * Get all users
  */
-export function searchUsers(opts?: Oazapfts.RequestOpts) {
+export function searchUsers({ email }: {
+    email?: string;
+}, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: UserResponseDto[];
-    }>("/users", {
+    }>(`/users${QS.query(QS.explode({
+        email
+    }))}`, {
         ...opts
     }));
 }
@@ -49407,7 +49507,10 @@ export enum AssistantActionTool {
     AddToAlbum = "add_to_album",
     Tag = "tag",
     Favourite = "favourite",
-    Cull = "cull"
+    Cull = "cull",
+    MoveToLocked = "move_to_locked",
+    ShareWith = "share_with",
+    MakeMovie = "make_movie"
 }
 export enum AssistantMediaType {
     Image = "IMAGE",

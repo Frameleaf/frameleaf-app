@@ -164,7 +164,7 @@
     border-color: var(--fl-danger);
   }
   .locked-pin-cells {
-    margin: 16px 0 10px;
+    margin: var(--fl-space-4) 0 var(--fl-space-3);
     justify-content: flex-start;
   }
   .locked-pin-cells .pin-cell {

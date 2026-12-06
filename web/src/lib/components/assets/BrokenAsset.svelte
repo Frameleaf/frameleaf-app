@@ -49,11 +49,11 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: var(--fl-space-2, 8px);
+    gap: var(--fl-space-2);
     max-width: 100%;
     max-height: 100%;
     overflow: hidden;
-    padding: var(--fl-space-3, 12px);
+    padding: var(--fl-space-3);
     background: var(--fl-raised, rgb(127 127 127 / 0.12));
     color: var(--fl-muted, rgb(127 127 127));
   }

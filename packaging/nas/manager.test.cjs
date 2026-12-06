@@ -144,11 +144,25 @@ for template in templates:
     for (const entry of folders) assert(created.includes(entry.mount_path), entry.mount_path);
     const text = JSON.stringify(hexos);
     for (const [, location] of text.matchAll(/\$LOCATION\((\w+)\)/g)) assert(hexos.requirements.locations.includes(location), location);
-    // The catalog copy is the signed script with only the image tag pinned to this release.
+    // The catalog copy is the signed script with the image tag pinned to this release and its
+    // pictures served from the catalog repository, which refuses addresses of other sites.
     const custom = await fs.readFile(path.join(output, 'hexos/frameleaf-manager.hexos.json'), 'utf8');
     const catalog = await fs.readFile(path.join(output, 'hexos/frameleaf.json'), 'utf8');
-    assert.equal(catalog, custom.replace('"tag": "latest"', '"tag": "manager-v0.1.0"'));
-    assert.equal(JSON.parse(catalog).app_values.image.tag, 'manager-v0.1.0');
+    const listing = JSON.parse(catalog);
+    assert.equal(listing.app_values.image.tag, 'manager-v0.1.0');
+    assert.equal(listing.metadata.icon, 'frameleaf/icon.png');
+    assert.deepEqual(listing.metadata.screenshots,
+      ['frameleaf/manager-overview.jpg', 'frameleaf/manager-storage.jpg', 'frameleaf/manager-backups.jpg']);
+    for (const asset of [listing.metadata.icon, ...listing.metadata.screenshots])
+      assert((await fs.stat(path.join(output, 'hexos', asset))).size > 0, asset);
+    assert.deepEqual((await fs.readdir(path.join(output, 'hexos/frameleaf'))).sort(),
+      ['icon.png', 'manager-backups.jpg', 'manager-overview.jpg', 'manager-storage.jpg']);
+    const unpinned = JSON.parse(custom);
+    assert.match(unpinned.metadata.icon, /^https:\/\//);
+    unpinned.app_values.image.tag = listing.app_values.image.tag;
+    unpinned.metadata.icon = listing.metadata.icon;
+    unpinned.metadata.screenshots = listing.metadata.screenshots;
+    assert.deepEqual(listing, unpinned);
     assert.deepEqual(await fs.readdir(output), ['hexos', 'manager-manifest.json', 'truenas', 'unraid']);
     for (const head_branch of ['main']) {
       const admitted = path.join(directory, head_branch.replaceAll('/', '-'));

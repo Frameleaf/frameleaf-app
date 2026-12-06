@@ -748,7 +748,7 @@
     gap: var(--fl-space-3);
   }
   .beta {
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-control);
     background: var(--fl-accent-soft);
     /* The accent on its own soft fill; the text-on-accent colour is for a solid accent ground. */
@@ -787,7 +787,7 @@
   .stepper .done > span {
     border-color: var(--fl-accent);
     background: var(--fl-accent);
-    color: var(--fl-accent-text, #fff);
+    color: var(--fl-accent-text);
   }
   /* A heading reads above the bold row names under it: 16px over it, 8px under. */
   h3 {

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import {
   AccountEventAction,
   AssetType,
@@ -11,7 +11,7 @@ import {
 import { AssistantAction, AssistantActionItem } from 'src/repositories/assistant-action.repository.js';
 import { AssistantActionService } from 'src/services/assistant-action.service.js';
 import { emptyBulkResult } from 'src/utils/bulk-operation.js';
-import { factory } from 'test/small.factory.js';
+import { factory, newUuidV7 } from 'test/small.factory.js';
 
 // every album and tag in these tests is the person's own to write to
 vi.mock('src/utils/access.js', async (importOriginal) => ({
@@ -116,6 +116,10 @@ const setup = () => {
 
   const assistant = { requireAvailable: vi.fn().mockResolvedValue({}) };
   const operations = {
+    cancel: vi.fn((_auth: unknown, id: string): Promise<{ status: MediaOperationStatus }> => {
+      jobs.get(id)!.status = MediaOperationStatus.Cancelled;
+      return Promise.resolve({ status: MediaOperationStatus.Cancelled });
+    }),
     createBulk: vi.fn((_auth: unknown, dto: { action: MediaOperationBulkAction; assetIds: string[] }) => {
       const id = `job-${jobs.size + 1}`;
       jobs.set(id, {
@@ -179,6 +183,93 @@ const setup = () => {
   };
   const logger = { setContext: vi.fn(), debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
+  // FL-965: partners, item shares and movies
+  const partner = { id: factory.uuid(), name: 'Sam Rivera' };
+  const sharer = { id: factory.uuid(), name: 'Alex Kim' };
+  const partnerRepository = {
+    getAll: vi.fn(() =>
+      Promise.resolve([
+        { sharedById: auth.user.id, sharedBy: auth.user, sharedWithId: partner.id, sharedWith: partner },
+        { sharedById: sharer.id, sharedBy: sharer, sharedWithId: auth.user.id, sharedWith: auth.user },
+      ]),
+    ),
+  };
+  /** `${assetId}:${userId}` for every item share */
+  const shares = new Set<string>();
+  const itemShareRepository = {
+    getForAssets: vi.fn((_ownerId: string, ids: string[]) =>
+      Promise.resolve(
+        [...shares]
+          .map((share) => share.split(':'))
+          .filter(([assetId]) => ids.includes(assetId))
+          .map(([assetId, sharedWithId]) => ({ assetId, sharedWithId })),
+      ),
+    ),
+  };
+  const itemShares = {
+    share: vi.fn((_auth: unknown, { assetIds, userIds }: { assetIds: string[]; userIds: string[] }) => {
+      for (const assetId of assetIds) {
+        if (locked.has(assetId) || hidden.has(assetId)) {
+          return Promise.reject(new BadRequestException('Locked items cannot be shared'));
+        }
+        shares.add(`${assetId}:${userIds[0]}`);
+      }
+      return Promise.resolve({});
+    }),
+    unshare: vi.fn((caller: typeof auth, { assetIds, userIds }: { assetIds: string[]; userIds: string[] }) => {
+      // `requireOwnItems`: a session without the PIN does not own what is Locked
+      if (!caller.session?.hasElevatedPermission && assetIds.some((assetId) => locked.has(assetId))) {
+        return Promise.reject(new BadRequestException('Only your own items can be shared with people'));
+      }
+      for (const assetId of assetIds) {
+        shares.delete(`${assetId}:${userIds[0]}`);
+      }
+      return Promise.resolve({});
+    }),
+  };
+  const songs = [
+    { id: factory.uuid(), kind: 'audio', name: 'Summer Song.mp3', durationSeconds: 90 },
+    { id: factory.uuid(), kind: 'audio', name: 'Summer Song.m4a', durationSeconds: 90 },
+    { id: factory.uuid(), kind: 'audio', name: 'Lake.mp3', durationSeconds: 90 },
+  ];
+  const movies = {
+    getSongs: vi.fn((_auth: unknown, query: string) =>
+      Promise.resolve(songs.filter((song) => song.name.toLowerCase().includes(query.toLowerCase().split('.', 1)[0]))),
+    ),
+    create: vi.fn(() => {
+      const id = `movie-${jobs.size + 1}`;
+      jobs.set(id, { id, ownerId: auth.user.id, status: MediaOperationStatus.Queued, result: null });
+      return Promise.resolve({ id, status: MediaOperationStatus.Queued });
+    }),
+  };
+  type Project = { id: string; currentRevision: number; deletedAt: Date | null; createRequestKey?: string };
+  const projects = new Map<string, Project>();
+  const studioProjects = {
+    getByCreateRequestKey: vi.fn((_ownerId: string, key: string) =>
+      Promise.resolve(projects.values().find((project) => project.createRequestKey === key)),
+    ),
+  };
+  /** What the movie worker would have saved. */
+  const finishMovie = (jobId: string) => {
+    const project: Project = { id: newUuidV7(), currentRevision: 1, deletedAt: null };
+    projects.set(project.id, project);
+    Object.assign(jobs.get(jobId)!, {
+      status: MediaOperationStatus.Completed,
+      result: { projectId: project.id, revision: 1 },
+    });
+    return project;
+  };
+  const studio = {
+    requireOwnedProject: vi.fn((_auth: unknown, id: string) => {
+      const project = projects.get(id);
+      return project ? Promise.resolve(project) : Promise.reject(new NotFoundException());
+    }),
+    remove: vi.fn((_auth: unknown, id: string) => {
+      projects.get(id)!.deletedAt = new Date();
+      return Promise.resolve();
+    }),
+  };
+
   const sut = new AssistantActionService(
     logger as never,
     actions as never,
@@ -192,6 +283,12 @@ const setup = () => {
     assets as never,
     albums as never,
     tags as never,
+    itemShares as never,
+    itemShareRepository as never,
+    partnerRepository as never,
+    movies as never,
+    studio as never,
+    studioProjects as never,
   );
 
   /** What the bulk worker would have done for the last queued job. */
@@ -207,6 +304,14 @@ const setup = () => {
         }
         case MediaOperationBulkAction.Archive: {
           value.visibility = AssetVisibility.Archive;
+          break;
+        }
+        case MediaOperationBulkAction.MarkSensitive: {
+          locked.add(id);
+          break;
+        }
+        case MediaOperationBulkAction.UnmarkSensitive: {
+          locked.delete(id);
           break;
         }
         case MediaOperationBulkAction.AddToAlbum: {
@@ -248,6 +353,16 @@ const setup = () => {
     tagRepository,
     accountEvents,
     runJob,
+    partner,
+    sharer,
+    partnerRepository,
+    shares,
+    itemShares,
+    songs,
+    movies,
+    finishMovie,
+    projects,
+    studio,
   };
 };
 
@@ -792,6 +907,279 @@ describe(AssistantActionService.name, () => {
 
       expect(operations.createBulk).toHaveBeenCalledTimes(1);
       expect(skippedOf(response.undo!)).toEqual({ locked: 1 });
+    });
+  });
+
+  describe('move_to_locked', () => {
+    it('is proposed without the PIN, says it needs an unlock, and is never applied without one', async () => {
+      const { sut, auth, item, locked, rows, operations } = setup();
+      const photo = item();
+      const already = item();
+      locked.add(already.id);
+
+      const proposal = await sut.propose(auth, { tool: 'move_to_locked', assetIds: [photo.id, already.id] });
+      expect(proposal).toMatchObject({ kind: 'move_to_locked', total: 1, needsUnlock: true });
+      // the item that is Locked already is counted, never named, to a session without the PIN
+      expect(skippedOf(proposal)).toEqual({ locked: 1 });
+      expect(proposal.skipped[0].sampleAssetIds).toEqual([]);
+
+      await expect(sut.apply(auth, proposal.id)).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(rows.get(proposal.id)!.status).toBe('proposed');
+      expect(operations.createBulk).not.toHaveBeenCalled();
+      expect(locked.has(photo.id)).toBe(false);
+    });
+
+    it('locks from an unlocked session, and hides what it locked from a session without the PIN', async () => {
+      const { sut, auth, item, locked, operations, runJob } = setup();
+      auth.session!.hasElevatedPermission = true;
+      const photo = item();
+
+      const proposal = await sut.propose(auth, { tool: 'move_to_locked', assetIds: [photo.id] });
+      expect(proposal.needsUnlock).toBe(false);
+      const applied = await sut.apply(auth, proposal.id);
+      expect(operations.createBulk).toHaveBeenCalledWith(
+        auth,
+        expect.objectContaining({ action: MediaOperationBulkAction.MarkSensitive, assetIds: [photo.id] }),
+      );
+      runJob();
+      expect(locked.has(photo.id)).toBe(true);
+      expect(applied).toMatchObject({ status: 'applied', sampleAssetIds: [photo.id], canUndo: true });
+
+      auth.session!.hasElevatedPermission = false;
+      const { actions } = await sut.getAll(auth, {});
+      expect(actions[0]).toMatchObject({ total: 1, sampleAssetIds: [], needsUnlock: true });
+    });
+
+    it('undoes only from an unlocked session, unlocking what is still Locked', async () => {
+      const { sut, auth, item, locked, operations, runJob, rows } = setup();
+      auth.session!.hasElevatedPermission = true;
+      const kept = item();
+      const unlockedSince = item();
+      const proposal = await sut.propose(auth, { tool: 'move_to_locked', assetIds: [kept.id, unlockedSince.id] });
+      await sut.apply(auth, proposal.id);
+      runJob();
+      locked.delete(unlockedSince.id);
+
+      auth.session!.hasElevatedPermission = false;
+      await expect(sut.undo(auth, proposal.id)).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(rows.get(proposal.id)!.status).toBe('applied');
+
+      auth.session!.hasElevatedPermission = true;
+      const undone = await sut.undo(auth, proposal.id);
+      expect(operations.createBulk).toHaveBeenLastCalledWith(
+        auth,
+        expect.objectContaining({ action: MediaOperationBulkAction.UnmarkSensitive, assetIds: [kept.id] }),
+      );
+      runJob();
+      expect(locked.has(kept.id)).toBe(false);
+      expect(undone.undo).toMatchObject({ restored: 1 });
+      expect(skippedOf(undone.undo!)).toEqual({ changed_since: 1 });
+    });
+  });
+
+  describe('share_with', () => {
+    it('shares with a partner by name, either way round, and refuses anyone else', async () => {
+      const { sut, auth, item, partner, sharer } = setup();
+      const photo = item();
+
+      await expect(
+        sut.propose(auth, { tool: 'share_with', arguments: { person: 'sam rivera' }, assetIds: [photo.id] }),
+      ).resolves.toMatchObject({ kind: 'share_with', sharedWith: partner.name, total: 1 });
+      await expect(
+        sut.propose(auth, { tool: 'share_with', arguments: { person: sharer.name }, assetIds: [photo.id] }),
+      ).resolves.toMatchObject({ sharedWith: sharer.name });
+      await expect(
+        sut.propose(auth, { tool: 'share_with', arguments: { person: 'A Stranger' }, assetIds: [photo.id] }),
+      ).rejects.toThrow('No partner of yours has that name');
+      await expect(sut.propose(auth, { tool: 'share_with', assetIds: [photo.id] })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('never shares a Locked or rule-hidden item, and leaves out what is shared already', async () => {
+      const { sut, auth, item, locked, hidden, partner, shares, itemShares } = setup();
+      const photo = item();
+      const secret = item();
+      const ruleHidden = item();
+      const sharedBefore = item();
+      locked.add(secret.id);
+      hidden.add(ruleHidden.id);
+      shares.add(`${sharedBefore.id}:${partner.id}`);
+
+      const proposal = await sut.propose(auth, {
+        tool: 'share_with',
+        arguments: { person: partner.name },
+        assetIds: [photo.id, secret.id, ruleHidden.id, sharedBefore.id],
+      });
+      expect(skippedOf(proposal)).toEqual({ locked: 2, already_done: 1 });
+
+      const applied = await sut.apply(auth, proposal.id);
+      expect(itemShares.share).toHaveBeenCalledTimes(1);
+      expect(itemShares.share).toHaveBeenCalledWith(auth, { assetIds: [photo.id], userIds: [partner.id] });
+      expect(applied).toMatchObject({ status: 'applied', total: 1, mediaOperationId: null });
+      expect([...shares]).toEqual([`${sharedBefore.id}:${partner.id}`, `${photo.id}:${partner.id}`]);
+    });
+
+    it('stays proposed when the share is refused, and refuses a person who is no longer a partner', async () => {
+      const { sut, auth, item, partner, itemShares, rows, partnerRepository } = setup();
+      const proposal = await sut.propose(auth, {
+        tool: 'share_with',
+        arguments: { person: partner.name },
+        assetIds: [item().id],
+      });
+      itemShares.share.mockRejectedValueOnce(new BadRequestException('refused'));
+      await expect(sut.apply(auth, proposal.id)).rejects.toThrow('refused');
+      expect(rows.get(proposal.id)!.status).toBe('proposed');
+
+      const second = await sut.propose(auth, {
+        tool: 'share_with',
+        arguments: { person: partner.name },
+        assetIds: [item().id],
+      });
+      partnerRepository.getAll.mockResolvedValueOnce([]);
+      await expect(sut.apply(auth, second.id)).rejects.toThrow('no longer your partner');
+    });
+
+    it('undo asks for the PIN when a shared item was Locked since', async () => {
+      const { sut, auth, item, partner, shares, locked, rows } = setup();
+      const photo = item();
+      const proposal = await sut.propose(auth, {
+        tool: 'share_with',
+        arguments: { person: partner.name },
+        assetIds: [photo.id],
+      });
+      await sut.apply(auth, proposal.id);
+      locked.add(photo.id);
+
+      await expect(sut.undo(auth, proposal.id)).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(rows.get(proposal.id)!.status).toBe('applied');
+
+      auth.session!.hasElevatedPermission = true;
+      await expect(sut.undo(auth, proposal.id)).resolves.toMatchObject({ undo: { restored: 1 } });
+      expect(shares.size).toBe(0);
+    });
+
+    it('undo removes only the shares the change added', async () => {
+      const { sut, auth, item, partner, shares, itemShares } = setup();
+      const photo = item();
+      const unsharedSince = item();
+      const sharedBefore = item();
+      shares.add(`${sharedBefore.id}:${partner.id}`);
+      const proposal = await sut.propose(auth, {
+        tool: 'share_with',
+        arguments: { person: partner.name },
+        assetIds: [photo.id, unsharedSince.id, sharedBefore.id],
+      });
+      await sut.apply(auth, proposal.id);
+      shares.delete(`${unsharedSince.id}:${partner.id}`);
+
+      const undone = await sut.undo(auth, proposal.id);
+      expect(itemShares.unshare).toHaveBeenCalledWith(auth, { assetIds: [photo.id], userIds: [partner.id] });
+      expect([...shares]).toEqual([`${sharedBefore.id}:${partner.id}`]);
+      expect(undone.undo).toMatchObject({ restored: 1 });
+      expect(skippedOf(undone.undo!)).toEqual({ changed_since: 1 });
+    });
+  });
+
+  describe('make_movie', () => {
+    it('makes a movie from the items, cut to a song named exactly', async () => {
+      const { sut, auth, item, songs, movies } = setup();
+      const photo = item();
+      const video = item({ type: AssetType.Video });
+
+      const proposal = await sut.propose(auth, {
+        tool: 'make_movie',
+        arguments: { title: 'Summer', song: 'summer song.mp3' },
+        assetIds: [photo.id, video.id],
+      });
+      expect(proposal).toMatchObject({ kind: 'make_movie', movieTitle: 'Summer', total: 2, studioProjectId: null });
+      expect(movies.create).not.toHaveBeenCalled();
+
+      const applied = await sut.apply(auth, proposal.id);
+      expect(movies.create).toHaveBeenCalledWith(auth, {
+        assetIds: [photo.id, video.id],
+        lengthSeconds: 60,
+        music: 'song',
+        songAssetId: songs[0].id,
+        title: 'Summer',
+      });
+      expect(applied.mediaOperationId).toBe('movie-1');
+
+      await expect(
+        sut.propose(auth, { tool: 'make_movie', arguments: { song: 'Unknown tune' }, assetIds: [photo.id] }),
+      ).rejects.toThrow('No song in your library has that name');
+      // without its extension a name is enough when only one song has it
+      await expect(
+        sut.propose(auth, { tool: 'make_movie', arguments: { song: 'lake' }, assetIds: [photo.id] }),
+      ).resolves.toMatchObject({ kind: 'make_movie' });
+      await expect(
+        sut.propose(auth, { tool: 'make_movie', arguments: { song: 'Summer Song' }, assetIds: [photo.id] }),
+      ).rejects.toThrow('More than one song has that name');
+    });
+
+    it('makes music for it when no song is named, and names the project once it is made', async () => {
+      const { sut, auth, item, movies, finishMovie } = setup();
+      const proposal = await sut.propose(auth, { tool: 'make_movie', assetIds: [item().id] });
+      await sut.apply(auth, proposal.id);
+      expect(movies.create).toHaveBeenCalledWith(auth, expect.objectContaining({ music: 'generated', mood: 'warm' }));
+
+      const project = finishMovie('movie-1');
+      const { actions } = await sut.getAll(auth, {});
+      expect(actions[0]).toMatchObject({ studioProjectId: project.id, movieTitle: null });
+    });
+
+    it('needs an API key with every permission', async () => {
+      const { sut, item } = setup();
+      const auth = factory.auth({ apiKey: { permissions: [Permission.AssetRead, Permission.AssetShare] } });
+      await expect(sut.propose(auth, { tool: 'make_movie', assetIds: [item().id] })).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('undo stops a movie still being made, and trashes the empty project it began', async () => {
+      const { sut, auth, item, jobs, projects } = setup();
+      const proposal = await sut.propose(auth, { tool: 'make_movie', assetIds: [item().id] });
+      await sut.apply(auth, proposal.id);
+      const begun = { id: newUuidV7(), currentRevision: 0, deletedAt: null, createRequestKey: 'studio-movie:movie-1' };
+      projects.set(begun.id, begun);
+
+      const undone = await sut.undo(auth, proposal.id);
+      expect(jobs.get('movie-1')!.status).toBe(MediaOperationStatus.Cancelled);
+      expect(undone.undo).toMatchObject({ movieRemoved: true });
+      expect(begun.deletedAt).not.toBeNull();
+    });
+
+    it('undo trashes a movie that finished while it was being stopped', async () => {
+      const { sut, auth, item, finishMovie, operations } = setup();
+      const proposal = await sut.propose(auth, { tool: 'make_movie', assetIds: [item().id] });
+      await sut.apply(auth, proposal.id);
+      let made: { deletedAt: Date | null } | undefined;
+      operations.cancel.mockImplementationOnce((_auth: unknown, id: string) => {
+        made = finishMovie(id);
+        return Promise.resolve({ status: MediaOperationStatus.Completed });
+      });
+
+      await expect(sut.undo(auth, proposal.id)).resolves.toMatchObject({ undo: { movieRemoved: true } });
+      expect(made!.deletedAt).not.toBeNull();
+    });
+
+    it('undo moves an unedited movie to the Studio trash and keeps an edited one', async () => {
+      const { sut, auth, item, finishMovie, studio } = setup();
+      const first = await sut.propose(auth, { tool: 'make_movie', assetIds: [item().id] });
+      await sut.apply(auth, first.id);
+      const unedited = finishMovie('movie-1');
+      await expect(sut.undo(auth, first.id)).resolves.toMatchObject({ undo: { movieRemoved: true } });
+      expect(studio.remove).toHaveBeenCalledWith(auth, unedited.id);
+      expect(unedited.deletedAt).not.toBeNull();
+
+      const second = await sut.propose(auth, { tool: 'make_movie', assetIds: [item().id] });
+      await sut.apply(auth, second.id);
+      const edited = finishMovie('movie-2');
+      edited.currentRevision = 2;
+      const undone = await sut.undo(auth, second.id);
+      expect(undone.undo).toMatchObject({ movieRemoved: false });
+      expect(skippedOf(undone.undo!)).toEqual({ edited_since: 1 });
+      expect(edited.deletedAt).toBeNull();
     });
   });
 

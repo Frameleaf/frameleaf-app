@@ -186,8 +186,8 @@
   /* The prototype's `.qw-keep`, `.qw-rules`, `.qw-example`, `.qw-copies` (settings-v2/quick-wins.css). */
   .keep {
     display: grid;
-    gap: 16px;
-    padding: 20px 0;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-5) 0;
     border-top: 1px solid var(--fl-border);
   }
   .heading {
@@ -195,14 +195,14 @@
     flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px 24px;
+    gap: var(--fl-space-3) var(--fl-space-6);
   }
   .heading > div {
     flex: 1 1 360px;
   }
   .heading p,
   .example p {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.5;
@@ -213,12 +213,12 @@
   .body {
     display: grid;
     grid-template-columns: minmax(0, 1.3fr) minmax(260px, 0.7fr);
-    gap: 24px;
+    gap: var(--fl-space-6);
     align-items: start;
   }
   .rules {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -226,9 +226,9 @@
   .rules li {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 56px;
-    padding: 8px 8px 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-2) var(--fl-space-2) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
@@ -259,7 +259,7 @@
   .text {
     display: grid;
     flex: 1;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .text small,
@@ -270,12 +270,12 @@
   .move {
     display: flex;
     flex: none;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .example {
     display: grid;
-    gap: 12px;
-    padding: 20px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-5);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
@@ -292,15 +292,15 @@
     display: grid;
     /* Two side by side where each has room for its file name, else one under the other. */
     grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .copy {
     display: grid;
     align-content: start;
     justify-items: start;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-width: 0;
-    padding: 12px;
+    padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     overflow-wrap: anywhere;

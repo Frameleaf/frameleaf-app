@@ -256,7 +256,7 @@
   }
   .pv-password-error :global(svg) {
     flex-shrink: 0;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
   }
   /* Above `.pv-password-card p`, which mutes the body text. */
   .pv-password-card .pv-password-error {

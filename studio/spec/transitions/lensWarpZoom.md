@@ -6,7 +6,7 @@
 | Directions | none |
 | Duration (frames) | default 24, min 8, max 72 (editor) |
 | Route | GPU, single fragment pass |
-| HDR | refused [T5] |
+| HDR | encoded [T7] |
 
 ## What it does
 A lens punch-through: the outgoing clip zooms in with barrel distortion and a zoom blur, the incoming clip arrives zoomed and pin-cushioned and settles to normal, with a red/blue split, a vignette and a thin cool light ring expanding from the zoom centre. The clips swap in the middle third.
@@ -56,6 +56,9 @@ Every sample position is clamped to the frame (inside ZBLUR and in the two chrom
 
 ## Alpha
 Ring light is added to premultiplied RGB without changing α (discarded where α = 0, amplified where 0 < α < 1); vignette scales premultiplied RGB only. Output converted to straight alpha per [T2].
+
+## HDR
+Renders in an HDR project by the encoded route, T7: the arithmetic above on the premultiplied extended sRGB encoding of the linear clips, with no SDR clamp and its constants and colours in their display-encoded meaning; the straight result is decoded with SRGB⁻¹ and limited to ±65504, coverage is rounded to binary16, and p ≤ 0 and p ≥ 1 draw A and B exactly. The zoom blur, channel split, vignette and light ring act on the encoding: the vignette scales encoded values and the ring is added to them.
 
 ## Notes
 - Endpoints (SDR float route): p = 0: zA = 1, κ = β = 0, reveal = 0, env = 0 → A. p = 1: reveal = 1, zB = 1, κ, β ≈ 0 (sin(π) residual) → B. Both endpoints are identity up to binary32 rounding.

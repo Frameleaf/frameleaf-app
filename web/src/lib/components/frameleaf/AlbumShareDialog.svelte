@@ -37,6 +37,7 @@
     type SharedSpaceMemberResponseDto,
     type UserResponseDto,
   } from '@frameleaf/sdk';
+  import { findUserByAddress, withAddressMatch } from '$lib/utils/user-address-search';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
     mdiAccountPlusOutline,
@@ -173,6 +174,16 @@
     ),
   );
 
+  // FL-1871: an address typed in full is looked up on the server; the list itself has no addresses.
+  $effect(() => {
+    const typed = needle;
+    void findUserByAddress(typed).then((found) => {
+      if (found && typed === needle) {
+        candidates = withAddressMatch(candidates, found);
+      }
+    });
+  });
+
   const kindLabel = $derived(
     album.kind === AlbumKind.Collection
       ? $t('frameleaf_album_kind_collection')
@@ -194,7 +205,7 @@
     }
     loading = true;
     try {
-      candidates = (await searchUsers()).filter((user) => user.id !== currentUserId);
+      candidates = (await searchUsers({})).filter((user) => user.id !== currentUserId);
     } catch {
       candidates = [];
     } finally {

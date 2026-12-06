@@ -152,7 +152,7 @@
   .siblings :global(.menu-root > button) {
     min-width: 0;
     min-height: 32px;
-    padding: 0 9px 0 2px;
+    padding: 0 var(--fl-space-3) 0 var(--fl-space-half);
     border: 0;
     border-radius: 0 var(--fl-radius-pill) var(--fl-radius-pill) 0;
     background: none;

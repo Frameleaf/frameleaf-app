@@ -403,8 +403,8 @@
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px 24px 12px 12px;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-6) var(--fl-space-3) var(--fl-space-3);
     border-bottom: 1px solid var(--fl-border);
     background: var(--fl-panel);
   }
@@ -421,8 +421,8 @@
   .tools button {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 12px;
+    gap: var(--fl-space-2);
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
@@ -430,7 +430,7 @@
     white-space: nowrap;
   }
   .bar > button.icon {
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
   }
   .bar > button.primary {
     border-color: var(--fl-accent);
@@ -441,15 +441,15 @@
   .tools {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-1);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-canvas);
   }
   .tools button {
     min-height: 32px;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     border-color: transparent;
     background: transparent;
   }
@@ -464,7 +464,7 @@
   .gap {
     width: 1px;
     height: 20px;
-    margin: 0 8px;
+    margin: 0 var(--fl-space-2);
     background: var(--fl-border);
   }
   .stage {
@@ -472,7 +472,7 @@
     display: grid;
     place-items: center;
     min-height: 0;
-    padding: 24px;
+    padding: var(--fl-space-6);
     overflow: hidden;
   }
   .hidden-note {
@@ -481,7 +481,7 @@
     left: 50%;
     translate: -50% 0;
     margin: 0;
-    padding: 8px 12px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
     color: var(--fl-muted);
@@ -489,17 +489,17 @@
   .side {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--fl-space-4);
     min-height: 0;
     overflow: auto;
-    padding: 24px;
+    padding: var(--fl-space-6);
     border-inline-start: 1px solid var(--fl-border);
     background: var(--fl-panel);
   }
   h2 {
     display: flex;
     align-items: baseline;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     font-size: 15px;
     font-weight: 600;
@@ -518,7 +518,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     margin: 0;
     color: var(--fl-danger, var(--fl-warning));
   }
@@ -529,8 +529,8 @@
   .keys dl {
     display: grid;
     grid-template-columns: 120px 1fr;
-    gap: 8px 12px;
-    margin: 12px 0 0;
+    gap: var(--fl-space-2) var(--fl-space-3);
+    margin: var(--fl-space-3) 0 0;
   }
   .keys dt {
     color: var(--fl-muted);

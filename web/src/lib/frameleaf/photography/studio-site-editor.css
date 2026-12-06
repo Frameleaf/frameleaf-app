@@ -1,14 +1,14 @@
 /* FL-702 website editor (FL-701 design): live preview beside one inspector. */
 .sse-inspector {
   border: 1px solid var(--fl-border);
-  border-radius: var(--fl-radius-card, 12px);
+  border-radius: var(--fl-radius-card);
   background: var(--fl-panel);
 }
 .sse-body {
-  padding: 18px;
+  padding: var(--fl-space-5);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--fl-space-4);
 }
 .phd .sse-body h2 {
   font-size: 14px;
@@ -18,14 +18,14 @@
 .sse-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--fl-space-2);
   font-size: 12px;
   color: var(--fl-muted);
 }
 .sse-field > :is(input, select, textarea),
 .sse-package :is(input, textarea) {
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--fl-space-2) var(--fl-space-3);
   font: inherit;
   font-size: 13px;
   color: var(--fl-text);
@@ -45,19 +45,19 @@
   color: var(--fl-muted);
 }
 .sse-field input[aria-invalid='true'] {
-  border-color: #c4473d;
+  border-color: var(--fl-danger);
 }
 .sse-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--fl-space-3);
   flex-wrap: wrap;
 }
 .sse-switch {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--fl-space-3);
   font-size: 13px;
   color: var(--fl-text);
 }
@@ -103,17 +103,17 @@
 }
 .sse-notice {
   font-size: 12px;
-  padding: 10px 12px;
+  padding: var(--fl-space-3);
   border-radius: 8px;
   background: color-mix(in srgb, var(--fl-accent) 12%, transparent);
   color: var(--fl-text);
 }
 .sse-notice[role='alert'] {
-  background: color-mix(in srgb, #c4473d 14%, transparent);
+  background: color-mix(in srgb, var(--fl-danger) 14%, transparent);
 }
 .sse-consent {
   display: flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: flex-start;
   font-size: 12px;
   color: var(--fl-text);
@@ -124,20 +124,20 @@
 .sse {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 24px;
+  gap: var(--fl-space-6);
   align-items: start;
 }
 .sse-stage {
   min-width: 0;
   display: grid;
-  gap: 12px;
+  gap: var(--fl-space-3);
   position: sticky;
   top: 0;
 }
 .sse-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .sse-bar .grow {
   flex: 1;
@@ -145,8 +145,8 @@
 .sse-address {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-2) var(--fl-space-3);
   border-radius: 999px;
   background: var(--fl-panel);
   border: 1px solid var(--fl-border);
@@ -162,15 +162,15 @@
   min-height: 520px;
   overflow: auto;
   border: 1px solid var(--fl-border);
-  border-radius: var(--fl-radius-card, 12px);
-  background: #fff;
+  border-radius: var(--fl-radius-card);
+  background: #fff; /* fl-tokens-allow: the website preview shows the studio site on its own page colour */
 }
 .sse-frame.is-phone {
   width: 390px;
   max-width: 100%;
   margin: 0 auto;
   border-radius: 36px;
-  border: 10px solid #1d1f1e;
+  border: 10px solid var(--fl-viewer-raised);
   height: min(calc(100dvh - 210px), 800px);
 }
 .sse-inspector {
@@ -182,8 +182,8 @@
   top: 0;
   z-index: 1;
   display: flex;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: var(--fl-space-1);
+  padding: var(--fl-space-3);
   background: var(--fl-panel);
   border-bottom: 1px solid var(--fl-border);
 }
@@ -194,7 +194,7 @@
   color: var(--fl-muted);
   font: inherit;
   font-size: 12px;
-  padding: 7px 4px;
+  padding: var(--fl-space-2) var(--fl-space-1);
   border-radius: 7px;
   cursor: pointer;
 }
@@ -223,7 +223,7 @@
 .sse-templates {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--fl-space-3);
 }
 .sse-template {
   position: relative;
@@ -231,7 +231,7 @@
 }
 .sse-template > button {
   display: grid;
-  gap: 2px;
+  gap: var(--fl-space-half);
   text-align: start;
   border: 0;
   background: none;
@@ -250,7 +250,7 @@
   outline: none;
 }
 .sse-template > button:focus-visible::after {
-  outline: 2px solid var(--fl-accent, #577059);
+  outline: 2px solid var(--fl-accent);
   outline-offset: 4px;
 }
 .sse-template-view {
@@ -260,7 +260,7 @@
   overflow: hidden;
   border-radius: 8px;
   outline: 1px solid var(--fl-border);
-  margin-bottom: 6px;
+  margin-bottom: var(--fl-space-2);
 }
 .sse-template-view > .ss {
   position: absolute;
@@ -272,7 +272,7 @@
   pointer-events: none;
 }
 .sse-template[data-selected] .sse-template-view {
-  outline: 2px solid var(--fl-accent, #577059);
+  outline: 2px solid var(--fl-accent);
   outline-offset: 2px;
 }
 .sse-template strong {
@@ -287,19 +287,19 @@
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
   font-size: 12px;
 }
 .sse-choice legend {
   color: var(--fl-muted);
-  margin-bottom: 6px;
+  margin-bottom: var(--fl-space-2);
 }
 /* fieldset: outranks the workspace's `.phd label` (a field over its control), which stacked each radio over
    its words and centred them. */
 fieldset.sse-choice label {
   display: flex;
   flex-direction: row;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: center;
   color: var(--fl-text);
 }
@@ -315,7 +315,7 @@ fieldset.sse-choice label {
 .sse-photo-pick {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .sse-cover-pick button,
 .sse-photo-pick button {
@@ -331,7 +331,7 @@ fieldset.sse-choice label {
 .sse-cover-pick button[aria-pressed='true'],
 .sse-photo-pick button[aria-pressed='true'] {
   opacity: 1;
-  outline: 2px solid var(--fl-accent, #577059);
+  outline: 2px solid var(--fl-accent);
   outline-offset: 2px;
 }
 .sse-cover-pick img,
@@ -348,8 +348,8 @@ fieldset.sse-choice label {
   min-width: 20px;
   height: 20px;
   border-radius: 10px;
-  background: var(--fl-accent, #577059);
-  color: #fff;
+  background: var(--fl-accent);
+  color: var(--fl-accent-text);
   font-size: 11px;
   display: grid;
   place-items: center;
@@ -361,14 +361,14 @@ fieldset.sse-choice label {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .sse-sections li {
   display: grid;
   grid-template-columns: 16px 16px minmax(0, 1fr) auto auto auto;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-2) var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: 9px;
   font-size: 12px;
@@ -382,18 +382,18 @@ fieldset.sse-choice label {
 }
 .sse-sections .button {
   min-height: 28px;
-  padding: 4px;
+  padding: var(--fl-space-1);
 }
 .sse-collection-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .sse-collection-list > button:not(.button) {
   display: inline-flex;
-  gap: 8px;
+  gap: var(--fl-space-2);
   align-items: center;
-  padding: 6px 12px;
+  padding: var(--fl-space-2) var(--fl-space-3);
   border-radius: 999px;
   border: 1px solid var(--fl-border);
   background: none;
@@ -411,13 +411,13 @@ fieldset.sse-choice label {
 }
 .sse-package {
   display: grid;
-  gap: 8px;
-  padding-bottom: 12px;
+  gap: var(--fl-space-2);
+  padding-bottom: var(--fl-space-3);
   border-bottom: 1px solid var(--fl-border);
 }
 .sse-package :where(input, textarea) {
   width: 100%;
-  padding: 8px 9px;
+  padding: var(--fl-space-2) var(--fl-space-3);
   font-size: 12px;
 }
 .sse-prefix {
@@ -428,34 +428,34 @@ fieldset.sse-choice label {
   overflow: hidden;
 }
 .sse-prefix span {
-  padding: 8px 0 8px 9px;
+  padding: var(--fl-space-2) 0 var(--fl-space-2) var(--fl-space-3);
   color: var(--fl-muted);
 }
 .sse-prefix input {
   border: 0;
   flex: 1;
   min-width: 0;
-  padding: 8px 9px 8px 0;
+  padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-2) 0;
   font-size: 12px;
 }
 .phw-field input[aria-invalid='true'] {
-  border-color: #c4473d;
+  border-color: var(--fl-danger);
 }
 .sse-serp {
   display: grid;
-  gap: 2px;
-  padding: 12px;
+  gap: var(--fl-space-half);
+  padding: var(--fl-space-3);
   border-radius: 9px;
-  background: #fff;
-  color: #202124;
+  background: #fff; /* fl-tokens-allow: imitates a search result and a link preview card */
+  color: #202124; /* fl-tokens-allow: imitates a search result and a link preview card */
   font-family: Arial, sans-serif;
 }
 .sse-serp small {
-  color: #4d5156;
+  color: #4d5156; /* fl-tokens-allow: imitates a search result and a link preview card */
   font-size: 11px;
 }
 .sse-serp strong {
-  color: #1a0dab;
+  color: #1a0dab; /* fl-tokens-allow: imitates a search result and a link preview card */
   font-weight: 400;
   font-size: 15px;
 }
@@ -463,14 +463,14 @@ fieldset.sse-choice label {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
-  color: #4d5156;
+  color: #4d5156; /* fl-tokens-allow: imitates a search result and a link preview card */
 }
 .sse-share {
   display: grid;
   border-radius: 12px;
   overflow: hidden;
-  background: #e9e9eb;
-  color: #1d1d1f;
+  background: #e9e9eb; /* fl-tokens-allow: imitates a search result and a link preview card */
+  color: #1d1d1f; /* fl-tokens-allow: imitates a search result and a link preview card */
 }
 .sse-share img {
   aspect-ratio: 1.91 / 1;
@@ -479,24 +479,24 @@ fieldset.sse-choice label {
 }
 .sse-share span {
   display: grid;
-  padding: 8px 12px;
+  padding: var(--fl-space-2) var(--fl-space-3);
   font-size: 12px;
 }
 .sse-share small {
-  color: #6e6e73;
+  color: #6e6e73; /* fl-tokens-allow: imitates a search result and a link preview card */
 }
 .sse-inquiries {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--fl-space-2);
   font-size: 12px;
 }
 .sse-inquiries li {
   display: grid;
-  gap: 2px;
-  padding: 10px;
+  gap: var(--fl-space-half);
+  padding: var(--fl-space-3);
   border: 1px solid var(--fl-border);
   border-radius: 9px;
 }
@@ -520,7 +520,7 @@ fieldset.sse-choice label {
 .sse-save-state {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
   font-size: 12px;
   color: var(--fl-muted);
   white-space: nowrap;
@@ -536,8 +536,8 @@ fieldset.sse-choice label {
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 24px;
-  background: var(--fl-bg, #111);
+  padding: var(--fl-space-6);
+  background: var(--fl-viewer-canvas);
 }
 .sse-fullscreen:fullscreen > .sse-frame:not(.is-phone) {
   width: 100%;
@@ -551,7 +551,7 @@ fieldset.sse-choice label {
 .sse-state {
   display: grid;
   justify-items: start;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .sse-state p {
   margin: 0;

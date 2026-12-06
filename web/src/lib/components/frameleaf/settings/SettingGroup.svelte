@@ -93,10 +93,10 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--fl-space-4);
     width: 100%;
     min-height: 48px;
-    padding: 12px 0;
+    padding: var(--fl-space-3) 0;
     text-align: start;
     color: var(--fl-text);
     background: transparent;
@@ -115,13 +115,13 @@
   .heading {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fl-space-1);
     min-width: 0;
   }
   .title-line {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     font-size: 14px;
     font-weight: 550;
   }
@@ -149,8 +149,8 @@
     }
   }
   .panel {
-    margin: 0 0 12px;
-    padding: 0 0 0 14px;
+    margin: 0 0 var(--fl-space-3);
+    padding: 0 0 0 var(--fl-space-4);
     border-inline-start: 2px solid var(--fl-border);
   }
 </style>

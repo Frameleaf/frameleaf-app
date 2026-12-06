@@ -1273,7 +1273,7 @@
   .row-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .more {
     padding: 0.5rem 0.75rem;

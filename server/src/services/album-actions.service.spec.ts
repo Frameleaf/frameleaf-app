@@ -122,11 +122,11 @@ describe(AlbumActionsService.name, () => {
       expect(mocks.album.removeAssetIds).toHaveBeenCalledWith(sourceId, [assetA]);
     });
 
-    it('takes a photo already in the target out of this album only', async () => {
+    it('takes a photo already in the target out of this album only, and says it was there already', async () => {
       memberships({ [sourceId]: [assetA], [targetId]: [assetA] });
 
       await expect(sut.moveAssets(auth, sourceId, { targetAlbumId: targetId, assetIds: [assetA] })).resolves.toEqual([
-        { id: assetA, success: true },
+        { id: assetA, success: true, error: BulkIdErrorReason.DUPLICATE },
       ]);
       expect(mocks.album.addAssetIds).toHaveBeenCalledWith(targetId, []);
       expect(mocks.album.removeAssetIds).toHaveBeenCalledWith(sourceId, [assetA]);

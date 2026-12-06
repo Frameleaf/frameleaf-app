@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import AutoStackQuestion from '$lib/components/frameleaf/AutoStackQuestion.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import LibraryNextSteps from '$lib/components/frameleaf/LibraryNextSteps.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
@@ -82,6 +83,8 @@
     <!-- Once, after first-run setup: where Library Care, Cloud backup and Activity are. -->
     {#if !area}
       <LibraryNextSteps />
+      <!-- FL-953: once, for an account from before automatic stacking -->
+      <AutoStackQuestion />
     {/if}
     {#if area}
       <div class="flex items-center gap-2 px-2 pt-4 text-(--fl-text)">

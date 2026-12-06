@@ -113,6 +113,7 @@ import { AssetVideoFingerprintTable } from 'src/schema/tables/asset-video-finger
 import { AssetViewTable } from 'src/schema/tables/asset-view.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { AssistantActionTable } from 'src/schema/tables/assistant-action.table.js';
+import { AutoStackExclusionTable } from 'src/schema/tables/auto-stack-exclusion.table.js';
 import { BackupDeviceTable, BackupReconciliationTable } from 'src/schema/tables/backup-device.table.js';
 import { BackupRestoreReportTable } from 'src/schema/tables/backup-restore-report.table.js';
 import { BookmarkTagTable } from 'src/schema/tables/bookmark-tag.table.js';
@@ -474,6 +475,7 @@ export class ImmichDatabase {
     BookmarkTable,
     AlbumBookmarkTable,
     AlbumRecentUseTable,
+    AutoStackExclusionTable,
     AlbumChangeRunTable,
     AlbumChangeTable,
     AlbumCleanupApplyTable,

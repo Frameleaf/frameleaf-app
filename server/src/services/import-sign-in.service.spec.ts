@@ -28,8 +28,14 @@ describe(ImportSignInService.name, () => {
   let revoke: Mock<(credentials: Record<string, unknown>) => Promise<void>>;
 
   beforeEach(() => {
-    repository = { create: vi.fn(), update: vi.fn(), get: vi.fn() };
-    broker = { availability: vi.fn(), start: vi.fn(), finish: vi.fn() };
+    repository = { create: vi.fn(), update: vi.fn(), get: vi.fn(), addRoots: vi.fn() };
+    broker = {
+      availability: vi.fn(),
+      start: vi.fn(),
+      finish: vi.fn(),
+      startPick: vi.fn(),
+      finishPick: vi.fn(),
+    };
     revoke = vi.fn<(credentials: Record<string, unknown>) => Promise<void>>().mockResolvedValue(undefined);
     sut = new ImportSignInService(
       { setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never,
@@ -57,11 +63,13 @@ describe(ImportSignInService.name, () => {
     });
   });
 
-  afterEach(() => unregisterRemoteSource('dropbox'));
+  afterEach(() => {
+    unregisterRemoteSource('dropbox');
+    unregisterRemoteSource('google-drive');
+  });
 
-  it('answers the picker settings of a provider that has them, and null otherwise', async () => {
-    broker.availability.mockResolvedValue({ available: true, reason: null });
-    await expect(sut.availability('dropbox')).resolves.toEqual({ available: true, reason: null, picker: null });
+  const pickAccessToken = vi.fn().mockResolvedValue('picker-access');
+  const registerGoogle = () =>
     registerRemoteSource({
       provider: 'google-drive',
       credentials: () => ({}),
@@ -69,14 +77,136 @@ describe(ImportSignInService.name, () => {
       signIn: {
         service: 'google-drive',
         label: 'Google Drive',
-        account: () => Promise.resolve({ id: 'p', name: 'Sam' }),
-        picker: () => ({ apiKey: 'browser-key', appId: '123' }),
+        account: () => Promise.resolve({ id: 'perm-1', name: 'Sam' }),
+        pick: { accessToken: pickAccessToken },
       },
     });
-    await expect(sut.availability('google-drive')).resolves.toMatchObject({
-      picker: { apiKey: 'browser-key', appId: '123' },
+
+  it('says whether a provider is chosen in its own picker', async () => {
+    broker.availability.mockResolvedValue({ available: true, reason: null });
+    await expect(sut.availability('dropbox')).resolves.toEqual({
+      available: true,
+      reason: null,
+      picks: false,
+      picker: null,
     });
-    unregisterRemoteSource('google-drive');
+    registerGoogle();
+    await expect(sut.availability('google-drive')).resolves.toEqual({
+      available: true,
+      reason: null,
+      picks: true,
+      picker: null,
+    });
+  });
+
+  describe('choosing in the provider’s own window (FL-974)', () => {
+    const roots = ['folder-a'];
+    const owned = async () => ({
+      id: connectionId,
+      ownerId,
+      provider: 'google-drive',
+      roots: [...roots],
+      sealedCredentials: await sealImportCredentials(seal as never, connectionId, {
+        refreshToken: 'refresh-secret',
+        accountId: 'perm-1',
+      }),
+    });
+
+    beforeEach(() => registerGoogle());
+
+    it('starts Cloud’s picker with a current access token and answers no token', async () => {
+      repository.get.mockResolvedValue(await owned());
+      broker.startPick.mockResolvedValue({
+        pickerUrl: 'https://api.example/v1/provider-sign-in/pick/x?key=k',
+        expiresAt: '2026-12-05T00:10:00.000Z',
+        pickToken: 'sealed',
+      });
+      const answer = await sut.startPick(authStub.user1, 'google-drive', { connectionId });
+      expect(answer.pickToken).toBe('sealed');
+      expect(JSON.stringify(answer)).not.toContain('picker-access');
+      expect(pickAccessToken).toHaveBeenCalledWith(
+        { refreshToken: 'refresh-secret', accountId: 'perm-1' },
+        expect.objectContaining({ renewCredentials: expect.any(Function) }),
+      );
+      expect(broker.startPick).toHaveBeenCalledWith('google-drive', {
+        userId: ownerId,
+        connectionId,
+        accessToken: 'picker-access',
+      });
+    });
+
+    it('refuses a provider without a picker and someone else’s connection', async () => {
+      await expect(sut.startPick(authStub.user1, 'dropbox', { connectionId })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      repository.get.mockResolvedValue(undefined);
+      await expect(sut.startPick(authStub.user1, 'google-drive', { connectionId })).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(broker.startPick).not.toHaveBeenCalled();
+    });
+
+    it('passes on why the picker could not start', async () => {
+      repository.get.mockResolvedValue(await owned());
+      broker.startPick.mockRejectedValue(new RemoteSourceError('Frameleaf Cloud does not offer choosing yet.'));
+      await expect(sut.startPick(authStub.user1, 'google-drive', { connectionId })).rejects.toThrow(
+        'does not offer choosing',
+      );
+    });
+
+    it('changes nothing while the person is still choosing, or after they cancelled', async () => {
+      for (const state of ['pending', 'cancelled', 'expired']) {
+        broker.finishPick.mockResolvedValueOnce({ state });
+        await expect(sut.completePick(authStub.user1, 'google-drive', { pickToken: 't' })).resolves.toEqual({
+          state,
+          connectionId: null,
+          added: 0,
+        });
+      }
+      expect(repository.addRoots).not.toHaveBeenCalled();
+    });
+
+    const picked = (items: Array<{ id: string; name: string; mimeType: string }>) =>
+      broker.finishPick.mockImplementation(
+        async (_service: string, _user: string, _token: string, ready: (id: string) => Promise<void>) => {
+          await ready(connectionId);
+          return { state: 'picked', connectionId, items };
+        },
+      );
+
+    it('adds what was picked to the connection in one step', async () => {
+      repository.get.mockResolvedValue(await owned());
+      repository.addRoots.mockResolvedValue(2);
+      picked([
+        { id: 'folder-a', name: 'Old', mimeType: 'application/vnd.google-apps.folder' },
+        { id: 'folder-b', name: 'New', mimeType: 'application/vnd.google-apps.folder' },
+        { id: 'file-c', name: 'IMG.jpg', mimeType: 'image/jpeg' },
+      ]);
+      await expect(sut.completePick(authStub.user1, 'google-drive', { pickToken: 't' })).resolves.toEqual({
+        state: 'picked',
+        connectionId,
+        added: 2,
+      });
+      expect(repository.addRoots).toHaveBeenCalledWith(connectionId, ownerId, ['folder-a', 'folder-b', 'file-c'], 1000);
+    });
+
+    it('says so when the connection would hold too many', async () => {
+      repository.get.mockResolvedValue(await owned());
+      repository.addRoots.mockResolvedValue(null);
+      picked([{ id: 'file-c', name: 'IMG.jpg', mimeType: 'image/jpeg' }]);
+      await expect(sut.completePick(authStub.user1, 'google-drive', { pickToken: 't' })).rejects.toThrow(
+        'nothing was added',
+      );
+    });
+
+    it('checks the connection is still the person’s before Cloud hands the pick over', async () => {
+      repository.get.mockResolvedValue(undefined);
+      picked([{ id: 'folder-b', name: 'New', mimeType: 'application/vnd.google-apps.folder' }]);
+      await expect(sut.completePick(authStub.user1, 'google-drive', { pickToken: 't' })).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(repository.addRoots).not.toHaveBeenCalled();
+    });
   });
 
   const complete = () => sut.complete(authStub.user1, 'dropbox', { signInToken: 't', roots: [], dailyCheck: false });

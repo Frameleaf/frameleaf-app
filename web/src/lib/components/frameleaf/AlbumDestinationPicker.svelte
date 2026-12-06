@@ -233,7 +233,7 @@
   }
   .list {
     margin: 0;
-    padding: 4px;
+    padding: var(--fl-space-1);
     min-width: 0;
     max-height: min(45dvh, 22rem);
     overflow-y: auto;
@@ -246,12 +246,12 @@
     list-style: none;
   }
   .tree .tree {
-    margin-inline-start: 14px;
+    margin-inline-start: var(--fl-space-4);
   }
   .line {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .twisty {
     display: inline-flex;
@@ -285,7 +285,7 @@
     gap: 0.5rem;
     min-width: 0;
     min-height: 40px;
-    padding: 4px 8px;
+    padding: var(--fl-space-1) var(--fl-space-2);
     border-radius: var(--fl-radius);
     color: var(--fl-text);
     font-size: 0.875rem;

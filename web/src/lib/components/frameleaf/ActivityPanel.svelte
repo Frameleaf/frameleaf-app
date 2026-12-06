@@ -380,7 +380,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    padding: 0 var(--fl-space-3) 0 9px;
+    padding: 0 var(--fl-space-3);
     min-height: var(--fl-control-height);
     color: var(--fl-text);
     background: var(--fl-raised);
@@ -439,7 +439,7 @@
     align-items: flex-start;
     gap: var(--fl-space-3);
     margin: 0;
-    padding: 18px var(--fl-space-4);
+    padding: var(--fl-space-5) var(--fl-space-4);
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
     line-height: 1.5;
@@ -457,7 +457,7 @@
   }
   .item {
     display: flex;
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-items: flex-start;
   }
   .avatar {
@@ -467,7 +467,7 @@
   .bubble {
     flex: 1;
     min-inline-size: 0;
-    padding: var(--fl-space-2) 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     background: var(--fl-raised);
     border-radius: var(--fl-radius-card);
   }
@@ -547,7 +547,7 @@
     display: flex;
     align-items: flex-end;
     gap: var(--fl-space-2);
-    padding: 10px var(--fl-space-3) var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-3);
     border-block-start: 1px solid var(--fl-border);
   }
   .composer .avatar {
@@ -560,7 +560,7 @@
     max-block-size: 120px;
     field-sizing: content;
     resize: none;
-    padding: 11px var(--fl-space-3);
+    padding: var(--fl-space-3);
     font: inherit;
     font-size: var(--fl-font-callout);
     line-height: 1.4;

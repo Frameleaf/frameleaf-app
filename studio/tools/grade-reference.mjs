@@ -1,6 +1,6 @@
 // Independent references for the grading effects in linear HDR (FL-1556), written from
-// studio/spec (README C4 and the gpu-curves, gpu-lut, gpu-color-wheels, gpu-chroma-key and
-// gpu-sharpen pages), never from engine source. Pixels are flat RGBA arrays, straight alpha,
+// studio/spec (README C4 and the gpu-curves, gpu-lut, gpu-color-wheels, gpu-chroma-key,
+// gpu-sharpen, gpu-cdl, gpu-lift-gamma-gain and gpu-hue-curves pages), never from engine source. Pixels are flat RGBA arrays, straight alpha,
 // linear display-referred BT.709 with 1.0 = reference white.
 
 /** H5, odd extension: encoded to linear. */
@@ -187,4 +187,77 @@ export function lutFixture() {
   return { lutName: 'fixture', lutSize: '3', lutData: Buffer.from(bytes).toString('base64') };
 }
 
-export const HDR_GRADES = ['gpu-curves', 'gpu-lut', 'gpu-color-wheels', 'gpu-chroma-key', 'gpu-sharpen'];
+export const HDR_GRADES = ['gpu-curves', 'gpu-lut', 'gpu-color-wheels', 'gpu-chroma-key', 'gpu-sharpen',
+  'gpu-cdl', 'gpu-lift-gamma-gain', 'gpu-hue-curves'];
+
+const triple = (p, prefix, fallback) => ['R', 'G', 'B'].map((c) => {
+  const v = p?.[`${prefix}${c}`];
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+});
+const number = (p, key, fallback) => (typeof p?.[key] === 'number' && Number.isFinite(p[key]) ? p[key] : fallback);
+
+/** gpu-cdl, HDR (GRADE): slope, offset, power and saturation on the extended encoding; RGB decoded. */
+export function cdlReference(input, p) {
+  const slope = triple(p, 'slope', 1);
+  const offset = triple(p, 'offset', 0);
+  const power = triple(p, 'power', 1);
+  const saturation = number(p, 'saturation', 1);
+  const out = [];
+  for (let k = 0; k < input.length; k += 4) {
+    const sop = [0, 1, 2].map((c) => Math.max(0, srgbEncode(input[k + c]) * slope[c] + offset[c]) ** power[c]);
+    const luma = 0.2126 * sop[0] + 0.7152 * sop[1] + 0.0722 * sop[2];
+    out.push(...sop.map((v) => limit(srgbDecode(luma + saturation * (v - luma)))), input[k + 3]);
+  }
+  return out;
+}
+
+/** gpu-lift-gamma-gain, HDR (GRADE): per-channel lift, gain and gamma on the extended encoding. */
+export function liftGammaGainReference(input, p) {
+  const lift = triple(p, 'lift', 0);
+  const gamma = triple(p, 'gamma', 1);
+  const gain = triple(p, 'gain', 1);
+  const out = [];
+  for (let k = 0; k < input.length; k += 4) {
+    for (let c = 0; c < 3; c++) {
+      const e = srgbEncode(input[k + c]);
+      out.push(limit(srgbDecode(Math.max(0, gain[c] * (e + lift[c] * (1 - e))) ** (1 / gamma[c]))));
+    }
+    out.push(input[k + 3]);
+  }
+  return out;
+}
+
+/**
+ * Verified file LUTs (gpu-lut page, "LUTs kept with the project"), HDR: the table reads the
+ * extended encoding mapped through the file's domain; encoded light outside the domain keeps its
+ * offset; intensity mixes on the encoding; the result is decoded. The fixtures are affine in each
+ * coordinate, so trilinear (3D) and linear (1D) interpolation of a size-2 table reproduce them.
+ */
+export const FILE_LUT_FIXTURES = {
+  'gpu-file-lut-v1': (u) => [0.05 + 0.9 * u[2], u[1], 0.2 + 0.6 * u[0]],
+  'gpu-file-lut-1d-v1': (u) => [0.1 + 0.8 * u[0], 1 - u[1], 0.25 + 0.5 * u[2]],
+};
+/** The .cube text of a fixture over a domain (red fastest for 3D). */
+export function fileLutCube(id, domainMin, domainMax) {
+  const table = FILE_LUT_FIXTURES[id];
+  const head = `DOMAIN_MIN ${domainMin.join(' ')}\nDOMAIN_MAX ${domainMax.join(' ')}\n`;
+  if (id === 'gpu-file-lut-1d-v1')
+    return `LUT_1D_SIZE 2\n${head}${[0, 1].map((t) => table([t, t, t]).map((v) => +v.toFixed(6)).join(' ')).join('\n')}\n`;
+  const rows = [];
+  for (let b = 0; b < 2; b++) for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++) rows.push(table([r, g, b]).map((v) => +v.toFixed(6)).join(' '));
+  return `LUT_3D_SIZE 2\n${head}${rows.join('\n')}\n`;
+}
+export function fileLutReference(input, id, { domainMin, domainMax, intensity }) {
+  const table = FILE_LUT_FIXTURES[id];
+  const out = [];
+  for (let k = 0; k < input.length; k += 4) {
+    const e = [0, 1, 2].map((c) => srgbEncode(input[k + c]));
+    const u = e.map((v, c) => clamp01((v - domainMin[c]) / (domainMax[c] - domainMin[c])));
+    const graded = table(u);
+    out.push(...e.map((v, c) => {
+      const offset = v - Math.min(domainMax[c], Math.max(domainMin[c], v));
+      return limit(srgbDecode(mix(v, graded[c] + offset, clamp01(intensity))));
+    }), input[k + 3]);
+  }
+  return out;
+}

@@ -30,7 +30,8 @@ export const startPhotoDrag = (event: DragEvent, assetId: string) => {
   }
   dragged = selected.includes(assetId) ? [...selected] : [assetId];
   if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'copy';
+    // copy into an album in the sidebar, or move within an album's own order (FL-869)
+    event.dataTransfer.effectAllowed = 'copyMove';
     // a type of its own: a browser needs some data to start a drag, and text would be typed into a field it lands on
     event.dataTransfer.setData('application/x-frameleaf-photos', String(dragged.length));
   }

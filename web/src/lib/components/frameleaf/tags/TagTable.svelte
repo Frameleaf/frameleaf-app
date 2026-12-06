@@ -240,7 +240,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     min-width: 0;
-    padding-inline-start: calc(var(--depth, 0) * 22px);
+    padding-inline-start: calc(var(--depth, 0) * var(--fl-space-6));
   }
   .label {
     min-width: 0;
@@ -301,7 +301,7 @@
   .menu :global(.menu-root > button) {
     min-width: 30px;
     min-height: 30px;
-    padding: 4px;
+    padding: var(--fl-space-1);
     border-color: transparent;
     background: transparent;
   }
@@ -327,7 +327,7 @@
       display: none;
     }
     .name {
-      padding-inline-start: calc(var(--depth, 0) * 16px);
+      padding-inline-start: calc(var(--depth, 0) * var(--fl-space-4));
     }
     .twist {
       width: 32px;

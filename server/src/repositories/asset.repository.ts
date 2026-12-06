@@ -4676,7 +4676,13 @@ export class AssetRepository {
       .selectFrom('asset')
       .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .leftJoin('stack', 'stack.id', 'asset.stackId')
-      .select(['asset.id', 'asset.stackId', 'stack.primaryAssetId as stackPrimaryAssetId'])
+      .select([
+        'asset.id',
+        'asset.stackId',
+        'stack.primaryAssetId as stackPrimaryAssetId',
+        'stack.isAutomatic as stackIsAutomatic',
+        'stack.autoVersion as stackAutoVersion',
+      ])
       .select(isLocked('asset').as('isLocked'))
       .where('asset.ownerId', '=', ownerId)
       .where('asset_exif.autoStackId', '=', autoStackId)

@@ -36,7 +36,7 @@
   list-style: disc;
   gap: var(--fl-space-2);
   margin: 0;
-  padding-inline-start: 18px;
+  padding-inline-start: var(--fl-space-5);
   font-size: var(--fl-font-callout);
   line-height: 1.5;
 }
@@ -87,7 +87,7 @@
   flex-shrink: 0;
   width: 18px;
   height: 18px;
-  margin: 2px 0 0;
+  margin: var(--fl-space-half) 0 0;
   accent-color: var(--fl-accent);
 }
 
@@ -119,7 +119,7 @@
 /* The passphrase strength bar. */
 .le-strength {
   display: grid;
-  gap: 6px;
+  gap: var(--fl-space-2);
   width: 100%;
 }
 .le-strength > span {
@@ -216,12 +216,12 @@
 .le-hint {
   max-width: 720px;
   margin: 0;
-  padding: var(--fl-space-4) 0 20px;
+  padding: var(--fl-space-4) 0 var(--fl-space-5);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
 .le-section-notice {
-  padding-bottom: 20px;
+  padding-bottom: var(--fl-space-5);
 }
 /* "If this server stops working" (prototype cl2-steps): a plain numbered list, the command under step 2. */
 .le-steps {

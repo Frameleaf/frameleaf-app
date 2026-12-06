@@ -229,17 +229,17 @@
     display: inline-flex;
     align-items: center;
     gap: var(--fl-space-1);
-    padding: 2px 6px;
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-xs);
     background: rgb(0 0 0 / 62%);
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: var(--fl-font-micro);
     font-variant-numeric: tabular-nums;
   }
   .text {
     display: grid;
-    gap: 2px;
-    padding-inline: 2px;
+    gap: var(--fl-space-half);
+    padding-inline: var(--fl-space-half);
     color: var(--fl-text);
     font-size: var(--fl-font-small);
   }
