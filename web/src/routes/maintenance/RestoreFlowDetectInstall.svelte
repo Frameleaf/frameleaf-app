@@ -80,7 +80,10 @@
     backups: 'frameleaf_maintenance_restore_folder_backups',
     exports: 'frameleaf_maintenance_restore_folder_exports',
   };
-  const folderName = (folder: string) => (folderNames[folder] ? $t(folderNames[folder]) : folder);
+  const folderName = (folder: string) => {
+    const key = Object.hasOwn(folderNames, folder) ? folderNames[folder] : undefined;
+    return key ? $t(key) : folder;
+  };
 
   onMount(() => {
     void reload();
