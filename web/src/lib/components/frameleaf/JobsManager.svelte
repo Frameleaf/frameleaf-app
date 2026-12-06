@@ -2469,7 +2469,9 @@
     font-size: 12px;
   }
   .jm-confirm input {
-    margin-top: var(--fl-space-2);
+    /* Centre the box on the first line of text, not below it. */
+    flex-shrink: 0;
+    margin: calc((1lh - 13px) / 2) 0 0;
     accent-color: var(--jm-green);
   }
   .jm-review-error {
