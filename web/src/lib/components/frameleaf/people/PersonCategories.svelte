@@ -8,7 +8,13 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import StatusLine from '$lib/components/frameleaf/StatusLine.svelte';
   import ManageCategoriesDialog from '$lib/components/frameleaf/people/ManageCategoriesDialog.svelte';
-  import { categoryColour, personCategories, refreshPersonCategories } from '$lib/frameleaf/person-categories.svelte';
+  import { librarySession } from '$lib/frameleaf/library-session.svelte';
+  import {
+    categoryColour,
+    personCategories,
+    refreshPersonCategories,
+    withoutDeletedCategories,
+  } from '$lib/frameleaf/person-categories.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { setPersonCategories, type PersonResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -76,8 +82,15 @@
     }
   };
 
-  /** Categories deleted in Edit categories come off this person too; the other ticks stay. */
+  /**
+   * Categories deleted in Edit categories come off this person too; the other ticks stay. The person
+   * page's own filter (its toolbar's Filters panel) stops asking for them as well.
+   */
   const dropDeleted = (removed: string[]) => {
+    const query = withoutDeletedCategories(librarySession.query, removed);
+    if (query !== librarySession.query) {
+      librarySession.setQuery(query);
+    }
     if (removed.some((id) => chosen.includes(id))) {
       const updated = { ...person, categoryIds: chosen.filter((id) => !removed.includes(id)) };
       onPersonChange?.(updated);

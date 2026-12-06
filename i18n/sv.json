@@ -15586,7 +15586,7 @@
   "frameleaf_person_categories_name": "Kategorins namn",
   "frameleaf_person_categories_new": "Ny kategori",
   "frameleaf_person_categories_new_placeholder": "Ny kategori, till exempel Grannar",
-  "frameleaf_person_categories_nobody": "Ingen finns i de här kategorierna än. Öppna en person och klicka på Välj på kortet Kategorier för att lägga till dem.",
+  "frameleaf_person_categories_nobody": "Ingen finns i de här kategorierna än. Öppna en person, klicka på Välj på kortet Kategorier och bocka för en kategori för att lägga till dem.",
   "frameleaf_person_categories_none": "Inte i någon kategori än.",
   "frameleaf_person_categories_people_count": "{count, plural, one {# person} other {# personer}}",
   "frameleaf_person_categories_private_hint": "Bara du ser kategorierna. Personerna i dem får inget meddelande.",

@@ -15590,7 +15590,7 @@
   "frameleaf_person_categories_name": "Name der Kategorie",
   "frameleaf_person_categories_new": "Neue Kategorie",
   "frameleaf_person_categories_new_placeholder": "Neue Kategorie, z. B. Nachbarn",
-  "frameleaf_person_categories_nobody": "Noch niemand ist in diesen Kategorien. Öffne eine Person und klicke auf der Karte Kategorien auf Auswählen, um sie hinzuzufügen.",
+  "frameleaf_person_categories_nobody": "Noch niemand ist in diesen Kategorien. Öffne eine Person, klicke auf der Karte Kategorien auf Auswählen und hake eine Kategorie an, um sie hinzuzufügen.",
   "frameleaf_person_categories_none": "Noch in keiner Kategorie.",
   "frameleaf_person_categories_people_count": "{count, plural, one {# Person} other {# Personen}}",
   "frameleaf_person_categories_private_hint": "Kategorien siehst nur du. Die Personen darin werden nicht benachrichtigt.",

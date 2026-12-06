@@ -15493,7 +15493,7 @@
   "frameleaf_person_categories_name": "Category name",
   "frameleaf_person_categories_new": "New category",
   "frameleaf_person_categories_new_placeholder": "New category, like Neighbours",
-  "frameleaf_person_categories_nobody": "Nobody is in these categories yet. Open a person and select Choose on their Categories card to add them.",
+  "frameleaf_person_categories_nobody": "Nobody is in these categories yet. Open a person, select Choose on their Categories card, then tick a category to add them.",
   "frameleaf_person_categories_none": "Not in a category yet.",
   "frameleaf_person_categories_people_count": "{count, plural, one {# person} other {# people}}",
   "frameleaf_person_categories_private_hint": "Categories are only for you. The people in them are not told.",

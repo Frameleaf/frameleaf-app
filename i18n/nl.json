@@ -15590,7 +15590,7 @@
   "frameleaf_person_categories_name": "Naam van categorie",
   "frameleaf_person_categories_new": "Nieuwe categorie",
   "frameleaf_person_categories_new_placeholder": "Nieuwe categorie, zoals Buren",
-  "frameleaf_person_categories_nobody": "Er zit nog niemand in deze categorieën. Open een persoon en klik op Kiezen op de kaart Categorieën om iemand toe te voegen.",
+  "frameleaf_person_categories_nobody": "Er zit nog niemand in deze categorieën. Open een persoon, klik op Kiezen op de kaart Categorieën en vink een categorie aan om iemand toe te voegen.",
   "frameleaf_person_categories_none": "Nog in geen enkele categorie.",
   "frameleaf_person_categories_people_count": "{count, plural, one {# persoon} other {# personen}}",
   "frameleaf_person_categories_private_hint": "Alleen jij ziet categorieën. De mensen erin krijgen geen bericht.",

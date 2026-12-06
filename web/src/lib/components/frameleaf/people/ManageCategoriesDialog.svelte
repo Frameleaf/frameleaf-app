@@ -67,6 +67,11 @@
       untrack(reset);
       ready = true;
     } else {
+      // rows from an earlier opening (another account's, after an access change) are not shown or edited
+      untrack(() => {
+        rows = [];
+        removed = [];
+      });
       untrack(() => refreshPersonCategories()).catch(() => {});
     }
   });
@@ -133,7 +138,7 @@
               values: { name: row.name || $t('frameleaf_person_categories_title') },
             })}
             bind:value={row.colour}
-            disabled={busy}
+            disabled={busy || !ready}
           >
             {#each PERSON_CATEGORY_COLOURS as colour (colour.id)}
               <option value={colour.id}>{$t(colour.labelKey)}</option>
@@ -144,14 +149,14 @@
           aria-label={$t('frameleaf_person_categories_name')}
           bind:value={row.name}
           maxlength={PERSON_CATEGORY_NAME_MAX}
-          disabled={busy}
+          disabled={busy || !ready}
         />
         {#if count !== undefined}
           <small class="used">{$t('frameleaf_person_categories_people_count', { values: { count } })}</small>
         {/if}
         <Button
           label={$t('frameleaf_person_categories_delete', { values: { name: row.name } })}
-          disabled={busy}
+          disabled={busy || !ready}
           onclick={() => remove(row)}
         >
           <Icon icon={mdiDeleteOutline} size="18" aria-hidden="true" />

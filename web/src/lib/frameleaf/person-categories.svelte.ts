@@ -6,6 +6,7 @@ import {
   type PersonCategoryResponseDto,
 } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
+import type { DiscoveryQuery } from '$lib/components/discovery/query';
 import { forgetEntityNames } from '$lib/frameleaf/filter-entity-names';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import { sessionCache } from '$lib/frameleaf/session-cache';
@@ -94,6 +95,43 @@ export const refreshPersonCategories = async ({ force = false }: { force?: boole
     personCategories.loaded = true;
   }
   return list;
+};
+
+/**
+ * The query with deleted categories taken out of its "People in category" condition, so a filter
+ * picked before the delete never keeps asking for a category that is gone. The same query when it
+ * named none of them.
+ */
+export const withoutDeletedCategories = (query: DiscoveryQuery, removed: string[]): DiscoveryQuery => {
+  const condition = query.filter.personCategoryIds as Record<string, unknown> | undefined;
+  if (!condition || removed.length === 0) {
+    return query;
+  }
+  let changed = false;
+  const kept: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(condition)) {
+    if (!Array.isArray(value)) {
+      if (value !== undefined) {
+        kept[key] = value;
+      }
+      continue;
+    }
+    const ids = value.filter((id) => !removed.includes(id));
+    changed ||= ids.length !== value.length;
+    if (ids.length > 0) {
+      kept[key] = ids;
+    }
+  }
+  if (!changed) {
+    return query;
+  }
+  const filter: Record<string, unknown> = { ...query.filter };
+  if (Object.keys(kept).length > 0) {
+    filter.personCategoryIds = kept;
+  } else {
+    delete filter.personCategoryIds;
+  }
+  return { ...query, filter: filter as DiscoveryQuery['filter'] };
 };
 
 /** One row of the Edit categories dialog. A row with no `id` is new. */

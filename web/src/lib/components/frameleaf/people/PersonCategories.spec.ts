@@ -10,11 +10,13 @@ import {
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import PersonCategories from '$lib/components/frameleaf/people/PersonCategories.svelte';
+import { librarySession } from '$lib/frameleaf/library-session.svelte';
 import {
   categoryColour,
   personCategories,
   refreshPersonCategories,
   saveCategoryEdits,
+  withoutDeletedCategories,
 } from '$lib/frameleaf/person-categories.svelte';
 import { resetSessionCaches } from '$lib/frameleaf/session-cache';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -107,6 +109,51 @@ describe('PersonCategories (FL-874)', () => {
     expect(screen.getByRole('checkbox', { name: 'Work' })).not.toBeChecked();
   });
 
+  it('reopened while the categories reload after an access change, shows nothing to edit until they arrive', async () => {
+    render(PersonCategories, { person: person([]) });
+    await waitFor(() => expect(personCategories.loaded).toBe(true));
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_person_categories_choose }));
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_person_categories_edit_more }));
+    expect(await screen.findByDisplayValue('Family')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: en.cancel }));
+
+    let answer!: (list: PersonCategoryResponseDto[]) => void;
+    vi.mocked(getPersonCategories).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    eventManager.emit('SessionLocked');
+    resetSessionCaches();
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_person_categories_edit_more }));
+
+    // the earlier opening's rows are gone, and nothing can be typed until the new list is read
+    await waitFor(() => expect(getPersonCategories).toHaveBeenCalledTimes(2));
+    expect(screen.queryByDisplayValue('Family')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: en.frameleaf_person_categories_new })).toBeDisabled();
+
+    answer([category('school', 'School', 0)]);
+    const school = await screen.findByDisplayValue('School');
+    expect(school).toBeEnabled();
+    expect(screen.queryByDisplayValue('Family')).not.toBeInTheDocument();
+  });
+
+  it('takes a deleted category out of the page’s filter', async () => {
+    const before = librarySession.query;
+    librarySession.setQuery({ ...before, filter: { ...before.filter, personCategoryIds: { any: ['family'] } } });
+    try {
+      render(PersonCategories, { person: person(['family']) });
+      await waitFor(() => expect(personCategories.loaded).toBe(true));
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_person_categories_choose }));
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_person_categories_edit_more }));
+      await screen.findByDisplayValue('Family');
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete Family' }));
+      vi.mocked(getPersonCategories).mockResolvedValue(seeded.slice(1));
+      await fireEvent.click(screen.getByRole('button', { name: en.save }));
+
+      await waitFor(() => expect(deletePersonCategory).toHaveBeenCalledWith({ id: 'family' }));
+      await waitFor(() => expect(librarySession.query.filter.personCategoryIds).toBeUndefined());
+    } finally {
+      librarySession.setQuery(before);
+    }
+  });
+
   it('says the categories could not be read, not that a change was lost', async () => {
     vi.mocked(getPersonCategories).mockRejectedValue(new Error('offline'));
     render(PersonCategories, { person: person([]) });
@@ -152,6 +199,23 @@ describe('person categories (FL-874)', () => {
       personCategoryCreateDto: { name: 'Hiking club', color: '#7a4fc2' },
     });
     expect(getPersonCategories).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes deleted categories out of a query, and leaves a query without them as it is', () => {
+    const query = librarySession.query;
+    const withCategories = {
+      ...query,
+      filter: { ...query.filter, personCategoryIds: { any: ['family', 'work'], none: ['friends'] } },
+    };
+
+    expect(withoutDeletedCategories(withCategories, ['family', 'friends']).filter.personCategoryIds).toEqual({
+      any: ['work'],
+    });
+    expect(withoutDeletedCategories(withCategories, ['family', 'work', 'friends']).filter).not.toHaveProperty(
+      'personCategoryIds',
+    );
+    expect(withoutDeletedCategories(withCategories, ['school'])).toBe(withCategories);
+    expect(withoutDeletedCategories(query, ['family'])).toBe(query);
   });
 
   it('changes nothing it was not asked to', async () => {

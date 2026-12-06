@@ -15591,7 +15591,7 @@
   "frameleaf_person_categories_name": "Nazwa kategorii",
   "frameleaf_person_categories_new": "Nowa kategoria",
   "frameleaf_person_categories_new_placeholder": "Nowa kategoria, np. Sąsiedzi",
-  "frameleaf_person_categories_nobody": "Nikogo jeszcze nie ma w tych kategoriach. Otwórz osobę i kliknij Wybierz na karcie Kategorie, aby ją dodać.",
+  "frameleaf_person_categories_nobody": "Nikogo jeszcze nie ma w tych kategoriach. Otwórz osobę, kliknij Wybierz na karcie Kategorie i zaznacz kategorię, aby ją dodać.",
   "frameleaf_person_categories_none": "Jeszcze w żadnej kategorii.",
   "frameleaf_person_categories_people_count": "{count, plural, one {# osoba} few {# osoby} many {# osób} other {# osoby}}",
   "frameleaf_person_categories_private_hint": "Kategorie widzisz tylko Ty. Osoby w nich nie są powiadamiane.",
