@@ -174,12 +174,10 @@ test.describe('Explore', () => {
           { withStacked: true, visibility: AssetVisibility.Timeline },
         ].map(async (query) => ({
           query,
-          buckets: await getTimeBuckets(query, { headers }).catch((error) => String(error)),
+          buckets: await getTimeBuckets(query, { headers }),
         })),
       );
-      const july = await getTimeBucket({ timeBucket: '2026-07-01', withStacked: true }, { headers }).catch((error) =>
-        String(error),
-      );
+      const july = await getTimeBucket({ timeBucket: '2026-07-01', withStacked: true }, { headers });
       console.log('FL1948-DIAG2', JSON.stringify({ variants, july }));
       const listed = await Promise.all(
         buckets.map(({ timeBucket }) =>
