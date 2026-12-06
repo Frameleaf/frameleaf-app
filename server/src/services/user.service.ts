@@ -11,6 +11,7 @@ import { SALT_ROUNDS } from 'src/constants.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { CalendarHeatmapDto, CalendarHeatmapResponseDto } from 'src/dtos/calendar-heatmap.dto.js';
+import { UserVisibility, effectiveUserVisibility } from 'src/dtos/config.dto.js';
 import { OnboardingDto, OnboardingResponseDto } from 'src/dtos/onboarding.dto.js';
 import {
   UploadSkipAllowDto,
@@ -116,22 +117,35 @@ export class UserService extends BaseService {
   /**
    * FL-1871: other people's email addresses go only to administrators. Everyone else gets names, and finds
    * someone by address only by typing it in full (`email`), which returns that one account.
+   *
+   * FL-865: who is listed follows "Who people can see when sharing" (`server.userVisibility`): everyone,
+   * only the people this person already shares with (partners, album and space co-members, household),
+   * or nobody but themselves. Administrators always see everyone. Typing an exact address finds that
+   * account whatever the choice, so a member can still share with someone new.
    */
   async search(auth: AuthDto, dto: UserSearchDto = {}): Promise<UserResponseDto[]> {
-    const config = await this.getConfig({ withCache: false });
-    const listsEveryone = auth.user.isAdmin || config.server.publicUsers;
-
     if (dto.email) {
       const user = await this.userRepository.getByEmail(dto.email);
-      return user && (listsEveryone || user.id === auth.user.id) ? [mapUser(user)] : [];
+      return user ? [mapUser(user)] : [];
     }
 
+    const { server } = await this.getConfig({ withCache: false });
+    const visibility = auth.user.isAdmin ? UserVisibility.Everyone : effectiveUserVisibility(server);
+
     let users;
-    if (listsEveryone) {
-      users = await this.userRepository.getList({ withDeleted: false });
-    } else {
-      const authUser = await this.userRepository.get(auth.user.id, {});
-      users = authUser ? [authUser] : [];
+    switch (visibility) {
+      case UserVisibility.Everyone: {
+        users = await this.userRepository.getList({ withDeleted: false });
+        break;
+      }
+      case UserVisibility.SharedWith: {
+        users = await this.userRepository.getVisibleUsers(auth.user.id);
+        break;
+      }
+      default: {
+        const authUser = await this.userRepository.get(auth.user.id, {});
+        users = authUser ? [authUser] : [];
+      }
     }
 
     return users.map((user) => (auth.user.isAdmin || user.id === auth.user.id ? mapUser(user) : mapMember(user)));
