@@ -551,7 +551,15 @@ describe(ICloudSyncService.name, () => {
     repository.saveAlbums.mockClear();
     await expect(enumerate(connection)).resolves.toBe(false);
     expect(repository.saveAlbums).not.toHaveBeenCalled();
-    expect(repository.savePage).toHaveBeenCalledWith('connection', 'albums:lib:a', 'lib', [], null, true, undefined);
+    expect(repository.savePage).toHaveBeenCalledWith(
+      'connection',
+      'albums:lib:a',
+      'lib',
+      [],
+      { unsupported: true },
+      true,
+      undefined,
+    );
 
     // an older bridge is never asked for a folder
     transport.inventory.mockClear();

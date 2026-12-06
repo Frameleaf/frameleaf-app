@@ -2,7 +2,12 @@ import { CompiledQuery, Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { ICloudConfigSchema } from 'src/dtos/icloud-sync.dto.js';
 import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-scheduled-staging.repository.js';
-import { ICloudConnection, ICloudLibrary, ICloudSyncRepository } from 'src/repositories/icloud-sync.repository.js';
+import {
+  ICloudConnection,
+  ICloudLibrary,
+  ICloudSyncRepository,
+  UNSUPPORTED_PAGE,
+} from 'src/repositories/icloud-sync.repository.js';
 import { ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
 import { DB } from 'src/schema/index.js';
 import { getKyselyConfig } from 'src/utils/database.js';
@@ -717,6 +722,8 @@ describe(ICloudSyncRepository.name, () => {
       await repository.savePage(connection.id, 'albums:library', 'library', [], null, true);
       await repository.savePage(connection.id, 'albums:library:folder', 'library', [], null, true);
       await repository.savePage(connection.id, 'memberships:library:album', 'library', [], null, true);
+      // a folder an older bridge could not list is never kept: an upgraded bridge lists it next run
+      await repository.savePage(connection.id, 'albums:library:old', 'library', [], UNSUPPORTED_PAGE, true);
       await repository.savePage(connection.id, 'changes:library', 'library', [], 'token', true);
       await repository.savePage(connection.id, 'inventory-complete', '', [], null, true);
       await endRun();
@@ -1000,6 +1007,18 @@ describe(ICloudSyncRepository.name, () => {
       { recordName: 'album', recordType: 'CPLAlbum', fields: { ...name('Renamed'), parentId: { value: 'folder' } } },
       // deleted in iCloud: only its name comes down
       { recordName: 'other', deleted: true, fields: {} },
+      // new: one at the root, one inside it (listed first), and a Photos project the listing never shows
+      { recordName: 'inner', recordType: 'CPLAlbum', fields: { ...name('Inner'), parentId: { value: 'new' } } },
+      {
+        recordName: 'new',
+        recordType: 'CPLAlbum',
+        fields: { ...name('New'), parentId: { value: '----Root-Folder----' } },
+      },
+      {
+        recordName: 'project',
+        recordType: 'CPLAlbum',
+        fields: { ...name('Book'), parentId: { value: '----Project-Root-Folder----' } },
+      },
       {
         recordName: 'added-IN-album',
         recordType: 'CPLContainerRelation',
@@ -1014,6 +1033,8 @@ describe(ICloudSyncRepository.name, () => {
         .then(({ rows }) => rows),
     ).toEqual([
       { sourceId: 'album', name: 'Renamed', parentSourceId: 'folder', deleted: false },
+      { sourceId: 'inner', name: 'Inner', parentSourceId: 'new', deleted: false },
+      { sourceId: 'new', name: 'New', parentSourceId: '----Root-Folder----', deleted: false },
       { sourceId: 'other', name: 'Other', parentSourceId: null, deleted: true },
     ]);
     expect(
@@ -1025,6 +1046,30 @@ describe(ICloudSyncRepository.name, () => {
       { sourceAssetId: 'hard', sourcePresent: false },
       { sourceAssetId: 'kept', sourcePresent: true },
       { sourceAssetId: 'soft', sourcePresent: false },
+    ]);
+  });
+
+  it('keeps a photo put back in an album while that album is being listed in full (FL-1954)', async () => {
+    const photo = (recordName: string) => ({ recordName, recordType: 'CPLAsset', fields: {} });
+    // removed earlier: its row is absent under an old snapshot
+    await repository.saveMembershipPage(connection.id, 'library', 'album', [photo('back')], randomUUID(), true);
+    await repository.saveMembershipPage(connection.id, 'library', 'album', [], randomUUID(), true);
+    // a full listing starts and passes where the photo was
+    const snapshot = randomUUID();
+    await repository.initializeCheckpoint(connection.id, 'memberships:library:album', snapshot);
+    await repository.saveMembershipPage(connection.id, 'library', 'album', [photo('other')], snapshot, false);
+    // the photo is put back in iCloud and comes down the feed; then the listing ends without it
+    await repository.saveAlbumChanges(connection.id, 'library', [
+      { recordName: 'back-IN-album', recordType: 'CPLContainerRelation', fields: {} },
+    ]);
+    await repository.saveMembershipPage(connection.id, 'library', 'album', [], snapshot, true);
+    expect(
+      await sql`SELECT "sourceAssetId","sourcePresent" FROM public.icloud_membership ORDER BY "sourceAssetId"`
+        .execute(db)
+        .then(({ rows }) => rows),
+    ).toEqual([
+      { sourceAssetId: 'back', sourcePresent: true },
+      { sourceAssetId: 'other', sourcePresent: true },
     ]);
   });
 
