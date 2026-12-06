@@ -574,12 +574,12 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       });
       expect(await tags(ctx.assetId)).toEqual(['a keyword longer than fifteen', 'Beach', 'Été', '日本'].toSorted());
       // the capture moment stays; its local time is read in the photo's own zone
-      expect(
-        await first(sql`SELECT "fileCreatedAt","localDateTime" FROM asset WHERE id=${ctx.assetId}::uuid`),
-      ).toEqual({
-        fileCreatedAt: new Date('2020-03-04T12:34:56Z'),
-        localDateTime: new Date('2020-03-04T14:34:56Z'),
-      });
+      expect(await first(sql`SELECT "fileCreatedAt","localDateTime" FROM asset WHERE id=${ctx.assetId}::uuid`)).toEqual(
+        {
+          fileCreatedAt: new Date('2020-03-04T12:34:56Z'),
+          localDateTime: new Date('2020-03-04T14:34:56Z'),
+        },
+      );
       expect(jobs.queueAll).toHaveBeenCalledExactlyOnceWith([
         { name: JobName.AssetExtractMetadata, data: { id: ctx.assetId } },
       ]);
@@ -658,8 +658,8 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       const ctx = await setup({
         fileCreatedAt: '2020-07-04T12:00:00.000Z',
         assetFields: {
-          locationLatitude: { value: 51.000_000_3, type: 'DOUBLE' },
-          locationLongitude: { value: -114.000_000_4, type: 'DOUBLE' },
+          locationLatitude: { value: 51 + 3e-7, type: 'DOUBLE' },
+          locationLongitude: { value: -114 - 4e-7, type: 'DOUBLE' },
           timeZoneOffset: { value: 7200, type: 'INT64' },
         },
       });

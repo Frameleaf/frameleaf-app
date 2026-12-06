@@ -141,8 +141,7 @@ export function iCloudPhotoDetails(fields: unknown): ICloudPhotoDetails | undefi
   const title = text('captionEnc');
   const caption = text('extendedDescEnc');
   const plistLocation = [plistOf(fields.locationV2Enc), plistOf(fields.locationEnc)]
-    .filter(object)
-    .map((value) => validLocation(value.lat, value.lon))
+    .map((value) => (object(value) ? validLocation(value.lat, value.lon) : undefined))
     .find(Boolean);
   const offset = valueOf(fields, 'timeZoneOffset');
   // whole minutes, within the ±18 hours a UTC offset can be
@@ -166,7 +165,7 @@ export function iCloudPhotoDetails(fields: unknown): ICloudPhotoDetails | undefi
         ]
       : [],
     // 0 is "no rating"
-    rating: finite(rating) && Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null,
+    rating: finite(rating) && Number.isSafeInteger(rating) && rating >= 1 && rating <= 5 ? rating : null,
   };
 }
 

@@ -1,6 +1,6 @@
 import {
-  iCloudPhotoDetails,
   ICloudRecord,
+  iCloudPhotoDetails,
   parseICloudAlbum,
   resourceFingerprint,
   resourcesForICloudAsset,
@@ -240,10 +240,16 @@ describe('iCloud photo details (FL-1953)', () => {
   });
 
   it('falls back from locationV2Enc to locationEnc to the plain coordinate fields', () => {
-    expect(iCloudPhotoDetails({ locationEnc: location })?.location).toEqual({ latitude: 51.0447, longitude: -114.0719 });
+    expect(iCloudPhotoDetails({ locationEnc: location })?.location).toEqual({
+      latitude: 51.0447,
+      longitude: -114.0719,
+    });
     expect(
-      iCloudPhotoDetails({ locationV2Enc: enc('not a plist'), locationLatitude: field(-33.86), locationLongitude: field(151.2) })
-        ?.location,
+      iCloudPhotoDetails({
+        locationV2Enc: enc('not a plist'),
+        locationLatitude: field(-33.86),
+        locationLongitude: field(151.2),
+      })?.location,
     ).toEqual({ latitude: -33.86, longitude: 151.2 });
   });
 

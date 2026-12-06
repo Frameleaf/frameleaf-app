@@ -92,7 +92,9 @@ export function readBinaryPlist(data: Buffer): PlistValue | undefined {
         if (type === 0x5) {
           return data.toString('latin1', start, start + bytes!);
         }
-        return Buffer.from(data.subarray(start, start + bytes!)).swap16().toString('utf16le');
+        return Buffer.from(data.subarray(start, start + bytes!))
+          .swap16()
+          .toString('utf16le');
       }
       case 0xa:
       case 0xd: {

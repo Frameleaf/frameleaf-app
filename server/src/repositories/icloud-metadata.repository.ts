@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, sql, Updateable } from 'kysely';
+import { Kysely, Updateable, sql } from 'kysely';
 import { DateTime } from 'luxon';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
+import { LockableProperty, placeProperties } from 'src/database.js';
 import { AssetLockReason, AssetVisibility } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
-import { LockableProperty, placeProperties } from 'src/database.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -361,20 +361,28 @@ export class ICloudMetadataRepository {
         continue;
       }
       locks.push(...detailLocks[key]);
-      if (key === 'location') {
-        moved = true;
-        changes.latitude = details.location?.latitude ?? null;
-        changes.longitude = details.location?.longitude ?? null;
-      } else if (key === 'description') {
-        changes.description = details.description ?? '';
-      } else if (key === 'timeZone') {
-        changes.timeZone = details.timeZone;
-      } else {
-        changes.rating = details.rating;
+      switch (key) {
+        case 'location': {
+          moved = true;
+          changes.latitude = details.location?.latitude ?? null;
+          changes.longitude = details.location?.longitude ?? null;
+          break;
+        }
+        case 'description': {
+          changes.description = details.description ?? '';
+          break;
+        }
+        case 'timeZone': {
+          changes.timeZone = details.timeZone;
+          break;
+        }
+        case 'rating': {
+          changes.rating = details.rating;
+          break;
+        }
       }
     }
-    const relocated =
-      moved && !placeProperties.some((property) => target.lockedProperties?.includes(property));
+    const relocated = moved && placeProperties.every((property) => !target.lockedProperties?.includes(property));
     if (relocated) {
       // the place is named again from the new spot by the metadata read the caller queues
       changes.city = changes.state = changes.country = null;
@@ -384,15 +392,18 @@ export class ICloudMetadataRepository {
         .updateTable('asset_exif')
         .set({
           ...changes,
-          lockedProperties: sql<LockableProperty[]>`array(select distinct unnest(coalesce("lockedProperties",'{}') || ${locks}::character varying[]))`,
+          lockedProperties: sql<
+            LockableProperty[]
+          >`array(select distinct unnest(coalesce("lockedProperties",'{}') || ${locks}::character varying[]))`,
         })
         .where('assetId', '=', assetId)
         .execute();
     }
-    if (changes.timeZone) {
+    const zone = changes.timeZone;
+    if (zone) {
       // the capture time stays; its local time follows the zone
-      target.timeZone = details.timeZone;
-      const local = DateTime.fromJSDate(target.fileCreatedAt).setZone(details.timeZone);
+      target.timeZone = zone;
+      const local = DateTime.fromJSDate(target.fileCreatedAt).setZone(zone);
       if (local.isValid) {
         await db
           .updateTable('asset')
@@ -418,7 +429,11 @@ export class ICloudMetadataRepository {
       const results = await upsertTags(tags, { userId: ownerId, tags: added });
       await tags.upsertAssetIds(results.map((tag) => ({ tagId: tag.id, assetId })));
     }
-    await tags.removeAssetTagValues(assetId, ownerId, removed.map((keyword) => normalizeTagValue(keyword)));
+    await tags.removeAssetTagValues(
+      assetId,
+      ownerId,
+      removed.map((keyword) => normalizeTagValue(keyword)),
+    );
     state.applied.keywords = details.keywords;
     return relocated;
   }
