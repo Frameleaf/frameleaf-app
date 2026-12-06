@@ -142,7 +142,7 @@ describe('PlacesPanel (FL-51)', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Group by country' })).toBeNull();
     // FL-1960 (C20): the Map stays one click away even with no places.
-    expect(screen.getByRole('link', { name: 'Map' })).toHaveAttribute('href', '/map');
+    expect(screen.getByRole('button', { name: 'Map' })).toBeInTheDocument();
   });
 
   describe('Your places (FL-1019)', () => {

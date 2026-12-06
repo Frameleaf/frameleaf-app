@@ -13,6 +13,7 @@
    * no tiles are fetched) and opens the search for the state; a country's "View all" opens the
    * search for the country.
    */
+  import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -252,10 +253,10 @@
         {/if}
       {/if}
       <!-- FL-1960 (C20): the rail's "Places & map" opens this page, so the Map is one click from here. -->
-      <a class="fl-control" href={Route.map()}>
+      <Button onclick={() => goto(Route.map())}>
         <Icon icon={mdiMapOutline} size="16" />
         {$t('map')}
-      </a>
+      </Button>
     </div>
   </header>
 
