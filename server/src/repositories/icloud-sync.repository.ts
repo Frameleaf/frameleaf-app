@@ -1444,8 +1444,9 @@ export class ICloudSyncRepository {
       libraryId: string;
       name: string;
       parentId: string | null;
+      folder: boolean;
     }>`
-      SELECT ("libraryKey" || ':' || "sourceId") AS id, "libraryKey" AS "libraryId", name, CASE WHEN "parentSourceId" IS NULL THEN NULL ELSE "libraryKey" || ':' || "parentSourceId" END AS "parentId"
+      SELECT ("libraryKey" || ':' || "sourceId") AS id, "libraryKey" AS "libraryId", name, COALESCE((source->>'isFolder')::boolean, false) AS folder, CASE WHEN "parentSourceId" IS NULL THEN NULL ELSE "libraryKey" || ':' || "parentSourceId" END AS "parentId"
       FROM public.icloud_album WHERE "connectionId" = ${connectionId}::uuid AND NOT deleted AND "libraryKey" <> ''
       ORDER BY "libraryKey", "sourceId" LIMIT 10001`
       .execute(transaction ?? this.db)

@@ -103,6 +103,7 @@ describe(ICloudSyncService.name, () => {
     receipts: vi.fn(),
     initializeCheckpoint: vi.fn(),
     saveMembershipPage: vi.fn(),
+    saveAlbums: vi.fn(),
     materialize: vi.fn(),
     materializeEarly: vi.fn(),
     forgetListing: vi.fn(),
@@ -516,6 +517,65 @@ describe(ICloudSyncService.name, () => {
     transport.capabilities.mockResolvedValueOnce({ smartAlbums: true });
     transport.inventory.mockRejectedValueOnce(new ICloudTransportError('invalid_request'));
     await expect(enumerate(connection)).rejects.toThrow('invalid_request');
+  });
+
+  it('lists the albums inside each folder after the root, and skips folders on a bridge without nested albums (FL-1951)', async () => {
+    const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
+    const child = { recordName: 'b', recordType: 'CPLAlbum', fields: { parentId: { value: 'a' } } };
+    repository.inventory.mockResolvedValue({
+      libraries: [{ id: 'lib', fields: library }],
+      albums: [
+        { id: 'lib:a', libraryId: 'lib', name: 'A', parentId: null, folder: true },
+        { id: 'lib:c', libraryId: 'lib', name: 'C', parentId: null, folder: false },
+      ],
+    });
+    repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+      Promise.resolve(scope === 'albums:lib:a' ? undefined : { complete: true }),
+    );
+    transport.capabilities.mockResolvedValue({ smartAlbums: true, nestedAlbums: true });
+    transport.inventory.mockResolvedValueOnce({
+      session: {},
+      records: [child],
+      complete: true,
+      capabilities: { nestedAlbums: true },
+    });
+    const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
+
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).toHaveBeenCalledTimes(1);
+    expect(transport.inventory).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'albums', library, albumId: 'a', cursor: undefined }),
+    );
+    expect(repository.saveAlbums).toHaveBeenCalledWith('connection', 'lib', [child], undefined);
+    expect(repository.savePage).toHaveBeenCalledWith(
+      'connection',
+      'albums:lib:a',
+      'lib',
+      [child],
+      undefined,
+      true,
+      undefined,
+    );
+
+    // a folder whose listing fails fails the run; it is never taken as empty
+    repository.savePage.mockClear();
+    transport.inventory.mockRejectedValueOnce(new ICloudTransportError('icloud_transport_failed'));
+    await expect(enumerate(connection)).rejects.toThrow('icloud_transport_failed');
+    expect(repository.savePage).not.toHaveBeenCalled();
+
+    // a page from a bridge that does not say it filters by folder is the root again: dropped
+    transport.inventory.mockResolvedValueOnce({ session: {}, records: [child], complete: true, capabilities: {} });
+    repository.saveAlbums.mockClear();
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(repository.saveAlbums).not.toHaveBeenCalled();
+    expect(repository.savePage).toHaveBeenCalledWith('connection', 'albums:lib:a', 'lib', [], null, true, undefined);
+
+    // an older bridge is never asked for a folder
+    transport.inventory.mockClear();
+    transport.capabilities.mockResolvedValue({ smartAlbums: true });
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).not.toHaveBeenCalled();
+    transport.capabilities.mockResolvedValue({ smartAlbums: true });
   });
 
   it('drives weekly production from the existing schedule before nudging the worker', async () => {

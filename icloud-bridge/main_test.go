@@ -163,6 +163,56 @@ func TestAlbumsPreserveParentsAndDuplicateNames(t *testing.T) {
 		t.Fatal("album identity lost")
 	}
 }
+func TestAlbumsOfAFolderFilterByParent(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	var filters []any
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		query := body["query"].(map[string]any)
+		filters = nil
+		if f, ok := query["filterBy"].([]any); ok {
+			filters = f
+		}
+		if body["continuationMarker"] == nil {
+			return response(`{"records":[{"recordName":"c1","fields":{"parentId":{"value":"folder-1"}}}],"continuationMarker":"page2"}`), nil
+		}
+		return response(`{"records":[]}`), nil
+	})}
+	lib := &library{Area: "private", ZoneID: map[string]string{"zoneName": "PrimarySync"}}
+	// The root listing sends no filter.
+	q := request{Session: testSession(t), Kind: "albums", Library: lib}
+	if call(t, b, "/v1/inventory", q).Code != 200 || filters != nil {
+		t.Fatalf("root listing filtered: %v", filters)
+	}
+	// A folder's listing filters by parentId and binds its cursor to the folder.
+	q.AlbumID = "folder-1"
+	w := call(t, b, "/v1/inventory", q)
+	if w.Code != 200 || len(filters) != 1 {
+		t.Fatalf("folder listing not filtered: %d %v", w.Code, filters)
+	}
+	f := filters[0].(map[string]any)
+	if f["fieldName"] != "parentId" || f["comparator"] != "EQUALS" || f["fieldValue"].(map[string]any)["value"] != "folder-1" {
+		t.Fatalf("wrong filter: %v", f)
+	}
+	var out map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	q.Cursor = out["nextCursor"].(string)
+	if call(t, b, "/v1/inventory", q).Code != 200 || len(filters) != 1 {
+		t.Fatal("folder cursor lost its filter")
+	}
+	q.AlbumID = "folder-2"
+	if call(t, b, "/v1/inventory", q).Code != 400 {
+		t.Fatal("folder cursor accepted for another folder")
+	}
+	q.AlbumID = ""
+	if call(t, b, "/v1/inventory", q).Code != 400 {
+		t.Fatal("folder cursor accepted for the root listing")
+	}
+	if capabilities["nestedAlbums"] != true {
+		t.Fatal("nestedAlbums capability missing")
+	}
+}
 func TestDownloadFreshResourceAndSession(t *testing.T) {
 	b := newBridge([]byte(testToken))
 	calls := 0
