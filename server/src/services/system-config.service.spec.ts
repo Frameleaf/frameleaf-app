@@ -5,6 +5,7 @@ import {
   LoginPageMessageFormat,
   RestorationStyle,
   SystemConfig,
+  UserVisibility,
   defaults,
 } from 'src/dtos/config.dto.js';
 import { VideoTrimMode } from 'src/dtos/editing.dto.js';
@@ -342,6 +343,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     loginPageMessageFormat: LoginPageMessageFormat.Plain,
     timeZone: '',
     publicUsers: true,
+    userVisibility: UserVisibility.SharedWith,
     lanDiscovery: true,
     automationsLocalNetwork: false,
   },
@@ -780,6 +782,45 @@ describe(SystemConfigService.name, () => {
       });
     });
 
+    it('keeps what a stored publicUsers switch did until a share-list choice is made (FL-865)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: false } });
+      await expect(sut.getAdminConfig()).resolves.toMatchObject({
+        server: { userVisibility: UserVisibility.Nobody },
+      });
+
+      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: true } });
+      await expect(sut.getAdminConfig()).resolves.toMatchObject({
+        server: { userVisibility: UserVisibility.Everyone },
+      });
+
+      mocks.systemMetadata.get.mockResolvedValue({
+        server: { publicUsers: false, userVisibility: UserVisibility.SharedWith },
+      });
+      await expect(sut.getAdminConfig()).resolves.toMatchObject({
+        server: { userVisibility: UserVisibility.SharedWith },
+      });
+
+      mocks.systemMetadata.get.mockResolvedValue({});
+      await expect(sut.getAdminConfig()).resolves.toMatchObject({
+        server: { userVisibility: UserVisibility.SharedWith },
+      });
+    });
+
+    it('reads the publicUsers switch from a config file too (FL-865)', async () => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
+      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ server: { publicUsers: false } }));
+      await expect(sut.getAdminConfig()).resolves.toMatchObject({
+        server: { userVisibility: UserVisibility.Nobody },
+      });
+
+      mocks.systemMetadata.readFile.mockResolvedValue(
+        JSON.stringify({ server: { userVisibility: UserVisibility.SharedWith } }),
+      );
+      await expect(sut.getAdminConfig()).resolves.toMatchObject({
+        server: { userVisibility: UserVisibility.SharedWith },
+      });
+    });
+
     it('reads a chosen time zone and rejects one that is not a time zone (FL-426)', async () => {
       mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
       mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ server: { timeZone: 'America/Edmonton' } }));
@@ -1029,6 +1070,21 @@ describe(SystemConfigService.name, () => {
         await sut.updateAdminConfig(dto);
 
         expect(configWrites().at(-1)).toMatchObject({ connectedApps: { allowMcp: false } });
+      },
+    );
+
+    it.each(Object.values(UserVisibility))(
+      'stores the share-list choice %s beside a stored publicUsers switch, so it reads back the same (FL-865)',
+      async (userVisibility) => {
+        mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: false } } as never);
+        const dto = AdminConfigDto.schema.parse({
+          ...defaults,
+          server: { ...defaults.server, publicUsers: false, userVisibility },
+        });
+
+        await sut.updateAdminConfig(dto);
+
+        expect(configWrites().at(-1)).toMatchObject({ server: { publicUsers: false, userVisibility } });
       },
     );
 

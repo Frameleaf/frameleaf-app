@@ -87952,6 +87952,10 @@
             "default": "",
             "description": "Time zone the server's schedules and calendar day follow, as an IANA name such as America/Edmonton; empty uses the time zone of the computer the server runs on",
             "type": "string"
+          },
+          "userVisibility": {
+            "$ref": "#/components/schemas/UserVisibility",
+            "default": "sharedWith"
           }
         },
         "required": [
@@ -177136,6 +177140,9 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
+          },
+          "userVisibility": {
+            "$ref": "#/components/schemas/UserVisibility"
           }
         },
         "required": [
@@ -177157,7 +177164,8 @@
           "serverName",
           "sharedLinkDefaultExpiryDays",
           "trashDays",
-          "userDeleteDelay"
+          "userDeleteDelay",
+          "userVisibility"
         ],
         "type": "object"
       },
@@ -196645,6 +196653,10 @@
           "publicUsers": {
             "description": "Public users",
             "type": "boolean"
+          },
+          "userVisibility": {
+            "$ref": "#/components/schemas/UserVisibility",
+            "default": "sharedWith"
           }
         },
         "required": [
@@ -197535,6 +197547,15 @@
           }
         },
         "type": "object"
+      },
+      "UserVisibility": {
+        "description": "Who members can pick from when they share: everyone, only people they already share with (sharedWith), or nobody. Anyone else is found by typing their exact email address. Administrators always see everyone",
+        "enum": [
+          "everyone",
+          "sharedWith",
+          "nobody"
+        ],
+        "type": "string"
       },
       "UtilitiesSummaryResponseDto": {
         "properties": {

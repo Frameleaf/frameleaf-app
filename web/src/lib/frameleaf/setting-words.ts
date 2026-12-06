@@ -61,7 +61,9 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'localFeatures.assistant.maxResults': { label: 'frameleaf_intel_assistant_most' },
   'localFeatures.assistant.planner': { label: 'frameleaf_intel_assistant_planner' },
   // People & sharing
-  'server.publicUsers': { label: 'frameleaf_sharing_find_label' },
+  // FL-865: Users › Who people can see when sharing; publicUsers is kept in step with it.
+  'server.publicUsers': { label: 'frameleaf_user_visibility_title' },
+  'server.userVisibility': { label: 'frameleaf_user_visibility_title' },
   // FL-922: People & sharing › For everyone on this server.
   'sharedLinks.defaultExpiryDays': { label: 'frameleaf_link_expiry_label' },
   // Server & updates › Server name & welcome
@@ -324,8 +326,8 @@ export const settingPage = (kind: SettingKind, path: string): SettingPage | unde
   if (kind === 'preference') {
     return PREFERENCE_PAGES[path.split('.', 1)[0]];
   }
-  if (path === 'server.publicUsers') {
-    return { area: 'sharing' };
+  if (path === 'server.publicUsers' || path === 'server.userVisibility') {
+    return { area: 'users', section: 'accounts' };
   }
   const section = sectionForConfigPath(path);
   const area = section ? SETTINGS_AREAS.find((item) => item.sections.includes(section))?.id : undefined;
