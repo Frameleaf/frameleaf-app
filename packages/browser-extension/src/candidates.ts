@@ -125,8 +125,14 @@ export function collectCandidates(document: Document): CaptureCandidate[] {
     if (element.tagName === 'IMG') {
       const image = element as HTMLImageElement;
       // a lazy image's loaded size is its placeholder's, so the size it is shown at counts too
-      const width = Math.max(image.naturalWidth || 0, image.width || 0);
-      const height = Math.max(image.naturalHeight || 0, image.height || 0);
+      // An image that has not loaded (or cannot, here) is laid out as a small broken-image box, so
+      // only the size the page wrote down counts for it.
+      const shown = (loaded: number, laid: number, name: string) =>
+        loaded
+          ? Math.max(loaded, laid || 0)
+          : (dimension(Number(image.getAttribute(name))) ?? 0);
+      const width = shown(image.naturalWidth, image.width, 'width');
+      const height = shown(image.naturalHeight, image.height, 'height');
       const raw = image.getAttribute('src');
       const lazy = image.getAttribute('data-src');
       // One image is offered once, at its largest: not once per size the page can serve it at.

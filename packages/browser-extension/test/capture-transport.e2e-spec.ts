@@ -70,7 +70,7 @@ test('capture delivery preserves one receipt through HTTP faults and browser res
         publicKeys.push(req.headers['x-api-key'] as string | undefined);
       if (req.url?.startsWith('/page')) {
         const svg =
-          '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"><rect width="64" height="48" fill="#2ab06f"/></svg>';
+          '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#2ab06f"/></svg>';
         res
           .writeHead(200, { 'Content-Type': 'text/html' })
           .end(

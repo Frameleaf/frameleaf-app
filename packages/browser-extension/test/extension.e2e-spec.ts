@@ -17,7 +17,7 @@ test('packaged connection UI pins requests, restricts key storage and clears rev
     referrer?: string;
   }[] = [];
   const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"><rect width="64" height="48" fill="#2ab06f"/></svg>';
+    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#2ab06f"/></svg>';
   const requests: string[] = [];
   const fixtureKey = 'synthetic-capture-key';
   const server = createServer((req, res) => {
@@ -225,15 +225,24 @@ test('packaged connection UI pins requests, restricts key storage and clears rev
       '0 of 100 selected',
     );
     const png = collection.getByRole('checkbox', { name: 'PNG', exact: true });
-    const jpeg = collection.getByRole('checkbox', { name: 'JPEG', exact: true });
+    const jpeg = collection.getByRole('checkbox', {
+      name: 'JPEG',
+      exact: true,
+    });
     await png.check();
     await jpeg.check();
     await expect(png).toBeChecked();
-    const original = collection.getByText(origin + '/images/original.jpg', { exact: true });
+    const original = collection.getByText(origin + '/images/original.jpg', {
+      exact: true,
+    });
     await expect(original).toBeVisible();
+    // one picture is offered once, at the largest size the page serves
+    await expect(
+      collection.getByText(origin + '/images/large.png', { exact: true }),
+    ).toBeVisible();
     await expect(
       collection.getByText(origin + '/images/small.png', { exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await jpeg.uncheck();
     await expect(original).toHaveCount(0);
     await collection.getByLabel('At least').selectOption('1600');
