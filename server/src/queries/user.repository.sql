@@ -500,6 +500,59 @@ where
 order by
   "createdAt" desc
 
+-- UserRepository.getVisibleUsers
+select
+  "id",
+  "name",
+  "email",
+  "avatarColor",
+  "profileImagePath",
+  "profileChangedAt"
+from
+  "user"
+where
+  "user"."deletedAt" is null
+  and (
+    "user"."id" = $1
+    or "user"."id" in (
+      select
+        "partner"."sharedWithId"
+      from
+        "partner"
+      where
+        "partner"."sharedById" = $2
+    )
+    or "user"."id" in (
+      select
+        "partner"."sharedById"
+      from
+        "partner"
+      where
+        "partner"."sharedWithId" = $3
+    )
+    or "user"."id" in (
+      select
+        "theirs"."userId"
+      from
+        "album_user" as "mine"
+        inner join "album" on "album"."id" = "mine"."albumId"
+        and "album"."deletedAt" is null
+        inner join "album_user" as "theirs" on "theirs"."albumId" = "mine"."albumId"
+      where
+        "mine"."userId" = $4
+    )
+    or "user"."clusterGroupId" = (
+      select
+        "me"."clusterGroupId"
+      from
+        "user" as "me"
+      where
+        "me"."id" = $5
+    )
+  )
+order by
+  "user"."name"
+
 -- UserRepository.hasLockedProfileImageSource
 select
   "user"."id"
