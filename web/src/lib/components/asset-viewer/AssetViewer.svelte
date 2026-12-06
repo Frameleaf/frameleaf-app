@@ -881,15 +881,19 @@
     cursor = { ...cursor, current: member };
     previewStackedAsset = undefined;
     notifyAssetUpdate?.(member);
-    void getAssetInfo({ id: member.id }).then(
-      (full) => {
-        if (viewerAlive && cursor.current.id === full.id) {
-          cursor = { ...cursor, current: full };
-          notifyAssetUpdate?.(full);
-        }
-      },
-      () => {},
-    );
+    void readStackMember(member.id);
+  };
+
+  const readStackMember = async (id: string) => {
+    try {
+      const full = await getAssetInfo({ id });
+      if (viewerAlive && full && cursor.current.id === full.id) {
+        cursor = { ...cursor, current: full };
+        notifyAssetUpdate?.(full);
+      }
+    } catch {
+      // the stack's copy stays on screen
+    }
   };
 
   /**
