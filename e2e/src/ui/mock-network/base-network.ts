@@ -308,6 +308,14 @@ export const setupBaseMockApiRoutes = async (
       json: [],
     });
   });
+  // FL-786: Favorites' "Shared with you"; the mocked user has no hearts on shared items
+  await context.route('**/api/assets/favorites/shared', async (route) => {
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: { total: 0, groups: [] },
+    });
+  });
   await context.route('**/api/server/storage', async (route) => {
     return route.fulfill({
       status: 200,

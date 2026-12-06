@@ -89,6 +89,16 @@ describe('AssetService', () => {
         ...overrides,
       });
 
+    it('lets a member heart an item someone else owns, but never a shared link visitor (FL-786)', () => {
+      authManager.setUser(userAdminFactory.build({ id: 'member' }));
+      const asset = assetFactory.build({ ownerId, isFavorite: false });
+      expect(getAssetActions(() => '', asset).Favorite.$if?.()).toBe(true);
+      expect(getAssetActions(() => '', { ...asset, isFavorite: true }).Unfavorite.$if?.()).toBe(true);
+
+      setSharedLink(sharedLinkFactory.build());
+      expect(getAssetActions(() => '', asset).Favorite.$if?.()).toBe(false);
+    });
+
     it('honors disabled shared-link downloads even in the asset owner’s preview', () => {
       const ownerId = 'owner';
       const user = userAdminFactory.build({ id: ownerId });
