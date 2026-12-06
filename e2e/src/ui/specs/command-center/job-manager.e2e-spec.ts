@@ -357,8 +357,8 @@ test.describe('Job manager', () => {
   test('runs enrichment tasks through their review and keeps a description reminder', async ({ page }) => {
     await page.goto(advanced);
 
-    await page.getByRole('button', { name: 'Enrichment tasks', exact: true }).click();
-    let dialog = page.getByRole('dialog', { name: 'Enrichment tasks' });
+    await page.getByRole('button', { name: 'Search and recognition tasks', exact: true }).click();
+    let dialog = page.getByRole('dialog', { name: 'Search and recognition tasks' });
     await dialog.getByLabel('When').selectOption('later');
     await dialog.getByRole('button', { name: 'Review task' }).click();
     await page
@@ -371,7 +371,7 @@ test.describe('Job manager', () => {
     await expect(page.getByText('Description regeneration is waiting for your review.')).toBeVisible();
 
     await page.getByRole('button', { name: 'Review reminder' }).click();
-    dialog = page.getByRole('dialog', { name: 'Enrichment tasks' });
+    dialog = page.getByRole('dialog', { name: 'Search and recognition tasks' });
     await dialog.getByLabel('Task').selectOption('smart-albums');
     await dialog.getByLabel('Categories').selectOption('food');
     await dialog.getByRole('button', { name: 'Review task' }).click();
@@ -384,8 +384,8 @@ test.describe('Job manager', () => {
       .toEqual({ path: '/api/system-config/smart-albums/reevaluate', body: { kind: 'food' } });
 
     // A hardware preset joins the settings review instead of saving.
-    await page.getByRole('button', { name: 'Enrichment tasks', exact: true }).click();
-    dialog = page.getByRole('dialog', { name: 'Enrichment tasks' });
+    await page.getByRole('button', { name: 'Search and recognition tasks', exact: true }).click();
+    dialog = page.getByRole('dialog', { name: 'Search and recognition tasks' });
     await dialog.getByLabel('Task').selectOption('hardware');
     await dialog.getByLabel('Acceleration').selectOption('cuda');
     await dialog.getByRole('button', { name: 'Add preset to settings review' }).click();

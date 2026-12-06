@@ -371,7 +371,8 @@ describe('Studio route, engine absent', () => {
     });
     expect(screen.getByText('frameleaf_studio_engine_absent_body')).toBeInTheDocument();
     // And the way back out is offered both in the chrome and in the state itself.
-    expect(screen.getAllByRole('button', { name: 'frameleaf_studio_back_to_projects' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'frameleaf_studio_back_to_projects' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'frameleaf_studio_state_back_to_projects' })).toBeInTheDocument();
   });
 
   it('names the missing workers when the deployment has none', async () => {

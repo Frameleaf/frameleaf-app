@@ -131,7 +131,7 @@ describe('PlacesPanel (FL-51)', () => {
   });
 
   // FL-1412 (M13): the one empty-page pattern, the icon above the words, and nothing to find or group.
-  it('has an empty state for a library without places, and no controls', () => {
+  it('has an empty state for a library without places, and only the Map button', () => {
     render(PlacesPanel, { places: [], counts: new Map(), unplaced: 0 });
     const empty = screen.getByTestId('frameleaf-empty-state');
     expect(within(empty).getByRole('heading', { name: 'No places yet' })).toBeInTheDocument();
@@ -141,6 +141,8 @@ describe('PlacesPanel (FL-51)', () => {
     expect(screen.getByText('Where your photos and videos were taken')).toBeInTheDocument();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Group by country' })).toBeNull();
+    // FL-1960 (C20): the Map stays one click away even with no places.
+    expect(screen.getByRole('button', { name: 'Map' })).toBeInTheDocument();
   });
 
   describe('Your places (FL-1019)', () => {

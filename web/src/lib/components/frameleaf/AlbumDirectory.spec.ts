@@ -747,8 +747,9 @@ describe('AlbumDirectory', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Actions for Summer in the Rockies' }));
     const menu = within(await screen.findByRole('menu', { name: 'Actions for Summer in the Rockies' }));
-    // Owner-only; the key renders literally until the copy lands in en.json.
-    expect(menu.getByRole('menuitem', { name: /^(Create link|frameleaf_albums_create_link)$/ })).toBeInTheDocument();
+    // FL-1960 (B11): Share opens the dialog with its Link tab; no "Create link" beside it.
+    expect(menu.queryByRole('menuitem', { name: 'Create link' })).toBeNull();
+    expect(menu.getByRole('menuitem', { name: 'Share…' })).toBeInTheDocument();
     await fireEvent.click(menu.getByRole('menuitem', { name: 'Delete' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Delete “Summer in the Rockies”?' });
@@ -785,7 +786,7 @@ describe('AlbumDirectory', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Actions for Trail camera' }));
     const menu = within(await screen.findByRole('menu', { name: 'Actions for Trail camera' }));
-    expect(menu.queryByRole('menuitem', { name: /^(Create link|frameleaf_albums_create_link)$/ })).toBeNull();
+    expect(menu.queryByRole('menuitem', { name: 'Create link' })).toBeNull();
     await fireEvent.click(menu.getByRole('menuitem', { name: 'Leave' }));
 
     await screen.findByRole('dialog', { name: 'Leave “Trail camera”?' });
@@ -802,7 +803,7 @@ describe('AlbumDirectory', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Actions for Summer in the Rockies' }));
     const menu = within(await screen.findByRole('menu', { name: 'Actions for Summer in the Rockies' }));
-    await fireEvent.click(menu.getByRole('menuitem', { name: 'Edit' }));
+    await fireEvent.click(menu.getByRole('menuitem', { name: 'Edit details…' }));
 
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit album' }));
     const name = dialog.getByRole('textbox', { name: 'Name' });
@@ -894,7 +895,7 @@ describe('AlbumDirectory', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Actions for Summer in the Rockies' }));
     const menu = within(await screen.findByRole('menu', { name: 'Actions for Summer in the Rockies' }));
-    await fireEvent.click(menu.getByRole('menuitem', { name: 'Share' }));
+    await fireEvent.click(menu.getByRole('menuitem', { name: 'Share…' }));
 
     const dialog = within(await screen.findByRole('dialog', { name: 'Share album' }));
     const people = await dialog.findByRole('listbox', { name: 'People to invite' });
@@ -1117,7 +1118,7 @@ describe('AlbumDirectory', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Actions for Jamie’s trip' }));
     const menu = within(await screen.findByRole('menu', { name: 'Actions for Jamie’s trip' }));
     // The editor still edits the album; only its place is the owner's.
-    expect(menu.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: 'Edit details…' })).toBeInTheDocument();
     expect(menu.queryByRole('menuitem', { name: 'Move to…' })).toBeNull();
   });
 

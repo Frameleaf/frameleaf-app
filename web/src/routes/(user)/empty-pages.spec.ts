@@ -6,6 +6,7 @@ import ArchivePage from './archive/[[photos=photos]]/[[assetId=id]]/+page.svelte
 import BestPhotosPage from './best-photos/[[photos=photos]]/[[assetId=id]]/+page.svelte';
 import FavoritesPage from './favorites/[[photos=photos]]/[[assetId=id]]/+page.svelte';
 import LockedPage from './locked/[[photos=photos]]/[[assetId=id]]/+page.svelte';
+import RecentlyAddedPage from './recently-added/[[assetId=id]]/+page.svelte';
 
 /**
  * FL-1412 (M13): what Favorites and Best Photos give the library view to show when they have nothing:
@@ -64,5 +65,11 @@ describe('empty library pages', () => {
   it('Locked, unlocked and empty, says nothing is locked yet and that the PIN guards it', () => {
     render(LockedPage, { data: { meta: { title: 'Locked' }, unlocked: true } as never });
     expectEmptyPage('Nothing locked yet', 'Photos you lock show here, and only after you enter your PIN.');
+  });
+
+  // FL-1960 (A13): Recently added on the pattern too.
+  it('Recently added says nothing arrived lately and how long items stay', () => {
+    render(RecentlyAddedPage, { data: { meta: { title: 'Recently added' } } as never });
+    expectEmptyPage('Nothing added lately', 'Photos and videos appear here in the order they arrive.');
   });
 });

@@ -1061,6 +1061,35 @@
     </section>
   {/if}
 
+  <!-- FL-1960 (D10): work waiting on the person, so it sits with work in progress, before Finished. -->
+  {#if shownEditBatches.length > 0}
+    <section class="fla-section" aria-labelledby="{rowIdPrefix}-edits">
+      <h2 id="{rowIdPrefix}-edits" class="fla-section-title">
+        {$t('frameleaf_activity_edits_title')} <span class="fla-edits-count">{shownEditBatches.length}</span>
+      </h2>
+      <p class="fla-edits-hint">{$t('frameleaf_activity_edits_hint')}</p>
+      <ul class="fla-edits">
+        {#each shownEditBatches as batch (batch.id)}
+          {@const action =
+            batch.status === DevelopBatchStatus.Open ? $t('frameleaf_activity_edits_bring_back') : $t('open')}
+          <li>
+            <Icon icon={mdiExportVariant} size="20" aria-hidden="true" />
+            <span class="fla-edits-text">
+              <strong>{$t('frameleaf_batch.photo_count', { values: { count: batch.itemCount } })}</strong>
+              <small>{sentOut(batch)}</small>
+            </span>
+            <Button
+              label={$t('frameleaf_activity_edits_label', {
+                values: { action, name: $t('frameleaf_batch.photo_count', { values: { count: batch.itemCount } }) },
+              })}
+              onclick={() => goto(withBase(`/develop-batches?batch=${batch.id}`))}>{action}</Button
+            >
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
   {#if finishedRows.length > 0}
     <section class="fla-section" aria-labelledby="{rowIdPrefix}-finished">
       <h2 id="{rowIdPrefix}-finished" class="fla-section-title">{$t('frameleaf_activity_section_finished')}</h2>
@@ -1134,34 +1163,6 @@
                 <span>{$t('frameleaf_le_activity_older_key', { values: { count: item.encryptedWithOlderKey } })}</span>
               </p>
             {/if}
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
-
-  {#if shownEditBatches.length > 0}
-    <section class="fla-section" aria-labelledby="{rowIdPrefix}-edits">
-      <h2 id="{rowIdPrefix}-edits" class="fla-section-title">
-        {$t('frameleaf_activity_edits_title')} <span class="fla-edits-count">{shownEditBatches.length}</span>
-      </h2>
-      <p class="fla-edits-hint">{$t('frameleaf_activity_edits_hint')}</p>
-      <ul class="fla-edits">
-        {#each shownEditBatches as batch (batch.id)}
-          {@const action =
-            batch.status === DevelopBatchStatus.Open ? $t('frameleaf_activity_edits_bring_back') : $t('open')}
-          <li>
-            <Icon icon={mdiExportVariant} size="20" aria-hidden="true" />
-            <span class="fla-edits-text">
-              <strong>{$t('frameleaf_batch.photo_count', { values: { count: batch.itemCount } })}</strong>
-              <small>{sentOut(batch)}</small>
-            </span>
-            <Button
-              label={$t('frameleaf_activity_edits_label', {
-                values: { action, name: $t('frameleaf_batch.photo_count', { values: { count: batch.itemCount } }) },
-              })}
-              onclick={() => goto(withBase(`/develop-batches?batch=${batch.id}`))}>{action}</Button
-            >
           </li>
         {/each}
       </ul>

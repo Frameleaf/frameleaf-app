@@ -13,7 +13,7 @@ describe('editor shell strings (FL-1822)', () => {
 
   it('hands the engine the wording of the approved mock', () => {
     const strings = shellStrings((key) => messages[key]);
-    expect(strings.shellWorkspaceColor).toBe('Color');
+    expect(strings.shellWorkspaceColor).toBe('Colour');
     expect(strings.shellShortcuts).toBe('Keyboard shortcuts…');
     expect(strings.shellSettings).toBe('Editor settings…');
     expect(strings.shellErrorTitle).toBe('Studio stopped working');

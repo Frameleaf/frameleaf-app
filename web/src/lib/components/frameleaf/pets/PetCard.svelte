@@ -104,12 +104,12 @@
       />
     </button>
     {#if pet.isFavorite}
-      <span class="badge favorite" title={$t('to_favorite')}>
+      <span class="badge favorite" title={$t('favorite')}>
         <Icon icon={mdiHeart} size="14" />
       </span>
     {/if}
     {#if pet.isHidden}
-      <span class="badge hidden-badge" title={$t('frameleaf_pets_hide')}>
+      <span class="badge hidden-badge" title={$t('frameleaf_people_hidden_badge')}>
         <Icon icon={mdiEyeOffOutline} size="14" />
       </span>
     {/if}

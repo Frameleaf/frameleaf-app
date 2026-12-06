@@ -160,7 +160,7 @@ describe('CloudJobDialog: photo upscale under the 64 MP output cap (FC-46)', () 
     sdkMock.estimateCloudMlJob.mockResolvedValue({ ...estimate(null), approvedMaximumUsd: 0.21 });
     open();
     expect(await screen.findByText('frameleaf_cloud_job_authorized_maximum')).toBeInTheDocument();
-    expect(messages.frameleaf_cloud_job_authorized_maximum_help).toMatch(/maximum.*approve.*higher/i);
+    expect(messages.frameleaf_cloud_job_authorized_maximum_help).toMatch(/asks you.*more.*higher rate/i);
     expect(screen.getByText('frameleaf_cloud_job_never_fallback')).toBeInTheDocument();
     expect(screen.queryByText('frameleaf_cloud_job_legacy_price_tolerance')).not.toBeInTheDocument();
   });

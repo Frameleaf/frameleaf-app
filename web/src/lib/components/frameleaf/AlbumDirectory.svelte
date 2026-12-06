@@ -85,7 +85,6 @@
     mdiFormatListGroup,
     mdiImageAlbum,
     mdiImageMultipleOutline,
-    mdiLinkVariant,
     mdiLockOpenVariantOutline,
     mdiLockOutline,
     mdiLogoutVariant,
@@ -829,51 +828,7 @@
     <MenuItem onSelect={() => goto(openRoute(album))}>
       <Icon icon={mdiFolderOpenOutline} size="18" aria-hidden={true} />{$t('open')}
     </MenuItem>
-    {#if editor}
-      <MenuItem onSelect={() => void actions?.edit(album)}>
-        <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />{$t('edit')}
-      </MenuItem>
-    {/if}
-    {#if editor && !isSpace(album)}
-      <MenuItem onSelect={() => openCreate(AlbumKind.Album, album.id)}>
-        <Icon icon={mdiPlus} size="18" aria-hidden={true} />{$t('frameleaf_albums_create_album')}
-      </MenuItem>
-    {/if}
-    {#if owner && !isSpace(album)}
-      <MenuItem onSelect={() => actions?.openMove(album)}>
-        <Icon icon={mdiFolderMoveOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_to')}
-      </MenuItem>
-    {/if}
-    {#if canMerge(album, currentUserId)}
-      <MenuItem onSelect={() => actions?.openMerge(album)}>
-        <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$t('frameleaf_albums_merge_with')}
-      </MenuItem>
-    {/if}
-    <MenuItem onSelect={() => void togglePinned(album.id, (id) => byId.has(id))}>
-      <Icon icon={pinned.has(album.id) ? mdiPinOff : mdiPin} size="18" aria-hidden={true} />
-      {pinned.has(album.id) ? $t('frameleaf_albums_unpin') : $t('frameleaf_albums_pin')}
-    </MenuItem>
-    {#if reorderable && canStep(album, -1)}
-      <MenuItem onSelect={() => step(album, -1)}>
-        <Icon icon={mdiArrowUp} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_earlier')}
-      </MenuItem>
-    {/if}
-    {#if reorderable && canStep(album, 1)}
-      <MenuItem onSelect={() => step(album, 1)}>
-        <Icon icon={mdiArrowDown} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_later')}
-      </MenuItem>
-    {/if}
-    {#if editor && isAlbum && !album.isSmart}
-      <MenuItem onSelect={() => void openFileUploadDialog({ albumId: album.id })}>
-        <Icon icon={mdiUpload} size="18" aria-hidden={true} />{$t('frameleaf_albums_upload')}
-      </MenuItem>
-    {/if}
-    {#if album.isSmart && (album.smartRuleId || authManager.user.isAdmin)}
-      <MenuItem onSelect={() => void actions?.openReevaluate(album)}>
-        <Icon icon={mdiRefresh} size="18" aria-hidden={true} />{$t('frameleaf_albums_smart_reevaluate')}
-      </MenuItem>
-    {/if}
-    <div class="menu-separator" role="separator"></div>
+    <!-- FL-1960 (B11): Share opens the dialog, whose Link tab makes a link; no "Create link" beside it. -->
     {#if isSpace(album)}
       <!-- A space's people are invitations and roles, managed on the space's own Members panel. -->
       <MenuItem onSelect={() => goto(`${Route.viewSharedSpace({ id: album.id })}?panel=members`)}>
@@ -882,22 +837,70 @@
     {:else}
       <MenuItem onSelect={() => actions?.share(album)}>
         <Icon icon={owner ? mdiAccountPlusOutline : mdiAccountMultipleOutline} size="18" aria-hidden={true} />
-        {owner ? $t('share') : $t('frameleaf_albums_members')}
-      </MenuItem>
-    {/if}
-    {#if owner}
-      <MenuItem onSelect={() => actions?.link(album)}>
-        <Icon icon={mdiLinkVariant} size="18" aria-hidden={true} />{$t('frameleaf_albums_create_link')}
+        {owner ? $t('frameleaf_boards_share_menu') : $t('frameleaf_albums_members')}
       </MenuItem>
     {/if}
     <MenuItem disabled={album.assetCount === 0 && !album.statsPending} onSelect={() => handleDownloadAlbum(album)}>
       <Icon icon={mdiDownloadOutline} size="18" aria-hidden={true} />{$t('download')}
     </MenuItem>
-    {#if owner && isAlbum}
-      <MenuItem onSelect={() => actions?.toggleLock(album)}>
-        <Icon icon={album.isLocked ? mdiLockOpenVariantOutline : mdiLockOutline} size="18" aria-hidden={true} />
-        {album.isLocked ? $t('frameleaf_albums_unlock') : $t('frameleaf_albums_lock')}
+    <!-- FL-1960 (B11): the album page's own headings (AlbumHeader), so the two menus read alike. -->
+    <div role="group" aria-label={$t('frameleaf_album_menu_organise')}>
+      <div class="menu-heading" aria-hidden="true">{$t('frameleaf_album_menu_organise')}</div>
+      {#if editor && !isSpace(album)}
+        <MenuItem onSelect={() => openCreate(AlbumKind.Album, album.id)}>
+          <Icon icon={mdiPlus} size="18" aria-hidden={true} />{$t('frameleaf_albums_create_album')}
+        </MenuItem>
+      {/if}
+      {#if owner && !isSpace(album)}
+        <MenuItem onSelect={() => actions?.openMove(album)}>
+          <Icon icon={mdiFolderMoveOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_to')}
+        </MenuItem>
+      {/if}
+      {#if canMerge(album, currentUserId)}
+        <MenuItem onSelect={() => actions?.openMerge(album)}>
+          <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$t('frameleaf_albums_merge_with')}
+        </MenuItem>
+      {/if}
+      <MenuItem onSelect={() => void togglePinned(album.id, (id) => byId.has(id))}>
+        <Icon icon={pinned.has(album.id) ? mdiPinOff : mdiPin} size="18" aria-hidden={true} />
+        {pinned.has(album.id) ? $t('frameleaf_albums_unpin') : $t('frameleaf_albums_pin')}
       </MenuItem>
+      {#if reorderable && canStep(album, -1)}
+        <MenuItem onSelect={() => step(album, -1)}>
+          <Icon icon={mdiArrowUp} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_earlier')}
+        </MenuItem>
+      {/if}
+      {#if reorderable && canStep(album, 1)}
+        <MenuItem onSelect={() => step(album, 1)}>
+          <Icon icon={mdiArrowDown} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_later')}
+        </MenuItem>
+      {/if}
+      {#if editor && isAlbum && !album.isSmart}
+        <MenuItem onSelect={() => void openFileUploadDialog({ albumId: album.id })}>
+          <Icon icon={mdiUpload} size="18" aria-hidden={true} />{$t('frameleaf_albums_upload')}
+        </MenuItem>
+      {/if}
+      {#if album.isSmart && (album.smartRuleId || authManager.user.isAdmin)}
+        <MenuItem onSelect={() => void actions?.openReevaluate(album)}>
+          <Icon icon={mdiRefresh} size="18" aria-hidden={true} />{$t('frameleaf_albums_smart_reevaluate')}
+        </MenuItem>
+      {/if}
+    </div>
+    {#if editor || (owner && isAlbum)}
+      <div role="group" aria-label={$t('frameleaf_album_menu_settings')}>
+        <div class="menu-heading" aria-hidden="true">{$t('frameleaf_album_menu_settings')}</div>
+        {#if editor}
+          <MenuItem onSelect={() => void actions?.edit(album)}>
+            <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />{$t('frameleaf_album_edit_details')}
+          </MenuItem>
+        {/if}
+        {#if owner && isAlbum}
+          <MenuItem onSelect={() => actions?.toggleLock(album)}>
+            <Icon icon={album.isLocked ? mdiLockOpenVariantOutline : mdiLockOutline} size="18" aria-hidden={true} />
+            {album.isLocked ? $t('frameleaf_albums_unlock') : $t('frameleaf_albums_lock')}
+          </MenuItem>
+        {/if}
+      </div>
     {/if}
     <div class="menu-separator" role="separator"></div>
     {#if owner}
@@ -1762,6 +1765,15 @@
     height: 1px;
     margin: 0.25rem 0.375rem;
     background: var(--fl-border);
+  }
+  /* AlbumHeader's `.menu-heading` (collections.css .cl-menu-heading). */
+  .menu-heading {
+    padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-1);
+    color: var(--fl-muted);
+    font: var(--fl-type-micro);
+    letter-spacing: var(--fl-tracking-micro);
+    text-transform: uppercase;
+    user-select: none;
   }
   /* Pills throughout, as the search, Select and the view switch are (collections.css `.al-tools`). */
   .sort :global(.menu-root > button),

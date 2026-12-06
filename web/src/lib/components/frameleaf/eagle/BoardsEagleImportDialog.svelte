@@ -929,10 +929,11 @@
           <p role="status">{$t('frameleaf_eagle_server_loading')}</p>
         {:else if !serverAvailable}
           <p class="note-line" role="status">{$t('frameleaf_eagle_server_unavailable_here')}</p>
-        {:else if serverRoots === 0}
-          <p class="note-line" role="status">{$t('frameleaf_eagle_server_no_roots')}</p>
         {:else}
-          {#if serverLibraries.length === 0}
+          <!-- With no import folders set up there is nothing to list, but the whole disk can be browsed (FL-1959). -->
+          {#if serverRoots === 0}
+            <p class="note-line" role="status">{$t('frameleaf_eagle_server_no_roots')}</p>
+          {:else if serverLibraries.length === 0}
             <p class="note-line" role="status">{$t('frameleaf_eagle_server_none')}</p>
           {/if}
           <ul class="server-libraries" aria-label={$t('frameleaf_eagle_server_pick')} aria-busy={reading}>

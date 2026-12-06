@@ -57,7 +57,6 @@ export const VIEWER_ACTIONS = [
   'repair-photo',
   'split-scan',
   'refresh-encoded',
-  'transcode',
   'tag-people',
   'cast',
   'toggle-filmstrip',
@@ -254,7 +253,6 @@ export function viewerMenuGroups(context: ViewerMenuContext): ViewerMenuGroup[] 
           context.canRepair && 'repair-photo',
           context.canSplitScan && 'split-scan',
           isOwner && isVideo && 'refresh-encoded',
-          isOwner && isVideo && 'transcode',
         ]),
       },
     );
@@ -320,15 +318,7 @@ const MENU_SECTIONS: ViewerMenuSection[] = [
   {
     id: 'fix',
     labelKey: 'frameleaf_viewer_section_fix',
-    items: [
-      'repair-photo',
-      'split-scan',
-      'refresh-faces',
-      'refresh-metadata',
-      'refresh-thumbnails',
-      'refresh-encoded',
-      'transcode',
-    ],
+    items: ['repair-photo', 'split-scan', 'refresh-faces', 'refresh-metadata', 'refresh-thumbnails', 'refresh-encoded'],
   },
   {
     id: 'viewer',
@@ -477,9 +467,6 @@ export function viewerMenuLabelKey(id: ViewerActionId, context: ViewerMenuContex
     }
     case 'refresh-encoded': {
       return 'frameleaf_viewer_menu_refresh_encoded';
-    }
-    case 'transcode': {
-      return 'frameleaf_viewer_menu_transcode';
     }
     case 'tag-people': {
       return 'frameleaf_viewer_menu_tag_people';

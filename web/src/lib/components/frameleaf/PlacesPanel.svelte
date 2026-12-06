@@ -13,6 +13,7 @@
    * no tiles are fetched) and opens the search for the state; a country's "View all" opens the
    * search for the country.
    */
+  import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -228,9 +229,9 @@
       <h1>{$t('places')}</h1>
       {#if summary}<p>{summary}</p>{/if}
     </div>
-    <!-- FL-1412 (M13): with no places there is nothing to find or group, so no controls. -->
-    {#if failed || tree.cities.length > 0}
-      <div class="dv-header-actions">
+    <div class="dv-header-actions">
+      <!-- FL-1412 (M13): with no places there is nothing to find or group, so only the Map button. -->
+      {#if failed || tree.cities.length > 0}
         <label class="dv-search">
           <Icon icon={mdiMagnify} size="16" />
           <input
@@ -250,8 +251,13 @@
             {allCollapsed ? $t('expand_all') : $t('collapse_all')}
           </Button>
         {/if}
-      </div>
-    {/if}
+      {/if}
+      <!-- FL-1960 (C20): the rail's "Places & map" opens this page, so the Map is one click from here. -->
+      <Button onclick={() => goto(Route.map())}>
+        <Icon icon={mdiMapOutline} size="16" />
+        {$t('map')}
+      </Button>
+    </div>
   </header>
 
   {#if !failed}
@@ -708,9 +714,8 @@
       font-size: var(--fl-font-title);
     }
     /* Places.jsx phone: the search field gives way to Group by country and Collapse all, so the
-       three stay on one row (the field shrinks to its magnifier). */
+       three stay on one row (the field shrinks to its magnifier); the Map button wraps under them. */
     .dv-header-actions {
-      flex-wrap: nowrap;
       width: 100%;
     }
     .dv-search {

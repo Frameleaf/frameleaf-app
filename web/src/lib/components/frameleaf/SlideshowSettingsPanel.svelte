@@ -97,8 +97,8 @@
   };
 
   const orderOptions = $derived([
-    { value: SlideshowNavigation.AscendingOrder, text: $t('frameleaf_slideshow_order_ascending') },
     { value: SlideshowNavigation.DescendingOrder, text: $t('frameleaf_slideshow_order_descending') },
+    { value: SlideshowNavigation.AscendingOrder, text: $t('frameleaf_slideshow_order_ascending') },
     { value: SlideshowNavigation.Shuffle, text: $t('frameleaf_slideshow_order_shuffle') },
   ]);
 

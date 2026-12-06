@@ -21,7 +21,7 @@ it('reports an install-check failure and permits a successful retry', async () =
   await screen.findByRole('alert');
   expect(handleError).toHaveBeenCalledOnce();
   await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_error_retry' }));
-  await screen.findByText(/upload \(maintenance_restore_library_folder_pass\)/);
+  await screen.findByText(/frameleaf_maintenance_restore_folder_upload \(maintenance_restore_library_folder_pass\)/);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(sdkMock.detectPriorInstall).toHaveBeenCalledTimes(2);
 });
@@ -55,7 +55,9 @@ it('drops the earlier result and offers a retry after a session change drops a r
   pending.reject(new Error('Offline'));
   const retry = await screen.findByRole('button', { name: 'frameleaf_error_retry' });
   expect(retry).toBeEnabled();
-  expect(screen.queryByText(/upload \(maintenance_restore_library_folder_pass\)/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/frameleaf_maintenance_restore_folder_upload \(maintenance_restore_library_folder_pass\)/),
+  ).not.toBeInTheDocument();
   expect(handleError).not.toHaveBeenCalled();
 });
 
@@ -67,6 +69,6 @@ it('offers a retry when a session change drops the first check', async () => {
   authManager.reset();
   pending.resolve(install);
   await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_error_retry' }));
-  await screen.findByText(/upload \(maintenance_restore_library_folder_pass\)/);
+  await screen.findByText(/frameleaf_maintenance_restore_folder_upload \(maintenance_restore_library_folder_pass\)/);
   expect(handleError).not.toHaveBeenCalled();
 });

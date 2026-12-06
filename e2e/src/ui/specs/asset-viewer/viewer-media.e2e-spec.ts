@@ -176,7 +176,7 @@ test.describe('viewer media sources', () => {
     await menu.getByRole('menuitem', { name: 'Viewer', exact: true }).click();
     await expect(menu.getByRole('menuitem', { name: 'Slideshow settings' })).toBeVisible();
     await menu.getByRole('menuitem', { name: 'Fix', exact: true }).click();
-    await expect(menu.getByRole('menuitem', { name: 'Refresh metadata' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Read the file’s details again' })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Slideshow settings' })).toHaveCount(0);
     // tagging and the video source live in the information panel and the footer
     await expect(menu.getByRole('menuitem', { name: 'Add tag' })).toHaveCount(0);
@@ -192,9 +192,9 @@ test.describe('viewer media sources', () => {
     await assetViewerUtils.waitForViewerLoad(page, video);
     await page.getByRole('button', { name: 'More actions' }).click();
     await page.getByRole('menuitem', { name: 'Fix', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'Refresh encoded video' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Transcode video' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Refresh faces' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Remake the playback video' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Transcode video' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Look for faces again' })).toHaveCount(0);
   });
 
   // FL-707 item 14: no star in the top row; the 1–5 keys (and the information panel) rate.

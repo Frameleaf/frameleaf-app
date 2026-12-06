@@ -100,9 +100,10 @@ describe('private asset sources', () => {
     ]);
     const { container } = render(AssetSources, { assetId: 'asset', canRead: true });
     expect(await screen.findByText('Media download')).toBeInTheDocument();
-    expect(screen.getByText('creator-identifier')).toBeInTheDocument();
-    expect(screen.getByText('post-identifier')).toBeInTheDocument();
-    expect(screen.getByText('attachment-identifier')).toBeInTheDocument();
+    // The site's own identifiers are kept for matching, not shown (FL-1960).
+    expect(screen.queryByText('creator-identifier')).not.toBeInTheDocument();
+    expect(screen.queryByText('post-identifier')).not.toBeInTheDocument();
+    expect(screen.queryByText('attachment-identifier')).not.toBeInTheDocument();
     expect(screen.getByText('Published').nextElementSibling?.querySelector('time')).toHaveAttribute(
       'datetime',
       '2026-10-25T09:00:00Z',

@@ -137,18 +137,6 @@
             <dt>{$t('frameleaf_boards_source_provider')}</dt>
             <dd>{source.provider}</dd>
           {/if}
-          {#if source.creatorId && source.creatorId !== source.creator}
-            <dt>{$t('frameleaf_boards_source_creator_id')}</dt>
-            <dd>{source.creatorId}</dd>
-          {/if}
-          {#if source.postId}
-            <dt>{$t('frameleaf_boards_source_post_id')}</dt>
-            <dd>{source.postId}</dd>
-          {/if}
-          {#if source.attachmentId}
-            <dt>{$t('frameleaf_boards_source_attachment_id')}</dt>
-            <dd>{source.attachmentId}</dd>
-          {/if}
           {#if source.publishedAt && Number.isFinite(Date.parse(source.publishedAt))}
             <dt>{$t('frameleaf_boards_source_published')}</dt>
             <dd><time datetime={source.publishedAt}>{formatDate(source.publishedAt)}</time></dd>

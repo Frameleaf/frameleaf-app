@@ -278,8 +278,6 @@ describe('viewerMenuGroups', () => {
 
       const video = idsOf(baseContext({ isVideo: true, isImage: false }));
       expect(video).toContain('refresh-encoded');
-      expect(video).toContain('transcode');
-      expect(still).not.toContain('transcode');
       expect(video).not.toContain('refresh-faces');
     });
 

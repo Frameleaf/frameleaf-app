@@ -9,6 +9,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { DOWNLOAD_FORMATS, type DownloadQuestion } from '$lib/frameleaf/download-format';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import { DownloadFormat, getDownloadInfo } from '@frameleaf/sdk';
@@ -29,6 +30,9 @@
   let open = $state(true);
   let chosen: DownloadFormat | undefined;
   let sizes = $state<Partial<Record<DownloadFormat, number>>>({});
+
+  /** Your preferences › Downloads, where the default is set (the prototype's "Change the default"). */
+  const preferencesHref = `${Route.userSettings()}?area=preferences&section=download-settings`;
 
   const label = (id: DownloadFormat) => $t(`frameleaf_download_format_${id}` as Translations);
   const note = (id: DownloadFormat) => $t(`frameleaf_download_format_${id}_note` as Translations);
@@ -105,7 +109,14 @@
       </button>
     {/each}
   </div>
-  <p class="hint">{hint}</p>
+  <p class="hint">
+    {hint}
+    {#if authManager.authenticated}
+      <a class="link" href={preferencesHref} onclick={() => (open = false)}>
+        {$t('frameleaf_download_format_change_default')}
+      </a>
+    {/if}
+  </p>
   {#snippet actions()}
     <Button onclick={() => (open = false)}>{$t('cancel')}</Button>
     <Button
@@ -172,6 +183,13 @@
     margin: var(--fl-space-4) 0 0;
     color: var(--fl-muted);
     line-height: 1.5;
+  }
+  .link {
+    color: var(--fl-accent);
+    text-decoration: none;
+  }
+  .link:hover {
+    text-decoration: underline;
   }
   @media (max-width: 520px) {
     .format {

@@ -433,7 +433,7 @@ describe('AssetViewerNavBar component', () => {
       const rendered = renderWithTooltips(AssetViewerNavBar, { asset: video, ...additionalProps });
       await fireEvent.click(rendered.getByRole('menuitem', { name: 'frameleaf_viewer_section_fix' }));
       expect(rendered.getByRole('menuitem', { name: 'frameleaf_viewer_menu_refresh_encoded' })).toBeInTheDocument();
-      expect(rendered.getByRole('menuitem', { name: 'frameleaf_viewer_menu_transcode' })).toBeInTheDocument();
+      expect(rendered.queryByRole('menuitem', { name: 'frameleaf_viewer_menu_transcode' })).not.toBeInTheDocument();
       expect(rendered.queryByRole('menuitem', { name: 'refresh_faces' })).not.toBeInTheDocument();
       rendered.unmount();
 

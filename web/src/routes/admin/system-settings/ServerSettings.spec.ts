@@ -172,7 +172,7 @@ it('keeps the actual controls disabled when configuration is managed by a file',
 
 it('sets the Public server URL on any server (OPS-14)', async () => {
   const store = open(config(true));
-  await fireEvent.input(screen.getByRole('textbox', { name: 'Public server URL' }), {
+  await fireEvent.input(screen.getByRole('textbox', { name: 'Address people use to reach this server' }), {
     target: { value: ' https://photos.example.com ' },
   });
   expect(store.draft.server.externalDomain).toBe('https://photos.example.com');

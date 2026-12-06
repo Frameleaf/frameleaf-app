@@ -37,6 +37,7 @@
   import { getExifRating } from '$lib/frameleaf/rating';
   import { formatDuration, cameraLabel, dimensionsLabel } from '$lib/frameleaf/viewer-headline';
   import { locationLabel } from '$lib/frameleaf/info-panel';
+  import { largeFileFormat } from '$lib/frameleaf/large-files';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -370,7 +371,7 @@
       <dd>
         {item.imageEncoding?.variant === 'fireworks-png'
           ? $t('frameleaf_info_fireworks_png')
-          : (item.originalMimeType ?? (asset?.isVideo ? $t('video') : $t('image')))}
+          : (largeFileFormat(item).type ?? (asset?.isVideo ? $t('video') : $t('image')))}
       </dd>
       {#if item.imageEncoding?.pages}
         <dt>{$t('frameleaf_info_pages')}</dt>
