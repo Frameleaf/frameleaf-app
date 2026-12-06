@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Refusal, type Operation, type OperationKind } from './contracts.js';
+import { CROSS_PACKAGE_RESTORE_RELEASED } from './runtime/native-cross-package.js';
 
 /**
  * FL-1770: whether an operation keeps the single-operation lock. Every state but complete keeps it. With Docker, a
@@ -10,9 +11,16 @@ import { Refusal, type Operation, type OperationKind } from './contracts.js';
  * rollback and update stop the stack themselves, so keeping the lock would only refuse them (and backup) while
  * Resume keeps failing. Resume takes the lock again and is refused while another operation holds it. The native
  * runtime keeps the lock: a failed native Stop can leave the server running with no other owner to stop it.
+ * FD-58: a failed native restore of an earlier package's backup that never selected anything, with the host seen
+ * stopped, does not keep it either (CROSS_PACKAGE_RESTORE_RELEASED).
  */
-export function holdsLock(operation: Pick<Operation, 'kind' | 'state'>, releaseFailedControl = true): boolean {
+export function holdsLock(
+  operation: Pick<Operation, 'kind' | 'state'> & { receipts?: Operation['receipts'] },
+  releaseFailedControl = true,
+): boolean {
   if (operation.state === 'complete') return false;
+  if (operation.kind === 'restore' && operation.state === 'failed' && operation.receipts?.[CROSS_PACKAGE_RESTORE_RELEASED] === true)
+    return false;
   return !(releaseFailedControl && operation.state === 'failed' && ['start', 'stop', 'restart'].includes(operation.kind));
 }
 
@@ -151,7 +159,7 @@ export class Store {
     if (saved.changes !== 1) throw new Refusal('operation_journal_changed');
     this.versions.set(operation, value);
   }
-  holdsLock(operation: Pick<Operation, 'kind' | 'state'>): boolean {
+  holdsLock(operation: Parameters<typeof holdsLock>[0]): boolean {
     return holdsLock(operation, !!this.options.releaseFailedControl);
   }
   /** The operation holding the single-operation lock (see holdsLock and save). */

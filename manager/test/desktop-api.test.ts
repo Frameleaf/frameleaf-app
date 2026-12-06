@@ -919,7 +919,7 @@ test('a paired Desktop reads the photo server running state, ports and capabilit
       protocolVersion: 1,
       nonce,
       installationId,
-      capabilities: ['runtime-status', 'ports', 'tls-rotation'],
+      capabilities: ['runtime-status', 'ports', 'tls-rotation', 'cross-package-restore'],
       ports: { manager: 9443, api: 2283, database: 54329 },
       photoServer: { state: 'running' },
     });
