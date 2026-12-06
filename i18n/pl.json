@@ -10836,7 +10836,7 @@
   "frameleaf_how_ways": "Sposoby dostępu do Twojego konta",
   "frameleaf_icloud_add_connection": "Dodaj połączenie",
   "frameleaf_icloud_adp_notice": "Najpierw włącz „Dostęp do danych iCloud w internecie” na zaufanym urządzeniu Apple. Przy Zaawansowanej ochronie danych Apple może ponownie poprosić o zatwierdzenie urządzenia, gdy dostęp wygaśnie. Kody w wiadomościach SMS nie są obsługiwane.",
-  "frameleaf_icloud_albums_hint": "Pozostaw albumy niezaznaczone, aby zaimportować wszystkie albumy z wybranych bibliotek. W tym albumy udostępnione.",
+  "frameleaf_icloud_albums_hint": "Pozostaw albumy niezaznaczone, aby zaimportować wszystkie albumy z wybranych bibliotek. Albumy udostępnione są uwzględniane niezależnie od wybranych bibliotek.",
   "frameleaf_icloud_albums_limit": "Pokazano pierwsze 200 pasujących albumów. Szukaj według nazwy, aby znaleźć inne; już zaznaczone albumy pozostają zaznaczone.",
   "frameleaf_icloud_apple_id": "Adres e-mail konta Apple",
   "frameleaf_icloud_approval_notice": "Zatwierdź dostęp przez internet na zaufanym urządzeniu Apple, a potem sprawdź tutaj zatwierdzenie. Każde sprawdzenie wysyła jedno żądanie.",

@@ -10831,7 +10831,7 @@
   "frameleaf_how_ways": "Vägar in till ditt konto",
   "frameleaf_icloud_add_connection": "Lägg till anslutning",
   "frameleaf_icloud_adp_notice": "Slå först på ”Access iCloud Data on the Web” på en betrodd Apple-enhet. Med Advanced Data Protection kan Apple be om enhetsgodkännande igen när åtkomsten går ut. Koder via sms stöds inte.",
-  "frameleaf_icloud_albums_hint": "Lämna album omarkerade för att importera alla album i de valda biblioteken. Delade album ingår.",
+  "frameleaf_icloud_albums_hint": "Lämna album omarkerade för att importera alla album i de valda biblioteken. Delade album ingår oavsett vilka bibliotek du väljer.",
   "frameleaf_icloud_albums_limit": "Visar de första 200 matchande albumen. Sök på namn för att hitta andra. Album som redan är valda förblir valda.",
   "frameleaf_icloud_apple_id": "E-postadress för Apple-kontot",
   "frameleaf_icloud_approval_notice": "Godkänn webbåtkomst på en betrodd Apple-enhet och kontrollera sedan godkännandet här. Varje kontroll gör en förfrågan.",

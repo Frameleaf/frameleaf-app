@@ -10833,7 +10833,7 @@
   "frameleaf_how_ways": "Méthodes d’accès à votre compte",
   "frameleaf_icloud_add_connection": "Ajouter une connexion",
   "frameleaf_icloud_adp_notice": "Activez d’abord « Accéder aux données iCloud sur le Web » sur un appareil Apple de confiance. Avec la protection avancée des données, Apple peut demander une nouvelle autorisation sur un appareil à l’expiration de l’accès. Les codes par SMS ne sont pas pris en charge.",
-  "frameleaf_icloud_albums_hint": "Ne sélectionnez aucun album pour importer tous les albums des bibliothèques sélectionnées. Albums partagés inclus.",
+  "frameleaf_icloud_albums_hint": "Ne sélectionnez aucun album pour importer tous les albums des bibliothèques sélectionnées. Les albums partagés sont inclus quelles que soient les bibliothèques choisies.",
   "frameleaf_icloud_albums_limit": "Les 200 premiers albums correspondants sont affichés. Recherchez par nom pour en trouver d’autres ; les albums déjà sélectionnés le restent.",
   "frameleaf_icloud_apple_id": "Adresse e-mail du compte Apple",
   "frameleaf_icloud_approval_notice": "Autorisez l’accès web sur un appareil Apple de confiance, puis vérifiez l’autorisation ici. Chaque vérification envoie une seule requête.",

@@ -10835,7 +10835,7 @@
   "frameleaf_how_ways": "Formas de acceder a tu cuenta",
   "frameleaf_icloud_add_connection": "Añadir conexión",
   "frameleaf_icloud_adp_notice": "Activa primero «Acceder a los datos de iCloud en la web» en un dispositivo Apple de confianza. Con la Protección Avanzada de Datos, es posible que Apple vuelva a pedir la aprobación del dispositivo cuando caduque el acceso. No se admiten códigos por mensaje de texto.",
-  "frameleaf_icloud_albums_hint": "Deja los álbumes sin seleccionar para importar todos los álbumes de las bibliotecas seleccionadas. Incluidos los álbumes compartidos.",
+  "frameleaf_icloud_albums_hint": "Deja los álbumes sin seleccionar para importar todos los álbumes de las bibliotecas seleccionadas. Los álbumes compartidos se incluyen sean cuales sean las bibliotecas que elijas.",
   "frameleaf_icloud_albums_limit": "Se muestran los primeros 200 álbumes que coinciden. Busca por nombre para encontrar otros; los álbumes ya seleccionados siguen seleccionados.",
   "frameleaf_icloud_apple_id": "Correo electrónico de la cuenta de Apple",
   "frameleaf_icloud_approval_notice": "Aprueba el acceso web en un dispositivo Apple de confianza y luego comprueba aquí la aprobación. Cada comprobación hace una solicitud.",

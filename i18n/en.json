@@ -10738,7 +10738,7 @@
   "frameleaf_how_ways": "Ways into your account",
   "frameleaf_icloud_add_connection": "Add connection",
   "frameleaf_icloud_adp_notice": "Turn on “Access iCloud Data on the Web” on a trusted Apple device first. With Advanced Data Protection, Apple may ask for device approval again when access expires. Text-message codes are not supported.",
-  "frameleaf_icloud_albums_hint": "Leave albums unselected to import all albums in the selected libraries. Shared Albums included.",
+  "frameleaf_icloud_albums_hint": "Leave albums unselected to import all albums in the selected libraries. Shared Albums are included whichever libraries you choose.",
   "frameleaf_icloud_albums_limit": "Showing the first 200 matching albums. Search by name to find others; albums already selected stay selected.",
   "frameleaf_icloud_apple_id": "Apple account email",
   "frameleaf_icloud_approval_notice": "Approve web access on a trusted Apple device, then check the approval here. Each check makes one request.",
