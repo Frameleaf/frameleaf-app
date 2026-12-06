@@ -400,6 +400,7 @@ export const adminConfigDefaults = {
     loginPageMessageFormat: 'plain',
     timeZone: '',
     publicUsers: true,
+    userVisibility: 'everyone',
   },
   notifications: {
     unifiedPush: { allowLocalTargets: false, availability: 'all' },

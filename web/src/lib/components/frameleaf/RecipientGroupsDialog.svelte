@@ -4,6 +4,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import PersonPhoto from '$lib/components/frameleaf/PersonPhoto.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import { findUserByAddress, withAddressMatch } from '$lib/utils/user-address-search';
   import {
@@ -55,8 +56,10 @@
       }
     });
   });
+  // FL-865: someone new found by address joins the list; never yourself, whom a group can't hold.
+  const isMe = (id: string) => authManager.authenticated && authManager.user.id === id;
   const matches = $derived(
-    (found ? withAddressMatch(people, found) : people).filter(
+    (found && !isMe(found.id) ? withAddressMatch(people, found) : people).filter(
       (user) => !needle || user.name.toLowerCase().includes(needle) || user.email.toLowerCase() === needle,
     ),
   );
