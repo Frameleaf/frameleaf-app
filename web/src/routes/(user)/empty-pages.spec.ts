@@ -70,6 +70,6 @@ describe('empty library pages', () => {
   // FL-1960 (A13): Recently added on the pattern too.
   it('Recently added says nothing arrived lately and how long items stay', () => {
     render(RecentlyAddedPage, { data: { meta: { title: 'Recently added' } } as never });
-    expectEmptyPage('Nothing added lately', 'Photos and videos show here for a while after they arrive.');
+    expectEmptyPage('Nothing added lately', 'Photos and videos appear here in the order they arrive.');
   });
 });

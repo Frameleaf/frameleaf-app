@@ -103,7 +103,7 @@ describe('Allow an app (FL-860)', () => {
     } as Awaited<ReturnType<typeof createAlbum>>;
     vi.mocked(authorizeOAuthApp).mockResolvedValue({ redirectUrl: `${REDIRECT}?code=c` });
     render_(connectRequest);
-    await fireEvent.input(await screen.findByRole('textbox', { name: en.album_name }), {
+    await fireEvent.input(await screen.findByRole('textbox', { name: en.frameleaf_connect_new_album_name }), {
       target: { value: 'Designs' },
     });
     await fireEvent.click(screen.getByRole('button', { name: en.create_album }));
