@@ -48,6 +48,7 @@ describe(DuplicateService.name, () => {
     mocks.duplicateRepository.getDamagedIds.mockResolvedValue(new Set());
     mocks.duplicateRepository.findMotionTransfer.mockResolvedValue(undefined);
     mocks.duplicateRepository.withResolutionLock.mockImplementation((_id, callback) => callback(undefined as never));
+    mocks.duplicateRepository.recordICloudSuccessor.mockResolvedValue(undefined as never);
   });
 
   it('should work', () => {
@@ -576,6 +577,43 @@ describe(DuplicateService.name, () => {
         groups: [{ duplicateId: 'group-1', keepAssetIds: [healthy.id], trashAssetIds: [damaged.id] }],
       });
       expect(result.success).toBe(true);
+    });
+
+    it('records the one photo kept as the successor of the trashed copies’ iCloud items (FL-1958)', async () => {
+      const keeper = AssetFactory.create();
+      const disposable = AssetFactory.create();
+      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+      mocks.access.asset.checkOwnerAccess.mockImplementation((_owner, ids) => Promise.resolve(ids));
+      mocks.duplicateRepository.get.mockResolvedValue({
+        duplicateId: 'group-1',
+        assets: [keeper, disposable] as unknown as MapAsset[],
+      });
+      await sut.resolve(authStub.admin, {
+        groups: [{ duplicateId: 'group-1', keepAssetIds: [keeper.id], trashAssetIds: [disposable.id] }],
+      });
+      const trashed = mocks.asset.updateAll.mock.calls.find(([ids]) => ids[0] === disposable.id)![1];
+      // the time it records is the copy's own `deletedAt`: a restore changes that, and so voids it
+      expect(mocks.duplicateRepository.recordICloudSuccessor).toHaveBeenCalledWith(
+        authStub.admin.user.id,
+        keeper.id,
+        [disposable.id],
+        trashed.deletedAt,
+      );
+    });
+
+    it('records no successor when more than one photo is kept (FL-1958)', async () => {
+      const [first, second, disposable] = [AssetFactory.create(), AssetFactory.create(), AssetFactory.create()];
+      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+      mocks.access.asset.checkOwnerAccess.mockImplementation((_owner, ids) => Promise.resolve(ids));
+      mocks.duplicateRepository.get.mockResolvedValue({
+        duplicateId: 'group-1',
+        assets: [first, second, disposable] as unknown as MapAsset[],
+      });
+      const [result] = await sut.resolve(authStub.admin, {
+        groups: [{ duplicateId: 'group-1', keepAssetIds: [first.id, second.id], trashAssetIds: [disposable.id] }],
+      });
+      expect(result.success).toBe(true);
+      expect(mocks.duplicateRepository.recordICloudSuccessor).not.toHaveBeenCalled();
     });
 
     it.each([AssetType.Image, AssetType.Video])('protects historical %s edits even after reset', async (type) => {

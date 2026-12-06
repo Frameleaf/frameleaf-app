@@ -364,6 +364,8 @@ export type IDuplicateResolutionLifecycleJob = {
   lockedIds: string[];
   trashIds: string[];
   force: boolean;
+  /** FL-1958: the one photo kept, recorded for the trashed copies' iCloud items once the merge commits. */
+  successor?: { keptId: string; trashedAt: string };
 };
 
 /** FL-79: `attempt` is 1 for the one automatic retry a failed collection gets. */

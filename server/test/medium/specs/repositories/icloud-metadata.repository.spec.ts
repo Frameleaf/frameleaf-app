@@ -4,10 +4,12 @@ import { AlbumKind, JobName } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ICloudMetadataRepository } from 'src/repositories/icloud-metadata.repository.js';
+import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { ICloudMetadataService } from 'src/services/icloud-metadata.service.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
+import { recordICloudSuccessor } from 'src/utils/icloud-successor.js';
 import {
   canonicalTestContext,
   seedCanonicalAlbum,
@@ -712,6 +714,176 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       await sourceUpdate(resourceId, { contributors: ['_me', '_partner'] });
       expect(await contributorsOf(assetId, ownerId)).toMatchObject({ parsed: ['_me', '_partner'], account: '_me' });
       expect(await contributorsOf(assetId, randomUUID())).toBeUndefined();
+    });
+  });
+
+  describe('after a duplicate merge kept another photo (FL-1958)', () => {
+    /** The mapped copy was reconciled, then a merge trashed it and kept another file in its place. */
+    async function merged() {
+      const ctx = await setup({ isFavorite: false, fileCreatedAt: '2020-03-04T12:34:56.000Z' });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      const keptId = randomUUID();
+      await seedCanonicalAsset(db, {
+        id: keptId,
+        ownerId: ctx.ownerId,
+        originalPath: '/original/kept',
+        fileCreatedAt: new Date('2000-01-01T00:00:00Z'),
+      });
+      await sql`INSERT INTO asset_job_status("assetId","metadataExtractedAt") VALUES(${keptId}::uuid,now())`.execute(
+        db,
+      );
+      const trashedAt = new Date();
+      await sql`UPDATE asset SET "deletedAt"=${trashedAt},status='trashed' WHERE id=${ctx.assetId}::uuid`.execute(db);
+      await recordICloudSuccessor(db, ctx.ownerId, keptId, [ctx.assetId], trashedAt);
+      return { ...ctx, keptId };
+    }
+    const copyBefore = { isFavorite: false, visibility: 'timeline', fileCreatedAt: new Date('2020-03-04T12:34:56Z') };
+
+    it('applies a later iCloud favourite to the kept photo and leaves the trashed copy as it was', async () => {
+      const ctx = await merged();
+      await sourceUpdate(ctx.resourceId, { isFavorite: true });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: true });
+      expect(await target(ctx.assetId)).toEqual(copyBefore);
+    });
+
+    it('keeps a favourite the owner changed on the kept photo', async () => {
+      const ctx = await merged();
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      await sql`UPDATE asset SET "isFavorite"=true WHERE id=${ctx.keptId}::uuid`.execute(db);
+      await sourceUpdate(ctx.resourceId, { fileCreatedAt: '2021-01-01T00:00:00.000Z' });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: true });
+      expect((await baseline(ctx.resourceId)).overridden).toContain('isFavorite');
+    });
+
+    it('follows iCloud on a kept photo the merge already made a favourite', async () => {
+      const ctx = await merged();
+      await sql`UPDATE asset SET "isFavorite"=true WHERE id=${ctx.keptId}::uuid`.execute(db);
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: true });
+      expect((await baseline(ctx.resourceId)).overridden).not.toContain('isFavorite');
+      await sourceUpdate(ctx.resourceId, { isFavorite: true });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      await sourceUpdate(ctx.resourceId, { isFavorite: false });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: false });
+    });
+
+    it('keeps a favourite the owner set on the kept photo before the first pass after the merge', async () => {
+      const ctx = await merged();
+      await sql`UPDATE asset SET "isFavorite"=true WHERE id=${ctx.keptId}::uuid`.execute(db);
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      await sourceUpdate(ctx.resourceId, { fileCreatedAt: '2021-01-01T00:00:00.000Z' });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: true });
+    });
+
+    it('ignores a late record from an older merge once the copy was restored', async () => {
+      const ctx = await merged();
+      const { successor } = await first(
+        sql<{
+          successor: { trashedAt: string };
+        }>`SELECT source#>'{_sync,successor}' successor FROM public.icloud_resource WHERE id=${ctx.resourceId}::uuid`,
+      );
+      await new TrashRepository(db).restoreAll([ctx.assetId]);
+      await recordICloudSuccessor(db, ctx.ownerId, ctx.keptId, [ctx.assetId], new Date(successor.trashedAt));
+      expect(
+        await first(
+          sql`SELECT source#>'{_sync,successor}' successor FROM public.icloud_resource WHERE id=${ctx.resourceId}::uuid`,
+        ),
+      ).toEqual({ successor: null });
+    });
+
+    it('keeps a later merge’s record when an older merge’s retry comes after the copy is gone', async () => {
+      const ctx = await merged();
+      // restored and merged again into the same kept photo; then emptied from the trash
+      const later = new Date(Date.now() + 60_000);
+      await sql`UPDATE asset SET "deletedAt"=${later} WHERE id=${ctx.assetId}::uuid`.execute(db);
+      await recordICloudSuccessor(db, ctx.ownerId, ctx.keptId, [ctx.assetId], later);
+      await sql`DELETE FROM asset WHERE id=${ctx.assetId}::uuid`.execute(db);
+      await recordICloudSuccessor(db, ctx.ownerId, randomUUID(), [ctx.assetId], new Date(later.getTime() - 120_000));
+      expect(
+        await first(
+          sql<{
+            keptId: string;
+          }>`SELECT source#>>'{_sync,successor,assetId}' "keptId" FROM public.icloud_resource WHERE id=${ctx.resourceId}::uuid`,
+        ),
+      ).toEqual({ keptId: ctx.keptId });
+    });
+
+    it('leaves a kept photo that has its own iCloud item to that item', async () => {
+      const ctx = await merged();
+      const ownId = randomUUID();
+      await sql`INSERT INTO public.icloud_resource(id,"connectionId","ownerId","libraryKey",library,"sourceAssetId","recordId","resourceKey",role,fingerprint,source,"expectedSize",status,"assetId")
+        VALUES(${ownId}::uuid,${ctx.connectionId}::uuid,${ctx.ownerId}::uuid,'private','{}','logical-kept','master-kept','resOriginalRes','original',${ownId},${{ isFavorite: false }}::jsonb,3,'finalized',${ctx.keptId}::uuid)`.execute(
+        db,
+      );
+      await sourceUpdate(ctx.resourceId, { isFavorite: true });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: false });
+    });
+
+    it('applies a later iCloud caption to the kept photo unless the owner wrote one there', async () => {
+      const ctx = await merged();
+      const caption = { captionEnc: { value: Buffer.from('Sunset').toString('base64'), type: 'ENCRYPTED_BYTES' } };
+      const description = (assetId: string) =>
+        first(sql<{ description: string }>`SELECT description FROM asset_exif WHERE "assetId"=${assetId}::uuid`);
+      await sql`INSERT INTO asset_exif("assetId",description) VALUES(${ctx.keptId}::uuid,'')`.execute(db);
+      await sourceUpdate(ctx.resourceId, { assetFields: caption });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await description(ctx.keptId)).toEqual({ description: 'Sunset' });
+      expect(await description(ctx.assetId)).toEqual({ description: 'local caption' });
+
+      await sql`UPDATE asset_exif SET description='Mine' WHERE "assetId"=${ctx.keptId}::uuid`.execute(db);
+      await sourceUpdate(ctx.resourceId, {
+        assetFields: { captionEnc: { value: Buffer.from('Dusk').toString('base64'), type: 'ENCRYPTED_BYTES' } },
+      });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await description(ctx.keptId)).toEqual({ description: 'Mine' });
+      expect((await baseline(ctx.resourceId)).overridden).toContain('description');
+    });
+
+    it('leaves the kept photo’s own date alone: it can be another file', async () => {
+      const ctx = await merged();
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ fileCreatedAt: new Date('2000-01-01T00:00:00Z') });
+    });
+
+    it('stops once the kept photo is trashed too, without bringing either back', async () => {
+      const ctx = await merged();
+      await sql`UPDATE asset SET "deletedAt"=now(),status='trashed' WHERE id=${ctx.keptId}::uuid`.execute(db);
+      await sourceUpdate(ctx.resourceId, { isFavorite: true });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: false });
+      expect(await target(ctx.assetId)).toEqual(copyBefore);
+      expect(
+        await first(
+          sql`SELECT count(*)::int n FROM asset WHERE "deletedAt" IS NULL AND id IN (${ctx.keptId}::uuid,${ctx.assetId}::uuid)`,
+        ),
+      ).toEqual({ n: 0 });
+    });
+
+    it('goes back to the copy when the merge is undone, and the successor is cleared', async () => {
+      const ctx = await merged();
+      expect(await new TrashRepository(db).restoreAll([ctx.assetId])).toEqual([ctx.assetId]);
+      expect(
+        await first(
+          sql`SELECT source#>'{_sync,successor}' successor FROM public.icloud_resource WHERE id=${ctx.resourceId}::uuid`,
+        ),
+      ).toEqual({ successor: null });
+      await sourceUpdate(ctx.resourceId, { isFavorite: true });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.assetId)).toMatchObject({ isFavorite: true });
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: false });
+    });
+
+    it('ignores a successor once the copy was restored and trashed again', async () => {
+      const ctx = await merged();
+      await sql`UPDATE asset SET "deletedAt"=now() + interval '1 second' WHERE id=${ctx.assetId}::uuid`.execute(db);
+      await sourceUpdate(ctx.resourceId, { isFavorite: true });
+      expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      expect(await target(ctx.keptId)).toMatchObject({ isFavorite: false });
     });
   });
 });
