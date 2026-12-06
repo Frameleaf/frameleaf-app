@@ -393,6 +393,11 @@ const CALENDAR_PAGE_CACHE_SIZE = 32;
 const TIMELINE_SUMMARY_TOUCH_MS = 60 * 60 * 1000;
 /** FL-1792: how many stored summaries (sets of filters) each person keeps; the least recently used go first */
 const TIMELINE_SUMMARY_STORED_PER_USER = 8;
+/**
+ * FL-1817: how long a summary's snapshot is trusted to answer "nothing changed". `timeline_change` rows are only
+ * pruned below a snapshot at least twice this old, so a trusted snapshot never loses a row it needs.
+ */
+const TIMELINE_SNAPSHOT_TRUST_MS = 30 * 60 * 1000;
 type CalendarMonths = Map<string, { fingerprint: string; pages: TimeBucketItem[] }>;
 type RankedPage = TimeBucketItem & { fingerprint?: string };
 export interface TimeBucketItem {
@@ -565,6 +570,15 @@ export class AssetRepository {
   private readonly smartAlbums: SmartAlbumRepository;
   /** FL-1592: per-month calendar page summaries by request, each kept with the fingerprint it was ranked at. */
   private readonly calendarPageCache = new Map<string, CalendarMonths>();
+  /**
+   * FL-1817: for a summary in `calendarPageCache` whose query reads only tables `timeline_change` watches, the
+   * snapshot taken before it was read; while no logged transaction committed after it, the summary is current.
+   */
+  private readonly calendarSnapshots = new Map<string, { snapshot: string; takenAt: number }>();
+  /** FL-1817: the tables whose writes `timeline_change` notes, read once per process */
+  private timelineWatchedTables?: Promise<Set<string>>;
+  /** FL-1817: the snapshot the next prune of `timeline_change` may delete below, once it is old enough */
+  private timelinePruneFloor?: { snapshot: string; takenAt: number };
   /** FL-1792: when each stored summary last marked itself used from this process */
   private readonly timelineSummaryTouchedAt = new Map<string, number>();
   constructor(
@@ -3368,25 +3382,47 @@ export class AssetRepository {
         return rows;
       };
       if (pages.locateAssetId) return rank();
-      // FL-1592: ranking every photo took ~5 s of database time at 2,000,000 photos. A per-month fingerprint
-      // (photo count, ID set and newest change) costs about a plain month count, so only months whose
-      // fingerprint changed are ranked again. Any change to a listed photo, or to which photos the request may
-      // see, changes its month's fingerprint: every asset update stamps a new "updateId".
-      const { rows: months } = await sql<{ timeBucket: string; fingerprint: string }>`
+      const key = JSON.stringify([auth?.user.id, auth?.sharedLink?.id, options, pages.pageSize]);
+      const storedKey =
+        auth && !auth.sharedLink ? createHash('sha256').update(rank.toString()).update(key).digest('hex') : undefined;
+      const inMemory = this.calendarPageCache.get(key);
+      // FL-1817: nothing a timeline reads was written since this summary's snapshot, so it is still the answer
+      // and the fingerprint (a scan of the visible library, about a second at 2,000,000 photos) is skipped.
+      // `datesToCheck` compares dates with now(), which moves with no write, so that summary is always rechecked.
+      const unchangedSince =
+        inMemory && !options.datesToCheck && (await this.timelineUnchangedSince(this.calendarSnapshots.get(key)));
+      if (unchangedSince) {
+        if (this.calendarPageCache.get(key) === inMemory) {
+          this.calendarSnapshots.set(key, unchangedSince);
+          this.calendarPageCache.delete(key);
+          this.calendarPageCache.set(key, inMemory);
+        }
+        if (storedKey) {
+          await this.touchTimelineSummary(storedKey, false).catch(() => {});
+        }
+        return inMemory
+          .values()
+          .flatMap(({ pages }) => pages)
+          .toArray();
+      }
+      const fingerprintQuery = sql<{ timeBucket: string; fingerprint: string }>`
         select ("timeBucket" at time zone 'UTC')::date::text as "timeBucket",
           count(*) || ':' || sum(hashtextextended(id::text, 0)) || ':' || max("updateId"::text) as fingerprint
         from (${visible.select(['asset.id', 'asset.updateId'])}) visible
         group by "timeBucket"
         order by "timeBucket" ${direction}
-      `.execute(this.db);
-      const key = JSON.stringify([auth?.user.id, auth?.sharedLink?.id, options, pages.pageSize]);
+      `;
+      // Taken before anything is read, so any write the reads below might miss is after it and shows as a change.
+      const snapshot = await this.timelineSnapshot(fingerprintQuery);
+      // FL-1592: ranking every photo took ~5 s of database time at 2,000,000 photos. A per-month fingerprint
+      // (photo count, ID set and newest change) costs about a plain month count, so only months whose
+      // fingerprint changed are ranked again. Any change to a listed photo, or to which photos the request may
+      // see, changes its month's fingerprint: every asset update stamps a new "updateId".
+      const { rows: months } = await fingerprintQuery.execute(this.db);
       // FL-1792: after a server start the months come from the stored summary, so only those whose
       // fingerprint moved while the server was down are ranked, not the whole library.
       // Keyed by the ranking code too, so a release that ranks differently never reads another's months. A
       // shared link's views are not stored: they would crowd out the owner's own timelines.
-      const storedKey =
-        auth && !auth.sharedLink ? createHash('sha256').update(rank.toString()).update(key).digest('hex') : undefined;
-      const inMemory = this.calendarPageCache.get(key);
       const cached = inMemory ?? (storedKey ? await this.readTimelineSummary(storedKey) : undefined);
       const stale = months.filter(
         ({ timeBucket, fingerprint }) => cached?.get(timeBucket)?.fingerprint !== fingerprint,
@@ -3408,9 +3444,15 @@ export class AssetRepository {
       // ponytail: a small per-process LRU of whole summaries; enough for each user's few open timelines.
       this.calendarPageCache.delete(key);
       this.calendarPageCache.set(key, next);
+      if (snapshot) {
+        this.calendarSnapshots.set(key, snapshot);
+      } else {
+        this.calendarSnapshots.delete(key);
+      }
       for (const old of this.calendarPageCache.keys()) {
         if (this.calendarPageCache.size <= CALENDAR_PAGE_CACHE_SIZE) break;
         this.calendarPageCache.delete(old);
+        this.calendarSnapshots.delete(old);
       }
       if (storedKey && auth && (stale.length > 0 || cached?.keys().some((timeBucket) => !next.has(timeBucket)))) {
         const ranked = new Map(stale.map(({ timeBucket }) => [timeBucket, next.get(timeBucket)!]));
@@ -3434,6 +3476,98 @@ export class AssetRepository {
       .orderBy('timeBucket', options.order ?? 'desc')
       .execute() as any as Promise<TimeBucketItem[]>;
   }
+  /**
+   * FL-1817: the current snapshot when every table `query` reads is one `timeline_change` watches, else
+   * undefined (that summary is then never reused unread). Read from the plan, so a filter or rule that starts
+   * reading a new table makes its timelines slower, never stale.
+   */
+  private async timelineSnapshot(query: RawBuilder<unknown>) {
+    try {
+      this.timelineWatchedTables ??= sql<{ relname: string }>`
+        select distinct c.relname from pg_trigger t
+        join pg_class c on c.oid = t.tgrelid
+        join pg_proc p on p.oid = t.tgfoid
+        where p.proname = 'timeline_change_log' and not t.tgisinternal and t.tgenabled <> 'D'
+      `
+        .execute(this.db)
+        .then(({ rows }) => new Set(rows.map(({ relname }) => relname)));
+      const watched = await this.timelineWatchedTables;
+      const { rows } = await sql<{ 'QUERY PLAN': unknown }>`explain (format json) ${query}`.execute(this.db);
+      const read = new Set<string>();
+      const walk = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const child of node) walk(child);
+        } else if (node && typeof node === 'object') {
+          for (const [field, value] of Object.entries(node)) {
+            if (field === 'Relation Name' && typeof value === 'string') read.add(value);
+            walk(value);
+          }
+        }
+      };
+      walk(rows.map((row) => row['QUERY PLAN']));
+      if (read.size === 0 || read.values().some((table) => !watched.has(table))) {
+        return;
+      }
+      return await this.currentSnapshot();
+    } catch {
+      // ponytail: no snapshot only means the next request reads the fingerprint again, as before FL-1817
+      this.timelineWatchedTables = undefined;
+      return;
+    }
+  }
+
+  private async currentSnapshot() {
+    const takenAt = Date.now();
+    const { rows } = await sql<{ snapshot: string }>`select pg_current_snapshot()::text as snapshot`.execute(this.db);
+    return { snapshot: rows[0].snapshot, takenAt };
+  }
+
+  /**
+   * FL-1817: a newer snapshot when no transaction that wrote a table a timeline reads has committed since `known`
+   * (rows visible now that it could not see), else undefined. A transaction that was still running at `known` and
+   * committed later is not visible in it, so it counts as a change.
+   */
+  private async timelineUnchangedSince(known?: { snapshot: string; takenAt: number }) {
+    if (!known || Date.now() - known.takenAt > TIMELINE_SNAPSHOT_TRUST_MS) {
+      return;
+    }
+    const takenAt = Date.now();
+    try {
+      const { rows } = await sql<{ snapshot: string; changed: boolean }>`
+        select pg_current_snapshot()::text as snapshot, exists (
+          select 1 from timeline_change
+          where xid >= pg_snapshot_xmin(${known.snapshot}::pg_snapshot)::text::bigint
+            and not pg_visible_in_snapshot(xid::text::xid8, ${known.snapshot}::pg_snapshot)
+        ) as changed
+      `.execute(this.db);
+      // a check that outlived the trust period may have run after a prune removed rows it needed
+      if (rows[0].changed || Date.now() - known.takenAt > TIMELINE_SNAPSHOT_TRUST_MS) {
+        return;
+      }
+      return { snapshot: rows[0].snapshot, takenAt };
+    } catch {
+      return;
+    }
+  }
+
+  /**
+   * FL-1817: removes `timeline_change` rows no trusted snapshot can still need: those below the oldest running
+   * transaction of a snapshot taken at least twice the trust period ago. Every snapshot still trusted, in any
+   * process, was taken later, so it already sees each removed row's transaction as finished.
+   */
+  async pruneTimelineChanges() {
+    const floor = this.timelinePruneFloor;
+    if (floor && Date.now() - floor.takenAt < 2 * TIMELINE_SNAPSHOT_TRUST_MS) {
+      return;
+    }
+    if (floor) {
+      await sql`
+        delete from timeline_change where xid < pg_snapshot_xmin(${floor.snapshot}::pg_snapshot)::text::bigint
+      `.execute(this.db);
+    }
+    this.timelinePruneFloor = await this.currentSnapshot();
+  }
+
   /** FL-1792: the months of a stored timeline summary, each with the fingerprint it was ranked at. */
   @GenerateSql({ params: [DummyValue.STRING] })
   private async readTimelineSummary(key: string): Promise<CalendarMonths | undefined> {

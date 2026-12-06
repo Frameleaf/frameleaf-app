@@ -1,5 +1,6 @@
 import { Column, ForeignKeyColumn, Table } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
+import { TimelineChangeTrigger } from 'src/decorators.js';
 import { AssetLockReason, AssetVisibility } from 'src/enum.js';
 import { asset_visibility_enum } from 'src/schema/enums.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
@@ -15,6 +16,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
  * read uses.
  */
 @Table('asset_lock')
+@TimelineChangeTrigger('asset_lock_timeline_change')
 export class AssetLockTable {
   @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', primary: true })
   assetId!: string;

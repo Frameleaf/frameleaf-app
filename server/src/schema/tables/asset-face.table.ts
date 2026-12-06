@@ -9,7 +9,7 @@ import {
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import { SourceType } from 'src/enum.js';
 import { asset_face_source_type } from 'src/schema/enums.js';
 import { asset_face_audit } from 'src/schema/functions.js';
@@ -32,6 +32,7 @@ import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
   where: '"deletedAt" IS NULL AND "isVisible" IS TRUE',
 })
 @Index({ columns: ['personGroupId', 'assetId'] })
+@TimelineChangeTrigger('asset_face_timeline_change')
 export class AssetFaceTable {
   @PrimaryGeneratedColumn()
   id!: Generated<string>;

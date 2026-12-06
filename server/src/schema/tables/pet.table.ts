@@ -11,7 +11,7 @@ import {
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn } from 'src/decorators.js';
+import { TimelineChangeTrigger, UpdateIdColumn } from 'src/decorators.js';
 import { PetObservationSource, PetObservationState, PetSpecies } from 'src/enum.js';
 import {
   pet_delete_audit,
@@ -59,6 +59,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 @AfterDeleteTrigger({ function: pet_delete_audit, referencingOldTableAs: 'old', scope: 'statement' })
 @BeforeUpdateTrigger({ function: pet_update_id, scope: 'row' })
 @Table('pet')
+@TimelineChangeTrigger('pet_timeline_change')
 export class PetTable {
   @UpdateIdColumn({ index: true })
   updateId!: Generated<string>;
@@ -98,6 +99,7 @@ export class PetTable {
 @AfterDeleteTrigger({ function: pet_observation_delete_audit, referencingOldTableAs: 'old', scope: 'statement' })
 @BeforeUpdateTrigger({ function: pet_observation_update_id, scope: 'row' })
 @Table('pet_observation')
+@TimelineChangeTrigger('pet_observation_timeline_change')
 export class PetObservationTable {
   @UpdateIdColumn({ index: true })
   updateId!: Generated<string>;
