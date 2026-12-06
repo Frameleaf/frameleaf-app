@@ -2346,6 +2346,7 @@ export type AdminConfigServerDto = {
     publicUsers: boolean;
     /** Time zone the server's schedules and calendar day follow, as an IANA name such as America/Edmonton; empty uses the time zone of the computer the server runs on */
     timeZone?: string;
+    userVisibility?: UserVisibility;
 };
 export type AdminConfigSharedLinksDto = {
     /** Days a new shared link lasts when created with the default expiry, unless the person sharing set their own; null: links never expire */
@@ -10090,6 +10091,7 @@ export type UserConfigServerDto = {
     name: string;
     /** Public users */
     publicUsers: boolean;
+    userVisibility?: UserVisibility;
 };
 export type UserConfigSharedLinksDto = {
     /** Days a new shared link lasts when created with the default expiry, unless the person sharing set their own; null: links never expire */
@@ -20282,6 +20284,7 @@ export type ServerConfigDto = {
     trashDays: number;
     /** Delay in days before deleted users are permanently removed */
     userDeleteDelay: number;
+    userVisibility: UserVisibility;
 };
 export type RemoteConnectionsResponseDto = {
     /** Ordered local, wan, ipv6, custom hostname, relay */
@@ -48084,6 +48087,11 @@ export enum OAuthTokenEndpointAuthMethod {
 export enum LoginPageMessageFormat {
     Plain = "plain",
     Html = "html"
+}
+export enum UserVisibility {
+    Everyone = "everyone",
+    SharedWith = "sharedWith",
+    Nobody = "nobody"
 }
 export enum SignInRequirement {
     AdministratorsAway = "administrators-away",
