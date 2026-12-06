@@ -269,6 +269,16 @@ export class DuplicateService extends BaseService {
         const siblingIds = (await this.assetRepository.getStackSiblingIds(effects.lockedIds)) ?? [];
         await this.notifyAssetsUpdated([...effects.lockedIds, ...siblingIds], effects.userId);
       });
+    const successor = effects.successor;
+    if (successor)
+      work.push(async () =>
+        this.duplicateRepository.recordICloudSuccessor(
+          effects.userId,
+          successor.keptId,
+          effects.trashIds,
+          new Date(successor.trashedAt),
+        ),
+      );
     if (effects.trashIds.length > 0)
       work.push(() =>
         this.eventRepository.emit(effects.force ? 'AssetDeleteAll' : 'AssetTrashAll', {
@@ -450,11 +460,17 @@ export class DuplicateService extends BaseService {
       const { trash } = await this.getConfig({ withCache: true });
       const isForce = !trash.enabled;
 
+      const deletedAt = new Date();
       await this.assetRepository.updateAll(idsToTrash, {
-        deletedAt: new Date(),
+        deletedAt,
         status: isForce ? AssetStatus.Deleted : AssetStatus.Trashed,
         duplicateId: null,
       });
+      // FL-1958: iCloud changes to a trashed copy go on to the one photo kept. Recorded after the commit,
+      // so an iCloud sync writing the same items can't abort this serializable merge.
+      if (idsToKeep.length === 1) {
+        effects.successor = { keptId: idsToKeep[0], trashedAt: deletedAt.toISOString() };
+      }
 
       effects.trashIds = idsToTrash;
       effects.force = isForce;

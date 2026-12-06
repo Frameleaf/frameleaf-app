@@ -7,6 +7,7 @@ import { AlbumOrderRepository } from 'src/repositories/album-order.repository.js
 import { AlbumRepository, lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { nsfwAssetIdExists } from 'src/utils/database.js';
+import { iCloudTargetAssetId } from 'src/utils/icloud-successor.js';
 import { isNotLocked } from 'src/utils/locked.js';
 
 export type AlbumSyncState = {
@@ -420,7 +421,7 @@ export class ICloudAlbumRepository {
     const selection = sql<Membership>`SELECT m.*,s."albumId" AS "targetAlbumId",r."assetId" AS "targetAssetId"
       FROM public.icloud_membership m JOIN public.icloud_album s
         ON s."connectionId"=m."connectionId" AND s."libraryKey"=m."libraryKey" AND s."sourceId"=m."sourceAlbumId" AND NOT s.deleted
-      LEFT JOIN LATERAL (SELECT r."assetId" FROM public.icloud_resource r JOIN asset a ON a.id=r."assetId"
+      LEFT JOIN LATERAL (SELECT a.id AS "assetId" FROM public.icloud_resource r JOIN asset a ON a.id=${iCloudTargetAssetId('r')}
         WHERE r."auditRequestId" IS NULL AND r."connectionId"=m."connectionId" AND r."libraryKey"=m."libraryKey" AND r."sourceAssetId"=m."sourceAssetId"
           AND r."ownerId"=${ownerId}::uuid AND a."ownerId"=${ownerId}::uuid AND a."deletedAt" IS NULL
           AND coalesce((r.source->>'current')::boolean,true)
@@ -451,7 +452,8 @@ export class ICloudAlbumRepository {
         if (row.addedBySync && row.albumId && row.assetId) {
           await sql`DELETE FROM album_asset aa WHERE aa."albumId"=${row.albumId}::uuid AND aa."assetId"=${row.assetId}::uuid
           AND EXISTS(SELECT 1 FROM album_user u WHERE u."albumId"=aa."albumId" AND u."userId"=${ownerId}::uuid AND u.role='owner')
-          AND EXISTS(SELECT 1 FROM asset a WHERE a.id=aa."assetId" AND a."ownerId"=${ownerId}::uuid)
+          AND EXISTS(SELECT 1 FROM asset a WHERE a.id=aa."assetId" AND a."ownerId"=${ownerId}::uuid
+            AND (${!row.sourcePresent} OR a."deletedAt" IS NULL))
           AND NOT EXISTS(SELECT 1 FROM public.icloud_membership other WHERE other."albumId"=aa."albumId" AND other."assetId"=aa."assetId"
             AND (other."sourcePresent" OR NOT other."addedBySync")
             AND (other."connectionId",other."libraryKey",other."sourceAlbumId",other."sourceAssetId") IS DISTINCT FROM
