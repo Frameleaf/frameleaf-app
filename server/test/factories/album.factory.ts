@@ -35,6 +35,7 @@ export class AlbumFactory {
       order: AssetOrder.Desc,
       isCustomOrder: false,
       holdsScans: false,
+      editorsCanEditDetails: true,
       parentId: null,
       icon: null,
       color: null,

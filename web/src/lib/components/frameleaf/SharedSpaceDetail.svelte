@@ -23,6 +23,7 @@
   import SharedSpaceTimeline from '$lib/components/frameleaf/SharedSpaceTimeline.svelte';
   import SpaceMediaComments from '$lib/components/frameleaf/SpaceMediaComments.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
+  import { spaceDetails } from '$lib/frameleaf/space-details.svelte';
   import { SpacePhotoSet } from '$lib/frameleaf/space-photos.svelte';
   import { shouldPageForViewer, spaceAssetHref, spaceViewerList } from '$lib/frameleaf/space-viewer';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
@@ -122,6 +123,9 @@
     newSince?: SharedSpaceNewResponseDto | null;
     /** The first page of the activity feed, so the Activity panel opens at once and its badge is right. */
     activity?: SharedSpaceActivityResponseDto | null;
+    /** FL-794: whether the signed-in person may change details here, and the owner's switch for editors. */
+    canEditDetails?: boolean;
+    editorsCanEditDetails?: boolean;
     /** Re-fetch after a change; the route owns the loader. */
     onRefresh: () => Promise<void> | void;
   }
@@ -134,8 +138,24 @@
     people = { linked: [], candidates: [] },
     newSince = null,
     activity = null,
+    canEditDetails = false,
+    editorsCanEditDetails = true,
     onRefresh,
   }: Props = $props();
+
+  // FL-794: the viewer opened over this page changes details through the space while it is open
+  $effect(() => {
+    const spaceId = space.id;
+    spaceDetails.spaceId = spaceId;
+    spaceDetails.spaceName = space.albumName;
+    spaceDetails.canEditDetails = canEditDetails;
+    return () => {
+      if (spaceDetails.spaceId === spaceId) {
+        spaceDetails.spaceId = null;
+        spaceDetails.canEditDetails = false;
+      }
+    };
+  });
 
   const currentUserId = $derived(authManager.user.id);
   const owner = $derived(isSpaceOwner(space, currentUserId));
@@ -795,7 +815,13 @@
           onOpenAsset={(assetId) => void openAsset(assetId)}
         />
       {:else if panel === 'people'}
-        <SharedSpacePeople {space} linked={people.linked} candidates={people.candidates} onChanged={onRefresh} />
+        <SharedSpacePeople
+          {space}
+          linked={people.linked}
+          candidates={people.candidates}
+          {canEditDetails}
+          onChanged={onRefresh}
+        />
       {:else if panel === 'places'}
         <SharedSpaceMap {space} onSelect={openFirst} />
       {:else if panel === 'activity'}
@@ -808,7 +834,7 @@
           onMarked={(next) => (activityFeed = next)}
         />
       {:else}
-        <SharedSpaceMembers {space} {members} onChanged={onRefresh} />
+        <SharedSpaceMembers {space} {members} {editorsCanEditDetails} onChanged={onRefresh} />
       {/if}
     </div>
   {/key}

@@ -164,6 +164,7 @@ import {
 } from 'src/schema/tables/develop-batch.table.js';
 import { DevelopStyleProfileTable } from 'src/schema/tables/develop-style-profile.table.js';
 import { DuplicateDecisionTable } from 'src/schema/tables/duplicate-decision.table.js';
+import { DuplicateReviewSummaryTable } from 'src/schema/tables/duplicate-review-summary.table.js';
 import { EagleImportItemTable, EagleImportTable } from 'src/schema/tables/eagle-import.table.js';
 import { FaceFolderExclusionTable } from 'src/schema/tables/face-folder-exclusion.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
@@ -312,6 +313,7 @@ import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.
 import { SharedLinkOptionTable } from 'src/schema/tables/shared-link-option.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { SharedSpaceAlbumTable } from 'src/schema/tables/shared-space-album.table.js';
+import { SharedSpaceChangeTable } from 'src/schema/tables/shared-space-change.table.js';
 import { SharedSpaceCommentThreadTable } from 'src/schema/tables/shared-space-comment-thread.table.js';
 import { SharedSpaceEventTable } from 'src/schema/tables/shared-space-event.table.js';
 import { SharedSpaceInviteTable } from 'src/schema/tables/shared-space-invite.table.js';
@@ -550,6 +552,7 @@ export class ImmichDatabase {
     ClusterGroupTable,
     ClusterGroupRequestTable,
     DuplicateDecisionTable,
+    DuplicateReviewSummaryTable,
     FaceSearchTable,
     FaceFolderExclusionTable,
     GeodataPlacesTable,
@@ -636,6 +639,7 @@ export class ImmichDatabase {
     SharedLinkTable,
     SharedLinkOptionTable,
     SharedSpaceAlbumTable,
+    SharedSpaceChangeTable,
     SharedSpaceCommentThreadTable,
     SharedSpaceEventTable,
     SharedSpaceInviteTable,

@@ -85,6 +85,14 @@ describe(ICloudSyncRepository.name, () => {
     },
   );
 
+  it('saves a record listed and then deleted on one page as deleted, under its own type', async () => {
+    const tombstone = { recordName: master.recordName, deleted: true };
+    await repository.savePage(connection.id, 'changes:library', 'library', [master, tombstone], null, false);
+    const { rows } = await sql<{ recordType: string; deleted: boolean }>`SELECT "recordType", deleted
+      FROM public.icloud_record WHERE "connectionId"=${connection.id}::uuid`.execute(db);
+    expect(rows).toEqual([{ recordType: 'CPLMaster', deleted: true }]);
+  });
+
   it('only marks a photo deleted in iCloud once Apple confirms a listing gap (FL-1893)', async () => {
     await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
     await repository.materialize(connection, 'library', library);

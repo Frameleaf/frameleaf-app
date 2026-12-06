@@ -115,6 +115,17 @@ import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
     (("createdAt" AT TIME ZONE 'UTC')::date), "createdAt", "originalFileName", id`,
 })
 @Index({ name: 'asset_owner_scope_idx', columns: ['ownerId', 'libraryScope'] })
+// FL-1907: one folder's files (`ViewRepository.getAssetsByOriginalPath`) as a range of the owner's paths
+@Index({
+  name: 'asset_owner_display_path_idx',
+  expression: '"ownerId", (COALESCE("libraryPath", "originalPath")) text_pattern_ops',
+})
+// FL-1907: one page of the duplicate review picks its groups' ids before building their JSON
+@Index({
+  name: 'asset_owner_duplicate_idx',
+  columns: ['ownerId', 'duplicateId'],
+  where: '"duplicateId" IS NOT NULL',
+})
 @Index({ columns: ['originalPath', 'libraryId'] })
 @Index({ columns: ['id', 'stackId'] })
 @Index({

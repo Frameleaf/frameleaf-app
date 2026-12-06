@@ -103,8 +103,21 @@ where
   and "localDateTime" is not null
   and coalesce("asset"."libraryPath", "asset"."originalPath") like $2
   and coalesce("asset"."libraryPath", "asset"."originalPath") not like $3
-  and "asset"."id" > $4::uuid
+  and (
+    "asset"."originalFileName" collate "fl_natural",
+    "asset"."id"
+  ) > (
+    select
+      "after"."originalFileName" collate "fl_natural",
+      "after"."id"
+    from
+      "asset" as "after"
+    where
+      "after"."id" = $4::uuid
+      and "after"."ownerId" = $5::uuid
+  )
 order by
+  "asset"."originalFileName" collate "fl_natural" asc,
   "asset"."id" asc
 limit
-  $5
+  $6

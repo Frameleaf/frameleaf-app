@@ -94,11 +94,17 @@ const getUniqueCoordinate = (assets: MapAsset[], key: 'latitude' | 'longitude'):
 
 @Injectable()
 export class DuplicateService extends BaseService {
-  /** With `page` (FL-1795) one page of the groups, in group id order; without it, every group. */
-  async getDuplicates(auth: AuthDto, page?: { take: number; after?: string }): Promise<DuplicateResponseDto[]> {
+  /**
+   * With `page` (FL-1795) one page of the groups, in group id order; with `ids` (FL-1907) only those
+   * groups; without either, every group.
+   */
+  async getDuplicates(
+    auth: AuthDto,
+    page?: { take: number; after?: string } | { ids: string[] },
+  ): Promise<DuplicateResponseDto[]> {
     // Clean up singleton groups (assets that are the only member of their duplicate group), once per
     // walk through the pages rather than before every page
-    if (!page?.after) {
+    if (!page || ('take' in page && !page.after)) {
       await this.duplicateRepository.cleanupSingletonGroups(auth.user.id);
     }
 
@@ -150,6 +156,17 @@ export class DuplicateService extends BaseService {
         };
       }),
     );
+  }
+
+  /** FL-1907: every group the review lists, with the ids of the photos the session sees in it. */
+  getReviewGroupMembers(auth: AuthDto): Promise<{ duplicateId: string; assetIds: string[] }[]> {
+    return this.duplicateRepository.getReviewGroupMembers(auth.user.id, this.nsfwOptions(auth));
+  }
+
+  /** FL-1907: the owner's keep rules, as a key: a suggestion built under other rules is built again. */
+  async getKeepRulesKey(auth: AuthDto): Promise<string> {
+    const rules = getPreferences((await this.userRepository.getMetadata(auth.user.id)) ?? []).duplicates.keepRules;
+    return JSON.stringify(rules);
   }
 
   /**

@@ -12,7 +12,7 @@ export class ViewService extends BaseService {
     return this.viewRepository.getUniqueOriginalPaths(auth.user.id, getHiddenContentQueryOptions(auth));
   }
 
-  /** With `take` (FL-1795) one page of the folder, in asset id order; without it, every file by name. */
+  /** With `take` (FL-1795) one page of the folder, in file name order (FL-1907); without it, every file by name. */
   async getAssetsByOriginalPath(
     auth: AuthDto,
     path: string,

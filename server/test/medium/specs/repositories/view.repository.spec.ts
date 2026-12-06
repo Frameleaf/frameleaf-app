@@ -56,8 +56,15 @@ describe(ViewRepository.name, () => {
   it('reads a folder a page at a time: every file once, the same files as the whole read (FL-1795)', async () => {
     const { ctx, sut } = setup();
     const { user } = await ctx.newUser();
-    for (const name of ['e.jpg', 'a.jpg', 'd.jpg', 'c.jpg', 'b.jpg']) {
-      await ctx.newAsset({ ownerId: user.id, originalPath: `/paged/${name}` });
+    const byName = new Map<string, string>();
+    // FL-1907: pages come in the grid's name order (`originalFileName`, numbers by value), not the name on disk
+    for (const name of ['img10.jpg', 'img1.jpg', 'img3.jpg', 'img2.jpg', 'img20.jpg']) {
+      const { asset } = await ctx.newAsset({
+        ownerId: user.id,
+        originalPath: `/paged/${byName.size}.jpg`,
+        originalFileName: name,
+      });
+      byName.set(name, asset.id);
     }
     await ctx.newAsset({ ownerId: user.id, originalPath: '/paged/nested/child.jpg' });
     await ctx.newAsset({ ownerId: user.id, originalPath: '/elsewhere/z.jpg' });
@@ -77,7 +84,10 @@ describe(ViewRepository.name, () => {
       after = rows.at(-1)!.id;
     }
     expect(reads).toBe(2);
-    expect(paged).toEqual(whole.map(({ id }) => id).toSorted());
+    expect(paged).toEqual(
+      ['img1.jpg', 'img2.jpg', 'img3.jpg', 'img10.jpg', 'img20.jpg'].map((name) => byName.get(name)),
+    );
+    expect(paged.toSorted()).toEqual(whole.map(({ id }) => id).toSorted());
     // a page carries what the whole read carries for each file
     const [first] = await sut.getAssetsByOriginalPath(user.id, '/paged', undefined, { take: 1 });
     expect(first).toEqual(whole.find(({ id }) => id === first.id));

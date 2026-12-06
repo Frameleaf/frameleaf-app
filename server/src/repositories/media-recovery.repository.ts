@@ -46,6 +46,20 @@ export type VerifiedMedia = Extract<
     status: 'healthy';
   }
 >;
+/**
+ * FL-1939: a file is read in full before any row is locked, and under the locks it is only confirmed to be the
+ * file that was read (same file, size and times). Hashing under the locks held the owner's row and the iCloud
+ * connection for as long as the read took, half an hour and more for a large video, and everything else that
+ * needed them gave up at the lock timeout. Owner 2026-12-05: the gap between the read and the commit is accepted.
+ */
+export type ConfirmUnchanged = (verified: VerifiedMedia) => Promise<boolean>;
+const confirmed = async (
+  result: MediaIntegrityResult,
+  unchanged: ConfirmUnchanged | undefined,
+): Promise<MediaIntegrityResult> =>
+  result.status === 'healthy' && unchanged && !(await unchanged(result))
+    ? { status: 'transient', reason: 'file_changed' }
+    : result;
 export type RecoveryOutcome =
   | 'imported'
   | 'reused'
@@ -298,6 +312,8 @@ export class MediaRecoveryRepository {
       candidate: RecoveryCandidate;
       verified: VerifiedMedia;
       verifyFinal: () => Promise<MediaIntegrityResult>;
+      /** With this, the file is not read again under the locks: `verified` stands if the file is unchanged. */
+      unchanged?: ConfirmUnchanged;
     },
   ): Promise<RecoveryResult> {
     if (input.audit?.purpose === 'scheduled-weekly') {
@@ -365,7 +381,7 @@ export class MediaRecoveryRepository {
         ) {
           return { outcome: 'retry', reason: 'identity_adoption_unavailable' };
         }
-        const final = await input.verifyFinal();
+        const final = input.unchanged ? await confirmed(input.verified, input.unchanged) : await input.verifyFinal();
         if (
           final.status !== 'healthy' ||
           !final.sha256.equals(input.verified.sha256) ||
@@ -523,6 +539,8 @@ export class MediaRecoveryRepository {
       sourceCreatedAt?: Date;
       sourceHidden?: boolean;
       verifyFinal: () => Promise<MediaIntegrityResult>;
+      /** With this, the promoted file is read before the locks and only confirmed unchanged under them. */
+      unchanged?: ConfirmUnchanged;
     },
   ): Promise<RecoveryResult> {
     const scheduledAuthority = input.audit?.purpose === 'scheduled-weekly' ? input.audit : undefined;
@@ -559,6 +577,13 @@ export class MediaRecoveryRepository {
         return { outcome: 'retry', reason: 'final_verification_failed' };
       }
     }
+    // a claim already lost is told at once, as it was when this was the transaction's first check, not after the read
+    if (!scheduledFinal && input.unchanged && !(await this.getResource(input))) {
+      return { outcome: 'retry', reason: 'lease_changed' };
+    }
+    const early = scheduledFinal ?? (input.unchanged ? await input.verifyFinal() : undefined);
+    const verifyFinal = async () =>
+      early ? confirmed(early, scheduledFinal ? undefined : input.unchanged) : input.verifyFinal();
     return withICloudPublicationTransaction(
       this.db,
       input.ownerId,
@@ -611,7 +636,7 @@ export class MediaRecoveryRepository {
           if (candidate.damaged || current.isOffline || current.originalPath !== promotedPath) {
             return { outcome: 'retry', reason: 'target_changed' };
           }
-          const final = scheduledFinal ?? (await input.verifyFinal());
+          const final = await verifyFinal();
           if (
             final.status !== 'healthy' ||
             !final.sha256.equals(input.verified.sha256) ||
@@ -656,7 +681,7 @@ export class MediaRecoveryRepository {
         if (!target.updateId && (await this.hasManagedMatch(trx, input.ownerId, input.verified))) {
           return { outcome: 'retry', reason: 'matching_asset_created' };
         }
-        const final = scheduledFinal ?? (await input.verifyFinal());
+        const final = await verifyFinal();
         if (
           final.status !== 'healthy' ||
           !final.sha256.equals(input.verified.sha256) ||

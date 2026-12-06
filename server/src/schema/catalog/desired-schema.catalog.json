@@ -59814,6 +59814,18 @@
           "synchronize": true
         },
         {
+          "name": "asset_owner_display_path_idx",
+          "definition": "CREATE INDEX asset_owner_display_path_idx ON public.asset USING btree (\"ownerId\", COALESCE(\"libraryPath\", \"originalPath\") text_pattern_ops)",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId"
+          ],
+          "expression": "COALESCE(\"libraryPath\", \"originalPath\")",
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "asset_owner_added_page_idx",
           "definition": "CREATE INDEX asset_owner_added_page_idx ON public.asset USING btree (\"ownerId\", ((date_trunc('MONTH'::text, (\"createdAt\" AT TIME ZONE 'UTC'::text)) AT TIME ZONE 'UTC'::text)), (((\"createdAt\" AT TIME ZONE 'UTC'::text))::date), \"createdAt\", \"originalFileName\", id)",
           "tableName": "asset",
@@ -59950,6 +59962,19 @@
             "livePhotoVideoId"
           ],
           "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_owner_duplicate_idx",
+          "definition": "CREATE INDEX asset_owner_duplicate_idx ON public.asset USING btree (\"ownerId\", \"duplicateId\") WHERE (\"duplicateId\" IS NOT NULL)",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "duplicateId"
+          ],
+          "using": "btree",
+          "where": "(\"duplicateId\" IS NOT NULL)",
           "unique": false,
           "synchronize": true
         },
@@ -62487,23 +62512,22 @@
       "synchronize": true
     },
     {
-      "name": "face_folder_exclusion",
+      "name": "duplicate_review_summary",
       "columns": [
         {
           "type": "uuid",
           "primary": false,
-          "name": "id",
-          "tableName": "face_folder_exclusion",
+          "name": "duplicateId",
+          "tableName": "duplicate_review_summary",
           "nullable": false,
           "isArray": false,
-          "default": "gen_random_uuid()",
           "synchronize": true
         },
         {
           "type": "uuid",
           "primary": false,
           "name": "ownerId",
-          "tableName": "face_folder_exclusion",
+          "tableName": "duplicate_review_summary",
           "nullable": false,
           "isArray": false,
           "synchronize": true
@@ -62511,60 +62535,93 @@
         {
           "type": "text",
           "primary": false,
-          "name": "pathPrefix",
-          "tableName": "face_folder_exclusion",
+          "name": "memberKey",
+          "tableName": "duplicate_review_summary",
           "nullable": false,
           "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "same",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "suggestable",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "removeCount",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "bigint",
+          "primary": false,
+          "name": "removeBytes",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 64,
+          "numericScale": 0,
           "synchronize": true
         },
         {
           "type": "timestamp with time zone",
           "primary": false,
-          "name": "createdAt",
-          "tableName": "face_folder_exclusion",
+          "name": "computedAt",
+          "tableName": "duplicate_review_summary",
           "nullable": false,
           "isArray": false,
-          "default": "now()",
           "synchronize": true
         }
       ],
-      "indexes": [],
+      "indexes": [
+        {
+          "name": "duplicate_review_summary_ownerId_idx",
+          "definition": "CREATE INDEX \"duplicate_review_summary_ownerId_idx\" ON public.duplicate_review_summary USING btree (\"ownerId\")",
+          "tableName": "duplicate_review_summary",
+          "columnNames": [
+            "ownerId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
       "triggers": [],
       "constraints": [
         {
-          "type": "check",
-          "name": "face_folder_exclusion_pathPrefix_check",
-          "definition": "CHECK ((\"pathPrefix\" ~~ '/_%/'::text))",
-          "tableName": "face_folder_exclusion",
-          "expression": "((\"pathPrefix\" ~~ '/_%/'::text))",
-          "synchronize": true
-        },
-        {
           "type": "primary-key",
-          "name": "face_folder_exclusion_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "face_folder_exclusion",
-          "columnNames": [
-            "id"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "unique",
-          "name": "face_folder_exclusion_ownerId_pathPrefix_key",
-          "definition": "UNIQUE (\"ownerId\", \"pathPrefix\")",
-          "tableName": "face_folder_exclusion",
+          "name": "duplicate_review_summary_pkey",
+          "definition": "PRIMARY KEY (\"ownerId\", \"duplicateId\")",
+          "tableName": "duplicate_review_summary",
           "columnNames": [
             "ownerId",
-            "pathPrefix"
+            "duplicateId"
           ],
           "synchronize": true
         },
         {
           "type": "foreign-key",
-          "name": "face_folder_exclusion_ownerId_fkey",
+          "name": "duplicate_review_summary_ownerId_fkey",
           "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "face_folder_exclusion",
+          "tableName": "duplicate_review_summary",
           "columnNames": [
             "ownerId"
           ],

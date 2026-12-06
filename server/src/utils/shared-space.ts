@@ -76,6 +76,26 @@ export const requireSpaceContributor = (album: SpaceLike, userId: string): void 
   }
 };
 
+/**
+ * FL-794: who may change details in a space — an item's date, place and description, and the space's
+ * names for its people. The owner always; an editor while the owner's switch is on; a viewer never.
+ */
+export const canEditSpaceDetails = (album: SpaceLike & { editorsCanEditDetails: boolean }, userId: string): boolean => {
+  const role = spaceRoleOf(album, userId);
+  return role === AlbumUserRole.Owner || (role === AlbumUserRole.Editor && album.editorsCanEditDetails);
+};
+
+export const requireSpaceDetailEditor = (
+  album: SpaceLike & { editorsCanEditDetails: boolean },
+  userId: string,
+): void => {
+  if (!canEditSpaceDetails(album, userId)) {
+    throw new ForbiddenException(
+      'Only the shared space owner, or an editor while the owner allows it, can change this',
+    );
+  }
+};
+
 export const requireSpaceMember = (album: SpaceLike, userId: string): void => {
   if (!isSpaceMember(album, userId)) {
     throw new ForbiddenException('Not a member of this shared space');

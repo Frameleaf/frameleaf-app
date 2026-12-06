@@ -7,6 +7,7 @@
   import {
     AssetMediaSize,
     linkSharedSpacePerson,
+    renameSharedSpacePerson,
     unlinkSharedSpacePerson,
     type AlbumResponseDto,
     type PersonResponseDto,
@@ -47,16 +48,41 @@
     linked: SharedSpacePersonResponseDto[];
     /** The signed-in person's own people seen on the space's items. */
     candidates: PersonResponseDto[];
+    /** FL-794: the owner, or an editor while the owner allows it, names and corrects people for everyone. */
+    canEditDetails?: boolean;
     onChanged: () => Promise<void> | void;
   }
 
-  let { space, linked, candidates, onChanged }: Props = $props();
+  let { space, linked, candidates, canEditDetails = false, onChanged }: Props = $props();
 
   const offered = $derived(spacePersonCandidates(candidates));
 
   let choice = $state('');
   let busy = $state(false);
   let status = $state('');
+
+  /** The person being named or corrected, and the name typed so far. */
+  let naming = $state<{ id: string; name: string } | null>(null);
+  let changesVersion = $state(0);
+
+  const saveName = async () => {
+    if (!naming) {
+      return;
+    }
+    busy = true;
+    try {
+      const name = naming.name.trim();
+      await renameSharedSpacePerson({ id: space.id, linkId: naming.id, sharedSpacePersonRenameDto: { name } });
+      status = $t('frameleaf_spaces_person_renamed', { values: { name, space: space.albumName } });
+      naming = null;
+      changesVersion++;
+      await onChanged();
+    } catch (error) {
+      handleError(error, $t('frameleaf_spaces_error_people'));
+    } finally {
+      busy = false;
+    }
+  };
 
   const chosen = $derived(offered.find((person) => person.id === choice));
 
@@ -126,6 +152,11 @@
               · {$t('frameleaf_spaces_person_linked_by', { values: { name: person.linkedBy.name } })}
             </span>
           </span>
+          {#if canEditDetails && naming?.id !== person.id}
+            <button type="button" disabled={busy} onclick={() => (naming = { id: person.id, name: person.name })}>
+              {person.name ? $t('frameleaf_spaces_person_correct') : $t('frameleaf_spaces_person_name_action')}
+            </button>
+          {/if}
           {#if person.canUnlink}
             <button
               type="button"
@@ -138,9 +169,40 @@
             </button>
           {/if}
         </li>
+        {#if naming?.id === person.id}
+          <li class="naming">
+            <form
+              onsubmit={(event) => {
+                event.preventDefault();
+                void saveName();
+              }}
+            >
+              <label>
+                <span>{$t('frameleaf_spaces_person_name')}</span>
+                <!-- svelte-ignore a11y_autofocus -->
+                <input type="text" bind:value={naming.name} maxlength="255" disabled={busy} autofocus />
+              </label>
+              <button type="submit" class="primary" disabled={busy}>{$t('frameleaf_spaces_save_for_everyone')}</button>
+              <button type="button" disabled={busy} onclick={() => (naming = null)}>{$t('cancel')}</button>
+            </form>
+            <p class="hint">
+              {$t('frameleaf_spaces_person_rename_hint', { values: { space: space.albumName } })}
+            </p>
+          </li>
+        {/if}
       {/each}
     </ul>
   {/if}
+
+  <!-- loaded on demand, so the space page stays within its bundle budget -->
+  {#await import('$lib/components/frameleaf/SharedSpaceChanges.svelte') then { default: SharedSpaceChanges }}
+    <SharedSpaceChanges
+      spaceId={space.id}
+      title={$t('frameleaf_space_changes_space', { values: { space: space.albumName } })}
+      version={changesVersion}
+      onUndone={() => onChanged()}
+    />
+  {/await}
 
   <h3>{$t('frameleaf_spaces_people_seen')}</h3>
   <p class="hint">{$t('frameleaf_spaces_people_seen_hint')}</p>
@@ -209,6 +271,18 @@
     gap: 0.625rem;
     padding: 0.375rem 0;
     border-bottom: 1px solid var(--fl-border);
+  }
+  .tiles li.naming {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    padding: 1rem 0;
+  }
+  .naming form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem;
   }
   .face {
     display: flex;

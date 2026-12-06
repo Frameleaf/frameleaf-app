@@ -1,11 +1,12 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { type Insertable, type Kysely, type Updateable, sql } from 'kysely';
+import { type Insertable, type Kysely, type Selectable, type Updateable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumKind, AlbumUserRole, SharedSpaceEventType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { AlbumUserTable } from 'src/schema/tables/album-user.table.js';
 import { SharedSpaceAlbumTable } from 'src/schema/tables/shared-space-album.table.js';
+import { SharedSpaceChangeTable } from 'src/schema/tables/shared-space-change.table.js';
 import { SharedSpaceCommentThreadTable } from 'src/schema/tables/shared-space-comment-thread.table.js';
 import { SharedSpaceEventTable } from 'src/schema/tables/shared-space-event.table.js';
 import { SharedSpaceInviteTable } from 'src/schema/tables/shared-space-invite.table.js';
@@ -133,6 +134,7 @@ const broughtByOthers = (viewerId: string) =>
     where origin."localId" = asset.id and origin.kind = 'asset' and origin."userId" = ${asUuid(viewerId)} and origin."isCopy"
   ))`;
 
+type SpaceChangeRow = Selectable<SharedSpaceChangeTable>;
 @Injectable()
 export class AlbumUserRepository {
   constructor(
@@ -549,6 +551,45 @@ export class AlbumUserRepository {
   /** Remove the link and only the link: the person, their faces and the space stay as they are. */
   async deleteLinkedPerson(id: string): Promise<void> {
     await this.db.deleteFrom('shared_space_person').where('id', '=', id).execute();
+  }
+  /** FL-794: the space's own name for a linked person. The member's own person is never touched. */
+  async renameLinkedPerson(id: string, name: string): Promise<void> {
+    await this.db.updateTable('shared_space_person').set({ name }).where('id', '=', id).execute();
+  }
+  /* ------------------------------------------------------------------ */
+  /* Detail changes and their undo (FL-794)                              */
+  /* ------------------------------------------------------------------ */
+  // shared_space_change is left out of the DB type, whose table union is at TypeScript's limit (TS2590),
+  // so it is read and written with raw SQL.
+  async createSpaceChange(change: Insertable<SharedSpaceChangeTable>): Promise<SpaceChangeRow> {
+    const { rows } = await sql<SpaceChangeRow>`
+      insert into shared_space_change ("albumId", "actorId", "assetId", "personLinkId", before, after, "undoOfId")
+      values (${change.albumId}, ${change.actorId ?? null}, ${change.assetId ?? null}, ${change.personLinkId ?? null},
+        ${JSON.stringify(change.before)}::text::jsonb, ${JSON.stringify(change.after)}::text::jsonb, ${change.undoOfId ?? null})
+      returning *`.execute(this.db);
+    return rows[0];
+  }
+  async getSpaceChange(id: string): Promise<SpaceChangeRow | undefined> {
+    const { rows } = await sql<SpaceChangeRow>`select * from shared_space_change where id = ${id}`.execute(this.db);
+    return rows[0];
+  }
+  /** The space's changes, newest first, optionally to one item only. */
+  async getSpaceChanges(spaceId: string, { assetId, take }: { assetId?: string; take: number }) {
+    const { rows } = await sql<SpaceChangeRow>`
+      select * from shared_space_change
+      where "albumId" = ${spaceId} ${assetId === undefined ? sql`` : sql`and "assetId" = ${assetId}`}
+      order by "createdAt" desc, id desc
+      limit ${take}`.execute(this.db);
+    return rows;
+  }
+  /** Of these changes, the ones a later change has undone. */
+  async getUndoneChangeIds(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const { rows } = await sql<{ undoOfId: string }>`
+      select "undoOfId" from shared_space_change where "undoOfId" = any(${ids}::uuid[])`.execute(this.db);
+    return new Set(rows.map(({ undoOfId }) => undoOfId));
   }
   /** How many of the space's visible assets show each linked person. */
   async getLinkedPersonCounts(
