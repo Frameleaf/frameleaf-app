@@ -397,6 +397,8 @@ export class ICloudTransportRepository {
     cursor?: unknown;
     /** FL-1893: with kind `lookup`, the records to ask Apple about (at most 100). */
     recordIds?: string[];
+    /** FL-1956: with kind `libraries`, also list Shared Albums; only for a bridge with `sharedCollections`. */
+    collections?: boolean;
   }): Promise<ICloudPage> {
     const value = await this.readJson(
       await this.send('inventory', {

@@ -35,6 +35,9 @@ export type ICloudLibrary = {
     ownerRecordName?: string;
     zoneType?: string;
   };
+  /** FL-1956: a Shared Album's zone (SharedCollection), with its title when the bridge could read it. */
+  collection?: boolean;
+  title?: string;
 };
 export type ICloudConnection = {
   id: string;
@@ -712,8 +715,8 @@ export class ICloudSyncRepository {
       }
       if (complete && scope === 'libraries') {
         // FL-1685: a library this listing did not see is gone (another Apple Account signed in, a shared library
-        // left), so the run no longer lists it
-        await sql`UPDATE public.icloud_record SET deleted=true WHERE "connectionId"=${connectionId}::uuid AND "recordType"='Library'
+        // left), so the run no longer lists it; a Shared Album (FL-1956) left or expired likewise
+        await sql`UPDATE public.icloud_record SET deleted=true WHERE "connectionId"=${connectionId}::uuid AND "recordType" IN ('Library','SharedCollection')
           AND fields->>'__icloudSnapshot' IS DISTINCT FROM ${snapshotId}`.execute(db);
       }
       if (complete && scope.startsWith('assets:')) {
