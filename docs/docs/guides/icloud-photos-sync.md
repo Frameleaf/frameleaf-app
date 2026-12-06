@@ -40,15 +40,15 @@ Save changed settings before running. If you reduce the selection, downloaded re
 
 The connector compares file contents using hashes. A renamed file can still be the same photo; matching names alone do not establish a match. An initial download may be necessary to identify an exact duplicate.
 
-| Existing Frameleaf media                                                           | Result                                                                                                                    |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Same content and healthy file                                                      | Reuses the existing asset instead of importing another copy.                                                              |
-| Matching saved content hash, but missing, corrupt, unreadable, or offline media    | Downloads and validates the matching resource, then repairs the existing asset when safe. Its ID and associations remain. |
-| No matching content                                                                | Imports a new asset.                                                                                                      |
-| Intentionally trashed asset                                                        | Leaves it in Trash; sync does not restore it automatically.                                                               |
-| Copy trashed by a duplicate merge | Leaves it in Trash; later iCloud album changes go to the photo you kept, and so do favourite and details unless that photo has its own iCloud item. Its date stays its own. |
-| Damaged external-library match without managed-recovery permission                 | Requires review and retains the recovery copy.                                                                            |
-| Uncertain identity, unsupported media, or conflicting privacy/relationship choices | Requires review rather than claiming success.                                                                             |
+| Existing Frameleaf media                                                           | Result                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Same content and healthy file                                                      | Reuses the existing asset instead of importing another copy.                                                                                                                |
+| Matching saved content hash, but missing, corrupt, unreadable, or offline media    | Downloads and validates the matching resource, then repairs the existing asset when safe. Its ID and associations remain.                                                   |
+| No matching content                                                                | Imports a new asset.                                                                                                                                                        |
+| Intentionally trashed asset                                                        | Leaves it in Trash; sync does not restore it automatically.                                                                                                                 |
+| Copy trashed by a duplicate merge                                                  | Leaves it in Trash; later iCloud album changes go to the photo you kept, and so do favourite and details unless that photo has its own iCloud item. Its date stays its own. |
+| Damaged external-library match without managed-recovery permission                 | Requires review and retains the recovery copy.                                                                                                                              |
+| Uncertain identity, unsupported media, or conflicting privacy/relationship choices | Requires review rather than claiming success.                                                                                                                               |
 
 A database checksum alone is not enough to skip recovery: the connector verifies the destination file. A previously imported photo can therefore be fetched again if its Frameleaf copy later becomes missing or corrupt. Failed validation never counts as a repair.
 
