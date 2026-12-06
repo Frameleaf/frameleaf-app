@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PhotographyLinkUnavailable from '$lib/components/frameleaf/PhotographyLinkUnavailable.svelte';
@@ -152,7 +153,7 @@
               {/each}
             </ol>
           </details>
-          <a class="download" href="/api/photography/sign/{token}/pdf" download
+          <a class="download" href={withBase(`/api/photography/sign/${token}/pdf`)} download
             >{$t('frameleaf_clients_contract_download_signed')}</a
           >
         {:else}

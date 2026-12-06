@@ -169,7 +169,8 @@ export default async () => ({
   root: here,
   // Host helpers compile in the engine context too; the web app's Kit tsconfig requires a web install.
   tsconfig: path.join(engine, 'tsconfig.json'),
-  base: '/studio-engine/',
+  // FL-962: relative, so the engine loads its files from wherever the app is served (a sub-path too)
+  base: './',
   // Nothing from the engine's public folder ships: its landing images are not Studio, and its
   // bundled TTS model is rights-blocked (FL-86).
   publicDir: false,

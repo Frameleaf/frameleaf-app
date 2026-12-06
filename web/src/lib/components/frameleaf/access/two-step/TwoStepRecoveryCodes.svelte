@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appOrigin } from '$lib/utils/base-path';
   /**
    * FL-831: ten recovery codes with Download (.txt) and Print, and "I saved them somewhere safe" before
    * Done (the FL-776 prototype's `RecoveryCodes`). The codes live only in the open dialog: the server
@@ -17,7 +18,7 @@
   const text = () =>
     recoveryCodesText(codes, {
       email: authManager.user.email,
-      server: serverConfigManager.value.externalDomain || location.origin,
+      server: serverConfigManager.value.externalDomain || appOrigin(),
       heading: $t('frameleaf_two_step_file_heading'),
       note: $t('frameleaf_two_step_file_note'),
     });

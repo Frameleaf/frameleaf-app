@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { getFolderSummary, type PhotographyBulkCreateDto, type PhotographyBulkDto } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -244,7 +245,9 @@
             </div>
             <div class="actions">
               {#if row.link && row.password}
-                <Button onclick={() => copy(new URL(row.link!, location.origin).href)}>{$t('copy_link')}</Button>
+                <Button onclick={() => copy(new URL(withBase(row.link!), location.origin).href)}
+                  >{$t('copy_link')}</Button
+                >
                 <Button onclick={() => copy(row.password!)}>{$t('copy_password')}</Button>
               {/if}
               {#if row.status === 'failed' || row.status === 'draft'}

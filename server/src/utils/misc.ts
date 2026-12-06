@@ -17,6 +17,7 @@ import { extraModels } from 'src/decorators.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
 import { ApiCustomExtension, AuthCookie, MetadataKey, RequestHeader } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { withBasePath } from 'src/utils/base-path.js';
 
 type OperationObject = NonNullable<OpenAPIObject['paths'][string]['get']>;
 type ReferenceOrSchemaObject = Extract<ApiBodyOptions, { schema: unknown }>['schema'];
@@ -64,9 +65,15 @@ export const getMethodNames = (instance: any) => {
   return methods;
 };
 
-/** The configured external domain, else the caller's fallback (FL-190: never another project's host). */
-export const getExternalDomain = (server: SystemConfig['server'], defaultDomain?: string): string | undefined =>
-  server.externalDomain || defaultDomain || undefined;
+/**
+ * The configured external domain, else the caller's fallback (FL-190: never another project's host).
+ * FL-962: the external domain carries `FRAMELEAF_BASE_PATH`; a fallback taken from a request already does.
+ */
+export const getExternalDomain = (
+  server: SystemConfig['server'],
+  defaultDomain: string | undefined,
+  basePath: string,
+): string | undefined => withBasePath(server.externalDomain, basePath) || defaultDomain || undefined;
 
 /**
  * @returns a list of strings representing the keys of the object in dot notation

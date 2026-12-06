@@ -35,6 +35,7 @@ import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { OAuthAppService } from 'src/services/oauth-app.service.js';
+import { atRequestBase } from 'src/utils/base-path.js';
 import { ASSISTANT_MCP_PATH, checkResource, isAssistantResource } from 'src/utils/oauth-apps.js';
 import { oauthIssuer } from 'src/utils/oauth-issuer.js';
 import { UUIDParamDto } from 'src/validation.js';
@@ -65,13 +66,12 @@ export class OAuthAppController {
   @RateLimited(RATE_LIMITS.oauthAppAuthorize)
   @Redirect()
   async authorizeRedirect(@Req() request: Request, @Query() query: Record<string, unknown>) {
-    return {
-      url: await this.service.authorizeRedirect(
-        query,
-        oauthIssuer(request, isAssistantResource(checkResource(query.resource) || null)),
-      ),
-      statusCode: HttpStatus.FOUND,
-    };
+    const url = await this.service.authorizeRedirect(
+      query,
+      oauthIssuer(request, isAssistantResource(checkResource(query.resource) || null)),
+    );
+    // FL-962: the Allow page is a page of the web app, so under the base path it is there too
+    return { url: atRequestBase(request, url), statusCode: HttpStatus.FOUND };
   }
 
   @Post('authorize/start')

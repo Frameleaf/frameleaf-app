@@ -31,10 +31,11 @@ const present = (location) => lstat(location).then(() => true, () => false);
 /** Verify the production entry's emitted layout, not the separately styled browser fixture. */
 export async function verifyEditorStyles(directory) {
   const html = await readFile(path.join(directory, 'editor.html'), 'utf8');
-  const links = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="(\/studio-engine\/assets\/[^"/]+\.css)"/g)];
+  // FL-962: the engine is built with a relative base (`./assets/`) so it also loads under a sub-path
+  const links = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="((?:\.\/|\/studio-engine\/)assets\/[^"/]+\.css)"/g)];
   assert.ok(links.length > 0, 'Production editor has no emitted stylesheet');
   const css = (await Promise.all(links.map((link) => readFile(
-    path.join(directory, link[1].slice('/studio-engine/'.length)), 'utf8',
+    path.join(directory, link[1].replace(/^(?:\.\/|\/studio-engine\/)/, '')), 'utf8',
   )))).join('\n');
   // These engine-owned layout classes collapse the panels when generated source is not scanned.
   for (const name of ['flex-col', 'h-full', 'min-h-0', 'absolute', 'inset-0', 'overflow-hidden', 'items-center']) {

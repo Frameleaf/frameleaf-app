@@ -1,6 +1,7 @@
 import { getMySharedLink, isHttpError } from '@frameleaf/sdk';
 import { captureSharedLinkRequest, getAssetMediaUrl, getSharedLink as getCachedSharedLink } from '$lib/utils';
 import { authenticate } from '$lib/utils/auth';
+import { withBase } from '$lib/utils/base-path';
 import { getFormatter } from '$lib/utils/i18n';
 import { getAssetInfoFromParam } from '$lib/utils/navigation';
 
@@ -45,7 +46,7 @@ export const loadSharedLink = async ({
     publish(sharedLink);
     const assetCount = sharedLink.assets.length;
     const assetId = sharedLink.album?.albumThumbnailAssetId || sharedLink.assets[0]?.id;
-    const assetPath = assetId ? getAssetMediaUrl({ id: assetId }) : '/feature-panel.png';
+    const assetPath = assetId ? getAssetMediaUrl({ id: assetId }) : withBase('/feature-panel.png');
 
     return {
       ...common,

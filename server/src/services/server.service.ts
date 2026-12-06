@@ -23,6 +23,7 @@ import { StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { UserStatsQueryResponse } from 'src/repositories/user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { DEFAULT_RAW_PROMPT_TEMPLATE } from 'src/services/prompt-assembler.service.js';
+import { withBasePath } from 'src/utils/base-path.js';
 import { asHumanReadable } from 'src/utils/bytes.js';
 import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { localConnectionCandidates } from 'src/utils/frameleaf-lan-discovery.js';
@@ -377,7 +378,9 @@ export class ServerService extends BaseService {
       isOnboarded: setup?.completed === true,
       // setup saves the new-server flow as soon as the administrator exists; an existing library has none yet
       isNewServerSetup: setup?.completed !== true && setup?.flow === 'new',
-      externalDomain: config.server.externalDomain,
+      // FL-962: the public web address, with the sub-path a reverse proxy serves it under
+      externalDomain: withBasePath(config.server.externalDomain, this.configRepository.getEnv().basePath),
+      basePath: this.configRepository.getEnv().basePath,
       publicUsers: config.server.publicUsers,
       mapDarkStyleUrl: config.map.darkStyle,
       mapLightStyleUrl: config.map.lightStyle,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appOrigin, withBase } from '$lib/utils/base-path';
   import { afterNavigate, beforeNavigate, onNavigate } from '$app/navigation';
   import { navigating, page } from '$app/state';
   import { clearOAuthContinue } from '$lib/frameleaf/auth-session-preference';
@@ -334,7 +335,7 @@
 
 <svelte:head>
   <title>{page.data.meta?.title ? `${page.data.meta.title} - Frameleaf` : 'Frameleaf'}</title>
-  <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
+  <link rel="manifest" href={withBase('/manifest.json')} crossorigin="use-credentials" />
 
   {#if page.data.meta}
     <meta name="description" content={page.data.meta.description} />
@@ -346,7 +347,7 @@
     {#if page.data.meta.imageUrl}
       <meta
         property="og:image"
-        content={new URL(page.data.meta.imageUrl, serverConfigManager.value.externalDomain || location.origin).href}
+        content={new URL(page.data.meta.imageUrl, serverConfigManager.value.externalDomain || appOrigin()).href}
       />
     {/if}
   {/if}

@@ -15,7 +15,7 @@ import { ApiTag, AuthCookie, AuthType } from 'src/enum.js';
 import { Auth, Authenticated, GetLoginDetails } from 'src/middleware/auth.guard.js';
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { AuthService, type LoginDetails } from 'src/services/auth.service.js';
-import { respondWithCookie } from 'src/utils/response.js';
+import { clearCookie, respondWithCookie } from 'src/utils/response.js';
 
 @ApiTags(ApiTag.Authentication)
 @Controller('oauth')
@@ -95,8 +95,8 @@ export class OAuthController {
     @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<LoginResponseDto> {
     const body = await this.service.callback(dto, request.headers, loginDetails);
-    res.clearCookie(AuthCookie.OAuthState);
-    res.clearCookie(AuthCookie.OAuthCodeVerifier);
+    clearCookie(res, AuthCookie.OAuthState);
+    clearCookie(res, AuthCookie.OAuthCodeVerifier);
     return respondWithCookie(res, body, {
       isSecure: loginDetails.isSecure,
       rememberMe: dto.rememberMe,
