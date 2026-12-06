@@ -738,6 +738,8 @@ describe(ICloudSyncRepository.name, () => {
       libraryPhotos: 105,
       libraryVideos: 21,
       libraryHidden: 3,
+      // no item of theirs has come in yet
+      libraryItemsHere: 0,
     });
   });
 

@@ -12,6 +12,7 @@ import {
   icloudDraftProblems,
   icloudDraftUpdate,
   icloudErrorKey,
+  icloudLibraryTotals,
   icloudReviewReasonKey,
   icloudRunControls,
   icloudRunProgress,
@@ -132,6 +133,36 @@ describe('icloudRunProgress', () => {
     expect(icloudRunProgress(run({ totalUnits: null, progress: 0 }))).toBeNull();
     expect(icloudRunProgress(run())).toBe(40);
     expect(icloudRunProgress(run({ status: MediaOperationStatus.Completed, totalUnits: null }))).toBe(100);
+  });
+});
+
+describe('icloudLibraryTotals (FL-1955)', () => {
+  const totals = { libraryPhotos: 100, libraryVideos: 20, libraryHidden: 3 };
+
+  it('shows nothing without totals from iCloud', () => {
+    expect(icloudLibraryTotals({}, run())).toBeNull();
+    expect(icloudLibraryTotals({ ...totals, libraryVideos: -1 }, run())).toBeNull();
+  });
+
+  it('counts photos found while the sync is still finding them, then photos here', () => {
+    const counts = { ...totals, discoveredLogicalAssets: 40, libraryItemsHere: 10 };
+    expect(icloudLibraryTotals(counts, run())).toEqual({
+      photos: 100,
+      videos: 20,
+      hidden: 3,
+      total: 123,
+      done: 40,
+      allHere: false,
+    });
+    expect(icloudLibraryTotals({ ...counts, discoveredLogicalAssets: 130 }, run())?.done).toBe(10);
+    expect(icloudLibraryTotals(counts, run({ status: MediaOperationStatus.Completed }))?.done).toBe(10);
+  });
+
+  it('says all are here only when every one is', () => {
+    const done = run({ status: MediaOperationStatus.Completed });
+    expect(icloudLibraryTotals({ ...totals, libraryItemsHere: 123 }, done)).toMatchObject({ done: 123, allHere: true });
+    expect(icloudLibraryTotals({ ...totals, libraryItemsHere: 125 }, done)).toMatchObject({ done: 123, allHere: true });
+    expect(icloudLibraryTotals({ ...totals, libraryItemsHere: 122 }, done)?.allHere).toBe(false);
   });
 });
 

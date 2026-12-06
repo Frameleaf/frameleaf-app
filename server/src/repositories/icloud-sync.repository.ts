@@ -227,6 +227,10 @@ const ICLOUD_ASKED_AT = sql`to_timestamp(0)`;
 /** The item's library photo is there to be used as it is: the owner's, not in the trash, a managed file on line. */
 const hasUsablePhoto = sql`EXISTS (SELECT 1 FROM public.asset a WHERE a.id = r."assetId" AND a."ownerId" = r."ownerId"
   AND a."deletedAt" IS NULL AND a.status = ${AssetStatus.Active} AND NOT a."isExternal" AND NOT a."isOffline")`;
+
+/** Resource statuses still on their way in; anything else is settled. */
+export const OPEN_RESOURCE_STATUSES = ['pending', 'retry', 'staging', 'validated', 'promoted', 'committed'];
+
 @Injectable()
 export class ICloudSyncRepository {
   constructor(
@@ -606,11 +610,20 @@ export class ICloudSyncRepository {
         coalesce(sum((cursor->>'videos')::bigint),0)::float8 AS videos, coalesce(sum((cursor->>'hidden')::bigint),0)::float8 AS hidden
       FROM public.icloud_checkpoint WHERE "connectionId"=${connectionId}::uuid AND scope LIKE 'counts:%'
         AND jsonb_typeof(cursor)='object'`.execute(this.db);
+    // FL-1955: with totals, the photos whose every item is settled, so the page can say how many of them are here
+    const { rows: here } = totals[0]?.libraries
+      ? await sql<{ count: number }>`SELECT count(*)::int AS count FROM (SELECT 1 FROM public.icloud_resource
+          WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true)
+          GROUP BY "libraryKey", "sourceAssetId" HAVING bool_and(status <> ALL(${OPEN_RESOURCE_STATUSES}::text[]))) settled`.execute(
+          this.db,
+        )
+      : { rows: [] };
     return {
       ...(totals[0]?.libraries && {
         libraryPhotos: totals[0].photos,
         libraryVideos: totals[0].videos,
         libraryHidden: totals[0].hidden,
+        libraryItemsHere: here[0]?.count ?? 0,
       }),
       ...Object.fromEntries(resources.rows.map(({ status, count }) => [status, count])),
       ...Object.fromEntries(outcomes.map(({ outcome, count }) => [outcome, count])),

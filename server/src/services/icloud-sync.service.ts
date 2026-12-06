@@ -43,6 +43,7 @@ import {
   ICloudResource,
   ICloudRunTrigger,
   ICloudSyncRepository,
+  OPEN_RESOURCE_STATUSES,
 } from 'src/repositories/icloud-sync.repository.js';
 import {
   ICloudPage,
@@ -151,7 +152,6 @@ const at = (pool: TransferPool | undefined, stage: string) => {
 };
 
 /** Resource statuses still owed work. Everything else is settled, one way or another. */
-const OPEN_RESOURCE_STATUSES = ['pending', 'retry', 'staging', 'validated', 'promoted', 'committed'];
 const AWAITING_AUTH_STATES = new Set(['awaiting-2fa', 'awaiting-device-approval', 'reauthentication-required']);
 /** Failures that are the account's to fix; the connection has already told its owner about them. */
 const SIGN_IN_CODES = new Set([
