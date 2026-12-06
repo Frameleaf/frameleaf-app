@@ -26,7 +26,7 @@ describe('album addition notifications', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it.each([false, true])(
-    'keeps success and duplicate counts when every result is duplicated=%s',
+    'confirms success when items were already in the album, all duplicated=%s',
     async (allDuplicates) => {
       const toast = vi.spyOn(toastManager, 'primary').mockImplementation(vi.fn());
       vi.mocked(addAssetsToAlbum).mockResolvedValue([
@@ -37,7 +37,7 @@ describe('album addition notifications', () => {
       await expect(addAssetsToAlbums(['album'], ['one', 'two'], { notify: true })).resolves.toBe(true);
       const description = allDuplicates
         ? $t('assets_were_part_of_album_count', { values: { count: 2 } })
-        : $t('assets_added_to_album_partial_count', { values: { successCount: 1, totalCount: 2 } });
+        : $t('assets_added_to_album_count', { values: { count: 2 } });
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description }), { timeout: 5000 });
     },
   );

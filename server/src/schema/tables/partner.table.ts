@@ -7,7 +7,7 @@ import {
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { CreateIdColumn, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { CreateIdColumn, TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import { partner_delete_audit } from 'src/schema/functions.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
@@ -19,6 +19,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
 })
+@TimelineChangeTrigger('partner_timeline_change')
 export class PartnerTable {
   @ForeignKeyColumn(() => UserTable, {
     onDelete: 'CASCADE',

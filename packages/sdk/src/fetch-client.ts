@@ -21315,7 +21315,18 @@ export type StudioEditorImportProjectNotesDto = {
     /** What came over differently or could not come over, with where on the timeline */
     notes: StudioEditorImportNote[];
     notices: StudioEditorImportNotice[];
+    /** The project file the other editor wrote, kept with the project (FL-1542). Check it again with `POST /studio/editor-imports/projects/{id}/check`; once that check completes, import it with `POST /studio/editor-imports/{jobId}/import` */
+    original?: {
+        fileName: string;
+        /** Download it with `GET /studio/projects/{id}/imports/{importId}/file` */
+        id: string;
+        sizeBytes: number;
+    } | null;
     source: StudioEditorImportSource;
+};
+export type StudioEditorImportCheckAgainDto = {
+    /** For an edit decision list, which does not state its frame rate: frames a second, e.g. 23.976 */
+    frameRate?: number;
 };
 export type StudioEditorImportUploadDto = {
     fileName: string;
@@ -43545,6 +43556,22 @@ export function getStudioEditorImportNotes({ id }: {
     }>(`/studio/editor-imports/projects/${encodeURIComponent(id)}`, {
         ...opts
     }));
+}
+/**
+ * Check a project again from its kept project file
+ */
+export function checkStudioEditorImportAgain({ id, studioEditorImportCheckAgainDto }: {
+    id: string;
+    studioEditorImportCheckAgainDto?: StudioEditorImportCheckAgainDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: StudioEditorImportQueuedDto;
+    }>(`/studio/editor-imports/projects/${encodeURIComponent(id)}/check`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: studioEditorImportCheckAgainDto
+    })));
 }
 /**
  * Upload a project file from another editor

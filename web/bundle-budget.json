@@ -327,6 +327,17 @@
     },
     {
       "added": 0,
+      "bytes": 15626,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-1542: editor import keeps the project file and can check it again",
+      "removed": 0,
+      "routes": {
+        "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 15626
+      }
+    },
+    {
+      "added": 0,
       "bytes": 82789,
       "date": "2026-12-05",
       "raised": 5,
