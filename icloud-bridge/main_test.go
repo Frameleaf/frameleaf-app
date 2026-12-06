@@ -575,6 +575,146 @@ func TestLibrariesWalkPrivateThenSharedDatabase(t *testing.T) {
 	}
 }
 
+// FL-1956: SharedCollection zones (iOS 27 Shared Albums) are listed only when asked for, marked collection and
+// named from their share; a zone whose share cannot be read is still listed, untitled, and never fails the walk.
+func TestSharedCollectionsAreOptInAndNamedFromTheirShare(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	var paths []string
+	var lookups []map[string]any
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		path := strings.TrimPrefix(r.URL.Path, "/database/1/com.apple.photos.cloud/production/")
+		paths = append(paths, path)
+		switch path {
+		case "private/changes/database":
+			return response(`{"zones":[{"zoneID":{"zoneName":"PrimarySync"}},{"zoneID":{"zoneName":"SharedCollection-A"}},{"zoneID":{"zoneName":"SharedCollection-"}},{"zoneID":"odd"}],"syncToken":"t1"}`), nil
+		case "shared/changes/database":
+			return response(`{"zones":[{"zoneID":{"zoneName":"SharedCollection-B","ownerRecordName":"_other"}},{"zoneID":{"zoneName":"SharedCollection-C","ownerRecordName":"_other"}}],"syncToken":"t2"}`), nil
+		case "private/records/lookup", "shared/records/lookup":
+			lookups = append(lookups, body)
+			zone := body["zoneID"].(map[string]any)["zoneName"]
+			switch zone {
+			case "SharedCollection-A":
+				return response(`{"records":[{"recordName":"cloudkit.zoneshare","recordType":"cloudkit.share","fields":{"cloudkit.title":{"value":" Wallpapers "}}}]}`), nil
+			case "SharedCollection-B":
+				return response(`{"records":[{"recordName":"cloudkit.zoneshare","serverErrorCode":"NOT_FOUND"}]}`), nil
+			}
+			return &http.Response{StatusCode: 500, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		case "shared/changes/zone":
+			zone := body["zones"].([]any)[0].(map[string]any)
+			if zone["desiredRecordTypes"].([]any)[0] != "cloudkit.share" {
+				t.Fatalf("change feed not narrowed to the share: %v", zone)
+			}
+			if zone["zoneID"].(map[string]any)["zoneName"] == "SharedCollection-B" {
+				return response(`{"zones":[{"records":[{"recordType":"cloudkit.share","fields":{"cloudkit.title":{"value":"Joined"}}}],"syncToken":"z"}]}`), nil
+			}
+			return response(`{"zones":[{"records":[{"recordType":"cloudkit.share","fields":{"cloudkit.title":{"value":7}}}]}]}`), nil
+		}
+		t.Fatalf("unexpected call: %s", path)
+		return nil, nil
+	})}
+	walk := func(collections bool) []map[string]any {
+		var rows []map[string]any
+		q := request{Session: testSession(t), Kind: "libraries", Collections: collections}
+		for {
+			records, next, complete := inventoryPage(t, b, q)
+			for _, raw := range records {
+				var row map[string]any
+				_ = json.Unmarshal(raw, &row)
+				rows = append(rows, row)
+			}
+			if complete {
+				return rows
+			}
+			q.Cursor = next
+		}
+	}
+	if rows := walk(false); len(rows) != 1 || rows[0]["collection"] != nil || len(paths) != 2 {
+		t.Fatalf("a server that did not ask must see only its libraries: %v %v", rows, paths)
+	}
+	rows := walk(true)
+	if len(rows) != 4 || rows[0]["collection"] != nil {
+		t.Fatalf("collections not listed beside the library: %v", rows)
+	}
+	want := []struct{ zone, area, title string }{{"SharedCollection-A", "private", "Wallpapers"}, {"SharedCollection-B", "shared", "Joined"}, {"SharedCollection-C", "shared", ""}}
+	for i, w := range want {
+		row := rows[i+1]
+		title, _ := row["title"].(string)
+		if row["collection"] != true || row["area"] != w.area || row["zoneID"].(map[string]any)["zoneName"] != w.zone || title != w.title {
+			t.Fatalf("collection %d wrong: %v", i, row)
+		}
+	}
+	if lookups[1]["zoneID"].(map[string]any)["ownerRecordName"] != "_other" {
+		t.Fatal("a joined album is asked for by its name and its owner")
+	}
+}
+
+// Throttling on one album's share or a spent title budget leaves the albums untitled; the libraries still list.
+func TestSharedCollectionTitlesNeverFailTheLibraries(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		budget  time.Duration
+		lookups int
+	}{{"throttled", time.Minute, 1}, {"budget spent", 0, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func(old time.Duration) { titleBudget = old }(titleBudget)
+			titleBudget = tc.budget
+			b := newBridge([]byte(testToken))
+			lookups := 0
+			b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/changes/database"):
+					return response(`{"zones":[{"zoneID":{"zoneName":"PrimarySync"}},{"zoneID":{"zoneName":"SharedCollection-A"}},{"zoneID":{"zoneName":"SharedCollection-B"}}],"syncToken":"t"}`), nil
+				case strings.HasSuffix(r.URL.Path, "/records/lookup"):
+					lookups++
+					return &http.Response{StatusCode: 429, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+				}
+				t.Fatalf("unexpected call: %s", r.URL.Path)
+				return nil, nil
+			})}
+			records, _, _ := inventoryPage(t, b, request{Session: testSession(t), Kind: "libraries", Collections: true})
+			if len(records) != 3 || lookups != tc.lookups {
+				t.Fatalf("records=%d lookups=%d", len(records), lookups)
+			}
+			for _, raw := range records[1:] {
+				if !bytes.Contains(raw, []byte(`"collection":true`)) || bytes.Contains(raw, []byte(`"title"`)) {
+					t.Fatalf("album not listed untitled: %s", raw)
+				}
+			}
+		})
+	}
+}
+
+func TestSharedCollectionZonesAreValidOnlyForTheirPhotos(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	calls := 0
+	b.http = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		return response(`{"records":[],"zones":[{"records":[],"syncToken":"z"}]}`), nil
+	})}
+	album := &library{Area: "shared", ZoneID: map[string]string{"zoneName": "SharedCollection-B", "ownerRecordName": "_other"}}
+	for _, q := range []request{
+		{Session: testSession(t), Kind: "albums", Library: album},
+		{Session: testSession(t), Kind: "memberships", Library: album, AlbumID: "x"},
+		{Session: testSession(t), Kind: "assets", Library: album, SmartAlbum: "SCREENSHOT"},
+		{Session: testSession(t), Kind: "assets", Library: album, Collections: true},
+		{Session: testSession(t), Kind: "assets", Library: &library{Area: "private", ZoneID: map[string]string{"zoneName": "SharedCollection-"}}},
+	} {
+		if w := call(t, b, "/v1/inventory", q); w.Code != 400 {
+			t.Fatalf("accepted: %+v %d", q.Kind, w.Code)
+		}
+	}
+	if calls != 0 {
+		t.Fatal("a refused request must not reach Apple")
+	}
+	inventoryPage(t, b, request{Session: testSession(t), Kind: "assets", Library: album})
+	inventoryPage(t, b, request{Session: testSession(t), Kind: "changes", Library: album})
+	if calls != 2 {
+		t.Fatalf("a shared album's photos and changes are listed: %d calls", calls)
+	}
+}
+
 func TestMembershipsPaginateByAssetRecords(t *testing.T) {
 	b := newBridge([]byte(testToken))
 	var ranks []float64
