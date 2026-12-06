@@ -9,7 +9,7 @@
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 871646,
     "/(user)/buy": 655461,
     "/(user)/develop-batches": 686871,
-    "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 778638,
+    "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 794368,
     "/(user)/explore": 692178,
     "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 867303,
     "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 791236,
@@ -300,6 +300,17 @@
       "routes": {
         "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 19998,
         "messages/core": 3630
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 15730,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-865: the share pickers gain the exact-email lookup and the Who people can see setting",
+      "removed": 0,
+      "routes": {
+        "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 15730
       }
     }
   ]
