@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPath } from '$lib/utils/base-path';
   import { rememberDroppedPath } from '$lib/utils/xmp-pairing';
   import { getAlbumInfo, type AlbumResponseDto } from '@frameleaf/sdk';
   import { libraryUploadScope, searchContextFor } from '$lib/frameleaf/search-context';
@@ -28,7 +29,7 @@
    * carry `Files`, and the count resets on drop and on `dragend`.
    */
 
-  const isBoards = $derived(/^\/pro(?:\/|$)/.test(page.url.pathname));
+  const isBoards = $derived(/^\/pro(?:\/|$)/.test(appPath(page.url.pathname)));
   /** Boards' current collection: the one album its filter is narrowed to, if there is exactly one. */
   const boardsAlbumId = $derived.by(() => {
     if (!isBoards) {

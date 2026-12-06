@@ -140,7 +140,7 @@ export class PhotographyReminderService {
       { configRepo: this.configRepository, metadataRepo: this.metadata, logger: this.logger },
       { withCache: true },
     );
-    const baseUrl = getExternalDomain(server);
+    const baseUrl = getExternalDomain(server, undefined, this.configRepository.getEnv().basePath);
     if (!notifications.smtp.enabled || !baseUrl) {
       return 0;
     }

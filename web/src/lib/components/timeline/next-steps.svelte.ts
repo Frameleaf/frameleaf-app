@@ -1,3 +1,5 @@
+import { appPath } from '$lib/utils/base-path';
+
 /**
  * The one-time "Next steps" card on the library (design review finding 98). First-run setup tells
  * the administrator that Library Care, Cloud backup and Background work come after setup; this is where
@@ -37,7 +39,7 @@ const session = $state({ offeredTo: null as string | null, dismissedBy: null as 
 
 /** True when a navigation came from first-run setup. A page opened from outside the app has no address to come from. */
 export const arrivedFromSetup = (from: { url: URL | null } | null | undefined): boolean => {
-  const path = from?.url?.pathname;
+  const path = from?.url ? appPath(from.url.pathname) : undefined;
   return path === SETUP_PATH || !!path?.startsWith(`${SETUP_PATH}/`);
 };
 

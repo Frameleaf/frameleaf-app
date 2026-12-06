@@ -4,6 +4,7 @@ import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { pausedRefusalMessage } from '$lib/frameleaf/cloud-paused';
 import { handledLockedKeyError } from '$lib/frameleaf/locked-key-prompt';
+import { withBase } from '$lib/utils/base-path';
 import { revokeSessionView } from '$lib/utils/session-privacy';
 
 /**
@@ -140,7 +141,7 @@ export function handleError(error: unknown, localizedMessage: string, options?: 
   console.error(`[handleError]: ${standardizedError}`, error, standardizedError.stack);
 
   if (isFrameleafSignInRequired(error)) {
-    revokeSessionView('/auth/logout');
+    revokeSessionView(withBase('/auth/logout'));
     return localizedMessage;
   }
 

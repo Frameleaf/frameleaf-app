@@ -734,6 +734,7 @@ test("server E2E diagnostics preserve the failure state before maintenance", () 
     "e2e/docker-buddy-logs.txt",
     "e2e/buddy-evidence.json",
     "e2e/docker-cloud-accounting-logs.txt",
+    "e2e/docker-base-path-logs.txt",
   ]);
 });
 

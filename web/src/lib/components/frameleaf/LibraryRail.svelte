@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPath, withBase } from '$lib/utils/base-path';
   import { browser } from '$app/env';
   import { page } from '$app/state';
   import AlbumMark from '$lib/components/frameleaf/AlbumMark.svelte';
@@ -851,7 +852,7 @@
    */
   const boards = $derived(workspaceScope === LibraryViewScope.Design);
   /** The phone menu's current section (Boards here, also on a Boards collection). */
-  const currentSection = $derived(currentPrimaryDestination(pathname, boards));
+  const currentSection = $derived(currentPrimaryDestination(appPath(pathname), boards));
   type BoardsItemId = 'all' | 'images' | 'videos' | 'links' | 'unfiled';
   /** The parameter Boards' Links view sets: the server's `kinds` on library item search. */
   const BOARDS_KINDS_PARAMETER = 'kinds';
@@ -868,7 +869,13 @@
     filter: SearchFilter;
     kinds?: LibraryItemSearchKind[];
   }[] = [
-    { id: 'all', labelKey: 'frameleaf_boards_all_items', icon: mdiViewDashboardOutline, href: '/pro', filter: {} },
+    {
+      id: 'all',
+      labelKey: 'frameleaf_boards_all_items',
+      icon: mdiViewDashboardOutline,
+      href: withBase('/pro'),
+      filter: {},
+    },
     {
       id: 'images',
       labelKey: 'frameleaf_boards_images',
@@ -889,7 +896,7 @@
       id: 'links',
       labelKey: 'frameleaf_boards_links',
       icon: mdiLinkVariant,
-      href: `/pro?${new URLSearchParams({ [BOARDS_KINDS_PARAMETER]: LibraryItemSearchKind.Bookmark })}`,
+      href: withBase(`/pro?${new URLSearchParams({ [BOARDS_KINDS_PARAMETER]: LibraryItemSearchKind.Bookmark })}`),
       filter: {},
       kinds: [LibraryItemSearchKind.Bookmark],
     },
@@ -902,7 +909,7 @@
     },
   ];
 
-  const onBoardsPage = $derived(/^\/pro(?:\/|$)/.test(pathname));
+  const onBoardsPage = $derived(/^\/pro(?:\/|$)/.test(appPath(pathname)));
   /** Which of All items, Images, Videos, Links and Unfiled `/pro` is showing, if one. */
   const boardsCurrent = $derived.by((): BoardsItemId | undefined => {
     if (!onBoardsPage) {
@@ -1245,13 +1252,13 @@
   <!-- Boards' two areas (prototype `AreaTabs`): Items is everything Boards had; Creators is FL-1448. -->
   {#if iconOnly}
     <nav class="fl-section" aria-label={$t('frameleaf_creators_areas')}>
-      {@render railLink($t('frameleaf_creators_items'), mdiViewGridOutline, '/pro', !creatorsArea, false)}
+      {@render railLink($t('frameleaf_creators_items'), mdiViewGridOutline, withBase('/pro'), !creatorsArea, false)}
       {@render railLink($t('frameleaf_creators_title'), mdiAccountGroupOutline, creatorsHref(), creatorsArea, false)}
     </nav>
     <div class="fl-heading fl-heading-rule" aria-hidden="true"></div>
   {:else}
     <nav class="fl-area" aria-label={$t('frameleaf_creators_areas')}>
-      <a href="/pro" aria-current={creatorsArea ? undefined : 'page'}>
+      <a href={withBase('/pro')} aria-current={creatorsArea ? undefined : 'page'}>
         <Icon icon={mdiViewGridOutline} size="16" aria-hidden={true} />{$t('frameleaf_creators_items')}
       </a>
       <a href={creatorsHref()} aria-current={creatorsArea ? 'page' : undefined}>

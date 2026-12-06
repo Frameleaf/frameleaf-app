@@ -19,6 +19,7 @@ import { clearPrivateBrowserState, getPrivateBrowserStateGeneration } from '$lib
 import { retireStudioImportSessions } from '$lib/frameleaf/studio/import-retention';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { Route } from '$lib/route';
+import { withBase } from '$lib/utils/base-path';
 import { isFrameleafSignInRequired } from '$lib/utils/handle-error';
 import { isSharedLinkRoute } from '$lib/utils/navigation';
 import { revokeSessionView } from '$lib/utils/session-privacy';
@@ -204,7 +205,8 @@ class AuthManager {
       try {
         const response = await logout();
         if (response.redirectUri) {
-          redirectUri = response.redirectUri;
+          // FL-962: the server names its own pages (`/auth/login`) at the root of the app
+          redirectUri = withBase(response.redirectUri);
         }
         return true;
       } catch (error) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { t } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -134,7 +135,7 @@
       }
       const result = await applyBuddyRecovery({ buddyApplyDto: { operationId: progress.recoveryId, confirm: true } });
       // The token travels in the fragment so it never reaches server or proxy access logs.
-      location.assign(`/maintenance#token=${encodeURIComponent(result.jwt)}`);
+      location.assign(withBase(`/maintenance#token=${encodeURIComponent(result.jwt)}`));
     });
   onDestroy(() => clearTimeout(timer));
 </script>

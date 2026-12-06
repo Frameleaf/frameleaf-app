@@ -301,3 +301,162 @@ from
   "stack"
 where
   "id" = $1
+
+-- StackRepository.getAutoStackCandidates
+WITH
+  frame AS (
+    SELECT
+      a.id,
+      a."fileCreatedAt",
+      e."autoStackId",
+      s.embedding,
+      concat_ws(
+        ':',
+        e.make,
+        e.model,
+        a."libraryId",
+        a.visibility,
+        exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "a"."id"
+        )
+      ) AS "partitionKey"
+    FROM
+      asset a
+      JOIN asset_exif e ON e."assetId" = a.id
+      LEFT JOIN smart_search s ON s."assetId" = a.id
+    WHERE
+      a."ownerId" = $1::uuid
+      AND a.type = $2
+      AND a.status = $3
+      AND a."deletedAt" IS NULL
+      AND a."stackId" IS NULL
+      AND a.visibility <> $4
+      AND e.make IS NOT NULL
+      AND e.model IS NOT NULL
+      AND NOT EXISTS (
+        SELECT
+          1
+        FROM
+          auto_stack_exclusion x
+        WHERE
+          x."assetId" = a.id
+      )
+      AND NOT EXISTS (
+        SELECT
+          1
+        FROM
+          asset_origin o
+        WHERE
+          o."assetId" = a.id
+      )
+  ),
+  chained AS (
+    SELECT
+      frame.*,
+      lag("fileCreatedAt") OVER w AS "prevAt",
+      lead("fileCreatedAt") OVER w AS "nextAt",
+      lag(embedding) OVER w AS "prevEmbedding"
+    FROM
+      frame
+    WINDOW
+      w AS (
+        PARTITION BY
+          "partitionKey"
+        ORDER BY
+          "fileCreatedAt",
+          id
+      )
+  )
+SELECT
+  id,
+  "fileCreatedAt",
+  "autoStackId",
+  "partitionKey",
+  CASE
+    WHEN embedding IS NULL
+    OR "prevEmbedding" IS NULL THEN NULL
+    ELSE (1 - (embedding <=> "prevEmbedding"))::float8
+  END AS "prevSimilarity"
+FROM
+  chained
+WHERE
+  "autoStackId" IS NOT NULL
+  OR "fileCreatedAt" - "prevAt" <= $5::int * interval '1 millisecond'
+  OR "nextAt" - "fileCreatedAt" <= $6::int * interval '1 millisecond'
+ORDER BY
+  "partitionKey",
+  "fileCreatedAt",
+  id
+
+-- StackRepository.getAutoStackScores
+SELECT
+  a.id,
+  a."fileCreatedAt",
+  score."technicalScore",
+  score."aestheticScore",
+  (
+    SELECT
+      min(
+        least(
+          f."eyesOpen",
+          coalesce(f."eyeSharpness", f."eyesOpen")
+        )
+      )::float8
+    FROM
+      asset_face f
+    WHERE
+      f."assetId" = a.id
+      AND f."deletedAt" IS NULL
+      AND f."isVisible"
+      AND f."eyesOpen" IS NOT NULL
+  ) AS "eyeScore"
+FROM
+  asset a
+  LEFT JOIN asset_best_photo_score score ON score."assetId" = a.id
+WHERE
+  a.id = ANY ($1::uuid[])
+
+-- StackRepository.getAutoPickedStacks
+SELECT
+  st.id,
+  st."primaryAssetId",
+  json_agg(
+    a.id
+    ORDER BY
+      a."fileCreatedAt",
+      a.id
+  ) AS "assetIds"
+FROM
+  stack st
+  JOIN asset a ON a."stackId" = st.id
+  AND a."deletedAt" IS NULL
+WHERE
+  st."ownerId" = $1::uuid
+  AND st."isAutomatic"
+  AND st."autoVersion" IS NOT NULL
+GROUP BY
+  st.id
+
+-- StackRepository.getAutomaticStackIds
+select
+  "id"
+from
+  "stack"
+where
+  "ownerId" = $1
+  and "isAutomatic" = $2
+order by
+  "id"
+
+-- StackRepository.getUnstackedAssetIds
+SELECT
+  "assetId"
+FROM
+  auto_stack_exclusion
+WHERE
+  "assetId" = ANY ($1::uuid[])

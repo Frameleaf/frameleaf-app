@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   /**
    * The phone "Get the app" sheet (owner request and approval 2026-10-16; prototype `AppCard.jsx`,
    * `?screen=library&appcard=ios|android`). Mounted once in the user layout; `app-card.ts` holds
@@ -291,7 +292,7 @@
         onpointercancel={onPointerUp}
       >
         <span class="app-card-handle" aria-hidden="true"></span>
-        <img class="app-card-icon" src="/frameleaf/frameleaf-app-icon.svg" alt="" width="72" height="72" />
+        <img class="app-card-icon" src={withBase('/frameleaf/frameleaf-app-icon.svg')} alt="" width="72" height="72" />
         <h2 id="app-card-title">
           {offer.platform === 'ios' ? $t('frameleaf_app_card.title_ios') : $t('frameleaf_app_card.title_android')}
         </h2>
@@ -321,9 +322,9 @@
         onclick={close}
       >
         {#if offer.platform === 'ios'}
-          <img src="/badges/app-store-black.svg" alt={$t('frameleaf_app_card.app_store_badge')} />
+          <img src={withBase('/badges/app-store-black.svg')} alt={$t('frameleaf_app_card.app_store_badge')} />
         {:else}
-          <img src="/badges/google-play.png" alt={$t('frameleaf_app_card.google_play_badge')} />
+          <img src={withBase('/badges/google-play.png')} alt={$t('frameleaf_app_card.google_play_badge')} />
         {/if}
       </a>
 

@@ -7,6 +7,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { AuthService } from 'src/services/auth.service.js';
 import { PhotographySiteService } from 'src/services/photography-site.service.js';
 import { SharedLinkService } from 'src/services/shared-link.service.js';
+import { rebaseIndexHtml, requestBasePath } from 'src/utils/base-path.js';
 import { OpenGraphTags } from 'src/utils/misc.js';
 import { STUDIO_APP_PAGES } from 'src/utils/photography-site.js';
 
@@ -41,14 +42,16 @@ export class ApiService {
   }
 
   ssr(excludePaths: string[]) {
-    const { resourcePaths } = this.configRepository.getEnv();
+    const { resourcePaths, basePath } = this.configRepository.getEnv();
 
-    let index = '';
+    let rootIndex = '';
     try {
-      index = readFileSync(resourcePaths.web.indexHtml).toString();
+      rootIndex = readFileSync(resourcePaths.web.indexHtml).toString();
     } catch {
       this.logger.warn(`Unable to open ${resourcePaths.web.indexHtml}, skipping SSR.`);
     }
+    // FL-962: the same page with its assets and SvelteKit's base under FRAMELEAF_BASE_PATH
+    const basedIndex = rebaseIndexHtml(rootIndex, basePath);
 
     return async (request: Request, res: Response, next: NextFunction) => {
       const method = request.method.toLowerCase();
@@ -68,9 +71,11 @@ export class ApiService {
       }
 
       let status = 200;
+      const prefix = requestBasePath(request);
+      const index = prefix ? basedIndex : rootIndex;
       let html = index;
 
-      const defaultDomain = request.host ? `${request.protocol}://${request.host}` : undefined;
+      const defaultDomain = request.host ? `${request.protocol}://${request.host}${prefix}` : undefined;
 
       let meta: OpenGraphTags | null = null;
 

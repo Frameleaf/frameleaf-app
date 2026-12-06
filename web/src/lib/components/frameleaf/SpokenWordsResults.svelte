@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { onDestroy, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import {
@@ -272,7 +273,7 @@
     {#if captionsOnly && !loading}
       <p class="muted">
         {$t('frameleaf_speech_captions_only')}
-        <a href="/user-settings?section=feature#spoken-words">{$t('frameleaf_speech_settings')}</a>
+        <a href={withBase('/user-settings?section=feature#spoken-words')}>{$t('frameleaf_speech_settings')}</a>
       </p>
     {/if}
   {/if}

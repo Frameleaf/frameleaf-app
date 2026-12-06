@@ -69,6 +69,15 @@ const RatingsUpdateSchema = z
   .optional()
   .meta({ id: 'RatingsUpdate' });
 
+// FL-953: bursts and quick retakes stack themselves
+const AutoStackUpdateSchema = z
+  .object({
+    enabled: z.boolean().optional().describe('Whether bursts and quick retakes stack themselves, best photo on top'),
+    ask: z.boolean().optional().describe('Whether to ask once to turn automatic stacking on (accounts from before it)'),
+  })
+  .optional()
+  .meta({ id: 'AutoStackUpdate' });
+
 // FL-1484: whether AI work on this person's own photos may use Frameleaf Cloud. Only the person changes it.
 const CloudProcessingUpdateSchema = z
   .object({
@@ -454,6 +463,7 @@ const UserPreferencesUpdateSchema = z
     trash: TrashUpdateSchema,
     backup: BackupUpdateSchema,
     ratings: RatingsUpdateSchema,
+    autoStack: AutoStackUpdateSchema,
     cloudProcessing: CloudProcessingUpdateSchema,
     search: SearchPreferencesUpdateSchema,
     display: DisplayUpdateSchema,
@@ -535,6 +545,13 @@ const RatingsResponseSchema = z
     enabled: z.boolean().describe('Whether ratings are enabled'),
   })
   .meta({ id: 'RatingsResponse' });
+
+const AutoStackResponseSchema = z
+  .object({
+    enabled: z.boolean().describe('Whether bursts and quick retakes stack themselves, best photo on top'),
+    ask: z.boolean().describe('Whether to ask once to turn automatic stacking on (accounts from before it)'),
+  })
+  .meta({ id: 'AutoStackResponse' });
 
 const CloudProcessingResponseSchema = z
   .object({
@@ -756,6 +773,8 @@ const UserPreferencesResponseSchema = z
     people: PeopleResponseSchema,
     privacy: PrivacyResponseSchema,
     ratings: RatingsResponseSchema,
+    // always sent; optional in the schema so clients built before FL-953 keep compiling
+    autoStack: AutoStackResponseSchema.optional(),
     // always sent; optional in the schema so clients built before FL-1484 keep compiling
     cloudProcessing: CloudProcessingResponseSchema.optional(),
     search: SearchPreferencesResponseSchema,

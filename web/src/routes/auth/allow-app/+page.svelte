@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   /**
    * FL-860: the Allow page an app opens when it asks to use your library (an AI assistant such as
    * Claude or ChatGPT, Home Assistant, or an app Frameleaf doesn't know), as mocked in FL-778
@@ -180,7 +181,7 @@
       {:else if phase === 'invalid' || phase === 'expired'}
         <!-- Nothing here can be retried: without a way on, the page was a dead end (FL-1870). -->
         <div class="result-actions">
-          <a class="button" href="/">{$t('frameleaf_public_go_home')}</a>
+          <a class="button" href={withBase('/')}>{$t('frameleaf_public_go_home')}</a>
         </div>
       {/if}
     </div>

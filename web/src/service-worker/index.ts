@@ -10,6 +10,14 @@ const ASSET_REQUEST_REGEX = /^\/api\/(assets\/[a-f0-9-]+\/(original|thumbnail)|p
 
 const sw = globalThis as unknown as ServiceWorkerGlobalScope;
 
+/**
+ * FL-962: the worker is registered at the base path the app is served under (`/photos/service-worker.js`),
+ * so its own folder is that base; requests are matched without it.
+ */
+const basePath = new URL('.', sw.location.href).pathname.replace(/\/$/, '');
+const scopedPath = (pathname: string) =>
+  basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
+
 const handleLifecycle = (event: ExtendableEvent) => {
   event.waitUntil(event.type === 'install' ? sw.skipWaiting() : sw.clients.claim());
 };
@@ -20,7 +28,7 @@ const handleFetch = (event: FetchEvent): void => {
   }
 
   const url = new URL(event.request.url);
-  if (url.origin !== sw.location.origin || !ASSET_REQUEST_REGEX.test(url.pathname)) {
+  if (url.origin !== sw.location.origin || !ASSET_REQUEST_REGEX.test(scopedPath(url.pathname))) {
     return;
   }
   // The browser owns byte ranges and preconditions; a URL alone cannot identify their responses.

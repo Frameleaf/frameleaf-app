@@ -60,6 +60,7 @@
     | 'people.enabled'
     | 'people.sidebarWeb'
     | 'ratings.enabled'
+    | 'autoStack.enabled'
     | 'sharedLinks.enabled'
     | 'sharedLinks.sidebarWeb'
     | 'tags.enabled'
@@ -83,6 +84,8 @@
     { id: 'shared_links', use: 'sharedLinks.enabled', sidebar: 'sharedLinks.sidebarWeb', rail: 'sharedLinks' },
     { id: 'tags', use: 'tags.enabled', sidebar: 'tags.sidebarWeb', rail: 'tags' },
     { id: 'ratings', use: 'ratings.enabled' },
+    // FL-953: bursts and quick retakes stack themselves, the best frame on top
+    { id: 'autostack', use: 'autoStack.enabled' },
     { id: 'cast', use: 'cast.gCastEnabled' },
     // Opt-in: on, Clients joins the top bar beside Library, Boards and Studio.
     { id: 'clients', use: 'clients.enabled' },
@@ -115,6 +118,7 @@
     'people.minimumFaces',
     'people.includeArchived',
     'ratings.enabled',
+    'autoStack.enabled',
     'sharedLinks.enabled',
     'sharedLinks.sidebarWeb',
     'tags.enabled',

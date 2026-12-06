@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   /**
    * Import (FL-1808, the approved prototype's `settings-v2/library/importing.jsx` `ImportHome` behind
    * `nav=v2`): the one Import page, opened from the rail footer and shown beside the library rail. It
@@ -146,7 +147,7 @@
       title: $t('frameleaf_import_eagle'),
       body: $t('frameleaf_import_eagle_body'),
       onSelect: async () => {
-        await goto('/pro');
+        await goto(withBase('/pro'));
         eagleImportUi.show();
       },
     },
