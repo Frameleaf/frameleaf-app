@@ -269,6 +269,16 @@ describe(TakeoutStagingRepository.name, () => {
     await expect(sut.resolveDirectory(directory, 'media')).rejects.toThrow('outside the library’s own storage');
   });
 
+  it('takes the top of the disk as a location, for a library browsed to from there', async () => {
+    vi.spyOn(StorageCore, 'getMediaLocation').mockReturnValue(join(directory, 'media'));
+    await mkdir(join(directory, 'Refs.library'));
+
+    await expect(sut.resolveDirectory('/', join(directory, 'Refs.library').slice(1))).resolves.toBe(
+      join(directory, 'Refs.library'),
+    );
+    await expect(sut.isInsideRoots(join(directory, 'Refs.library'), ['/'])).resolves.toBe(true);
+  });
+
   it('lists what a permitted location and each folder in it hold, without leaving it', async () => {
     vi.spyOn(StorageCore, 'getMediaLocation').mockReturnValue(join(directory, 'library'));
     await mkdir(join(directory, 'library'));
