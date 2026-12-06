@@ -77,7 +77,7 @@ export class AssistantController {
   @Endpoint({
     summary: 'Propose a Frameleaf Assistant change',
     description:
-      'Work out what making an album, adding to one, tagging, favouriting or culling bursts would change for a frozen list of items, and store it as a proposal. Nothing in the library changes: the answer is the count, a sample of the items and what was left out. Locked items and other people’s items are always left out; no change deletes or trashes anything.',
+      'Work out what making an album, adding to one, tagging, favouriting, culling bursts, moving to Locked, sharing with a partner or making a movie would change for a frozen list of items, and store it as a proposal. Nothing in the library changes: the answer is the count, a sample of the items and what was left out. Locked items and other people’s items are always left out; no change deletes or trashes library items. A move to Locked answers `needsUnlock` while the session is not unlocked with the PIN.',
     history: new HistoryBuilder().added('v3.4.0').beta('v3.4.0'),
   })
   proposeAssistantAction(
@@ -93,7 +93,7 @@ export class AssistantController {
   @Endpoint({
     summary: 'Confirm a Frameleaf Assistant change',
     description:
-      'Carry out a proposal. Only the account that owns the proposal can confirm it, and only with `confirm: true`. The change runs as a background job listed in Activity; what each item was before is recorded so the change can be undone.',
+      'Carry out a proposal. Only the account that owns the proposal can confirm it, and only with `confirm: true`. The change runs as a background job listed in Activity; what each item was before is recorded so the change can be undone. A move to Locked is confirmed only from a session unlocked with the PIN (401 otherwise). A share with a partner is written at once, with no job; a movie is the Make a movie job (`/studio/movies/{id}`).',
     history: new HistoryBuilder().added('v3.4.0').beta('v3.4.0'),
   })
   applyAssistantAction(
@@ -110,7 +110,7 @@ export class AssistantController {
   @Endpoint({
     summary: 'Undo a Frameleaf Assistant change',
     description:
-      'Put back what a confirmed change did, within 30 days. Each item is restored only if it is still as the change left it; anything changed since is left alone and reported in `undo.skipped`. An album the change made is removed only when it holds nothing else.',
+      'Put back what a confirmed change did, within 30 days. Each item is restored only if it is still as the change left it; anything changed since is left alone and reported in `undo.skipped`. An album the change made is removed only when it holds nothing else. Undoing a move to Locked needs a session unlocked with the PIN; undoing a share removes only the shares it added, and needs the PIN when one of the items is Locked now; undoing a movie stops it, or moves it to the Studio trash unless it was edited since.',
     history: new HistoryBuilder().added('v3.4.0').beta('v3.4.0'),
   })
   undoAssistantAction(@Auth() auth: AuthDto, @Param() { id }: UUIDv7ParamDto): Promise<AssistantActionResponseDto> {

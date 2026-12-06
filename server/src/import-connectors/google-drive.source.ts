@@ -56,8 +56,7 @@ const DAILY_LIMIT = 'Google Drive’s daily limit was reached. Try again tomorro
 const PICKED_GONE = 'Google Drive no longer shows Frameleaf the items you picked. Pick them again.';
 const NOTHING_PICKED = 'Choose what to import in Google’s picker first.';
 
-export type GooglePicker = { apiKey: string; appId: string };
-export type GoogleDriveOptions = ProviderHttpOptions & { picker?: () => GooglePicker | null };
+export type GoogleDriveOptions = ProviderHttpOptions;
 
 type DriveFile = {
   id?: unknown;
@@ -534,7 +533,15 @@ export const googleDriveRemoteSourceProvider = (
     signIn: {
       service: 'google-drive',
       label: 'Google Drive',
-      picker: () => options.picker?.() ?? null,
+      // Google's window opens on Frameleaf Cloud's page with an access token of this connection (FL-974).
+      pick: {
+        accessToken: async (credentials, session) => {
+          if (typeof credentials.refreshToken !== 'string') {
+            throw new RemoteSourceAuthError('The saved sign-in can no longer be read. Sign in again.');
+          }
+          return new BrokerAccessToken(broker, 'google-drive', session, options.now).get();
+        },
+      },
       account: async (accessToken) => {
         let response;
         try {

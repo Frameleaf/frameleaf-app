@@ -33,6 +33,7 @@ import {
   UserAdminResponseDto,
   UserMeResponseDto,
   UserResponseDto,
+  UserSearchDto,
   UserUpdateMeDto,
   mapMember,
   mapUser,
@@ -112,18 +113,28 @@ export class UserService extends BaseService {
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
 
-  async search(auth: AuthDto): Promise<UserResponseDto[]> {
+  /**
+   * FL-1871: other people's email addresses go only to administrators. Everyone else gets names, and finds
+   * someone by address only by typing it in full (`email`), which returns that one account.
+   */
+  async search(auth: AuthDto, dto: UserSearchDto = {}): Promise<UserResponseDto[]> {
     const config = await this.getConfig({ withCache: false });
+    const listsEveryone = auth.user.isAdmin || config.server.publicUsers;
+
+    if (dto.email) {
+      const user = await this.userRepository.getByEmail(dto.email);
+      return user && (listsEveryone || user.id === auth.user.id) ? [mapUser(user)] : [];
+    }
 
     let users;
-    if (auth.user.isAdmin || config.server.publicUsers) {
+    if (listsEveryone) {
       users = await this.userRepository.getList({ withDeleted: false });
     } else {
       const authUser = await this.userRepository.get(auth.user.id, {});
       users = authUser ? [authUser] : [];
     }
 
-    return users.map((user) => mapUser(user));
+    return users.map((user) => (auth.user.isAdmin || user.id === auth.user.id ? mapUser(user) : mapMember(user)));
   }
 
   /**
@@ -354,16 +365,12 @@ export class UserService extends BaseService {
   }
 
   /**
-   * FL-1743: an id from an album or space member list must not turn into that person's address. Their email
-   * goes only to themselves, an administrator, or where the server lists its users to everyone anyway.
+   * FL-1743, FL-1871: an id from an album or space member list must not turn into that person's address. Their
+   * email goes only to themselves or an administrator.
    */
   async get(auth: AuthDto, id: string): Promise<UserResponseDto> {
     const user = await this.findOrFail(id, { withDeleted: false });
-    if (auth.user.isAdmin || auth.user.id === user.id) {
-      return mapUser(user);
-    }
-    const { server } = await this.getConfig({ withCache: false });
-    return server.publicUsers ? mapUser(user) : mapMember(user);
+    return auth.user.isAdmin || auth.user.id === user.id ? mapUser(user) : mapMember(user);
   }
 
   async createProfileImage(

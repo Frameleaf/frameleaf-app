@@ -3,7 +3,7 @@
   import { isOwner } from '$lib/frameleaf/album-directory';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleUpdateAlbumInfo } from '$lib/services/album.service';
-  import { AssetOrder, type AlbumResponseDto } from '@frameleaf/sdk';
+  import { AlbumKind, AssetOrder, type AlbumResponseDto } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
 
   /**
@@ -23,7 +23,9 @@
 
   const groupId = $props.id();
 
-  let order = $state<AssetOrder>(album.order ?? AssetOrder.Desc);
+  /** FL-869: Custom is the album's own order; the date order is kept beside it for when Custom is turned off. */
+  let order = $state<AssetOrder | 'custom'>(album.isCustomOrder ? 'custom' : (album.order ?? AssetOrder.Desc));
+  const canUseCustom = $derived(album.kind === AlbumKind.Album && !album.isSmart);
   let activityEnabled = $state(album.isActivityEnabled);
   let locked = $state(album.isLocked ?? false);
   let holdsScans = $state(album.holdsScans ?? false);
@@ -35,11 +37,13 @@
       return;
     }
 
-    order = album.order ?? AssetOrder.Desc;
+    order = album.isCustomOrder ? 'custom' : (album.order ?? AssetOrder.Desc);
     activityEnabled = album.isActivityEnabled;
     locked = album.isLocked ?? false;
     holdsScans = album.holdsScans ?? false;
   });
+
+  const customChanged = $derived((order === 'custom') !== Boolean(album.isCustomOrder));
 
   const save = async () => {
     saving = true;
@@ -47,7 +51,8 @@
       const updated = await handleUpdateAlbumInfo(
         album.id,
         {
-          order,
+          ...(order !== 'custom' && { order }),
+          ...(customChanged && { isCustomOrder: order === 'custom' }),
           isActivityEnabled: activityEnabled,
           ...(holdsScans !== (album.holdsScans ?? false) && { holdsScans }),
           // Only the owner may send it; unchanged it stays out so editors can still save.
@@ -77,6 +82,12 @@
         <input type="radio" name={`${groupId}-order`} value={AssetOrder.Asc} bind:group={order} />
         <span>{$t('oldest_first')}</span>
       </label>
+      {#if canUseCustom}
+        <label>
+          <input type="radio" name={`${groupId}-order`} value="custom" bind:group={order} />
+          <span>{$t('frameleaf_album_order_custom')}</span>
+        </label>
+      {/if}
     </fieldset>
 
     <label class="switch">

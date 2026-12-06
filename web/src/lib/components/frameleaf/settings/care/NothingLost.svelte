@@ -83,7 +83,7 @@
   let people = $state(new Map<string, UserResponseDto>());
   const loadPeople = async () => {
     try {
-      const users = isAdmin ? await searchUsersAdmin({ withDeleted: true }) : await searchUsers();
+      const users = isAdmin ? await searchUsersAdmin({ withDeleted: true }) : await searchUsers({});
       people = new Map(users.map((user) => [user.id, user]));
     } catch {
       // the rows still show, saying "Someone"
