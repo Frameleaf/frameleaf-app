@@ -409,6 +409,105 @@ describe('bounded calendar pages', () => {
     expect(rows.map(({ key }) => key)).toContain(photosKey);
   });
 
+  describe('reuses a summary while nothing a timeline reads changed (FL-1817)', () => {
+    const setup = async (dates: string[]) => {
+      const { ctx } = newMediumService(BaseService, {
+        database: db,
+        real: [AssetRepository],
+        mock: [LoggingRepository],
+      });
+      const { user } = await ctx.newUser();
+      const auth = factory.auth({ user: { id: user.id } });
+      const ids: string[] = [];
+      for (const at of dates) {
+        const date = new Date(`${at}T12:00:00Z`);
+        const { asset } = await ctx.newAsset({
+          ownerId: user.id,
+          fileCreatedAt: date,
+          localDateTime: date,
+          visibility: AssetVisibility.Timeline,
+        });
+        await ctx.newExif({ assetId: asset.id, timeZone: 'UTC' });
+        ids.push(asset.id);
+      }
+      return { ctx, user, auth, ids, repository: ctx.get(AssetRepository) };
+    };
+    const months = (summary: TimeBucketItem[]) => summary.map(({ timeBucket, count }) => [timeBucket, count]);
+    // Writes with triggers off (replica role) leave no trace in `timeline_change`: what a reused summary misses.
+    const writeUnnoticed = (statement: ReturnType<typeof sql>) =>
+      db.transaction().execute(async (trx) => {
+        await sql`set local session_replication_role = replica`.execute(trx);
+        await statement.execute(trx);
+      });
+
+    it('skips the fingerprint until a write to a watched table commits', async () => {
+      const { user, auth, ids, repository } = await setup(['2024-03-02', '2024-02-10']);
+      const options = {
+        userIds: [user.id],
+        visibility: AssetVisibility.Timeline,
+        order: AssetOrder.Desc,
+        withStacked: true,
+      };
+      const before = await repository.getTimeBuckets(options, auth, { pageSize: 2 });
+      expect(months(before)).toEqual([
+        ['2024-03-01', 1],
+        ['2024-02-01', 1],
+      ]);
+      // Unnoticed, March's photo moves to February: the reused summary still shows it in March, so no
+      // fingerprint was read.
+      await writeUnnoticed(sql`update asset set "localDateTime" = '2024-02-11T12:00:00Z' where id = ${ids[0]}::uuid`);
+      expect(await repository.getTimeBuckets(options, auth, { pageSize: 2 })).toEqual(before);
+      // Any noticed write, even one that leaves the list as it was, makes the next request read it again.
+      await sql`insert into asset_lock ("assetId", reason) values (${ids[1]}::uuid, 'marked')`.execute(db);
+      await sql`delete from asset_lock where "assetId" = ${ids[1]}::uuid`.execute(db);
+      expect(months(await repository.getTimeBuckets(options, auth, { pageSize: 2 }))).toEqual([['2024-02-01', 2]]);
+    });
+
+    it('sees a transaction that was running when the summary was read and committed after', async () => {
+      const { user, auth, ids, repository } = await setup(['2024-03-02', '2024-02-10']);
+      const options = { userIds: [user.id], visibility: AssetVisibility.Timeline, order: AssetOrder.Desc };
+      let commit!: () => void;
+      const committed = new Promise<void>((resolve) => (commit = resolve));
+      let written!: () => void;
+      const lockWritten = new Promise<void>((resolve) => (written = resolve));
+      const lockTransaction = db.transaction().execute(async (trx) => {
+        await sql`insert into asset_lock ("assetId", reason) values (${ids[0]}::uuid, 'marked')`.execute(trx);
+        written();
+        await committed;
+      });
+      await lockWritten;
+      try {
+        expect(months(await repository.getTimeBuckets(options, auth, { pageSize: 2 }))).toEqual([
+          ['2024-03-01', 1],
+          ['2024-02-01', 1],
+        ]);
+      } finally {
+        commit();
+        await lockTransaction;
+      }
+      expect(months(await repository.getTimeBuckets(options, auth, { pageSize: 2 }))).toEqual([['2024-02-01', 1]]);
+    });
+
+    it('never reuses a summary whose query reads a table no trigger watches', async () => {
+      const { user, auth, ids, repository } = await setup(['2024-03-02', '2024-02-10']);
+      for (const id of ids) {
+        await sql`
+          insert into asset_best_photo_score ("assetId", "ownerId", score, "scoreVersion", "computedAt")
+          values (${id}::uuid, ${user.id}::uuid, 90, 1, now())
+        `.execute(db);
+      }
+      const options = {
+        userIds: [user.id],
+        visibility: AssetVisibility.Timeline,
+        order: AssetOrder.Desc,
+        bestPhotos: { ownerId: user.id, minScore: 50 },
+      };
+      expect(months(await repository.getTimeBuckets(options, auth, { pageSize: 2 }))).toHaveLength(2);
+      await writeUnnoticed(sql`update asset_best_photo_score set score = 10 where "assetId" = ${ids[0]}::uuid`);
+      expect(months(await repository.getTimeBuckets(options, auth, { pageSize: 2 }))).toEqual([['2024-02-01', 1]]);
+    });
+  });
+
   it.each([TimeBucketDateType.Taken, TimeBucketDateType.Added])(
     'retains microsecond precision for %s date cursors',
     async (dateType) => {

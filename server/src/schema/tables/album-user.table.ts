@@ -9,7 +9,7 @@ import {
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { CreateIdColumn, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { CreateIdColumn, TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import { AlbumUserRole } from 'src/enum.js';
 import { album_user_role_enum } from 'src/schema/enums.js';
 import { album_user_after_insert, album_user_delete, album_user_delete_audit } from 'src/schema/functions.js';
@@ -38,6 +38,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
   when: 'pg_trigger_depth() <= 1',
 })
 @AfterDeleteTrigger({ scope: 'row', function: album_user_delete, referencingOldTableAs: 'old' })
+@TimelineChangeTrigger('album_user_timeline_change')
 export class AlbumUserTable {
   @ForeignKeyColumn(() => AlbumTable, {
     onDelete: 'CASCADE',

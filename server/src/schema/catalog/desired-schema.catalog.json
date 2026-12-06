@@ -7604,6 +7604,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "album_user_timeline_change",
+          "definition": "CREATE TRIGGER album_user_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.album_user FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "album_user",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -11607,6 +11622,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "user_metadata_timeline_change",
+          "definition": "CREATE TRIGGER user_metadata_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.user_metadata FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "user_metadata",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -13131,6 +13161,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "partner_timeline_change",
+          "definition": "CREATE TRIGGER partner_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.partner FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "partner",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -13522,6 +13567,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "pet_timeline_change",
+          "definition": "CREATE TRIGGER pet_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.pet FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "pet",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -13787,6 +13847,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "pet_observation_timeline_change",
+          "definition": "CREATE TRIGGER pet_observation_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.pet_observation FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "pet_observation",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -17366,6 +17441,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "tag_asset_timeline_change",
+          "definition": "CREATE TRIGGER tag_asset_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.tag_asset FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "tag_asset",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -17546,6 +17636,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "tag_timeline_change",
+          "definition": "CREATE TRIGGER tag_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.tag FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "tag",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -21274,7 +21379,23 @@
           "synchronize": true
         }
       ],
-      "triggers": [],
+      "triggers": [
+        {
+          "name": "asset_lock_timeline_change",
+          "definition": "CREATE TRIGGER asset_lock_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset_lock FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "asset_lock",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        }
+      ],
       "constraints": [
         {
           "type": "primary-key",
@@ -31772,6 +31893,21 @@
           ],
           "timing": "after",
           "scope": "row"
+        },
+        {
+          "name": "studio_export_version_timeline_change",
+          "definition": "CREATE TRIGGER studio_export_version_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.studio_export_version FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "studio_export_version",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -37968,7 +38104,23 @@
           "synchronize": true
         }
       ],
-      "triggers": [],
+      "triggers": [
+        {
+          "name": "studio_export_version_source_timeline_change",
+          "definition": "CREATE TRIGGER studio_export_version_source_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.studio_export_version_source FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "studio_export_version_source",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        }
+      ],
       "constraints": [
         {
           "type": "check",
@@ -38258,7 +38410,23 @@
           "synchronize": true
         }
       ],
-      "triggers": [],
+      "triggers": [
+        {
+          "name": "tag_closure_timeline_change",
+          "definition": "CREATE TRIGGER tag_closure_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.tag_closure FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "tag_closure",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        }
+      ],
       "constraints": [
         {
           "type": "primary-key",
@@ -44023,6 +44191,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "person_timeline_change",
+          "definition": "CREATE TRIGGER person_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.person FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "person",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -48490,6 +48673,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "asset_exif_timeline_change",
+          "definition": "CREATE TRIGGER asset_exif_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset_exif FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "asset_exif",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -52967,6 +53165,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "asset_face_timeline_change",
+          "definition": "CREATE TRIGGER asset_face_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset_face FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "asset_face",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -53190,6 +53403,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "album_asset_timeline_change",
+          "definition": "CREATE TRIGGER album_asset_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.album_asset FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "album_asset",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -53603,7 +53831,23 @@
           "synchronize": true
         }
       ],
-      "triggers": [],
+      "triggers": [
+        {
+          "name": "asset_favorite_timeline_change",
+          "definition": "CREATE TRIGGER asset_favorite_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset_favorite FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "asset_favorite",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        }
+      ],
       "constraints": [
         {
           "type": "primary-key",
@@ -56409,6 +56653,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "album_timeline_change",
+          "definition": "CREATE TRIGGER album_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.album FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "album",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -59570,19 +59829,6 @@
           "synchronize": true
         },
         {
-          "name": "asset_owner_duplicate_idx",
-          "definition": "CREATE INDEX asset_owner_duplicate_idx ON public.asset USING btree (\"ownerId\", \"duplicateId\") WHERE (\"duplicateId\" IS NOT NULL)",
-          "tableName": "asset",
-          "columnNames": [
-            "ownerId",
-            "duplicateId"
-          ],
-          "using": "btree",
-          "where": "(\"duplicateId\" IS NOT NULL)",
-          "unique": false,
-          "synchronize": true
-        },
-        {
           "name": "asset_id_stackId_idx",
           "definition": "CREATE INDEX \"asset_id_stackId_idx\" ON public.asset USING btree (id, \"stackId\")",
           "tableName": "asset",
@@ -59681,18 +59927,6 @@
           "definition": "CREATE INDEX \"asset_localDateTime_idx\" ON public.asset USING btree ((((\"localDateTime\" AT TIME ZONE 'UTC'::text))::date))",
           "tableName": "asset",
           "expression": "((\"localDateTime\" AT TIME ZONE 'UTC'::text))::date",
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "asset_owner_display_path_idx",
-          "definition": "CREATE INDEX asset_owner_display_path_idx ON public.asset USING btree (\"ownerId\", COALESCE(\"libraryPath\", \"originalPath\") text_pattern_ops)",
-          "tableName": "asset",
-          "columnNames": [
-            "ownerId"
-          ],
-          "expression": "COALESCE(\"libraryPath\", \"originalPath\")",
           "using": "btree",
           "unique": false,
           "synchronize": true
@@ -59927,6 +60161,21 @@
           ],
           "timing": "after",
           "scope": "row"
+        },
+        {
+          "name": "asset_timeline_change",
+          "definition": "CREATE TRIGGER asset_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "asset",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -62078,6 +62327,21 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "stack_timeline_change",
+          "definition": "CREATE TRIGGER stack_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.stack FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "stack",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
         }
       ],
       "constraints": [
@@ -62192,125 +62456,31 @@
       "synchronize": true
     },
     {
-      "name": "duplicate_review_summary",
+      "name": "timeline_change",
       "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "duplicateId",
-          "tableName": "duplicate_review_summary",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "ownerId",
-          "tableName": "duplicate_review_summary",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "memberKey",
-          "tableName": "duplicate_review_summary",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "same",
-          "tableName": "duplicate_review_summary",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "suggestable",
-          "tableName": "duplicate_review_summary",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "removeCount",
-          "tableName": "duplicate_review_summary",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
-          "synchronize": true
-        },
         {
           "type": "bigint",
           "primary": false,
-          "name": "removeBytes",
-          "tableName": "duplicate_review_summary",
+          "name": "xid",
+          "tableName": "timeline_change",
           "nullable": false,
           "isArray": false,
           "numericPrecision": 64,
           "numericScale": 0,
           "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "computedAt",
-          "tableName": "duplicate_review_summary",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
         }
       ],
-      "indexes": [
-        {
-          "name": "duplicate_review_summary_ownerId_idx",
-          "definition": "CREATE INDEX \"duplicate_review_summary_ownerId_idx\" ON public.duplicate_review_summary USING btree (\"ownerId\")",
-          "tableName": "duplicate_review_summary",
-          "columnNames": [
-            "ownerId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
+      "indexes": [],
       "triggers": [],
       "constraints": [
         {
           "type": "primary-key",
-          "name": "duplicate_review_summary_pkey",
-          "definition": "PRIMARY KEY (\"ownerId\", \"duplicateId\")",
-          "tableName": "duplicate_review_summary",
+          "name": "timeline_change_pkey",
+          "definition": "PRIMARY KEY (xid)",
+          "tableName": "timeline_change",
           "columnNames": [
-            "ownerId",
-            "duplicateId"
+            "xid"
           ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "duplicate_review_summary_ownerId_fkey",
-          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "duplicate_review_summary",
-          "columnNames": [
-            "ownerId"
-          ],
-          "referenceTableName": "user",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
           "synchronize": true
         }
       ],
@@ -62597,6 +62767,11 @@
     {
       "name": "connect_event_album_added",
       "expression": "CREATE OR REPLACE FUNCTION public.connect_event_album_added()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE asset_owner uuid;\n    BEGIN\n      SELECT \"ownerId\" INTO asset_owner FROM asset WHERE id=NEW.\"assetId\";\n      PERFORM connect_event_append(asset_owner,'album.asset.added:'||NEW.\"albumId\"||':'||NEW.\"assetId\"||':'||NEW.\"updateId\",\n        'album.asset.added',NEW.\"assetId\",NEW.\"albumId\",NULL,NULL);\n      RETURN NEW;\n    END$function$\n",
+      "synchronize": true
+    },
+    {
+      "name": "timeline_change_log",
+      "expression": "CREATE OR REPLACE FUNCTION public.timeline_change_log()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n      INSERT INTO timeline_change (xid) VALUES (pg_current_xact_id()::text::bigint) ON CONFLICT DO NOTHING;\n      RETURN NULL;\n    END\n    $function$\n",
       "synchronize": true
     },
     {

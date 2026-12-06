@@ -13,7 +13,7 @@ import {
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import type { DateAccuracy, DateDetail } from 'src/utils/date.js';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import { AssetStatus, AssetType, AssetVisibility, ChecksumAlgorithm, LibraryScope } from 'src/enum.js';
 import {
   asset_checksum_algorithm_enum,
@@ -145,6 +145,7 @@ import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
   where: 'is_nsfw = true',
 })
 // For all assets, each originalpath must be unique per user and library
+@TimelineChangeTrigger('asset_timeline_change')
 export class AssetTable {
   @Column({ enum: library_scope_enum, default: LibraryScope.Personal })
   libraryScope!: Generated<LibraryScope>;

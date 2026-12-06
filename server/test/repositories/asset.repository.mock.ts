@@ -77,6 +77,7 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     getTimeBucket: vitest.fn(),
     getTimelineOrdered: vitest.fn(),
     getTimeBuckets: vitest.fn(),
+    pruneTimelineChanges: vitest.fn().mockResolvedValue(undefined),
     getTimelineHighlights: vitest.fn(),
     getAssetIdByCity: vitest.fn(),
     getRecentlyCreatedAssetIds: vitest.fn(),
