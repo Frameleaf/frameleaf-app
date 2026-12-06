@@ -11,7 +11,7 @@
     "/(user)/develop-batches": 686871,
     "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 794264,
     "/(user)/explore": 692178,
-    "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 867303,
+    "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 884703,
     "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 791236,
     "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 870210,
     "/(user)/map/[[photos=photos]]/[[assetId=id]]": 1017810,
@@ -304,13 +304,14 @@
     },
     {
       "added": 0,
-      "bytes": 15626,
+      "bytes": 33026,
       "date": "2026-12-05",
-      "raised": 1,
-      "reason": "FL-1944: the add-to-album toast counts items already in the album as added; Documents sat at its limit on main and went over by under 0.1 KB (limit set by hand from the CI size, the script's 2% headroom)",
+      "raised": 2,
+      "reason": "FL-1944: the add-to-album toast counts items already in the album as added; Documents and Favorites sat at their limits on main and went over by under 0.1 KB (limits set by hand from the CI sizes, the script's 2% headroom)",
       "removed": 0,
       "routes": {
-        "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 15626
+        "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 15626,
+        "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 17400
       }
     }
   ]
