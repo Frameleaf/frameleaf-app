@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { digest, sha256 } from '../src/contracts.js';
-import { Store } from '../src/store.js';
+import { holdsLock, Store } from '../src/store.js';
 import {
+  CROSS_PACKAGE_RESTORE_RELEASED,
   crossPackageRestoreAdmission,
   NATIVE_CROSS_PACKAGE_RESTORE,
   NativeRestoreSources,
@@ -18,6 +19,7 @@ import {
   readNativeBootstrap,
 } from '../src/runtime/native-service.js';
 import type { NativeRuntime } from '../src/runtime/native.js';
+import { NATIVE_CAPABILITIES } from '../src/runtime/native-installation.js';
 
 const target = {
   release: 'frameleaf-v3.0.0-native.cccccccccccc-1',
@@ -160,130 +162,287 @@ test('a declaration that is not exactly a short list of revisions and Postgres m
   }
 });
 
-test('the service does not use the rule yet: an earlier package’s backup is refused before any operation exists, and nothing can switch that on', async () => {
+async function fixture(
+  crossPackageRestore?: typeof declared,
+  status: { state: string; code?: string } = { state: 'stopped' },
+) {
   const root = await realpath(
     await mkdtemp(join(tmpdir(), 'frameleaf-cross-package-')),
   );
+  const store = new Store(join(root, 'manager'));
+  const controller = join(root, 'controller');
+  await writeFile(controller, 'synthetic controller', { mode: 0o700 });
+  const engine = join(root, 'backup-engine');
+  await writeFile(engine, 'synthetic backup engine', { mode: 0o700 });
+  const installation = {
+    runtime: 'native' as const,
+    id: 'a'.repeat(12),
+    secureInstallationId: '11111111-1111-4111-8111-111111111111',
+    controller,
+    candidate: join(root, 'runtime'),
+    state: join(root, 'state'),
+    manifestSha256: 'b'.repeat(64),
+    sourceRevision: target.sourceRevision,
+    certified: false,
+    databasePort: 54329,
+    apiPort: 2283,
+  };
+  const bootstrap = {
+    protocolVersion: 2 as const,
+    backupKey: 'k'.repeat(43),
+    installation,
+    controllerSha256: sha256('synthetic controller'),
+    backupEngine: {
+      executable: engine,
+      sha256: sha256('synthetic backup engine'),
+    },
+    tls: {
+      certificatePem: 'synthetic certificate',
+      privateKeyPem: 'synthetic private key',
+    },
+    name: 'Native library',
+    release: target.release,
+    password: 'synthetic native database password',
+    ...(crossPackageRestore ? { crossPackageRestore } : {}),
+  };
+  const effects: string[] = [];
+  const unavailable = async (): Promise<never> => {
+    effects.push('host');
+    throw new Error('the host must not be reached');
+  };
+  const runtime = {
+    status: () => status,
+    // The identity the restore operation itself checks, so nothing here fails early for
+    // an unrelated reason.
+    identity: {
+      runtime: 'native',
+      installationId: installation.id,
+      fingerprint: digest(installation),
+    },
+    start: unavailable,
+    stop: unavailable,
+    checkpoint: unavailable,
+    startRestorePreparation: unavailable,
+    finalizeRestore: unavailable,
+    selectRestore: unavailable,
+    verifyRestore: unavailable,
+    prepareRestore: unavailable,
+    startCheckpointCleanup: unavailable,
+    startDatabase: unavailable,
+    cleanupCheckpoint: unavailable,
+  } as unknown as NativeRuntime;
+  // A stand-in for the backup store: restore operations only need it to exist.
+  const service = new NativeService(store, bootstrap, runtime, {} as never);
+  const context = {
+    installation,
+    libraryId: installation.id,
+    release: bootstrap.release,
+  };
+  const reviewId = randomUUID();
+  const backup = earlier();
+  store.set(`native-restore-review:${reviewId}`, {
+    id: reviewId,
+    state: 'prepared',
+    snapshot: '2'.repeat(64),
+    expires: Date.now() + 900_000,
+    contextFingerprint: digest(context),
+    recovery: backup,
+  });
+  return {
+    root,
+    store,
+    service,
+    installation,
+    bootstrap,
+    reviewId,
+    backup,
+    effects,
+    status,
+    async close() {
+      store.db.close();
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+}
+
+test('with no declaration, which is every Desktop today, an earlier package’s backup is refused before any operation exists', async () => {
+  const f = await fixture();
   try {
-    const store = new Store(join(root, 'manager'));
-    const controller = join(root, 'controller');
-    await writeFile(controller, 'synthetic controller', { mode: 0o700 });
-    const engine = join(root, 'backup-engine');
-    await writeFile(engine, 'synthetic backup engine', { mode: 0o700 });
-    const installation = {
-      runtime: 'native' as const,
-      id: 'a'.repeat(12),
-      secureInstallationId: '11111111-1111-4111-8111-111111111111',
-      controller,
-      candidate: join(root, 'runtime'),
-      state: join(root, 'state'),
-      manifestSha256: 'b'.repeat(64),
-      sourceRevision: target.sourceRevision,
-      certified: false,
-      databasePort: 54329,
-      apiPort: 2283,
-    };
-    const bootstrap = {
-      protocolVersion: 2 as const,
-      backupKey: 'k'.repeat(43),
-      installation,
-      controllerSha256: sha256('synthetic controller'),
-      backupEngine: {
-        executable: engine,
-        sha256: sha256('synthetic backup engine'),
-      },
-      tls: {
-        certificatePem: 'synthetic certificate',
-        privateKeyPem: 'synthetic private key',
-      },
-      name: 'Native library',
-      release: target.release,
-      password: 'synthetic native database password',
-    };
-    const effects: string[] = [];
-    const unavailable = async (): Promise<never> => {
-      effects.push('host');
-      throw new Error('the host must not be reached');
-    };
-    const runtime = {
-      status: () => ({ state: 'stopped' }),
-      // The identity the restore operation itself checks, so nothing here fails early for
-      // an unrelated reason.
-      identity: {
-        runtime: 'native',
-        installationId: installation.id,
-        fingerprint: digest(installation),
-      },
-      start: unavailable,
-      stop: unavailable,
-      checkpoint: unavailable,
-      startRestorePreparation: unavailable,
-      finalizeRestore: unavailable,
-      selectRestore: unavailable,
-      verifyRestore: unavailable,
-      prepareRestore: unavailable,
-      startCheckpointCleanup: unavailable,
-      startDatabase: unavailable,
-      cleanupCheckpoint: unavailable,
-    } as unknown as NativeRuntime;
-    const service = new NativeService(store, bootstrap, runtime, {} as never);
-    const context = {
-      installation,
-      libraryId: installation.id,
-      release: bootstrap.release,
-    };
-    const reviewId = randomUUID();
-    const backup = earlier();
-    store.set(`native-restore-review:${reviewId}`, {
-      id: reviewId,
-      state: 'prepared',
-      snapshot: '2'.repeat(64),
-      expires: Date.now() + 900_000,
-      contextFingerprint: digest(context),
-      recovery: backup,
-    });
     // The rule itself would admit this backup for a controller that declared its package.
     assert.equal(
-      crossPackageRestoreAdmission(backup, target, declared),
+      crossPackageRestoreAdmission(f.backup, target, declared),
       'supported',
     );
     assert.equal(
-      service.restoreReview(reviewId, installation.id).requiresRuntimeChange,
+      f.service.restoreReview(f.reviewId, f.installation.id)
+        .requiresRuntimeChange,
       true,
     );
     assert.throws(
-      () => service.restore(reviewId, randomUUID(), installation.id),
+      () => f.service.restore(f.reviewId, randomUUID(), f.installation.id),
       (error: any) => error.code === 'native_restore_runtime_change_required',
     );
     // Refused before an operation exists: nothing holds the single-operation lock, the host
     // was never asked for anything, and the next operation is free to start.
-    assert.equal(store.history().length, 0);
-    assert.equal(store.locked(), null);
-    assert.deepEqual(effects, []);
-    // No bootstrap can switch it on: a declaration is an unknown field and refuses the start.
+    assert.equal(f.store.history().length, 0);
+    assert.equal(f.store.locked(), null);
+    assert.deepEqual(f.effects, []);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a declaration is read from the bootstrap and only in its exact shape', async () => {
+  const f = await fixture();
+  try {
     const read = (value: unknown) =>
       readNativeBootstrap(
         Readable.from([Buffer.from(JSON.stringify(value) + '\n')]),
       );
-    assert.equal((await read(bootstrap)).release, bootstrap.release);
-    await assert.rejects(
-      read({ ...bootstrap, crossPackageRestore: declared }),
-      (error: any) => error.code === 'native_bootstrap_invalid',
+    assert.equal((await read(f.bootstrap)).crossPackageRestore, undefined);
+    assert.deepEqual(
+      (await read({ ...f.bootstrap, crossPackageRestore: declared }))
+        .crossPackageRestore,
+      declared,
     );
-    store.db.close();
+    for (const value of [
+      { sources: [] },
+      { sources: [{ sourceRevision: earlierRevision, postgresMajor: 19 }] },
+      { ...declared, later: true },
+    ])
+      await assert.rejects(
+        read({ ...f.bootstrap, crossPackageRestore: value }),
+        (error: any) => error.code === 'native_bootstrap_invalid',
+      );
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await f.close();
   }
 });
 
-test('the capability is not declared', async () => {
+test('a declared earlier package’s backup is offered and becomes a restore; one from an undeclared package is still refused', async () => {
+  const f = await fixture(declared);
+  try {
+    assert.equal(
+      f.service.restoreReview(f.reviewId, f.installation.id)
+        .requiresRuntimeChange,
+      false,
+    );
+    const operation = f.service.restore(
+      f.reviewId,
+      randomUUID(),
+      f.installation.id,
+    );
+    assert.equal(operation.kind, 'restore');
+    await f.service.wait(operation.id);
+  } finally {
+    await f.close();
+  }
+  const other = await fixture({
+    sources: [{ sourceRevision: '1'.repeat(40), postgresMajor: '19' }],
+  });
+  try {
+    assert.throws(
+      () =>
+        other.service.restore(other.reviewId, randomUUID(), other.installation.id),
+      (error: any) => error.code === 'native_restore_runtime_change_required',
+    );
+    assert.equal(other.store.history().length, 0);
+  } finally {
+    await other.close();
+  }
+});
+
+test('an admitted cross-package restore that fails before anything is selected, with the host stopped, does not keep the lock', async () => {
+  const f = await fixture(declared);
+  try {
+    const operation = await f.service.wait(
+      f.service.restore(f.reviewId, randomUUID(), f.installation.id).id,
+    );
+    assert.equal(operation.state, 'failed');
+    assert.equal(operation.receipts[CROSS_PACKAGE_RESTORE_RELEASED], true);
+    assert.equal(f.store.locked(), null);
+    // The next operation is free to start, and so is a second attempt at the same restore.
+    assert.equal(f.store.start('backup', randomUUID(), {}).created, true);
+  } finally {
+    await f.close();
+  }
+});
+
+test('one whose host state is unknown keeps the lock, as every failed restore does, and a resume clears an earlier release', async () => {
+  const f = await fixture(declared, {
+    state: 'unknown',
+    code: 'native_owner_not_attached',
+  });
+  try {
+    const operation = await f.service.wait(
+      f.service.restore(f.reviewId, randomUUID(), f.installation.id).id,
+    );
+    assert.equal(operation.state, 'failed');
+    assert.equal(operation.receipts[CROSS_PACKAGE_RESTORE_RELEASED], undefined);
+    assert.equal(f.store.locked()?.id, operation.id);
+  } finally {
+    await f.close();
+  }
+  const g = await fixture(declared);
+  try {
+    const first = await g.service.wait(
+      g.service.restore(g.reviewId, randomUUID(), g.installation.id).id,
+    );
+    assert.equal(g.store.locked(), null);
+    g.status.state = 'unknown';
+    g.status.code = 'native_owner_not_attached';
+    g.service.resume(first.id);
+    const again = await g.service.wait(first.id);
+    assert.equal(again.state, 'failed');
+    assert.equal(again.receipts[CROSS_PACKAGE_RESTORE_RELEASED], undefined);
+    assert.equal(g.store.locked()?.id, first.id);
+  } finally {
+    await g.close();
+  }
+});
+
+test('a failure after the controller was asked to select keeps the lock', async () => {
+  const f = await fixture(declared);
+  try {
+    const run = (operation: any) =>
+      assert.rejects(
+        (f.service as any).runRestore(operation, async () => {
+          throw new Error('selection reply lost');
+        }),
+      );
+    const before = f.store.start('restore', randomUUID(), {
+      reviewId: f.reviewId,
+    }).operation;
+    await run(before);
+    // The same failure before any selection request releases it.
+    assert.equal(before.receipts[CROSS_PACKAGE_RESTORE_RELEASED], true);
+    before.receipts['native-restore-selection-request'] = {};
+    await run(before);
+    assert.equal(before.receipts[CROSS_PACKAGE_RESTORE_RELEASED], undefined);
+  } finally {
+    await f.close();
+  }
+});
+
+test('only a failed restore marked released gives up the lock', () => {
+  const receipts = { [CROSS_PACKAGE_RESTORE_RELEASED]: true };
+  assert.equal(holdsLock({ kind: 'restore', state: 'failed', receipts }, false), false);
+  assert.equal(holdsLock({ kind: 'restore', state: 'failed', receipts: {} }, false), true);
+  assert.equal(holdsLock({ kind: 'restore', state: 'interrupted', receipts }, false), true);
+  assert.equal(holdsLock({ kind: 'restore', state: 'running', receipts }, false), true);
+  assert.equal(holdsLock({ kind: 'backup', state: 'failed', receipts }, false), true);
+});
+
+test('the capability is declared where Desktop reads it and in the runtime status', async () => {
   const manifest = JSON.parse(
     await readFile(new URL('../package.json', import.meta.url), 'utf8'),
   );
-  assert.equal(
-    (manifest.frameleaf?.nativeCapabilities ?? []).includes(
+  assert.ok(
+    manifest.frameleaf.nativeCapabilities.includes(NATIVE_CROSS_PACKAGE_RESTORE),
+  );
+  assert.ok(
+    (NATIVE_CAPABILITIES as readonly string[]).includes(
       NATIVE_CROSS_PACKAGE_RESTORE,
     ),
-    false,
   );
 });

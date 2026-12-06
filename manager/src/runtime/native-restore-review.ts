@@ -6,7 +6,7 @@ import { digest, Refusal, releaseTag } from '../contracts.js';
 import type { Backups } from '../backups.js';
 import { Store } from '../store.js';
 import { NativeInstallationSchema } from './native.js';
-import { NativeRecovery } from './native-recovery.js';
+import { NativeRecovery, type NativeRecoveryRecord } from './native-recovery.js';
 import { readNativeBackupDirectory } from './native-checkpoint-staging.js';
 
 const Context = z
@@ -139,6 +139,8 @@ export function nativeRestoreReviewStatus(
   store: Store,
   input: Context,
   id: string,
+  /** FD-58: whether a backup taken by another package may still be restored by this one. */
+  admitted: (recovery: NativeRecoveryRecord) => boolean = () => false,
 ) {
   const context = Context.parse(input);
   if (
@@ -187,9 +189,10 @@ export function nativeRestoreReviewStatus(
     createdAt: recovery.createdAt,
     mediaIncluded: false as const,
     requiresRuntimeChange:
-      recovery.installation.release !== context.release ||
-      recovery.checkpoint.sourceRevision !==
-        context.installation.sourceRevision,
+      (recovery.installation.release !== context.release ||
+        recovery.checkpoint.sourceRevision !==
+          context.installation.sourceRevision) &&
+      !admitted(recovery),
   };
 }
 

@@ -13,6 +13,7 @@ export const NATIVE_CAPABILITIES = Object.freeze([
   'runtime-status',
   'ports',
   'tls-rotation',
+  'cross-package-restore',
 ] as const);
 
 /** How long the certificate a rotation replaced may still start this Manager. */

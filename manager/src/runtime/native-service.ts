@@ -12,7 +12,7 @@ import { access, lstat, open, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, resolve, join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { z } from 'zod';
-import { digest, Refusal, releaseTag } from '../contracts.js';
+import { digest, Refusal, releaseTag, type Operation } from '../contracts.js';
 import { Store } from '../store.js';
 import { command } from '../docker.js';
 import { Backups } from '../backups.js';
@@ -36,6 +36,13 @@ import {
 } from './native.js';
 
 import { approveNativeUpdate } from './native-update-approval.js';
+import {
+  CROSS_PACKAGE_RESTORE_RELEASED,
+  crossPackageRestoreAdmission,
+  NATIVE_POSTGRES_MAJOR,
+  NativeRestoreSources,
+} from './native-cross-package.js';
+import { NativeRecovery, type NativeRecoveryRecord } from './native-recovery.js';
 import {
   admitNativeInstallation,
   NATIVE_CAPABILITIES,
@@ -111,6 +118,9 @@ const Bootstrap = Configuration.extend({
   installationTransition: NativeTransition.optional(),
   // A new TLS certificate, handed over by the key of the one this store last accepted.
   tlsRotation: NativeTlsRotation.optional(),
+  // FD-58: the earlier packages the installed controller restores from. Desktop names none
+  // until a second Postgres build is pinned, and with none every other package is refused.
+  crossPackageRestore: NativeRestoreSources.optional(),
   // Only the installed qualification supervisor may opt in through bootstrap.
   mediaMoveQualification: z.strictObject({
     manifestSha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -438,6 +448,7 @@ export class NativeService {
     input: unknown,
   ) => ReturnType<typeof approveNativeUpdate>;
   readonly mediaMove?: ReturnType<typeof nativeMediaMoveAdmission>;
+  private readonly admitted: (recovery: NativeRecoveryRecord) => boolean;
   private reviewPending = false;
   private activeReview?: string;
   readonly runtime: NativeRuntime;
@@ -469,8 +480,20 @@ export class NativeService {
       installationTransition,
       tlsRotation,
       mediaMoveQualification,
+      crossPackageRestore,
       ...configuration
     } = bootstrap;
+    // Not part of the descriptor: it names what the controller restores, not who this installation is.
+    this.admitted = (recovery) =>
+      crossPackageRestoreAdmission(
+        recovery,
+        {
+          release: bootstrap.release,
+          sourceRevision: bootstrap.installation.sourceRevision,
+          postgresMajor: NATIVE_POSTGRES_MAJOR,
+        },
+        crossPackageRestore,
+      ) === 'supported';
     this.backupPassword = async () => backupKey;
     const descriptor = {
       ...configuration,
@@ -551,8 +574,8 @@ export class NativeService {
             )
         : undefined,
       backups
-        ? (operation) =>
-            runNativeRestore(store, this.runtime, backups, context, operation)
+        ? (operation) => this.runRestore(operation, () =>
+            runNativeRestore(store, this.runtime, backups, context, operation))
         : undefined,
       mediaOwner
         ? (operation) =>
@@ -705,6 +728,7 @@ export class NativeService {
       this.store,
       this.recoveryContext,
       id,
+      this.admitted,
     );
     return status.state === 'preparing' && this.activeReview !== id
       ? { ...status, state: 'interrupted' as const }
@@ -748,6 +772,50 @@ export class NativeService {
   }
   resume(id: string) {
     return this.lifecycle.resume(id);
+  }
+  /**
+   * FD-58: the reviewed backup, when another package took it. Only a backup `restoreReview`
+   * admitted reaches a restore operation, so this names an admitted cross-package restore.
+   */
+  private crossPackageRecovery(operation: Operation) {
+    const review = this.store.get<{ recovery?: unknown }>(
+      `native-restore-review:${operation.input?.reviewId}`,
+    );
+    const recovery = NativeRecovery.safeParse(review?.recovery);
+    if (!recovery.success) return null;
+    const same =
+      recovery.data.installation.release === this.recoveryContext.release &&
+      recovery.data.checkpoint.sourceRevision ===
+        this.recoveryContext.installation.sourceRevision;
+    return same ? null : recovery.data;
+  }
+  private async runRestore(operation: Operation, work: () => Promise<unknown>) {
+    // A resume starts over: only this attempt's own failure may release the lock again.
+    if (operation.receipts[CROSS_PACKAGE_RESTORE_RELEASED] !== undefined) {
+      delete operation.receipts[CROSS_PACKAGE_RESTORE_RELEASED];
+      this.store.save(operation);
+    }
+    try {
+      await work();
+    } catch (error) {
+      // Released only while the library provably still runs its own database: the controller was
+      // never asked to select the restored one (the request is journaled before it is sent), and
+      // it is seen stopped. Anything unknown keeps the lock, as for every restore.
+      try {
+        if (
+          this.crossPackageRecovery(operation) &&
+          operation.receipts['native-restore-selection-request'] === undefined &&
+          !operation.completed.includes('native-restore-selected') &&
+          this.runtime.status().state === 'stopped'
+        ) {
+          operation.receipts[CROSS_PACKAGE_RESTORE_RELEASED] = true;
+          this.store.save(operation);
+        }
+      } catch {
+        // A journal that cannot be written keeps the lock.
+      }
+      throw error;
+    }
   }
   wait(id: string) {
     return this.lifecycle.wait(id);
