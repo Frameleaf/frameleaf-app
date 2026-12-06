@@ -703,14 +703,9 @@ describe(ICloudSyncRepository.name, () => {
     });
   });
 
-  it('gives a resource the kinds of the smart albums its photo is in, and drops one it left (FL-1289)', async () => {
-    await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
-    const snapshot = randomUUID();
-    await repository.saveMembershipPage(connection.id, 'library', 'smart:EXPOSURE', [asset], snapshot, true);
-    await repository.saveMembershipPage(connection.id, 'library', 'smart:TIMELAPSE', [asset], snapshot, true);
-    await repository.saveMembershipPage(connection.id, 'library', 'smart:DEPTH', [asset], randomUUID(), true);
-    // a later snapshot without the photo marks it absent from Portrait
-    await repository.saveMembershipPage(connection.id, 'library', 'smart:DEPTH', [], randomUUID(), true);
+  it("gives a resource the Media Types its photo's fields carry, and drops one it lost (FL-1955)", async () => {
+    const typed = { ...asset, fields: { ...asset.fields, assetSubtype: field(101), adjustmentRenderType: field(4) } };
+    await repository.savePage(connection.id, 'assets:library', 'library', [typed, master], null, true);
     expect(await repository.materialize(connection, 'library', library)).toBe(true);
     const kinds = () =>
       sql<{ kinds: unknown }>`SELECT source->'mediaKinds' AS kinds FROM public.icloud_resource`
@@ -718,8 +713,8 @@ describe(ICloudSyncRepository.name, () => {
         .then(({ rows }) => rows.map((row) => row.kinds));
     expect(await kinds()).toEqual([['time-lapse', 'long-exposure']]);
 
-    // no smart album membership leaves no key behind on the next materialization
-    await sql`UPDATE public.icloud_membership SET "sourcePresent"=false`.execute(db);
+    // a photo whose fields no longer carry a Media Type leaves no key behind on the next materialization
+    await repository.savePage(connection.id, 'changes:library', 'library', [asset], null, true);
     await sql`DELETE FROM public.icloud_checkpoint WHERE scope LIKE 'materialize:%'`.execute(db);
     expect(await repository.materialize(connection, 'library', library)).toBe(true);
     expect(await kinds()).toEqual([null]);
