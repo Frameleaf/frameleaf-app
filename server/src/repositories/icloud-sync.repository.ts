@@ -25,7 +25,7 @@ import {
   type ICloudReviewEffect,
   type ICloudReviewGroup,
 } from 'src/utils/icloud-review.js';
-import { ICLOUD_SMART_ALBUM_KINDS, type ICloudSmartAlbum, sortMediaKinds } from 'src/utils/media-kinds.js';
+import { icloudMediaKinds } from 'src/utils/media-kinds.js';
 import { ACTIVE_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
 export type ICloudLibrary = {
@@ -1498,8 +1498,7 @@ export class ICloudSyncRepository {
    * FL-1685: the photos of one inventory page, queued for download as the page lands, so a first sync of a large
    * library downloads from its first step instead of after hours of listing. Only photos whose master is already
    * here, and never under an album selection (membership is not known until the albums are listed). The keyset
-   * pass after the listing stays the one that decides: it gives every item its smart-album kinds and marks what
-   * has no original.
+   * pass after the listing stays the one that decides: it marks what has no original.
    */
   async materializeEarly(
     connection: ICloudConnection,
@@ -1541,12 +1540,9 @@ export class ICloudSyncRepository {
         recordChangeTag: string;
         fields: Record<string, unknown>;
       } | null;
-      smartAlbums: string[] | null;
     }>`
         SELECT a."recordId" AS "recordName", a."recordType", a.revision AS "recordChangeTag", a.fields,
-          CASE WHEN m."recordId" IS NULL THEN NULL ELSE jsonb_build_object('recordName',m."recordId",'recordType',m."recordType",'recordChangeTag',m.revision,'fields',m.fields) END AS master,
-          (SELECT array_agg(substr(s."sourceAlbumId",7)) FROM public.icloud_membership s WHERE s."connectionId"=a."connectionId"
-            AND s."libraryKey"=a."libraryKey" AND s."sourceAssetId"=a."recordId" AND s."sourceAlbumId" LIKE 'smart:%' AND s."sourcePresent") AS "smartAlbums"
+          CASE WHEN m."recordId" IS NULL THEN NULL ELSE jsonb_build_object('recordName',m."recordId",'recordType',m."recordType",'recordChangeTag',m.revision,'fields',m.fields) END AS master
         FROM (
           SELECT * FROM public.icloud_record
           WHERE "connectionId" = ${connection.id}::uuid AND "libraryKey" = ${libraryKey} AND "recordType" = 'CPLAsset'
@@ -1567,10 +1563,8 @@ export class ICloudSyncRepository {
     const resources = new Map<string, Record<string, unknown>>();
     for (const row of rows) {
       const normalized = resourcesForICloudAsset(row, row.master ?? undefined);
-      // FL-1289: the kinds iCloud's smart albums give this photo, for the metadata reconciler to add
-      const mediaKinds = sortMediaKinds(
-        (row.smartAlbums ?? []).map((album) => ICLOUD_SMART_ALBUM_KINDS[album as ICloudSmartAlbum]),
-      );
+      // FL-1955: the kinds iCloud's Media Types give this photo, read from its fields, for the metadata reconciler to add
+      const mediaKinds = icloudMediaKinds(row.fields);
       if (normalized.length === 0 && !early) {
         unsupported.push(row.recordName);
       }

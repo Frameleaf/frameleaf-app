@@ -11,7 +11,6 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ICloudAuthDto } from 'src/dtos/icloud-sync.dto.js';
 import type { ICloudLibrary, ICloudRecord } from 'src/repositories/icloud-sync.repository.js';
-import type { ICloudSmartAlbum } from 'src/utils/media-kinds.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { decryptICloudSession, encryptICloudSession } from 'src/utils/icloud-sync.js';
@@ -377,7 +376,7 @@ export class ICloudTransportRepository {
     return { state: value.state, session: value.session };
   }
 
-  /** FL-1289: what the bridge supports (`GET /v1/capabilities`), e.g. `smartAlbums`. */
+  /** FL-1289: what the bridge supports (`GET /v1/capabilities`), e.g. `lookup`. */
   async capabilities(): Promise<Record<string, unknown>> {
     const value = await this.readJson(await this.send('capabilities'));
     const capabilities = value && typeof value === 'object' ? (value as { capabilities?: unknown }).capabilities : null;
@@ -392,8 +391,6 @@ export class ICloudTransportRepository {
     kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships' | 'lookup';
     library?: ICloudLibrary;
     albumId?: string;
-    /** FL-1289: with kind `assets`, one of iCloud's Media Types smart albums instead of the library. */
-    smartAlbum?: ICloudSmartAlbum;
     cursor?: unknown;
     /** FL-1893: with kind `lookup`, the records to ask Apple about (at most 100). */
     recordIds?: string[];
