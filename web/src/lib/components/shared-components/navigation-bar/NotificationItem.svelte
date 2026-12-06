@@ -131,7 +131,7 @@
   }
   .fl-notif-text {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .fl-notif-text strong {
@@ -148,7 +148,7 @@
     font-size: var(--fl-font-small);
   }
   time {
-    padding-top: 2px;
+    padding-top: var(--fl-space-half);
     color: var(--fl-muted);
     font-size: var(--fl-font-micro);
     white-space: nowrap;
@@ -159,7 +159,7 @@
     left: 2px;
     width: 6px;
     height: 6px;
-    margin-top: -3px;
+    margin-top: -3px; /* fl-tokens-allow: half the 6px dot, to centre it */
     border-radius: 50%;
     background: var(--fl-accent);
   }
@@ -168,7 +168,7 @@
     width: 1px;
     height: 1px;
     padding: 0;
-    margin: -1px;
+    margin: -1px; /* fl-tokens-allow: hairline under the 2px step */
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;

@@ -308,7 +308,7 @@
     gap: var(--fl-space-2);
     min-width: 0;
     min-height: 42px;
-    padding: 3px var(--fl-space-2) 3px var(--fl-space-1);
+    padding: var(--fl-space-1) var(--fl-space-2) var(--fl-space-1) var(--fl-space-1);
     border-radius: 999px;
     color: var(--fl-viewer-text);
     font-size: var(--fl-font-small);

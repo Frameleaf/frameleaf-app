@@ -36,6 +36,13 @@ describe('map markers (FL-51)', () => {
     expect(markerRowLine(detail, 'Video')).toBe('2026-08-02 · Lisbon');
   });
 
+  it("FL-987: names the place in the viewer's language, English where there is no translation", () => {
+    const detail = markerDetail(
+      marker({ placeNamesLocalized: { city: 'Lisboa', state: 'Lisboa', country: null, lang: 'pt' } }),
+    );
+    expect(detail).toMatchObject({ place: 'Lisboa, Portugal', city: 'Lisboa' });
+  });
+
   it('keeps the recorded local day whatever the browser zone', () => {
     expect(markerDetail(marker({ localDateTime: '2026-12-31T23:59:00.000Z' })).day).toBe('2026-12-31');
   });

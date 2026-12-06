@@ -170,6 +170,11 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     ratings: {
       enabled: true,
     },
+    // FL-953: on for a new account; the upgrade sets it off and asks once (migration 1795920000000-AutoStack)
+    autoStack: {
+      enabled: true,
+      ask: false,
+    },
     // FL-1484: AI work on this person's photos may use Frameleaf Cloud where Computers sends it.
     cloudProcessing: {
       enabled: true,

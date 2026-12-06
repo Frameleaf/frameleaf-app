@@ -964,7 +964,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--fl-space-4);
-    padding: 14px 0;
+    padding: var(--fl-space-4) 0;
   }
   .work + .work {
     border-top: 1px solid var(--fl-border);
@@ -979,7 +979,7 @@
     font-size: var(--fl-font-small);
   }
   .work-name .work-note {
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-text);
   }
   .work.is-waiting .work-note {
@@ -988,7 +988,7 @@
   .choices {
     display: grid;
     grid-template-columns: repeat(var(--columns), minmax(96px, 148px));
-    padding: 2px;
+    padding: var(--fl-space-half);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -997,9 +997,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 30px;
-    padding: 0 8px;
+    padding: 0 var(--fl-space-2);
     color: var(--fl-muted);
     font: inherit;
     font-size: var(--fl-font-small);
@@ -1038,7 +1038,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     margin: var(--fl-space-3) 0;
-    padding: 10px 12px;
+    padding: var(--fl-space-3);
     background: var(--fl-material);
     border: 1px solid var(--fl-material-edge);
     border-radius: var(--fl-radius-card);
@@ -1058,7 +1058,7 @@
   @media (max-width: 1100px) {
     .work {
       grid-template-columns: minmax(0, 1fr);
-      gap: 10px;
+      gap: var(--fl-space-3);
     }
     .choices {
       grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));

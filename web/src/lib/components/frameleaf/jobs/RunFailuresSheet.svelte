@@ -316,7 +316,7 @@
   .cause {
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr);
-    gap: 14px;
+    gap: var(--fl-space-4);
     padding: var(--fl-space-4);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -386,8 +386,8 @@
   }
   .photos {
     display: grid;
-    gap: 10px;
-    margin-top: 6px;
+    gap: var(--fl-space-3);
+    margin-top: var(--fl-space-2);
     padding-top: var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
@@ -445,7 +445,7 @@
   /* `.rw-technical`: what the server reported and the full lists, with nothing left below the last of them. */
   .technical {
     display: grid;
-    gap: 6px;
+    gap: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -457,7 +457,7 @@
   }
   .technical code {
     display: block;
-    padding: var(--fl-space-2) 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
     border-radius: var(--fl-radius-sm);
     background: var(--fl-panel);
     color: var(--fl-text);

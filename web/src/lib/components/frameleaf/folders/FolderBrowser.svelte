@@ -609,7 +609,7 @@
   /* The Albums page's shell (AlbumDirectory.svelte), which the mock is built from. */
   .folders {
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
-    padding: 18px var(--fl-page-inline) 64px;
+    padding: var(--fl-space-5) var(--fl-page-inline) var(--fl-space-16);
     color: var(--fl-text);
   }
   .folders > :global(*) {
@@ -687,8 +687,8 @@
      clear border so the prototype's segment spacing (3px around, 2px between) is kept. */
   .view {
     display: inline-flex;
-    gap: 2px;
-    padding: 0 3px;
+    gap: var(--fl-space-half);
+    padding: 0 var(--fl-space-1);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
   }
@@ -717,14 +717,14 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 16px;
-    margin-block: 4px 8px;
+    gap: var(--fl-space-2) var(--fl-space-4);
+    margin-block: var(--fl-space-1) var(--fl-space-2);
   }
   .disk-line {
     display: inline-flex;
     flex: 0 1 auto;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     /* Alone on its line (the top of the browser, or wrapped under a long path) it keeps to the end. */
     margin-inline-start: auto;
@@ -753,9 +753,9 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 32px;
-    padding: 4px 10px 4px 8px;
+    padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-1) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
@@ -767,30 +767,30 @@
 
   .status {
     min-height: 18px;
-    margin-bottom: 8px;
+    margin-bottom: var(--fl-space-2);
     font-size: var(--fl-font-small);
     overflow-wrap: anywhere;
   }
 
   .group {
-    margin-bottom: 30px;
+    margin-bottom: var(--fl-space-8);
   }
   .group-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 34px;
-    margin-bottom: 10px;
+    margin-bottom: var(--fl-space-3);
   }
   .group-head h2 {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 2px 8px;
+    gap: var(--fl-space-half) var(--fl-space-2);
     min-width: 0;
     margin: 0;
-    padding-inline-start: 2px;
+    padding-inline-start: var(--fl-space-half);
     font-size: 17px;
     font-weight: 600;
     overflow-wrap: anywhere;
@@ -804,9 +804,9 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     min-height: 32px;
-    padding: 4px 12px 4px 10px;
+    padding: var(--fl-space-1) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
@@ -828,8 +828,8 @@
   .files :global(.fl-grid-caption) {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    padding: 6px 2px 0;
+    gap: 1px; /* fl-tokens-allow: hairline under the 2px step */
+    padding: var(--fl-space-2) var(--fl-space-half) 0;
   }
   .file-name {
     overflow: hidden;
@@ -868,7 +868,7 @@
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
       align-items: center;
-      column-gap: 4px;
+      column-gap: var(--fl-space-1);
     }
     .heading.has-back > p {
       grid-column: 1 / -1;
@@ -878,7 +878,7 @@
       place-items: center;
       width: 44px;
       height: 44px;
-      margin-inline-start: -12px;
+      margin-inline-start: calc(-1 * var(--fl-space-3));
       border-radius: var(--fl-radius-control);
       color: inherit;
     }
@@ -906,6 +906,6 @@
   /* FL-707 P1: one top padding above every library-side page heading (28px, 16px on phones);
      the page area already adds 8px. */
   .folders {
-    padding-top: calc(var(--fl-page-top) - 8px);
+    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
 </style>

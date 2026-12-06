@@ -43,7 +43,7 @@ export const GALLERY_INTRO =
   'On top of your accounts, albums and settings. Importing from Noodle Gallery is new: your photos and albums always arrive, and Manager tells you if anything else could not be read.';
 export const GALLERY_SPACES_NOTE = 'Each Space becomes a shared space in Frameleaf, with the same members and photos.';
 export const GALLERY_KEPT =
-  'Nothing is deleted at the source. Your Noodle Gallery database is kept exactly as it is, so what stays behind is still there.';
+  'Your photos and library data in Gallery are not changed, so what stays behind is still there.';
 export const GALLERY_KEPT_DONE = 'Nothing was deleted at the source. Your Noodle Gallery database is kept, stopped, for recovery.';
 
 const number = (value: number) => value.toLocaleString('en-CA');
@@ -61,8 +61,8 @@ const CARRIED: Record<CarriedKind, { icon: string; name: string; one: string; co
   pets: { icon: 'paw', name: 'Pets', one: 'Pet', count: 'pets', detail: 'Named pets, with the photos they are in' },
   favourites: {
     icon: 'heart',
-    name: 'Favourites',
-    one: 'Favourite',
+    name: 'Favourites on shared photos',
+    one: 'Favourite on a shared photo',
     count: 'favourites',
     detail: 'Everyone keeps their own, on shared photos too',
   },
@@ -115,6 +115,9 @@ const BEHIND: { names: string[]; name: string; detail: string }[] = [
   },
 ];
 
+const DONE_PEOPLE = 'People found in Gallery’s Spaces';
+const DONE_PERSON = 'Person found in Gallery’s Spaces';
+
 /** What comes across, in the review's order. A read this release does not offer has no entry. */
 export function galleryCarried({ counts }: GalleryData): Carried[] {
   return (Object.keys(CARRIED) as CarriedKind[]).flatMap((kind) => {
@@ -129,7 +132,7 @@ export function galleryCarried({ counts }: GalleryData): Carried[] {
         value,
         detail:
           kind === 'spaces'
-            ? `${counted(counts.members ?? 0, 'member', 'members')} · ${counted(counts.spacePhotos ?? 0, 'photo', 'photos')}`
+            ? `${counted(counts.members ?? 0, 'member', 'members')} · ${counted(counts.spacePhotos ?? 0, 'photo', 'photos')} across Spaces`
             : detail,
       },
     ];
@@ -169,7 +172,7 @@ export function galleryReview(gallery: GalleryData, version: string): GalleryRev
     return {
       state: 'unreadable',
       title: 'Manager can’t read this Noodle Gallery release yet',
-      detail: `Release ${version} keeps favourites in a way Manager doesn’t know. Update Noodle Gallery to its newest release, then check again. Nothing has been changed, and your Gallery keeps running as it is.`,
+      detail: `Release ${version} stores its library in a way Manager doesn’t know. Update Noodle Gallery to its newest release, then check again. Nothing has been changed, and your Gallery keeps running as it is.`,
     };
   const carried = galleryCarried(gallery);
   const leftOut = galleryLeftOut(gallery);
@@ -206,7 +209,13 @@ export function gallerySummary(gallery: GalleryData | null | undefined, done = f
   if (carried.length === 0 && leftOut.length === 0 && behind.length === 0) return null;
   return {
     carriedTitle: done ? 'Came across from Noodle Gallery' : 'Also from Noodle Gallery',
-    carried: carried.map(({ kind, icon, name, value }) => ({ kind, icon, name, value: number(value) })),
+    carried: carried.map(({ kind, icon, name, value }) => ({
+      kind,
+      icon,
+      // After the import the label says where the importer found these named people.
+      name: done && kind === 'people' ? (value === 1 ? DONE_PERSON : DONE_PEOPLE) : name,
+      value: number(value),
+    })),
     leftOut,
     behindTitle: done ? 'Stayed behind' : 'Stays behind',
     behind: behind.map((item) => item.name).join(' · '),

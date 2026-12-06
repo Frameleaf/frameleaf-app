@@ -214,9 +214,9 @@
 /* "Check and preview": the step-by-step dry run (workflow-designer.css .wd-preview). */
 .wd-preview {
   display: grid;
-  gap: 6px;
-  margin: 12px 0;
-  padding-inline-start: 22px;
+  gap: var(--fl-space-2);
+  margin: var(--fl-space-3) 0;
+  padding-inline-start: var(--fl-space-6);
 }
 .wd-preview li span {
   display: block;
@@ -227,8 +227,8 @@
 .wd-matches {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0 6px;
+  gap: var(--fl-space-2);
+  margin: var(--fl-space-3) 0 var(--fl-space-2);
   padding: 0;
   list-style: none;
 }

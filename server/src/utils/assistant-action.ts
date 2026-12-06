@@ -26,7 +26,17 @@ export const AssistantActionStatus = {
   Expired: 'expired',
 } as const;
 
-export const ASSISTANT_ACTION_TOOLS = ['create_album', 'add_to_album', 'tag', 'favourite', 'cull'] as const;
+export const ASSISTANT_ACTION_TOOLS = [
+  'create_album',
+  'add_to_album',
+  'tag',
+  'favourite',
+  'cull',
+  // FL-965
+  'move_to_locked',
+  'share_with',
+  'make_movie',
+] as const;
 export type AssistantActionTool = (typeof ASSISTANT_ACTION_TOOLS)[number];
 
 const name = (what: string) => z.string().trim().min(1).max(200).describe(what);
@@ -45,18 +55,26 @@ export const assistantActionToolArguments = {
   tag: z.strictObject({ tags: z.array(name('A tag, by name')).min(1).max(5).describe('Tags to put on the items') }),
   favourite: z.strictObject({}),
   cull: z.strictObject({}),
+  move_to_locked: z.strictObject({}),
+  share_with: z.strictObject({ person: name('The partner to share the items with, by name') }),
+  make_movie: z.strictObject({
+    title: z.string().trim().max(80).optional().describe('The title at the start of the movie'),
+    song: name('A song from the library to cut the movie to, by name').optional(),
+  }),
 } satisfies Record<AssistantActionTool, z.ZodType>;
 
 /** The JSON schema of each write tool's arguments, as a planner is told them. */
 const toolSchema = (tool: AssistantActionTool): Record<string, unknown> =>
   z.toJSONSchema(assistantActionToolArguments[tool], { target: 'draft-2020-12' });
-export const ASSISTANT_ACTION_TOOL_SCHEMAS: Record<AssistantActionTool, Record<string, unknown>> = {
-  create_album: toolSchema('create_album'),
-  add_to_album: toolSchema('add_to_album'),
-  tag: toolSchema('tag'),
-  favourite: toolSchema('favourite'),
-  cull: toolSchema('cull'),
-};
+export const ASSISTANT_ACTION_TOOL_SCHEMAS = Object.fromEntries(
+  ASSISTANT_ACTION_TOOLS.map((tool) => [tool, toolSchema(tool)]),
+) as Record<AssistantActionTool, Record<string, unknown>>;
+
+/** `make_movie`: the most items one movie is made from (`StudioMovieCreateDto`). */
+export const ASSISTANT_MOVIE_MAX_ITEMS = 2000;
+/** `make_movie`: the length and the mood of music made for it when no song is named. */
+export const ASSISTANT_MOVIE_LENGTH_SECONDS = 60;
+export const ASSISTANT_MOVIE_MOOD = 'warm';
 
 /** One photo a cull looks at. */
 export type CullFrame = {

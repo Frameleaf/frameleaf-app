@@ -60,7 +60,8 @@ export class StackService extends BaseService {
     }
 
     const options = this.readOptions(auth);
-    const update = { id, primaryAssetId: dto.primaryAssetId };
+    // FL-953: a top photo the owner chose is kept; automatic stacking stops picking it
+    const update = { id, primaryAssetId: dto.primaryAssetId, ...(dto.primaryAssetId && { autoVersion: null }) };
     let sequenced = false;
     const updatedStack = await this.stackRepository.update(id, update, options, auth, (value) => {
       sequenced = value;

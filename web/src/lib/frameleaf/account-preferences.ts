@@ -50,6 +50,8 @@ export type AccountPreferencesDraft = {
   'tags.enabled': boolean;
   'tags.sidebarWeb': boolean;
   'ratings.enabled': boolean;
+  /** FL-953: bursts and quick retakes stack themselves, best photo on top. */
+  'autoStack.enabled': boolean;
   'cast.gCastEnabled': boolean;
   /** Administrator only. */
   'cast.adminDisabled': boolean;
@@ -206,6 +208,7 @@ export const createDefaultDraft = (): AccountPreferencesDraft => ({
   'tags.sidebarWeb': true,
   // D6 (owner, 2026-10-16): star ratings are on by default.
   'ratings.enabled': true,
+  'autoStack.enabled': true,
   'cast.gCastEnabled': false,
   'cast.adminDisabled': false,
   'recentlyAdded.sidebarWeb': true,
@@ -267,6 +270,7 @@ export const draftFromPreferences = (preferences: UserPreferencesResponseDto): A
   'tags.enabled': preferences.tags.enabled,
   'tags.sidebarWeb': preferences.tags.sidebarWeb,
   'ratings.enabled': preferences.ratings.enabled,
+  'autoStack.enabled': preferences.autoStack?.enabled ?? true,
   'cast.gCastEnabled': preferences.cast.gCastEnabled,
   'cast.adminDisabled': preferences.cast.adminDisabled,
   'recentlyAdded.sidebarWeb': preferences.recentlyAdded.sidebarWeb,

@@ -125,21 +125,21 @@
     display: grid;
     grid-template-columns: repeat(var(--weeks), minmax(0, 1fr));
     /* 3px between cells, less on a narrow card so the squares keep most of the width. */
-    column-gap: min(3px, 0.5cqi);
+    column-gap: min(var(--fl-space-1), 0.5cqi);
     /* The year fills the card up to the prototype's 980px (server.css `.srv-heat`). */
     max-inline-size: 980px;
   }
   .heat {
     grid-template-rows: repeat(7, auto);
     grid-auto-flow: column;
-    row-gap: min(3px, 0.5cqi);
+    row-gap: min(var(--fl-space-1), 0.5cqi);
   }
   .cell {
     aspect-ratio: 1;
     border-radius: 25%;
   }
   .months {
-    margin-top: var(--fl-space-2, 8px);
+    margin-top: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: 11px;
     line-height: 1.2;

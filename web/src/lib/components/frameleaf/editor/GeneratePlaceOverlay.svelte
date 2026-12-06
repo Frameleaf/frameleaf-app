@@ -123,7 +123,7 @@
   }
   .gm-box {
     position: absolute;
-    border: 2px dashed #fff;
+    border: 2px dashed var(--fl-viewer-text);
     border-radius: 6px;
     background: rgb(255 255 255 / 12%);
     box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
@@ -138,10 +138,10 @@
     position: absolute;
     left: 8px;
     top: 8px;
-    padding: 2px 8px;
+    padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: 999px;
     background: rgb(0 0 0 / 60%);
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: 12px;
     pointer-events: none;
   }
@@ -151,7 +151,7 @@
     bottom: -12px;
     width: 24px;
     height: 24px;
-    border: 2px solid #fff;
+    border: 2px solid var(--fl-viewer-text);
     border-radius: 50%;
     background: var(--fl-accent);
     cursor: nwse-resize;

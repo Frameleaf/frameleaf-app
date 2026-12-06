@@ -1,8 +1,9 @@
 import { downloadAsset, getAssetInfo, type AssetResponseDto, type SharedLinkResponseDto } from '@frameleaf/sdk';
-import { toastManager, type ToastShow } from '@frameleaf/ui';
+import { toastManager } from '@frameleaf/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { actsAsRegular } from '$lib/frameleaf/session-access.svelte';
+import { stickyToast } from '$lib/frameleaf/toast';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { getSharedLink } from '$lib/utils';
 
@@ -283,16 +284,6 @@ export const sendCopies = async (
 };
 
 let sending = false;
-
-/**
- * A toast that stays until closed (or until `close` is called), so an action in it cannot vanish
- * before the person reaches it.
- */
-const stickyToast = (item: ToastShow) => {
-  const toast: ToastShow & { onClose?: () => void } = item;
-  toastManager.show(toast, { timeout: 0, closable: true });
-  return () => toast.onClose?.();
-};
 
 /** Reports what happened; the share sheet itself is the success feedback. */
 const report = (result: SendCopyResult) => {

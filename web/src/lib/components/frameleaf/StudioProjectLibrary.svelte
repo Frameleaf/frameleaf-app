@@ -1132,7 +1132,7 @@
   .toolbar :global(.segments) {
     box-sizing: border-box;
     height: var(--fl-control-height);
-    padding: 2px;
+    padding: var(--fl-space-half);
   }
   .toolbar :global(.segments button) {
     min-height: 0;

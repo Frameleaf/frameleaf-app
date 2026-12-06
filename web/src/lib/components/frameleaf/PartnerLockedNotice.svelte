@@ -56,9 +56,9 @@
   .pl-notice {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin: 0 0 12px;
-    padding: 12px 14px;
+    gap: var(--fl-space-3);
+    margin: 0 0 var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4);
     border-radius: var(--fl-radius-card);
     background: var(--fl-raised);
     color: var(--fl-text);
@@ -66,7 +66,7 @@
   .pl-notice p {
     flex: 1;
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     margin: 0;
     font-size: 13px;
   }
@@ -79,8 +79,8 @@
     .pl-notice {
       flex-wrap: wrap;
       align-items: flex-start;
-      row-gap: 12px;
-      padding: 12px 16px;
+      row-gap: var(--fl-space-3);
+      padding: var(--fl-space-3) var(--fl-space-4);
     }
     .pl-notice p {
       flex: 1 1 calc(100% - 30px);

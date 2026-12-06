@@ -126,14 +126,14 @@
   /* The prototype's `.qw-formats`, `.qw-format`, `.qw-format-size`, `.qw-format-hint` (quick-wins.css). */
   .formats {
     display: grid;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .format {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: 56px;
-    padding: 12px;
+    padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
@@ -156,7 +156,7 @@
   .words {
     display: grid;
     flex: 1;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .words small,
@@ -169,7 +169,7 @@
     font-variant-numeric: tabular-nums;
   }
   .hint {
-    margin: 16px 0 0;
+    margin: var(--fl-space-4) 0 0;
     color: var(--fl-muted);
     line-height: 1.5;
   }
@@ -178,7 +178,7 @@
       flex-wrap: wrap;
     }
     .size {
-      margin-inline-start: 32px;
+      margin-inline-start: var(--fl-space-8);
     }
   }
 </style>

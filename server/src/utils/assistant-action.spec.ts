@@ -21,8 +21,17 @@ const frame = (id: string, overrides: Partial<CullFrame> = {}): CullFrame => ({
 });
 
 describe('assistant action tools', () => {
-  it('offers the five write tools and no delete or trash verb', () => {
-    expect([...ASSISTANT_ACTION_TOOLS]).toEqual(['create_album', 'add_to_album', 'tag', 'favourite', 'cull']);
+  it('offers the write tools and no delete or trash verb', () => {
+    expect([...ASSISTANT_ACTION_TOOLS]).toEqual([
+      'create_album',
+      'add_to_album',
+      'tag',
+      'favourite',
+      'cull',
+      'move_to_locked',
+      'share_with',
+      'make_movie',
+    ]);
     expect(Object.keys(ASSISTANT_ACTION_TOOL_SCHEMAS)).toEqual([...ASSISTANT_ACTION_TOOLS]);
   });
 
@@ -33,6 +42,8 @@ describe('assistant action tools', () => {
     expect(ASSISTANT_ACTION_TOOL_SCHEMAS.create_album).toMatchObject({ required: ['name'] });
     expect(ASSISTANT_ACTION_TOOL_SCHEMAS.add_to_album).toMatchObject({ required: ['album'] });
     expect(ASSISTANT_ACTION_TOOL_SCHEMAS.tag).toMatchObject({ required: ['tags'] });
+    expect(ASSISTANT_ACTION_TOOL_SCHEMAS.share_with).toMatchObject({ required: ['person'] });
+    expect(ASSISTANT_ACTION_TOOL_SCHEMAS.make_movie).not.toHaveProperty('required');
   });
 
   it('refuses arguments a tool does not have', () => {

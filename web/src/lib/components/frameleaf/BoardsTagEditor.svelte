@@ -275,7 +275,7 @@
     align-items: center;
     gap: var(--fl-space-1);
     min-height: 32px;
-    padding: 2px 4px 2px 12px;
+    padding: var(--fl-space-half) var(--fl-space-1) var(--fl-space-half) var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
@@ -305,7 +305,7 @@
   input {
     width: 100%;
     min-height: 32px;
-    padding: 0 12px;
+    padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     color: var(--fl-text);
@@ -328,7 +328,7 @@
     z-index: var(--fl-z-popover);
     max-height: 14rem;
     margin: 0;
-    padding: 4px;
+    padding: var(--fl-space-1);
     overflow-y: auto;
     list-style: none;
     border: 1px solid var(--fl-border);

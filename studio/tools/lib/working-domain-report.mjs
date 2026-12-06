@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { HDR_BLURS } from '../blur-reference.mjs';
 import { HDR_GRADES } from '../grade-reference.mjs';
-import { LINEAR_HDR_TRANSITIONS } from '../render-goldens.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -49,7 +48,7 @@ export function domainObservations(report) {
       workingDomain, expected, observed: expected, result: 'passed', witness,
       oracle: workingDomain === WORKING_DOMAINS.sdr ? oracle : expected === 'rendered' ?
         (family === 'effects' ? 'independent linear tone equations, premultiplied spatial-kernel equations and extended-sRGB grade equations, parameter limits, resolver, alpha and stack assertions' :
-          (family === 'transition' ? 'independent linear transition equations on premultiplied light: endpoints, page arithmetic without SDR clamps, homogeneity' : 'independent linear straight-alpha source-over equation')) : 'actual registered operator throws shared HdrRenderUnavailableError' });
+          (family === 'transition' ? 'linear transitions: independent equations on premultiplied light, endpoints, page arithmetic without SDR clamps, homogeneity; encoded transitions: exact endpoints and an SDR source equal to its decoded SDR render' : 'independent linear straight-alpha source-over equation')) : 'actual registered operator throws shared HdrRenderUnavailableError' });
   };
   const rows = family === 'effects' ? report.effects : family === 'blend' ? report.results : report.transitions;
   assert(Array.isArray(rows), 'matrix measurement rows required');
@@ -75,7 +74,7 @@ export function domainObservations(report) {
           add(id, value.case, WORKING_DOMAINS.sdr, `cases.${at}`);
       });
       add(id, 'extreme', WORKING_DOMAINS.hdr, `${prefix}.${family === 'blend' ? 'float' : 'frames.0.hdr'}`,
-        (family === 'blend' && id === 'normal') || (family === 'transition' && LINEAR_HDR_TRANSITIONS.includes(id)) ? 'rendered' : 'refused');
+        (family === 'blend' && id === 'normal') || family === 'transition' ? 'rendered' : 'refused');
     }
   });
   return observations;

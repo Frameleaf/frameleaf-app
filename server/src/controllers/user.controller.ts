@@ -44,6 +44,7 @@ import {
   UserAdminResponseDto,
   UserMeResponseDto,
   UserResponseDto,
+  UserSearchDto,
   UserUpdateMeDto,
 } from 'src/dtos/user.dto.js';
 import { ApiTag, Permission, RouteKey } from 'src/enum.js';
@@ -103,8 +104,8 @@ export class UserController {
     description: 'Retrieve a list of all users on the server.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchUsers(@Auth() auth: AuthDto): Promise<UserResponseDto[]> {
-    return this.service.search(auth);
+  searchUsers(@Auth() auth: AuthDto, @Query() dto: UserSearchDto): Promise<UserResponseDto[]> {
+    return this.service.search(auth, dto);
   }
 
   @Get('me')

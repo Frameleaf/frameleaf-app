@@ -6,7 +6,7 @@
 | Directions | none (any stored direction is ignored) |
 | Duration (frames) | default 30, min 10, max 90 (editor) |
 | Route | Canvas 2D (transition registry renderer; no GPU transition id) — see barnDoor.md §Route |
-| HDR | refused [T5] |
+| HDR | mask [T8] |
 
 ## What it does
 An upward-pointing arrowhead-shaped hole opens from a point at the frame centre and grows; B is seen through the hole, A outside it. A is dimmed slightly as the hole grows and B starts slightly transparent. For landscape and square frames the arrow does **not** clear A from the top corners by p = 1 (see Notes).
@@ -61,6 +61,9 @@ See shared section.
 
 ## Alpha
 See shared section.
+
+## HDR
+Renders in an HDR project by the mask route, T8: the weights wA and wB are the drawing above with A, then B, replaced by an opaque white frame (8-bit alpha), and the linear clips are mixed as wA·A + wB·B·(1 − wA·α_A) on premultiplied light with no clamp, p ≤ 0 and p ≥ 1 drawing A and B exactly, and binary16 coverage with RGB over the unrounded alpha. The opacities of the two layers (B at 0.9 + 0.1p, A dimmed by outgoingDim·p) are weights: they change coverage, not brightness, and the straight colour of each clip is its linear light.
 
 ## Notes
 - **Full-coverage condition:** the frame is entirely inside the arrow iff s ≥ max(W/0.68 + H/2, H/0.72) (the top corners must be inside the slanted sides; the bottom-centre must be above the notch). Hence p_full = max(W/0.68 + H/2, H/0.72) / (1.45·M), reached only if ≤ 1, i.e. only for portrait frames with W/H ≤ 0.6463 (e.g. 9:16 → p_full = 0.958). For 16:9, 4:3, 1:1 and all landscape frames A remains in the two top corners at p = 1 (≈ 5.5 % of a 1920×1080 frame, ≈ 9.2 % of a square frame).

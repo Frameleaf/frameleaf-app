@@ -121,6 +121,6 @@
 
 <style>
   .fl-duplicates-page {
-    padding: 4px 0 24px;
+    padding: var(--fl-space-1) 0 var(--fl-space-6);
   }
 </style>

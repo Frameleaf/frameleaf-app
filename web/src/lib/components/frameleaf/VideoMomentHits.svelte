@@ -118,7 +118,7 @@
     bottom: 0.375rem;
     padding: 0 0.3rem;
     font-size: 11px;
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: rgb(0 0 0 / 60%);
     border-radius: 4px;
   }

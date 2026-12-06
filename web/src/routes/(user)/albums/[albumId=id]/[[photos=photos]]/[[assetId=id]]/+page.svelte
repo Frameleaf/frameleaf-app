@@ -9,6 +9,9 @@
   import AlbumFoldersDialog from '$lib/components/frameleaf/AlbumFoldersDialog.svelte';
   import AlbumFolderStrip from '$lib/components/frameleaf/AlbumFolderStrip.svelte';
   import AlbumHeader from '$lib/components/frameleaf/AlbumHeader.svelte';
+  import type AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
+  import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import { toastUndo } from '$lib/frameleaf/toast';
   import AlbumVersionsStrip from '$lib/components/frameleaf/AlbumVersionsStrip.svelte';
   import AlbumPeopleChips from '$lib/components/frameleaf/AlbumPeopleChips.svelte';
   import AlbumSuggestions from '$lib/components/frameleaf/AlbumSuggestions.svelte';
@@ -53,7 +56,12 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import { Route } from '$lib/route';
-  import { getAlbumAssetsActions, handleDeleteAlbum, leftLocally } from '$lib/services/album.service';
+  import {
+    getAlbumAssetsActions,
+    handleDeleteAlbum,
+    handleUpdateAlbumInfo,
+    leftLocally,
+  } from '$lib/services/album.service';
   import { getGlobalActions } from '$lib/services/app.service';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
   import { handlePromiseError } from '$lib/utils';
@@ -65,6 +73,8 @@
   import {
     AlbumKind,
     AlbumUserRole,
+    createAlbumTextCard,
+    deleteAlbumTextCard,
     getAlbumFolders,
     getAlbumInfo,
     getAlbumItems,
@@ -421,7 +431,15 @@
       if (!isCurrent()) {
         return;
       }
-      const first = asset ?? (collectionAssets[0] ? toTimelineAsset(collectionAssets[0]) : undefined);
+      const customIds = customOrder ? (customView?.assetIds() ?? []) : [];
+      const customFirst =
+        $slideshowNavigation === SlideshowNavigation.Shuffle
+          ? customIds[Math.floor(Math.random() * customIds.length)]
+          : customIds[0];
+      const first =
+        (customFirst ? { id: customFirst } : undefined) ??
+        asset ??
+        (collectionAssets[0] ? toTimelineAsset(collectionAssets[0]) : undefined);
       if (first) {
         await assetViewerManager.setAssetId(first.id, {
           isCurrent,
@@ -562,6 +580,50 @@
       handleError(error, $t('errors.failed_to_load_assets'));
     } finally {
       fixingMixedDates = false;
+    }
+  };
+
+  /**
+   * FL-869 / FL-881: an album in Custom order is one grid in its owner's order, with text cards between the
+   * photos. Collections, shared spaces' mixed items and albums holding saved links keep their own views.
+   */
+  const customOrder = $derived(!isCollection && !mixedAlbum && album.kind === AlbumKind.Album && !!album.isCustomOrder);
+  let customView = $state<AlbumCustomOrderView>();
+  /** Read the custom order again: another member or device changed the album. */
+  let customGeneration = $state(0);
+  const canAddTextCard = $derived(
+    canChangeAlbum && !isCollection && !mixedAlbum && album.kind === AlbumKind.Album && !album.isSmart,
+  );
+  /** The first card of a date-ordered album is written in a dialog; saving it turns Custom order on. */
+  let firstCardOpen = $state(false);
+  let firstCardSaving = $state(false);
+  const addTextCard = () => {
+    if (customOrder) {
+      customView?.addCard();
+    } else {
+      firstCardOpen = true;
+    }
+  };
+  const saveFirstCard = async (value: { heading: string; body: string }) => {
+    const view = albumView;
+    const id = albumId;
+    const previousOrder = album.order;
+    firstCardSaving = true;
+    try {
+      const card = await createAlbumTextCard({ id, albumTextCardCreateDto: { ...value, afterAssetId: null } });
+      firstCardOpen = false;
+      await refreshAlbum();
+      if (!isCurrentView(view)) {
+        return;
+      }
+      toastUndo($t('frameleaf_album_text_card_switched'), async () => {
+        await deleteAlbumTextCard({ id, cardId: card.id });
+        await handleUpdateAlbumInfo(id, { isCustomOrder: false, order: previousOrder });
+      });
+    } catch (error) {
+      handleError(error, $t('frameleaf_album_text_card_save_failed'));
+    } finally {
+      firstCardSaving = false;
     }
   };
 
@@ -787,6 +849,7 @@
   // Another member or device changed this album (its shared order, name, cover): show the server's copy.
   const onAlbumRemoteUpdate = ({ id }: { id: string }) => {
     if (id === albumId) {
+      customGeneration++;
       handlePromiseError(refreshAlbum());
     }
   };
@@ -848,6 +911,7 @@
       onAlbumChange={applyAlbumEdit}
       onRefresh={() => refreshEverything(view)}
       onAddPhotos={() => handlePromiseError(addPhotosFromLibrary())}
+      onAddTextCard={canAddTextCard ? addTextCard : undefined}
       onSlideshow={() => handlePromiseError(handleStartSlideshow(view))}
       onToggleActivity={() => (activityOpen = !activityOpen)}
       onToggleOwnerBadges={() => timelineManager?.toggleShowAssetOwners()}
@@ -860,6 +924,8 @@
     {#if mixedAlbum}{@render suggestions()}{/if}
   {/key}
 {/snippet}
+
+{#snippet customHeader()}<section class="pt-2">{@render header()}</section>{/snippet}
 
 {#snippet suggestions()}
   <!-- ponytail: no trip suggestions on an album made from a folder: they offered its own Edits album's photos
@@ -922,6 +988,33 @@
             onSelectAll={selectEverythingInCollection}
             onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
           />
+        </div>
+      </Theme>
+    </div>
+  {:else if customOrder}
+    <!-- FL-869: one grid in the album's own order, the header scrolling with it, as a collection's does. -->
+    <div
+      class="relative h-full overflow-hidden *:h-full md:px-4 md:[--fl-library-gutter-end:1rem] md:[--fl-library-gutter-start:1rem]"
+    >
+      <Theme theme={appTheme}>
+        <div class="h-full overflow-y-auto max-md:px-2">
+          {#key albumId}
+            <!-- Loaded when an album is in Custom order, so date-ordered albums don't pay for it. -->
+            {#await import('$lib/components/frameleaf/AlbumCustomOrderView.svelte') then { default: CustomOrderView }}
+              <CustomOrderView
+                bind:this={customView}
+                {album}
+                editable={canChangeAlbum}
+                {bulkContext}
+                downloadFileName={albumDownloadFileName}
+                {tagOptions}
+                refreshKey={`${album.assetCount}:${customGeneration}`}
+                onRemoved={handleMutated}
+                header={customHeader}
+                onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
+              />
+            {/await}
+          {/key}
         </div>
       </Theme>
     </div>
@@ -1060,6 +1153,20 @@
     </Theme>
   {/if}
 </UserPageLayout>
+
+{#if firstCardOpen}
+  <Dialog title={$t('frameleaf_album_text_card_add')} closeLabel={$t('close')} bind:open={firstCardOpen}>
+    <div class="mt-4 w-[min(32rem,100%)]">
+      {#await import('$lib/components/frameleaf/AlbumTextCardEditor.svelte') then { default: AlbumTextCardEditor }}
+        <AlbumTextCardEditor
+          busy={firstCardSaving}
+          onSave={(value) => void saveFirstCard(value)}
+          onCancel={() => (firstCardOpen = false)}
+        />
+      {/await}
+    </div>
+  </Dialog>
+{/if}
 
 {#if foldersOpen && albumFolders}
   <AlbumFoldersDialog {albumId} folders={albumFolders} bind:open={foldersOpen} onSaved={onFoldersSaved} />

@@ -999,7 +999,7 @@
   .badge-pill.origin {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
   }
   .badge-pill::first-letter {
     text-transform: uppercase;

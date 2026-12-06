@@ -60,7 +60,7 @@
 <style>
   .studio-render-progress {
     margin-top: 0.5rem;
-    color: var(--fl-text-muted, #a1a1aa);
+    color: var(--fl-muted);
     font-size: 0.8125rem;
   }
   p {

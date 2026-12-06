@@ -1098,7 +1098,7 @@
 <style>
   .fl-duplicate-review {
     display: grid;
-    gap: 14px;
+    gap: var(--fl-space-4);
     min-width: 0;
     color: var(--fl-text);
   }
@@ -1106,11 +1106,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 24px;
+    gap: var(--fl-space-3) var(--fl-space-6);
   }
   .fl-dr-lanes {
     display: inline-flex;
-    padding: 3px;
+    padding: var(--fl-space-1);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -1118,8 +1118,8 @@
   .fl-dr-lanes button {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 14px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-4);
     font: inherit;
     font-weight: 600;
     color: var(--fl-muted);
@@ -1133,7 +1133,7 @@
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
   }
   .fl-dr-lanes button span {
-    padding: 1px 8px;
+    padding: 1px var(--fl-space-2); /* fl-tokens-allow: hairline under the 2px step */
     font-size: var(--fl-font-micro);
     font-variant-numeric: tabular-nums;
     background: color-mix(in srgb, var(--fl-text) 10%, transparent);
@@ -1142,7 +1142,7 @@
   .fl-dr-progress-block {
     display: grid;
     flex: 1;
-    gap: 5px;
+    gap: var(--fl-space-2);
     min-width: 200px;
     max-width: 360px;
   }
@@ -1153,7 +1153,7 @@
   .fl-dr-top input,
   .fl-dr-top select {
     min-width: 160px;
-    padding: 7px var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3);
     font-size: var(--fl-font-size);
     color: var(--fl-text);
     background: var(--fl-raised);
@@ -1167,7 +1167,7 @@
   .fl-dr-intro {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: var(--fl-control-height);
   }
   .fl-dr-intro p {
@@ -1180,14 +1180,14 @@
     text-overflow: ellipsis;
   }
   kbd {
-    margin-inline-start: 5px;
+    margin-inline-start: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     opacity: 0.65;
   }
   .fl-dr-workspace {
     display: grid;
     grid-template-columns: 220px minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--fl-space-6);
   }
   .fl-dr-queue {
     position: sticky;
@@ -1201,7 +1201,7 @@
   .fl-dr-queue > header {
     display: flex;
     justify-content: space-between;
-    padding: 13px;
+    padding: var(--fl-space-4);
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
     border-bottom: 1px solid var(--fl-border);
@@ -1218,7 +1218,7 @@
     scrollbar-width: thin;
   }
   .fl-dr-queue-scroll > p {
-    padding: 16px;
+    padding: var(--fl-space-4);
     color: var(--fl-muted);
   }
   .fl-dr-queue-row {
@@ -1239,9 +1239,9 @@
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
-    padding: 6px 0;
+    padding: var(--fl-space-2) 0;
     color: var(--fl-text);
     text-align: start;
     background: none;
@@ -1275,7 +1275,7 @@
   }
   .fl-dr-queue-text small {
     display: block;
-    margin-top: 5px;
+    margin-top: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
   }
@@ -1286,7 +1286,7 @@
   .fl-dr-main {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-width: 0;
     container-type: inline-size;
   }
@@ -1338,16 +1338,16 @@
   .fl-dr-heading {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     min-height: var(--fl-control-height);
-    margin-bottom: 10px;
+    margin-bottom: var(--fl-space-3);
   }
   .fl-dr-heading > div:first-child {
     flex: 1;
     min-width: 0;
   }
   .fl-dr-heading h2 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--fl-space-1);
     overflow: hidden;
     font-size: 17px;
     font-weight: 600;
@@ -1366,16 +1366,16 @@
   .fl-dr-burst-chip {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 12px;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-3);
     font-size: var(--fl-font-small);
     font-weight: 600;
     background: color-mix(in srgb, var(--fl-accent) 18%, transparent);
     border-radius: var(--fl-radius-pill);
   }
   .fl-dr-access {
-    padding: 8px 12px;
-    margin: 0 0 10px;
+    padding: var(--fl-space-2) var(--fl-space-3);
+    margin: 0 0 var(--fl-space-3);
     font-size: var(--fl-font-small);
     background: var(--fl-panel);
     border-inline-start: 2px solid var(--fl-muted);
@@ -1384,7 +1384,7 @@
     border-color: var(--fl-warning);
   }
   .fl-dr-identical-badge {
-    margin-inline-end: 6px;
+    margin-inline-end: var(--fl-space-2);
     font-weight: 600;
   }
   /*
@@ -1399,15 +1399,15 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 760px);
     align-items: center;
-    gap: 16px;
-    padding: 12px 0;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-3) 0;
     background: var(--fl-canvas);
     border-top: 1px solid var(--fl-border);
   }
   .fl-dr-dock-status {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     min-width: 0;
     min-height: 32px;
     font-size: var(--fl-font-small);
@@ -1425,8 +1425,8 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 4px;
-    padding: 4px 10px;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-1) var(--fl-space-3);
     font: inherit;
     color: var(--fl-text);
     background: color-mix(in srgb, var(--fl-text) 10%, transparent);
@@ -1437,16 +1437,16 @@
   .fl-dr-dock-actions {
     display: grid;
     grid-template-columns: 1.32fr 1fr 1fr 0.6fr;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   .fl-dr-act {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: var(--fl-space-2);
     min-width: 0;
     height: 46px;
-    padding: 0 10px;
+    padding: 0 var(--fl-space-3);
     font: inherit;
     font-weight: 600;
     color: var(--fl-text);
@@ -1472,7 +1472,7 @@
     opacity: 0.45;
   }
   .fl-dr-act kbd {
-    padding: 0 6px;
+    padding: 0 var(--fl-space-2);
     margin: 0;
     background: color-mix(in srgb, currentColor 14%, transparent);
     border-radius: var(--fl-radius);
@@ -1485,7 +1485,7 @@
   @container (max-width: 980px) {
     .fl-dr-dock {
       grid-template-columns: minmax(0, 1fr);
-      gap: 8px;
+      gap: var(--fl-space-2);
     }
   }
   @container (max-width: 640px) {
@@ -1496,7 +1496,7 @@
   .fl-dr-footer {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
   }
   .fl-dr-footer p {
     flex: 1;
@@ -1507,8 +1507,8 @@
   .fl-dr-shortcuts {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px 20px;
-    padding: 13px;
+    gap: var(--fl-space-3) var(--fl-space-5);
+    padding: var(--fl-space-4);
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
     border-top: 1px solid var(--fl-border);
@@ -1516,8 +1516,8 @@
   .fl-dr-shortcuts kbd {
     display: inline-block;
     min-width: 22px;
-    padding: 3px;
-    margin-inline: 0 5px;
+    padding: var(--fl-space-1);
+    margin-inline: 0 var(--fl-space-2);
     color: var(--fl-text);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius);
@@ -1525,7 +1525,7 @@
   }
   .fl-dr-done {
     align-self: center;
-    padding: 40px 25px;
+    padding: var(--fl-space-10) var(--fl-space-8);
     color: var(--fl-muted);
     text-align: center;
   }
@@ -1533,7 +1533,7 @@
     color: var(--fl-accent);
   }
   .fl-dr-done h2 {
-    margin-top: 18px;
+    margin-top: var(--fl-space-5);
     color: var(--fl-text);
   }
   .fl-dr-done-actions {
@@ -1544,12 +1544,12 @@
     margin-top: var(--fl-space-4);
   }
   .fl-dr-confirm {
-    margin: 0 0 16px;
+    margin: 0 0 var(--fl-space-4);
   }
   .fl-dr-confirm-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--fl-space-2);
   }
   @media (max-width: 1100px) {
     .fl-dr-workspace {
@@ -1565,7 +1565,7 @@
       display: flex;
       justify-content: space-between;
       width: 100%;
-      padding: 12px 13px;
+      padding: var(--fl-space-3) var(--fl-space-4);
       color: var(--fl-text);
       background: none;
       border: 0;

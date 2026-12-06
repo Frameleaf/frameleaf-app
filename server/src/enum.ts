@@ -2553,6 +2553,10 @@ export enum JobName {
   PetRecognition = 'PetRecognition',
   PetRecognitionNearest = 'PetRecognitionNearest',
 
+  // FL-953: automatic burst stacks
+  AutoStackQueueAll = 'AutoStackQueueAll',
+  AutoStack = 'AutoStack',
+
   // Smart albums
   SmartAlbumReevaluateAll = 'SmartAlbumReevaluateAll',
   SmartAlbumReevaluate = 'SmartAlbumReevaluate',
@@ -2589,6 +2593,9 @@ export enum JobName {
 export const JobNameSchema = z
   .enum(JobName)
   .exclude([
+    // FL-953: internal automatic stacking, never in the public queue contract
+    JobName.AutoStack,
+    JobName.AutoStackQueueAll,
     // FL-863: internal eye scoring, never in the public queue contract
     JobName.FaceEyeScore,
     JobName.FaceEyeScoreQueueAll,

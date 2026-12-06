@@ -1023,9 +1023,9 @@
     z-index: 7;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--fl-space-3);
     max-width: min(650px, calc(100% - 36px));
-    padding: 5px 8px 5px 14px;
+    padding: var(--fl-space-2) var(--fl-space-2) var(--fl-space-2) var(--fl-space-4);
     background: color-mix(in srgb, var(--fl-warning) 18%, var(--fl-viewer-panel));
     color: var(--fl-viewer-text);
     border: 1px solid color-mix(in srgb, var(--fl-warning) 45%, transparent);
@@ -1038,7 +1038,7 @@
     flex-shrink: 0;
     min-width: 38px;
     height: 38px;
-    padding: 7px;
+    padding: var(--fl-space-2);
     border: 1px solid transparent;
     border-radius: var(--fl-radius-control);
     background: transparent;
