@@ -711,6 +711,36 @@ describe(ICloudSyncRepository.name, () => {
       expect(await checkpointScopes()).toEqual([]);
     });
 
+    it('keeps the album list and album photos listed in the last week, and lists them again weekly (FL-1954)', async () => {
+      await repository.startRun(connection);
+      await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+      await repository.savePage(connection.id, 'albums:library', 'library', [], null, true);
+      await repository.savePage(connection.id, 'albums:library:folder', 'library', [], null, true);
+      await repository.savePage(connection.id, 'memberships:library:album', 'library', [], null, true);
+      await repository.savePage(connection.id, 'changes:library', 'library', [], 'token', true);
+      await repository.savePage(connection.id, 'inventory-complete', '', [], null, true);
+      await endRun();
+      await repository.startRun(connection);
+      expect(await checkpointScopes()).toEqual([
+        'albums:library',
+        'albums:library:folder',
+        'assets:library',
+        'changes:library',
+        'memberships:library:album',
+      ]);
+      expect(await repository.checkpoint(connection.id, 'memberships:library:album')).toMatchObject({ complete: true });
+      expect(await repository.checkpoint(connection.id, 'albums:library:folder')).toMatchObject({ complete: true });
+
+      // a week on, the albums and their photos are listed in full again
+      await sql`UPDATE public.icloud_checkpoint SET "updatedAt"=now() - interval '8 days' WHERE scope='albums:library'`.execute(
+        db,
+      );
+      await repository.savePage(connection.id, 'inventory-complete', '', [], null, true);
+      await endRun();
+      await repository.startRun(connection);
+      expect(await checkpointScopes()).toEqual(['assets:library', 'changes:library']);
+    });
+
     it('forgets the listing for a new sign-in', async () => {
       await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], 'page-2', false);
       await repository.savePage(connection.id, 'changes:library', 'library', [], 'token', true);
@@ -948,6 +978,54 @@ describe(ICloudSyncRepository.name, () => {
       source: Record<string, unknown>;
     }>`SELECT source FROM public.icloud_album`.execute(db);
     expect(rows[0].source._sync).toEqual({ name: 'manual baseline' });
+  });
+
+  it('applies album and photo-in-album changes from the change feed without marking other photos absent (FL-1954)', async () => {
+    const name = (value: string) => ({ albumNameEnc: { value, type: 'STRING' } });
+    const photo = (recordName: string) => ({ recordName, recordType: 'CPLAsset', fields: {} });
+    await repository.saveAlbums(connection.id, 'library', [
+      { recordName: 'album', recordType: 'CPLAlbum', fields: name('Trip') },
+      { recordName: 'other', recordType: 'CPLAlbum', fields: name('Other') },
+    ]);
+    await repository.saveMembershipPage(
+      connection.id,
+      'library',
+      'album',
+      [photo('kept'), photo('hard'), photo('soft')],
+      randomUUID(),
+      true,
+    );
+    await repository.saveAlbumChanges(connection.id, 'library', [
+      // renamed and moved into a folder
+      { recordName: 'album', recordType: 'CPLAlbum', fields: { ...name('Renamed'), parentId: { value: 'folder' } } },
+      // deleted in iCloud: only its name comes down
+      { recordName: 'other', deleted: true, fields: {} },
+      {
+        recordName: 'added-IN-album',
+        recordType: 'CPLContainerRelation',
+        fields: { itemId: { value: 'added' }, containerId: { value: 'album' } },
+      },
+      { recordName: 'hard-IN-album', deleted: true, fields: {} },
+      { recordName: 'soft-IN-album', recordType: 'CPLContainerRelation', fields: { isDeleted: { value: 1 } } },
+    ]);
+    expect(
+      await sql`SELECT "sourceId",name,"parentSourceId",deleted FROM public.icloud_album ORDER BY "sourceId"`
+        .execute(db)
+        .then(({ rows }) => rows),
+    ).toEqual([
+      { sourceId: 'album', name: 'Renamed', parentSourceId: 'folder', deleted: false },
+      { sourceId: 'other', name: 'Other', parentSourceId: null, deleted: true },
+    ]);
+    expect(
+      await sql`SELECT "sourceAssetId","sourcePresent" FROM public.icloud_membership ORDER BY "sourceAssetId"`
+        .execute(db)
+        .then(({ rows }) => rows),
+    ).toEqual([
+      { sourceAssetId: 'added', sourcePresent: true },
+      { sourceAssetId: 'hard', sourcePresent: false },
+      { sourceAssetId: 'kept', sourcePresent: true },
+      { sourceAssetId: 'soft', sourcePresent: false },
+    ]);
   });
 
   it('keyset-materializes a bounded batch from a scale-sized source inventory', async () => {

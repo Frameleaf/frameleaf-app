@@ -1518,6 +1518,11 @@ export class ICloudSyncService {
               );
               break;
             }
+            case 'changes': {
+              // FL-1954: albums and what is in them change through the feed, so a full re-listing is weekly
+              await this.repository.saveAlbumChanges(current.id, libraryKey, records, db);
+              break;
+            }
             // No default
           }
           await this.repository.savePage(
