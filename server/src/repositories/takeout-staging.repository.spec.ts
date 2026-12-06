@@ -271,6 +271,7 @@ describe(TakeoutStagingRepository.name, () => {
 
   it('takes the top of the disk as a location, for a library browsed to from there', async () => {
     vi.spyOn(StorageCore, 'getMediaLocation').mockReturnValue(join(directory, 'media'));
+    await mkdir(join(directory, 'media'));
     await mkdir(join(directory, 'Refs.library'));
 
     await expect(sut.resolveDirectory('/', join(directory, 'Refs.library').slice(1))).resolves.toBe(
