@@ -1,5 +1,6 @@
 import { getAlbumIconCatalogue, type AlbumIconCatalogueResponseDto } from '@frameleaf/sdk';
 import { ALBUM_ICONS, DEFAULT_ALBUM_ICON_PATH } from '$lib/utils/album-icons';
+import { withBase } from '$lib/utils/base-path';
 
 /**
  * Icon catalogue access for every Frameleaf icon chooser.
@@ -48,7 +49,7 @@ export const loadIconCatalogue = (): Promise<AlbumIconCatalogueResponseDto> => {
 export const loadIconPaths = (pack: string = MDI_PACK): Promise<IconPaths> => {
   let promise = pathsPromises.get(pack);
   if (!promise) {
-    promise = fetch(pack === MDI_PACK ? '/mdi-icon-paths.json' : `/icon-packs/${pack}.json`)
+    promise = fetch(withBase(pack === MDI_PACK ? '/mdi-icon-paths.json' : `/icon-packs/${pack}.json`))
       .then(async (response) => {
         if (!response.ok) {
           throw new Error(`Failed to load icon paths (HTTP ${response.status})`);

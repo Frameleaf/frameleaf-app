@@ -27,6 +27,7 @@ import {
 import type { Translations } from 'svelte-i18n';
 import { isImportTool } from '$lib/frameleaf/utilities';
 import { Route } from '$lib/route';
+import { appPath, withBase } from '$lib/utils/base-path';
 
 /**
  * Frameleaf primary destinations (FL-30).
@@ -60,7 +61,7 @@ export interface PrimaryDestination {
 
 export const buildPrimaryDestinations = (): PrimaryDestination[] => [
   { id: 'library', labelKey: 'library', icon: mdiImageMultipleOutline, href: Route.photos() },
-  { id: 'pro', labelKey: 'frameleaf_pro_title', icon: mdiViewDashboardOutline, href: '/pro' },
+  { id: 'pro', labelKey: 'frameleaf_pro_title', icon: mdiViewDashboardOutline, href: withBase('/pro') },
   { id: 'clients', labelKey: 'frameleaf_photography', icon: mdiCameraIris, href: Route.photography() },
   { id: 'studio', labelKey: 'frameleaf_studio_title', icon: mdiMovieEditOutline, href: Route.studioProjects() },
   { id: 'activity', labelKey: 'activity', icon: mdiProgressClock, href: Route.activity() },
@@ -80,7 +81,11 @@ export const buildPhoneMenuDestinations = (): PrimaryDestination[] =>
 export const isClientsEnabled = (preferences: { clients?: { enabled: boolean } } | undefined): boolean =>
   !!preferences?.clients?.enabled;
 
-const pathOf = (href: string) => href.split('?', 1)[0].split('#', 1)[0];
+/**
+ * The app path of a `Route` address, without query, fragment or base path (FL-962): the matchers below
+ * work on app paths, and their callers pass `appPath(page.url.pathname)`.
+ */
+const pathOf = (href: string) => appPath(href.split('?', 1)[0].split('#', 1)[0]);
 
 const isWithin = (pathname: string, root: string) => pathname === root || pathname.startsWith(`${root}/`);
 
@@ -449,7 +454,9 @@ const placeOfArea = (area: string | null, section: string | null): RailDestinati
 export const isDestinationCurrent = (current: string | URL, destination: RailDestination) => {
   const url = new URL(current, 'https://frameleaf.local');
   const target = new URL(destination.href, url);
-  if (url.pathname === '/user-settings') {
+  // FL-962: the address and the destination both carry the base path; the app's own roots do not
+  const path = appPath(url.pathname);
+  if (path === '/user-settings') {
     // FL-1806: Library care and Trash are places with their own rail entries; Settings is
     // current everywhere else in the Command Center.
     const place = placeOfArea(url.searchParams.get('area'), url.searchParams.get('section'));
@@ -462,12 +469,12 @@ export const isDestinationCurrent = (current: string | URL, destination: RailDes
   }
   // People & pets and Places & map stand for both pages.
   const alsoCurrent = ALSO_CURRENT[destination.id];
-  if (alsoCurrent?.some((root) => isWithin(url.pathname, root))) {
+  if (alsoCurrent?.some((root) => isWithin(path, root))) {
     return true;
   }
   // A search is the Library narrowed by it (prototype App.jsx; owner, 2026-11-05), so the rail's
   // Library entry stays current on the results and the viewer opened from them.
-  if (destination.id === 'library' && isWithin(url.pathname, pathOf(Route.search()))) {
+  if (destination.id === 'library' && isWithin(path, pathOf(Route.search()))) {
     return true;
   }
   if ([...target.searchParams].some(([key, value]) => url.searchParams.get(key) !== value)) {

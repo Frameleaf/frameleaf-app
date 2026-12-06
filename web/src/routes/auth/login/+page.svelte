@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPath } from '$lib/utils/base-path';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,
@@ -82,7 +83,9 @@
 
   const serverConfig = $derived(serverConfigManager.value);
   /** FL-655: signing in from Save to Frameleaf, in the browser's sign-in window; Allow comes next. */
-  const forExtension = $derived(new URL(String(data.continueUrl), data.serverUrl).pathname === '/auth/allow-extension');
+  const forExtension = $derived(
+    appPath(new URL(String(data.continueUrl), data.serverUrl).pathname) === '/auth/allow-extension',
+  );
   const publicConfig = $derived(data.publicConfig);
 
   // FL-158: Sign in with Frameleaf. Through remote access it is the only way in; at home it is offered

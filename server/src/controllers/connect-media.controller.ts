@@ -34,6 +34,7 @@ import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { ConnectMediaService } from 'src/services/connect-media.service.js';
 import { assetUploadRequestHeaders } from 'src/utils/asset-upload-response.js';
+import { atRequestBase } from 'src/utils/base-path.js';
 import { sendFile } from 'src/utils/file.js';
 import { UUIDParamDto } from 'src/validation.js';
 
@@ -69,7 +70,7 @@ export class ConnectMediaController {
   })
   async start(@Auth() auth: AuthDto, @Body() dto: ConnectUploadStartDto, @Res({ passthrough: true }) res: Response) {
     const state = await this.service.start(auth, dto);
-    res.setHeader('Location', `/api/connect/uploads/${state.id}`);
+    res.setHeader('Location', atRequestBase(res.req, `/api/connect/uploads/${state.id}`));
     this.headers(res, state);
     return state;
   }

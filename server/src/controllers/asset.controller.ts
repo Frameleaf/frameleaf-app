@@ -46,6 +46,7 @@ import {
   ProcessingFailureQueryDto,
   ProcessingFailureResponseDto,
 } from 'src/dtos/processing-failure.dto.js';
+import { SharedFavoritesResponseDto } from 'src/dtos/shared-favorite.dto.js';
 import { ApiTag, Permission, RouteKey } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { AssetService } from 'src/services/asset.service.js';
@@ -225,6 +226,18 @@ export class AssetController {
   @Endpoint({ summary: 'Dismiss asset processing failures', history: new HistoryBuilder().added('v3').alpha('v3') })
   dismissProcessingFailures(@Auth() auth: AuthDto, @Body() dto: ProcessingFailureActionDto): Promise<void> {
     return this.service.dismissProcessingFailures(auth, dto);
+  }
+
+  @Get('favorites/shared')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'Favorites shared with you',
+    description:
+      'Your own hearts on items someone else owns, grouped by the shared space or album you see them through. Not available through a shared link.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getSharedFavorites(@Auth() auth: AuthDto): Promise<SharedFavoritesResponseDto> {
+    return this.service.getSharedFavorites(auth);
   }
 
   @Get(':id')

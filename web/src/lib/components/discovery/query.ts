@@ -8,6 +8,7 @@ import {
   type SearchFilter,
   type SmartSearchDto,
 } from '@frameleaf/sdk';
+import { appPath, withBase } from '$lib/utils/base-path';
 
 /**
  * The one library query every Frameleaf view shares. It is portable: it travels in a URL, it is
@@ -508,7 +509,9 @@ export const readDiscoveryQuery = (url: URL): DiscoveryQuery => {
 
 /** The search results page for a query. The whole query travels, so nothing is lost on the way. */
 export const discoveryUrl = (query: DiscoveryQuery) =>
-  `${query.filter.libraryScope === LibraryViewScope.Design ? '/pro' : '/search'}?${new URLSearchParams({ [DISCOVERY_QUERY_PARAMETER]: JSON.stringify(query) })}`;
+  withBase(
+    `${query.filter.libraryScope === LibraryViewScope.Design ? '/pro' : '/search'}?${new URLSearchParams({ [DISCOVERY_QUERY_PARAMETER]: JSON.stringify(query) })}`,
+  );
 
 /* -------------------------------------------------------------------------- */
 /* Legacy search requests                                                      */
@@ -875,14 +878,15 @@ const routeId = (pathname: string, prefix: string) =>
  * unscoped page instead of tagging the query `view: 'map'` for a results page that would ignore it.
  */
 export const contextDiscoveryState = (url: URL): DiscoveryContext => {
-  if (/^\/pro(?:\/|$)/.test(url.pathname)) {
+  const pathname = appPath(url.pathname);
+  if (/^\/pro(?:\/|$)/.test(pathname)) {
     const query = readDiscoveryQuery(url);
     return { query: { ...query, filter: { ...query.filter, libraryScope: LibraryViewScope.Design } }, unsupported: [] };
   }
-  if (url.pathname === '/discover') {
+  if (pathname === '/discover') {
     return { query: readDiscoveryQuery(url), unsupported: [] };
   }
-  if (/^\/search(?:\/|$)/.test(url.pathname)) {
+  if (/^\/search(?:\/|$)/.test(pathname)) {
     const location = readSearchLocation(url);
     if (location.kind === 'discovery') {
       return { query: location.query, unsupported: [] };
@@ -893,10 +897,10 @@ export const contextDiscoveryState = (url: URL): DiscoveryContext => {
     return { query: emptyDiscoveryQuery(), unsupported: [] };
   }
   const result = emptyDiscoveryQuery();
-  const albumId = routeId(url.pathname, 'albums');
-  const petId = routeId(url.pathname, 'pets');
+  const albumId = routeId(pathname, 'albums');
+  const petId = routeId(pathname, 'pets');
   // Shared spaces live under /sharing/{id}; /spaces/{id} is kept for links written before that.
-  const spaceId = routeId(url.pathname, 'sharing') ?? routeId(url.pathname, 'spaces');
+  const spaceId = routeId(pathname, 'sharing') ?? routeId(pathname, 'spaces');
   if (albumId) {
     result.filter = { albumIds: { any: [albumId] } };
   }

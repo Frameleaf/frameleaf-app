@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appOrigin } from '$lib/utils/base-path';
   /**
    * Clients › Studio › Publishing (approved design, 2026-11-04, `PhotographyWorkspace.jsx` `publishing`;
    * FL-1187). Self-hosted is today's studio website: its domain and its publish switch, the same record
@@ -39,9 +40,7 @@
   const domainOk = $derived(validDomain(domain));
   const domainChanged = $derived(!!stored && domain.trim().toLowerCase() !== (stored.site.domain ?? ''));
   const published = $derived(!!stored?.site.enabled);
-  const address = $derived(
-    serverConfigManager.value.externalDomain || (typeof location === 'undefined' ? '' : location.origin),
-  );
+  const address = $derived(serverConfigManager.value.externalDomain || appOrigin());
   const PARTS = [
     [mdiWeb, 'frameleaf_photography_publishing_part_website', 'frameleaf_photography_publishing_part_website_detail'],
     [

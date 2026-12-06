@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   /**
    * The in-place "Unlock Locked content" dialog, ported from the design template's
    * `LockedControl` (`LockedContent.jsx`). It opens over the current page from the top bar's
@@ -47,7 +48,7 @@
   type Access = 'loading' | 'ready' | 'no-pin' | 'unavailable' | 'offline';
 
   /** The PIN section of the account's settings. */
-  const PIN_SETTINGS = '/user-settings?isOpen=user-pin-code-settings';
+  const PIN_SETTINGS = withBase('/user-settings?isOpen=user-pin-code-settings');
 
   let access = $state<Access>('loading');
   /** The PIN was right: the open lock shows for a beat, then the sheet leaves. */

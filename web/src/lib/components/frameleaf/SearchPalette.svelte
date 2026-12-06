@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { locale } from '$lib/stores/preferences.store';
   import { goto } from '$app/navigation';
   import { clickOutside } from '$lib/actions/click-outside';
@@ -935,7 +936,7 @@
     handlePromiseError(
       goto(
         isEmptyDiscoverySearch(query) && query.filter.libraryScope !== LibraryViewScope.Design
-          ? '/search'
+          ? withBase('/search')
           : discoveryUrl(query),
       ),
     );
@@ -947,7 +948,9 @@
     const parameters = new URLSearchParams({ [DISCOVERY_QUERY_PARAMETER]: JSON.stringify(submitted()) });
     handlePromiseError(
       goto(
-        `${submitted().filter.libraryScope === LibraryViewScope.Design ? '/pro' : '/search'}/photos/${asset.id}?${parameters}`,
+        withBase(
+          `${submitted().filter.libraryScope === LibraryViewScope.Design ? '/pro' : '/search'}/photos/${asset.id}?${parameters}`,
+        ),
       ),
     );
     onClose();

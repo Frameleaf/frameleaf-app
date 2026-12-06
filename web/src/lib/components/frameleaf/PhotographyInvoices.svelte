@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
@@ -228,7 +229,9 @@
               }}>{$t('frameleaf_clients_invoice_mark_paid')}</Button
             >
           {/if}
-          <a href="/api/photography/invoices/{invoice.id}/pdf" download>{$t('frameleaf_clients_invoice_pdf')}</a>
+          <a href={withBase(`/api/photography/invoices/${invoice.id}/pdf`)} download
+            >{$t('frameleaf_clients_invoice_pdf')}</a
+          >
           {#if ['draft', 'sent', 'part'].includes(invoice.status)}
             <Button
               variant="danger"
