@@ -31,6 +31,7 @@ import type { Translations } from 'svelte-i18n';
 import { formatDate } from '$lib/frameleaf/date-format';
 import { readMediaAddress, type MediaAddress, type MediaPlatform } from '$lib/frameleaf/media-address';
 import { getAssetMediaUrl } from '$lib/utils';
+import { appPath, withBase } from '$lib/utils/base-path';
 
 export type CreatorSectionId =
   'videos' | 'shorts' | 'live' | 'playlists' | 'posts' | 'media' | 'photos' | 'reels' | 'boards' | 'pins';
@@ -503,7 +504,7 @@ export type CreatorsLocation = {
 };
 
 export const isCreatorsArea = (url: URL) =>
-  /^\/pro\/?$/.test(url.pathname) && url.searchParams.get('area') === CREATORS_AREA;
+  /^\/pro\/?$/.test(appPath(url.pathname)) && url.searchParams.get('area') === CREATORS_AREA;
 
 export const readCreatorsLocation = (url: URL): CreatorsLocation => {
   const get = (name: string) => url.searchParams.get(name);
@@ -552,5 +553,5 @@ export const creatorsHref = (location: Partial<CreatorsLocation> = {}) => {
       search.set('show', location.show);
     }
   }
-  return `/pro?${search}`;
+  return withBase(`/pro?${search}`);
 };

@@ -1217,6 +1217,12 @@
   "preferences.albums.showPartnerAlbums": {
     "type": "boolean"
   },
+  "preferences.autoStack.ask": {
+    "type": "boolean"
+  },
+  "preferences.autoStack.enabled": {
+    "type": "boolean"
+  },
   "preferences.avatar.color": {
     "type": "string",
     "enum": [

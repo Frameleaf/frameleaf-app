@@ -245,7 +245,7 @@ export default defineConfig({
         name: process.env.FRAMELEAF_BUILD || process.env.IMMICH_BUILD || process.env.npm_package_version || 'local',
       },
       paths: {
-        relative: false,
+        relative: true,
       },
       adapter: adapter({
         fallback: 'index.html',

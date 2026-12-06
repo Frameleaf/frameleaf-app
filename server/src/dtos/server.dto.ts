@@ -284,6 +284,12 @@ const ServerConfigSchema = z
       .boolean()
       .describe('Whether first-run setup in progress is for a new server rather than an existing library'),
     externalDomain: z.string().describe('External domain URL'),
+    basePath: z
+      .string()
+      .optional()
+      .describe(
+        'The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /frameleaf; empty at the root',
+      ),
     publicUsers: z.boolean().describe('Whether public user registration is enabled'),
     userVisibility: UserVisibilitySchema,
     mapDarkStyleUrl: z.string().describe('Map dark style URL'),

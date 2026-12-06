@@ -28,6 +28,8 @@ const StackResponseSchema = z
     id: z.uuidv4().describe('Stack ID'),
     primaryAssetId: z.uuidv4().describe('Primary asset ID'),
     assets: z.array(AssetResponseSchema),
+    // always sent; optional in the schema so clients built before FL-953 keep compiling
+    isAutomatic: z.boolean().optional().describe('Whether automatic burst stacking made this stack'),
   })
   .describe('Stack response')
   .meta({ id: 'StackResponseDto' });
@@ -62,5 +64,6 @@ export const mapStack = (stack: Stack, { auth }: { auth?: AuthDto }) => {
     id: stack.id,
     primaryAssetId: stack.primaryAssetId,
     assets: [...primary, ...others].map((asset) => mapAsset(asset, { auth })),
+    isAutomatic: stack.isAutomatic ?? false,
   };
 };

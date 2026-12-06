@@ -246,7 +246,7 @@ async function setup(brand?: unknown) {
     jobs as never,
     notifications as never,
     { clientSend: vi.fn() } as never,
-    {} as never,
+    { getEnv: () => ({ basePath: '' }) } as never,
     {} as never,
     { setContext: vi.fn(), warn: vi.fn() } as never,
     { reportStudioSite: vi.fn().mockResolvedValue({ site: null, problem: null }), studioSiteStatus: vi.fn() } as never,

@@ -10,6 +10,7 @@ import { toastManager } from '@frameleaf/ui';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
 import { Route } from '$lib/route';
+import { withBase } from '$lib/utils/base-path';
 import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
 import { getFormatter } from '$lib/utils/i18n';
 
@@ -47,7 +48,7 @@ export const asUrl = (sharedLink: SharedLinkResponseDto) => {
  * when the link has none (more than one item, a video, a password, downloads off or expired).
  */
 export const asDirectImageUrl = (sharedLink: SharedLinkResponseDto) =>
-  webAddress(sharedLink.directUrl, linkBase())?.href ?? '';
+  webAddress(sharedLink.directUrl && withBase(sharedLink.directUrl), linkBase())?.href ?? '';
 
 /** The server's refusal when a custom address (slug) is held by another link (FL-83 AL-26). */
 export const SHARED_LINK_SLUG_TAKEN = 'Shared link slug is already in use';

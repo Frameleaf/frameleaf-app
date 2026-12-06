@@ -33,6 +33,7 @@ import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
 import { CaptureService } from 'src/services/capture.service.js';
 import { assetUploadRequestHeaders, writeAssetUploadHeaders } from 'src/utils/asset-upload-response.js';
+import { atRequestBase } from 'src/utils/base-path.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { writeInformation } from 'src/utils/response.js';
 import { UUIDParamDto } from 'src/validation.js';
@@ -118,7 +119,7 @@ export class CaptureController {
       req,
       (row) => {
         writeAssetUploadHeaders(res, row);
-        const location = `/api/capture/uploads/${row.id}`;
+        const location = atRequestBase(req, `/api/capture/uploads/${row.id}`);
         res.setHeader('Location', location);
         writeInformation(res, 104, {
           Location: location,

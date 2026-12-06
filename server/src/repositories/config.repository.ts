@@ -18,6 +18,7 @@ import {
   RequestHeader,
 } from 'src/enum.js';
 import { AppReleaseConfig, parseAppReleases, parseHelpLinks } from 'src/utils/app-releases.js';
+import { parseBasePath } from 'src/utils/base-path.js';
 import { EnvAlias, deprecatedEnvWarning, describeEnvName, resolveEnvAliases } from 'src/utils/env-aliases.js';
 import { MetricsEnvSchema } from 'src/utils/environment-schema.js';
 import { parseWorkerSelection } from 'src/utils/environment-values.js';
@@ -39,6 +40,8 @@ export interface EnvData {
   logFormat?: LogFormat;
   /** FRAMELEAF_LOG_REQUESTS: API request lines at `log` level (true) or `debug` (false). */
   logRequests: boolean;
+  /** FL-962: FRAMELEAF_BASE_PATH, the sub-path a reverse proxy serves Frameleaf under (`/frameleaf`), or `''`. */
+  basePath: string;
   logRetentionDays: number;
 
   buildMetadata: {
@@ -154,9 +157,6 @@ export interface EnvData {
     trustDir: string;
   };
 
-  /** FL-974: Google's file picker (`FRAMELEAF_GOOGLE_PICKER_API_KEY`, `FRAMELEAF_GOOGLE_PICKER_APP_ID`); both or none. */
-  googleDrivePicker?: { apiKey: string; appId: string } | null;
-
   /** FL-159: Frameleaf Cloud deployment configuration. `url` null means not configured. */
   frameleafCloud: {
     url: string | null;
@@ -271,6 +271,7 @@ const getEnv = (): EnvData => {
     // Read directly, not through EnvSchema: its keys are a response enum the native apps decode strictly.
     logRetentionDays: parseLogRetentionDays(process.env.FRAMELEAF_LOG_RETENTION_DAYS),
     logRequests: !/^(?:false|0|no|off)$/i.test(process.env.FRAMELEAF_LOG_REQUESTS?.trim() ?? ''),
+    basePath: parseBasePath(process.env.FRAMELEAF_BASE_PATH),
 
     buildMetadata: {
       build: dto.FRAMELEAF_BUILD,
@@ -352,14 +353,6 @@ const getEnv = (): EnvData => {
       enabled: dto.FRAMELEAF_STUDIO_WORKER ?? true,
       trustDir: dto.FRAMELEAF_STUDIO_WORKER_TRUST_DIR ?? '/run/frameleaf/studio-worker',
     },
-
-    googleDrivePicker:
-      process.env.FRAMELEAF_GOOGLE_PICKER_API_KEY?.trim() && process.env.FRAMELEAF_GOOGLE_PICKER_APP_ID?.trim()
-        ? {
-            apiKey: process.env.FRAMELEAF_GOOGLE_PICKER_API_KEY.trim(),
-            appId: process.env.FRAMELEAF_GOOGLE_PICKER_APP_ID.trim(),
-          }
-        : null,
 
     frameleafCloud: {
       url: dto.FRAMELEAF_CLOUD_URL.replace(/\/+$/, ''),

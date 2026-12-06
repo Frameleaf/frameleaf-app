@@ -7,7 +7,7 @@
       the page restores the default policy once the address is clean (routes/link/+page.svelte).
     -->
     <script>
-      if (location.pathname === '/link') {
+      if (/\/link\/?$/.test(location.pathname)) {
         const referrer = document.createElement('meta');
         referrer.name = 'referrer';
         referrer.content = 'no-referrer';

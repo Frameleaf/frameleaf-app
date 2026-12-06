@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
+  import { appOrigin } from '$lib/utils/base-path';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { photographyErrorKey } from '$lib/components/frameleaf/PhotographyStatus.svelte';
@@ -129,7 +131,7 @@
   const slugOk = $derived(!!draft && validSlug(draft.slug));
   const domainOk = $derived(!!draft && validDomain(draft.domain));
   const seo = $derived(draft ? seoPreview(draft, brand?.tagline || draft.about.slice(0, 160)) : null);
-  const origin = typeof location === 'undefined' ? '' : location.origin;
+  const origin = appOrigin();
   /** Why Save is off, in words beside it (FL-1120): what to fix, or whether anything is unsaved. */
   const saveState = $derived(
     !draft || !stored || busy
@@ -401,7 +403,7 @@
           )}</label
         >
       {/if}
-      {#if stored?.site.enabled}<a class="fl-control" href={stored.url} target="_blank" rel="noopener"
+      {#if stored?.site.enabled}<a class="fl-control" href={withBase(stored.url)} target="_blank" rel="noopener"
           >{$t('frameleaf_photography_site_open')} ↗</a
         >{/if}
       <Button variant="primary" disabled={busy || !draft || !dirty || !slugOk || !domainOk} onclick={save}

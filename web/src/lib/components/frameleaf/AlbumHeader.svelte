@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import {
     EVERY_FOLDABLE_ACTION,
@@ -98,6 +99,7 @@
     mdiFolderMoveOutline,
     mdiFolderMultipleOutline,
     mdiImageMultipleOutline,
+    mdiTextBoxPlusOutline,
     mdiImageOutline,
     mdiLogoutVariant,
     mdiMapOutline,
@@ -165,6 +167,8 @@
     /** Re-read the album and the tree after membership or structure changed. */
     onRefresh: () => Promise<void> | void;
     onAddPhotos?: () => void;
+    /** FL-881: "Add text card" under Add photos; the card goes at the top of the album. */
+    onAddTextCard?: () => void;
     onSlideshow?: () => void;
     onToggleActivity?: () => void;
     onToggleOwnerBadges?: () => void;
@@ -207,6 +211,7 @@
     onAlbumChange,
     onRefresh,
     onAddPhotos,
+    onAddTextCard,
     onSlideshow,
     onToggleActivity,
     onToggleOwnerBadges,
@@ -242,7 +247,7 @@
     offlineRequest = request;
     requestingOffline = true;
     try {
-      const response = await fetch(`/api/albums/${id}/desktop-offline-grant`, {
+      const response = await fetch(withBase(`/api/albums/${id}/desktop-offline-grant`), {
         method: 'POST',
         cache: 'no-store',
         signal: request.signal,
@@ -695,7 +700,7 @@
     {#if album.kind === AlbumKind.Space}
       <a href={Route.sharing()}>{$t('frameleaf_shared_spaces')}</a>
     {:else if boards}
-      <a href="/pro">{$t('frameleaf_pro_title')}</a>
+      <a href={withBase('/pro')}>{$t('frameleaf_pro_title')}</a>
     {:else}
       <a href={Route.albums()}>{$t('albums')}</a>
     {/if}
@@ -886,6 +891,12 @@
             <Icon icon={mdiUpload} size="18" />
             {$t('frameleaf_album_upload_from_computer')}
           </MenuItem>
+          {#if onAddTextCard}
+            <MenuItem onSelect={() => onAddTextCard?.()}>
+              <Icon icon={mdiTextBoxPlusOutline} size="18" />
+              {$t('frameleaf_album_text_card_add')}
+            </MenuItem>
+          {/if}
         </Menu>
       </div>
     {/if}

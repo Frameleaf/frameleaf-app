@@ -13,6 +13,7 @@ import {
   mdiTuneVariant,
 } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
+import { withBase } from '$lib/utils/base-path';
 
 export type UtilityGroup = 'organize' | 'repair' | 'import' | 'automate' | 'connect';
 export const UTILITY_GROUPS: UtilityGroup[] = ['organize', 'repair', 'import', 'automate', 'connect'];
@@ -168,7 +169,8 @@ export const libraryCareToolsFor = (isAdmin: boolean) =>
 export const IMPORT_TOOLS: readonly UtilityId[] = Object.freeze(['icloud', 'downloads', 'phones']);
 export const isImportTool = (id: string | null | undefined) => IMPORT_TOOLS.includes(id as UtilityId);
 export const utilityTool = (id: string | null) => UTILITY_TOOLS.find((tool) => tool.id === id);
-export const utilitiesUrl = (section?: UtilityId, params: Record<string, string | number | undefined> = {}) => {
+/** A Library care tool's address without the base path (FL-962); `Route` adds it. Use `utilitiesUrl` elsewhere. */
+export const utilitiesPath = (section?: UtilityId, params: Record<string, string | number | undefined> = {}) => {
   const search = new URLSearchParams({ area: 'utilities' });
   if (section) {
     search.set('section', section);
@@ -180,3 +182,6 @@ export const utilitiesUrl = (section?: UtilityId, params: Record<string, string 
   }
   return `/user-settings?${search}`;
 };
+
+/** A Library care tool's address, as the browser opens it (under the base path, FL-962). */
+export const utilitiesUrl = (...args: Parameters<typeof utilitiesPath>) => withBase(utilitiesPath(...args));
