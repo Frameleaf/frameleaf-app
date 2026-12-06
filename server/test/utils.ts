@@ -529,6 +529,7 @@ export const getMocks = () => {
   mocks.albumSummary.getChangedAt.mockResolvedValue([]);
   // FL-838: albums are not folder albums unless a test says so
   mocks.album.getFolderAlbumSources.mockResolvedValue(new Map());
+  mocks.album.getICloudSharedAlbums.mockResolvedValue(new Map());
   mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
   mocks.smartAlbum.getHiddenAlbumIds.mockResolvedValue(new Set());
   // FL-1484: nobody keeps their photos at home unless a test says so

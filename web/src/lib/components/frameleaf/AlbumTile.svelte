@@ -3,6 +3,7 @@
   import AlbumAvatarStack from '$lib/components/frameleaf/AlbumAvatarStack.svelte';
   import AlbumIcon from '$lib/components/frameleaf/AlbumIcon.svelte';
   import { defaultIconFor, monthSpan, othersOf } from '$lib/frameleaf/album-directory';
+  import { icloudSharedKey } from '$lib/frameleaf/icloud-sync';
   import { originOwnerName } from '$lib/frameleaf/partner-sharing';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { Route } from '$lib/route';
@@ -15,6 +16,7 @@
     mdiAccountMultipleOutline,
     mdiAutoFix,
     mdiBackupRestore,
+    mdiCloudOffOutline,
     mdiFolderOutline,
     mdiImageMultipleOutline,
     mdiSubdirectoryArrowRight,
@@ -92,6 +94,7 @@
   const others = $derived(othersOf(album, currentUserId));
   // FL-326: an album partner sharing copied into this library names the library it came from
   const originName = $derived(originOwnerName(album.origin));
+  const sharedKey = $derived(icloudSharedKey(album.icloudSharedAlbum));
   const originLabel = $derived(
     originName ? $t('frameleaf_partner_origin', { values: { name: originName } }) : undefined,
   );
@@ -256,6 +259,19 @@
       <small>{meta}</small>
       <AlbumAvatarStack users={others} />
     </div>
+    {#if sharedKey}
+      <!-- FL-1956: an iCloud Shared Album, live (a "Shared" label and whose it is) or ended -->
+      <span class="where shared" data-testid="album-icloud-shared">
+        {#if album.icloudSharedAlbum === 'ended'}
+          <Icon icon={mdiCloudOffOutline} size={ICON_SIZE.xs} aria-hidden />
+        {:else}
+          <span class="shared-label" title={$t('frameleaf_album_icloud_shared_title')}
+            >{$t('frameleaf_album_icloud_shared')}</span
+          >
+        {/if}
+        <span>{$t(sharedKey)}</span>
+      </span>
+    {/if}
     {#if where}
       <span class="where">
         <Icon icon={mdiSubdirectoryArrowRight} size={ICON_SIZE.xs} aria-hidden />
@@ -500,6 +516,21 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .where.shared {
+    flex-wrap: wrap;
+  }
+  .where.shared > span {
+    white-space: normal;
+  }
+  .shared-label {
+    flex: none;
+    padding: 1px var(--fl-space-2);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-xs);
+    font-size: var(--fl-font-2xs);
+    font-weight: var(--fl-weight-medium);
+    line-height: 18px;
   }
   .tile.list .stack {
     flex: 0 0 3rem;

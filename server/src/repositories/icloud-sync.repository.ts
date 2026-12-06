@@ -39,6 +39,10 @@ export type ICloudLibrary = {
   collection?: boolean;
   title?: string;
 };
+/** FL-1956: a Shared Album this account made, one it joined, or one that ended in iCloud (kept, not synced). */
+export type ICloudSharedAlbum = 'made' | 'joined' | 'ended';
+/** FL-1956: the one album a Shared Album's zone becomes, keyed by the zone's collection key. */
+export const COLLECTION_ALBUM = 'collection';
 export type ICloudConnection = {
   id: string;
   ownerId: string;
@@ -715,8 +719,8 @@ export class ICloudSyncRepository {
       }
       if (complete && scope === 'libraries') {
         // FL-1685: a library this listing did not see is gone (another Apple Account signed in, a shared library
-        // left), so the run no longer lists it; a Shared Album (FL-1956) left or expired likewise
-        await sql`UPDATE public.icloud_record SET deleted=true WHERE "connectionId"=${connectionId}::uuid AND "recordType" IN ('Library','SharedCollection')
+        // left), so the run no longer lists it. Shared Albums (FL-1956) have their own rule: sweepCollections.
+        await sql`UPDATE public.icloud_record SET deleted=true WHERE "connectionId"=${connectionId}::uuid AND "recordType"='Library'
           AND fields->>'__icloudSnapshot' IS DISTINCT FROM ${snapshotId}`.execute(db);
       }
       if (complete && scope.startsWith('assets:')) {
@@ -1447,16 +1451,89 @@ export class ICloudSyncRepository {
       libraryId: string;
       name: string;
       parentId: string | null;
+      shared: ICloudSharedAlbum | null;
     }>`
-      SELECT ("libraryKey" || ':' || "sourceId") AS id, "libraryKey" AS "libraryId", name, CASE WHEN "parentSourceId" IS NULL THEN NULL ELSE "libraryKey" || ':' || "parentSourceId" END AS "parentId"
+      SELECT ("libraryKey" || ':' || "sourceId") AS id, "libraryKey" AS "libraryId", name, CASE WHEN "parentSourceId" IS NULL THEN NULL ELSE "libraryKey" || ':' || "parentSourceId" END AS "parentId",
+        source->>'sharedCollection' AS shared
       FROM public.icloud_album WHERE "connectionId" = ${connectionId}::uuid AND NOT deleted AND "libraryKey" <> ''
       ORDER BY "libraryKey", "sourceId" LIMIT 10001`
       .execute(transaction ?? this.db)
       .then((result) => result.rows);
-    if (libraries.length > 100 || albums.length > 10_000) {
+    // FL-1956: the Shared Albums the last listings still saw (two missed listings end one: sweepCollections)
+    const collections = await sql<{
+      id: string;
+      fields: ICloudLibrary;
+    }>`SELECT "recordId" AS id, fields
+      FROM public.icloud_record WHERE "connectionId" = ${connectionId}::uuid AND "recordType" = 'SharedCollection' AND NOT deleted
+      ORDER BY "recordId" LIMIT 1001`
+      .execute(transaction ?? this.db)
+      .then((result) => result.rows);
+    if (libraries.length > 100 || albums.length > 10_000 || collections.length > 1000) {
       throw new Error('icloud_inventory_limit_exceeded');
     }
-    return { libraries, albums };
+    return { libraries, albums, collections };
+  }
+  /**
+   * FL-1956: after a complete libraries listing that asked for Shared Albums, one the listing did not see is counted
+   * once for that listing, and ends only when two listings in a row missed it: a listing begun before the server
+   * asked for them (the flag is not in the cursor) can miss every album once. An ended album keeps its Frameleaf
+   * album and photos; only its sync stops, and it says so (sharedCollection "ended"). Seen again, it resumes.
+   */
+  async sweepCollections(connectionId: string, transaction?: Kysely<DB>) {
+    await this.active(async (db) => {
+      const snapshotId = (await this.checkpoint(connectionId, 'libraries', db))?.snapshotId;
+      if (!snapshotId) {
+        return;
+      }
+      await sql`UPDATE public.icloud_record SET fields = fields || jsonb_build_object('__icloudMissed',
+          coalesce((fields->>'__icloudMissed')::int, 0) + 1, '__icloudMissedSnapshot', ${snapshotId}::text)
+        WHERE "connectionId"=${connectionId}::uuid AND "recordType"='SharedCollection' AND NOT deleted
+          AND fields->>'__icloudSnapshot' IS DISTINCT FROM ${snapshotId}
+          AND fields->>'__icloudMissedSnapshot' IS DISTINCT FROM ${snapshotId}`.execute(db);
+      await sql`UPDATE public.icloud_record SET deleted=true
+        WHERE "connectionId"=${connectionId}::uuid AND "recordType"='SharedCollection' AND NOT deleted
+          AND coalesce((fields->>'__icloudMissed')::int, 0) >= 2`.execute(db);
+      await sql`UPDATE public.icloud_album s SET source = s.source || '{"sharedCollection":"ended"}'::jsonb
+        FROM public.icloud_record r WHERE r."connectionId"=${connectionId}::uuid AND r."recordType"='SharedCollection' AND r.deleted
+          AND s."connectionId"=r."connectionId" AND s."libraryKey"=r."recordId" AND s."sourceId"=${COLLECTION_ALBUM}
+          AND s.source->>'sharedCollection' IS DISTINCT FROM 'ended'`.execute(db);
+    }, transaction);
+  }
+  /**
+   * FL-1956: a Shared Album as one iCloud album (made under the connection's iCloud collection by album
+   * reconciliation) holding every photo its zone has now. Once a run, after its change feed is read whole.
+   */
+  async saveCollectionAlbum(
+    connectionId: string,
+    collectionKey: string,
+    collection: ICloudLibrary,
+    transaction?: Kysely<DB>,
+  ) {
+    await this.active(async (db) => {
+      const scope = `memberships:${collectionKey}:${COLLECTION_ALBUM}`;
+      if ((await this.checkpoint(connectionId, scope, db))?.complete) {
+        return;
+      }
+      const shared: ICloudSharedAlbum = collection.area === 'private' ? 'made' : 'joined';
+      await sql`INSERT INTO public.icloud_album ("connectionId","libraryKey","sourceId","parentSourceId",name,deleted,source)
+        VALUES (${connectionId}::uuid,${collectionKey},${COLLECTION_ALBUM},NULL,${collection.title?.trim() || 'Shared album'},false,
+          ${JSON.stringify({ sharedCollection: shared })}::jsonb)
+        ON CONFLICT ("connectionId","libraryKey","sourceId") DO UPDATE SET name=excluded.name,deleted=false,
+          source=public.icloud_album.source || excluded.source`.execute(db);
+      const snapshotId = randomUUID();
+      await sql`INSERT INTO public.icloud_membership ("connectionId","libraryKey","sourceAlbumId","sourceAssetId","snapshotId","sourcePresent")
+        SELECT ${connectionId}::uuid,${collectionKey},${COLLECTION_ALBUM},"recordId",${snapshotId}::uuid,true
+        FROM public.icloud_record WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${collectionKey}
+          AND "recordType"='CPLAsset' AND NOT deleted
+        ON CONFLICT ("connectionId","libraryKey","sourceAlbumId","sourceAssetId") DO UPDATE SET "snapshotId"=excluded."snapshotId","sourcePresent"=true`.execute(
+        db,
+      );
+      await sql`UPDATE public.icloud_membership SET "sourcePresent"=false WHERE "connectionId"=${connectionId}::uuid
+        AND "libraryKey"=${collectionKey} AND "sourceAlbumId"=${COLLECTION_ALBUM} AND "snapshotId" <> ${snapshotId}::uuid`.execute(db);
+      await sql`INSERT INTO public.icloud_checkpoint ("connectionId",scope,cursor,complete,"snapshotId")
+        VALUES (${connectionId}::uuid,${scope},NULL,true,${snapshotId}::uuid)
+        ON CONFLICT ("connectionId",scope) DO UPDATE SET complete=true,"snapshotId"=excluded."snapshotId","updatedAt"=now()`.execute(db);
+    }, transaction);
   }
   /** Keyset join: masters and logical assets may have arrived on different pages. */
   async materialize(

@@ -492,3 +492,13 @@ const ERROR_KEYS: Record<string, string> = {
 /** A stable server code as a translated message; anything unknown reads as a general failure. */
 export const icloudErrorKey = (code: string | null | undefined): Translations =>
   `frameleaf_icloud_error_${(code && ERROR_KEYS[code]) || 'generic'}` as Translations;
+
+/** FL-1956: what an iCloud Shared Album's line says: one this account made, one it joined, or one that ended. */
+export const icloudSharedKey = (shared: string | undefined) =>
+  shared === 'made'
+    ? 'frameleaf_album_icloud_shared_made'
+    : shared === 'joined'
+      ? 'frameleaf_album_icloud_shared_joined'
+      : shared === 'ended'
+        ? 'frameleaf_album_icloud_shared_ended'
+        : undefined;

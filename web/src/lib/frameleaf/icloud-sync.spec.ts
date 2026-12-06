@@ -15,6 +15,7 @@ import {
   icloudReviewReasonKey,
   icloudRunControls,
   icloudRunProgress,
+  icloudSharedKey,
   icloudStatus,
   icloudSummary,
   icloudWeeklyConsentIsCurrent,
@@ -66,6 +67,16 @@ const connection = (overrides: Partial<ICloudConnectionResponseDto> = {}): IClou
     stagingBytes: 20 * GB,
   },
   ...overrides,
+});
+
+describe('icloudSharedKey', () => {
+  it('names what a Shared Album line says, and nothing for other albums (FL-1956)', () => {
+    expect(icloudSharedKey('made')).toBe('frameleaf_album_icloud_shared_made');
+    expect(icloudSharedKey('joined')).toBe('frameleaf_album_icloud_shared_joined');
+    expect(icloudSharedKey('ended')).toBe('frameleaf_album_icloud_shared_ended');
+    expect(icloudSharedKey(undefined)).toBeUndefined();
+    expect(icloudSharedKey('other')).toBeUndefined();
+  });
 });
 
 describe('icloudStatus', () => {

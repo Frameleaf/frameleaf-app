@@ -379,6 +379,13 @@ export const AlbumResponseSchema = z
     folderAlbum: AlbumFolderSourceSchema.optional().describe(
       "Present when the album was made for a folder of one of your external libraries and is kept in sync with it. Only the library's owner is told. Populated by GET /albums, GET /albums/tree, GET /albums/hierarchy and GET /albums/{id}.",
     ),
+    // FL-1956
+    icloudSharedAlbum: z
+      .string()
+      .optional()
+      .describe(
+        "Present when the album is one of your iCloud Shared Albums kept by iCloud sync: made (you made it), joined (someone invited you) or ended (no longer shared in iCloud; kept, no longer synced). Only the iCloud connection's owner is told. Populated by GET /albums, GET /albums/tree, GET /albums/hierarchy and GET /albums/{id}.",
+      ),
     // FL-1838
     fromFolder: z
       .boolean()
