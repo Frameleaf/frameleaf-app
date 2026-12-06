@@ -1,4 +1,13 @@
-import { AssetMediaResponseDto, LoginResponseDto, updateAsset, updateAssets, updatePerson } from '@frameleaf/sdk';
+import {
+  AssetMediaResponseDto,
+  getAssetInfo,
+  getTimeBucket,
+  getTimeBuckets,
+  LoginResponseDto,
+  updateAsset,
+  updateAssets,
+  updatePerson,
+} from '@frameleaf/sdk';
 import { expect, Locator, test } from '@playwright/test';
 import { asBearerAuth, utils } from 'src/utils.js';
 
@@ -149,6 +158,37 @@ test.describe('Explore', () => {
       { assetBulkUpdateDto: { ids: [second.id, archived.id, top.id, under.id], isFavorite: true } },
       { headers: asBearerAuth(admin.accessToken) },
     );
+
+    // DIAGNOSTIC (FL-1948, temporary): what the Favorites query lists, and each fixture's state
+    {
+      const headers = asBearerAuth(admin.accessToken);
+      const buckets = await getTimeBuckets({ isFavorite: true, withStacked: true }, { headers });
+      const listed = await Promise.all(
+        buckets.map(({ timeBucket }) =>
+          getTimeBucket({ timeBucket, isFavorite: true, withStacked: true }, { headers }),
+        ),
+      );
+      const infos = await Promise.all(
+        [second, archived, top, under].map(({ id }) => getAssetInfo({ id }, { headers })),
+      );
+      console.log(
+        'FL1948-DIAG',
+        JSON.stringify({
+          buckets,
+          listed: listed.map((b) => (b as unknown as { id: string[] }).id),
+          fixtures: infos.map((a) => ({
+            id: a.id,
+            name: a.originalFileName,
+            isFavorite: a.isFavorite,
+            visibility: a.visibility,
+            stack: a.stack,
+            fileCreatedAt: a.fileCreatedAt,
+            localDateTime: a.localDateTime,
+            exif: !!a.exifInfo,
+          })),
+        }),
+      );
+    }
 
     await utils.setAuthCookies(context, admin.accessToken);
     await page.goto('/explore');

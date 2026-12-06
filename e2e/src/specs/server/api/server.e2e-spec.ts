@@ -210,6 +210,8 @@ describe('/server', () => {
         userDeleteDelay: 7,
         isInitialized: true,
         externalDomain: '',
+        // FL-962: empty unless Frameleaf runs under a sub-path
+        basePath: '',
         // FL-865: a new server lists only the people someone already shares with
         publicUsers: false,
         userVisibility: 'sharedWith',
