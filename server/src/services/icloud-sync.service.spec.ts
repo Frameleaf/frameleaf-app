@@ -108,6 +108,8 @@ describe(ICloudSyncService.name, () => {
     forgetListing: vi.fn(),
     missingRecords: vi.fn().mockResolvedValue([]),
     settleMissing: vi.fn(),
+    sweepCollections: vi.fn(),
+    saveCollectionAlbum: vi.fn(),
   };
   const transport = {
     setSwitchedOn: vi.fn(),
@@ -329,7 +331,12 @@ describe(ICloudSyncService.name, () => {
 
     await enumerate(connection);
     expect(transport.inventory).toHaveBeenCalledWith(expect.objectContaining({ kind: 'changes', library: collection }));
-    expect(repository.saveCollectionAlbum).toHaveBeenCalledWith('connection', 'SharedCollection-B', collection, undefined);
+    expect(repository.saveCollectionAlbum).toHaveBeenCalledWith(
+      'connection',
+      'SharedCollection-B',
+      collection,
+      undefined,
+    );
     expect(repository.materialize).toHaveBeenCalledWith(connection, 'SharedCollection-B', collection, undefined);
 
     // one Apple or the bridge will not read is skipped for the run, never failing the library's sync

@@ -1133,7 +1133,7 @@
   }
   .ic-shared-label {
     margin-inline-start: var(--fl-space-2);
-    padding: 1px var(--fl-space-2);
+    padding: 0 var(--fl-space-2);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-xs);
     color: var(--fl-muted);
