@@ -59570,6 +59570,19 @@
           "synchronize": true
         },
         {
+          "name": "asset_owner_duplicate_idx",
+          "definition": "CREATE INDEX asset_owner_duplicate_idx ON public.asset USING btree (\"ownerId\", \"duplicateId\") WHERE (\"duplicateId\" IS NOT NULL)",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "duplicateId"
+          ],
+          "using": "btree",
+          "where": "(\"duplicateId\" IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "asset_id_stackId_idx",
           "definition": "CREATE INDEX \"asset_id_stackId_idx\" ON public.asset USING btree (id, \"stackId\")",
           "tableName": "asset",
@@ -59668,6 +59681,18 @@
           "definition": "CREATE INDEX \"asset_localDateTime_idx\" ON public.asset USING btree ((((\"localDateTime\" AT TIME ZONE 'UTC'::text))::date))",
           "tableName": "asset",
           "expression": "((\"localDateTime\" AT TIME ZONE 'UTC'::text))::date",
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_owner_display_path_idx",
+          "definition": "CREATE INDEX asset_owner_display_path_idx ON public.asset USING btree (\"ownerId\", COALESCE(\"libraryPath\", \"originalPath\") text_pattern_ops)",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId"
+          ],
+          "expression": "COALESCE(\"libraryPath\", \"originalPath\")",
           "using": "btree",
           "unique": false,
           "synchronize": true
@@ -62156,6 +62181,131 @@
             "assetId"
           ],
           "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "duplicate_review_summary",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "duplicateId",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "memberKey",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "same",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "suggestable",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "removeCount",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "bigint",
+          "primary": false,
+          "name": "removeBytes",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 64,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "computedAt",
+          "tableName": "duplicate_review_summary",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "duplicate_review_summary_ownerId_idx",
+          "definition": "CREATE INDEX \"duplicate_review_summary_ownerId_idx\" ON public.duplicate_review_summary USING btree (\"ownerId\")",
+          "tableName": "duplicate_review_summary",
+          "columnNames": [
+            "ownerId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "duplicate_review_summary_pkey",
+          "definition": "PRIMARY KEY (\"ownerId\", \"duplicateId\")",
+          "tableName": "duplicate_review_summary",
+          "columnNames": [
+            "ownerId",
+            "duplicateId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "duplicate_review_summary_ownerId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "duplicate_review_summary",
+          "columnNames": [
+            "ownerId"
+          ],
+          "referenceTableName": "user",
           "referenceColumnNames": [
             "id"
           ],
