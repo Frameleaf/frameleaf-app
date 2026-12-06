@@ -1,11 +1,13 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Kysely, sql } from 'kysely';
+import { Kysely, RawBuilder, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { ICloudConfig } from 'src/dtos/icloud-sync.dto.js';
 import { AlbumKind, AlbumUserRole, AssetOrder } from 'src/enum.js';
 import { AlbumOrderRepository } from 'src/repositories/album-order.repository.js';
 import { AlbumRepository, lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 import { DB } from 'src/schema/index.js';
+import { nsfwAssetIdExists } from 'src/utils/database.js';
+import { isNotLocked } from 'src/utils/locked.js';
 
 export type AlbumSyncState = {
   sourceName?: string;
@@ -16,8 +18,15 @@ export type AlbumSyncState = {
   appliedSortOrder?: number | null;
   appliedOrder?: string;
   appliedCustomOrder?: boolean;
-  appliedPositions?: string;
   appliedCover?: string | null;
+  /** asset id → the position we last wrote from iCloud */
+  appliedPositions?: Record<string, number>;
+  /** the iCloud photo order the positions were written from, to skip unchanged albums */
+  appliedInputs?: string;
+  /** values the user owns: they changed them in Frameleaf, or had before iCloud's were first applied */
+  userKept?: string[];
+  /** iCloud's look has been applied (or the album was created) since FL-1952 */
+  presented?: boolean;
   suppressed?: boolean;
 };
 type Presentation = {
@@ -101,6 +110,12 @@ export function iCloudPresentation(fields: unknown, rank: number, cover: string 
     ...(cover && { albumThumbnailAssetId: cover }),
   };
 }
+const presentationDefaults: Presentation = {
+  sortOrder: null,
+  order: AssetOrder.Desc,
+  isCustomOrder: false,
+  albumThumbnailAssetId: null,
+};
 const presentationKeys = [
   ['sortOrder', 'appliedSortOrder'],
   ['order', 'appliedOrder'],
@@ -108,8 +123,9 @@ const presentationKeys = [
   ['albumThumbnailAssetId', 'appliedCover'],
 ] as const;
 /**
- * Same rule as `mergeICloudAlbum`: a value follows iCloud while the album still has the value we last applied (or
- * we never applied one); once the user changes it in Frameleaf, theirs stays.
+ * Same rule as `mergeICloudAlbum`: a value follows iCloud while the album still has the value we last applied;
+ * once the user changes it in Frameleaf, theirs stays for good. An album mirrored before FL-1952 has no applied
+ * values yet: one still at Frameleaf's default takes iCloud's, any other value is the user's.
  */
 export function mergeICloudPresentation(
   current: Presentation,
@@ -117,16 +133,29 @@ export function mergeICloudPresentation(
   previous: AlbumSyncState,
 ) {
   const changes: Partial<Presentation> = {};
-  const state: AlbumSyncState = { ...previous };
+  const kept = new Set(previous.userKept);
+  const legacy = previous.presented === undefined && previous.appliedName !== undefined;
+  const state: AlbumSyncState = { ...previous, presented: true };
   for (const [key, applied] of presentationKeys) {
     const value = incoming[key];
-    if (value === undefined || (previous[applied] !== undefined && current[key] !== previous[applied])) {
+    if (value === undefined || kept.has(key)) {
+      continue;
+    }
+    const userChanged =
+      previous[applied] === undefined
+        ? legacy && current[key] !== presentationDefaults[key]
+        : current[key] !== previous[applied];
+    if (userChanged) {
+      kept.add(key);
       continue;
     }
     if (current[key] !== value) {
       (changes as Record<string, unknown>)[key] = value;
     }
     (state as Record<string, unknown>)[applied] = value;
+  }
+  if (kept.size > 0) {
+    state.userKept = [...kept].toSorted();
   }
   return { changes, state };
 }
@@ -175,6 +204,7 @@ export class ICloudAlbumRepository {
             sourceParentId: row.parentSourceId,
             appliedName: row.name,
             appliedParentId: parentId,
+            presented: false,
           });
           continue;
         }
@@ -197,7 +227,7 @@ export class ICloudAlbumRepository {
           await new AlbumRepository(db).reparentIn(db, row.albumId, merged.parentId);
           if (merged.parentId) await this.promoteToCollection(db, merged.parentId);
         }
-        await this.saveState(db, row, merged.state);
+        await this.saveState(db, row, { ...row.source._sync, ...merged.state });
       }
       if (rows.length === budget) {
         return false;
@@ -220,20 +250,32 @@ export class ICloudAlbumRepository {
     });
   }
   /** FL-1952: iCloud's album order among siblings, sort, photo order and cover, once every membership is in place. */
-  // ponytail: every mirrored album each finished reconcile; select only changed albums if a library has thousands
+  // ponytail: one statement over every mirrored album each finished reconcile, inside the album hierarchy lock;
+  // photo positions are only rewritten for manual albums whose iCloud order changed. Track changed albums if it shows.
   private async presentation(db: Kysely<DB>, connectionId: string, ownerId: string, config: ICloudConfig) {
-    const relation = sql`JOIN public.icloud_record r ON r."connectionId"=m."connectionId" AND r."libraryKey"=m."libraryKey"
-      AND r."recordId"=m."sourceAssetId" || '-IN-' || m."sourceAlbumId" AND NOT r.deleted`;
+    const members = (album: RawBuilder<unknown>, source: RawBuilder<unknown>, sourceId: RawBuilder<unknown>) =>
+      sql`public.icloud_membership m JOIN public.icloud_record r ON r."connectionId"=m."connectionId"
+        AND r."libraryKey"=m."libraryKey" AND r."recordId"=m."sourceAssetId" || '-IN-' || m."sourceAlbumId" AND NOT r.deleted
+        WHERE m."connectionId"=${connectionId}::uuid AND m."libraryKey"=${source} AND m."sourceAlbumId"=${sourceId}
+          AND m."sourcePresent" AND m."albumId"=${album} AND m."assetId" IS NOT NULL`;
+    const listed = members(sql`s."albumId"`, sql`s."libraryKey"`, sql`s."sourceId"`);
+    // someone besides the owner sees the album (as `isSharedAlbum` in cover-references), so no sensitive cover
+    const shared = sql`(a.kind='space' OR EXISTS(SELECT 1 FROM album_user o WHERE o."albumId"=a.id AND o.role<>'owner')
+      OR EXISTS(SELECT 1 FROM shared_space_album l WHERE l."linkedAlbumId"=a.id)
+      OR EXISTS(SELECT 1 FROM shared_link k WHERE k."albumId"=a.id))`;
     const { rows } = await sql<
-      SourceAlbum & Presentation & { albumId: string; rank: number; cover: string | null }
+      SourceAlbum & Presentation & { albumId: string; rank: number; cover: string | null; inputs: string | null }
     >`SELECT s.*,a."sortOrder",a."order",a."isCustomOrder",a."albumThumbnailAssetId",
         (row_number() OVER (PARTITION BY s."libraryKey",s."parentSourceId"
           ORDER BY (s.source#>>'{fields,position,value}')::float8 NULLS LAST,s."sourceId") - 1)::int AS rank,
-        (SELECT m."assetId" FROM public.icloud_membership m ${relation}
-          JOIN asset x ON x.id=m."assetId" AND x."deletedAt" IS NULL
-          WHERE m."connectionId"=s."connectionId" AND m."libraryKey"=s."libraryKey" AND m."sourceAlbumId"=s."sourceId"
-            AND m."sourcePresent" AND m."albumId"=s."albumId" AND r.fields#>>'{isKeyAsset,value}' IN ('1','true')
-          ORDER BY m."sourceAssetId" LIMIT 1) AS cover
+        (SELECT m."assetId" FROM ${listed}
+          AND r.fields#>>'{isKeyAsset,value}' IN ('1','true')
+          AND EXISTS(SELECT 1 FROM asset x WHERE x.id=m."assetId" AND x."deletedAt" IS NULL AND ${isNotLocked('x')}
+            AND (NOT ${nsfwAssetIdExists(sql`x.id`)} OR NOT ${shared}))
+          ORDER BY m."sourceAssetId" LIMIT 1) AS cover,
+        CASE WHEN s.source#>>'{fields,sortType,value}'='0' THEN (SELECT md5(string_agg(m."assetId"::text || ':'
+          || coalesce(r.fields#>>'{position,value}',''),',' ORDER BY m."assetId",r.fields#>>'{position,value}')) FROM ${listed})
+        END AS inputs
       FROM public.icloud_album s JOIN album a ON a.id=s."albumId" AND a."deletedAt" IS NULL
       JOIN album_user u ON u."albumId"=a.id AND u."userId"=${ownerId}::uuid AND u.role='owner'
       WHERE s."connectionId"=${connectionId}::uuid AND s."libraryKey"<>'' AND NOT s.deleted
@@ -246,38 +288,44 @@ export class ICloudAlbumRepository {
         row.source._sync ?? {},
       );
       if (Object.keys(changes).length > 0) {
-        await sql`UPDATE album SET "sortOrder"=${changes.sortOrder === undefined ? sql`"sortOrder"` : sql`${changes.sortOrder}::int`},
+        await sql`UPDATE album SET "sortOrder"=${changes.sortOrder === undefined ? sql`"sortOrder"` : sql`${changes.sortOrder}::float8`},
           "order"=${changes.order ?? sql`"order"`},
           "isCustomOrder"=${changes.isCustomOrder ?? sql`"isCustomOrder"`},
           "albumThumbnailAssetId"=${changes.albumThumbnailAssetId === undefined ? sql`"albumThumbnailAssetId"` : sql`${changes.albumThumbnailAssetId}::uuid`}
           WHERE id=${row.albumId}::uuid`.execute(db);
       }
-      // A manual album takes iCloud's photo order while it is still in the custom order we set and the user has not
-      // reordered it since (the positions still match what we last wrote).
+      // A manual album takes iCloud's photo order while it is in the custom order we set, when iCloud's order or
+      // photos changed, unless the user has moved one of the photos we placed.
       const custom = { ...row, ...changes }.isCustomOrder;
-      if (fieldNumber(fields, 'sortType') === 0 && custom && state.appliedCustomOrder === true) {
-        const digest = () =>
-          sql<{
-            digest: string | null;
-          }>`SELECT md5(string_agg(aa."assetId"::text || ':' || aa.position::text, ',' ORDER BY aa."assetId"))
-            AS digest FROM album_asset aa JOIN public.icloud_membership m ON m."albumId"=aa."albumId" AND m."assetId"=aa."assetId"
-              AND m."connectionId"=${connectionId}::uuid AND m."libraryKey"=${row.libraryKey} AND m."sourceAlbumId"=${row.sourceId}
-              AND m."sourcePresent"
-            WHERE aa."albumId"=${row.albumId}::uuid AND aa.position IS NOT NULL`
-            .execute(db)
-            .then(({ rows }) => rows[0]?.digest ?? '');
-        // ponytail: a photo another path placed between two syncs reads as a user reorder; per-photo applied
-        // positions would tell them apart
-        if (state.appliedPositions === undefined || (await digest()) === state.appliedPositions) {
-          await sql`UPDATE album_asset aa SET position=(r.fields#>>'{position,value}')::float8
-            FROM public.icloud_membership m ${relation}
-            WHERE m."connectionId"=${connectionId}::uuid AND m."libraryKey"=${row.libraryKey} AND m."sourceAlbumId"=${row.sourceId}
-              AND m."sourcePresent" AND m."albumId"=aa."albumId" AND m."assetId"=aa."assetId" AND aa."albumId"=${row.albumId}::uuid
-              AND jsonb_typeof(r.fields#>'{position,value}')='number'
-              AND aa.position IS DISTINCT FROM (r.fields#>>'{position,value}')::float8`.execute(db);
+      const kept = new Set(state.userKept);
+      if (
+        row.inputs !== null &&
+        custom &&
+        state.appliedCustomOrder === true &&
+        !kept.has('positions') &&
+        (row.inputs !== state.appliedInputs || changes.isCustomOrder !== undefined)
+      ) {
+        const placed = state.appliedPositions ?? {};
+        const moved = await sql`SELECT 1 FROM album_asset aa WHERE aa."albumId"=${row.albumId}::uuid
+          AND ${placed}::jsonb ? aa."assetId"::text
+          AND aa.position IS DISTINCT FROM (${placed}::jsonb->>aa."assetId"::text)::float8 LIMIT 1`.execute(db);
+        if (moved.rows.length > 0) {
+          state.userKept = [...kept.add('positions')].toSorted();
+        } else {
+          const own = members(sql`aa."albumId"`, sql`${row.libraryKey}`, sql`${row.sourceId}`);
+          await sql`UPDATE album_asset aa SET position=(r.fields#>>'{position,value}')::float8 FROM ${own}
+            AND m."assetId"=aa."assetId" AND aa."albumId"=${row.albumId}::uuid
+            AND jsonb_typeof(r.fields#>'{position,value}')='number'
+            AND aa.position IS DISTINCT FROM (r.fields#>>'{position,value}')::float8`.execute(db);
           // photos without an iCloud place (added in Frameleaf) go after iCloud's
           await new AlbumOrderRepository(db).placeUnplaced(row.albumId, (changes.order ?? row.order) as AssetOrder, db);
-          state.appliedPositions = await digest();
+          // ponytail: one entry a photo in the album's sync state; fine for albums of thousands
+          state.appliedPositions = await sql<{ placed: Record<string, number> | null }>`
+            SELECT jsonb_object_agg(aa."assetId"::text,aa.position) AS placed FROM album_asset aa, ${own}
+              AND m."assetId"=aa."assetId" AND aa."albumId"=${row.albumId}::uuid AND jsonb_typeof(r.fields#>'{position,value}')='number'`
+            .execute(db)
+            .then(({ rows }) => rows[0]?.placed ?? {});
+          state.appliedInputs = row.inputs;
         }
       }
       if (JSON.stringify(state) !== JSON.stringify(row.source._sync ?? {})) {

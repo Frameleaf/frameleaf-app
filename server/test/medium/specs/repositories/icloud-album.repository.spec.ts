@@ -421,14 +421,24 @@ describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => 
       albumThumbnailAssetId: first1,
     });
 
-    // the user picks a cover and reorders: iCloud's next changes leave both alone
-    await sql`UPDATE album SET "albumThumbnailAssetId"=${third}::uuid WHERE id=${albumId}::uuid`.execute(db);
-    await sql`UPDATE album_asset SET position=-position WHERE "albumId"=${albumId}::uuid`.execute(db);
-    await relation('two', 256, true);
+    // iCloud drops a photo and reorders: the album still follows (a removal is not a user reorder)
+    await sql`UPDATE public.icloud_membership SET "sourcePresent"=false WHERE "connectionId"=${context.connectionId}::uuid
+      AND "sourceAssetId"='three'`.execute(db);
+    await sql`INSERT INTO public.icloud_checkpoint("connectionId",scope,complete,"snapshotId")
+      VALUES(${context.connectionId}::uuid,'memberships:private:album',true,${randomUUID()}::uuid)`.execute(db);
+    await relation('two', 100);
     await finish(context);
-    expect(await photos()).toEqual([third, second, first1]);
+    expect(await photos()).toEqual([second, first1]);
+
+    // the user picks a cover and reorders: iCloud's next changes leave both alone
+    await sql`UPDATE album SET "albumThumbnailAssetId"=${second}::uuid WHERE id=${albumId}::uuid`.execute(db);
+    await sql`UPDATE album_asset SET position=-position WHERE "albumId"=${albumId}::uuid`.execute(db);
+    await relation('one', 50, true);
+    await relation('two', 10);
+    await finish(context);
+    expect(await photos()).toEqual([first1, second]);
     expect(await first(sql`SELECT "albumThumbnailAssetId" FROM album WHERE id=${albumId}::uuid`)).toEqual({
-      albumThumbnailAssetId: third,
+      albumThumbnailAssetId: second,
     });
   });
 });
