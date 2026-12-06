@@ -206,6 +206,29 @@ describe('parseSearchInput', () => {
   });
 });
 
+describe('category: operator (FL-874)', () => {
+  const catalog = { ...emptyPaletteCatalog(), categories: [{ id: 'c-family', name: 'Family' }] };
+
+  it('matches anyone in the category, and excluded, nobody from it', () => {
+    expect(parseSearchInput('category:family lake', catalog).filter).toEqual({
+      personCategoryIds: { any: ['c-family'] },
+    });
+    expect(parseSearchInput('-category:Family', catalog).filter).toEqual({
+      personCategoryIds: { none: ['c-family'] },
+    });
+  });
+
+  it('stays as text for a category the person does not have', () => {
+    expect(parseSearchInput('category:Work', catalog)).toMatchObject({ text: 'category:Work', filter: {} });
+  });
+
+  it('reads back from a query as the same chip, and the filter accepts the field', () => {
+    const query = { ...emptyDiscoveryQuery(), filter: { personCategoryIds: { any: ['c-family'] } } };
+    expect(isDiscoveryFilter(query.filter)).toBe(true);
+    expect(typedTokensFromQuery(query, catalog).tokens).toEqual(['category:Family']);
+  });
+});
+
 describe('albums: operator (FL-976)', () => {
   it('becomes an at-least album count', () => {
     expect(parseSearchInput('albums:2 lake').filter).toEqual({ albumCount: { gte: 2 } });
@@ -305,7 +328,7 @@ describe('suggestSearchTokens', () => {
   it('keeps the exclusion and offers operators for a typed key', () => {
     expect(suggestSearchTokens('-ja', catalog)[0].insert).toBe('-person:Jamie ');
     const operators = suggestSearchTokens('ca', catalog).filter((item) => item.kind === 'operator');
-    expect(operators.map((item) => item.insert)).toEqual(['camera:']);
+    expect(operators.map((item) => item.insert)).toEqual(['camera:', 'category:']);
   });
 
   it('suggests nothing for an empty word', () => {

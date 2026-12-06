@@ -6,6 +6,7 @@
   import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import BirthdayDialog from '$lib/components/frameleaf/people/BirthdayDialog.svelte';
+  import ManageCategoriesDialog from '$lib/components/frameleaf/people/ManageCategoriesDialog.svelte';
   import MergePeopleDialog from '$lib/components/frameleaf/people/MergePeopleDialog.svelte';
   import MergeSuggestionBanner from '$lib/components/frameleaf/people/MergeSuggestionBanner.svelte';
   import MixedPersonBanner from '$lib/components/frameleaf/people/MixedPersonBanner.svelte';
@@ -14,6 +15,7 @@
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { QueryParameter } from '$lib/constants';
   import { faceRecognitionWork, tonightLabel } from '$lib/frameleaf/background-work';
+  import { categoryColour, personCategories, refreshPersonCategories } from '$lib/frameleaf/person-categories.svelte';
   import { filterPeopleByName, isUnnamedPerson, sortPeopleForGrid, type PeopleGridSort } from '$lib/frameleaf/people';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -57,6 +59,8 @@
     mdiAccountSearchOutline,
     mdiEyeOffOutline,
     mdiEyeOutline,
+    mdiPencilOutline,
+    mdiTagMultipleOutline,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -166,7 +170,52 @@
 
   const hiddenCount = $derived(people.filter((person) => person.isHidden).length);
   const visible = $derived(people.filter((person) => showHidden || !person.isHidden));
-  const cards = $derived(sortPeopleForGrid(filterPeopleByName(visible, search), sort));
+  /** FL-874: the categories picked above the grid; none means everyone, more than one means any of them. */
+  let picked: string[] = $state([]);
+  let editCategoriesOpen = $state(false);
+  // a category deleted since it was picked (here, or by a save that failed part way) no longer narrows
+  const chosenCategories = $derived(
+    picked.filter((id) => personCategories.list.some((category) => category.id === id)),
+  );
+  const inChosen = (person: PeopleListItemDto) =>
+    chosenCategories.length === 0 || chosenCategories.some((id) => person.categoryIds?.includes(id));
+  const categoryCounts = $derived(
+    new Map(
+      personCategories.list.map((category) => [
+        category.id,
+        visible.filter((person) => person.categoryIds?.includes(category.id)).length,
+      ]),
+    ),
+  );
+  /** The picked categories hold nobody shown, so an empty grid is theirs, not the name search's. */
+  const chosenCategoriesEmpty = $derived(
+    chosenCategories.length > 0 && visible.length > 0 && visible.every((person) => !inChosen(person)),
+  );
+  /** Deleting a category takes it off people; nobody else changes. */
+  const dropDeletedCategories = (removed: string[]) => {
+    if (removed.length === 0) {
+      return;
+    }
+    people = people.map((person) =>
+      person.categoryIds?.some((id) => removed.includes(id))
+        ? { ...person, categoryIds: person.categoryIds.filter((id) => !removed.includes(id)) }
+        : person,
+    );
+  };
+  const toggleCategory = (id: string) => {
+    picked = chosenCategories.includes(id)
+      ? chosenCategories.filter((other) => other !== id)
+      : [...chosenCategories, id];
+  };
+  const cards = $derived(
+    sortPeopleForGrid(
+      filterPeopleByName(
+        visible.filter((person) => inChosen(person)),
+        search,
+      ),
+      sort,
+    ),
+  );
   /** FL-1412 (M13): nobody at all, so nothing to find, sort or hide: the page is its empty state. */
   const nobody = $derived(!nextPage && people.length === 0);
   const summary = $derived(
@@ -345,6 +394,8 @@
       handlePromiseError(loadSplitSuggestions());
     }
     handlePromiseError(loadLibrarySize());
+    // FL-874: the chips wait for the categories; a page without them still works
+    refreshPersonCategories().catch(() => {});
 
     return websocketEvents.on('on_person_thumbnail', (personId: string) => {
       for (const person of people) {
@@ -753,6 +804,31 @@
         </FrameleafButton>
       </div>
     </header>
+    {#if !nobody && personCategories.loaded}
+      <!-- FL-874: the prototype's `CategoryChips` (QuickWinsJanMar.jsx). With every category deleted,
+           Edit categories stays so one can be made again. -->
+      <div class="pl-categories" role="group" aria-label={$t('frameleaf_person_categories_show')}>
+        {#if personCategories.list.length > 0}
+          <FrameleafButton pressed={chosenCategories.length === 0} onclick={() => (picked = [])}>
+            {$t('frameleaf_person_categories_everyone')}
+          </FrameleafButton>
+          {#each personCategories.list as category, index (category.id)}
+            <FrameleafButton
+              pressed={chosenCategories.includes(category.id)}
+              onclick={() => toggleCategory(category.id)}
+            >
+              <span class="pl-dot" style:background={categoryColour(category, index)} aria-hidden="true"></span>
+              {category.name}
+              <small class="pl-chip-count">{(categoryCounts.get(category.id) ?? 0).toLocaleString($locale)}</small>
+            </FrameleafButton>
+          {/each}
+        {/if}
+        <FrameleafButton onclick={() => (editCategoriesOpen = true)}>
+          <Icon icon={mdiPencilOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+          {$t('frameleaf_person_categories_edit')}
+        </FrameleafButton>
+      </div>
+    {/if}
     {#if facesOff}
       <!-- FL-1408: nothing is being compared while face recognition is off, so nothing is asked. -->
     {:else if mergeSuggestions.length > 0}
@@ -815,6 +891,9 @@
           ? { label: $t('frameleaf_activity_work_settings'), href: commandCenterUrl('processing', 'queues') }
           : undefined}
       />
+    {:else if !nextPage && chosenCategoriesEmpty}
+      <!-- the picked categories hold nobody shown; with members there, it is the name that matched nobody -->
+      <EmptyState icon={mdiTagMultipleOutline} message={$t('frameleaf_person_categories_nobody')} />
     {:else if !nextPage && search.trim()}
       <EmptyState icon={mdiAccountSearchOutline} message={$t('frameleaf_people_no_match')} />
     {:else if !nextPage && hiddenCount > 0}
@@ -829,6 +908,16 @@
     {/if}
   </section>
 </UserPageLayout>
+
+<ManageCategoriesDialog
+  bind:open={editCategoriesOpen}
+  people={visible}
+  onSaved={(_, removed) => {
+    dropDeletedCategories(removed);
+    announce($t('frameleaf_person_categories_saved'));
+  }}
+  onPartlySaved={dropDeletedCategories}
+/>
 
 {#if dialog?.type === 'merge'}
   <MergePeopleDialog
@@ -913,6 +1002,28 @@
   .pl-toolbar select:focus-visible {
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);
+  }
+  /* FL-874: quick-wins.css `.qw-chips`, `.qw-dot`, `.qw-chip-count`. */
+  .pl-categories {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-2);
+    margin-bottom: var(--fl-space-3);
+  }
+  .pl-categories :global(button) {
+    gap: var(--fl-space-2);
+  }
+  .pl-dot {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+  .pl-chip-count {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
   }
   .pl-page {
     display: flex;

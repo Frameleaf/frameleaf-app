@@ -274,6 +274,32 @@
 
   const flagValue = (field: string) => equalityControlValue(filter[field], (value) => typeof value === 'boolean');
 
+  /**
+   * FL-874: "People in category" picks one of the viewer's own categories (`personCategoryIds.any`).
+   * Any richer condition (several, all of, none of) reads as custom and is cleared from its chip.
+   */
+  const categoryValue = $derived.by(() => {
+    const condition = filter.personCategoryIds as SetCondition | undefined;
+    if (!condition) {
+      return '';
+    }
+    const keys = Object.keys(condition).filter((key) => (condition as Record<string, unknown>)[key] !== undefined);
+    const ids = condition.any;
+    return keys.length === 1 && Array.isArray(ids) && ids.length === 1 ? ids[0] : CUSTOM_CONDITION;
+  });
+  const categoryOptions = $derived<ComboBoxOption[]>([
+    asOption('', $t('frameleaf_person_categories_any')),
+    ...(categoryValue === CUSTOM_CONDITION
+      ? [asOption(CUSTOM_CONDITION, $t('frameleaf_search_custom_condition'))]
+      : []),
+    ...(options.personCategories ?? []).map((category) => asOption(category.id, category.name)),
+    ...(categoryValue &&
+    categoryValue !== CUSTOM_CONDITION &&
+    (options.personCategories ?? []).every((category) => category.id !== categoryValue)
+      ? [asOption(categoryValue, $t('frameleaf_person_categories_title'))]
+      : []),
+  ]);
+
   const onFlag = (field: string) => (option: ComboBoxOption | undefined) => {
     const value = option?.value ?? '';
     if (value === CUSTOM_CONDITION) {
@@ -319,6 +345,24 @@
       people={options.people}
       onChange={setCondition}
     />
+
+    <!-- FL-874: shown once the account has a category, or while a link carries one to remove -->
+    {#if (options.personCategories ?? []).length > 0 || filter.personCategoryIds}
+      <section class="filter-section" data-section="people">
+        <Picker
+          label={$t('frameleaf_person_categories_in')}
+          options={categoryOptions}
+          selectedOption={categoryOptions.find((option) => option.value === categoryValue)}
+          onSelect={(option) => {
+            const value = option?.value ?? '';
+            if (value === CUSTOM_CONDITION) {
+              return;
+            }
+            setCondition('personCategoryIds', value ? { any: [value] } : null);
+          }}
+        />
+      </section>
+    {/if}
 
     <!-- FL-58: shown once the account has a pet, or while a link carries a pet condition to remove -->
     {#if options.pets.length > 0 || filter.petIds}

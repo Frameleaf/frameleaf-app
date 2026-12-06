@@ -279,6 +279,7 @@ export const isEnrichmentFilter = (value: unknown): value is ImageEnrichmentFilt
 const FIELD_LABEL_KEYS: Record<string, Translations> = {
   personIds: 'people',
   petIds: 'frameleaf_pets_title',
+  personCategoryIds: 'frameleaf_person_categories_in',
   tagIds: 'tags',
   albumIds: 'albums',
   landmarkIds: 'frameleaf_landmarks_title',
@@ -338,7 +339,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
 const DATE_FIELDS = new Set(['takenAt', 'localDateTime', 'createdAt', 'updatedAt', 'trashedAt']);
-const SET_FIELDS = new Set(['personIds', 'petIds', 'tagIds', 'albumIds', 'landmarkIds', 'namedPlaceIds']);
+const SET_FIELDS = new Set([
+  'personIds',
+  'personCategoryIds',
+  'petIds',
+  'tagIds',
+  'albumIds',
+  'landmarkIds',
+  'namedPlaceIds',
+]);
 
 const formatDay = (value: unknown, locale: string) => {
   const day = typeof value === 'string' ? value : '';

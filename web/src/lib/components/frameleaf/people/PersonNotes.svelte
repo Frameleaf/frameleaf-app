@@ -34,9 +34,11 @@
       ? $t('frameleaf_person_notes_label', { values: { person: person.name } })
       : $t('frameleaf_person_notes_title'),
   );
-  // Another person, or the same one read again, starts from what is saved.
+  // Another person starts from what is saved; the same person saved again elsewhere (a category tick)
+  // keeps an open note as it is.
+  const personId = $derived(person.id);
   $effect(() => {
-    void person.id;
+    void personId;
     editing = false;
     saved = undefined;
   });
@@ -56,11 +58,14 @@
     saved = undefined;
     try {
       const notes = draft.trim() ? draft : null;
-      const updated = await updatePerson({ id, personUpdateDto: { notes } });
-      eventManager.emit('PersonUpdate', updated);
+      const response = await updatePerson({ id, personUpdateDto: { notes } });
       if (!alive || person.id !== id) {
+        eventManager.emit('PersonUpdate', response);
         return;
       }
+      // a category ticked while the note was saving is newer than the categories this answer carries
+      const updated = { ...response, categoryIds: person.categoryIds ?? response.categoryIds };
+      eventManager.emit('PersonUpdate', updated);
       onPersonChange?.(updated);
       editing = false;
       saved = {
@@ -130,17 +135,15 @@
 {/if}
 
 <style>
-  /* The prototype's quick-wins.css `.qw-about*` and `.qw-note*`; the side gutter is the person header's. */
+  /* The prototype's quick-wins.css `.qw-about-card` and `.qw-note*`; `PersonAbout` places it. */
   .notes {
-    /* The header's band overlaps the next section by about 12px, so 36px leaves the prototype's 24px. */
-    padding: var(--fl-space-10) calc(var(--fl-space-2) + var(--fl-page-inline)) var(--fl-space-2);
-    background: var(--fl-canvas);
+    display: grid;
+    min-width: 0;
   }
   .card {
     display: grid;
     align-content: start;
     gap: var(--fl-space-3);
-    max-width: 880px;
     padding: var(--fl-space-5) var(--fl-space-6);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
