@@ -2,6 +2,7 @@ import { Kysely, RawBuilder, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { AlbumKind, JobName } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ICloudMetadataRepository } from 'src/repositories/icloud-metadata.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -681,6 +682,38 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
         overridden: [],
       });
       expect(jobs.queueAll).not.toHaveBeenCalled();
+    });
+  });
+
+  // FL-1957: the asset info read of who added a Shared Library photo
+  describe('iCloud Shared Library contributors (FL-1957)', () => {
+    const contributorsOf = (assetId: string, ownerId: string) =>
+      new AssetRepository(db).getICloudContributors(assetId, ownerId);
+    const library = (connectionId: string, area: string, zoneName: string, ownerRecordName: string) =>
+      sql`INSERT INTO public.icloud_record("connectionId","libraryKey","recordId","recordType",fields)
+        VALUES(${connectionId}::uuid,'',${randomUUID()},'Library',${{ area, zoneID: { zoneName, ownerRecordName } }}::jsonb)`.execute(
+        db,
+      );
+
+    it("reads the contributors, parsed or raw, and the account's own id", async () => {
+      const { connectionId, ownerId, assetId, resourceId } = await setup();
+      expect(await contributorsOf(assetId, ownerId)).toBeUndefined();
+
+      // synced before the list was parsed: only the raw CPLAsset field
+      const raw = { type: 'REFERENCE_LIST', value: [{ recordName: '_partner' }] };
+      await sourceUpdate(resourceId, { assetFields: { contributors: raw } });
+      await library(connectionId, 'private', 'PrimarySync', '_me');
+      await library(connectionId, 'shared', 'SharedSync-1', '_partner');
+      expect(await contributorsOf(assetId, ownerId)).toEqual({
+        parsed: null,
+        asset: raw,
+        master: null,
+        account: '_me',
+      });
+
+      await sourceUpdate(resourceId, { contributors: ['_me', '_partner'] });
+      expect(await contributorsOf(assetId, ownerId)).toMatchObject({ parsed: ['_me', '_partner'], account: '_me' });
+      expect(await contributorsOf(assetId, randomUUID())).toBeUndefined();
     });
   });
 

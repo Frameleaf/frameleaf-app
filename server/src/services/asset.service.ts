@@ -84,6 +84,7 @@ import { EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
 import { EditOperationEdit } from 'src/utils/edit-operation.js';
 import { fontFactsFromName, isBrowserFont } from 'src/utils/font-file.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { iCloudAddedBy, iCloudContributors } from 'src/utils/icloud-records.js';
 import { withPlainCopy } from 'src/utils/locked-read.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { getLockedOwnerId, isLockedRow } from 'src/utils/locked.js';
@@ -233,6 +234,21 @@ export class AssetService extends BaseService {
     const data = await this.readAsset(auth, id);
     if (!data) {
       throw new BadRequestException('Asset not found');
+    }
+    // FL-1957: who added the owner's iCloud Shared Library photo; only the connected account can be named. Here only,
+    // not in the batch read: one indexed lookup for the photo being viewed.
+    if (!auth.sharedLink && 'ownerId' in data && data.ownerId === auth.user.id) {
+      const shared = await this.assetRepository.getICloudContributors(id, auth.user.id);
+      if (shared) {
+        // the CPLAsset's list first, else the CPLMaster's, each through the parser so only well-formed ids count
+        const lists = [{ value: shared.parsed }, shared.asset, shared.master].map((contributors) =>
+          iCloudContributors({ contributors }),
+        );
+        const addedBy = iCloudAddedBy(lists.find((list) => list.length > 0) ?? [], shared.account ?? undefined);
+        if (addedBy) {
+          data.icloudAddedBy = addedBy;
+        }
+      }
     }
     return data;
   }

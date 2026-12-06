@@ -51,6 +51,10 @@ describe('DownloadFormatDialog (FL-826)', () => {
       screen.getByText(/Videos download as the original file\..*Several items arrive as one zip file\./),
     ).toBeTruthy();
     expect(screen.getByText(/Your default is High-quality JPEG\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Change the default' })).toHaveAttribute(
+      'href',
+      '/user-settings?area=preferences&section=download-settings',
+    );
 
     // Arrow keys move the choice, as in any group of radio buttons.
     await fireEvent.keyDown(radio(/High-quality JPEG/), { key: 'ArrowDown' });

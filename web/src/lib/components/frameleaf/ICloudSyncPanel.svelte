@@ -1,6 +1,5 @@
 <script lang="ts">
   import { formatDateTime } from '$lib/frameleaf/date-format';
-  import { newRequestKey } from '$lib/frameleaf/request-key';
   import { locale } from '$lib/stores/preferences.store';
   /**
    * iCloud Photos (FL-68), ported from the `ICloudPanel` of the design template's
@@ -44,7 +43,6 @@
     icloudStatusKey,
     icloudStatusTone,
     icloudSummary,
-    icloudWeeklyConsentIsCurrent,
     isActiveRun,
     isLibrarySelected,
     toggleAlbum,
@@ -65,12 +63,10 @@
     controlICloudConnection,
     createICloudConnection,
     disconnectICloudConnection,
-    getAuthStatus,
     getICloudInventory,
     listICloudConnections,
     removeICloudConnection,
     updateICloudConnection,
-    updateICloudIdentityReuseAuthority,
     type ICloudAuthDto,
     type ICloudConnectionResponseDto,
     type ICloudConnectionsResponseDto,
@@ -78,7 +74,7 @@
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheckCircleOutline, mdiChevronRight, mdiClose, mdiCloudOutline } from '@mdi/js';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onMount } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
 
   let { initial }: { initial: ICloudConnectionsResponseDto } = $props();
@@ -96,10 +92,6 @@
   let busy = $state(false);
   let notice = $state('');
   let error = $state('');
-  let weeklyEnabled = $state(false);
-  let weeklyProtected = $state(false);
-  let weeklyGeneration = 0;
-  let weeklyMounted = true;
 
   // Secrets: this component's memory only, for the one request that sends them.
   let appleId = $state('');
@@ -111,21 +103,6 @@
   let signInAgain = $state(false);
 
   const selected = $derived(connections.find(({ id }) => id === selectedId));
-  $effect(() => {
-    // Replacing the same account's user/session presentation also retires a pending choice.
-    const owner = authManager.user;
-    const id = selectedId;
-    weeklyGeneration++;
-    untrack(() => {
-      const current = owner && connections.find((item) => item.id === id)?.identityReuseAuthority;
-      weeklyEnabled = current?.enabled ?? false;
-      weeklyProtected = current?.includeProtected ?? false;
-    });
-  });
-  onDestroy(() => {
-    weeklyMounted = false;
-    weeklyGeneration++;
-  });
   const status = $derived(selected ? icloudStatus(selected) : undefined);
   const controls = $derived(selected ? icloudRunControls(selected) : undefined);
   const step = $derived(selected ? (signInAgain ? 'sign-in' : icloudAuthStep(selected)) : 'sign-in');
@@ -234,72 +211,6 @@
     authError = '';
     clearSecrets();
     void loadInventory();
-  };
-
-  const saveWeeklyAuthority = async () => {
-    if (!selected || busy) {
-      return;
-    }
-    const user = authManager.user;
-    const origin = { ownerId: user.id, connectionId: selectedId, generation: weeklyGeneration };
-    const choice = {
-      enabled: weeklyEnabled,
-      includeProtected: weeklyEnabled && weeklyProtected,
-      requestKey: newRequestKey(),
-    };
-    const current = () =>
-      weeklyMounted &&
-      authManager.user === user &&
-      icloudWeeklyConsentIsCurrent(origin, {
-        ownerId: authManager.user.id,
-        connectionId: selectedId,
-        generation: weeklyGeneration,
-      });
-    busy = true;
-    error = '';
-    try {
-      if (choice.includeProtected) {
-        const status = await getAuthStatus();
-        if (!current()) {
-          return;
-        }
-        if (!status.isElevated) {
-          weeklyEnabled = false;
-          weeklyProtected = false;
-          // Consent is not stored for the PIN detour. Returning requires another explicit choice.
-          await goto(Route.pinPrompt({ continue: page.url.pathname + page.url.search }));
-          return;
-        }
-      }
-      if (!current()) {
-        return;
-      }
-      const authority = await updateICloudIdentityReuseAuthority({
-        id: origin.connectionId,
-        iCloudIdentityReuseAuthorityDto: choice,
-      });
-      if (!current()) {
-        return;
-      }
-      const identityReuseAuthority: NonNullable<ICloudConnectionResponseDto['identityReuseAuthority']> = {
-        ...authority,
-        executionAvailable: false,
-      };
-      connections = connections.map((item) =>
-        item.id === origin.connectionId ? { ...item, identityReuseAuthority } : item,
-      );
-      weeklyEnabled = authority.enabled;
-      weeklyProtected = authority.includeProtected;
-      notice = $t('frameleaf_icloud_weekly_unavailable');
-    } catch (error_) {
-      if (current()) {
-        error = failure(error_);
-      }
-    } finally {
-      if (weeklyMounted) {
-        busy = false;
-      }
-    }
   };
 
   const refresh = () =>
@@ -678,6 +589,7 @@
         <!-- FL-539: "What comes in" as switches, each saying what it does (prototype importing.jsx) -->
         <h3>{$t('frameleaf_icloud_what_comes_in')}</h3>
         <p class="ic-hint">{$t('frameleaf_icloud_what_comes_in_help')}</p>
+        <p class="ic-hint">{$t('frameleaf_icloud_details_come_in')}</p>
         <Row label={$t('frameleaf_icloud_edited')} help={$t('frameleaf_icloud_edited_help')}>
           <Switch
             label={$t('frameleaf_icloud_edited')}
@@ -688,21 +600,6 @@
         </Row>
         <p class="ic-hint">{$t('frameleaf_icloud_hidden_always_locked')}</p>
         <p class="ic-hint">{$t('frameleaf_icloud_external_managed')}</p>
-      </section>
-
-      <section>
-        <h3>{$t('frameleaf_icloud_weekly_title')}</h3>
-        <label class="ic-check">
-          <input type="checkbox" bind:checked={weeklyEnabled} disabled={busy} />
-          {$t('frameleaf_icloud_weekly_consent')}
-        </label>
-        <label class="ic-check">
-          <input type="checkbox" bind:checked={weeklyProtected} disabled={busy || !weeklyEnabled} />
-          {$t('frameleaf_icloud_weekly_protected')}
-        </label>
-        <p class="ic-hint">{$t('frameleaf_icloud_weekly_scope')}</p>
-        <p class="ic-hint">{$t('frameleaf_icloud_weekly_unavailable')}</p>
-        <Button disabled={busy} onclick={saveWeeklyAuthority}>{$t('frameleaf_icloud_weekly_save')}</Button>
       </section>
 
       <section>
@@ -787,6 +684,8 @@
           {$t('frameleaf_icloud_pause')}
         </Button>
       {/if}
+    </div>
+    <div class="ic-toolbar ic-toolbar-more">
       <Button disabled={busy || !controls?.cancel} onclick={() => void control(ICloudControlAction.Cancel)}>
         {$t('frameleaf_icloud_cancel')}
       </Button>
@@ -969,6 +868,9 @@
     gap: var(--fl-space-3);
     padding: var(--fl-space-4) 0;
   }
+  .ic-toolbar-more {
+    padding-top: 0;
+  }
   .ic-toolbar > label {
     flex: 1;
     min-width: 140px;
@@ -1005,7 +907,7 @@
     flex-direction: row;
     align-items: center;
     gap: var(--fl-space-3);
-    margin: var(--fl-space-2) 0;
+    margin: var(--fl-space-3) 0;
     font-size: var(--fl-font-small);
     color: var(--fl-text);
   }

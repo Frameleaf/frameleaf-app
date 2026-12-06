@@ -86,7 +86,6 @@
     mdiLayersOutline,
     mdiMapMarkerOutline,
     mdiMonitor,
-    mdiMovieOpenOutline,
     mdiPause,
     mdiPlayCircleOutline,
     mdiWrenchOutline,
@@ -450,9 +449,6 @@
       text={label('refresh-encoded')}
       onClick={() => run(Actions.TranscodeVideoJob)}
     />
-  {:else if id === 'transcode'}
-    <!-- The template's "Transcode video" queues the same encode job as "Refresh encoded video" (App.jsx:1207-1209). -->
-    <MenuOption icon={mdiMovieOpenOutline} text={label('transcode')} onClick={() => run(Actions.TranscodeVideoJob)} />
   {:else if id === 'tag-people'}
     <MenuOption icon={Actions.TagPeople.icon} text={label('tag-people')} onClick={() => run(Actions.TagPeople)} />
   {:else if id === 'cast'}

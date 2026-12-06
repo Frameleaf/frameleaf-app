@@ -45,6 +45,7 @@ import {
   ICloudRunTrigger,
   ICloudSyncRepository,
   OPEN_RESOURCE_STATUSES,
+  UNSUPPORTED_PAGE,
 } from 'src/repositories/icloud-sync.repository.js';
 import {
   ICloudPage,
@@ -1418,7 +1419,9 @@ export class ICloudSyncService {
             return false;
           }
           if ('unsupported' in answer) {
-            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            // FL-1954: an album page is marked, so run start never keeps it and a bridge upgrade lists it next run
+            const cursor = kind === 'albums' ? UNSUPPORTED_PAGE : null;
+            await this.repository.savePage(current.id, scope, libraryKey, [], cursor, true, db);
             return false;
           }
           if ('error' in answer) {
@@ -1441,7 +1444,7 @@ export class ICloudSyncService {
           encryptedSession = answer.session;
           // Never use a folder's listing from a bridge that doesn't say it filters by folder: it would be the root again.
           if (kind === 'albums' && albumId && response.capabilities?.nestedAlbums !== true) {
-            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            await this.repository.savePage(current.id, scope, libraryKey, [], UNSUPPORTED_PAGE, true, db);
             return false;
           }
           if (kind === 'counts') {
@@ -1523,6 +1526,11 @@ export class ICloudSyncService {
                 response.complete,
                 db,
               );
+              break;
+            }
+            case 'changes': {
+              // FL-1954: albums and what is in them change through the feed, so a full re-listing is weekly
+              await this.repository.saveAlbumChanges(current.id, libraryKey, records, db);
               break;
             }
             // No default

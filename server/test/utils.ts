@@ -545,6 +545,7 @@ export const getMocks = () => {
   mocks.partnerOrigin.getLiveCopyIds.mockResolvedValue([]);
   // FL-786: no hearts on items shared with the viewer unless a test says so
   mocks.asset.getSharedFavoriteIds.mockResolvedValue(new Set());
+  mocks.asset.getICloudContributors.mockResolvedValue(void 0);
   mocks.partnerOrigin.getScopedRecipients.mockResolvedValue([]);
   mocks.partnerOrigin.isInPartnerScope.mockResolvedValue(true);
   mocks.partnerOrigin.shareGeneratedFiles.mockResolvedValue([]);

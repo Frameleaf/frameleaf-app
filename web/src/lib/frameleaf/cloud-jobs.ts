@@ -22,7 +22,7 @@ import { locale } from '$lib/stores/preferences.store';
 export const estimateRange = (low: number, high: number) => `${formatUsd(low)}–${formatUsd(high)}`;
 
 /**
- * The billing basis the dialog shows ("GPU time × $0.0780 per minute + $0.10 start fee × 5
+ * The billing basis the dialog shows ("Processing time × $0.0780 per minute + $0.10 start fee × 5
  * workers"), as values for its translation: the rate per minute, one start fee, and the workers.
  */
 export const billingValues = (

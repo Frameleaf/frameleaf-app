@@ -869,9 +869,31 @@
     if (nextIndex < 0 || nextIndex >= assets.length) {
       return;
     }
-    cursor = { ...cursor, current: assets[nextIndex] };
+    openStackMember(assets[nextIndex]);
+  };
+
+  /**
+   * Opens a stack member from the strip or the arrow keys. FL-1957: the stack's copy lacks single-read fields
+   * (Added by), so the photo is read in full; the answer lands only while that photo is still the one open
+   * (cursor, not a previewed tile), and a failed read keeps the stack's copy.
+   */
+  const openStackMember = (member: AssetResponseDto) => {
+    cursor = { ...cursor, current: member };
     previewStackedAsset = undefined;
-    notifyAssetUpdate?.(cursor.current);
+    notifyAssetUpdate?.(member);
+    void readStackMember(member.id);
+  };
+
+  const readStackMember = async (id: string) => {
+    try {
+      const full = await getAssetInfo({ id });
+      if (viewerAlive && full && cursor.current.id === full.id) {
+        cursor = { ...cursor, current: full };
+        notifyAssetUpdate?.(full);
+      }
+    } catch {
+      // the stack's copy stays on screen
+    }
   };
 
   /**
@@ -2260,11 +2282,7 @@
           <ViewerStackStrip
             {stack}
             asset={cursor.current}
-            onSelect={(stackedAsset) => {
-              cursor = { ...cursor, current: stackedAsset };
-              notifyAssetUpdate?.(stackedAsset);
-              previewStackedAsset = undefined;
-            }}
+            onSelect={openStackMember}
             onPreview={(stackedAsset) => (previewStackedAsset = stackedAsset)}
           />
         </div>

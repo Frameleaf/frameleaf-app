@@ -11,7 +11,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiAlert, mdiArrowRight, mdiCheck, mdiClose, mdiRefresh } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   type Props = {
     next: () => void;
@@ -70,6 +70,21 @@
 
   const required = (folder: string) => folder === 'profile' || folder === 'upload';
 
+  // The folders by what they hold, not by their names on disk (FL-1960).
+  const folderNames: Record<string, Translations> = {
+    'encoded-video': 'frameleaf_maintenance_restore_folder_encoded_video',
+    library: 'frameleaf_maintenance_restore_folder_library',
+    upload: 'frameleaf_maintenance_restore_folder_upload',
+    profile: 'frameleaf_maintenance_restore_folder_profile',
+    thumbs: 'frameleaf_maintenance_restore_folder_thumbs',
+    backups: 'frameleaf_maintenance_restore_folder_backups',
+    exports: 'frameleaf_maintenance_restore_folder_exports',
+  };
+  const folderName = (folder: string) => {
+    const key = Object.hasOwn(folderNames, folder) ? folderNames[folder] : undefined;
+    return key ? $t(key) : folder;
+  };
+
   onMount(() => {
     void reload();
   });
@@ -85,7 +100,7 @@
       {#each detectedInstall.storage as { folder, readable, writable } (folder)}
         <li data-tone={writable ? 'ok' : 'error'}>
           <Icon icon={writable ? mdiCheck : mdiClose} size="18" aria-hidden={true} />
-          <span>{folder} ({getLibraryFolderCheckStatus(writable, readable)})</span>
+          <span>{folderName(folder)} ({getLibraryFolderCheckStatus(writable, readable)})</span>
         </li>
       {/each}
       {#each detectedInstall.storage as { folder, files } (folder)}
@@ -94,9 +109,11 @@
             <Icon icon={files ? mdiCheck : required(folder) ? mdiClose : mdiAlert} size="18" aria-hidden={true} />
             <span>
               {#if files}
-                {$t('maintenance_restore_library_folder_has_files', { values: { folder, count: files } })}
+                {$t('maintenance_restore_library_folder_has_files', {
+                  values: { folder: folderName(folder), count: files },
+                })}
               {:else}
-                {$t('maintenance_restore_library_folder_no_files', { values: { folder } })}
+                {$t('maintenance_restore_library_folder_no_files', { values: { folder: folderName(folder) } })}
               {/if}
               {#if !files}
                 {#if required(folder)}

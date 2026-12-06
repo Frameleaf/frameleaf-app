@@ -105,6 +105,7 @@ describe(ICloudSyncService.name, () => {
     initializeCheckpoint: vi.fn(),
     saveMembershipPage: vi.fn(),
     saveAlbums: vi.fn(),
+    saveAlbumChanges: vi.fn(),
     materialize: vi.fn(),
     materializeEarly: vi.fn(),
     forgetListing: vi.fn(),
@@ -615,7 +616,15 @@ describe(ICloudSyncService.name, () => {
     repository.saveAlbums.mockClear();
     await expect(enumerate(connection)).resolves.toBe(false);
     expect(repository.saveAlbums).not.toHaveBeenCalled();
-    expect(repository.savePage).toHaveBeenCalledWith('connection', 'albums:lib:a', 'lib', [], null, true, undefined);
+    expect(repository.savePage).toHaveBeenCalledWith(
+      'connection',
+      'albums:lib:a',
+      'lib',
+      [],
+      { unsupported: true },
+      true,
+      undefined,
+    );
 
     // an older bridge is never asked for a folder
     transport.inventory.mockClear();
@@ -700,6 +709,50 @@ describe(ICloudSyncService.name, () => {
     transport.inventory.mockReset();
     repository.savePage.mockReset();
     repository.saveAlbums.mockReset();
+    repository.inventory.mockReset();
+  });
+
+  it('on a sync after a full listing asks only the change feed, which carries album changes (FL-1954)', async () => {
+    const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
+    // the album list and every album's photos were listed in full last time: startRun kept their checkpoints
+    const done = new Set<string>();
+    repository.inventory.mockResolvedValue({
+      libraries: [{ id: 'lib', fields: library }],
+      albums: [
+        { id: 'lib:F', libraryId: 'lib', name: 'F', parentId: null, folder: true },
+        { id: 'lib:X', libraryId: 'lib', name: 'X', parentId: 'lib:F', folder: false },
+      ],
+    });
+    repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+      Promise.resolve(scope === 'changes:lib' && !done.has(scope) ? undefined : { complete: true }),
+    );
+    repository.savePage.mockImplementation(
+      (_id: string, scope: string, _lib: string, _r: unknown, _c: unknown, complete: boolean) => {
+        if (complete) {
+          done.add(scope);
+        }
+        return Promise.resolve();
+      },
+    );
+    repository.materialize.mockResolvedValue(true);
+    const changes = [
+      { recordName: 'X', recordType: 'CPLAlbum', fields: { albumNameEnc: { type: 'STRING', value: 'Renamed' } } },
+      { recordName: 'photo-IN-X', recordType: 'CPLContainerRelation', fields: {} },
+      { recordName: 'gone-IN-X', deleted: true, fields: {} },
+    ];
+    transport.inventory.mockResolvedValue({ session: {}, records: changes, complete: true, nextCursor: 'token' });
+    const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
+
+    let passes = 0;
+    while (!(await enumerate(connection))) {
+      expect(++passes).toBeLessThan(10);
+    }
+
+    expect(transport.inventory.mock.calls.map(([request]) => (request as { kind: string }).kind)).toEqual(['changes']);
+    expect(repository.saveAlbumChanges).toHaveBeenCalledWith('connection', 'lib', changes, undefined);
+    transport.inventory.mockReset();
+    repository.savePage.mockReset();
+    repository.saveAlbumChanges.mockReset();
     repository.inventory.mockReset();
   });
 

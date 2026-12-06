@@ -22,7 +22,6 @@
     mdiFolderMoveOutline,
     mdiFolderMultiplePlusOutline,
     mdiFolderPlusOutline,
-    mdiLinkVariant,
     mdiLockOpenVariantOutline,
     mdiLockOutline,
     mdiLogoutVariant,
@@ -254,12 +253,7 @@
     {:else}
       <MenuItem onSelect={() => runFor(album.id, (loaded, album) => loaded.share(album))}>
         <Icon icon={owner ? mdiAccountPlusOutline : mdiAccountMultipleOutline} size="18" aria-hidden={true} />
-        {owner ? $t('share') : $t('frameleaf_albums_members')}
-      </MenuItem>
-    {/if}
-    {#if owner}
-      <MenuItem onSelect={() => runFor(album.id, (loaded, album) => loaded.link(album))}>
-        <Icon icon={mdiLinkVariant} size="18" aria-hidden={true} />{$t('frameleaf_albums_create_link')}
+        {owner ? $t('frameleaf_boards_share_menu') : $t('frameleaf_albums_members')}
       </MenuItem>
     {/if}
     <div class="menu-separator" role="separator"></div>

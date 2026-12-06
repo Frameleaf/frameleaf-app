@@ -193,6 +193,7 @@ export function sensitivityReview(enrichment: AssetImageEnrichmentResponseDto | 
 
 export type InfoDetailRowId =
   | 'filename'
+  | 'added-by'
   | 'path'
   | 'image'
   | 'camera'
@@ -239,6 +240,10 @@ export function infoDetailRows(asset: AssetResponseDto, { isOwner }: { isOwner: 
 
   const rows: (InfoDetailRow | null)[] = [
     asset.originalFileName ? { id: 'filename', value: asset.originalFileName } : null,
+    // FL-1957: who added the owner's iCloud Shared Library photo ('me' or 'other'); iCloud gives no names
+    isOwner && (asset.icloudAddedBy === 'me' || asset.icloudAddedBy === 'other')
+      ? { id: 'added-by', value: asset.icloudAddedBy }
+      : null,
     isOwner && asset.originalPath ? { id: 'path', value: asset.originalPath } : null,
     image ? { id: 'image', value: image } : null,
     cameraLabel(exif) ? { id: 'camera', value: cameraLabel(exif) as string } : null,

@@ -133,7 +133,7 @@ describe('Frameleaf selection bar', () => {
   it('groups the rest of the bulk set in the More menu, including both sensitive actions', async () => {
     const { unmount } = mount();
     await fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    for (const name of ['Stack', 'Tag', 'Change date', 'Archive', 'Lock', 'Refresh metadata']) {
+    for (const name of ['Stack', 'Tag', 'Change date', 'Archive', 'Lock', 'Read the file’s details again']) {
       expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
     }
     unmount();

@@ -43,7 +43,7 @@ describe('SearchSaveDialog', () => {
   it('does not offer lossy saving or workflow creation for spoken words', async () => {
     setup({ ...emptyDiscoveryQuery(), mode: 'speech', text: '“hello world”' });
     expect(
-      screen.getByText('Save Search, Create Workflow and Play on TV are unavailable for spoken words.'),
+      screen.getByText("Spoken-word searches can't be saved, made into a workflow or played on TV."),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Automate this search/ })).not.toBeInTheDocument();
     expect(sdkMock.createAlbum).not.toHaveBeenCalled();

@@ -23,6 +23,7 @@
   import type { AssetResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
+    mdiAccountMultipleOutline,
     mdiAspectRatio,
     mdiCameraIris,
     mdiCameraOutline,
@@ -51,6 +52,7 @@
 
   const ICONS: Record<InfoDetailRowId, string> = {
     filename: mdiFileDocumentOutline,
+    'added-by': mdiAccountMultipleOutline,
     path: mdiFolderOutline,
     image: mdiAspectRatio,
     camera: mdiCameraOutline,
@@ -65,6 +67,7 @@
 
   const LABEL_KEYS: Record<InfoDetailRowId, Translations> = {
     filename: 'frameleaf_info_detail_filename',
+    'added-by': 'frameleaf_info_detail_added_by',
     path: 'frameleaf_info_detail_path',
     image: 'frameleaf_info_detail_image',
     camera: 'frameleaf_info_detail_camera',
@@ -136,6 +139,12 @@
         >
           {row.value}
         </a>
+      {:else if row.id === 'added-by'}
+        <!-- FL-1957 (prototype PR 133): who added it, with where it came from beneath in the quieter text -->
+        <span class="flex flex-col gap-1">
+          {row.value === 'me' ? $t('frameleaf_info_added_by_me') : $t('frameleaf_info_added_by_other')}
+          <small class="text-xs text-gray-500 dark:text-gray-400">{$t('frameleaf_info_added_by_icloud')}</small>
+        </span>
       {:else if row.id === 'bit-depth'}
         {$t('frameleaf_camera_bits_per_sample', { values: { bits: row.value } })}
       {:else}

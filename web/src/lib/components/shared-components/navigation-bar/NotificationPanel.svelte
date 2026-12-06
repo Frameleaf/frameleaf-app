@@ -325,8 +325,8 @@
   .fl-notif-head {
     display: flex;
     align-items: center;
-    gap: 0.625rem;
-    padding: 0.75rem 0.625rem 0.75rem 1rem;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-3) var(--fl-space-3) var(--fl-space-4);
     border-bottom: 1px solid var(--fl-border);
   }
   .fl-notif-head h2 {

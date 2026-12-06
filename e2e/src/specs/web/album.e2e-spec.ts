@@ -522,29 +522,22 @@ test.describe('Album', () => {
 
     // CollectionFormDialog (CollectionHeader.jsx:330-455) edits as well as creates (AL-2).
     let menu = await openActions('Dialogs album');
-    await menu.getByRole('menuitem', { name: 'Edit' }).click();
+    await menu.getByRole('menuitem', { name: 'Edit details…' }).click();
     const edit = page.getByRole('dialog', { name: 'Edit album' });
     await expect(edit.getByLabel('Name')).toHaveValue('Dialogs album');
     await edit.getByLabel('Name').fill('Dialogs album, renamed');
     await edit.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Saved “Dialogs album, renamed”')).toBeVisible();
 
-    // Collections.jsx:349 "Create link" opens the shared-link form, which ends on "Link ready" (AL-7, AL-24).
+    // FL-1960 (B11): no "Create link" beside Share; Share opens the dialog, whose Link tab makes one (AL-7).
     menu = await openActions('Dialogs album, renamed');
-    await menu.getByRole('menuitem', { name: 'Create link' }).click();
-    const link = page.getByRole('dialog', { name: 'Create shared link' });
-    await expect(link.getByRole('switch', { name: /^Show photo details/ })).not.toBeChecked();
-    // Originals carry their EXIF and GPS, so download follows metadata (off and disabled until it is on).
-    const download = link.getByRole('switch', { name: /^Allow download/ });
-    await expect(download).not.toBeChecked();
-    await expect(download).toBeDisabled();
-    await link.getByRole('switch', { name: /^Show photo details/ }).check();
-    await expect(download).toBeEnabled();
-    await link.getByRole('button', { name: 'Create link', exact: true }).click();
-    const ready = page.getByRole('dialog', { name: 'Link ready' });
-    await expect(ready.getByLabel('Link address')).toHaveValue(/\/share\//);
-    await ready.getByRole('button', { name: 'Done' }).click();
-    await expect(ready).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Create link' })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Share…' }).click();
+    const share = page.getByRole('dialog', { name: 'Share album' });
+    await share.getByRole('tab', { name: /^Link/ }).click();
+    await expect(share.getByRole('button', { name: 'Create link', exact: true })).toBeVisible();
+    await share.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(share).toHaveCount(0);
 
     // DeleteDialog (CollectionHeader.jsx:747-786) in place of the legacy prompt (AL-4).
     menu = await openActions('Dialogs album, renamed');

@@ -167,6 +167,35 @@ describe('durable Boards media imports', () => {
     });
     await expect(one.repo.connection(two.auth.user.id, connection.id)).rejects.toThrow('unavailable');
   });
+  it('uses the owner’s sign-in for the site when a download names no connection', async () => {
+    const one = await setup(),
+      two = await setup();
+    const add = (ownerId: string, domains: string[]) =>
+      one.repo.addSiteConnection({
+        id: randomUUID(),
+        ownerId,
+        provider: 'twitter',
+        label: 'X',
+        domains,
+        encryptedSession: 'ciphertext',
+      });
+    await add(two.auth.user.id, ['x.com', 'twitter.com']);
+    const post = 'https://x.com/someone/status/1';
+    const before = await one.repo.inspect(one.auth.user.id, one.auth.apiKey.id, { urls: [post] });
+    expect(before.connectionId).toBeNull();
+
+    const x = await add(one.auth.user.id, ['twitter.com', 'x.com']);
+    await add(one.auth.user.id, ['example.org']);
+    const after = await one.repo.inspect(one.auth.user.id, one.auth.apiKey.id, { urls: [post] });
+    expect(after).toMatchObject({ connectionId: x.id, connectionRevision: x.revision });
+
+    // A download saved before the site was connected picks it up on retry.
+    await db.updateTable('media_import').set({ state: 'failed' }).where('id', '=', before.id).execute();
+    await expect(one.repo.retry(one.auth.user.id, before.id, randomUUID())).resolves.toMatchObject({
+      connectionId: x.id,
+      connectionRevision: x.revision,
+    });
+  });
   it('requires a current job token, live authorization and destination at publication', async () => {
     const { repo, auth, dto, album } = await setup();
     const operation = await repo.create(auth, dto);

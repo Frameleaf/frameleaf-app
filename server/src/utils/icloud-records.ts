@@ -169,6 +169,34 @@ export function iCloudPhotoDetails(fields: unknown): ICloudPhotoDetails | undefi
   };
 }
 
+/**
+ * FL-1957: who added a photo to an iCloud Shared Library. `contributors` is a REFERENCE_LIST of Apple user
+ * record ids (`_abc…`) on the CPLAsset and the CPLMaster of a SharedSync zone; there are no names. A placeholder
+ * (`__defaultOwner__`) is no one's id, so it is dropped.
+ */
+export function iCloudContributors(fields: unknown): string[] {
+  const list = object(fields) ? valueOf(fields, 'contributors') : undefined;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  const ids = list.map((item) => (object(item) ? item.recordName : item));
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && /^_(?!_)[\w-]{1,128}$/.test(id)))];
+}
+
+/**
+ * FL-1957: whether the connected account added the photo. Only its own id can be named: the owner of its
+ * private PrimarySync zone. A placeholder owner (`__defaultOwner__`) or no contributors means unknown.
+ */
+export function iCloudAddedBy(
+  contributors: string[],
+  accountRecordName: string | undefined,
+): 'me' | 'other' | undefined {
+  if (contributors.length === 0 || !accountRecordName || accountRecordName.startsWith('__')) {
+    return;
+  }
+  return contributors.includes(accountRecordName) ? 'me' : 'other';
+}
+
 function mediaType(uti: unknown): 'IMAGE' | 'VIDEO' | undefined {
   if (typeof uti !== 'string') {
     return;
@@ -242,6 +270,11 @@ export function resourcesForICloudAsset(asset: ICloudRecord, master?: ICloudReco
     assetFields: sanitizeICloudFields(asset.fields),
     ...(master && { masterFields: sanitizeICloudFields(master.fields) }),
   };
+  const contributors = iCloudContributors(asset.fields);
+  const added = contributors.length > 0 ? contributors : iCloudContributors(master?.fields);
+  if (added.length > 0) {
+    common.contributors = added;
+  }
   const name = decodedName(master?.fields.filenameEnc ?? asset.fields.filenameEnc);
   const date = valueOf(asset.fields, 'assetDate');
   if (typeof date === 'number' && Number.isFinite(date) && Math.abs(date) <= 8_640_000_000_000_000) {
@@ -335,5 +368,33 @@ export function parseICloudAlbum(
       isFolder: valueOf(record.fields, 'albumType') === 3,
       fields: sanitizeICloudFields(record.fields),
     },
+  };
+}
+
+/**
+ * FL-1954: a photo-in-album record from the change feed. Its name is `{asset}-IN-{album}`; a live one also carries
+ * `itemId` and `containerId`. Removed comes hard-deleted (`deleted`, no type or fields) or soft-deleted (`isDeleted`).
+ */
+export function parseICloudRelation(
+  record: ICloudRecord,
+): { sourceAlbumId: string; sourceAssetId: string; present: boolean } | undefined {
+  const hardDeleted = record.deleted === true && !record.recordType;
+  if (!record.recordName || (record.recordType !== 'CPLContainerRelation' && !hardDeleted)) {
+    return;
+  }
+  const fields = record.fields ?? {};
+  const split = record.recordName.lastIndexOf('-IN-');
+  const item = valueOf(fields, 'itemId');
+  const container = valueOf(fields, 'containerId');
+  const sourceAssetId = typeof item === 'string' && item ? item : split > 0 ? record.recordName.slice(0, split) : '';
+  const sourceAlbumId =
+    typeof container === 'string' && container ? container : split > 0 ? record.recordName.slice(split + 4) : '';
+  if (!sourceAssetId || !sourceAlbumId) {
+    return;
+  }
+  return {
+    sourceAlbumId,
+    sourceAssetId,
+    present: record.deleted !== true && boolOf(valueOf(fields, 'isDeleted')) !== true,
   };
 }

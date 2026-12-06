@@ -327,11 +327,19 @@ export const getAssetActions = (
   };
 
   const ViewInTimeline: ActionItem = {
-    title: $t('view_in_timeline'),
+    title: $t('show_in_timeline'),
     icon: mdiImageSearch,
-    // FL-195: a revealed mark or detection is in the unlocked timeline like any other item
-    $if: () => isOwner && actsAsRegular(asset) && !asset.isArchived && !asset.isTrashed,
-    onAction: () => goto(Route.photos({ at: asset.stackPrimaryAssetId ?? asset.id })),
+    // "Show in timeline": the photo where it lives, so a Locked or archived one opens Locked or Archive
+    // at it, instead of the link disappearing (sorting a shoot day from an album)
+    $if: () => isOwner && !asset.isTrashed,
+    onAction: () => {
+      const at = asset.stackPrimaryAssetId ?? asset.id;
+      // a revealed lock (FL-195) sits in the unlocked timeline like any other item
+      if (!actsAsRegular(asset)) {
+        return goto(Route.locked({ at }));
+      }
+      return goto(asset.isArchived ? Route.archive({ at }) : Route.photos({ at }));
+    },
   };
 
   const ViewSimilar: ActionItem = {

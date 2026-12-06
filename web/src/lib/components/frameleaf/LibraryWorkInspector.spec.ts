@@ -277,7 +277,7 @@ describe('LibraryWorkInspector', () => {
         ]),
       );
       expect(screen.getByText('frameleaf_boards_scope_off')).toBeInTheDocument();
-      expect(screen.getByText('image/png')).toBeInTheDocument();
+      expect(screen.getByText('HEIC')).toBeInTheDocument();
       expect(await screen.findByRole('textbox', { name: 'frameleaf_boards_note' })).toHaveValue('Warm light');
     });
 
@@ -290,17 +290,18 @@ describe('LibraryWorkInspector', () => {
       } as AssetResponseDto);
       const { unmount } = render(LibraryWorkInspector, { asset, onOpen: vi.fn(), onClose: vi.fn() });
       expect(await screen.findByText('frameleaf_info_fireworks_png')).toBeInTheDocument();
-      expect(screen.queryByText('image/png')).not.toBeInTheDocument();
+      expect(screen.queryByText('HEIC')).not.toBeInTheDocument();
       expect(screen.queryByText('frameleaf_info_pages')).not.toBeInTheDocument();
       unmount();
 
       sdkMock.getAssetInfo.mockResolvedValue({
         ...boardsDetail(asset.id),
+        originalFileName: 'brief.pdf',
         originalMimeType: 'application/pdf',
         imageEncoding: { ...encoding, pages: 12 },
       } as AssetResponseDto);
       render(LibraryWorkInspector, { asset, onOpen: vi.fn(), onClose: vi.fn() });
-      expect(await screen.findByText('application/pdf')).toBeInTheDocument();
+      expect(await screen.findByText('PDF')).toBeInTheDocument();
       expect(screen.getByText('frameleaf_info_pages').nextElementSibling).toHaveTextContent('12');
     });
 

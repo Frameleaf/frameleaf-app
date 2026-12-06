@@ -1,7 +1,10 @@
 import {
   ICloudRecord,
+  iCloudAddedBy,
+  iCloudContributors,
   iCloudPhotoDetails,
   parseICloudAlbum,
+  parseICloudRelation,
   resourceFingerprint,
   resourcesForICloudAsset,
   sanitizeICloudFields,
@@ -271,5 +274,79 @@ describe('iCloud photo details (FL-1953)', () => {
   it('keeps every field through sanitizing', () => {
     const fields = { captionEnc: enc('t'), locationV2Enc: location, keywordsEnc: keywords, timeZoneOffset: field(0) };
     expect(sanitizeICloudFields(fields)).toEqual(fields);
+  });
+});
+
+describe('iCloud photo-in-album changes (FL-1954)', () => {
+  it('reads a live, a soft-deleted and a hard-deleted relation', () => {
+    const fields = { itemId: { value: 'asset' }, containerId: { value: 'album' } };
+    expect(parseICloudRelation({ recordName: 'asset-IN-album', recordType: 'CPLContainerRelation', fields })).toEqual({
+      sourceAlbumId: 'album',
+      sourceAssetId: 'asset',
+      present: true,
+    });
+    expect(
+      parseICloudRelation({
+        recordName: 'asset-IN-album',
+        recordType: 'CPLContainerRelation',
+        fields: { ...fields, isDeleted: { value: 1 } },
+      }),
+    ).toMatchObject({ present: false });
+    // a hard delete has no type or fields: the ids come from the name, the album id after the last -IN-
+    expect(parseICloudRelation({ recordName: 'a-IN-b-IN-album', deleted: true, fields: {} })).toEqual({
+      sourceAlbumId: 'album',
+      sourceAssetId: 'a-IN-b',
+      present: false,
+    });
+  });
+
+  it('ignores other records and names it cannot read', () => {
+    expect(parseICloudRelation({ recordName: 'asset', recordType: 'CPLAsset', fields: {} })).toBeUndefined();
+    expect(parseICloudRelation({ recordName: 'asset', deleted: true, fields: {} })).toBeUndefined();
+    expect(parseICloudRelation({ recordName: '-IN-album', deleted: true, fields: {} })).toBeUndefined();
+  });
+});
+
+describe('iCloud Shared Library contributors (FL-1957)', () => {
+  const reference = (recordName: string) => ({
+    recordName,
+    action: 'NONE',
+    zoneID: { zoneName: 'SharedSync-1', ownerRecordName: '_owner' },
+  });
+  const contributors = (...ids: string[]) => ({ type: 'REFERENCE_LIST', value: ids.map((id) => reference(id)) });
+
+  it('reads the Apple user record ids, once each, and nothing else', () => {
+    expect(iCloudContributors({ contributors: contributors('_me', '_partner', '_me') })).toEqual(['_me', '_partner']);
+    expect(iCloudContributors({ contributors: field(['_plain', '', 'no-underscore', 7, null]) })).toEqual(['_plain']);
+    expect(iCloudContributors({ contributors: field('_me') })).toEqual([]);
+    expect(iCloudContributors({ contributors: contributors('__defaultOwner__', '_me') })).toEqual(['_me']);
+    expect(iCloudContributors({})).toEqual([]);
+    expect(iCloudContributors(undefined)).toEqual([]);
+  });
+
+  it('keeps them on every resource, from the asset or else the master', () => {
+    const shared = { ...asset, fields: { ...asset.fields, contributors: contributors('_partner') } };
+    const sharedMaster = { ...master, fields: { ...master.fields, contributors: contributors('_me') } };
+    const resources = resourcesForICloudAsset(shared, sharedMaster);
+    expect(resources.length).toBeGreaterThan(1);
+    for (const item of resources) {
+      expect(item.source.contributors).toEqual(['_partner']);
+    }
+    expect(resourcesForICloudAsset(asset, sharedMaster)[0].source.contributors).toEqual(['_me']);
+    expect(resourcesForICloudAsset(asset, master)[0].source).not.toHaveProperty('contributors');
+  });
+
+  it('survives sanitizing', () => {
+    const fields = { contributors: contributors('_me') };
+    expect(sanitizeICloudFields(fields)).toEqual(fields);
+  });
+
+  it('names only the connected account', () => {
+    expect(iCloudAddedBy(['_me'], '_me')).toBe('me');
+    expect(iCloudAddedBy(['_partner', '_me'], '_me')).toBe('me');
+    expect(iCloudAddedBy(['_partner'], '_me')).toBe('other');
+    expect(iCloudAddedBy([], '_me')).toBeUndefined();
+    expect(iCloudAddedBy(['_me'], undefined)).toBeUndefined();
+    expect(iCloudAddedBy(['_me'], '__defaultOwner__')).toBeUndefined();
   });
 });

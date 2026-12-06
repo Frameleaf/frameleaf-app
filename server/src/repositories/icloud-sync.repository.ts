@@ -16,7 +16,12 @@ import { lockICloudItemClaims } from 'src/repositories/icloud-item-claim-lock.js
 import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-scheduled-staging.repository.js';
 import { DB } from 'src/schema/index.js';
 import { readAliasedEnv } from 'src/utils/env-aliases.js';
-import { parseICloudAlbum, resourcesForICloudAsset, sanitizeICloudFields } from 'src/utils/icloud-records.js';
+import {
+  parseICloudAlbum,
+  parseICloudRelation,
+  resourcesForICloudAsset,
+  sanitizeICloudFields,
+} from 'src/utils/icloud-records.js';
 import {
   ICLOUD_RELEASED_REVIEW_REASONS,
   ICLOUD_REVIEW_GROUP_REASONS,
@@ -237,6 +242,8 @@ const hasUsablePhoto = sql`EXISTS (SELECT 1 FROM public.asset a WHERE a.id = r."
   AND a."deletedAt" IS NULL AND a.status = ${AssetStatus.Active} AND NOT a."isExternal" AND NOT a."isOffline")`;
 
 /** Resource statuses still owed work. Everything else is settled, one way or another. */
+/** FL-1954: the cursor of a page completed empty because the bridge could not list it; never kept between runs. */
+export const UNSUPPORTED_PAGE = { unsupported: true };
 export const OPEN_RESOURCE_STATUSES = ['pending', 'retry', 'staging', 'validated', 'promoted', 'committed'];
 
 @Injectable()
@@ -504,14 +511,26 @@ export class ICloudSyncRepository {
         // thousands of requests to Apple and a rewrite of every stored record. Albums, kinds and what to
         // download are still worked out afresh each run. A sign-in, a settings change, an expired change token
         // and "look through iCloud again" drop every checkpoint, so they list in full.
+        // FL-1954: likewise a library's albums and what is in them, listed in full at most a week ago: the change
+        // feed brings album and photo-in-album changes since. The weekly full listing brings back albums and photos
+        // the feed missed or could not place, at one request an album, which a weekly sync can afford and an
+        // hourly one should not. It does not notice an album deleted in iCloud: only the feed reports those.
+        // A page completed empty because the bridge could not list it is not kept.
+        const changeToken = (libraryKey: RawBuilder<unknown>) => sql`EXISTS (SELECT 1 FROM public.icloud_checkpoint t
+          WHERE t."connectionId"=c."connectionId" AND t.scope='changes:' || ${libraryKey} AND t.cursor IS NOT NULL
+            AND t.cursor <> 'null'::jsonb)`;
+        const albumLibrary = sql`split_part(c.scope, ':', 2)`;
         await sql`DELETE FROM public.icloud_checkpoint c WHERE c."connectionId"=${connection.id}::uuid AND c.scope NOT LIKE 'changes:%'
-          AND NOT (c.scope LIKE 'assets:%' AND c.complete
-            AND EXISTS (SELECT 1 FROM public.icloud_checkpoint t WHERE t."connectionId"=c."connectionId"
-              AND t.scope='changes:' || substr(c.scope, 8) AND t.cursor IS NOT NULL AND t.cursor <> 'null'::jsonb))`.execute(
+          AND NOT (c.scope LIKE 'assets:%' AND c.complete AND ${changeToken(sql`substr(c.scope, 8)`)})
+          AND NOT ((c.scope LIKE 'albums:%' OR c.scope LIKE 'memberships:%') AND c.complete AND ${changeToken(albumLibrary)}
+            AND c.cursor IS DISTINCT FROM ${UNSUPPORTED_PAGE}::jsonb
+            AND EXISTS (SELECT 1 FROM public.icloud_checkpoint a WHERE a."connectionId"=c."connectionId"
+              AND a.scope='albums:' || ${albumLibrary} AND a.complete AND a."updatedAt" > now() - interval '7 days'))`.execute(
           db,
         );
         await sql`UPDATE public.icloud_checkpoint SET complete=false
-          WHERE "connectionId"=${connection.id}::uuid AND scope NOT LIKE 'assets:%'`.execute(db);
+          WHERE "connectionId"=${connection.id}::uuid AND scope NOT LIKE 'assets:%' AND scope NOT LIKE 'albums:%'
+            AND scope NOT LIKE 'memberships:%'`.execute(db);
         // A finished item is checked again only when its library photo is gone, in the trash, offline, external or
         // has an open file problem. Putting every finished item back made a whole imported library read as waiting
         // to download, and read every file again, on each run; a changed iCloud original is caught by the listing.
@@ -1786,6 +1805,79 @@ export class ICloudSyncRepository {
             AS x("sourceId" text,"parentSourceId" text,name text,deleted boolean,source jsonb)
           ON CONFLICT ("connectionId","libraryKey","sourceId") DO UPDATE SET "parentSourceId"=excluded."parentSourceId",name=excluded.name,deleted=excluded.deleted,
             source=excluded.source || CASE WHEN public.icloud_album.source ? '_sync' THEN jsonb_build_object('_sync',public.icloud_album.source->'_sync') ELSE '{}'::jsonb END`.execute(
+          db,
+        );
+      }
+    }, transaction);
+  }
+  /**
+   * FL-1954: album and photo-in-album changes from the change feed. Albums go through `saveAlbums`; an album
+   * hard-deleted in iCloud comes with only its name. A relation sets just its own membership present or absent:
+   * the change feed never marks other memberships absent (only a complete full listing does). A new membership
+   * takes the snapshot of its album's listing in progress, if any, so that listing does not count it absent.
+   */
+  async saveAlbumChanges(connectionId: string, libraryKey: string, records: ICloudRecord[], transaction?: Kysely<DB>) {
+    await this.active(async (db) => {
+      // Only albums the listing could reach: under the library root, or under an album already known (or placed
+      // earlier on this page). Others, such as Photos projects under the project root, the listing never shows.
+      const candidates = records.filter((record) => record.recordType === 'CPLAlbum');
+      const known = new Set(
+        candidates.length === 0
+          ? []
+          : await sql<{
+              sourceId: string;
+            }>`SELECT "sourceId" FROM public.icloud_album WHERE "connectionId"=${connectionId}::uuid
+              AND "libraryKey"=${libraryKey} AND "sourceId"=ANY(${candidates.map((record) => record.recordName)}::text[])
+              UNION SELECT "sourceId" FROM public.icloud_album WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"=${libraryKey}
+              AND "sourceId"=ANY(${candidates.map((record) => String((record.fields?.parentId as { value?: unknown } | undefined)?.value ?? ''))}::text[])`
+              .execute(db)
+              .then(({ rows }) => rows.map((row) => row.sourceId)),
+      );
+      const albums: ICloudRecord[] = [];
+      for (let placed = true; placed;) {
+        placed = false;
+        for (const record of candidates) {
+          const parent = (record.fields?.parentId as { value?: unknown } | undefined)?.value;
+          if (
+            !albums.includes(record) &&
+            (known.has(record.recordName) ||
+              parent === undefined ||
+              parent === '' ||
+              parent === '----Root-Folder----' ||
+              (typeof parent === 'string' && known.has(parent)))
+          ) {
+            albums.push(record);
+            known.add(record.recordName);
+            placed = true;
+          }
+        }
+      }
+      if (albums.length > 0) {
+        await this.saveAlbums(connectionId, libraryKey, albums, db);
+      }
+      const gone = records.filter((record) => record.deleted && !record.recordType).map((record) => record.recordName);
+      if (gone.length > 0) {
+        await sql`UPDATE public.icloud_album SET deleted=true WHERE "connectionId"=${connectionId}::uuid
+          AND "libraryKey"=${libraryKey} AND "sourceId"=ANY(${gone}::text[]) AND NOT deleted`.execute(db);
+      }
+      // a relation changed twice on one page ends as its later change
+      const relations = new Map<string, NonNullable<ReturnType<typeof parseICloudRelation>>>();
+      for (const record of records) {
+        const relation = parseICloudRelation({ ...record, fields: record.fields ?? {} });
+        if (relation) {
+          relations.set(`${relation.sourceAlbumId}\n${relation.sourceAssetId}`, relation);
+        }
+      }
+      if (relations.size > 0) {
+        await sql`INSERT INTO public.icloud_membership ("connectionId","libraryKey","sourceAlbumId","sourceAssetId","snapshotId","sourcePresent")
+          SELECT ${connectionId}::uuid,${libraryKey},x."sourceAlbumId",x."sourceAssetId",
+            coalesce((SELECT c."snapshotId" FROM public.icloud_checkpoint c WHERE c."connectionId"=${connectionId}::uuid
+              AND c.scope='memberships:' || ${libraryKey} || ':' || x."sourceAlbumId"),gen_random_uuid()),x.present
+          FROM jsonb_to_recordset(${JSON.stringify(relations.values().toArray())}::text::jsonb)
+            AS x("sourceAlbumId" text,"sourceAssetId" text,present boolean)
+          ON CONFLICT ("connectionId","libraryKey","sourceAlbumId","sourceAssetId") DO UPDATE SET "sourcePresent"=excluded."sourcePresent",
+            "snapshotId"=coalesce((SELECT c."snapshotId" FROM public.icloud_checkpoint c WHERE c."connectionId"=${connectionId}::uuid
+              AND c.scope='memberships:' || ${libraryKey} || ':' || excluded."sourceAlbumId"),public.icloud_membership."snapshotId")`.execute(
           db,
         );
       }

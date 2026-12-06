@@ -118,7 +118,7 @@ describe('Frameleaf Activity page', () => {
     };
     await mount([operation({ kind: MediaOperationKind.CloudMlJob, cloudJob } as never)]);
     expect(await screen.findByRole('button', { name: 'Upgrade GPU' })).toBeInTheDocument();
-    expect(screen.getByText('Authorized maximum')).toBeInTheDocument();
+    expect(screen.getByText('The most this can cost')).toBeInTheDocument();
   });
 
   it('lists edits sent to another app, each with its state and the way back in (FL-1809)', async () => {

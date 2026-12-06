@@ -190,7 +190,7 @@ describe('AlbumHeader', () => {
 
     const more = await openMore();
     expect(more.queryByRole('menuitem', { name: 'Export originals and metadata…' })).toBeInTheDocument();
-    expect(more.getByRole('menuitem', { name: 'Edit details' })).toBeInTheDocument();
+    expect(more.getByRole('menuitem', { name: 'Edit details…' })).toBeInTheDocument();
     expect(more.getByRole('menuitem', { name: /Delete album/ })).toBeInTheDocument();
     expect(more.queryByRole('menuitem', { name: /Leave album/ })).toBeNull();
   });
@@ -212,7 +212,7 @@ describe('AlbumHeader', () => {
 
     const more = await openMore();
     expect(more.queryByRole('menuitem', { name: 'Export originals and metadata…' })).toBeNull();
-    expect(more.getByRole('menuitem', { name: 'Edit details' })).toBeInTheDocument();
+    expect(more.getByRole('menuitem', { name: 'Edit details…' })).toBeInTheDocument();
     expect(more.queryByRole('menuitem', { name: /Delete album/ })).toBeNull();
     expect(more.getByRole('menuitem', { name: /Leave album/ })).toBeInTheDocument();
   });
@@ -230,8 +230,8 @@ describe('AlbumHeader', () => {
 
     const more = await openMore();
     expect(more.queryByRole('menuitem', { name: 'Export originals and metadata…' })).toBeNull();
-    expect(more.queryByRole('menuitem', { name: 'Edit details' })).toBeNull();
-    expect(more.queryByRole('menuitem', { name: 'Options' })).toBeNull();
+    expect(more.queryByRole('menuitem', { name: 'Edit details…' })).toBeNull();
+    expect(more.queryByRole('menuitem', { name: 'Options…' })).toBeNull();
     expect(more.getByRole('menuitem', { name: /Leave album/ })).toBeInTheDocument();
   });
 
@@ -239,7 +239,7 @@ describe('AlbumHeader', () => {
     const { rerender } = renderHeader(albumAs(AlbumUserRole.Editor));
 
     const more = await openMore();
-    await fireEvent.click(more.getByRole('menuitem', { name: 'Options' }));
+    await fireEvent.click(more.getByRole('menuitem', { name: 'Options…' }));
     expect(await screen.findByRole('dialog', { name: /Options/ })).toBeInTheDocument();
 
     // The owner makes "me" a viewer in another window; the page patches the album it holds.
@@ -454,10 +454,10 @@ describe('AlbumHeader', () => {
       expect(names('Organise')).toEqual(['New album']);
       expect(names('Export')).toEqual(['Export originals and metadata…']);
       expect(names('Album settings')).toEqual([
-        'Edit details',
+        'Edit details…',
         'Icon and colour…',
-        'Select cover',
-        'Options',
+        'Select cover…',
+        'Options…',
         // FL-846: the owner of a plain album may hand it on
         'Transfer ownership…',
       ]);
@@ -509,7 +509,7 @@ describe('AlbumHeader', () => {
       });
 
       const menu = await openMore();
-      await fireEvent.click(menu.getByRole('menuitem', { name: 'Select cover' }));
+      await fireEvent.click(menu.getByRole('menuitem', { name: 'Select cover…' }));
       await fireEvent.click(await screen.findByRole('button', { name: 'Use as cover' }));
 
       await waitFor(() => expect(onAlbumChange).toHaveBeenCalledWith(expect.objectContaining({ coverFollowsNewest })));

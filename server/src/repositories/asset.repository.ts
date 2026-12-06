@@ -565,6 +565,10 @@ const isBestPhotoOf = (eb: ExpressionBuilder<DB, 'asset'>, { ownerId, minScore }
         .where('asset_best_photo_score.score', '>=', minScore),
     ),
   ]);
+
+/** FL-1957: a photo's Shared Library contributors as stored, and the connected account's own id. */
+type ICloudContributorsRow = { parsed: unknown; asset: unknown; master: unknown; account: string | null };
+
 @Injectable()
 export class AssetRepository {
   private readonly smartAlbums: SmartAlbumRepository;
@@ -3001,6 +3005,27 @@ export class AssetRepository {
       .executeTakeFirstOrThrow();
     return { photos: Number(row.photos), videos: Number(row.videos) };
   }
+  /**
+   * FL-1957: who added `assetId` to an iCloud Shared Library, as iCloud lists them, and the connected account's own
+   * id: the owner of its private PrimarySync zone. The list is the parsed `source.contributors`, else the raw
+   * CPLAsset or CPLMaster field, so photos synced before it was parsed are read too. Undefined when the photo has
+   * no Shared Library record. By `assetId` only, on its index (`icloud_resource_asset_idx`).
+   */
+  async getICloudContributors(assetId: string, ownerId: string): Promise<ICloudContributorsRow | undefined> {
+    const { rows } = await sql<ICloudContributorsRow>`
+      SELECT r.source->'contributors' parsed, r.source#>'{assetFields,contributors}' asset,
+        r.source#>'{masterFields,contributors}' master,
+        (SELECT l.fields#>>'{zoneID,ownerRecordName}' FROM public.icloud_record l
+          WHERE l."connectionId"=r."connectionId" AND l."recordType"='Library' AND NOT l.deleted
+            AND l.fields->>'area'='private' AND l.fields#>>'{zoneID,zoneName}'='PrimarySync'
+          LIMIT 1) account
+      FROM public.icloud_resource r
+      WHERE r."assetId"=${assetId}::uuid AND r."ownerId"=${ownerId}::uuid AND r."auditRequestId" IS NULL
+        AND coalesce(r.source->'contributors', r.source#>'{assetFields,contributors}', r.source#>'{masterFields,contributors}') IS NOT NULL
+      LIMIT 1`.execute(this.db);
+    return rows[0];
+  }
+
   /** FL-786: of `assetIds`, the ones `userId` gave their own heart (items someone else owns). */
   async getSharedFavoriteIds(userId: string, assetIds: string[]): Promise<Set<string>> {
     if (assetIds.length === 0) {
