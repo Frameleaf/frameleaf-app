@@ -1,13 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, sql } from 'kysely';
+import { Kysely, Updateable, sql } from 'kysely';
 import { DateTime } from 'luxon';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
+import { LockableProperty, placeProperties } from 'src/database.js';
 import { AssetLockReason, AssetVisibility } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { TagRepository } from 'src/repositories/tag.repository.js';
 import { DB } from 'src/schema/index.js';
+import { ICloudLocation, ICloudPhotoDetails, iCloudPhotoDetails } from 'src/utils/icloud-records.js';
 import { sortMediaKinds } from 'src/utils/media-kinds.js';
+import { normalizeTagValue, upsertTags } from 'src/utils/tag.js';
 
 type Values = {
   isFavorite?: boolean;
@@ -15,7 +20,10 @@ type Values = {
   fileCreatedAt?: string;
   /** FL-1289: kinds from iCloud's smart albums, added to the file's own (never removing any). */
   mediaKinds?: string[];
+  /** FL-1953: read from the resource's `assetFields` (caption, location, time zone, keywords, rating). */
+  details?: ICloudPhotoDetails;
 };
+type Detail = 'description' | 'location' | 'timeZone' | 'rating';
 type Baseline = {
   signature: string;
   updatedAt: string;
@@ -24,6 +32,11 @@ type Baseline = {
     isFavorite?: boolean;
     visibility?: AssetVisibility;
     fileCreatedAt?: string;
+    description?: string | null;
+    location?: ICloudLocation | null;
+    timeZone?: string | null;
+    rating?: number | null;
+    keywords?: string[];
   };
   overridden: string[];
   status: 'applied' | 'needs-review';
@@ -42,6 +55,39 @@ type Target = {
   timeZone: string | null;
   lockedProperties: string[] | null;
   mediaKinds: string[] | null;
+  description: string;
+  latitude: number | null;
+  longitude: number | null;
+  rating: number | null;
+};
+// jsonb reorders object keys, so a location compares as a pair
+const comparable = (value: unknown) =>
+  JSON.stringify(
+    typeof value === 'object' && value !== null && 'latitude' in value && 'longitude' in value
+      ? [value.latitude, value.longitude]
+      : (value ?? null),
+  );
+/**
+ * Whether the asset already shows iCloud's value: a location within about 10 cm (iCloud's doubles and the
+ * file's or sidecar's GPS differ in the last bits), and a named zone with the same offset at the capture
+ * time (Europe/Paris is UTC+2 in summer, and keeps its daylight saving).
+ */
+const equivalent = (key: Detail, current: unknown, value: unknown, at: Date) => {
+  if (key === 'location' && current && value) {
+    const [left, right] = [current, value] as ICloudLocation[];
+    return Math.abs(left.latitude - right.latitude) <= 1e-6 && Math.abs(left.longitude - right.longitude) <= 1e-6;
+  }
+  if (key === 'timeZone' && typeof current === 'string' && typeof value === 'string' && current !== value) {
+    const offset = (zone: string) => DateTime.fromJSDate(at).setZone(zone).offset;
+    return offset(current) === offset(value);
+  }
+  return comparable(current) === comparable(value);
+};
+const detailLocks: Record<Detail, LockableProperty[]> = {
+  description: ['description'],
+  location: ['latitude', 'longitude'],
+  timeZone: ['timeZone'],
+  rating: ['rating'],
 };
 @Injectable()
 export class ICloudMetadataRepository {
@@ -53,7 +99,7 @@ export class ICloudMetadataRepository {
     return sql<Candidate>`SELECT DISTINCT ON (r."assetId") r.id,r."assetId",version.signature,baseline.previous
       FROM public.icloud_resource r JOIN asset a ON a.id=r."assetId"
       JOIN asset_job_status jobs ON jobs."assetId"=a.id AND jobs."metadataExtractedAt" IS NOT NULL
-      CROSS JOIN LATERAL (SELECT md5(coalesce(string_agg(jsonb_build_object('id',s.id,'favorite',s.source->'isFavorite','hidden',s.source->'isHidden','date',s.source->'fileCreatedAt','kinds',s.source->'mediaKinds')::text,',' ORDER BY s.id),'') || jobs."metadataExtractedAt"::text) signature
+      CROSS JOIN LATERAL (SELECT md5(coalesce(string_agg(jsonb_build_object('id',s.id,'favorite',s.source->'isFavorite','hidden',s.source->'isHidden','date',s.source->'fileCreatedAt','kinds',s.source->'mediaKinds','fields',s.source->'assetFields')::text,',' ORDER BY s.id),'') || jobs."metadataExtractedAt"::text) signature
         FROM public.icloud_resource s WHERE s."auditRequestId" IS NULL AND s."ownerId"=${ownerId}::uuid AND s."assetId"=r."assetId"
         AND coalesce((s.source->>'current')::boolean,true) AND s.role<>'motion' AND s.status IN ('committed','finalized','reused')) version
       LEFT JOIN LATERAL (SELECT s.source#>'{_sync,metadata}' previous FROM public.icloud_resource s
@@ -71,8 +117,15 @@ export class ICloudMetadataRepository {
    * One destination asset per transaction; at most 100 source descriptors are inspected. The ids of
    * any assets it locks (FL-34) are added to `locked`, for the caller's follow-up once it commits.
    */
-  async reconcile(connectionId: string, ownerId: string, assetId?: string, locked: string[] = []): Promise<boolean> {
+  async reconcile(
+    connectionId: string,
+    ownerId: string,
+    assetId?: string,
+    locked: string[] = [],
+    relocated: string[] = [],
+  ): Promise<boolean> {
     const committedLocks: string[] = [];
+    const committedRelocations: string[] = [];
     const complete = await this.db.transaction().execute(async (db) => {
       // Owner FKs are acquired before asset rows, matching owner deletion's lock order.
       const owner = await db.selectFrom('user').select('id').where('id', '=', ownerId).forKeyShare().executeTakeFirst();
@@ -94,7 +147,8 @@ export class ICloudMetadataRepository {
         return true;
       }
       const target =
-        await sql<Target>`SELECT a."isFavorite",a.visibility,a."fileCreatedAt",e."timeZone",e."lockedProperties",e."mediaKinds" FROM asset a
+        await sql<Target>`SELECT a."isFavorite",a.visibility,a."fileCreatedAt",e."timeZone",e."lockedProperties",e."mediaKinds",
+        coalesce(e.description,'') description,e.latitude,e.longitude,e.rating FROM asset a
         LEFT JOIN asset_exif e ON e."assetId"=a.id WHERE a.id=${candidate.assetId}::uuid AND a."ownerId"=${ownerId}::uuid AND a."deletedAt" IS NULL FOR UPDATE OF a`
           .execute(db)
           .then(({ rows }) => rows[0]);
@@ -102,7 +156,7 @@ export class ICloudMetadataRepository {
         return false;
       }
       const { rows: resources } = await sql<{
-        source: Values;
+        source: Values & { assetFields?: unknown };
       }>`SELECT source FROM public.icloud_resource WHERE "ownerId"=${ownerId}::uuid AND "assetId"=${candidate.assetId}::uuid
         AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true) AND role<>'motion' AND status IN ('committed','finalized','reused') ORDER BY id LIMIT 101`.execute(
         db,
@@ -128,6 +182,26 @@ export class ICloudMetadataRepository {
             state.overridden.push(key);
           } else if (values.length > 0) {
             Object.assign(state.source, { [key]: values[0] });
+          }
+        }
+        const details = resources
+          .map(({ source }) => iCloudPhotoDetails(source.assetFields))
+          .filter((value) => value !== undefined);
+        if (details.length > 0) {
+          // like the values above, a detail the source copies disagree on is left for review; the rest apply
+          for (const key of [...(Object.keys(detailLocks) as Detail[]), 'keywords'] as const) {
+            const values = details.map((value) =>
+              key === 'keywords' ? JSON.stringify(value.keywords.toSorted()) : comparable(value[key]),
+            );
+            if (new Set(values).size > 1) {
+              state.status = 'needs-review';
+              state.reason = 'source_metadata_conflict';
+              state.overridden.push(key);
+            }
+          }
+          state.source.details = details[0];
+          if (await this.applyDetails(db, ownerId, candidate.assetId, target, details[0], candidate.previous, state)) {
+            committedRelocations.push(candidate.assetId);
           }
         }
         // Extraction rewrites mediaKinds from the file and bumps the signature, so this runs again after it.
@@ -226,17 +300,157 @@ export class ICloudMetadataRepository {
       return !(await this.candidate(db, connectionId, ownerId, assetId));
     });
     locked.push(...committedLocks);
+    relocated.push(...committedRelocations);
     return complete;
   }
+
+  /**
+   * FL-1953: the details set in Apple Photos, each under the rule the other values follow: iCloud's value
+   * goes in while the asset still shows what was last applied (or, the first time, while the owner hasn't
+   * locked it); once the owner changes it in Frameleaf it is theirs. An applied value is locked, so a
+   * metadata read keeps it rather than taking the file's. Keywords become tags: only the ones iCloud
+   * added since the last pass are added, and only the ones it dropped are removed. Returns whether the
+   * place needs naming again from a new location.
+   */
+  private async applyDetails(
+    db: Kysely<DB>,
+    ownerId: string,
+    assetId: string,
+    target: Target,
+    details: ICloudPhotoDetails,
+    previous: Baseline | undefined,
+    state: Baseline,
+  ): Promise<boolean> {
+    const current: Record<Detail, unknown> = {
+      description: target.description || null,
+      location:
+        target.latitude === null || target.longitude === null
+          ? null
+          : { latitude: target.latitude, longitude: target.longitude },
+      timeZone: target.timeZone,
+      rating: target.rating || null,
+    };
+    const changes: Updateable<DB['asset_exif']> = {};
+    const locks: LockableProperty[] = [];
+    let moved = false;
+    for (const key of Object.keys(detailLocks) as Detail[]) {
+      const value = details[key];
+      const prior = previous?.applied[key];
+      const locked = detailLocks[key].some((property) => target.lockedProperties?.includes(property));
+      const matches = equivalent(key, current[key], value, target.fileCreatedAt);
+      if (state.overridden.includes(key) || (prior === undefined && value === null)) {
+        continue;
+      }
+      // The first time, a lock is the owner's. So may be a caption or rating already on the photo: the
+      // sidecar write releases those locks, so one typed before this sync is no longer marked.
+      const userOwned =
+        prior === undefined
+          ? !matches && (locked || ((key === 'description' || key === 'rating') && current[key] !== null))
+          : !equivalent(key, current[key], prior, target.fileCreatedAt);
+      if (userOwned) {
+        state.overridden.push(key);
+        continue;
+      }
+      // recorded as the asset shows it, so the next pass compares like with like
+      Object.assign(state.applied, { [key]: matches ? current[key] : value });
+      if (matches) {
+        // locked even when unchanged, so a later metadata read can't swap it for the file's value
+        if (!locked) {
+          locks.push(...detailLocks[key]);
+        }
+        continue;
+      }
+      locks.push(...detailLocks[key]);
+      switch (key) {
+        case 'location': {
+          moved = true;
+          changes.latitude = details.location?.latitude ?? null;
+          changes.longitude = details.location?.longitude ?? null;
+          break;
+        }
+        case 'description': {
+          changes.description = details.description ?? '';
+          break;
+        }
+        case 'timeZone': {
+          changes.timeZone = details.timeZone;
+          break;
+        }
+        case 'rating': {
+          changes.rating = details.rating;
+          break;
+        }
+      }
+    }
+    const relocated = moved && placeProperties.every((property) => !target.lockedProperties?.includes(property));
+    if (relocated) {
+      // the place is named again from the new spot by the metadata read the caller queues
+      changes.city = changes.state = changes.country = null;
+    }
+    if (locks.length > 0) {
+      await db
+        .updateTable('asset_exif')
+        .set({
+          ...changes,
+          lockedProperties: sql<
+            LockableProperty[]
+          >`array(select distinct unnest(coalesce("lockedProperties",'{}') || ${locks}::character varying[]))`,
+        })
+        .where('assetId', '=', assetId)
+        .execute();
+    }
+    const zone = changes.timeZone;
+    if (zone) {
+      // the capture time stays; its local time follows the zone
+      target.timeZone = zone;
+      const local = DateTime.fromJSDate(target.fileCreatedAt).setZone(zone);
+      if (local.isValid) {
+        await db
+          .updateTable('asset')
+          .set({ localDateTime: local.setZone('UTC', { keepLocalTime: true }).toJSDate() })
+          .where('id', '=', assetId)
+          .where('ownerId', '=', ownerId)
+          .execute();
+      }
+    }
+
+    if (state.overridden.includes('keywords')) {
+      return relocated;
+    }
+    const prior = previous?.applied.keywords ?? [];
+    const added = details.keywords.filter((keyword) => !prior.includes(keyword));
+    // once the owner has edited this photo's tags, a keyword dropped in Photos leaves its tag in place,
+    // since the owner may have chosen that tag too
+    const removed = target.lockedProperties?.includes('tags')
+      ? []
+      : prior.filter((keyword) => !details.keywords.includes(keyword));
+    const tags = new TagRepository(db, LoggingRepository.create(ICloudMetadataRepository.name));
+    if (added.length > 0) {
+      const results = await upsertTags(tags, { userId: ownerId, tags: added });
+      await tags.upsertAssetIds(results.map((tag) => ({ tagId: tag.id, assetId })));
+    }
+    await tags.removeAssetTagValues(
+      assetId,
+      ownerId,
+      removed.map((keyword) => normalizeTagValue(keyword)),
+    );
+    state.applied.keywords = details.keywords;
+    return relocated;
+  }
   /** Returns the ids of the assets it locked (FL-34). */
-  async afterExtraction(assetId: string, ownerId: string, locked: string[] = []): Promise<string[]> {
+  async afterExtraction(
+    assetId: string,
+    ownerId: string,
+    locked: string[] = [],
+    relocated: string[] = [],
+  ): Promise<string[]> {
     const { rows } = await sql<{
       connectionId: string;
     }>`SELECT DISTINCT r."connectionId" FROM public.icloud_resource r
       JOIN public.icloud_connection c ON c.id=r."connectionId" WHERE r."auditRequestId" IS NULL AND r."assetId"=${assetId}::uuid AND r."ownerId"=${ownerId}::uuid
       AND c."ownerId"=${ownerId}::uuid AND c.state='connected' AND r.role<>'motion' LIMIT 100`.execute(this.db);
     for (const { connectionId } of rows) {
-      await this.reconcile(connectionId, ownerId, assetId, locked);
+      await this.reconcile(connectionId, ownerId, assetId, locked, relocated);
     }
     return locked;
   }
