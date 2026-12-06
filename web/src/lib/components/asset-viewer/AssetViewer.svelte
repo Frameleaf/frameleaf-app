@@ -2264,6 +2264,9 @@
               cursor = { ...cursor, current: stackedAsset };
               notifyAssetUpdate?.(stackedAsset);
               previewStackedAsset = undefined;
+              // FL-1957: the stack's copy lacks single-read fields (Added by); read it once it opens.
+              // onAssetUpdate drops the answer if another photo is open by then; a failed read keeps the copy.
+              void getAssetInfo({ id: stackedAsset.id }).then(onAssetUpdate, () => {});
             }}
             onPreview={(stackedAsset) => (previewStackedAsset = stackedAsset)}
           />

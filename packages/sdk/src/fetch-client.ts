@@ -6202,7 +6202,7 @@ export type AssetResponseDto = {
     hasMetadata: boolean;
     /** Asset height */
     height: number | null;
-    /** Set on GET /assets/{id} only (not the batch read), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names. */
+    /** Set on GET and PUT /assets/{id} only (not the batch reads), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names. */
     icloudAddedBy?: string;
     /** Asset ID */
     id: string;
@@ -9209,7 +9209,7 @@ export type BestPhotoAssetResponseDto = {
     hasMetadata: boolean;
     /** Asset height */
     height: number | null;
-    /** Set on GET /assets/{id} only (not the batch read), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names. */
+    /** Set on GET and PUT /assets/{id} only (not the batch reads), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names. */
     icloudAddedBy?: string;
     /** Asset ID */
     id: string;
