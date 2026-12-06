@@ -310,7 +310,11 @@ describe(ICloudSyncService.name, () => {
   });
 
   it('reads each Shared Album through its change feed into one album, unless the chosen albums leave it out (FL-1956)', async () => {
-    const collection = { area: 'shared', zoneID: { zoneName: 'SharedCollection-B', ownerRecordName: '_other' } };
+    const collection = {
+      area: 'shared',
+      zoneID: { zoneName: 'SharedCollection-B', ownerRecordName: '_other' },
+      collection: true,
+    };
     repository.inventory.mockResolvedValue({
       libraries: [],
       albums: [],
@@ -327,6 +331,20 @@ describe(ICloudSyncService.name, () => {
     expect(transport.inventory).toHaveBeenCalledWith(expect.objectContaining({ kind: 'changes', library: collection }));
     expect(repository.saveCollectionAlbum).toHaveBeenCalledWith('connection', 'SharedCollection-B', collection, undefined);
     expect(repository.materialize).toHaveBeenCalledWith(connection, 'SharedCollection-B', collection, undefined);
+
+    // one Apple or the bridge will not read is skipped for the run, never failing the library's sync
+    transport.inventory.mockRejectedValueOnce(new ICloudTransportError('resource_unavailable'));
+    repository.savePage.mockClear();
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(repository.savePage).toHaveBeenCalledWith(
+      'connection',
+      'changes:SharedCollection-B',
+      'SharedCollection-B',
+      [],
+      null,
+      true,
+      undefined,
+    );
 
     // a choice of albums without it leaves it alone
     const chosen = { ...connection, config: { ...connection.config, albums: ['lib:album'] } };

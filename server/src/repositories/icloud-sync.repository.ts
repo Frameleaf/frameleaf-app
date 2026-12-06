@@ -1465,10 +1465,11 @@ export class ICloudSyncRepository {
       fields: ICloudLibrary;
     }>`SELECT "recordId" AS id, fields
       FROM public.icloud_record WHERE "connectionId" = ${connectionId}::uuid AND "recordType" = 'SharedCollection' AND NOT deleted
-      ORDER BY "recordId" LIMIT 1001`
+      ORDER BY "recordId" LIMIT 1000`
       .execute(transaction ?? this.db)
       .then((result) => result.rows);
-    if (libraries.length > 100 || albums.length > 10_000 || collections.length > 1000) {
+    // ponytail: past 1000 Shared Albums the rest wait (the listing never fails over them); page them if anyone has that many
+    if (libraries.length > 100 || albums.length > 10_000) {
       throw new Error('icloud_inventory_limit_exceeded');
     }
     return { libraries, albums, collections };
@@ -1497,6 +1498,12 @@ export class ICloudSyncRepository {
         FROM public.icloud_record r WHERE r."connectionId"=${connectionId}::uuid AND r."recordType"='SharedCollection' AND r.deleted
           AND s."connectionId"=r."connectionId" AND s."libraryKey"=r."recordId" AND s."sourceId"=${COLLECTION_ALBUM}
           AND s.source->>'sharedCollection' IS DISTINCT FROM 'ended'`.execute(db);
+      // one seen again is live again, synced or not (an album choice may leave it out)
+      await sql`UPDATE public.icloud_album s SET source = s.source || jsonb_build_object('sharedCollection',
+          CASE WHEN r.fields->>'area'='private' THEN 'made' ELSE 'joined' END)
+        FROM public.icloud_record r WHERE r."connectionId"=${connectionId}::uuid AND r."recordType"='SharedCollection' AND NOT r.deleted
+          AND s."connectionId"=r."connectionId" AND s."libraryKey"=r."recordId" AND s."sourceId"=${COLLECTION_ALBUM}
+          AND s.source->>'sharedCollection'='ended'`.execute(db);
     }, transaction);
   }
   /**
@@ -1515,10 +1522,13 @@ export class ICloudSyncRepository {
         return;
       }
       const shared: ICloudSharedAlbum = collection.area === 'private' ? 'made' : 'joined';
+      const title = collection.title?.trim();
       await sql`INSERT INTO public.icloud_album ("connectionId","libraryKey","sourceId","parentSourceId",name,deleted,source)
-        VALUES (${connectionId}::uuid,${collectionKey},${COLLECTION_ALBUM},NULL,${collection.title?.trim() || 'Shared album'},false,
+        VALUES (${connectionId}::uuid,${collectionKey},${COLLECTION_ALBUM},NULL,${title || 'Shared album'},false,
           ${JSON.stringify({ sharedCollection: shared })}::jsonb)
-        ON CONFLICT ("connectionId","libraryKey","sourceId") DO UPDATE SET name=excluded.name,deleted=false,
+        -- a listing that could not read the name (throttled) keeps the one already known
+        ON CONFLICT ("connectionId","libraryKey","sourceId") DO UPDATE SET
+          name=CASE WHEN ${!!title}::boolean THEN excluded.name ELSE public.icloud_album.name END,deleted=false,
           source=public.icloud_album.source || excluded.source`.execute(db);
       const snapshotId = randomUUID();
       await sql`INSERT INTO public.icloud_membership ("connectionId","libraryKey","sourceAlbumId","sourceAssetId","snapshotId","sourcePresent")

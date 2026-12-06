@@ -1404,7 +1404,17 @@ export class ICloudSyncService {
             return false;
           }
           if ('error' in answer) {
-            throw answer.error;
+            const error = answer.error;
+            // FL-1956: a Shared Album Apple or the bridge will not read (left since the listing, an odd zone) is
+            // skipped for this run instead of failing the sync, so one album never stops the library; the next run
+            // asks again, and two missed listings then end it
+            const skippable = ['icloud_transport_failed', 'invalid_request', 'resource_unavailable', 'unsupported'];
+            const skip = library?.collection === true && error instanceof ICloudTransportError;
+            if (!(skip && skippable.includes(error.code))) {
+              throw error;
+            }
+            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            return false;
           }
           const response = answer.response;
           encryptedSession = answer.session;
