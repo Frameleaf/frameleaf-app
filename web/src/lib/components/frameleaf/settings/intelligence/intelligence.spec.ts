@@ -310,7 +310,7 @@ describe('Faces & identity', () => {
       'href',
       '/folders?path=%2Fexports%2FWallpapers',
     );
-    await fireEvent.click(screen.getByRole('button', { name: 'Look for faces in Wallpapers again' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove: Look for faces in Wallpapers again' }));
     expect(sdkMock.deleteFaceFolderExclusion).toHaveBeenCalledWith({ id: 'e1' });
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Wallpapers' })).not.toBeInTheDocument());
   });

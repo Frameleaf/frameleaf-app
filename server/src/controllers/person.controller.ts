@@ -333,7 +333,7 @@ export class PersonController {
   @Endpoint({
     summary: 'Take a folder back into face recognition',
     description:
-      'Find faces in your photos in this folder again, except in a subfolder you still leave out separately.',
+      'Find faces in your photos in this folder again, except where a folder you still leave out covers them: a subfolder of it, or a folder it is in.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
   deleteFaceFolderExclusion(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {

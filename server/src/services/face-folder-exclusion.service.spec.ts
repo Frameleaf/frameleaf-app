@@ -7,7 +7,7 @@ import { PersonService } from 'src/services/person.service.js';
 import { normaliseFaceFolderPrefix } from 'src/utils/face-folder-exclusion.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
-import { getForDetectedFaces } from 'test/mappers.js';
+import { getForAsset, getForDetectedFaces } from 'test/mappers.js';
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -21,8 +21,12 @@ describe('FL-934 face folder exclusions', () => {
     it.each([
       ['/photos/scan', '/photos/scan/'],
       ['/photos/scan/', '/photos/scan/'],
-      ['  /photos//scan///  ', '/photos/scan/'],
+      ['/photos//scan///', '/photos/scan/'],
       ['/photos/./old/../scan', '/photos/scan/'],
+      // spaces belong to the folder's name
+      ['/photos/scan ', '/photos/scan /'],
+      ['/photos/scan /', '/photos/scan /'],
+      [`/${'é'.repeat(1022)}`, `/${'é'.repeat(1022)}/`],
     ])('stores %j as %j', (input, expected) => {
       expect(normaliseFaceFolderPrefix(input)).toBe(expected);
     });
@@ -37,7 +41,11 @@ describe('FL-934 face folder exclusions', () => {
       'photos/scan',
       './scan',
       '/pho\0tos',
+      ' /photos/scan',
       `/${'a'.repeat(4096)}`,
+      // more than the unique index can hold, in UTF-8 bytes
+      `/${'a'.repeat(2047)}`,
+      `/${'é'.repeat(1024)}`,
     ])('refuses %j', (input) => {
       expect(normaliseFaceFolderPrefix(input)).toBeNull();
     });
@@ -160,6 +168,33 @@ describe('FL-934 face folder exclusions', () => {
         expect(mocks.person.resetFaceFolderDetected).toHaveBeenCalledWith(auth.user.id, '/photos/scans/');
         expect(mocks.assetJob.selectionForFaceFolderDetection).toHaveBeenCalledWith(auth.user.id, '/photos/scans/');
         expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.AssetDetectFaces, selection);
+      });
+
+      it('removes the folder and marks its photos unfinished in one transaction, before queuing', async () => {
+        const order: string[] = [];
+        mocks.person.withMergeWrite.mockImplementation(async (write, ownerId) => {
+          order.push(`begin ${ownerId}`);
+          const result = await write();
+          order.push('commit');
+          return result;
+        });
+        mocks.person.deleteFaceFolderExclusion.mockImplementation(() => {
+          order.push('delete');
+          return Promise.resolve(exclusion);
+        });
+        mocks.person.resetFaceFolderDetected.mockImplementation(() => {
+          order.push('reset');
+          return Promise.resolve(1);
+        });
+        mocks.assetJob.selectionForFaceFolderDetection.mockReturnValue({ kind: 'selection' } as never);
+        mocks.job.queueSelection.mockImplementation(() => {
+          order.push('queue');
+          return Promise.resolve();
+        });
+
+        await sut.delete(auth, exclusion.id);
+
+        expect(order).toEqual([`begin ${auth.user.id}`, 'delete', 'reset', 'commit', 'queue']);
       });
 
       it('is not found for another owner’s folder', async () => {
@@ -311,8 +346,9 @@ describe('FL-934 face folder exclusions', () => {
         });
 
         expect(mocks.person.getFaceFolderExcludedAssetIds).toHaveBeenCalledWith(['source', 'copy']);
-        expect(mocks.partnerOrigin.applyAssetFields).toHaveBeenCalledWith('source', 'copy', [AssetOriginField.Tags]);
         expect(mocks.person.deleteFacesOfAsset).not.toHaveBeenCalled();
+        expect(mocks.person.withMergeWrite).not.toHaveBeenCalled();
+        expect(mocks.asset.upsertJobStatus).not.toHaveBeenCalled();
         expect(mocks.job.queueAll).toHaveBeenCalledWith([
           {
             name: JobName.PartnerPropagate,
@@ -321,5 +357,111 @@ describe('FL-934 face folder exclusions', () => {
         ]);
       },
     );
+
+    it('decides a propagated face copy under the copy owner’s face-write lock', async () => {
+      const order: string[] = [];
+      mocks.person.lockOwnerFaceWrites.mockImplementation((ownerId) => {
+        order.push(`lock ${ownerId}`);
+        return Promise.resolve();
+      });
+      mocks.person.getFaceFolderExcludedAssetIds.mockImplementation(() => {
+        order.push('check');
+        return Promise.resolve(new Set());
+      });
+      mocks.person.deleteFacesOfAsset.mockImplementation(() => {
+        order.push('delete');
+        return Promise.resolve();
+      });
+      mocks.person.getFacesForPartnerCopy.mockResolvedValue([]);
+
+      await sut.handlePropagate({ kind: 'asset', sourceId: 'source', fields: [AssetOriginField.Faces] });
+
+      expect(order).toEqual(['lock partner', 'check', 'delete']);
+      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
+        assetId: 'copy',
+        facesRecognizedAt: expect.any(Date),
+      });
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.PartnerPropagate, data: { kind: 'asset', sourceId: 'copy', fields: [AssetOriginField.Faces] } },
+      ]);
+    });
+
+    it('passes nothing on when the only field, faces, is left out', async () => {
+      mocks.person.getFaceFolderExcludedAssetIds.mockResolvedValue(new Set(['copy']));
+
+      await sut.handlePropagate({ kind: 'asset', sourceId: 'source', fields: [AssetOriginField.Faces] });
+
+      expect(mocks.person.deleteFacesOfAsset).not.toHaveBeenCalled();
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    });
+
+    describe('copyAsset', () => {
+      beforeEach(() => {
+        const source = AssetFactory.create({ id: 'source', ownerId: 'owner', livePhotoVideoId: null });
+        const copy = AssetFactory.create({ id: 'copy', ownerId: 'partner' });
+        mocks.asset.getById.mockImplementation((id) => Promise.resolve(getForAsset(id === 'source' ? source : copy)));
+        mocks.partnerOrigin.getOrigin.mockImplementation((_kind, id) =>
+          Promise.resolve(id === 'copy' ? follower : undefined),
+        );
+        mocks.partnerOrigin.libraryHasChecksum.mockResolvedValue(true);
+        mocks.partnerOrigin.getCopyId.mockResolvedValue('copy');
+        mocks.partnerOrigin.getFollowingAlbumCopiesHolding.mockResolvedValue([]);
+        mocks.asset.getLockReasons.mockResolvedValue([]);
+        mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set());
+        mocks.user.getMetadata.mockResolvedValue([]);
+        mocks.person.getFacesForPartnerCopy.mockResolvedValue([]);
+      });
+
+      it('decides the face copy under the copy owner’s face-write lock, and copies tags either way', async () => {
+        const order: string[] = [];
+        mocks.person.lockOwnerFaceWrites.mockImplementation((ownerId) => {
+          order.push(`lock ${ownerId}`);
+          return Promise.resolve();
+        });
+        mocks.person.getFaceFolderExcludedAssetIds.mockImplementation(() => {
+          order.push('check');
+          return Promise.resolve(new Set(['copy']));
+        });
+
+        await expect(sut.copyAsset('source', 'partner', 'owner')).resolves.toBe('copy');
+
+        expect(order).toEqual(['lock partner', 'check']);
+        expect(mocks.tag.replaceAssetTags).toHaveBeenCalledWith('copy', []);
+        expect(mocks.person.getFacesForPartnerCopy).not.toHaveBeenCalled();
+        // its own owner left the folder out: it finds no faces of its own either
+        expect(mocks.job.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.AssetDetectFaces }));
+      });
+
+      it('finds its own faces, after the copy commits, when only the source’s owner left the folder out', async () => {
+        let held = false;
+        mocks.partnerOrigin.withFollowingOrigin.mockImplementation(async (_kind, _sourceId, _id, apply) => {
+          held = true;
+          try {
+            return await apply(follower);
+          } finally {
+            held = false;
+          }
+        });
+        mocks.person.getFaceFolderExcludedAssetIds.mockResolvedValue(new Set(['source']));
+        mocks.job.queue.mockImplementation((item) => {
+          if (held && item.name === JobName.AssetDetectFaces) {
+            throw new Error('queued inside the copy transaction');
+          }
+          return Promise.resolve();
+        });
+
+        await expect(sut.copyAsset('source', 'partner', 'owner')).resolves.toBe('copy');
+
+        expect(mocks.person.getFacesForPartnerCopy).not.toHaveBeenCalled();
+        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.AssetDetectFaces, data: { id: 'copy' } });
+      });
+
+      it('copies the source’s faces and queues no detection when neither owner left the folder out', async () => {
+        await expect(sut.copyAsset('source', 'partner', 'owner')).resolves.toBe('copy');
+
+        expect(mocks.person.getFacesForPartnerCopy).toHaveBeenCalledWith('source');
+        expect(mocks.job.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.AssetDetectFaces }));
+      });
+    });
   });
 });

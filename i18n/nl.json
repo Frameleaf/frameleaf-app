@@ -9985,7 +9985,7 @@
   "frameleaf_folders_no_faces_kept_help": "zodat de mensen die je een naam hebt gegeven deze foto’s blijven vinden.",
   "frameleaf_folders_no_faces_lead": "Frameleaf zoekt niet meer naar gezichten in {name} en de mappen daarin, ook niet in foto’s die later worden toegevoegd.",
   "frameleaf_folders_no_faces_removed": "{count, plural, one {# onbevestigd gezicht wordt verwijderd.} other {# onbevestigde gezichten worden verwijderd.}}",
-  "frameleaf_folders_no_faces_removed_help": "Ze zijn hier gevonden, maar nooit benoemd of bevestigd.",
+  "frameleaf_folders_no_faces_removed_help": "Ze zijn hier gevonden en zijn niet benoemd of bevestigd.",
   "frameleaf_folders_no_faces_title": "Hier niet naar gezichten zoeken?",
   "frameleaf_folders_no_faces_undo": "Je kunt dit ongedaan maken via het menu van de map, of in Zoeken en intelligentie › Gezichten en identiteit.",
   "frameleaf_folders_on_disk": "Op schijf: {path}",

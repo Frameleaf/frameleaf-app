@@ -27,6 +27,8 @@ afterAll(async () => {
 describe('face folder exclusions', () => {
   const photo = async (ctx: ReturnType<typeof setup>['ctx'], ownerId: string, originalPath: string) => {
     const { asset } = await ctx.newAsset({ ownerId, originalPath });
+    // getForDetectFacesJob reads through an inner join on asset_exif
+    await ctx.newExif({ assetId: asset.id });
     await ctx.newJobStatus({ assetId: asset.id, facesRecognizedAt: null });
     await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: `/p/${asset.id}.jpg` });
     return asset;

@@ -9888,7 +9888,7 @@
   "frameleaf_folders_no_faces_kept_help": "so the people you have named still find these photos.",
   "frameleaf_folders_no_faces_lead": "Frameleaf stops looking for faces in {name} and the folders inside it, including photos added later.",
   "frameleaf_folders_no_faces_removed": "{count, plural, one {# unconfirmed face is removed.} other {# unconfirmed faces are removed.}}",
-  "frameleaf_folders_no_faces_removed_help": "They were found here but never named or confirmed.",
+  "frameleaf_folders_no_faces_removed_help": "They were found here and have no name or confirmation.",
   "frameleaf_folders_no_faces_title": "Don’t look for faces here?",
   "frameleaf_folders_no_faces_undo": "You can undo this from the folder’s menu, or in Search & intelligence › Faces & identity.",
   "frameleaf_folders_on_disk": "On disk: {path}",

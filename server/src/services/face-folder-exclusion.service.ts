@@ -11,7 +11,7 @@ import { JobName } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { asDateTimeString } from 'src/utils/date.js';
-import { normaliseFaceFolderPrefix } from 'src/utils/face-folder-exclusion.js';
+import { FACE_FOLDER_EXCLUSION_MAX_BYTES, normaliseFaceFolderPrefix } from 'src/utils/face-folder-exclusion.js';
 
 type ExclusionRow = { id: string; pathPrefix: string; createdAt: Date | string };
 
@@ -77,12 +77,19 @@ export class FaceFolderExclusionService extends BaseService {
 
   async delete(auth: AuthDto, id: string): Promise<void> {
     const ownerId = auth.user.id;
-    const exclusion = await this.personRepository.deleteFaceFolderExclusion(ownerId, id);
+    // The removal and the reset commit together, so the photos are never left marked done with their folder back
+    // in; once they are unfinished, the overnight check queues any the selection below does not reach.
+    const exclusion = await this.personRepository.withMergeWrite(async () => {
+      const deleted = await this.personRepository.deleteFaceFolderExclusion(ownerId, id);
+      if (deleted) {
+        // photos still in another excluded folder of the owner's stay out
+        await this.personRepository.resetFaceFolderDetected(ownerId, deleted.pathPrefix);
+      }
+      return deleted;
+    }, ownerId);
     if (!exclusion) {
       throw new NotFoundException('Folder exclusion not found');
     }
-    // photos still in another excluded folder of the owner's stay out
-    await this.personRepository.resetFaceFolderDetected(ownerId, exclusion.pathPrefix);
     await this.jobRepository.queueSelection(
       JobName.AssetDetectFaces,
       this.assetJobRepository.selectionForFaceFolderDetection(ownerId, exclusion.pathPrefix),
@@ -92,7 +99,9 @@ export class FaceFolderExclusionService extends BaseService {
   private requirePrefix(input: string): string {
     const prefix = normaliseFaceFolderPrefix(input);
     if (!prefix) {
-      throw new BadRequestException('Choose a folder: an absolute path other than the top-level folder');
+      throw new BadRequestException(
+        `Choose a folder: an absolute path other than the top-level folder, of at most ${FACE_FOLDER_EXCLUSION_MAX_BYTES} bytes`,
+      );
     }
     return prefix;
   }

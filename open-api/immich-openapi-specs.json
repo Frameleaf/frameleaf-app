@@ -49672,7 +49672,7 @@
     },
     "/people/face-exclusions/{id}": {
       "delete": {
-        "description": "Find faces in your photos in this folder again, except in a subfolder you still leave out separately.",
+        "description": "Find faces in your photos in this folder again, except where a folder you still leave out covers them: a subfolder of it, or a folder it is in.",
         "operationId": "deleteFaceFolderExclusion",
         "parameters": [
           {

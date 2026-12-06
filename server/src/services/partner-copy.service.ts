@@ -388,34 +388,49 @@ export class PartnerCopyService extends BaseService {
     const maxDistance = !overriddenFields.includes(AssetOriginField.Faces)
       ? (await this.getConfig({ withCache: true })).machineLearning.facialRecognition.maxDistance
       : undefined;
-    await this.partnerOriginRepository.withFollowingOrigin('asset', source.id, copyId, async (origin) => {
-      // FL-934: no faces come across when either owner left that photo's folder out of face recognition; a
-      // copy whose own owner did not finds its own
-      const faceExcluded =
-        !origin.overriddenFields.includes(AssetOriginField.Faces) &&
-        (await this.personRepository.getFaceFolderExcludedAssetIds([source.id, copyId])).size > 0;
-      if (!origin.overriddenFields.includes(AssetOriginField.Tags)) {
-        await this.copyTags(source.id, copyId, targetOwnerId);
-      }
-      if (!origin.overriddenFields.includes(AssetOriginField.Faces) && !faceExcluded) {
-        await this.copyFaces({
-          sourceAssetId: source.id,
-          targetAssetId: copyId,
-          targetOwnerId,
-          partnerSharedById,
-          maxDistance,
-        });
-      }
-      // A recipient's lock/unlock completed after the replay snapshot remains their choice.
-      if (!origin.overriddenFields.includes(AssetOriginField.Visibility)) {
-        await locks.mirrorLockedState({
-          sourceAssetId: source.id,
-          sourceOwnerId: source.ownerId,
-          targetAssetId: copyId,
-          targetOwnerId,
-        });
-      }
-    });
+    const detectCopyFaces = await this.partnerOriginRepository.withFollowingOrigin(
+      'asset',
+      source.id,
+      copyId,
+      async (origin) => {
+        if (!origin.overriddenFields.includes(AssetOriginField.Tags)) {
+          await this.copyTags(source.id, copyId, targetOwnerId);
+        }
+        let detectOwnFaces = false;
+        if (!origin.overriddenFields.includes(AssetOriginField.Faces)) {
+          // FL-934: no faces come across when either owner left that photo's folder out of face recognition.
+          // Decided under the copy owner's face-write lock, which leaving a folder out holds while it removes the
+          // folder's faces, so an exclusion committed meanwhile is seen here.
+          await this.personRepository.lockOwnerFaceWrites(targetOwnerId);
+          const excluded = await this.personRepository.getFaceFolderExcludedAssetIds([source.id, copyId]);
+          if (excluded.size === 0) {
+            await this.copyFaces({
+              sourceAssetId: source.id,
+              targetAssetId: copyId,
+              targetOwnerId,
+              partnerSharedById,
+              maxDistance,
+            });
+          }
+          // a copy whose own owner did not leave the folder out finds its own faces
+          detectOwnFaces = excluded.has(source.id) && !excluded.has(copyId);
+        }
+        // A recipient's lock/unlock completed after the replay snapshot remains their choice.
+        if (!origin.overriddenFields.includes(AssetOriginField.Visibility)) {
+          await locks.mirrorLockedState({
+            sourceAssetId: source.id,
+            sourceOwnerId: source.ownerId,
+            targetAssetId: copyId,
+            targetOwnerId,
+          });
+        }
+        return detectOwnFaces;
+      },
+    );
+    // FL-934: queued once the copy is committed, so the job finds it
+    if (detectCopyFaces) {
+      await this.jobRepository.queue({ name: JobName.AssetDetectFaces, data: { id: copyId } });
+    }
     // spec §4.4: an album copy whose membership still follows its source gains the new copy
     for (const albumId of await this.partnerOriginRepository.getFollowingAlbumCopiesHolding(source.id, targetOwnerId)) {
       await this.albumRepository.addAssetIds(albumId, [copyId]);
@@ -696,15 +711,7 @@ export class PartnerCopyService extends BaseService {
     const onward: JobItem[] = [];
     for (const selected of followers) {
       await this.partnerOriginRepository.withFollowingOrigin('asset', sourceId, selected.id, async (follower) => {
-        // FL-934: faces do not follow out of, or into, a folder its owner left out of face recognition
-        const faceExcluded = fields.includes(AssetOriginField.Faces)
-          ? await this.personRepository.getFaceFolderExcludedAssetIds([sourceId, follower.id])
-          : new Set<string>();
-        const apply = fields.filter(
-          (field) =>
-            !follower.overriddenFields.includes(field) &&
-            (field !== AssetOriginField.Faces || (!faceExcluded.has(sourceId) && !faceExcluded.has(follower.id))),
-        );
+        let apply = fields.filter((field) => !follower.overriddenFields.includes(field));
         if (apply.length === 0) {
           return;
         }
@@ -713,18 +720,28 @@ export class PartnerCopyService extends BaseService {
           await this.copyTags(sourceId, follower.id, follower.ownerId);
         }
         if (apply.includes(AssetOriginField.Faces)) {
-          await this.personRepository.withMergeWrite(async () => {
-            await this.personRepository.deleteFacesOfAsset(follower.id);
-            await this.copyFaces({
-              sourceAssetId: sourceId,
-              targetAssetId: follower.id,
-              targetOwnerId: follower.ownerId,
-              partnerSharedById: follower.partnerSharedById,
-              maxDistance,
-            });
-          }, follower.ownerId);
-          // the copy's faces are found: the overnight check queues no detection for it
-          await this.assetRepository.upsertJobStatus({ assetId: follower.id, facesRecognizedAt: new Date() });
+          // FL-934: faces do not follow out of, or into, a folder its owner left out of face recognition. Decided
+          // under the copy owner's face-write lock, which leaving a folder out holds while it removes the folder's
+          // faces (as `publishDetectedFaces` does), so an exclusion committed meanwhile is seen here.
+          await this.personRepository.lockOwnerFaceWrites(follower.ownerId);
+          const excluded = await this.personRepository.getFaceFolderExcludedAssetIds([sourceId, follower.id]);
+          if (excluded.size > 0) {
+            // faces are not applied, nor passed on to the copy's own copies
+            apply = apply.filter((field) => field !== AssetOriginField.Faces);
+          } else {
+            await this.personRepository.withMergeWrite(async () => {
+              await this.personRepository.deleteFacesOfAsset(follower.id);
+              await this.copyFaces({
+                sourceAssetId: sourceId,
+                targetAssetId: follower.id,
+                targetOwnerId: follower.ownerId,
+                partnerSharedById: follower.partnerSharedById,
+                maxDistance,
+              });
+            }, follower.ownerId);
+            // the copy's faces are found: the overnight check queues no detection for it
+            await this.assetRepository.upsertJobStatus({ assetId: follower.id, facesRecognizedAt: new Date() });
+          }
         }
         // spec §4.9: a lock or unlock carries over while the copy's visibility is followed, including one a
         // tag or face edit causes by bringing the source under (or out of) the sharer's Locked rules
@@ -739,7 +756,9 @@ export class PartnerCopyService extends BaseService {
             targetOwnerId: follower.ownerId,
           });
         }
-        onward.push({ name: JobName.PartnerPropagate, data: { kind, sourceId: follower.id, fields: apply } });
+        if (apply.length > 0) {
+          onward.push({ name: JobName.PartnerPropagate, data: { kind, sourceId: follower.id, fields: apply } });
+        }
       });
     }
     if (onward.length > 0) {

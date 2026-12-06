@@ -6,17 +6,24 @@ import { displayPathSql } from 'src/utils/library-path.js';
 export const FACE_FOLDER_EXCLUSION_MAX_LENGTH = 4096;
 
 /**
+ * Longest stored folder, in UTF-8 bytes: the unique (owner, folder) index holds it whole, and an index entry
+ * must fit about a third of a page (2704 bytes) even when it does not compress.
+ */
+export const FACE_FOLDER_EXCLUSION_MAX_BYTES = 2048;
+
+/**
  * FL-934: the stored form of a folder left out of face recognition: an absolute path, `.` and `..` resolved,
  * repeated slashes folded, ending in exactly one `/` so `/photos/scan/` never matches `/photos/scans/...`.
- * Null when it is not an absolute folder path, or names the root (which would leave out every photo).
+ * Spaces are part of a folder's name and are kept. Null when it is not an absolute folder path, names the
+ * root (which would leave out every photo), or is too long to store.
  */
 export const normaliseFaceFolderPrefix = (input: string): string | null => {
-  const trimmed = input.trim();
-  if (!trimmed.startsWith('/') || trimmed.includes('\0') || trimmed.length > FACE_FOLDER_EXCLUSION_MAX_LENGTH) {
+  if (!input.startsWith('/') || input.includes('\0') || input.length > FACE_FOLDER_EXCLUSION_MAX_LENGTH) {
     return null;
   }
-  const folder = posix.normalize(trimmed).replace(/\/+$/, '');
-  return folder === '' ? null : `${folder}/`;
+  const folder = posix.normalize(input).replace(/\/+$/, '');
+  const prefix = `${folder}/`;
+  return folder === '' || Buffer.byteLength(prefix) > FACE_FOLDER_EXCLUSION_MAX_BYTES ? null : prefix;
 };
 
 /**

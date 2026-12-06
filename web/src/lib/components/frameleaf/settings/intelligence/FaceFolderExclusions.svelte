@@ -63,7 +63,7 @@
           <Button
             onclick={() => void remove(exclusion.id)}
             disabled={removing === exclusion.id}
-            label={$t('frameleaf_intel_faces_folders_remove_name', { values: { name } })}
+            label={`${$t('remove')}: ${$t('frameleaf_intel_faces_folders_remove_name', { values: { name } })}`}
           >
             {$t('remove')}
           </Button>

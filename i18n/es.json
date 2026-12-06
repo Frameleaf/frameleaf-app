@@ -9985,7 +9985,7 @@
   "frameleaf_folders_no_faces_kept_help": "para que las personas a las que has puesto nombre sigan encontrando estas fotos.",
   "frameleaf_folders_no_faces_lead": "Frameleaf deja de buscar caras en {name} y en las carpetas que contiene, también en las fotos que se añadan después.",
   "frameleaf_folders_no_faces_removed": "{count, plural, one {Se quita # cara sin confirmar.} other {Se quitan # caras sin confirmar.}}",
-  "frameleaf_folders_no_faces_removed_help": "Se encontraron aquí, pero nunca se les puso nombre ni se confirmaron.",
+  "frameleaf_folders_no_faces_removed_help": "Se encontraron aquí y no tienen nombre ni están confirmados.",
   "frameleaf_folders_no_faces_title": "¿No buscar caras aquí?",
   "frameleaf_folders_no_faces_undo": "Puedes deshacerlo desde el menú de la carpeta o en Búsqueda e inteligencia › Caras e identidad.",
   "frameleaf_folders_on_disk": "En el disco: {path}",

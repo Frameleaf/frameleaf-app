@@ -9986,7 +9986,7 @@
   "frameleaf_folders_no_faces_kept_help": "dzięki czemu osoby, którym nadano nazwy, nadal znajdują te zdjęcia.",
   "frameleaf_folders_no_faces_lead": "Frameleaf przestaje szukać twarzy w folderze {name} i folderach w nim, także na zdjęciach dodanych później.",
   "frameleaf_folders_no_faces_removed": "{count, plural, one {# niepotwierdzona twarz zostaje usunięta.} few {# niepotwierdzone twarze zostają usunięte.} many {# niepotwierdzonych twarzy zostaje usuniętych.} other {# niepotwierdzonej twarzy zostaje usunięte.}}",
-  "frameleaf_folders_no_faces_removed_help": "Znaleziono je tutaj, ale nigdy ich nie nazwano ani nie potwierdzono.",
+  "frameleaf_folders_no_faces_removed_help": "Znaleziono je tutaj i nie są nazwane ani potwierdzone.",
   "frameleaf_folders_no_faces_title": "Nie szukać tu twarzy?",
   "frameleaf_folders_no_faces_undo": "Możesz to cofnąć w menu folderu lub w Wyszukiwanie i inteligencja › Twarze i tożsamość.",
   "frameleaf_folders_on_disk": "Na dysku: {path}",

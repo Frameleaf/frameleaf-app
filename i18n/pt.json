@@ -9985,7 +9985,7 @@
   "frameleaf_folders_no_faces_kept_help": "para que as pessoas a quem deu nome continuem a encontrar estas fotografias.",
   "frameleaf_folders_no_faces_lead": "O Frameleaf deixa de procurar rostos em {name} e nas pastas que contém, incluindo nas fotografias adicionadas mais tarde.",
   "frameleaf_folders_no_faces_removed": "{count, plural, one {# rosto não confirmado é removido.} other {# rostos não confirmados são removidos.}}",
-  "frameleaf_folders_no_faces_removed_help": "Foram encontrados aqui, mas nunca receberam nome nem foram confirmados.",
+  "frameleaf_folders_no_faces_removed_help": "Foram encontrados aqui e não têm nome nem confirmação.",
   "frameleaf_folders_no_faces_title": "Não procurar rostos aqui?",
   "frameleaf_folders_no_faces_undo": "Pode anular isto no menu da pasta ou em Pesquisa e inteligência › Rostos e identidade.",
   "frameleaf_folders_on_disk": "No disco: {path}",

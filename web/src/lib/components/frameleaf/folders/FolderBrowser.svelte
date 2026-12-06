@@ -382,16 +382,20 @@
         facesPreview = preview;
       }
     } catch (error) {
-      facesOpen = false;
+      // a later folder's dialog stays open
+      if (facesFolder === node) {
+        facesOpen = false;
+      }
       handleError(error, $t('frameleaf_folders_no_faces_failed'));
     }
   };
   const confirmNoFaces = async () => {
-    if (!facesFolder) {
+    const node = facesFolder;
+    if (!node) {
       return;
     }
-    await faceFolderExclusions.exclude(facesFolder.path);
-    status = $t('frameleaf_folders_no_faces_done', { values: { name: nameOf(facesFolder) } });
+    await faceFolderExclusions.exclude(node.path);
+    status = $t('frameleaf_folders_no_faces_done', { values: { name: nameOf(node) } });
   };
   const lookForFacesAgain = async (node: FolderNode) => {
     const exclusion = exclusionOf(faceFolderExclusions.list, node.path);
@@ -400,7 +404,10 @@
     }
     try {
       await faceFolderExclusions.remove(exclusion.id);
-      status = $t('frameleaf_folders_faces_again_done', { values: { name: nameOf(node) } });
+      // a folder it is in can still be left out
+      status = facesOff(node)
+        ? $t('frameleaf_folders_faces_off')
+        : $t('frameleaf_folders_faces_again_done', { values: { name: nameOf(node) } });
     } catch (error) {
       handleError(error, $t('frameleaf_folders_faces_again_failed'));
     }
@@ -420,7 +427,15 @@
 {#snippet folderMenu(node: FolderNode)}
   <Menu label={$t('frameleaf_folders_actions_for', { values: { name: nameOf(node) } })} align="end">
     {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="18" aria-hidden />{/snippet}
-    <MenuItem onSelect={() => void go(node)}>
+    <MenuItem
+      onSelect={() => {
+        // a found folder opens like its card: in the grid, closing the search when it is the open folder
+        if (query) {
+          onFoundOpen(node);
+        }
+        void go(node);
+      }}
+    >
       <Icon icon={mdiFolderOpenOutline} size="18" aria-hidden />{$t('open')}
     </MenuItem>
     <MenuItem onSelect={() => showInTimeline(node)} disabled={node.count === 0}>

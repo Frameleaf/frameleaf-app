@@ -9985,7 +9985,7 @@
   "frameleaf_folders_no_faces_kept_help": "damit die Personen, die du benannt hast, diese Fotos weiterhin finden.",
   "frameleaf_folders_no_faces_lead": "Frameleaf sucht in {name} und den Ordnern darin nicht mehr nach Gesichtern, auch nicht in später hinzugefügten Fotos.",
   "frameleaf_folders_no_faces_removed": "{count, plural, one {# unbestätigtes Gesicht wird entfernt.} other {# unbestätigte Gesichter werden entfernt.}}",
-  "frameleaf_folders_no_faces_removed_help": "Sie wurden hier gefunden, aber nie benannt oder bestätigt.",
+  "frameleaf_folders_no_faces_removed_help": "Sie wurden hier gefunden und sind weder benannt noch bestätigt.",
   "frameleaf_folders_no_faces_title": "Hier nicht nach Gesichtern suchen?",
   "frameleaf_folders_no_faces_undo": "Du kannst das im Menü des Ordners rückgängig machen oder unter Suche und Intelligenz › Gesichter und Identität.",
   "frameleaf_folders_on_disk": "Auf dem Laufwerk: {path}",

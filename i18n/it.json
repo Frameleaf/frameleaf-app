@@ -9985,7 +9985,7 @@
   "frameleaf_folders_no_faces_kept_help": "così le persone a cui hai dato un nome continuano a trovare queste foto.",
   "frameleaf_folders_no_faces_lead": "Frameleaf smette di cercare volti in {name} e nelle cartelle al suo interno, anche nelle foto aggiunte in seguito.",
   "frameleaf_folders_no_faces_removed": "{count, plural, one {# volto non confermato viene rimosso.} other {# volti non confermati vengono rimossi.}}",
-  "frameleaf_folders_no_faces_removed_help": "Sono stati trovati qui ma non hanno mai ricevuto un nome né una conferma.",
+  "frameleaf_folders_no_faces_removed_help": "Sono stati trovati qui e non hanno un nome né una conferma.",
   "frameleaf_folders_no_faces_title": "Non cercare volti qui?",
   "frameleaf_folders_no_faces_undo": "Puoi annullare dal menu della cartella o in Ricerca e intelligenza › Volti e identità.",
   "frameleaf_folders_on_disk": "Sul disco: {path}",

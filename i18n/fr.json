@@ -9983,7 +9983,7 @@
   "frameleaf_folders_no_faces_kept_help": "pour que les personnes que vous avez nommées retrouvent toujours ces photos.",
   "frameleaf_folders_no_faces_lead": "Frameleaf cesse de chercher des visages dans {name} et dans les dossiers qu’il contient, y compris dans les photos ajoutées plus tard.",
   "frameleaf_folders_no_faces_removed": "{count, plural, one {# visage non confirmé est supprimé.} other {# visages non confirmés sont supprimés.}}",
-  "frameleaf_folders_no_faces_removed_help": "Ils ont été trouvés ici mais jamais nommés ni confirmés.",
+  "frameleaf_folders_no_faces_removed_help": "Ils ont été trouvés ici et ne sont ni nommés ni confirmés.",
   "frameleaf_folders_no_faces_title": "Ne pas chercher de visages ici ?",
   "frameleaf_folders_no_faces_undo": "Vous pouvez annuler depuis le menu du dossier, ou dans Recherche et intelligence › Visages et identité.",
   "frameleaf_folders_on_disk": "Sur le disque : {path}",

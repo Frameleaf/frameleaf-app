@@ -7,6 +7,8 @@ import {
   type FaceFolderExclusionPreviewResponseDto,
   type FaceFolderExclusionResponseDto,
 } from '@frameleaf/sdk';
+import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 
 /**
  * FL-934: the folders whose photos the signed-in person leaves out of face recognition ("Don't look for
@@ -36,30 +38,60 @@ export const folderNameOf = (pathPrefix: string) => pathPrefix.replace(/\/+$/, '
 class FaceFolderExclusionsStore {
   list = $state.raw<FaceFolderExclusionResponseDto[]>([]);
   loaded = $state(false);
-  private pending: Promise<FaceFolderExclusionResponseDto[]> | null = null;
+  #pending: Promise<FaceFolderExclusionResponseDto[]> | null = null;
+  /** True while the session this state was read in is still the signed-in one. */
+  #isCurrent: (() => boolean) | undefined;
+  /** Counts this session's saved changes, so a read that started before one is read again. */
+  #writes = 0;
+
+  constructor() {
+    eventManager.on({ AuthLogout: () => this.reset() });
+  }
+
+  /** The list belongs to whoever is signed in now: another session's list and reads in flight are dropped. */
+  #session() {
+    if (!this.#isCurrent?.()) {
+      this.reset();
+      this.#isCurrent = authManager.captureSession();
+    }
+    return this.#isCurrent;
+  }
 
   /** The list, read once; `refresh` reads it again. */
   async load({ refresh = false }: { refresh?: boolean } = {}): Promise<FaceFolderExclusionResponseDto[]> {
+    const isCurrent = this.#session();
     if (this.loaded && !refresh) {
       return this.list;
     }
-    if (!this.pending) {
-      // the list belongs to whoever is signed in now; an old one is never shown while it is read again
+    if (!this.#pending) {
+      // an old list is never shown while it is read again
       this.list = [];
       this.loaded = false;
-      this.pending = (async () => {
+      const request: Promise<FaceFolderExclusionResponseDto[]> = (async () => {
         try {
-          // a test double that answers nothing reads as no folders left out
-          const list = (await getFaceFolderExclusions()) ?? [];
-          this.list = list;
-          this.loaded = true;
-          return list;
+          for (;;) {
+            const writes = this.#writes;
+            // a test double that answers nothing reads as no folders left out
+            const list = (await getFaceFolderExclusions()) ?? [];
+            if (!isCurrent() || this.#pending !== request) {
+              return [];
+            }
+            // a change saved while this was read is not undone by it: read again
+            if (writes === this.#writes) {
+              this.list = list;
+              this.loaded = true;
+              return list;
+            }
+          }
         } finally {
-          this.pending = null;
+          if (this.#pending === request) {
+            this.#pending = null;
+          }
         }
       })();
+      this.#pending = request;
     }
-    return this.pending;
+    return this.#pending;
   }
 
   /** What leaving this folder out would remove and keep. Nothing changes. */
@@ -68,30 +100,39 @@ class FaceFolderExclusionsStore {
   }
 
   async exclude(path: string): Promise<FaceFolderExclusionCreateResponseDto> {
+    const isCurrent = this.#session();
     const created = await createFaceFolderExclusion({
       faceFolderExclusionCreateDto: { pathPrefix: asFolderPrefix(path) },
     });
-    const exclusion: FaceFolderExclusionResponseDto = {
-      id: created.id,
-      pathPrefix: created.pathPrefix,
-      createdAt: created.createdAt,
-    };
-    const list = [...this.list.filter(({ id }) => id !== exclusion.id), exclusion];
-    list.sort((a, b) => a.pathPrefix.localeCompare(b.pathPrefix));
-    this.list = list;
+    if (isCurrent()) {
+      this.#writes++;
+      const exclusion: FaceFolderExclusionResponseDto = {
+        id: created.id,
+        pathPrefix: created.pathPrefix,
+        createdAt: created.createdAt,
+      };
+      const list = [...this.list.filter(({ id }) => id !== exclusion.id), exclusion];
+      list.sort((a, b) => a.pathPrefix.localeCompare(b.pathPrefix));
+      this.list = list;
+    }
     return created;
   }
 
   async remove(id: string): Promise<void> {
+    const isCurrent = this.#session();
     await deleteFaceFolderExclusion({ id });
-    this.list = this.list.filter((exclusion) => exclusion.id !== id);
+    if (isCurrent()) {
+      this.#writes++;
+      this.list = this.list.filter((exclusion) => exclusion.id !== id);
+    }
   }
 
-  /** Forget everything, e.g. when someone else signs in. */
+  /** Forget everything, e.g. when someone else signs in; a read in flight no longer lands here. */
   reset() {
     this.list = [];
     this.loaded = false;
-    this.pending = null;
+    this.#pending = null;
+    this.#isCurrent = undefined;
   }
 }
 
