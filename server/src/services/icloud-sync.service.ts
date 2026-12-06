@@ -44,6 +44,7 @@ import {
   ICloudResource,
   ICloudRunTrigger,
   ICloudSyncRepository,
+  OPEN_RESOURCE_STATUSES,
 } from 'src/repositories/icloud-sync.repository.js';
 import {
   ICloudPage,
@@ -151,8 +152,6 @@ const at = (pool: TransferPool | undefined, stage: string) => {
   }
 };
 
-/** Resource statuses still owed work. Everything else is settled, one way or another. */
-const OPEN_RESOURCE_STATUSES = ['pending', 'retry', 'staging', 'validated', 'promoted', 'committed'];
 const AWAITING_AUTH_STATES = new Set(['awaiting-2fa', 'awaiting-device-approval', 'reauthentication-required']);
 /** Failures that are the account's to fix; the connection has already told its owner about them. */
 const SIGN_IN_CODES = new Set([
@@ -171,7 +170,7 @@ type StepOutcome = 'more' | 'idle' | 'done';
 /** A listing page to ask the bridge for, with the cursor and session the walk found for it. */
 type ListingRequest = {
   /** `lookup` (FL-1893) asks about the records in `cursor`, which a finished listing did not see. */
-  kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships' | 'lookup';
+  kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships' | 'lookup' | 'counts';
   scope: string;
   library?: ICloudLibrary;
   albumId?: string;
@@ -187,6 +186,17 @@ type Claim = { operation: MediaOperation; claimToken: string };
 
 const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+/** FL-1955: a bridge's library totals; null unless all three are whole numbers, zero or more. */
+const libraryTotals = (counts: unknown) => {
+  const value = asObject(counts);
+  const totals = Object.fromEntries(
+    (['photos', 'videos', 'hidden'] as const).flatMap((key) =>
+      Number.isSafeInteger(value[key]) && (value[key] as number) >= 0 ? [[key, value[key] as number]] : [],
+    ),
+  );
+  return Object.keys(totals).length === 3 ? totals : null;
+};
 
 const asIso = (value: unknown): string | null => {
   if (!value) {
@@ -1323,6 +1333,10 @@ export class ICloudSyncService {
       if (lookup && (await this.transport.capabilities()).lookup !== true) {
         return { result: { unsupported: true } };
       }
+      // FL-1955: a bridge from before library totals refuses the kind
+      if (request.kind === 'counts' && (await this.transport.capabilities()).counts !== true) {
+        return { result: { unsupported: true } };
+      }
       // FL-1956: Shared Albums (SharedCollection zones) are asked for only from a bridge that lists them
       const collections =
         request.kind === 'libraries' && (await this.transport.capabilities()).sharedCollections === true;
@@ -1404,20 +1418,28 @@ export class ICloudSyncService {
             return false;
           }
           if ('error' in answer) {
-            const error = answer.error;
+            // ponytail: totals are an extra, so failing to count skips them for this run instead of failing the
+            // sync; a sign-in or rate limit is the session's, and stays visible
+            const code = answer.error instanceof ICloudTransportError ? answer.error.code : undefined;
+            const countsSkip = kind === 'counts' && !!code && !SIGN_IN_CODES.has(code) && code !== 'rate_limited';
             // FL-1956: a Shared Album Apple or the bridge will not read (left since the listing, an odd zone) is
-            // skipped for this run instead of failing the sync, so one album never stops the library; the next run
-            // asks again, and two missed listings then end it
-            const skippable = ['icloud_transport_failed', 'invalid_request', 'resource_unavailable', 'unsupported'];
-            const skip = library?.collection === true && error instanceof ICloudTransportError;
-            if (!(skip && skippable.includes(error.code))) {
-              throw error;
+            // skipped for this run the same way, so one album never stops the library; the next run asks again,
+            // and two missed listings then end it
+            const unreadable = ['icloud_transport_failed', 'invalid_request', 'resource_unavailable', 'unsupported'];
+            const collectionSkip = library?.collection === true && unreadable.includes(code ?? '');
+            if (!countsSkip && !collectionSkip) {
+              throw answer.error;
             }
             await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
             return false;
           }
           const response = answer.response;
           encryptedSession = answer.session;
+          if (kind === 'counts') {
+            // FL-1955: the library's totals are kept as this step's checkpoint, for the run's counts to add up
+            await this.repository.savePage(current.id, scope, libraryKey, [], libraryTotals(response.counts), true, db);
+            return false;
+          }
           if (recordIds) {
             const gone = response.records.flatMap((record) => {
               const { serverErrorCode, fields, recordName } = record as typeof record & { serverErrorCode?: string };
@@ -1522,6 +1544,13 @@ export class ICloudSyncService {
           for (const { id: libraryKey, fields: library } of inventory.libraries) {
             if (current.config.libraries.length > 0 && !current.config.libraries.includes(libraryKey)) {
               continue;
+            }
+            // FL-1955: a library's totals mean nothing against a few albums, so an album selection has none
+            if (
+              current.config.albums.length === 0 &&
+              !(await page('counts', `counts:${libraryKey}`, libraryKey, library))
+            ) {
+              return false;
             }
             if (!(await page('albums', `albums:${libraryKey}`, libraryKey, library))) {
               return false;

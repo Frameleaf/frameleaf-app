@@ -11203,16 +11203,16 @@ export type EagleImportCreateDto = {
     fingerprint: string;
     /** The collection to import into; a new one when left out */
     insideAlbumId?: string;
-    /** The `.library` folder, relative to the allowed import folder */
+    /** The `.library` folder, relative to the allowed import folder (or to `/` for `server`) */
     path: string;
-    /** Which allowed import folder: `imports` for the built-in one, otherwise its position in the list */
+    /** Which allowed import folder: `imports` for the built-in one, `server` for the top of the server's disk, otherwise its position in the list */
     rootId: string;
     targetMode: EagleImportTargetMode;
 };
 export type EagleLibraryCheckDto = {
-    /** The `.library` folder, relative to the allowed import folder */
+    /** The `.library` folder, relative to the allowed import folder (or to `/` for `server`) */
     path: string;
-    /** Which allowed import folder: `imports` for the built-in one, otherwise its position in the list */
+    /** Which allowed import folder: `imports` for the built-in one, `server` for the top of the server's disk, otherwise its position in the list */
     rootId: string;
 };
 export type EagleFolderDto = {
@@ -11269,9 +11269,9 @@ export type EagleLibraryResponseDto = {
 export type EagleLibraryLocationDto = {
     /** The folder name, such as "Studio References.library" */
     name: string;
-    /** The `.library` folder, relative to the allowed import folder */
+    /** The `.library` folder, relative to the allowed import folder (or to `/` for `server`) */
     path: string;
-    /** Which allowed import folder: `imports` for the built-in one, otherwise its position in the list */
+    /** Which allowed import folder: `imports` for the built-in one, `server` for the top of the server's disk, otherwise its position in the list */
     rootId: string;
 };
 export type EagleLibrariesResponseDto = {

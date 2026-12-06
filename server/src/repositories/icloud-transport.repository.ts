@@ -22,6 +22,8 @@ export type ICloudPage = {
   nextCursor?: unknown;
   complete: boolean;
   capabilities: Record<string, unknown>;
+  /** FL-1955: with kind `counts`, the library's totals as the bridge read them. */
+  counts?: Record<string, unknown>;
 };
 export class ICloudTransportError extends Error {
   constructor(public code: string) {
@@ -388,7 +390,7 @@ export class ICloudTransportRepository {
 
   async inventory(input: {
     session: unknown;
-    kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships' | 'lookup';
+    kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships' | 'lookup' | 'counts';
     library?: ICloudLibrary;
     albumId?: string;
     cursor?: unknown;

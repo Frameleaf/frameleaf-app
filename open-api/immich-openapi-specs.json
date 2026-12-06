@@ -118020,14 +118020,14 @@
             "type": "string"
           },
           "path": {
-            "description": "The `.library` folder, relative to the allowed import folder",
+            "description": "The `.library` folder, relative to the allowed import folder (or to `/` for `server`)",
             "maxLength": 4096,
             "minLength": 1,
             "type": "string"
           },
           "rootId": {
-            "description": "Which allowed import folder: `imports` for the built-in one, otherwise its position in the list",
-            "pattern": "^(?:\\d{1,4}|imports)$",
+            "description": "Which allowed import folder: `imports` for the built-in one, `server` for the top of the server's disk, otherwise its position in the list",
+            "pattern": "^(?:\\d{1,4}|imports|server)$",
             "type": "string"
           },
           "targetMode": {
@@ -118378,14 +118378,14 @@
       "EagleLibraryCheckDto": {
         "properties": {
           "path": {
-            "description": "The `.library` folder, relative to the allowed import folder",
+            "description": "The `.library` folder, relative to the allowed import folder (or to `/` for `server`)",
             "maxLength": 4096,
             "minLength": 1,
             "type": "string"
           },
           "rootId": {
-            "description": "Which allowed import folder: `imports` for the built-in one, otherwise its position in the list",
-            "pattern": "^(?:\\d{1,4}|imports)$",
+            "description": "Which allowed import folder: `imports` for the built-in one, `server` for the top of the server's disk, otherwise its position in the list",
+            "pattern": "^(?:\\d{1,4}|imports|server)$",
             "type": "string"
           }
         },
@@ -118402,14 +118402,14 @@
             "type": "string"
           },
           "path": {
-            "description": "The `.library` folder, relative to the allowed import folder",
+            "description": "The `.library` folder, relative to the allowed import folder (or to `/` for `server`)",
             "maxLength": 4096,
             "minLength": 1,
             "type": "string"
           },
           "rootId": {
-            "description": "Which allowed import folder: `imports` for the built-in one, otherwise its position in the list",
-            "pattern": "^(?:\\d{1,4}|imports)$",
+            "description": "Which allowed import folder: `imports` for the built-in one, `server` for the top of the server's disk, otherwise its position in the list",
+            "pattern": "^(?:\\d{1,4}|imports|server)$",
             "type": "string"
           }
         },

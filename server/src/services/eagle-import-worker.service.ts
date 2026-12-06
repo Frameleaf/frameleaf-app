@@ -18,7 +18,7 @@ import { AlbumService } from 'src/services/album.service.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { AssetSourceService } from 'src/services/asset-source.service.js';
 import { AssetService } from 'src/services/asset.service.js';
-import { EagleImportService, eagleServerSupported } from 'src/services/eagle-import.service.js';
+import { EAGLE_SERVER_ROOT, EagleImportService, eagleServerSupported } from 'src/services/eagle-import.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import {
   EAGLE_DEFAULT_COLLECTION,
@@ -229,7 +229,10 @@ export class EagleImportWorkerService {
     if (!auth) {
       throw new EagleItemError('The account that started this import is gone');
     }
-    const roots = StorageCore.getImportRoots(this.config.getEnv().storage.importRoots).map((root) => root.path);
+    const roots =
+      row.rootId === EAGLE_SERVER_ROOT
+        ? ['/']
+        : StorageCore.getImportRoots(this.config.getEnv().storage.importRoots).map((root) => root.path);
     if (!(await this.staging.isInsideRoots(row.libraryPath, roots))) {
       throw new EagleItemError('This folder is no longer one the server may import from');
     }

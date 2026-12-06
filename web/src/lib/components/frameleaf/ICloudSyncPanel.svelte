@@ -34,6 +34,7 @@
     icloudDraftProblems,
     icloudDraftUpdate,
     icloudErrorKey,
+    icloudLibraryTotals,
     icloudOutcomeKey,
     icloudReviewReasonKey,
     icloudRunControls,
@@ -133,6 +134,7 @@
   );
   const run = $derived(selected?.run ?? null);
   const progress = $derived(icloudRunProgress(run));
+  const totals = $derived(icloudLibraryTotals(selected?.counts ?? {}, run));
   const problems = $derived(icloudDraftProblems(draft));
   const summary = $derived(icloudSummary(selected?.counts ?? {}));
   // What the review page handles is reached through its button; failures and the like stay listed here.
@@ -547,7 +549,13 @@
       <section class="ic-run" aria-label={$t('frameleaf_icloud_run')}>
         <div class="ic-run-head">
           <strong>{status ? $t(icloudStatusKey(status)) : ''}</strong>
-          {#if run.totalUnits}
+          {#if totals}
+            <span>
+              {$t(totals.found ? 'frameleaf_icloud_run_library_found' : 'frameleaf_icloud_run_library_here', {
+                values: { done: totals.done, total: totals.total },
+              })}
+            </span>
+          {:else if run.totalUnits}
             <span>
               {$t('frameleaf_icloud_run_counts', {
                 values: { done: run.processedUnits, total: run.totalUnits },
@@ -569,6 +577,14 @@
           >
             <span style:width="{progress}%"></span>
           </div>
+        {/if}
+        {#if totals}
+          <p class="ic-run-totals">
+            <Icon icon={mdiCloudOutline} size="1rem" aria-hidden={true} />
+            {$t('frameleaf_icloud_library_totals', {
+              values: { photos: totals.photos, videos: totals.videos, hidden: totals.hidden },
+            })}
+          </p>
         {/if}
         {#if run.errorCode && (run.retrying || run.status === MediaOperationStatus.Failed)}
           <p class="ic-run-note">{$t(icloudErrorKey(run.errorCode))}</p>
@@ -1102,6 +1118,14 @@
     height: 100%;
     background: var(--fl-accent);
     transition: width var(--fl-motion) var(--fl-ease);
+  }
+  .ic-run-totals {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-4);
+    font-size: var(--fl-font-small);
+    color: var(--fl-muted);
   }
   .ic-run-note {
     margin-top: var(--fl-space-2);

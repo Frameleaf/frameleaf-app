@@ -59,7 +59,7 @@ var titleBudget, titleTimeout = 30 * time.Second, 10 * time.Second
 var capabilities = map[string]any{
 	"protocolVersion": 1, "rcloneVersion": fs.VersionTag, "rcloneCommit": revision,
 	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
-	"lookup": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": false, "cloudWrites": false,
+	"lookup": true, "counts": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": false, "cloudWrites": false,
 	"fingerprintAlgorithm": "sha256-descriptor-v1",
 }
 
@@ -667,6 +667,14 @@ func encodeCursor(c cursor) string {
 func field(name, typ string, value any) map[string]any {
 	return map[string]any{"fieldName": name, "comparator": "EQUALS", "fieldValue": map[string]any{"type": typ, "value": value}}
 }
+
+// FL-1955: the count indexes a counts inventory asks for, in this order. Fixed here: a caller never names one.
+var countIndexes = []string{
+	"CPLAssetByAssetDateWithoutHiddenOrDeleted", // every photo and video not hidden or deleted
+	"CPLAssetInSmartAlbumByAssetDate:Video",     // the videos among them
+	"CPLAssetHiddenByAssetDate",                 // hidden photos and videos
+}
+
 func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) error {
 	e, err := restore(q.Session)
 	if err != nil {
@@ -704,6 +712,7 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 	records := []json.RawMessage{}
 	complete := false
 	next := ""
+	var totals map[string]int64
 	switch q.Kind {
 	case "libraries":
 		if q.Library != nil || q.AlbumID != "" || c.Phase > 1 {
@@ -855,6 +864,67 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		if !complete {
 			next = encodeCursor(c)
 		}
+	case "counts":
+		// FL-1955: the library's totals from Apple's count indexes, so a sync can show progress against them.
+		if q.Cursor != "" || q.AlbumID != "" || q.SmartAlbum != "" {
+			return bad()
+		}
+		batch := make([]any, 0, len(countIndexes))
+		for _, index := range countIndexes {
+			batch = append(batch, map[string]any{
+				"resultsLimit": 1, "zoneWide": true, "zoneID": q.Library.ZoneID,
+				"query": map[string]any{
+					"recordType": "HyperionIndexCountLookup",
+					"filterBy": map[string]any{"fieldName": "indexCountID", "comparator": "IN",
+						"fieldValue": map[string]any{"type": "STRING_LIST", "value": []string{index}}},
+				},
+			})
+		}
+		var out struct {
+			Batch []*struct {
+				ServerErrorCode string `json:"serverErrorCode"`
+				Records         *[]struct {
+					Fields struct {
+						ItemCount *struct {
+							Value *int64 `json:"value"`
+						} `json:"itemCount"`
+					} `json:"fields"`
+				} `json:"records"`
+			} `json:"batch"`
+		}
+		if err = b.cloud(r.Context(), e, q.Library.Area, "internal/records/query/batch", map[string]any{"batch": batch}, &out); err != nil {
+			return err
+		}
+		if len(out.Batch) != len(countIndexes) {
+			return upstream()
+		}
+		// Apple's retryable codes back the account off, whichever index they came on.
+		for _, answer := range out.Batch {
+			if answer != nil {
+				switch answer.ServerErrorCode {
+				case "THROTTLED", "TRY_AGAIN_LATER", "ZONE_BUSY", "SERVICE_UNAVAILABLE":
+					return fault{status: 429, code: "rate_limited"}
+				}
+			}
+		}
+		n := make([]int64, len(countIndexes))
+		for i, answer := range out.Batch {
+			if answer == nil || answer.ServerErrorCode != "" || answer.Records == nil {
+				return upstream()
+			}
+			records := *answer.Records
+			// As rclone reads it: an index that was never filled (no hidden items, no videos) has no record, and is 0.
+			if len(records) == 0 {
+				continue
+			}
+			if len(records) != 1 || records[0].Fields.ItemCount == nil || records[0].Fields.ItemCount.Value == nil || *records[0].Fields.ItemCount.Value < 0 {
+				return upstream()
+			}
+			n[i] = *records[0].Fields.ItemCount.Value
+		}
+		// ponytail: two indexes are counted apart, so a photo added between them can tip the difference below zero
+		totals = map[string]int64{"photos": max(n[0]-n[1], 0), "videos": min(n[1], n[0]), "hidden": n[2]}
+		complete = true
 	case "lookup":
 		// FL-1893: asks Apple about records a finished listing did not see. A rank listing is not a snapshot, so a
 		// record missing from one may still be there; only this answer says it is gone. Only isDeleted is asked
@@ -931,6 +1001,9 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		records = []json.RawMessage{}
 	}
 	result := map[string]any{"version": 1, "session": e, "records": records, "complete": complete, "capabilities": capabilities}
+	if totals != nil {
+		result["counts"] = totals
+	}
 	if next != "" {
 		result["nextCursor"] = next
 	}
