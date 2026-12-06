@@ -288,6 +288,7 @@ describe('iCloud Shared Library contributors (FL-1957)', () => {
     expect(iCloudContributors({ contributors: contributors('_me', '_partner', '_me') })).toEqual(['_me', '_partner']);
     expect(iCloudContributors({ contributors: field(['_plain', '', 'no-underscore', 7, null]) })).toEqual(['_plain']);
     expect(iCloudContributors({ contributors: field('_me') })).toEqual([]);
+    expect(iCloudContributors({ contributors: contributors('__defaultOwner__', '_me') })).toEqual(['_me']);
     expect(iCloudContributors({})).toEqual([]);
     expect(iCloudContributors(undefined)).toEqual([]);
   });

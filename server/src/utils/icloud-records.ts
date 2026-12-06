@@ -171,7 +171,8 @@ export function iCloudPhotoDetails(fields: unknown): ICloudPhotoDetails | undefi
 
 /**
  * FL-1957: who added a photo to an iCloud Shared Library. `contributors` is a REFERENCE_LIST of Apple user
- * record ids (`_abc…`) on the CPLAsset and the CPLMaster of a SharedSync zone; there are no names.
+ * record ids (`_abc…`) on the CPLAsset and the CPLMaster of a SharedSync zone; there are no names. A placeholder
+ * (`__defaultOwner__`) is no one's id, so it is dropped.
  */
 export function iCloudContributors(fields: unknown): string[] {
   const list = object(fields) ? valueOf(fields, 'contributors') : undefined;
@@ -179,7 +180,7 @@ export function iCloudContributors(fields: unknown): string[] {
     return [];
   }
   const ids = list.map((item) => (object(item) ? item.recordName : item));
-  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && /^_[\w-]{1,128}$/.test(id)))];
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && /^_(?!_)[\w-]{1,128}$/.test(id)))];
 }
 
 /**
