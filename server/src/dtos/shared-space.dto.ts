@@ -1,9 +1,11 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
+import { captureDateSchema } from 'src/dtos/asset.dto.js';
 import { PersonResponseSchema } from 'src/dtos/person.dto.js';
 import { UserResponseSchema } from 'src/dtos/user.dto.js';
 import { AlbumUserRoleSchema, SharedSpaceEventTypeSchema } from 'src/enum.js';
+import { latitudeSchema, longitudeSchema } from 'src/validation.js';
 
 /**
  * What a recipient is shown about a shared space before they accept (FL-55).
@@ -73,6 +75,18 @@ const SharedSpaceMemberResponseSchema = z
 const SharedSpaceMembersResponseSchema = z
   .object({
     members: z.array(SharedSpaceMemberResponseSchema).describe('Members and pending invitations, owner first'),
+    editorsCanEditDetails: z
+      .boolean()
+      .optional()
+      .describe(
+        "The owner's switch: editors may name people and change the date, place and description of items in the space",
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    canEditDetails: z
+      .boolean()
+      .optional()
+      .describe('True when the caller may change details here: the owner, or an editor while the switch is on')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'SharedSpaceMembersResponseDto' });
 
@@ -224,7 +238,7 @@ const SharedSpacePersonLinkSchema = z
 
 const SharedSpacePersonParamSchema = z.object({
   id: z.uuidv4().describe('Shared space ID'),
-  linkId: z.uuidv4().describe('The person link to remove'),
+  linkId: z.uuid().describe('The person link'),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -390,6 +404,129 @@ const SharedSpaceCommentParamSchema = z.object({
   commentId: z.uuidv4().describe('The comment'),
 });
 
+/* -------------------------------------------------------------------------- */
+/* Editors change details (FL-794)                                             */
+/* -------------------------------------------------------------------------- */
+
+const SharedSpaceSettingsSchema = z
+  .object({
+    editorsCanEditDetails: z
+      .boolean()
+      .describe(
+        'Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone.',
+      ),
+  })
+  .meta({ id: 'SharedSpaceSettingsDto' });
+
+const SharedSpaceAssetUpdateSchema = z
+  .object({
+    dateTimeOriginal: captureDateSchema.optional().describe('The date and time the item was taken'),
+    timeZone: z
+      .string()
+      .max(100)
+      .optional()
+      .describe('With dateTimeOriginal: its time zone by name, such as Europe/Paris, kept instead of a bare offset'),
+    description: z.string().max(10_000).optional().describe('The description'),
+    latitude: latitudeSchema
+      .nullable()
+      .optional()
+      .describe('Latitude; null together with a null longitude removes the place'),
+    longitude: longitudeSchema
+      .nullable()
+      .optional()
+      .describe('Longitude; null together with a null latitude removes the place'),
+  })
+  .refine(
+    (data) =>
+      (data.latitude === undefined && data.longitude === undefined) ||
+      (data.latitude === null && data.longitude === null) ||
+      (typeof data.latitude === 'number' && typeof data.longitude === 'number'),
+    { message: 'Latitude and longitude must be provided together, both as numbers or both as null' },
+  )
+  .refine((data) => !data.timeZone || data.dateTimeOriginal !== undefined, {
+    message: 'timeZone goes with dateTimeOriginal',
+    path: ['timeZone'],
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: 'Nothing to change',
+  })
+  .meta({ id: 'SharedSpaceAssetUpdateDto' });
+
+const SharedSpaceAssetParamSchema = z.object({
+  id: z.uuidv4().describe('Shared space ID'),
+  assetId: z.uuidv4().describe('An item in the shared space'),
+});
+
+const SharedSpacePersonRenameSchema = z
+  .object({
+    name: z.string().trim().max(255).describe('The name the shared space uses for this person. Empty clears it.'),
+  })
+  .meta({ id: 'SharedSpacePersonRenameDto' });
+
+const SharedSpaceChangeValueSchema = z
+  .object({
+    dateTimeOriginal: z.string().nullable().optional().describe('Date and time taken'),
+    timeZone: z.string().nullable().optional().describe('The time zone by name, with a date'),
+    description: z.string().optional().describe('Description'),
+    latitude: z
+      .number()
+      .meta({ format: 'double' })
+      .nullable()
+      .optional()
+      .describe('Latitude; null when there was no place'),
+    longitude: z
+      .number()
+      .meta({ format: 'double' })
+      .nullable()
+      .optional()
+      .describe('Longitude; null when there was no place'),
+    name: z.string().optional().describe("The space's name for the person"),
+  })
+  .meta({ id: 'SharedSpaceChangeValueDto' });
+
+/**
+ * One change a member made to details in the space, with what it replaced. Only the fields the change
+ * touched are present in `before` and `after`. An item's change is listed only while the reader may
+ * see the item in the space.
+ */
+const SharedSpaceChangeResponseSchema = z
+  .object({
+    id: z.uuid().describe('Change ID'),
+    createdAt: z.string().meta({ format: 'date-time' }).describe('When it was made'),
+    actor: UserResponseSchema.nullable().describe('Who made it; null once that account is gone'),
+    assetId: z.uuidv4().nullable().describe('The item changed, for a date, place or description change'),
+    personLinkId: z.uuid().nullable().describe('The linked person renamed, for a name change'),
+    before: SharedSpaceChangeValueSchema,
+    after: SharedSpaceChangeValueSchema,
+    undoOfId: z.uuid().nullable().describe('The change this one undid'),
+    undone: z.boolean().describe('True once this change has been undone'),
+    canUndo: z.boolean().describe('True when the caller may undo it now'),
+  })
+  .meta({ id: 'SharedSpaceChangeResponseDto' });
+
+const SharedSpaceChangesResponseSchema = z
+  .object({
+    changes: z.array(SharedSpaceChangeResponseSchema).describe('Newest first'),
+  })
+  .meta({ id: 'SharedSpaceChangesResponseDto' });
+
+const SharedSpaceChangeSearchSchema = z.object({
+  assetId: z.uuidv4().optional().describe('Only the changes to this item'),
+});
+
+const SharedSpaceChangeParamSchema = z.object({
+  id: z.uuidv4().describe('Shared space ID'),
+  changeId: z.uuid().describe('The change'),
+});
+
+export class SharedSpaceSettingsDto extends createZodDto(SharedSpaceSettingsSchema) {}
+export class SharedSpaceAssetUpdateDto extends createZodDto(SharedSpaceAssetUpdateSchema) {}
+export class SharedSpaceAssetParamDto extends createZodDto(SharedSpaceAssetParamSchema) {}
+export class SharedSpacePersonRenameDto extends createZodDto(SharedSpacePersonRenameSchema) {}
+export class SharedSpaceChangeResponseDto extends createZodDto(SharedSpaceChangeResponseSchema) {}
+export class SharedSpaceChangesResponseDto extends createZodDto(SharedSpaceChangesResponseSchema) {}
+export class SharedSpaceChangeSearchDto extends createZodDto(SharedSpaceChangeSearchSchema) {}
+export class SharedSpaceChangeParamDto extends createZodDto(SharedSpaceChangeParamSchema) {}
 export class SharedSpaceInviteParamDto extends createZodDto(SharedSpaceInviteParamSchema) {}
 export class SharedSpaceEventResponseDto extends createZodDto(SharedSpaceEventResponseSchema) {}
 export class SharedSpaceActivityResponseDto extends createZodDto(SharedSpaceActivityResponseSchema) {}

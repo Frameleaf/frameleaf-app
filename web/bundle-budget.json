@@ -457,6 +457,31 @@
       "routes": {
         "/(user)/suppressed/[[photos=photos]]/[[assetId=id]]": 17823
       }
+    },
+    {
+      "added": 0,
+      "bytes": 17287,
+      "date": "2026-12-05",
+      "raised": 1,
+      "reason": "FL-794: space editors name people and change dates, places and descriptions, with undo",
+      "removed": 0,
+      "routes": {
+        "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 17287
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 63250,
+      "date": "2026-12-05",
+      "raised": 4,
+      "reason": "FL-794: space editing and undo add to the shared pages, People and album cleanup",
+      "removed": 0,
+      "routes": {
+        "/(user)/albums/cleanup": 13878,
+        "/(user)/people": 14104,
+        "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 17634,
+        "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 17634
+      }
     }
   ]
 }

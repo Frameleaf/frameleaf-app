@@ -66264,6 +66264,207 @@
         "x-immich-permission": "album.update"
       }
     },
+    "/shared-spaces/{id}/assets/{assetId}": {
+      "put": {
+        "description": "Change the date, place or description of an item in the shared space, for everyone who sees it. The owner may, and so may an editor while the owner lets editors change details; a viewer may not. The item must be in this space and visible to the caller: Locked, sensitive and hidden items are not found. Being an editor of another space the item is in grants nothing here. Returns the change, which is listed and can be undone.",
+        "operationId": "updateSharedSpaceAsset",
+        "parameters": [
+          {
+            "name": "assetId",
+            "required": true,
+            "in": "path",
+            "description": "An item in the shared space",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Shared space ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedSpaceAssetUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedSpaceChangeResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Change an item’s details in a shared space",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "album.update"
+      }
+    },
+    "/shared-spaces/{id}/changes": {
+      "get": {
+        "description": "The date, place, description and name changes members made in the shared space, newest first, each with the value it replaced, or only those to one item. A change to an item the caller cannot see in the space is left out. `canUndo` says whether the caller may undo it.",
+        "operationId": "getSharedSpaceChanges",
+        "parameters": [
+          {
+            "name": "assetId",
+            "required": false,
+            "in": "query",
+            "description": "Only the changes to this item",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedSpaceChangesResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Detail changes in a shared space",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "album.read"
+      }
+    },
+    "/shared-spaces/{id}/changes/{changeId}/undo": {
+      "post": {
+        "description": "Put back the value a change replaced. This is a change of its own, listed like any other. Only somebody who may change details in the space now may undo, and only while the value is still the one the change set (409 otherwise); a change undone already is 409 too.",
+        "operationId": "undoSharedSpaceChange",
+        "parameters": [
+          {
+            "name": "changeId",
+            "required": true,
+            "in": "path",
+            "description": "The change",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Shared space ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedSpaceChangeResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Undo a detail change in a shared space",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "album.update"
+      }
+    },
     "/shared-spaces/{id}/comments": {
       "get": {
         "description": "The comments on one item in the shared space (`assetId`), or on the space itself when `assetId` is left out. Oldest first. Only current members may read them, and an item the caller cannot see is not in the space as far as they are concerned (404). Mentions stay as `@{userId}` tokens in the text and are resolved in `mentions`. Threads are one level deep: a reply names its top-level comment in `parentId`, and a top-level comment carries its `replyCount`.",
@@ -67125,10 +67326,10 @@
             "name": "linkId",
             "required": true,
             "in": "path",
-            "description": "The person link to remove",
+            "description": "The person link",
             "schema": {
               "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
               "type": "string"
             }
           }
@@ -67160,6 +67361,78 @@
           }
         ],
         "x-immich-permission": "person.update"
+      },
+      "put": {
+        "description": "Give a linked person the name the shared space uses for them, or correct it, for every member. The owner may, and so may an editor while the owner lets editors change details; a viewer may not. The name belongs to the space: no member’s own person or own name for them changes. The change is listed with GET /shared-spaces/{id}/changes and can be undone.",
+        "operationId": "renameSharedSpacePerson",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Shared space ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "linkId",
+            "required": true,
+            "in": "path",
+            "description": "The person link",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedSpacePersonRenameDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedSpacePeopleResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Name a person in a shared space",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "album.update"
       }
     },
     "/shared-spaces/{id}/preview": {
@@ -67299,6 +67572,68 @@
         ],
         "x-immich-permission": "album.read",
         "x-immich-state": "Alpha"
+      }
+    },
+    "/shared-spaces/{id}/settings": {
+      "put": {
+        "description": "The owner’s switch that lets editors name people and change the date, place and description of items in the space. Only the owner may change it. Returns the members, with the switch.",
+        "operationId": "updateSharedSpaceSettings",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedSpaceSettingsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedSpaceMembersResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Change a shared space’s settings",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "album.update"
       }
     },
     "/shared-spaces/{id}/visit": {
@@ -178449,6 +178784,163 @@
         ],
         "type": "object"
       },
+      "SharedSpaceAssetUpdateDto": {
+        "properties": {
+          "dateTimeOriginal": {
+            "description": "The date and time the item was taken",
+            "type": "string"
+          },
+          "description": {
+            "description": "The description",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "latitude": {
+            "description": "Latitude; null together with a null longitude removes the place",
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "nullable": true,
+            "type": "number"
+          },
+          "longitude": {
+            "description": "Longitude; null together with a null latitude removes the place",
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "nullable": true,
+            "type": "number"
+          },
+          "timeZone": {
+            "description": "With dateTimeOriginal: its time zone by name, such as Europe/Paris, kept instead of a bare offset",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SharedSpaceChangeResponseDto": {
+        "properties": {
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserResponseDto"
+              }
+            ],
+            "description": "Who made it; null once that account is gone",
+            "nullable": true
+          },
+          "after": {
+            "$ref": "#/components/schemas/SharedSpaceChangeValueDto"
+          },
+          "assetId": {
+            "description": "The item changed, for a date, place or description change",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/SharedSpaceChangeValueDto"
+          },
+          "canUndo": {
+            "description": "True when the caller may undo it now",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "description": "When it was made",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Change ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "personLinkId": {
+            "description": "The linked person renamed, for a name change",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "undoOfId": {
+            "description": "The change this one undid",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "undone": {
+            "description": "True once this change has been undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "actor",
+          "after",
+          "assetId",
+          "before",
+          "canUndo",
+          "createdAt",
+          "id",
+          "personLinkId",
+          "undoOfId",
+          "undone"
+        ],
+        "type": "object"
+      },
+      "SharedSpaceChangeValueDto": {
+        "properties": {
+          "dateTimeOriginal": {
+            "description": "Date and time taken",
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "description": "Description",
+            "type": "string"
+          },
+          "latitude": {
+            "description": "Latitude; null when there was no place",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "longitude": {
+            "description": "Longitude; null when there was no place",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "name": {
+            "description": "The space's name for the person",
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "The time zone by name, with a date",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SharedSpaceChangesResponseDto": {
+        "properties": {
+          "changes": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/SharedSpaceChangeResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "type": "object"
+      },
       "SharedSpaceCommentCreateDto": {
         "properties": {
           "assetId": {
@@ -178726,6 +179218,26 @@
       },
       "SharedSpaceMembersResponseDto": {
         "properties": {
+          "canEditDetails": {
+            "description": "True when the caller may change details here: the owner, or an editor while the switch is on",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "editorsCanEditDetails": {
+            "description": "The owner's switch: editors may name people and change the date, place and description of items in the space",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "members": {
             "description": "Members and pending invitations, owner first",
             "items": {
@@ -178809,6 +179321,19 @@
         },
         "required": [
           "personId"
+        ],
+        "type": "object"
+      },
+      "SharedSpacePersonRenameDto": {
+        "properties": {
+          "name": {
+            "description": "The name the shared space uses for this person. Empty clears it.",
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -178955,6 +179480,18 @@
           "owner",
           "previewAssetIds",
           "role"
+        ],
+        "type": "object"
+      },
+      "SharedSpaceSettingsDto": {
+        "properties": {
+          "editorsCanEditDetails": {
+            "description": "Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "editorsCanEditDetails"
         ],
         "type": "object"
       },

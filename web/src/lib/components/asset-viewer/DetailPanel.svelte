@@ -18,6 +18,7 @@
   import DocumentTextSection from '$lib/components/frameleaf/DocumentTextSection.svelte';
   import VideoMomentsPanel from '$lib/components/frameleaf/VideoMomentsPanel.svelte';
   import ViewerDetailRows from '$lib/components/frameleaf/ViewerDetailRows.svelte';
+  import { canEditAssetDetails, spaceDetails } from '$lib/frameleaf/space-details.svelte';
   import { timeToLoadTheMap } from '$lib/constants';
   import { coordinatesOf, ownerLine, type DescriptionReview } from '$lib/frameleaf/info-panel';
   import { originOwnerName } from '$lib/frameleaf/partner-sharing';
@@ -58,6 +59,14 @@
   let { asset, currentAlbum = null, onAssetSuppressed, onAssetUpdate }: Props = $props();
 
   let isOwner = $derived(authManager.authenticated && authManager.user.id === asset.ownerId);
+  // FL-794: opened from a shared space where the person may change details, the date, place and
+  // description save for everyone in the space; each change is listed below with Undo.
+  const canEditDetails = $derived(canEditAssetDetails(asset));
+  let changesVersion = $state(0);
+  const onDetailsChanged = (updatedAsset: AssetResponseDto) => {
+    changesVersion++;
+    onAssetUpdate?.(updatedAsset);
+  };
   // A shared link strips the owner from the asset, so it never shows one (the server drops it).
   const owner = $derived(
     ownerLine(asset, authManager.authenticated ? authManager.user.id : undefined, {
@@ -156,9 +165,9 @@
       <Text size="small" color="muted">{$t('no_exif_info_available')}</Text>
     {/if}
 
-    <DetailPanelDate {asset} onAssetRefresh={(updatedAsset) => onAssetUpdate?.(updatedAsset)} />
+    <DetailPanelDate {asset} onAssetRefresh={onDetailsChanged} />
 
-    <DetailPanelLocation {isOwner} {asset} onAssetRefresh={(updatedAsset) => onAssetUpdate?.(updatedAsset)} />
+    <DetailPanelLocation {isOwner} canEdit={canEditDetails} {asset} onAssetRefresh={onDetailsChanged} />
 
     {#if latlng && featureFlagsManager.value.map}
       <div class="fl-info-map h-90">
@@ -203,6 +212,18 @@
       </div>
     {/if}
   </section>
+
+  {#if spaceDetails.spaceId}
+    {#await import('$lib/components/frameleaf/SharedSpaceChanges.svelte') then { default: SharedSpaceChanges }}
+      <SharedSpaceChanges
+        spaceId={spaceDetails.spaceId}
+        assetId={asset.id}
+        title={$t('frameleaf_space_changes_item')}
+        version={changesVersion}
+        onUndone={async () => onAssetUpdate?.(await getAssetInfo({ id: asset.id }))}
+      />
+    {/await}
+  {/if}
 
   <!-- FL-1811: the rating sits directly under Captured (owner, 2026-11-26). -->
   <DetailPanelRating {asset} {isOwner} onAssetRefresh={(updatedAsset) => onAssetUpdate?.(updatedAsset)} />
@@ -282,10 +303,10 @@
     {#snippet descriptionEditor(evidence)}
       <DetailPanelDescription
         {asset}
-        {isOwner}
+        isOwner={canEditDetails}
         review={descriptionReview}
         {evidence}
-        onAssetRefresh={(updatedAsset) => onAssetUpdate?.(updatedAsset)}
+        onAssetRefresh={onDetailsChanged}
       />
     {/snippet}
     {#snippet beforeSensitivity()}

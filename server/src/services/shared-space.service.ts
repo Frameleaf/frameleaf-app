@@ -1,4 +1,12 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { DateTime } from 'luxon';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { AlbumResponseDto, mapAlbum } from 'src/dtos/album.dto.js';
@@ -10,6 +18,10 @@ import {
   SharedSpaceActivitySearchDto,
   SharedSpaceAlbumResponseDto,
   SharedSpaceAlbumsResponseDto,
+  SharedSpaceAssetUpdateDto,
+  SharedSpaceChangeResponseDto,
+  SharedSpaceChangeSearchDto,
+  SharedSpaceChangesResponseDto,
   SharedSpaceCommentCreateDto,
   SharedSpaceCommentResponseDto,
   SharedSpaceCommentSearchDto,
@@ -21,8 +33,10 @@ import {
   SharedSpaceNewResponseDto,
   SharedSpacePeopleResponseDto,
   SharedSpacePersonLinkDto,
+  SharedSpacePersonRenameDto,
   SharedSpacePersonResponseDto,
   SharedSpacePreviewResponseDto,
+  SharedSpaceSettingsDto,
 } from 'src/dtos/shared-space.dto.js';
 import { UserResponseDto, mapMember, mapUser } from 'src/dtos/user.dto.js';
 import {
@@ -34,9 +48,12 @@ import {
   UserAvatarColor,
 } from 'src/enum.js';
 import { RecipientGroup, SharedSpaceEvent, SharedSpaceInvite } from 'src/repositories/album-user.repository.js';
+import { SharedSpaceChangeValue } from 'src/schema/tables/shared-space-change.table.js';
+import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { requireEntityAccess } from 'src/utils/access.js';
-import { asDateString, asDateTimeString } from 'src/utils/date.js';
+import { asDateString, asDateTimeString, withDateTimeOffset } from 'src/utils/date.js';
 import { FileDownloadResponse, getFilenameExtension } from 'src/utils/file.js';
 import { everyOwnersRules, getOthersRulesQueryOptions, isSuppressedWhileLocked } from 'src/utils/hidden-content.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -46,6 +63,7 @@ import {
   type SpaceLike,
   canDeleteSpaceComment,
   canEditSpaceComment,
+  canEditSpaceDetails,
   canUnlink,
   isCommentEventType,
   isNewSpaceEvent,
@@ -61,6 +79,7 @@ import {
   requireReplyOnSameItem,
   requireSharedSpace,
   requireSpaceContributor,
+  requireSpaceDetailEditor,
   requireSpaceMember,
   requireSpaceOwner,
   requireUnlinkRights,
@@ -95,6 +114,34 @@ const ACTIVITY_PAGE = 50;
 const UNREAD_EVENT_LIMIT = 500;
 /** A bound on the events one millisecond can add to a feed page (see `eventPage`). */
 const MILLISECOND_EVENT_LIMIT = 1000;
+
+/** FL-794: how many detail changes a list carries. */
+const CHANGE_LIMIT = 100;
+
+type SpaceChange = {
+  id: string;
+  createdAt: Date;
+  actorId: string | null;
+  assetId: string | null;
+  personLinkId: string | null;
+  before: SharedSpaceChangeValue;
+  after: SharedSpaceChangeValue;
+  undoOfId: string | null;
+};
+
+/** Whether two values of the same field are the same: dates by instant (offsets read as the server stores them), places to about a metre. */
+const sameValue = (field: string, left: unknown, right: unknown): boolean => {
+  if (field === 'dateTimeOriginal' && typeof left === 'string' && typeof right === 'string') {
+    const instant = (value: string) =>
+      DateTime.fromISO(withDateTimeOffset(value)!.split('[', 1)[0], { setZone: true, zone: 'UTC' }).toMillis();
+    return instant(left) === instant(right);
+  }
+  if ((field === 'latitude' || field === 'longitude') && typeof left === 'number' && typeof right === 'number') {
+    return Math.abs(left - right) < 1e-5;
+  }
+  // the zone travels with the date, which is compared by instant above
+  return field === 'timeZone' || left === right;
+};
 
 /**
  * What one member may see of a space's media, for the feed and the comments.
@@ -147,6 +194,10 @@ type CommentRow = {
  */
 @Injectable()
 export class SharedSpaceService extends BaseService {
+  /** FL-794: for the AssetService this builds by hand, as Nest gives one to its own (FL-721, see `BaseService.create`). */
+  @Inject(LockedEncryptionService)
+  private lockedEncryption!: LockedEncryptionService;
+
   /* ------------------------------------------------------------------------ */
   /* Named recipient shortcuts (FL-55)                                         */
   /* ------------------------------------------------------------------------ */
@@ -373,7 +424,11 @@ export class SharedSpaceService extends BaseService {
       },
       members.map(({ user }) => user.id),
     );
-    return { members: members.map((member) => ({ ...member, supporter: isSupporter(member.user.id) })) };
+    return {
+      members: members.map((member) => ({ ...member, supporter: isSupporter(member.user.id) })),
+      editorsCanEditDetails: album.editorsCanEditDetails,
+      canEditDetails: canEditSpaceDetails(album, auth.user.id),
+    };
   }
 
   /**
@@ -666,6 +721,234 @@ export class SharedSpaceService extends BaseService {
     await this.requireSpaceMembership(auth, id);
     await this.albumUserRepository.setSpaceVisit({ albumId: id, userId: auth.user.id }, new Date());
     return this.getNew(auth, id);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Editors change details (FL-794)                                     */
+  /* ------------------------------------------------------------------ */
+
+  /** The owner's switch: whether editors may name people and change items' date, place and description. */
+  async updateSettings(auth: AuthDto, id: string, dto: SharedSpaceSettingsDto): Promise<SharedSpaceMembersResponseDto> {
+    const space = await this.requireSpaceMembership(auth, id);
+    if (spaceOwnerId(space) !== auth.user.id) {
+      throw new ForbiddenException("Only the shared space owner can change the space's settings");
+    }
+    await this.albumRepository.update(id, { editorsCanEditDetails: dto.editorsCanEditDetails }, auth.user.id);
+    return this.getMembers(auth, id);
+  }
+
+  /**
+   * Change the date, place or description of an item in the space, for everyone who sees it. The caller
+   * must be allowed to change details here, and the item must be in the space and visible to them, so a
+   * Locked, sensitive or rule-hidden item is never reachable: it is not there as far as they know. Being
+   * an editor of another space the item is in grants nothing here. The value replaced is kept, so the
+   * change can be undone.
+   */
+  async updateAsset(
+    auth: AuthDto,
+    id: string,
+    assetId: string,
+    dto: SharedSpaceAssetUpdateDto,
+  ): Promise<SharedSpaceChangeResponseDto> {
+    const space = await this.requireSpaceMembership(auth, id);
+    requireSpaceDetailEditor(space, auth.user.id);
+    await this.requireVisibleSpaceAsset(auth, id, assetId);
+
+    const after: SharedSpaceChangeValue = Object.fromEntries(
+      Object.entries(dto).filter(([, value]) => value !== undefined),
+    );
+    const { ownerId, before } = await this.currentDetails(assetId, after);
+    await BaseService.create(AssetService, this).updateSpaceDetails(ownerId, assetId, dto);
+    const change = await this.albumUserRepository.createSpaceChange({
+      albumId: id,
+      actorId: auth.user.id,
+      assetId,
+      before,
+      after,
+    });
+    return this.mapChange(change, { canEdit: true, undone: new Set(), users: this.userMemo() });
+  }
+
+  /**
+   * Give a linked person the name the space uses for them, or correct it. The member's own person and
+   * their own name for them are not touched: the name belongs to the space.
+   */
+  async renamePerson(
+    auth: AuthDto,
+    id: string,
+    linkId: string,
+    dto: SharedSpacePersonRenameDto,
+  ): Promise<SharedSpacePeopleResponseDto> {
+    const space = await this.requireSpaceMembership(auth, id);
+    requireSpaceDetailEditor(space, auth.user.id);
+    const link = await this.albumUserRepository.getLinkedPerson(linkId);
+    if (!link || link.albumId !== id) {
+      throw new NotFoundException('That person is not linked into this shared space');
+    }
+
+    await this.albumUserRepository.renameLinkedPerson(linkId, dto.name);
+    await this.eventRepository.emit('HouseholdFeedPerson', { albumId: id, personLinkId: linkId });
+    await this.albumUserRepository.createSpaceChange({
+      albumId: id,
+      actorId: auth.user.id,
+      personLinkId: linkId,
+      before: { name: link.name },
+      after: { name: dto.name },
+    });
+    return this.getPeople(auth, id);
+  }
+
+  /**
+   * The detail changes made in the space, newest first, or those to one item. A change to an item the
+   * caller cannot see in the space is left out, like everything else about it.
+   */
+  async getChanges(auth: AuthDto, id: string, dto: SharedSpaceChangeSearchDto): Promise<SharedSpaceChangesResponseDto> {
+    const space = await this.requireSpaceMembership(auth, id);
+    const rows = await this.albumUserRepository.getSpaceChanges(id, { assetId: dto.assetId, take: CHANGE_LIMIT });
+    const assetIds = [...new Set(rows.map(({ assetId }) => assetId).filter((assetId) => assetId !== null))];
+    const visible = await this.albumUserRepository.filterVisibleSpaceAssetIds(id, assetIds, spaceViewerOptions(auth), {
+      inSpace: true,
+    });
+    const shown = rows.filter(({ assetId }) => assetId === null || visible.has(assetId));
+    const undone = await this.albumUserRepository.getUndoneChangeIds(shown.map(({ id }) => id));
+
+    const options = { canEdit: canEditSpaceDetails(space, auth.user.id), undone, users: this.userMemo() };
+    const changes: SharedSpaceChangeResponseDto[] = [];
+    for (const change of shown) {
+      changes.push(await this.mapChange(change, options));
+    }
+    return { changes };
+  }
+
+  /**
+   * Put back what a change replaced, as a new change of its own. Only somebody allowed to change details
+   * now may, and only while the value is still the one the change set: a later change is undone first.
+   */
+  async undoChange(auth: AuthDto, id: string, changeId: string): Promise<SharedSpaceChangeResponseDto> {
+    const space = await this.requireSpaceMembership(auth, id);
+    requireSpaceDetailEditor(space, auth.user.id);
+    const change = await this.albumUserRepository.getSpaceChange(changeId);
+    if (!change || change.albumId !== id) {
+      throw new NotFoundException('Change not found');
+    }
+    if (change.assetId) {
+      await this.requireVisibleSpaceAsset(auth, id, change.assetId);
+    }
+    const undone = await this.albumUserRepository.getUndoneChangeIds([changeId]);
+    if (undone.has(changeId)) {
+      throw new ConflictException('This change has already been undone');
+    }
+    if (!this.isUndoable(change)) {
+      throw new BadRequestException('This change cannot be undone');
+    }
+
+    let current: SharedSpaceChangeValue;
+    if (change.assetId) {
+      const details = await this.currentDetails(change.assetId, change.after);
+      current = details.before;
+      this.requireUnchangedSince(change, current);
+      const { dateTimeOriginal, timeZone, description, latitude, longitude } = change.before;
+      await BaseService.create(AssetService, this).updateSpaceDetails(details.ownerId, change.assetId, {
+        dateTimeOriginal: dateTimeOriginal ?? undefined,
+        timeZone,
+        description,
+        latitude,
+        longitude,
+      });
+    } else {
+      const link = change.personLinkId
+        ? await this.albumUserRepository.getLinkedPerson(change.personLinkId)
+        : undefined;
+      if (!link || link.albumId !== id) {
+        throw new NotFoundException('That person is not linked into this shared space');
+      }
+      current = { name: link.name };
+      this.requireUnchangedSince(change, current);
+      await this.albumUserRepository.renameLinkedPerson(link.id, change.before.name ?? '');
+      await this.eventRepository.emit('HouseholdFeedPerson', { albumId: id, personLinkId: link.id });
+    }
+
+    // ponytail: the undo is applied before it is recorded; two undos at the same moment both write the old
+    // value back (harmless, it is the same value) but only one is recorded, the other answers 409.
+    const reverted = await this.albumUserRepository
+      .createSpaceChange({
+        albumId: id,
+        actorId: auth.user.id,
+        assetId: change.assetId,
+        personLinkId: change.personLinkId,
+        before: current,
+        after: change.before,
+        undoOfId: change.id,
+      })
+      .catch((error: unknown) => {
+        if ((error as { code?: string }).code === '23505') {
+          throw new ConflictException('This change has already been undone');
+        }
+        throw error;
+      });
+    return this.mapChange(reverted, { canEdit: true, undone: new Set(), users: this.userMemo() });
+  }
+
+  /**
+   * An item's owner and its current value of each field `fields` names. A date is given in the item's
+   * own time zone; a place is null when the item has none.
+   */
+  private async currentDetails(assetId: string, fields: SharedSpaceChangeValue) {
+    const asset = await this.assetRepository.getById(assetId, { exifInfo: true });
+    if (!asset) {
+      throw new NotFoundException('That item is not in this shared space');
+    }
+    const exif = asset.exifInfo;
+    const taken = exif?.dateTimeOriginal ? new Date(exif.dateTimeOriginal) : null;
+    const current: Required<Omit<SharedSpaceChangeValue, 'name' | 'timeZone'>> = {
+      dateTimeOriginal: taken
+        ? (DateTime.fromJSDate(taken, { zone: exif?.timeZone ?? 'UTC' }).toISO() ?? taken.toISOString())
+        : null,
+      description: exif?.description ?? '',
+      latitude: exif?.latitude ?? null,
+      longitude: exif?.longitude ?? null,
+    };
+    const before: SharedSpaceChangeValue = Object.fromEntries(
+      Object.keys(fields)
+        .filter((field) => field in current)
+        .map((field) => [field, current[field as keyof typeof current]]),
+    );
+    if ('dateTimeOriginal' in fields) {
+      before.timeZone = exif?.timeZone ?? null;
+    }
+    return { ownerId: asset.ownerId, before };
+  }
+
+  private requireUnchangedSince(change: SpaceChange, current: SharedSpaceChangeValue) {
+    for (const [field, value] of Object.entries(change.after)) {
+      if (!sameValue(field, current[field as keyof SharedSpaceChangeValue], value)) {
+        throw new ConflictException('This was changed again since; undo the later change first');
+      }
+    }
+  }
+
+  /** A date can be changed but never removed, so a change that gave an item its first date stays. */
+  private isUndoable(change: SpaceChange) {
+    return change.assetId ? change.before.dateTimeOriginal !== null : change.personLinkId !== null;
+  }
+
+  private async mapChange(
+    change: SpaceChange,
+    { canEdit, undone, users }: { canEdit: boolean; undone: Set<string>; users: UserMemo },
+  ): Promise<SharedSpaceChangeResponseDto> {
+    const isUndone = undone.has(change.id);
+    return {
+      id: change.id,
+      createdAt: asDateTimeString(change.createdAt),
+      actor: await users.get(change.actorId),
+      assetId: change.assetId,
+      personLinkId: change.personLinkId,
+      before: change.before,
+      after: change.after,
+      undoOfId: change.undoOfId,
+      undone: isUndone,
+      canUndo: canEdit && !isUndone && this.isUndoable(change),
+    };
   }
 
   /* ------------------------------------------------------------------ */

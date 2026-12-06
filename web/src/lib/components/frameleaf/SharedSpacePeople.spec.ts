@@ -1,5 +1,8 @@
 import {
+  getSharedSpaceChanges,
   linkSharedSpacePerson,
+  renameSharedSpacePerson,
+  undoSharedSpaceChange,
   unlinkSharedSpacePerson,
   updatePerson,
   AlbumKind,
@@ -16,7 +19,10 @@ import SharedSpacePeople from './SharedSpacePeople.svelte';
 vi.mock('$lib/utils');
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
+  getSharedSpaceChanges: vi.fn(),
   linkSharedSpacePerson: vi.fn(),
+  renameSharedSpacePerson: vi.fn(),
+  undoSharedSpaceChange: vi.fn(),
   unlinkSharedSpacePerson: vi.fn(),
   updatePerson: vi.fn(),
 }));
@@ -39,6 +45,7 @@ const link = (overrides: Partial<SharedSpacePersonResponseDto>): SharedSpacePers
 beforeEach(() => {
   vi.clearAllMocks();
   addMessages('dev', en);
+  vi.mocked(getSharedSpaceChanges).mockResolvedValue({ changes: [] });
 });
 
 describe('SharedSpacePeople', () => {
@@ -96,5 +103,62 @@ describe('SharedSpacePeople', () => {
 
     await waitFor(() => expect(unlinkSharedSpacePerson).toHaveBeenCalledWith({ id: 'space-1', linkId: 'link-1' }));
     expect(updatePerson).not.toHaveBeenCalled();
+  });
+  describe('naming people for everyone (FL-794)', () => {
+    it('offers Correct and Name only to someone who may change details', () => {
+      const people = [link({}), link({ id: 'link-2', name: '' })];
+      const { unmount } = render(SharedSpacePeople, { space, linked: people, candidates: [], onChanged: vi.fn() });
+      expect(screen.queryByRole('button', { name: en.frameleaf_spaces_person_correct })).not.toBeInTheDocument();
+      unmount();
+
+      render(SharedSpacePeople, { space, linked: people, candidates: [], canEditDetails: true, onChanged: vi.fn() });
+      expect(screen.getByRole('button', { name: en.frameleaf_spaces_person_correct })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: en.frameleaf_spaces_person_name_action })).toBeInTheDocument();
+    });
+
+    it("saves the space's name for everyone, never the member's own person", async () => {
+      const onChanged = vi.fn();
+      vi.mocked(renameSharedSpacePerson).mockResolvedValue({ linked: [], candidates: [] });
+      render(SharedSpacePeople, { space, linked: [link({})], candidates: [], canEditDetails: true, onChanged });
+
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_spaces_person_correct }));
+      await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Aunt Rosa ' } });
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_spaces_save_for_everyone }));
+
+      await waitFor(() => expect(onChanged).toHaveBeenCalled());
+      expect(renameSharedSpacePerson).toHaveBeenCalledWith({
+        id: 'space-1',
+        linkId: 'link-1',
+        sharedSpacePersonRenameDto: { name: 'Aunt Rosa' },
+      });
+      expect(updatePerson).not.toHaveBeenCalled();
+    });
+
+    it('lists the changes made in the space, with Undo where the server allows it', async () => {
+      vi.mocked(getSharedSpaceChanges).mockResolvedValue({
+        changes: [
+          {
+            id: 'change-1',
+            createdAt: new Date().toISOString(),
+            actor: bo,
+            assetId: null,
+            personLinkId: 'link-1',
+            before: { name: 'Emma' },
+            after: { name: 'Aunt Rosa' },
+            undoOfId: null,
+            undone: false,
+            canUndo: true,
+          },
+        ],
+      });
+      vi.mocked(undoSharedSpaceChange).mockResolvedValue({} as never);
+      const onChanged = vi.fn();
+      render(SharedSpacePeople, { space, linked: [link({})], candidates: [], canEditDetails: true, onChanged });
+
+      expect(await screen.findByText('Bo named a face Aunt Rosa')).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_space_change_undo }));
+      await waitFor(() => expect(undoSharedSpaceChange).toHaveBeenCalledWith({ id: 'space-1', changeId: 'change-1' }));
+      await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    });
   });
 });

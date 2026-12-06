@@ -45,7 +45,15 @@ export const load = (async ({ params, url, depends }) => {
 
   // The activity feed's first page rides along so the Activity segment can carry its unread count
   // from the first paint; the panel itself pages older events on demand.
-  const [space, { members }, tree, { albums: linkedAlbums }, people, newSince, activity] = await Promise.all([
+  const [
+    space,
+    { members, canEditDetails = false, editorsCanEditDetails = true },
+    tree,
+    { albums: linkedAlbums },
+    people,
+    newSince,
+    activity,
+  ] = await Promise.all([
     getAlbumInfo({ id: params.spaceId }),
     getSharedSpaceMembers({ id: params.spaceId }),
     getAlbumTree({}),
@@ -71,6 +79,8 @@ export const load = (async ({ params, url, depends }) => {
   return {
     space,
     members,
+    canEditDetails,
+    editorsCanEditDetails,
     albums: [...tree.albums, ...tree.collections.flatMap((collection) => collection.albums)],
     linkedAlbums,
     people,

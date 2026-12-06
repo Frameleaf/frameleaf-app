@@ -20911,6 +20911,56 @@ export type SharedSpaceAlbumsResponseDto = {
     /** Albums linked into the shared space, by name */
     albums: SharedSpaceAlbumResponseDto[];
 };
+export type SharedSpaceAssetUpdateDto = {
+    /** The date and time the item was taken */
+    dateTimeOriginal?: string;
+    /** The description */
+    description?: string;
+    /** Latitude; null together with a null longitude removes the place */
+    latitude?: number | null;
+    /** Longitude; null together with a null latitude removes the place */
+    longitude?: number | null;
+    /** With dateTimeOriginal: its time zone by name, such as Europe/Paris, kept instead of a bare offset */
+    timeZone?: string;
+};
+export type SharedSpaceChangeValueDto = {
+    /** Date and time taken */
+    dateTimeOriginal?: string | null;
+    /** Description */
+    description?: string;
+    /** Latitude; null when there was no place */
+    latitude?: number | null;
+    /** Longitude; null when there was no place */
+    longitude?: number | null;
+    /** The space's name for the person */
+    name?: string;
+    /** The time zone by name, with a date */
+    timeZone?: string | null;
+};
+export type SharedSpaceChangeResponseDto = {
+    /** Who made it; null once that account is gone */
+    actor: (UserResponseDto) | null;
+    after: SharedSpaceChangeValueDto;
+    /** The item changed, for a date, place or description change */
+    assetId: string | null;
+    before: SharedSpaceChangeValueDto;
+    /** True when the caller may undo it now */
+    canUndo: boolean;
+    /** When it was made */
+    createdAt: string;
+    /** Change ID */
+    id: string;
+    /** The linked person renamed, for a name change */
+    personLinkId: string | null;
+    /** The change this one undid */
+    undoOfId: string | null;
+    /** True once this change has been undone */
+    undone: boolean;
+};
+export type SharedSpaceChangesResponseDto = {
+    /** Newest first */
+    changes: SharedSpaceChangeResponseDto[];
+};
 export type SharedSpaceCommentResponseDto = {
     /** The item commented on; null for a comment on the space itself */
     assetId: string | null;
@@ -20992,6 +21042,10 @@ export type SharedSpaceMemberResponseDto = {
     user: UserResponseDto;
 };
 export type SharedSpaceMembersResponseDto = {
+    /** True when the caller may change details here: the owner, or an editor while the switch is on */
+    canEditDetails?: boolean;
+    /** The owner's switch: editors may name people and change the date, place and description of items in the space */
+    editorsCanEditDetails?: boolean;
     /** Members and pending invitations, owner first */
     members: SharedSpaceMemberResponseDto[];
 };
@@ -21030,6 +21084,14 @@ export type SharedSpacePersonLinkDto = {
     name?: string;
     /** A person of the caller's own to publish into the shared space */
     personId: string;
+};
+export type SharedSpacePersonRenameDto = {
+    /** The name the shared space uses for this person. Empty clears it. */
+    name: string;
+};
+export type SharedSpaceSettingsDto = {
+    /** Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. */
+    editorsCanEditDetails: boolean;
 };
 export type MySmartAlbumDto = {
     albumId: string;
@@ -42999,6 +43061,54 @@ export function linkSharedSpaceAlbum({ albumId, id }: {
     }));
 }
 /**
+ * Change an item’s details in a shared space
+ */
+export function updateSharedSpaceAsset({ assetId, id, sharedSpaceAssetUpdateDto }: {
+    assetId: string;
+    id: string;
+    sharedSpaceAssetUpdateDto: SharedSpaceAssetUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SharedSpaceChangeResponseDto;
+    }>(`/shared-spaces/${encodeURIComponent(id)}/assets/${encodeURIComponent(assetId)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: sharedSpaceAssetUpdateDto
+    })));
+}
+/**
+ * Detail changes in a shared space
+ */
+export function getSharedSpaceChanges({ assetId, id }: {
+    assetId?: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SharedSpaceChangesResponseDto;
+    }>(`/shared-spaces/${encodeURIComponent(id)}/changes${QS.query(QS.explode({
+        assetId
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Undo a detail change in a shared space
+ */
+export function undoSharedSpaceChange({ changeId, id }: {
+    changeId: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SharedSpaceChangeResponseDto;
+    }>(`/shared-spaces/${encodeURIComponent(id)}/changes/${encodeURIComponent(changeId)}/undo`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * List comments in a shared space
  */
 export function getSharedSpaceComments({ assetId, id }: {
@@ -43207,6 +43317,23 @@ export function unlinkSharedSpacePerson({ id, linkId }: {
     }));
 }
 /**
+ * Name a person in a shared space
+ */
+export function renameSharedSpacePerson({ id, linkId, sharedSpacePersonRenameDto }: {
+    id: string;
+    linkId: string;
+    sharedSpacePersonRenameDto: SharedSpacePersonRenameDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SharedSpacePeopleResponseDto;
+    }>(`/shared-spaces/${encodeURIComponent(id)}/people/${encodeURIComponent(linkId)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: sharedSpacePersonRenameDto
+    })));
+}
+/**
  * Preview a shared space
  */
 export function getSharedSpacePreview({ id }: {
@@ -43232,6 +43359,22 @@ export function viewSharedSpacePreviewThumbnail({ assetId, id }: {
     }>(`/shared-spaces/${encodeURIComponent(id)}/preview/assets/${encodeURIComponent(assetId)}/thumbnail`, {
         ...opts
     }));
+}
+/**
+ * Change a shared space’s settings
+ */
+export function updateSharedSpaceSettings({ id, sharedSpaceSettingsDto }: {
+    id: string;
+    sharedSpaceSettingsDto: SharedSpaceSettingsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SharedSpaceMembersResponseDto;
+    }>(`/shared-spaces/${encodeURIComponent(id)}/settings`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: sharedSpaceSettingsDto
+    })));
 }
 /**
  * Mark a shared space seen

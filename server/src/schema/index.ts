@@ -312,6 +312,7 @@ import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.
 import { SharedLinkOptionTable } from 'src/schema/tables/shared-link-option.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { SharedSpaceAlbumTable } from 'src/schema/tables/shared-space-album.table.js';
+import { SharedSpaceChangeTable } from 'src/schema/tables/shared-space-change.table.js';
 import { SharedSpaceCommentThreadTable } from 'src/schema/tables/shared-space-comment-thread.table.js';
 import { SharedSpaceEventTable } from 'src/schema/tables/shared-space-event.table.js';
 import { SharedSpaceInviteTable } from 'src/schema/tables/shared-space-invite.table.js';
@@ -636,6 +637,7 @@ export class ImmichDatabase {
     SharedLinkTable,
     SharedLinkOptionTable,
     SharedSpaceAlbumTable,
+    SharedSpaceChangeTable,
     SharedSpaceCommentThreadTable,
     SharedSpaceEventTable,
     SharedSpaceInviteTable,

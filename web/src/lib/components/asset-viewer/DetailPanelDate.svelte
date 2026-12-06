@@ -15,6 +15,7 @@
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
   import { captureDateTime } from '$lib/frameleaf/viewer-headline';
+  import { canEditAssetDetails } from '$lib/frameleaf/space-details.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import ViewerDateDialog from '$lib/components/frameleaf/ViewerDateDialog.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -35,7 +36,8 @@
 
   const timeZone = $derived(asset.exifInfo?.timeZone ?? undefined);
   const dateTime = $derived(captureDateTime(asset));
-  const isOwner = $derived(authManager.authenticated && asset.ownerId === authManager.user.id);
+  // FL-794: the owner, or someone who may change details in the shared space the item was opened from
+  const isOwner = $derived(canEditAssetDetails(asset));
   /**
    * The prototype's two lines (MediaViewer.jsx "Captured"; UI review 2026-11-10, A5): the day, then
    * the time with the zone's name after it when the photo has one. No seconds and no GMT offset.
