@@ -5,6 +5,7 @@ import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { ICloudAlbumRepository, mergeICloudAlbum } from 'src/repositories/icloud-album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { ICloudAlbumService } from 'src/services/icloud-album.service.js';
+import { recordICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { seedCanonicalAsset, seedCanonicalUser } from 'test/fixtures/canonical-database.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -358,5 +359,123 @@ describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => 
       WHERE "connectionId"=${context.connectionId}::uuid AND "sourceId"='__icloud_container__'`.execute(db);
     await expect(service.reconcile(context.connectionId, context.ownerId)).rejects.toThrow('icloud_container_removed');
     expect(await rows(sql`SELECT 1 FROM album_user WHERE "userId"=${context.ownerId}::uuid`)).toHaveLength(1);
+  });
+  it('keeps iCloud sibling order, photo order, date sort and cover, and the user wins (FL-1952)', async () => {
+    const context = await arrange();
+    const album = async (sourceId: string, parent: string | null, fields: Record<string, unknown>, folder = false) => {
+      await sql`INSERT INTO public.icloud_album("connectionId","libraryKey","sourceId","parentSourceId",name,source)
+        VALUES(${context.connectionId}::uuid,'private',${sourceId},${parent},${sourceId},${{ isFolder: folder, fields }}::jsonb)`.execute(
+        db,
+      );
+    };
+    const position = (value: number) => ({ position: { value } });
+    // a folder holding B, A, C in that order; 'album' (the membership helper's album) is manual, C is by date ascending
+    await album('folder', null, {}, true);
+    await album('B', 'folder', { ...position(1024), sortType: { value: 1 }, sortAscending: { value: 0 } });
+    await album('album', 'folder', { ...position(2048), sortType: { value: 0 } });
+    await album('C', 'folder', { ...position(3072), sortType: { value: 1 }, sortAscending: { value: 1 } });
+    const relation = async (sourceAssetId: string, value: number, cover = false) => {
+      await sql`INSERT INTO public.icloud_record("connectionId","libraryKey","recordId","recordType",fields)
+        VALUES(${context.connectionId}::uuid,'private',${`${sourceAssetId}-IN-album`},'CPLContainerRelation',
+          ${{ ...position(value), ...(cover && { isKeyAsset: { value: 1 } }) }}::jsonb)
+        ON CONFLICT ("connectionId","libraryKey","recordId") DO UPDATE SET fields=excluded.fields`.execute(db);
+    };
+    const first1 = await membership(context, 'one');
+    const second = await membership(context, 'two');
+    const third = await membership(context, 'three');
+    await relation('one', 3072);
+    await relation('two', 1024, true);
+    await relation('three', 2048);
+    await finish(context);
+
+    const order = await rows(
+      sql<{
+        albumName: string;
+      }>`SELECT "albumName" FROM album WHERE "parentId"=${await mapped(context.connectionId, 'folder')}::uuid
+        ORDER BY "sortOrder"`,
+    );
+    expect(order.map(({ albumName }) => albumName)).toEqual(['B', 'album', 'C']);
+    const albumId = await mapped(context.connectionId, 'album');
+    expect(
+      await first(sql`SELECT "isCustomOrder","albumThumbnailAssetId" FROM album WHERE id=${albumId}::uuid`),
+    ).toEqual({ isCustomOrder: true, albumThumbnailAssetId: second });
+    const photos = () =>
+      rows(
+        sql<{ assetId: string }>`SELECT "assetId" FROM album_asset WHERE "albumId"=${albumId}::uuid ORDER BY position`,
+      ).then((result) => result.map(({ assetId }) => assetId));
+    expect(await photos()).toEqual([second, third, first1]);
+    expect(
+      await first(
+        sql`SELECT "order","isCustomOrder" FROM album WHERE id=${await mapped(context.connectionId, 'B')}::uuid`,
+      ),
+    ).toEqual({ order: 'desc', isCustomOrder: false });
+    expect(
+      await first(sql`SELECT "order" FROM album WHERE id=${await mapped(context.connectionId, 'C')}::uuid`),
+    ).toEqual({ order: 'asc' });
+
+    // iCloud reorders and moves the cover: an untouched album follows
+    await relation('one', 512, true);
+    await relation('two', 1024);
+    await finish(context);
+    expect(await photos()).toEqual([first1, second, third]);
+    expect(await first(sql`SELECT "albumThumbnailAssetId" FROM album WHERE id=${albumId}::uuid`)).toEqual({
+      albumThumbnailAssetId: first1,
+    });
+
+    // iCloud drops a photo and reorders: the album still follows (a removal is not a user reorder)
+    await sql`UPDATE public.icloud_membership SET "sourcePresent"=false WHERE "connectionId"=${context.connectionId}::uuid
+      AND "sourceAssetId"='three'`.execute(db);
+    await sql`INSERT INTO public.icloud_checkpoint("connectionId",scope,complete,"snapshotId")
+      VALUES(${context.connectionId}::uuid,'memberships:private:album',true,${randomUUID()}::uuid)`.execute(db);
+    await relation('two', 100);
+    await finish(context);
+    expect(await photos()).toEqual([second, first1]);
+
+    // the user picks a cover and reorders: iCloud's next changes leave both alone
+    await sql`UPDATE album SET "albumThumbnailAssetId"=${second}::uuid WHERE id=${albumId}::uuid`.execute(db);
+    await sql`UPDATE album_asset SET position=-position WHERE "albumId"=${albumId}::uuid`.execute(db);
+    await relation('one', 50, true);
+    await relation('two', 10);
+    await finish(context);
+    expect(await photos()).toEqual([first1, second]);
+    expect(await first(sql`SELECT "albumThumbnailAssetId" FROM album WHERE id=${albumId}::uuid`)).toEqual({
+      albumThumbnailAssetId: second,
+    });
+  });
+
+  describe('after a duplicate merge kept another photo (FL-1958)', () => {
+    async function merge(ownerId: string, copy: string) {
+      const kept = randomUUID();
+      await seedCanonicalAsset(db, { id: kept, ownerId });
+      const trashedAt = new Date();
+      await sql`UPDATE asset SET "deletedAt"=${trashedAt},status='trashed' WHERE id=${copy}::uuid`.execute(db);
+      await recordICloudSuccessor(db, ownerId, kept, [copy], trashedAt);
+      return kept;
+    }
+    const members = (albumId: string) =>
+      rows(sql<{ assetId: string }>`SELECT "assetId" FROM album_asset WHERE "albumId"=${albumId}::uuid`).then(
+        (found) => new Set(found.map(({ assetId }) => assetId)),
+      );
+
+    it('puts a photo added to an iCloud album after the merge on the photo kept', async () => {
+      const context = await arrange();
+      await source(context.connectionId, 'album');
+      const copy = await membership(context, 'logical');
+      const kept = await merge(context.ownerId, copy);
+      await finish(context);
+      expect(await members(await mapped(context.connectionId, 'album'))).toEqual(new Set([kept]));
+    });
+
+    it('adds the kept photo and leaves the trashed copy in the album it was in', async () => {
+      const context = await arrange();
+      await source(context.connectionId, 'album');
+      const copy = await membership(context, 'logical');
+      await finish(context);
+      const albumId = await mapped(context.connectionId, 'album');
+      expect(await members(albumId)).toEqual(new Set([copy]));
+      const kept = await merge(context.ownerId, copy);
+      await finish(context);
+      expect(await members(albumId)).toEqual(new Set([copy, kept]));
+    });
   });
 });

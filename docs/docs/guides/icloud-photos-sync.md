@@ -40,14 +40,15 @@ Save changed settings before running. If you reduce the selection, downloaded re
 
 The connector compares file contents using hashes. A renamed file can still be the same photo; matching names alone do not establish a match. An initial download may be necessary to identify an exact duplicate.
 
-| Existing Frameleaf media                                                           | Result                                                                                                                    |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Same content and healthy file                                                      | Reuses the existing asset instead of importing another copy.                                                              |
-| Matching saved content hash, but missing, corrupt, unreadable, or offline media    | Downloads and validates the matching resource, then repairs the existing asset when safe. Its ID and associations remain. |
-| No matching content                                                                | Imports a new asset.                                                                                                      |
-| Intentionally trashed asset                                                        | Leaves it in Trash; sync does not restore it automatically.                                                               |
-| Damaged external-library match without managed-recovery permission                 | Requires review and retains the recovery copy.                                                                            |
-| Uncertain identity, unsupported media, or conflicting privacy/relationship choices | Requires review rather than claiming success.                                                                             |
+| Existing Frameleaf media                                                           | Result                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Same content and healthy file                                                      | Reuses the existing asset instead of importing another copy.                                                                                                                |
+| Matching saved content hash, but missing, corrupt, unreadable, or offline media    | Downloads and validates the matching resource, then repairs the existing asset when safe. Its ID and associations remain.                                                   |
+| No matching content                                                                | Imports a new asset.                                                                                                                                                        |
+| Intentionally trashed asset                                                        | Leaves it in Trash; sync does not restore it automatically.                                                                                                                 |
+| Copy trashed by a duplicate merge                                                  | Leaves it in Trash; later iCloud album changes go to the photo you kept, and so do favourite and details unless that photo has its own iCloud item. Its date stays its own. |
+| Damaged external-library match without managed-recovery permission                 | Requires review and retains the recovery copy.                                                                                                                              |
+| Uncertain identity, unsupported media, or conflicting privacy/relationship choices | Requires review rather than claiming success.                                                                                                                               |
 
 A database checksum alone is not enough to skip recovery: the connector verifies the destination file. A previously imported photo can therefore be fetched again if its Frameleaf copy later becomes missing or corrupt. Failed validation never counts as a repair.
 
@@ -92,7 +93,7 @@ Available original and RAW alternatives are preserved as their own resources. An
 
 ## Albums and metadata
 
-Source album names, nesting, and memberships are kept where reliable source information is available. iCloud folders become collections holding the albums and folders inside them, at any depth; a folder has no photos of its own. An album moved to another folder in iCloud moves on the next sync, unless you moved it yourself. Connections have their own album organization, and albums with identical names retain separate identities. Existing or repaired assets can receive their source album memberships without another import.
+Source album names, nesting, and memberships are kept where reliable source information is available. iCloud folders become collections holding the albums and folders inside them, at any depth; a folder has no photos of its own. An album moved to another folder in iCloud moves on the next sync, unless you moved it yourself. Albums keep iCloud's order inside their folder and iCloud's cover photo. A manually sorted iCloud album keeps its photo order, and one sorted by date keeps oldest or newest first; iCloud's sorts by title, import date or last modified have no match in Frameleaf, so those albums use Frameleaf's usual date order. If you change an album's cover, order or place in Frameleaf, your change stays. Connections have their own album organization, and albums with identical names retain separate identities. Existing or repaired assets can receive their source album memberships without another import.
 
 A complete source inventory can remove a membership managed by that connection. It does not remove an independently managed membership or delete your local albums. Source album deletion does not delete destination photos.
 
