@@ -67,13 +67,15 @@ class FaceFolderExclusionsStore {
       // an old list is never shown while it is read again
       this.list = [];
       this.loaded = false;
-      const request: Promise<FaceFolderExclusionResponseDto[]> = (async () => {
+      // the request is compared with #pending from inside itself, so it is held on an object
+      const own: { request?: Promise<FaceFolderExclusionResponseDto[]> } = {};
+      const request = (async (): Promise<FaceFolderExclusionResponseDto[]> => {
         try {
           for (;;) {
             const writes = this.#writes;
             // a test double that answers nothing reads as no folders left out
             const list = (await getFaceFolderExclusions()) ?? [];
-            if (!isCurrent() || this.#pending !== request) {
+            if (!isCurrent() || this.#pending !== own.request) {
               return [];
             }
             // a change saved while this was read is not undone by it: read again
@@ -84,11 +86,12 @@ class FaceFolderExclusionsStore {
             }
           }
         } finally {
-          if (this.#pending === request) {
+          if (this.#pending === own.request) {
             this.#pending = null;
           }
         }
       })();
+      own.request = request;
       this.#pending = request;
     }
     return this.#pending;

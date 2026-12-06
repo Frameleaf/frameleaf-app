@@ -189,7 +189,7 @@ describe('FL-934 face folder exclusions', () => {
         mocks.assetJob.selectionForFaceFolderDetection.mockReturnValue({ kind: 'selection' } as never);
         mocks.job.queueSelection.mockImplementation(() => {
           order.push('queue');
-          return Promise.resolve();
+          return Promise.resolve({ runId: 'run', inserted: 1 });
         });
 
         await sut.delete(auth, exclusion.id);
