@@ -1,10 +1,10 @@
-import { BeforeUpdateTrigger, Column, ColumnOptions } from '@frameleaf/sql-tools';
+import { BeforeUpdateTrigger, Column, ColumnOptions, TriggerFunction } from '@frameleaf/sql-tools';
 import { SetMetadata, applyDecorators } from '@nestjs/common';
 import { ApiOperation, ApiOperationOptions, ApiTags } from '@nestjs/swagger';
 import { chunk, flatten } from 'lodash-es';
 import { ApiCustomExtension, ApiTag, FrameleafWorker, JobName, MetadataKey, QueueName } from 'src/enum.js';
 import { EmitEvent } from 'src/repositories/event.repository.js';
-import { immich_uuid_v7, updated_at } from 'src/schema/functions.js';
+import { immich_uuid_v7, timeline_change_log, updated_at } from 'src/schema/functions.js';
 
 const GeneratedUuidV7Column = (options: Omit<ColumnOptions, 'type' | 'default' | 'nullable'> = {}) =>
   Column({ ...options, type: 'uuid', nullable: false, default: () => `${immich_uuid_v7.name}()` });
@@ -22,6 +22,20 @@ export const UpdatedAtTrigger = (name: string) =>
     name,
     scope: 'row',
     function: updated_at,
+  });
+
+/**
+ * FL-1817: a table a timeline reads. Every statement that writes it notes its transaction in `timeline_change`, so
+ * a timeline summary held in memory is never reused after such a write. A timeline whose query reads a table
+ * without this trigger is never reused (the check reads its query plan), so a missing table costs speed only.
+ */
+export const TimelineChangeTrigger = (name: string) =>
+  TriggerFunction({
+    name,
+    timing: 'after',
+    actions: ['insert', 'update', 'delete'],
+    scope: 'statement',
+    function: timeline_change_log,
   });
 
 // PostgreSQL uses a 16-bit integer to indicate the number of bound parameters. This means that the

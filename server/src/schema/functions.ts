@@ -589,3 +589,18 @@ export const media_import_collection_removed = registerFunction({
     END;
   `,
 });
+
+/**
+ * FL-1817: notes, once per transaction, that something a timeline reads was written. A timeline summary kept in
+ * memory is reused only while no transaction noted here has committed since the snapshot it was read at.
+ */
+export const timeline_change_log = registerFunction({
+  name: 'timeline_change_log',
+  returnType: 'TRIGGER',
+  language: 'PLPGSQL',
+  body: `
+    BEGIN
+      INSERT INTO timeline_change (xid) VALUES (pg_current_xact_id()::text::bigint) ON CONFLICT DO NOTHING;
+      RETURN NULL;
+    END`,
+});
