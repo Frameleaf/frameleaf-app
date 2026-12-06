@@ -104,19 +104,11 @@ where
   and coalesce("asset"."libraryPath", "asset"."originalPath") like $2
   and coalesce("asset"."libraryPath", "asset"."originalPath") not like $3
   and (
-    regexp_replace(
-      coalesce("asset"."libraryPath", "asset"."originalPath"),
-      '.*/(.+)',
-      '\1'
-    ) collate "fl_natural",
+    "asset"."originalFileName" collate "fl_natural",
     "asset"."id"
   ) > (
     select
-      regexp_replace(
-        coalesce("after"."libraryPath", "after"."originalPath"),
-        '.*/(.+)',
-        '\1'
-      ) collate "fl_natural",
+      "after"."originalFileName" collate "fl_natural",
       "after"."id"
     from
       "asset" as "after"
@@ -125,11 +117,7 @@ where
       and "after"."ownerId" = $5::uuid
   )
 order by
-  regexp_replace(
-    coalesce("asset"."libraryPath", "asset"."originalPath"),
-    '.*/(.+)',
-    '\1'
-  ) collate "fl_natural" asc,
+  "asset"."originalFileName" collate "fl_natural" asc,
   "asset"."id" asc
 limit
   $6
