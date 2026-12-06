@@ -482,6 +482,46 @@ describe('AssetViewer', () => {
     await waitFor(() => expect(screen.queryByTestId('video-source')).not.toBeInTheDocument());
   });
 
+  it.each(['arrow key', 'click'])(
+    'reads a stack member opened by %s in full, even while another is previewed (FL-1957)',
+    async (how) => {
+      const user = userAdminFactory.build();
+      authManager.setUser(user);
+      authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+      const [primary, member, other] = assetFactory.buildList(3, { ownerId: user.id, type: AssetTypeEnum.Image });
+      primary.stack = { id: 'stack', primaryAssetId: primary.id, assetCount: 3 };
+      vi.mocked(getStack).mockResolvedValue({
+        id: 'stack',
+        primaryAssetId: primary.id,
+        assets: [primary, member, other],
+      });
+      const read = deferred<AssetResponseDto>();
+      vi.mocked(getAssetInfo).mockReset().mockReturnValue(read.promise);
+      const onAssetUpdate = vi.fn();
+      renderWithTooltips(AssetViewer, {
+        cursor: { current: primary },
+        withStacked: true,
+        showNavigation: false,
+        onAssetUpdate,
+      });
+      const strip = await screen.findByTestId('viewer-stack-strip');
+      const tile = (id: string) => strip.querySelector<HTMLElement>(`[data-asset="${CSS.escape(id)}"]`)!;
+
+      if (how === 'click') {
+        await fireEvent.click(tile(member.id));
+      } else {
+        await fireEvent.keyDown(document, { key: 'ArrowDown' });
+      }
+      await waitFor(() => expect(getAssetInfo).toHaveBeenCalledWith({ id: member.id }));
+      // the answer arrives while the pointer previews another member
+      await fireEvent.mouseEnter(tile(other.id));
+      const full = { ...member, icloudAddedBy: 'other' };
+      read.resolve(full);
+
+      await waitFor(() => expect(onAssetUpdate).toHaveBeenLastCalledWith(full));
+    },
+  );
+
   it.each(['before', 'after'])(
     'keeps a featured-photo refresh owned when navigation occurs %s the lookup',
     async (change) => {

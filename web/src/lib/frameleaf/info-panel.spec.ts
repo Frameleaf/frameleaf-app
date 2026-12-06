@@ -286,6 +286,20 @@ describe('sensitivityReview', () => {
 });
 
 describe('infoDetailRows', () => {
+  it("says who added the owner's iCloud Shared Library photo, under the file name (FL-1957)", () => {
+    const rows = (value?: string, isOwner = true) =>
+      infoDetailRows(asset({ icloudAddedBy: value }), { isOwner }).map((row) => [row.id, row.value]);
+
+    expect(rows('other').slice(0, 2)).toEqual([
+      ['filename', expect.any(String)],
+      ['added-by', 'other'],
+    ]);
+    expect(rows('me')).toContainEqual(['added-by', 'me']);
+    expect(rows('me', false).map(([id]) => id)).not.toContain('added-by');
+    expect(rows(undefined).map(([id]) => id)).not.toContain('added-by');
+    expect(rows('someone').map(([id]) => id)).not.toContain('added-by');
+  });
+
   it('keeps the path and the checksum away from anyone but the owner', () => {
     const ids = infoDetailRows(asset(), { isOwner: false }).map((row) => row.id);
 

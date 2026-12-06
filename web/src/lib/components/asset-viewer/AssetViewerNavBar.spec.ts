@@ -329,13 +329,20 @@ describe('AssetViewerNavBar component', () => {
         ...additionalProps,
       });
 
-      for (const name of ['add_to_album', 'to_archive', 'frameleaf_bulk_mark_sensitive', 'download']) {
+      for (const name of [
+        'add_to_album',
+        'to_archive',
+        'frameleaf_bulk_mark_sensitive',
+        'download',
+        'show_in_timeline',
+      ]) {
         expect(getByRole('menuitem', { name })).toBeInTheDocument();
       }
+      // FL-1957: Show in timeline sits in the short list; with no map or folder there is no Go to.
+      expect(queryByRole('menuitem', { name: 'frameleaf_viewer_group_go_to' })).not.toBeInTheDocument();
       for (const name of [
         'frameleaf_viewer_section_share',
         'frameleaf_viewer_group_stack',
-        'frameleaf_viewer_group_go_to',
         'frameleaf_viewer_section_fix',
         // "Set as" survives on the profile picture alone.
         'frameleaf_viewer_group_set_as',

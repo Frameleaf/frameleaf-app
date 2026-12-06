@@ -99768,6 +99768,10 @@
             "nullable": true,
             "type": "integer"
           },
+          "icloudAddedBy": {
+            "description": "Set on GET and PUT /assets/{id} only (not the batch reads), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names.",
+            "type": "string"
+          },
           "id": {
             "description": "Asset ID",
             "format": "uuid",
@@ -103340,6 +103344,10 @@
             "minimum": 0,
             "nullable": true,
             "type": "integer"
+          },
+          "icloudAddedBy": {
+            "description": "Set on GET and PUT /assets/{id} only (not the batch reads), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names.",
+            "type": "string"
           },
           "id": {
             "description": "Asset ID",
