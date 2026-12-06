@@ -317,6 +317,7 @@ export const FRAMELEAF_FEATURE_SCHEMA_SQL: readonly string[] = [
   'CREATE UNIQUE INDEX icloud_resource_ordinary_identity_key ON public.icloud_resource USING btree ("connectionId", "libraryKey", "sourceAssetId", "resourceKey", fingerprint) WHERE ("auditRequestId" IS NULL)',
   'CREATE INDEX icloud_resource_owner_idx ON public.icloud_resource USING btree ("ownerId", status)',
   'CREATE INDEX icloud_resource_pending_idx ON public.icloud_resource USING btree ("connectionId", status, "nextAttemptAt", id) WHERE (status = ANY (ARRAY[\'pending\'::text, \'retry\'::text]))',
+  "CREATE INDEX icloud_resource_successor_idx ON public.icloud_resource USING btree (((source #>> '{_sync,successor,assetId}'::text[]))) WHERE ((source #>> '{_sync,successor,assetId}'::text[]) IS NOT NULL)",
   'CREATE INDEX icloud_run_connection_started_idx ON public.icloud_run USING btree ("connectionId", "startedAt" DESC)',
   'CREATE INDEX icloud_source_identity_asset_idx ON public.icloud_source_identity USING btree ("assetId")',
   'CREATE INDEX icloud_source_identity_sha256_idx ON public.icloud_source_identity USING btree ("ownerId", sha256)',
