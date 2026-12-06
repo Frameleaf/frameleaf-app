@@ -328,7 +328,10 @@ describe(ICloudSyncService.name, () => {
       '',
       [
         expect.objectContaining({ recordType: 'Library' }),
-        expect.objectContaining({ recordType: 'SharedCollection', fields: expect.objectContaining({ title: 'Joined' }) }),
+        expect.objectContaining({
+          recordType: 'SharedCollection',
+          fields: expect.objectContaining({ title: 'Joined' }),
+        }),
       ],
       undefined,
       true,
