@@ -2,17 +2,31 @@ import { z } from 'zod';
 import type { NativeRecoveryRecord } from './native-recovery.js';
 
 /**
- * The capability a native Manager declares once it restores a backup taken by an earlier
- * companion package. It is not declared, and the rule below is not used by the service yet:
- * `NativeService.restore` still refuses every backup from another package before any
- * operation exists. See `crossPackageRestoreAdmission` for what has to be true first.
+ * The capability this Manager declares (FD-58): it restores a backup taken by an earlier
+ * companion package, for a package the controller's bootstrap names in `crossPackageRestore`.
+ * With no declaration, which is every Desktop today (it declares no upgrade path until a second
+ * Postgres build is pinned), every backup from another package is refused before any operation
+ * exists, as before.
  */
 export const NATIVE_CROSS_PACKAGE_RESTORE = 'cross-package-restore';
 
 /**
+ * The Postgres major this package's database runs. It moves with `NativeCheckpointSchema` and the
+ * host-state marker when a second build is pinned.
+ */
+export const NATIVE_POSTGRES_MAJOR = '19';
+
+/**
+ * Set on an admitted cross-package restore that failed before the controller selected anything,
+ * with the host seen stopped: the library still runs its own database, and the controller would
+ * refuse the same backup on every resume, so the operation must not keep the lock (see holdsLock).
+ */
+export const CROSS_PACKAGE_RESTORE_RELEASED = 'native-restore-cross-package-released';
+
+/**
  * The earlier packages the installed controller says it can restore from: each by the source
- * revision it was built from and the Postgres major it wrote. Desktop would hand this down in
- * the bootstrap, from the upgrade paths its signed package declares.
+ * revision it was built from and the Postgres major it wrote. Desktop hands this down in the
+ * bootstrap (`crossPackageRestore`), from the upgrade paths its signed package declares.
  */
 export const NativeRestoreSources = z
   .object({
@@ -52,11 +66,10 @@ const version = (release: string) =>
  * - `refused`: everything else, including anything that cannot be ordered. A restore only
  *   ever goes forward.
  *
- * Before the service may act on `supported`, two things must exist that do not today: the
- * controller's restore must accept a recovery record from a declared earlier package (it
- * refuses any other source revision), and a restore that fails after admission must be
- * something a person can clear or retry (a failed operation keeps the lock until it is
- * resumed, and a refusal by the controller would recur on every resume).
+ * `NativeService` takes this answer when a review is shown and again before the restore
+ * operation is created. A `supported` restore that then fails before anything is selected
+ * releases the lock (`CROSS_PACKAGE_RESTORE_RELEASED`), so a controller that refuses it cannot
+ * keep the library locked.
  */
 export function crossPackageRestoreAdmission(
   recovery: NativeRecoveryRecord,
