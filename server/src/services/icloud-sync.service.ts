@@ -1322,6 +1322,9 @@ export class ICloudSyncService {
       if (lookup && (await this.transport.capabilities()).lookup !== true) {
         return { result: { unsupported: true } };
       }
+      // FL-1956: Shared Albums (SharedCollection zones) are asked for only from a bridge that lists them
+      const collections =
+        request.kind === 'libraries' && (await this.transport.capabilities()).sharedCollections === true;
       const session = await this.transport.decodeSession(connectionId, request.session);
       sessionContent = JSON.stringify(session);
       const response = await this.transport.inventory({
@@ -1329,6 +1332,7 @@ export class ICloudSyncService {
         kind: request.kind,
         library: request.library,
         albumId: request.albumId,
+        ...(collections && { collections: true }),
         ...(lookup ? { recordIds: request.cursor as string[] } : { cursor: request.cursor }),
       });
       return {
@@ -1438,7 +1442,13 @@ export class ICloudSyncService {
                     ]),
                   )
                   .digest('hex');
-                return { recordName: id, recordType: 'Library', fields: zone as unknown as Record<string, unknown> };
+                // FL-1956: a Shared Album is recorded (name and owner's database) but never synced yet: its own
+                // record type keeps it out of the libraries every walk and the library picker read
+                return {
+                  recordName: id,
+                  recordType: zone.collection === true ? 'SharedCollection' : 'Library',
+                  fields: zone as unknown as Record<string, unknown>,
+                };
               });
 
               break;

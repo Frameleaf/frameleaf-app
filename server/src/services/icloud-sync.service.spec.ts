@@ -260,6 +260,52 @@ describe(ICloudSyncService.name, () => {
     expect(transport.inventory).not.toHaveBeenCalled();
   });
 
+  it('records Shared Albums apart from libraries, and asks only a bridge that lists them (FL-1956)', async () => {
+    repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+      Promise.resolve(scope === 'libraries' ? undefined : { complete: true }),
+    );
+    transport.inventory.mockResolvedValue({
+      session: {},
+      records: [
+        { area: 'private', zoneID: { zoneName: 'PrimarySync' } },
+        {
+          area: 'shared',
+          zoneID: { zoneName: 'SharedCollection-B', ownerRecordName: '_other' },
+          collection: true,
+          title: 'Joined',
+        },
+      ],
+      complete: true,
+      capabilities: { sharedCollections: true },
+    });
+    const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
+
+    transport.capabilities.mockResolvedValueOnce({ sharedCollections: true });
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).toHaveBeenCalledWith(expect.objectContaining({ kind: 'libraries', collections: true }));
+    expect(repository.savePage).toHaveBeenCalledWith(
+      'connection',
+      'libraries',
+      '',
+      [
+        expect.objectContaining({ recordType: 'Library' }),
+        expect.objectContaining({
+          recordType: 'SharedCollection',
+          fields: expect.objectContaining({ title: 'Joined' }),
+        }),
+      ],
+      undefined,
+      true,
+      undefined,
+    );
+
+    // a bridge from before Shared Albums would refuse the field, so it is never sent one
+    transport.inventory.mockClear();
+    transport.capabilities.mockResolvedValueOnce({});
+    await enumerate(connection);
+    expect(transport.inventory.mock.calls[0][0]).not.toHaveProperty('collections');
+  });
+
   it('asks Apple about records a listing did not see before calling any deleted in iCloud (FL-1893)', async () => {
     const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
     repository.inventory.mockResolvedValue({ libraries: [{ id: 'lib', fields: library }], albums: [] });
