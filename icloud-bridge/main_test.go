@@ -600,6 +600,42 @@ func TestSharedCollectionsAreOptInAndNamedFromTheirShare(t *testing.T) {
 	}
 }
 
+// Throttling on one album's share or a spent title budget leaves the albums untitled; the libraries still list.
+func TestSharedCollectionTitlesNeverFailTheLibraries(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		budget  time.Duration
+		lookups int
+	}{{"throttled", time.Minute, 1}, {"budget spent", 0, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func(old time.Duration) { titleBudget = old }(titleBudget)
+			titleBudget = tc.budget
+			b := newBridge([]byte(testToken))
+			lookups := 0
+			b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/changes/database"):
+					return response(`{"zones":[{"zoneID":{"zoneName":"PrimarySync"}},{"zoneID":{"zoneName":"SharedCollection-A"}},{"zoneID":{"zoneName":"SharedCollection-B"}}],"syncToken":"t"}`), nil
+				case strings.HasSuffix(r.URL.Path, "/records/lookup"):
+					lookups++
+					return &http.Response{StatusCode: 429, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+				}
+				t.Fatalf("unexpected call: %s", r.URL.Path)
+				return nil, nil
+			})}
+			records, _, _ := inventoryPage(t, b, request{Session: testSession(t), Kind: "libraries", Collections: true})
+			if len(records) != 3 || lookups != tc.lookups {
+				t.Fatalf("records=%d lookups=%d", len(records), lookups)
+			}
+			for _, raw := range records[1:] {
+				if !bytes.Contains(raw, []byte(`"collection":true`)) || bytes.Contains(raw, []byte(`"title"`)) {
+					t.Fatalf("album not listed untitled: %s", raw)
+				}
+			}
+		})
+	}
+}
+
 func TestSharedCollectionZonesAreValidOnlyForTheirPhotos(t *testing.T) {
 	b := newBridge([]byte(testToken))
 	calls := 0

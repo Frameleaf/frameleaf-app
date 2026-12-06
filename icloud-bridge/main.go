@@ -52,6 +52,10 @@ var downloadIdleTimeout = 2 * time.Minute
 // The pause before the one second try at opening a resource.
 var openRetryDelay = time.Second
 
+// FL-1956: Shared Album names are an extra on the libraries page that also carries the user's libraries, so they
+// share one budget per page and each album gets a short one; an album still waiting is listed untitled.
+var titleBudget, titleTimeout = 30 * time.Second, 10 * time.Second
+
 var capabilities = map[string]any{
 	"protocolVersion": 1, "rcloneVersion": fs.VersionTag, "rcloneCommit": revision,
 	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
@@ -550,10 +554,11 @@ func isCollection(zoneName string) bool {
 	return strings.HasPrefix(zoneName, collectionPrefix) && len(zoneName) > len(collectionPrefix)
 }
 
-// stops keeps the answers that must end a request (sign-in, approval, throttling) and drops the rest.
+// stops keeps the sign-in and approval answers, which end the request, and throttling, which ends the page's
+// title lookups; every other answer about a shared album is dropped.
 func stops(err error) error {
 	var f fault
-	if errors.As(err, &f) && (f.status == 409 || f.status == 429) {
+	if errors.As(err, &f) && (f.code == "reauthentication_required" || f.code == "device_approval_required" || f.code == "rate_limited") {
 		return err
 	}
 	return nil
@@ -582,7 +587,7 @@ func shareTitleOf(records []json.RawMessage) string {
 
 // shareTitle is a shared album's name from its zone's cloudkit.share record: first by the zone-wide share's
 // fixed record name, then from the zone's change feed asked for share records only. Any answer this bridge
-// does not recognise leaves the title empty; only sign-in and throttling answers stop the listing.
+// does not recognise leaves the title empty; only sign-in, approval and throttling answers are returned.
 func (b *bridge) shareTitle(ctx context.Context, e *envelope, area string, zoneID json.RawMessage) (string, error) {
 	var found struct {
 		Records []json.RawMessage `json:"records"`
@@ -721,6 +726,9 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		if err = b.cloud(r.Context(), e, area, "changes/database", body, &out); err != nil {
 			return err
 		}
+		titles, cancelTitles := context.WithTimeout(r.Context(), titleBudget)
+		defer cancelTitles()
+		throttled := false
 		for _, raw := range out.Zones {
 			var zone map[string]json.RawMessage
 			if json.Unmarshal(raw, &zone) != nil {
@@ -735,9 +743,19 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 			}
 			if collection {
 				// FL-1956: marked with a plain boolean (no new kind) and named from its share when Apple says.
-				title, err := b.shareTitle(r.Context(), e, area, zone["zoneID"])
-				if err != nil {
-					return err
+				// Throttling or a spent budget leaves the rest untitled: never a reason to fail the user's libraries.
+				title := ""
+				if !throttled && titles.Err() == nil {
+					call, cancel := context.WithTimeout(titles, titleTimeout)
+					named, failure := b.shareTitle(call, e, area, zone["zoneID"])
+					cancel()
+					var f fault
+					if errors.As(failure, &f) && f.code == "rate_limited" {
+						throttled = true
+					} else if failure != nil {
+						return failure
+					}
+					title = named
 				}
 				zone["collection"] = json.RawMessage("true")
 				if title != "" {
