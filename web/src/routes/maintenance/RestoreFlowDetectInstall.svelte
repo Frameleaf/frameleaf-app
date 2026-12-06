@@ -71,7 +71,7 @@
   const required = (folder: string) => folder === 'profile' || folder === 'upload';
 
   // The folders by what they hold, not by their names on disk (FL-1960).
-  const folderNames: Record<string, string> = {
+  const folderNames: Record<string, Translations> = {
     'encoded-video': 'frameleaf_maintenance_restore_folder_encoded_video',
     library: 'frameleaf_maintenance_restore_folder_library',
     upload: 'frameleaf_maintenance_restore_folder_upload',
