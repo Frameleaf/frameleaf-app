@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPath } from '$lib/utils/base-path';
   import { page } from '$app/state';
   import { clickOutside } from '$lib/actions/click-outside';
   import { focusTrap } from '$lib/actions/focus-trap';
@@ -317,7 +318,7 @@
           href={Route.systemSettings()}
           role="menuitem"
           class="fl-item"
-          aria-current={page.url.pathname.startsWith('/admin') ? 'page' : undefined}
+          aria-current={appPath(page.url.pathname).startsWith('/admin') ? 'page' : undefined}
           onclick={close}
         >
           <Icon icon={mdiShieldAccountOutline} size="1.125em" aria-hidden={true} />

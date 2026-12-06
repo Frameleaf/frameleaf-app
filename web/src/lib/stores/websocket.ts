@@ -17,6 +17,7 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 import { Route } from '$lib/route';
 import { maintenanceStore } from '$lib/stores/maintenance.store';
 import { notificationManager } from '$lib/stores/notification-manager.svelte';
+import { withBase } from '$lib/utils/base-path';
 import { createEventEmitter } from '$lib/utils/eventemitter';
 
 /** One complete local effect notification; visibility is read from the authenticated current asset route. */
@@ -79,7 +80,7 @@ export interface Events {
 }
 
 const websocket: Socket<Events> = io({
-  path: '/api/socket.io',
+  path: withBase('/api/socket.io'),
   transports: ['websocket'],
   reconnection: true,
   forceNew: true,

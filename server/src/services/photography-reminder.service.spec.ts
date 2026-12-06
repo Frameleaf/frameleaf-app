@@ -99,7 +99,7 @@ describe(PhotographyReminderService.name, () => {
       jobs as never,
       {} as never,
       {} as never,
-      {} as never,
+      { getEnv: () => ({ basePath: '' }) } as never,
       {} as never,
       logger as never,
     );

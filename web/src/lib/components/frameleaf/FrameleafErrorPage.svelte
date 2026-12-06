@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withBase } from '$lib/utils/base-path';
   import Brand from '$lib/components/frameleaf/Brand.svelte';
   import type { ErrorPageAction } from '$lib/frameleaf/error-page';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
@@ -63,7 +64,7 @@
 
 {#if standalone}
   <main class="frameleaf fl-error-shell" data-theme={appTheme}>
-    <a class="fl-error-brand" href="/photos" aria-label={$t('frameleaf_error_go_photos')}>
+    <a class="fl-error-brand" href={withBase('/photos')} aria-label={$t('frameleaf_error_go_photos')}>
       <Brand />
     </a>
     {@render card()}

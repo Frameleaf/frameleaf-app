@@ -35,6 +35,7 @@ import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { AssetUploadDirectService } from 'src/services/asset-upload-direct.service.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
 import { assetUploadRequestHeaders, writeAssetUploadHeaders } from 'src/utils/asset-upload-response.js';
+import { atRequestBase } from 'src/utils/base-path.js';
 import { writeInformation } from 'src/utils/response.js';
 import { MAX_XMP_BYTES } from 'src/utils/xmp-sidecar.js';
 import { UUIDParamDto } from 'src/validation.js';
@@ -130,7 +131,7 @@ export class AssetUploadResourceController {
     const outcome = await this.service.create(auth, assetUploadRequestHeaders(req), req, (row) => {
       writeAssetUploadHeaders(res, row);
       // Server-built, never derived from the request URL, so Location cannot point off-origin.
-      const location = `/api/assets/uploads/${row.id}`;
+      const location = atRequestBase(req, `/api/assets/uploads/${row.id}`);
       res.setHeader('Location', location);
       writeInformation(res, 104, {
         Location: location,
