@@ -34777,6 +34777,26 @@ export function readDesktopAcceptedQualification({ id, xFrameleafDesktopProof }:
     }));
 }
 /**
+ * Carry an accepted qualification on without testing the model again
+ */
+export function renewDesktopAcceptedQualification({ id, xFrameleafDesktopProof, desktopWorkerPayloadDto }: {
+    id: string;
+    xFrameleafDesktopProof: string;
+    desktopWorkerPayloadDto: DesktopWorkerPayloadDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopAcceptedQualificationDto;
+    }>(`/desktop/worker/qualifications/${encodeURIComponent(id)}/renew`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: desktopWorkerPayloadDto,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-desktop-proof": xFrameleafDesktopProof
+        })
+    })));
+}
+/**
  * Revoke this desktop worker grant
  */
 export function revokeDesktopWorkerSession({ xFrameleafDesktopProof }: {

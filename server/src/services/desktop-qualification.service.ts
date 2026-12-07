@@ -293,23 +293,66 @@ export class DesktopQualificationService {
         subject += `, ${row.modelKey}`;
         const profile = await this.selected(row.modelKey, row.runtime.provider, row.runtime.sourceRevision);
         this.assertAccepted(row, profile);
-        return {
-          id: row.id,
-          deviceId: row.deviceId,
-          sessionId: row.sessionId,
-          authorizationEpoch: row.authorizationEpoch,
-          modelKey: row.modelKey,
-          configSha256: row.configSha256,
-          inputKind: row.inputKind,
-          bindingSha256: createDesktopModelChallenge(profile, row.id).bindingSha256,
-          manifestSha256: row.runtime.manifestSha256,
-          runtimeFingerprint: row.runtimeFingerprint,
-          reportSha256: row.reportSha256,
-          qualifiedAt: new Date(row.createdAt).toISOString(),
-          expiresAt: new Date(row.expiresAt).toISOString(),
-        };
+        return this.acceptedResponse(row, profile);
       },
     );
+  }
+
+  /**
+   * A computer qualifies a model once. What that proved (its signed runtime, the model, the computer) does not
+   * change with time or with a new session, so from then on it asks for the same qualification to be carried
+   * on, with no test: here it is checked against the model configured now and granted to the session again.
+   * A model that was withdrawn, or whose profile changed, has no qualification to renew and is tested again.
+   */
+  renew(
+    authorization: string | undefined,
+    proof: string | undefined,
+    id: string,
+    payload: string,
+  ): Promise<DesktopAcceptedQualificationDto> {
+    let subject = `qualification ${id}`;
+    return this.logged(
+      'qualification renewal',
+      () => subject,
+      async () => {
+        const grant = await this.auth.authenticate(authorization, proof, `renew-qualification:${id}`, payload);
+        subject += `, device ${grant.deviceId}`;
+        parse(z.strictObject({}), payload);
+        const row = await this.challenges.renew(grant, id);
+        if (!row) throw new UnauthorizedException('desktop_qualification_invalid');
+        subject += `, ${row.modelKey}`;
+        const profile = await this.selected(row.modelKey, row.runtime.provider, row.runtime.sourceRevision);
+        this.assertAccepted(row, profile);
+        const current = (tx: Transaction<DB>) => this.assertProfileCurrent(profile, tx);
+        if (profile.workload === 'clip')
+          await this.activation.activate(
+            grant,
+            row,
+            findDesktopClipSpace(this.spaces, profile.modelKey)!.spaceKey,
+            current,
+          );
+        else await this.activation.activateModel(grant, row, profile.modelKey, current);
+        return this.acceptedResponse(row, profile);
+      },
+    );
+  }
+
+  private acceptedResponse(row: AcceptedQualification, profile: DesktopModelProfile): DesktopAcceptedQualificationDto {
+    return {
+      id: row.id,
+      deviceId: row.deviceId,
+      sessionId: row.sessionId,
+      authorizationEpoch: row.authorizationEpoch,
+      modelKey: row.modelKey,
+      configSha256: row.configSha256,
+      inputKind: row.inputKind,
+      bindingSha256: createDesktopModelChallenge(profile, row.id).bindingSha256,
+      manifestSha256: row.runtime.manifestSha256,
+      runtimeFingerprint: row.runtimeFingerprint,
+      reportSha256: row.reportSha256,
+      qualifiedAt: new Date(row.createdAt).toISOString(),
+      expiresAt: new Date(row.expiresAt).toISOString(),
+    };
   }
 
   private assertAccepted(row: AcceptedQualification, profile: DesktopModelProfile) {

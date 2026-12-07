@@ -166,7 +166,7 @@ const settings = (machineLearning: { enabled: boolean; clip: { enabled: boolean;
     },
   }) as never;
 const inventoryPolicies = { read: vi.fn() };
-const challenges = { issue: vi.fn(), read: vi.fn(), record: vi.fn(), readAccepted: vi.fn() };
+const challenges = { issue: vi.fn(), read: vi.fn(), record: vi.fn(), readAccepted: vi.fn(), renew: vi.fn() };
 /** No model is being held back from this desktop unless a test says so. */
 const holds = { heldUntil: vi.fn(), clearWithdrawal: vi.fn(), workloadConcurrency: vi.fn() };
 let ctx: ControllerContext;
@@ -359,6 +359,26 @@ it.skipIf(!process.env.FRAMELEAF_FACTORY_ATTESTATION)(
     }
   },
 );
+
+it('carries a qualification on with no test, granting it again only while it matches the configured model', async () => {
+  const accepted = acceptedRow();
+  challenges.renew.mockResolvedValue(accepted);
+  const path = `/desktop/worker/qualifications/${id}/renew`;
+  const response = await post(path, `renew-qualification:${id}`, '{}');
+  expect(response.status).toBe(200);
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.body).toMatchObject({ id, sessionId, modelKey: profile.modelKey });
+  expect(challenges.renew).toHaveBeenCalledWith(grant, id);
+  expect(activation.activate).toHaveBeenCalledTimes(1);
+  // Another operation's proof, a body, a changed profile and a withdrawn qualification are all refused.
+  expect((await post(path, `accepted-qualification:${id}`, '{}')).status).toBe(401);
+  expect((await post(path, `renew-qualification:${id}`, '{"report":{}}')).status).toBe(400);
+  challenges.renew.mockResolvedValue({ ...accepted, profileSha256: 'f'.repeat(64) });
+  expect((await post(path, `renew-qualification:${id}`, '{}')).status).toBe(409);
+  challenges.renew.mockResolvedValue(undefined);
+  expect((await post(path, `renew-qualification:${id}`, '{}')).status).toBe(401);
+  expect(activation.activate).toHaveBeenCalledTimes(1);
+});
 
 it('reads only safe current accepted evidence using a distinct signed operation', async () => {
   const accepted = acceptedRow();

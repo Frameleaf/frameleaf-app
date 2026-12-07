@@ -150,6 +150,32 @@ export class DesktopWorkerChallengeRepository {
     });
   }
 
+  /**
+   * Carry an accepted qualification on for another hour without a test: the hour is how long a grant stands
+   * before the computer says it is still there, not how long the evidence is good for. One that has lapsed
+   * (the computer was off) is carried on the same way; one that was withdrawn is gone and is not found.
+   */
+  renew(grant: DesktopWorkerGrant, id: string) {
+    z.uuidv4()
+      .refine((value) => value === value.toLowerCase())
+      .parse(id);
+    return this.db.transaction().execute(async (db) => {
+      if (!(await lockDesktopWorker(db, grant))) return;
+      return db
+        .updateTable('desktop_worker_qualification')
+        .set({
+          createdAt: sql<Date>`clock_timestamp()`,
+          expiresAt: sql<Date>`clock_timestamp() + interval '1 hour'`,
+        })
+        .where('id', '=', id)
+        .where('deviceId', '=', grant.deviceId)
+        .where('sessionId', '=', grant.sessionId)
+        .where('authorizationEpoch', '=', grant.authorizationEpoch)
+        .returningAll()
+        .executeTakeFirst();
+    });
+  }
+
   record(grant: DesktopWorkerGrant, id: string, receipt: DesktopQualificationReceipt): Promise<boolean> {
     z.uuidv4().parse(id);
     if (!(receipt instanceof DesktopQualificationReceipt) || !Object.isFrozen(receipt)) return Promise.resolve(false);
@@ -172,7 +198,13 @@ export class DesktopWorkerChallengeRepository {
       await db
         .deleteFrom('desktop_worker_qualification')
         .where('deviceId', '=', grant.deviceId)
-        .where((eb) => eb.or([eb('expiresAt', '<=', sql<Date>`clock_timestamp()`), eb('modelKey', '=', row.modelKey)]))
+        // A lapsed qualification is kept for its computer to renew; one unused for a year is cleared.
+        .where((eb) =>
+          eb.or([
+            eb('expiresAt', '<=', sql<Date>`clock_timestamp() - interval '1 year'`),
+            eb('modelKey', '=', row.modelKey),
+          ]),
+        )
         .execute();
       const { count } = await db
         .selectFrom('desktop_worker_qualification')
