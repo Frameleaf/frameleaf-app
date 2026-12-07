@@ -11,8 +11,8 @@ import {
   addedByContentsChainId,
   getAutomaticRetryExecutionId,
 } from 'src/services/workflow-execution.service.js';
-import { workflowDefinitionHash } from 'src/utils/workflow-source.js';
 import { fetchAutomationHop, sendWebhook } from 'src/utils/public-fetch.js';
+import { workflowDefinitionHash } from 'src/utils/workflow-source.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -758,7 +758,7 @@ describe(WorkflowExecutionService.name, () => {
         mocks.workflow.pendingBatches.mockResolvedValue([batch] as never);
         mocks.workflow.nextBatchItem
           .mockResolvedValueOnce({ id: itemId, assetId, attempt: 0, fromStepId: null })
-          .mockResolvedValue(undefined);
+          .mockResolvedValue(undefined as never);
         mocks.workflow.getBatches.mockResolvedValue([batch] as never);
         mocks.workflow.matchesSource.mockResolvedValue(true);
         mocks.workflow.isBatchActive.mockResolvedValue(true);
@@ -1721,7 +1721,12 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
 
     expect(runsOf(looksLike.id)).toHaveLength(1);
     expect(runsOf(extracted.id)).toHaveLength(1);
-    expect([...held.values()].flatMap((ids) => [...ids])).toEqual([]);
+    expect(
+      held
+        .values()
+        .flatMap((ids) => ids)
+        .toArray(),
+    ).toEqual([]);
   });
 
   it('does not run a "looks like" automation when the photo is added before it has been looked at', async () => {

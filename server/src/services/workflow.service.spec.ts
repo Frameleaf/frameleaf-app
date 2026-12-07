@@ -96,7 +96,7 @@ describe(WorkflowService.name, () => {
       mocks.plugin.search.mockResolvedValue([{ name: manifest.name, templates: manifest.templates }] as never);
       const { templates } = await sut.discovery(auth);
       expect(templates).toHaveLength(manifest.templates.length);
-      const byName = new Map(templates.map((template) => [template.key.split('#')[1], template]));
+      const byName = new Map(templates.map((template) => [template.key.split('#', 2)[1], template]));
       for (const template of manifest.templates) {
         const { name, icon, categories, source, schedule, blanks, suggest } = template;
         expect(byName.get(name), name).toMatchObject(

@@ -43,7 +43,7 @@ const filterFields = new Set(Object.keys(SearchFilterSchema.shape));
 
 /** Why `path` is not a place in `template` an answer can go, or undefined when it is. */
 const blankProblem = (template: Template, path: string): string | undefined => {
-  const [root, second, third] = path.split('.');
+  const [root, second, third] = path.split('.', 3);
   if (root === 'source') {
     if (second !== 'filter' || !template.source?.filter) return 'the template has no photo conditions';
     return filterFields.has(third) ? undefined : `${third} is not a photo condition`;
@@ -51,7 +51,7 @@ const blankProblem = (template: Template, path: string): string | undefined => {
   const step = template.steps[Number(second)];
   if (root !== 'steps' || !step) return 'no such step';
   if (third !== 'config') return 'answers go in step settings';
-  const key = path.split('.')[3];
+  const key = path.split('.', 4)[3];
   if (!Object.hasOwn(methods.get(step.method)?.schema?.properties ?? {}, key)) return `${key} is not a step setting`;
   return Object.hasOwn(step.config ?? {}, key) ? undefined : `the step has no ${key} setting to fill in`;
 };
@@ -198,7 +198,7 @@ describe('core plugin manifest', () => {
 
     it('asks for every setting it leaves empty', () => {
       const asked = new Set((template.blanks ?? []).map(({ path }) => path));
-      template.steps.forEach((step, index) => {
+      for (const [index, step] of template.steps.entries()) {
         const config = step.config ?? {};
         for (const key of methods.get(step.method)?.schema?.required ?? []) {
           const albumByName = key === 'albumIds' && typeof config.albumName === 'string' && config.albumName !== '';
@@ -206,7 +206,7 @@ describe('core plugin manifest', () => {
             expect(asked, `steps.${index}.config.${key}`).toContain(`steps.${index}.config.${key}`);
           }
         }
-      });
+      }
     });
 
     it('has photo conditions that are a valid search filter once its blanks are answered', () => {
@@ -214,7 +214,7 @@ describe('core plugin manifest', () => {
     });
 
     it('can be turned on once its blanks are answered', () => {
-      expect(workflowIssues(fill(template), definitions)).toEqual([]);
+      expect(workflowIssues(fill(template) as never, definitions)).toEqual([]);
     });
   });
 });

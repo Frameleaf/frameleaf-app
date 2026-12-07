@@ -55,7 +55,7 @@ const PluginManifestTemplateSchema = z
         context.addIssue({ code: 'custom', path: ['blanks', index, 'key'], message: 'Blank keys must be unique' });
       }
       keys.add(blank.key);
-      const [root, step] = blank.path.split('.');
+      const [root, step] = blank.path.split('.', 2);
       if (root === 'steps' && Number(step) >= template.steps.length) {
         context.addIssue({ code: 'custom', path: ['blanks', index, 'path'], message: 'The template has no such step' });
       }

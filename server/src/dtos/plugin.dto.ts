@@ -2,10 +2,10 @@ import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { JsonSchemaDto } from 'src/dtos/json-schema.dto.js';
-import { LegacyWorkflowTriggerSchema, WorkflowTriggerSchema, WorkflowType, WorkflowTypeSchema } from 'src/enum.js';
 import { type SearchFilter, SearchFilterSchema } from 'src/dtos/search.dto.js';
+import { LegacyWorkflowTriggerSchema, WorkflowTriggerSchema, WorkflowType, WorkflowTypeSchema } from 'src/enum.js';
+import { WorkflowScheduleInputSchema, type WorkflowSource, WorkflowSourceSchema } from 'src/utils/workflow-source.js';
 import { asPluginKey } from 'src/utils/workflow.js';
-import { type WorkflowSource, WorkflowScheduleInputSchema, WorkflowSourceSchema } from 'src/utils/workflow-source.js';
 
 const PluginSearchSchema = z
   .object({
