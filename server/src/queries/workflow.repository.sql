@@ -175,6 +175,28 @@ order by
 limit
   $3
 
+-- WorkflowRepository.getReadyHeldForContents
+select
+  "assetId"
+from
+  "workflow_causation"
+where
+  "runId" = "chainId"
+  and exists (
+    select
+      "smart_search"."assetId"
+    from
+      "smart_search"
+    where
+      "smart_search"."assetId" = "workflow_causation"."assetId"
+  )
+group by
+  "assetId"
+order by
+  min("createdAt")
+limit
+  $1
+
 -- WorkflowRepository.delete
 delete from "workflow"
 where

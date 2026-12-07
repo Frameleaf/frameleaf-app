@@ -7,6 +7,7 @@ import { JobName, JobStatus, WorkflowResult, WorkflowRunErrorCode, WorkflowType 
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import {
+  READY_HOLDS_PER_PASS,
   WorkflowExecutionService,
   addedByContentsChainId,
   getAutomaticRetryExecutionId,
@@ -1704,8 +1705,75 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
       return sut.onWorkflowEnrichment({ job: { name, data: { id: assetId } }, response: JobStatus.Success } as never);
     };
     const added = () => sut.onAssetMetadataExtracted({ userId, assetId, source: 'upload' } as never);
-    return { sut, mocks, assetId, looksLike, extracted, plain, changed, runsOf, lookedAt, added, held };
+    const embeddingStored = () => {
+      hasEmbedding = true;
+    };
+    return {
+      sut,
+      mocks,
+      assetId,
+      looksLike,
+      extracted,
+      plain,
+      changed,
+      runsOf,
+      lookedAt,
+      added,
+      held,
+      embeddingStored,
+    };
   };
+
+  describe('a hold whose release was lost', () => {
+    const pass = async ({ sut, mocks }: ReturnType<typeof setup>) => {
+      mocks.workflow.withRuntimeLock.mockImplementation(async (run) => run(async () => {}));
+      mocks.workflow.pendingBatches.mockResolvedValue([]);
+      await sut.runWorkflowPass();
+    };
+    const heldIds = (held: Map<string, Set<string>>) =>
+      held
+        .values()
+        .flatMap((ids) => ids)
+        .toArray();
+
+    it('is released by the next scheduler pass once the photo has been looked at', async () => {
+      const context = setup();
+      const { mocks, assetId, looksLike, extracted, runsOf, added, held, embeddingStored } = context;
+      await added();
+      // the photo was looked at, but the notice of it never arrived
+      embeddingStored();
+      mocks.workflow.getReadyHeldForContents.mockResolvedValue([assetId]);
+
+      await pass(context);
+
+      expect(runsOf(looksLike.id)).toHaveLength(1);
+      expect(runsOf(extracted.id)).toHaveLength(1);
+      expect(runsOf(looksLike.id)[0]!.data.causation).toContain(`chain:${addedByContentsChainId(assetId)}`);
+      expect(heldIds(held)).toEqual([]);
+    });
+
+    it('leaves a hold whose photo has not been looked at yet', async () => {
+      const context = setup();
+      const { mocks, assetId, looksLike, runsOf, added, held } = context;
+      await added();
+      mocks.workflow.getReadyHeldForContents.mockResolvedValue([assetId]);
+
+      await pass(context);
+
+      expect(runsOf(looksLike.id)).toEqual([]);
+      expect(heldIds(held)).toHaveLength(2);
+    });
+
+    it('asks for a bounded number of photos a pass', async () => {
+      const context = setup();
+      context.mocks.workflow.getReadyHeldForContents.mockResolvedValue([]);
+
+      await pass(context);
+
+      expect(context.mocks.workflow.getReadyHeldForContents).toHaveBeenCalledWith(READY_HOLDS_PER_PASS);
+      expect(READY_HOLDS_PER_PASS).toBeGreaterThan(0);
+    });
+  });
 
   it('runs it when the photo is looked at while it is being held, and leaves no hold behind', async () => {
     const { mocks, looksLike, extracted, runsOf, added, held } = setup();

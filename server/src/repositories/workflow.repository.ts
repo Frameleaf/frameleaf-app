@@ -665,15 +665,14 @@ export class WorkflowRepository {
   }
   /**
    * FL-1970: the workflows that wait for a photo to be looked at (its smart search embedding) before
-   * they run for it, kept as causation rows under a chain of their own, so a restart keeps them.
+   * they run for it, kept as causation rows under a chain of their own, so a restart keeps them. A hold's
+   * run id is its chain id, which no claimed run has, so `getReadyHeldForContents` can find the holds.
    */
   async holdForContents(chainId: string, assetId: string, workflowIds: string[]): Promise<void> {
     if (workflowIds.length === 0) return;
     await this.db
       .insertInto('workflow_causation')
-      .values(
-        workflowIds.map((workflowId) => ({ chainId, workflowId, assetId, runId: sql<string>`gen_random_uuid()` })),
-      )
+      .values(workflowIds.map((workflowId) => ({ chainId, workflowId, assetId, runId: chainId })))
       .onConflict((oc) => oc.doNothing())
       .execute();
   }
@@ -694,6 +693,30 @@ export class WorkflowRepository {
       .where('assetId', '=', assetId)
       .where('workflowId', '=', anyUuid(workflowIds))
       .execute();
+  }
+  /**
+   * FL-1970: photos that still hold workflows although they have been looked at (the notice that
+   * releases them was lost, for example in a restart), oldest hold first, at most `limit` of them.
+   */
+  @GenerateSql({ params: [DummyValue.NUMBER] })
+  async getReadyHeldForContents(limit: number): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('workflow_causation')
+      .select('assetId')
+      .whereRef('runId', '=', 'chainId')
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('smart_search')
+            .select('smart_search.assetId')
+            .whereRef('smart_search.assetId', '=', 'workflow_causation.assetId'),
+        ),
+      )
+      .groupBy('assetId')
+      .orderBy((eb) => eb.fn.min('createdAt'))
+      .limit(limit)
+      .execute();
+    return rows.map(({ assetId }) => assetId);
   }
   /** FL-1970: whether the photo has been looked at (it has a smart search embedding). */
   async hasEmbedding(assetId: string): Promise<boolean> {

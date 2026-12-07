@@ -8,6 +8,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { addedByContentsChainId, heldForContentsChainId } from 'src/services/workflow-execution.service.js';
 import { toDefinition } from 'src/utils/workflow-definition.js';
 import { newMediumService } from 'test/medium.factory.js';
+import { newEmbedding } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 let database: Kysely<DB>;
@@ -47,5 +48,37 @@ describe('a photo held until it has been looked at (FL-1970)', () => {
     expect(await repository.getHeldForContents(held, asset.id)).toEqual([]);
     // releasing the hold leaves the claim: the photo still runs only once
     await expect(repository.claimCausation(added, workflow.id, asset.id, secondRun)).resolves.toBe(false);
+  });
+
+  it('lists photos still holding automations once they have been looked at, oldest first, bounded', async () => {
+    const { ctx } = setup();
+    const repository = ctx.get(WorkflowRepository);
+    const { user } = await ctx.newUser();
+    const definition = toDefinition({ trigger: 'AssetCreate', source: { filter: {} }, steps: [] });
+    const workflow = await repository.create(
+      { ownerId: user.id, trigger: WorkflowTrigger.AssetCreate, enabled: true },
+      definition,
+      [],
+    );
+    const lookedAt = async () => {
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      await database
+        .insertInto('smart_search')
+        .values({ assetId: asset.id, embedding: newEmbedding(), producerModelKey: `clip:${'b'.repeat(64)}` })
+        .execute();
+      return asset.id;
+    };
+    const first = await lookedAt();
+    const second = await lookedAt();
+    const { asset: notLookedAt } = await ctx.newAsset({ ownerId: user.id });
+    const claimed = await lookedAt();
+    for (const assetId of [first, second, notLookedAt.id]) {
+      await repository.holdForContents(heldForContentsChainId(assetId), assetId, [workflow.id]);
+    }
+    // a run that claimed its chain is not a hold
+    await repository.claimCausation(addedByContentsChainId(claimed), workflow.id, claimed, randomUUID());
+
+    expect(await repository.getReadyHeldForContents(10)).toEqual([first, second]);
+    expect(await repository.getReadyHeldForContents(1)).toEqual([first]);
   });
 });

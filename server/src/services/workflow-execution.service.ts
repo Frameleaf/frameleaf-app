@@ -128,6 +128,9 @@ export const getAutomaticRetryExecutionId = (executionId: string): string =>
  */
 export const addedByContentsChainId = (assetId: string): string => uuidFromText(`${assetId}:added-by-contents`);
 
+/** FL-1970: how many photos with lost hold releases one scheduler pass releases. */
+export const READY_HOLDS_PER_PASS = 100;
+
 /** FL-1970: the chain under which those workflows wait for a photo that has not been looked at yet. */
 export const heldForContentsChainId = (assetId: string): string => uuidFromText(`${assetId}:held-for-contents`);
 
@@ -185,6 +188,7 @@ export class WorkflowExecutionService extends BaseService {
           this.logger.warn(`Workflow ${workflow.id} schedule deferred: ${error}`);
         }
       }
+      await this.releaseReadyHolds(assertOwned);
       for (let batch of await this.workflowRepository.pendingBatches()) {
         let item: Awaited<ReturnType<WorkflowRepository['nextBatchItem']>>;
         while ((item = await this.workflowRepository.nextBatchItem(batch.id))) {
@@ -321,6 +325,21 @@ export class WorkflowExecutionService extends BaseService {
       await this.onAssetLookedAt(data.id);
     }
     await this.onAssetChanged({ assetId: data.id, causation: data.causation });
+  }
+
+  /**
+   * FL-1970: a hold whose photo has been looked at, but whose release was lost (the notice of the look
+   * never arrived, or a restart cut it short), is released here the same way, a few photos a pass.
+   */
+  private async releaseReadyHolds(assertOwned: () => Promise<void>) {
+    try {
+      for (const assetId of await this.workflowRepository.getReadyHeldForContents(READY_HOLDS_PER_PASS)) {
+        await assertOwned();
+        await this.onAssetLookedAt(assetId);
+      }
+    } catch (error) {
+      this.logger.warn(`Held automations deferred: ${error}`);
+    }
   }
 
   /**
