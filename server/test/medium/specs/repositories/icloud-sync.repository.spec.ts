@@ -680,6 +680,16 @@ describe(ICloudSyncRepository.name, () => {
       });
     });
 
+    it('lists the libraries again when it carries on, so Shared Albums are asked for (FL-1956)', async () => {
+      await repository.startRun(connection);
+      await repository.savePage(connection.id, 'libraries', '', [], null, true);
+      await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], 'page-2', false);
+      await endRun();
+      await repository.startRun(connection);
+      expect(await repository.checkpoint(connection.id, 'libraries')).toBeUndefined();
+      expect(await repository.checkpoint(connection.id, 'assets:library')).toMatchObject({ cursor: 'page-2' });
+    });
+
     it('starts a fresh pass after a listing that finished', async () => {
       await repository.startRun(connection);
       await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);

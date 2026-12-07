@@ -543,9 +543,11 @@ export class ICloudSyncRepository {
       }
       if (created.rows.length > 0) {
         // FL-1956: a Shared Album skipped as unreadable is asked again by every new run, a resumed one included;
-        // its change feed keeps its cursor
+        // its change feed keeps its cursor. The list of libraries and Shared Albums is asked again too: it is a page
+        // or two, the other cursors are per library, and a library whose first full listing never finishes kept
+        // the one from before the server asked for Shared Albums, so they never came in.
         await sql`DELETE FROM public.icloud_checkpoint WHERE "connectionId"=${connection.id}::uuid
-          AND scope LIKE 'skipped:%'`.execute(db);
+          AND (scope LIKE 'skipped:%' OR scope='libraries')`.execute(db);
         // Runs before this one put every finished item back in line to be checked, and a run that stopped left a
         // whole imported library waiting. Such an item is exactly as its last run finished it (nothing failed,
         // nothing staged, nobody asked for it again) and its library photo is fine, so it is finished.

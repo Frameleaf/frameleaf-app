@@ -141,6 +141,16 @@ describe(TidyUpService.name, () => {
       expect(classification.apply).not.toHaveBeenCalled();
     });
 
+    it('never suggests a photo with people as a screenshot', async () => {
+      await sut.setKind(auth, 'screenshots', { enabled: true });
+      expect(classification.createRule).toHaveBeenCalledWith(
+        auth,
+        expect.objectContaining({
+          filter: expect.objectContaining({ isScreenshot: { eq: true }, hasPeople: { eq: false } }),
+        }),
+      );
+    });
+
     it('refuses a picture-based kind while Visual search is off, but not one that works from file details', async () => {
       classification.getSettings.mockResolvedValue({ visualSearchAvailable: false });
       await expect(sut.setKind(auth, 'memes', { enabled: true })).rejects.toBeInstanceOf(BadRequestException);

@@ -5811,6 +5811,23 @@ describe(MediaService.name, () => {
       expect(mocks.media.transcode).not.toHaveBeenCalled();
     });
 
+    it('encodes from the path the asset has when the job runs, not when it was queued (FL-1983)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ ffmpeg: { transcode: TranscodePolicy.All } });
+      // queued while the original sat in iCloud staging; the storage template moved it before the job ran
+      const queued = { name: JobName.AssetEncodeVideo, data: { id: 'video-id' } } as const;
+      const moved = '/data/library/admin/2017/Other/09/IMG_3208.mov';
+      mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, originalPath: moved });
+
+      expect(await sut.handleVideoConversion(queued.data)).toEqual(JobStatus.Success);
+
+      expect(mocks.media.transcode).toHaveBeenCalledWith(moved, expect.any(String), expect.anything());
+      expect(mocks.media.transcode).not.toHaveBeenCalledWith(
+        expect.stringContaining('.icloud-recovery'),
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
     it('hands a freshly converted video to the partner copies made before it (FL-1487)', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ ffmpeg: { transcode: TranscodePolicy.All } });
 
@@ -6062,6 +6079,22 @@ describe(MediaService.name, () => {
 
       await expect(sut.handleVideoConversion({ id: 'video-id' })).resolves.toBe(JobStatus.Failed);
       expect(mocks.media.transcode).toHaveBeenCalledTimes(1);
+    });
+
+    it('tries again from the new path, uncounted, when a template move took the file mid-encode (FL-1985)', async () => {
+      const video = { ...asset, ...probeStub.multipleVideoStreams };
+      mocks.assetJob.getForVideoConversion
+        .mockResolvedValueOnce(video)
+        .mockResolvedValue({ ...video, originalPath: '/library/2026/path.ext' });
+      mocks.systemMetadata.get.mockResolvedValue({
+        ffmpeg: { transcode: TranscodePolicy.All, accel: TranscodeHardwareAcceleration.Disabled },
+      });
+      mocks.media.transcode.mockRejectedValue(new Error('Error opening input file /original/path.ext'));
+
+      // the reason processing failures never count (`recordProcessingFailure`)
+      await expect(sut.handleVideoConversion({ id: 'video-id' })).rejects.toThrow(
+        'Video source changed before publication',
+      );
     });
 
     it('skips cinema RAW it cannot encode: no playback copy, and no failure to retry (FL-1357)', async () => {

@@ -1150,14 +1150,23 @@ describe(ICloudSyncService.name, () => {
 
     it('preserves upload source and notification flags when dispatching the durable outbox', async () => {
       const pendingJobs = [
-        { name: JobName.AssetExtractMetadata, data: { id: 'same-asset', source: 'upload' } },
         { name: JobName.AssetGenerateThumbnails, data: { id: 'same-asset', source: 'upload', notify: true } },
       ];
       repository.resource.mockResolvedValue({ ...resource, status: 'committed', pendingJobs });
       await sut.run(operation(), 'token');
-      for (const job of pendingJobs) {
-        expect(jobs.queue).toHaveBeenCalledWith(job);
-      }
+      expect(jobs.queue).toHaveBeenCalledWith(pendingJobs[0]);
+    });
+
+    it('queues only metadata from an outbox that also holds thumbnails, so nothing reads the staging path (FL-1983)', async () => {
+      // written by 1.3.6: the early thumbnail job queued the video encode before the storage template moved the file
+      const pendingJobs = [
+        { name: JobName.AssetExtractMetadata, data: { id: 'same-asset', source: 'upload' } },
+        { name: JobName.AssetGenerateThumbnails, data: { id: 'same-asset', source: 'upload' } },
+      ];
+      repository.resource.mockResolvedValue({ ...resource, status: 'committed', pendingJobs });
+      await sut.run(operation(), 'token');
+      expect(jobs.queue).toHaveBeenCalledWith(pendingJobs[0]);
+      expect(jobs.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.AssetGenerateThumbnails }));
     });
 
     it('refreshes changed resources without consuming the invalid cursor reset budget', async () => {
