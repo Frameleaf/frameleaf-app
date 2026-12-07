@@ -392,7 +392,7 @@ describe('durable Boards media imports', () => {
         .selectFrom('asset_source')
         .select(['playlistId', 'playlistTitle', 'playlistIndex', 'playlistCount', 'createdAt'])
         .where('assetId', '=', asset.id)
-        .orderBy('id')
+        .orderBy('playlistId')
         .execute();
     const [first] = await sources();
     expect(first).toMatchObject({ playlistId: null, playlistIndex: null });
@@ -556,7 +556,7 @@ describe('Boards creators', () => {
   };
 
   it('adds the creator of a single download without following, then follows into the same collection', async () => {
-    const { repo, auth, preview, operation, asset, creator } = await saved();
+    const { repo, auth, dto, preview, operation, asset, creator } = await saved();
     expect(creator).toMatchObject({
       provider: 'fixture',
       creatorId: 'creator',
@@ -599,6 +599,23 @@ describe('Boards creators', () => {
     expect((await repo.creatorItems(auth.user.id, creator.id, page()))[0].pinned).toBe(false);
     await repo.pinned(creator.id, entry.postId);
     expect((await repo.creatorItems(auth.user.id, creator.id, page()))[0].pinned).toBe(true);
+    // saved again from a second list: found in each list with its place there, and once on the page itself
+    const repeat = await repo.create(auth, { ...dto, albumId: undefined, idempotencyKey: randomUUID() });
+    const [receipt] = await repo.items(repeat.id);
+    const second = { playlistId: 'second', playlistTitle: 'Second', playlistIndex: 1, playlistCount: 2 };
+    expect(
+      await repo.reusePublished(await claim(auth.user.id, repeat.id, receipt.id), {
+        ...receipt,
+        entry: { ...receipt.entry, ...second },
+      }),
+    ).toBe(true);
+    expect(await repo.creatorItems(auth.user.id, creator.id, page({ list: 'list' }))).toMatchObject([
+      { assetId: asset.id, playlistId: 'list', playlistIndex: 3 },
+    ]);
+    expect(await repo.creatorItems(auth.user.id, creator.id, page({ list: 'second' }))).toMatchObject([
+      { assetId: asset.id, playlistId: 'second', playlistIndex: 1 },
+    ]);
+    expect(await repo.creatorItems(auth.user.id, creator.id, page())).toHaveLength(1);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ section: 'video' }))).toHaveLength(0);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ q: 'LARCH' }))).toHaveLength(1);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ q: '100%' }))).toHaveLength(0);
