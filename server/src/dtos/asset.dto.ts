@@ -154,7 +154,9 @@ const AssetBulkDeleteResponseSchema = z
   .object({
     keptInBoards: z
       .array(z.uuidv4())
-      .describe('The items that stay in Boards: those taken out of Photos, and those that were already only in Boards'),
+      .describe(
+        'The items this request took out of Photos and kept in Boards. An item that was already only in Boards is left alone and not listed',
+      ),
   })
   .meta({ id: 'AssetBulkDeleteResponseDto' });
 

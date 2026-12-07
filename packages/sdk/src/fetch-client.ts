@@ -7082,7 +7082,7 @@ export type AssetBulkDeleteDto = {
     libraryScope?: LibraryViewScope;
 };
 export type AssetBulkDeleteResponseDto = {
-    /** The items that stay in Boards: those taken out of Photos, and those that were already only in Boards */
+    /** The items this request took out of Photos and kept in Boards. An item that was already only in Boards is left alone and not listed */
     keptInBoards: string[];
 };
 export type AssetMetadataUpsertItemDto = {

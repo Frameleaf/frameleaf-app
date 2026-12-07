@@ -344,13 +344,14 @@ describe(AssetService.name, () => {
       });
       await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
 
-      // the same request sent again (a retry, a lost answer) must not trash the Boards item
+      // the same request sent again (a retry, a lost answer) must not trash the Boards item, and does not list
+      // it: an Undo of that answer must not put a Boards-only item into Photos
       await expect(
         sut.deleteAll(factory.auth({ user: { id: user.id } }), {
           ids: [asset.id],
           libraryScope: LibraryScope.Personal,
         }),
-      ).resolves.toEqual({ keptInBoards: [asset.id] });
+      ).resolves.toEqual({ keptInBoards: [] });
       await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ deletedAt: null });
     });
 

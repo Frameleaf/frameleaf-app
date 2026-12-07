@@ -1594,7 +1594,9 @@ export class AssetService extends BaseService {
       const keep = new Set([...shared, ...boardsOnly, ...moved]);
       const rest = ids.filter((id) => !keep.has(id));
       if (rest.length > 0) await this.deleteAll(auth, { ids: rest });
-      return { keptInBoards: ids.filter((id) => keep.has(id)) };
+      // only what this request took out of Photos: Undo puts these back, and must not pull a Boards-only item in
+      const taken = new Set([...shared, ...moved]);
+      return { keptInBoards: ids.filter((id) => taken.has(id)) };
     }
     if (force) {
       await this.assetRepository.updateAll(ids, { deletedAt: new Date(), status: AssetStatus.Deleted });
