@@ -2,6 +2,14 @@ import type { WorkflowScheduleDto } from '@frameleaf/sdk';
 import { discoverySearchRequest, type DiscoveryQuery } from '$lib/components/discovery/query';
 import { cloneJson, emptyDraft, type WorkflowDraft } from './workflows';
 
+/**
+ * FL-1970: the closeness typed words are stored with until the library's own suggestion arrives (the
+ * preview's `suggestedMaxDistance`), and when there is none. Strict enough to match nothing on the
+ * search models, where words sit 0.7 to 1.0 from the photos they describe. The editor replaces it with
+ * the suggestion whenever it finds it, so a search saved as an automation gets the suggestion too.
+ */
+export const LOOKS_LIKE_FALLBACK_DISTANCE = 0.4;
+
 /** Compile once, so saved-search edits and date shortcuts cannot change an existing rule. */
 export function workflowFromSearch(query: DiscoveryQuery, name = ''): WorkflowDraft {
   if (query.mode === 'speech') {
@@ -17,7 +25,7 @@ export function workflowFromSearch(query: DiscoveryQuery, name = ''): WorkflowDr
       ...(request.queryAssetId
         ? { semantic: { queryAssetId: request.queryAssetId, maxDistance: 0.4 } }
         : request.query
-          ? { semantic: { query: request.query, maxDistance: 0.4 } }
+          ? { semantic: { query: request.query, maxDistance: LOOKS_LIKE_FALLBACK_DISTANCE } }
           : {}),
     },
   };

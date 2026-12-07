@@ -95,12 +95,21 @@
   opacity: 0.6;
 }
 /* FL-1970: "Looks like…", its label above the field */
-.au-looks-like {
+.au-looks-like,
+.au-closeness {
   display: grid;
   gap: var(--fl-space-2);
   max-width: 32rem;
 }
-.au-looks-like label {
+.au-closeness input {
+  width: 100%;
+  accent-color: var(--fl-accent);
+}
+.au-closeness p {
+  margin: 0;
+}
+.au-looks-like label,
+.au-closeness label {
   font-size: var(--fl-font-small);
   font-weight: 600;
 }

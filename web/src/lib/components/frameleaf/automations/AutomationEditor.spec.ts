@@ -2,7 +2,9 @@ import { WorkflowTrigger, WorkflowType, type PluginMethodResponseDto, type Workf
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';
+import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
 import { draftFromWorkflow, draftToUpdateDto, emptyDraft, type WorkflowDraft } from '$lib/frameleaf/workflows';
 import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
@@ -282,13 +284,17 @@ describe('AutomationEditor', () => {
     });
   });
 
-  it('lets the closeness of a "looks like" search be changed', async () => {
+  it('lets the closeness of a "looks like" search be changed, in words', async () => {
     sdkMock.updateWorkflow.mockResolvedValue(workflow());
     const stored = workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.4 } } });
     setup(draftFromWorkflow(stored), stored);
     const which = screen.getByRole('region', { name: 'Which photos' });
     expect(within(which).getByText('Matches “dog”')).toBeInTheDocument();
-    await fireEvent.change(within(which).getByRole('spinbutton', { name: 'Maximum semantic distance' }), {
+    expect(within(which).getByText(en.automation_closeness_closer)).toBeInTheDocument();
+    expect(within(which).getByText(en.automation_closeness_looser)).toBeInTheDocument();
+    expect(within(which).getByText(en.automation_closeness_help)).toBeInTheDocument();
+    expect(which.textContent).not.toMatch(/semantic|distance/i);
+    await fireEvent.change(within(which).getByRole('slider', { name: en.automation_closeness }), {
       target: { value: '0.3' },
     });
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -313,25 +319,103 @@ describe('AutomationEditor', () => {
       return sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.source;
     };
 
-    it('adds what the photos look like with the usual closeness, trimmed', async () => {
+    const suggest = (suggestions: Record<string, { suggestedMaxDistance: number; loosestMaxDistance: number }>) =>
+      sdkMock.previewWorkflow.mockImplementation(({ workflowPreviewDto }) =>
+        Promise.resolve({
+          count: 0,
+          exampleAssetIds: [],
+          issues: [],
+          partial: false,
+          steps: [],
+          ...suggestions[workflowPreviewDto.source?.semantic?.query ?? ''],
+        } as never),
+      );
+    const previewAsked = (query: string) =>
+      vi.waitFor(() =>
+        expect(sdkMock.previewWorkflow).toHaveBeenCalledWith({
+          workflowPreviewDto: expect.objectContaining({
+            source: expect.objectContaining({ semantic: expect.objectContaining({ query }) }),
+          }),
+        }),
+      );
+
+    it('adds what the photos look like, trimmed, as close as the library suggests', async () => {
+      suggest({ 'a dog on a beach': { suggestedMaxDistance: 0.93, loosestMaxDistance: 0.96 } });
       const which = await openWhich(workflow({ source: { filter: {} } }));
       expect(field(which)).toHaveAttribute('placeholder', en.automation_looks_like_placeholder);
       expect(field(which)).toHaveAttribute('maxlength', '200');
       await fireEvent.input(field(which), { target: { value: '  a dog on a beach ' } });
 
       expect(await within(which).findByText('Matches “a dog on a beach”')).toBeInTheDocument();
-      expect((await savedSource())?.semantic).toEqual({ query: 'a dog on a beach', maxDistance: 0.4 });
+      expect(await within(which).findByText(en.automation_looks_like_checking)).toBeInTheDocument();
+      await vi.waitFor(() =>
+        expect(within(which).getByRole('slider', { name: en.automation_closeness })).toHaveValue('0.93'),
+      );
+      const slider = within(which).getByRole('slider', { name: en.automation_closeness });
+      expect(Number(slider.getAttribute('min'))).toBeCloseTo(0.9);
+      expect(Number(slider.getAttribute('max'))).toBeCloseTo(0.96);
+      expect(within(which).queryByText(en.automation_looks_like_checking)).toBeNull();
+      expect((await savedSource())?.semantic).toEqual({ query: 'a dog on a beach', maxDistance: 0.93 });
     });
 
-    it('keeps the stored closeness when the words are changed', async () => {
+    it('takes the suggestion again when the words are changed', async () => {
+      suggest({
+        dog: { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.96 },
+        'a dog in the snow': { suggestedMaxDistance: 0.91, loosestMaxDistance: 0.95 },
+      });
       const which = await openWhich(
         workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.85 } } }),
       );
       expect(field(which)).toHaveValue('dog');
       await fireEvent.input(field(which), { target: { value: 'a dog in the snow' } });
       await fireEvent.change(field(which));
+      await vi.waitFor(() =>
+        expect(within(which).getByRole('slider', { name: en.automation_closeness })).toHaveValue('0.91'),
+      );
 
-      expect((await savedSource())?.semantic).toEqual({ query: 'a dog in the snow', maxDistance: 0.85 });
+      expect((await savedSource())?.semantic).toEqual({ query: 'a dog in the snow', maxDistance: 0.91 });
+    });
+
+    it('keeps a closeness set by hand while the words stay the same', async () => {
+      suggest({ dog: { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.96 } });
+      const which = await openWhich(
+        workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.85 } } }),
+      );
+      await previewAsked('dog');
+      // the range reaches the stored closeness, so it is not moved
+      const slider = within(which).getByRole('slider', { name: en.automation_closeness });
+      expect(slider).toHaveValue('0.85');
+      expect(Number(slider.getAttribute('min'))).toBeLessThanOrEqual(0.85);
+
+      expect((await savedSource())?.semantic).toEqual({ query: 'dog', maxDistance: 0.85 });
+    });
+
+    it('says so when nothing in the library looks like the words, and keeps the strict fallback', async () => {
+      suggest({});
+      const which = await openWhich(workflow({ source: { filter: {} } }));
+      await fireEvent.input(field(which), { target: { value: 'a giraffe' } });
+      expect(await within(which).findByText(en.automation_looks_like_nothing)).toBeInTheDocument();
+      expect(within(which).queryByText(en.automation_looks_like_checking)).toBeNull();
+
+      expect((await savedSource())?.semantic).toEqual({ query: 'a giraffe', maxDistance: 0.4 });
+    });
+
+    it('asks for the suggestion when a search saved as an automation is opened', async () => {
+      suggest({ receipt: { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.95 } });
+      sdkMock.createWorkflow.mockResolvedValue(workflow());
+      const fromSearch = workflowFromSearch({ ...emptyDiscoveryQuery(), mode: 'smart', text: 'receipt' }, 'Receipts');
+      // this test's plugin list has no "edited or changed" trigger, which would pause the preview
+      setup({ ...fromSearch, trigger: 'AssetCreate' });
+      const which = screen.getByRole('region', { name: 'Which photos' });
+      await vi.waitFor(() =>
+        expect(within(which).getByRole('slider', { name: en.automation_closeness })).toHaveValue('0.92'),
+      );
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalled());
+      expect(sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto.source?.semantic).toEqual({
+        query: 'receipt',
+        maxDistance: 0.92,
+      });
     });
 
     it('removes the condition when the words are cleared', async () => {
@@ -357,6 +441,7 @@ describe('AutomationEditor', () => {
       await fireEvent.change(field(which));
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(2));
+      // no suggestion has come back for the words, so the strict fallback is what is stored
       expect(sdkMock.updateWorkflow.mock.calls[1][0].workflowUpdateDto.source?.semantic).toEqual({
         query: 'a cat',
         maxDistance: 0.4,

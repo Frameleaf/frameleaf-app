@@ -86,6 +86,8 @@
   /** The preview's "Also run on photos already in my library", and how many photos it counted. */
   let backfill = $state(false);
   let match = $state<{ count: number; partial: boolean } | null>(null);
+  /** FL-1970: the closeness the preview suggests for the draft's typed words. */
+  let suggestion = $state<{ query: string; suggested?: number; loosest?: number } | null>(null);
   let capabilities = $state<WorkflowCapabilitiesDto | null>(null);
   let capabilitiesFailed = $state(false);
   let capabilitiesLoading = $state(false);
@@ -395,6 +397,7 @@
             loadFailed={capabilitiesFailed}
             retrying={capabilitiesLoading}
             {smartSearch}
+            {suggestion}
             onRetry={loadCapabilities}
             onChange={update}
           />
@@ -417,6 +420,7 @@
           oneTime={!draft.enabled}
           bind:backfill
           bind:match
+          bind:suggestion
         />
       </aside>
     </div>

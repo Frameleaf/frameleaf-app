@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
-import { workflowFromSearch, workflowSchedule, scheduleControls } from './workflow-source';
+import {
+  LOOKS_LIKE_FALLBACK_DISTANCE,
+  workflowFromSearch,
+  workflowSchedule,
+  scheduleControls,
+} from './workflow-source';
 
 describe('workflow search copy', () => {
   it('freezes compiled dates and keeps text, metadata and enrichment conditions', () => {
@@ -18,10 +23,10 @@ describe('workflow search copy', () => {
     query.filter.takenAt.gte = '2025-01-01T00:00:00Z';
     expect(draft.source?.filter.takenAt?.gte).toBe('2026-01-01T00:00:00Z');
   });
-  it('uses an explicit threshold for semantic matching', () => {
+  it('stores typed words at the fallback closeness, which the editor replaces with the suggestion (FL-1970)', () => {
     expect(workflowFromSearch({ ...emptyDiscoveryQuery(), mode: 'smart', text: 'dogs' }).source?.semantic).toEqual({
       query: 'dogs',
-      maxDistance: 0.4,
+      maxDistance: LOOKS_LIKE_FALLBACK_DISTANCE,
     });
   });
 });

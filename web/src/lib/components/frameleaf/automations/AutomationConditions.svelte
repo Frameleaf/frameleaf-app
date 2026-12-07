@@ -22,6 +22,7 @@
     filterEntityIds,
   } from '$lib/frameleaf/search-chips';
   import { describeFilterChips } from '$lib/frameleaf/search-filters';
+  import { LOOKS_LIKE_FALLBACK_DISTANCE } from '$lib/frameleaf/workflow-source';
   import {
     cloneJson,
     findMethod,
@@ -43,6 +44,7 @@
     loadFailed = false,
     retrying = false,
     smartSearch = true,
+    suggestion = null,
     onRetry,
     onChange,
   }: {
@@ -56,6 +58,8 @@
     retrying?: boolean;
     /** FL-1970: whether the server can match photos by what they show (smart search is on). */
     smartSearch?: boolean;
+    /** FL-1970: the closeness the preview suggests for typed words, with the words it was asked for. */
+    suggestion?: { query: string; suggested?: number; loosest?: number } | null;
     onRetry?: () => void;
     onChange: (draft: WorkflowDraft) => void;
   } = $props();
@@ -93,13 +97,13 @@
   const runsWhenAdded = $derived(['AssetCreate', 'AssetMetadataExtraction'].includes(draft.trigger));
 
   /**
-   * FL-1970: "Looks like…": the words are the condition. A new one gets the usual closeness, an edited one
-   * keeps its own; clearing the words removes it. A similar-photo condition stays until it is removed or
-   * words replace it. The words reach the draft after a pause in typing, so the preview is not asked at
-   * every key.
+   * FL-1970: "Looks like…": the words are the condition. New or changed words start at the strict
+   * fallback closeness, and take the library's suggestion when the preview brings it (as a search saved
+   * as an automation does); a closeness set by hand is kept while the words stay. Clearing the words
+   * removes the condition. A similar-photo condition stays until it is removed or words replace it. The
+   * words reach the draft after a pause in typing, so the preview is not asked at every key.
    */
   const LOOKS_LIKE_MAX = 200;
-  const LOOKS_LIKE_DISTANCE = 0.4;
   const LOOKS_LIKE_PAUSE_MS = 300;
   // svelte-ignore state_referenced_locally
   let looksLike = $state(draft.source?.semantic?.query ?? '');
@@ -114,10 +118,7 @@
     }
     const source = cloneJson(draft.source ?? { filter: {} });
     if (query) {
-      source.semantic = {
-        query,
-        maxDistance: current?.query ? current.maxDistance : LOOKS_LIKE_DISTANCE,
-      };
+      source.semantic = { query, maxDistance: LOOKS_LIKE_FALLBACK_DISTANCE };
     } else {
       delete source.semantic;
     }
@@ -136,6 +137,48 @@
     }
   });
   onDestroy(() => clearTimeout(looksLikeTimer));
+
+  const setCloseness = (maxDistance: number) => {
+    const source = cloneJson(draft.source ?? { filter: {} });
+    if (source.semantic) {
+      source.semantic.maxDistance = maxDistance;
+      onChange({ ...draft, source });
+    }
+  };
+  /** The suggestion for the words in the draft now; one for words since changed is not theirs. */
+  const suggested = $derived(semantic?.query && suggestion?.query === semantic.query ? suggestion : null);
+  const awaitingSuggestion = $derived(
+    !!semantic?.query && semantic.maxDistance === LOOKS_LIKE_FALLBACK_DISTANCE && !suggested,
+  );
+  const nothingLooksLike = $derived(!!suggested && suggested.suggested === undefined);
+  // a closeness still at the fallback takes the suggestion; one set by hand is never moved
+  $effect(() => {
+    const value = suggested?.suggested;
+    if (
+      value !== undefined &&
+      value !== LOOKS_LIKE_FALLBACK_DISTANCE &&
+      semantic?.maxDistance === LOOKS_LIKE_FALLBACK_DISTANCE
+    ) {
+      untrack(() => setCloseness(value));
+    }
+  });
+  /**
+   * "How close a match must be": from a little under the suggestion to as far as nonsense gets. Without a
+   * suggestion (a similar photo, or nothing found yet) it spans 0 to 1. It always reaches the stored value.
+   * ponytail: the span under the suggestion mirrors the one above it, 0.05 when they meet.
+   */
+  const closeness = $derived.by(() => {
+    const value = semantic?.maxDistance ?? 0;
+    let min = 0;
+    let max = 1;
+    if (suggested?.suggested !== undefined) {
+      const loosest = Math.max(suggested.loosest ?? 0, suggested.suggested);
+      const span = loosest > suggested.suggested ? loosest - suggested.suggested : 0.05;
+      min = suggested.suggested - span;
+      max = suggested.suggested + span;
+    }
+    return { min: Math.max(0, Math.min(min, value)), max: Math.min(2, Math.max(max, value)) };
+  });
 
   // a person, album or tag condition is named, never shown by its id
   $effect(() => {
@@ -369,8 +412,29 @@
       {:else if runsWhenAdded}
         <p class="au-muted">{$t('automation_looks_like_added_help')}</p>
       {/if}
-      <!-- how close a match must be, as the old designer let people set it -->
-      <WorkflowAutomation {draft} timezone={timezone ?? ''} part="semantic" {onChange} />
+      {#if smartSearch && awaitingSuggestion}
+        <p class="au-muted" role="status">{$t('automation_looks_like_checking')}</p>
+      {:else if smartSearch && nothingLooksLike}
+        <p class="au-warning">{$t('automation_looks_like_nothing')}</p>
+      {/if}
+      <div class="au-closeness">
+        <label for="{uid}-closeness">{$t('automation_closeness')}</label>
+        <input
+          id="{uid}-closeness"
+          type="range"
+          min={closeness.min}
+          max={closeness.max}
+          step="any"
+          value={semantic.maxDistance}
+          aria-describedby="{uid}-closeness-ends {uid}-closeness-help"
+          onchange={(event) => setCloseness(Number(event.currentTarget.value))}
+        />
+        <div id="{uid}-closeness-ends" class="au-row spread au-muted">
+          <span>{$t('automation_closeness_closer')}</span>
+          <span>{$t('automation_closeness_looser')}</span>
+        </div>
+        <p id="{uid}-closeness-help" class="au-muted">{$t('automation_closeness_help')}</p>
+      </div>
     {/if}
     {@render addCondition('which')}
   </section>

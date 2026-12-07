@@ -28,6 +28,7 @@
     oneTime = false,
     backfill = $bindable(false),
     match = $bindable(null),
+    suggestion = $bindable(null),
   }: {
     draft: WorkflowDraft;
     methods: PluginMethodResponseDto[];
@@ -43,6 +44,11 @@
     backfill?: boolean;
     /** How many photos match, and whether that is only a lower bound; null unless it is for this very draft. */
     match?: { count: number; partial: boolean } | null;
+    /**
+     * FL-1970: for typed words, the closeness the server suggests from the library, and how far nonsense gets,
+     * with the words it was asked for; no `suggested` when nothing looks like them.
+     */
+    suggestion?: { query: string; suggested?: number; loosest?: number } | null;
   } = $props();
 
   const DEBOUNCE_MS = 400;
@@ -74,6 +80,10 @@
         if (mine === generation) {
           result = response;
           match = { count: response.count, partial: response.partial };
+          const query = dto.source?.semantic?.query;
+          if (query) {
+            suggestion = { query, suggested: response.suggestedMaxDistance, loosest: response.loosestMaxDistance };
+          }
         }
       } catch {
         if (mine === generation) {
