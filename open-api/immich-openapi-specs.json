@@ -136076,6 +136076,13 @@
           "kind": {
             "$ref": "#/components/schemas/MediaItemKind"
           },
+          "lists": {
+            "description": "FL-1980: every playlist, board or album the item was saved from; the one asked for comes first",
+            "items": {
+              "$ref": "#/components/schemas/MediaCreatorListResponse"
+            },
+            "type": "array"
+          },
           "pageUrl": {
             "nullable": true,
             "type": "string"
@@ -136092,6 +136099,7 @@
             "type": "integer"
           },
           "playlistId": {
+            "description": "The list asked for, else the first list the item joined",
             "nullable": true,
             "type": "string"
           },
@@ -136162,6 +136170,7 @@
           "duration",
           "hasPoster",
           "kind",
+          "lists",
           "pageUrl",
           "pinned",
           "playlistCount",
@@ -136225,6 +136234,37 @@
         },
         "required": [
           "creators"
+        ],
+        "type": "object"
+      },
+      "MediaCreatorListResponse": {
+        "properties": {
+          "count": {
+            "description": "How many items this list holds on the site",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "index": {
+            "description": "Place in this list, from 1",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "id",
+          "index",
+          "title"
         ],
         "type": "object"
       },

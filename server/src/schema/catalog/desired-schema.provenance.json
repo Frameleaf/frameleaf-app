@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "ddb353382f45bdc6fb1201df28ad24d4b2286e2c",
+  "sourceCommit": "88e2a1505c01bb828a1707a0aa280d2295e83fdd",
   "sourceHashes": {
     "src/enum.ts": "5828f72885efdef4187484f76fdf40dae50df49d3b4af290f3bf23983ba51b2f",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -8,7 +8,7 @@
     "src/schema/enums.ts": "3c355b0611a7ee3413946504318563801b71f71de2e006e53d9603a6045f0e6c",
     "src/schema/frameleaf-feature-schema.ts": "d8888fe0393b61dc28656321af3016363f5e74b731c4954420685922c96d47ff",
     "src/schema/functions.ts": "c6e580f6b33116321fddf786cb8d56c0d15b17d1f228b1858fe5cb7495451943",
-    "src/schema/index.ts": "de54a06532becce766d6d4a909f9a92fb3b5b307e1de1c799bab58cf5ec18aa2",
+    "src/schema/index.ts": "bb2e0aea66b55d50a2599a139f42abb5409b9e07c6b6e80a8d5008f0a973c917",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/activity.table.ts": "c64bbf2ac009cea099c9954ecb8109948ecd20d8b2810c3996689da8e1cf936c",
@@ -63,7 +63,7 @@
     "src/schema/tables/asset-processing-failure.table.ts": "4c11f59081745bd002e83070dc19e60a471d09afe6fb9138c077107789ba7fad",
     "src/schema/tables/asset-restoration.table.ts": "46e87861f5610b0354eeb3739e2aad4264e2dd764e527a248668b859194a456f",
     "src/schema/tables/asset-scan-crop.table.ts": "56a8ce0d91351d4c4be2c47ac037740fc51d7cc14c5384f5a64b26bb71aa1f9c",
-    "src/schema/tables/asset-source.table.ts": "769af1960f563c101730f955d951a9826863f668d54a5df07be6943268bce920",
+    "src/schema/tables/asset-source.table.ts": "17f639d2e5e707ea5301d68815caec6d93a19840a8e4a85157dbeeb8fea732c4",
     "src/schema/tables/asset-upload-resource.table.ts": "74a352d564053c96c4502d8fc77e1d5c0870ef0c662033235be65f52d07e426a",
     "src/schema/tables/asset-upload-skip-exception.table.ts": "dae4baaf4a0f6ac7f124240ef00abab7a627e9fa0c70c796ce1fdb31be77f9c3",
     "src/schema/tables/asset-video-fingerprint.table.ts": "6eb73330cc4a52680d49b055a42ee7c8a9987dce91cb6b4a0310aa3040ccbec1",
@@ -223,6 +223,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "eecf2476049667feaafcd2dc3a0874ea74d922c94b8ac0d1544ae334707882df",
-  "rawMetadataSha256": "4dc1b3c73507df2e57ddd220553fff6d10764655af4c5cd11f2fd85b41be59df"
+  "dumpSha256": "c98a14705d042ce7db9c450cd177aac10e435927919d16cfd539c6e94d0b766d",
+  "rawMetadataSha256": "81aee2428566328072f6c156c8861b56a9016cea6ea3bc7989ab13a40604e304"
 }
