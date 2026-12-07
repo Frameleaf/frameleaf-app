@@ -36,6 +36,7 @@ WHAT YOU CAN SAVE
 • Screenshots: what you can see, an area you select, or the whole page in one picture (a very tall page is cut short, and you're told where).
 • Right-click any image, link, page or selected text and save it to Frameleaf. A selection becomes the link's note.
 • Keyboard shortcuts: ⌥⇧F (Alt+Shift+F) opens Save to Frameleaf, ⌥⇧S takes a screenshot, ⌥⇧L saves the page as a link. Change them in your browser's shortcuts page.
+• One click on a video, post or channel: on YouTube and the social sites Frameleaf knows, click the toolbar button once to save the video or post you're on, or to follow the channel or profile. Click twice quickly to choose first, or turn on "Ask before downloading" in Settings.
 • Video, audio and galleries: ask your Frameleaf server to download a page's media, choose from what a page plays, or follow a creator so new posts keep arriving. Your server does the downloading, so it carries on with the browser closed.
 
 ORGANISED AS YOU SAVE
