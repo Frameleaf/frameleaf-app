@@ -753,18 +753,32 @@ export class MediaImportRepository {
           .where('postId', '=', item.entry.postId)
           .where('mediaCreatorId', 'is', null)
           .execute();
-      // FL-1966: a video a channel check already saved joins the playlist it is now saved from.
-      // ponytail: one list per saved item; a second list needs its own source row if that matters
+      // FL-1966: a video a channel check already saved joins the playlist it is now saved from. One already
+      // in another list gets a second row for this one, a copy that keeps when it was first saved.
       const { playlistId, playlistTitle, playlistIndex, playlistCount } = mediaEntryDetails(item.entry);
-      if (playlistId)
-        await tx
+      if (playlistId) {
+        const joined = await tx
           .updateTable('asset_source')
           .set({ playlistId, playlistTitle, playlistIndex, playlistCount })
           .where('assetId', '=', existing.id)
           .where('provider', '=', item.entry.provider)
           .where('postId', '=', item.entry.postId)
           .where((eb) => eb.or([eb('playlistId', 'is', null), eb('playlistId', '=', playlistId)]))
-          .execute();
+          .executeTakeFirst();
+        if (joined.numUpdatedRows === 0n)
+          await sql`
+            insert into asset_source ("assetId", "captureId", "pageUrl", "mediaUrl", title, "capturedAt", note, creator,
+              "licenseUrl", "importedFrom", provider, "creatorId", "postId", "attachmentId", "publishedAt", "postText",
+              "mediaCreatorId", section, tags, "playlistId", "playlistTitle", "playlistIndex", "playlistCount",
+              "threadId", pinned, duration, "posterPath", captions, chapters, "createdAt")
+            select "assetId", gen_random_uuid(), "pageUrl", "mediaUrl", title, "capturedAt", note, creator,
+              "licenseUrl", "importedFrom", provider, "creatorId", "postId", "attachmentId", "publishedAt", "postText",
+              "mediaCreatorId", section, tags, ${playlistId}, ${playlistTitle}, ${playlistIndex}::integer,
+              ${playlistCount}::integer, "threadId", pinned, duration, "posterPath", captions, chapters, "createdAt"
+            from asset_source
+            where "assetId" = ${existing.id} and provider = ${item.entry.provider} and "postId" = ${item.entry.postId}
+            order by id desc limit 1`.execute(tx);
+      }
       await tx
         .updateTable('media_import_item')
         .set({ assetId: existing.id, state: 'saved', error: null, updatedAt: new Date() })
