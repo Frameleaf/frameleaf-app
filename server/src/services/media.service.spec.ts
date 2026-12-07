@@ -6081,6 +6081,22 @@ describe(MediaService.name, () => {
       expect(mocks.media.transcode).toHaveBeenCalledTimes(1);
     });
 
+    it('tries again from the new path, uncounted, when a template move took the file mid-encode (FL-1985)', async () => {
+      const video = { ...asset, ...probeStub.multipleVideoStreams };
+      mocks.assetJob.getForVideoConversion
+        .mockResolvedValueOnce(video)
+        .mockResolvedValue({ ...video, originalPath: '/library/2026/path.ext' });
+      mocks.systemMetadata.get.mockResolvedValue({
+        ffmpeg: { transcode: TranscodePolicy.All, accel: TranscodeHardwareAcceleration.Disabled },
+      });
+      mocks.media.transcode.mockRejectedValue(new Error('Error opening input file /original/path.ext'));
+
+      // the reason processing failures never count (`recordProcessingFailure`)
+      await expect(sut.handleVideoConversion({ id: 'video-id' })).rejects.toThrow(
+        'Video source changed before publication',
+      );
+    });
+
     it('skips cinema RAW it cannot encode: no playback copy, and no failure to retry (FL-1357)', async () => {
       mocks.assetJob.getForVideoConversion.mockResolvedValue({
         ...asset,

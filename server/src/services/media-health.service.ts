@@ -5917,9 +5917,12 @@ export class MediaHealthService {
    * read again from the file it uses now.
    * - Its details as work of the asking job's run, as before: the metadata read that follows keeps an import's rules
    *   for its own photos (no motion photos, no bursts, the imported capture time).
-   * - Its previews outside any run (Task 11b): a run the fix is a job of (an import, an administrator's Generate
-   *   thumbnails) already holds this photo's finished thumbnail job, made from the old file, and would drop the
-   *   request as done.
+   * - FL-1985: its previews, and a video's encode, only after the storage template has moved the file. Thumbnails
+   *   queued beside the details read queued the encode on the path the move was about to leave.
+   *   - Outside a run, the details read leads there by itself: details, the move, previews, the encode.
+   *   - In a run (an import, an administrator's Generate thumbnails), that chain can stop early: the run already
+   *     holds this photo's finished details, move or thumbnail jobs, made from the old file, and drops a new request
+   *     for one as done (Task 11b). So the move is queued outside the run too, and its previews and encode follow it.
    * - FL-845: first, what failed on the file it had, or was set aside after failing three times, is cleared. It says
    *   nothing about the file it uses now, and a set-aside step would leave the fixed photo without its details or
    *   previews for good.
@@ -5927,9 +5930,12 @@ export class MediaHealthService {
   private async queueRelinkJobs(assetId: string): Promise<void> {
     await this.mediaHealthRepository.clearProcessingFailures(assetId);
     await this.jobRepository.queueAll([{ name: JobName.SidecarCheck, data: { id: assetId, source: 'upload' } }]);
-    await this.jobRepository.queueOutsideRun([
-      { name: JobName.AssetGenerateThumbnails, data: { id: assetId, source: 'upload' } },
-    ]);
+    if (queueExecution.getStore()?.claim.runId) {
+      // With the template off, the move is skipped and still queues the previews (`JobService.onDone`)
+      await this.jobRepository.queueOutsideRun([
+        { name: JobName.StorageTemplateMigrationSingle, data: { id: assetId, source: 'upload' } },
+      ]);
+    }
   }
 
   private groupCandidates(candidates: MediaHealthCandidate[]): Map<string, MediaHealthCandidate[]> {
