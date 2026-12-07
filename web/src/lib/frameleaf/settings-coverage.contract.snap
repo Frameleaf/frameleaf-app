@@ -1247,6 +1247,9 @@
   "preferences.bestPhotos.sidebarWeb": {
     "type": "boolean"
   },
+  "preferences.boards.showInPhotos": {
+    "type": "boolean"
+  },
   "preferences.cast.adminDisabled": {
     "type": "boolean"
   },

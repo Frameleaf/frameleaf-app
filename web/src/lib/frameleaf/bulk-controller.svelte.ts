@@ -168,7 +168,15 @@ export class BulkController {
   async #report(action: BulkActionId, result: BulkResult, payload?: BulkPayload) {
     const translate = await getFormatter();
     const { key, values } = bulkResultSummary(result);
-    const message = `${translate(`frameleaf_bulk_${action.replaceAll('-', '_')}` as Translations)}: ${translate(key, { values })}`;
+    const done = `${translate(`frameleaf_bulk_${action.replaceAll('-', '_')}` as Translations)}: ${translate(key, { values })}`;
+    // FL-1986: a trash from Photos says what stayed in Boards
+    const kept = result.keptInBoards?.length ?? 0;
+    const message =
+      kept === 0
+        ? done
+        : kept === result.succeeded.length
+          ? translate('frameleaf_boards_removed_from_photos')
+          : `${done}. ${translate('frameleaf_boards_kept_count', { values: { count: kept } })}`;
     if (result.succeeded.length > 0) {
       this.#applied(action, result.succeeded, payload);
     }

@@ -7081,6 +7081,10 @@ export type AssetBulkDeleteDto = {
     /** Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash */
     libraryScope?: LibraryViewScope;
 };
+export type AssetBulkDeleteResponseDto = {
+    /** The items that were taken out of Photos and stay in Boards */
+    keptInBoards: string[];
+};
 export type AssetMetadataUpsertItemDto = {
     /** Metadata key */
     key: string;
@@ -31099,7 +31103,12 @@ export function downloadAssetFile({ id }: {
 export function deleteAssets({ assetBulkDeleteDto }: {
     assetBulkDeleteDto: AssetBulkDeleteDto;
 }, opts?: Oazapfts.RequestOpts) {
-    return oazapfts.ok(oazapfts.fetchText("/assets", oazapfts.json({
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetBulkDeleteResponseDto;
+    } | {
+        status: 204;
+    }>("/assets", oazapfts.json({
         ...opts,
         method: "DELETE",
         body: assetBulkDeleteDto

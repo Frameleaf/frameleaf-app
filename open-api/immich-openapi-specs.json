@@ -17976,8 +17976,18 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetBulkDeleteResponseDto"
+                }
+              }
+            },
+            "description": "When `libraryScope` was sent"
+          },
           "204": {
-            "description": ""
+            "description": "When `libraryScope` was not sent"
           }
         },
         "security": [
@@ -95655,6 +95665,23 @@
         },
         "required": [
           "ids"
+        ],
+        "type": "object"
+      },
+      "AssetBulkDeleteResponseDto": {
+        "properties": {
+          "keptInBoards": {
+            "description": "The items that were taken out of Photos and stay in Boards",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "keptInBoards"
         ],
         "type": "object"
       },

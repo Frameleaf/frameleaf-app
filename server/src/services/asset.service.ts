@@ -22,6 +22,7 @@ import { AssetResponseDto, SanitizedAssetResponseDto, mapAsset } from 'src/dtos/
 import {
   AssetAllMetadataResponseDto,
   AssetBulkDeleteDto,
+  AssetBulkDeleteResponseDto,
   AssetBulkUpdateDto,
   AssetCopyDto,
   AssetCopyToLibraryDto,
@@ -1574,9 +1575,8 @@ export class AssetService extends BaseService {
     );
   }
 
-  async deleteAll(auth: AuthDto, dto: AssetBulkDeleteDto): Promise<void> {
-    const { force } = dto;
-    let { ids } = dto;
+  async deleteAll(auth: AuthDto, dto: AssetBulkDeleteDto): Promise<AssetBulkDeleteResponseDto | void> {
+    const { ids, force } = dto;
 
     await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
     await this.assertNoPrintBack(ids);
@@ -1589,10 +1589,11 @@ export class AssetService extends BaseService {
       if (kept.length > 0) {
         const scopeIds = await this.assetRepository.setLibraryScope(kept, auth.user.id, LibraryScope.Design);
         await this.afterLibraryScopeChange(scopeIds, auth.user.id);
-        const keep = new Set(kept);
-        ids = ids.filter((id) => !keep.has(id));
-        if (ids.length === 0) return;
       }
+      const keep = new Set(kept);
+      const rest = ids.filter((id) => !keep.has(id));
+      if (rest.length > 0) await this.deleteAll(auth, { ids: rest });
+      return { keptInBoards: kept };
     }
     if (force) {
       await this.assetRepository.updateAll(ids, { deletedAt: new Date(), status: AssetStatus.Deleted });

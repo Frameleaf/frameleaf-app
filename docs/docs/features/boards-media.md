@@ -34,6 +34,17 @@ Site access is transferred over HTTPS. A Library address using a generated self-
 
 Partitioned cookies are not converted into unrestricted cookies. If a connection depends on them, use a supported provider authorization method. The extension does not copy your browser profile or put site credentials in its persistent capture queue.
 
+## Show Boards albums in Photos
+
+Boards keeps what it saves out of Photos. To see it there too, turn on **Show Boards albums in Photos** under **Your preferences › Look & playback**.
+
+- Every Boards album appears in the Photos album list, and what is in those albums appears in the timeline, search and memories. New downloads and new Boards albums join them while the setting is on.
+- Boards keeps its own layout. Each file is still stored once, whichever side you open it from.
+- Fonts and other files that are not photos or videos stay in Boards, and so does anything that is not in an album. Use **Show in Photos too** on a single item for those.
+- You can merge a Boards album into a Photos album, or move it into a Photos collection. Creators and subscriptions keep downloading into the album that remains.
+- Archiving an item in Photos leaves it in Boards. Moving it to the trash from Photos only takes it out of Photos; move it to the trash from Boards to remove it.
+- Turning the setting off stops sharing new downloads. What is already in Photos stays there; choose **Where it shows › Boards only** to take items back out.
+
 ## Coverage
 
 Individual media uses the installed yt-dlp extractors, including generic extraction, and gallery-dl for image and gallery coverage. Creator-feed support is checked separately for the supplied URL. There is no fixed list restricting individual URLs to these providers.

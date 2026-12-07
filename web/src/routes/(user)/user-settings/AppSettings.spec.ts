@@ -53,12 +53,13 @@ describe('AppSettings: Look & playback (FL-368)', () => {
     addMessages('dev', en);
   });
 
-  it('groups the page under four headings', () => {
+  it('groups the page under five headings', () => {
     render(AppSettings);
 
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
       'Appearance',
       'Browsing',
+      'Boards',
       'Photos and videos',
       'Safety',
     ]);
@@ -185,6 +186,14 @@ describe('AppSettings: Look & playback (FL-368)', () => {
     // an account preference: it waits for the Save bar
     await fireEvent.click(screen.getByRole('switch', { name: 'Show archived photos in search' }));
     expect(albums.set).toHaveBeenCalledWith('search.includeArchived', true);
+  });
+
+  it('FL-1986: keeps "Show Boards albums in Photos" as an account preference', async () => {
+    render(AppSettings);
+    const toggle = screen.getByRole('switch', { name: 'Show Boards albums in Photos' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(toggle);
+    expect(albums.set).toHaveBeenLastCalledWith('boards.showInPhotos', true);
   });
 
   it('FL-918: keeps "Use classic search" as an account preference', async () => {

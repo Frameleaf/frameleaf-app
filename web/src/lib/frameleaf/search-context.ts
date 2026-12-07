@@ -84,3 +84,10 @@ export const libraryUploadScope = (url: URL, album?: Pick<AlbumResponseDto, 'lib
   album?.libraryScope === LibraryScope.Design
     ? LibraryScope.Design
     : undefined;
+
+/**
+ * FL-1986: nothing done in Photos removes an item from Boards. A trash asked from Photos says so, and the
+ * server takes a Boards item out of Photos instead of trashing it; one asked from Boards is a real trash.
+ */
+export const trashScope = (url: URL | undefined) =>
+  url && libraryUploadScope(url) ? undefined : LibraryViewScope.Personal;

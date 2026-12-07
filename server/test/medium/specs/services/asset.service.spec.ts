@@ -331,10 +331,12 @@ describe(AssetService.name, () => {
       const { asset } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both });
       const { album } = await ctx.newAlbum({ ownerId: user.id, libraryScope: LibraryScope.Design }, [asset.id]);
 
-      await sut.deleteAll(factory.auth({ user: { id: user.id } }), {
-        ids: [asset.id],
-        libraryScope: LibraryScope.Personal,
-      });
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [asset.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [asset.id] });
 
       await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
         deletedAt: null,

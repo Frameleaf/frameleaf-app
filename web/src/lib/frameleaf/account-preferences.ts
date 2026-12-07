@@ -91,6 +91,8 @@ export type AccountPreferencesDraft = {
   'search.includeArchived': boolean;
   /** FL-918: search questions go to classic search instead of the Library Assistant. */
   'search.classic': boolean;
+  /** FL-1986: Boards albums, and what is in them, also show in Photos. */
+  'boards.showInPhotos': boolean;
   /** FL-783: date order, independent of the language (`auto` follows the region). */
   'display.dateFormat': DisplayFormat['dateFormat'];
   /** FL-783: 12- or 24-hour clock, independent of the language (`auto` follows the region). */
@@ -239,6 +241,7 @@ export const createDefaultDraft = (): AccountPreferencesDraft => ({
   'download.defaultFormat': 'original',
   'search.includeArchived': false,
   'search.classic': false,
+  'boards.showInPhotos': false,
   'display.dateFormat': 'auto',
   'display.hourCycle': 'auto',
   'people.suggestInSpaces': false,
@@ -301,6 +304,7 @@ export const draftFromPreferences = (preferences: UserPreferencesResponseDto): A
   'download.defaultFormat': preferences.download.defaultFormat ?? 'original',
   'search.includeArchived': preferences.search.includeArchived,
   'search.classic': preferences.search.classic ?? false,
+  'boards.showInPhotos': preferences.boards?.showInPhotos ?? false,
   'display.dateFormat': preferences.display?.dateFormat ?? 'auto',
   'display.hourCycle': preferences.display?.hourCycle ?? 'auto',
   'people.suggestInSpaces': preferences.people.suggestInSpaces,

@@ -149,6 +149,13 @@ const AssetBulkDeleteSchema = BulkIdsSchema.extend({
   ),
 }).meta({ id: 'AssetBulkDeleteDto' });
 
+// FL-1986: only a delete that names `libraryScope` is answered with this; any other gets no content, as before.
+const AssetBulkDeleteResponseSchema = z
+  .object({
+    keptInBoards: z.array(z.uuidv4()).describe('The items that were taken out of Photos and stay in Boards'),
+  })
+  .meta({ id: 'AssetBulkDeleteResponseDto' });
+
 export const AssetIdsSchema = z
   .object({
     assetIds: z.array(z.uuidv4()).describe('Asset IDs'),
@@ -406,6 +413,7 @@ export const mapStats = (stats: AssetStats): AssetStatsResponseDto => {
 export class AssetBulkUpdateDto extends createZodDto(AssetBulkUpdateSchema) {}
 export class UpdateAssetDto extends createZodDto(UpdateAssetSchema) {}
 export class AssetBulkDeleteDto extends createZodDto(AssetBulkDeleteSchema) {}
+export class AssetBulkDeleteResponseDto extends createZodDto(AssetBulkDeleteResponseSchema) {}
 export class AssetIdsDto extends createZodDto(AssetIdsSchema) {}
 export class AssetJobsDto extends createZodDto(AssetJobsSchema) {}
 export class AssetImageEnrichmentActionRequestDto extends createZodDto(AssetImageEnrichmentActionRequestSchema) {}

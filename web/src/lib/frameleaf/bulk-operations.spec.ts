@@ -159,12 +159,25 @@ describe('bulk actions bind to existing endpoints', () => {
 
   it('trashes through delete and undoes through restore', async () => {
     const result = await runBulkAction('delete', ['a'], { gateway: api });
-    expect(api.deleteAssets).toHaveBeenCalledWith({ assetBulkDeleteDto: { ids: ['a'], force: false } });
+    expect(api.deleteAssets).toHaveBeenCalledWith({
+      assetBulkDeleteDto: { ids: ['a'], force: false, libraryScope: 'personal' },
+    });
     expect(result.undo).toEqual({ action: 'restore', ids: ['a'] });
 
     const permanent = await runBulkAction('delete-permanently', ['a'], { gateway: api });
     expect(api.deleteAssets).toHaveBeenCalledWith({ assetBulkDeleteDto: { ids: ['a'], force: true } });
     expect(permanent.undo).toBeUndefined();
+  });
+
+  it('FL-1986: a trash from Photos reports what stayed in Boards, and its undo shows those in Photos again', async () => {
+    vi.mocked(api.deleteAssets).mockResolvedValueOnce({ keptInBoards: ['b'] });
+    const result = await runBulkAction('delete', ['a', 'b'], { gateway: api });
+    expect(result.keptInBoards).toEqual(['b']);
+    expect(result.undo).toEqual({ action: 'restore', ids: ['a', 'b'], payload: { keptInBoards: ['b'] } });
+
+    await runBulkAction('restore', result.undo!.ids, { gateway: api, payload: result.undo!.payload });
+    expect(api.updateAssets).toHaveBeenCalledWith({ assetBulkUpdateDto: { ids: ['b'], libraryScope: 'both' } });
+    expect(api.restoreAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['a'] } });
   });
 
   it('sets a date or shifts it, using the one bulk update endpoint for both', async () => {

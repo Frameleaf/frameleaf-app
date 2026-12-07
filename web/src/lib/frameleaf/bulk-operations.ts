@@ -9,6 +9,7 @@ import {
   createStack,
   deleteAssets,
   deleteStacks,
+  LibraryScope,
   lockAssets,
   MediaOperationBulkAction,
   moveAlbumAssets,
@@ -43,6 +44,7 @@ import {
 } from '@frameleaf/sdk';
 import { DateTime } from 'luxon';
 import type { Translations } from 'svelte-i18n';
+import { page } from '$app/state';
 import {
   discoveryTextField,
   textFieldCondition,
@@ -54,6 +56,7 @@ import { toSdkDateAccuracy, type DateAccuracy } from '$lib/frameleaf/approximate
 import type { BulkActionId } from '$lib/frameleaf/bulk-actions';
 import type { LibraryViewState } from '$lib/frameleaf/library-session';
 import { handledLockedKeyError } from '$lib/frameleaf/locked-key-prompt';
+import { trashScope } from '$lib/frameleaf/search-context';
 import { invalidateTags } from '$lib/frameleaf/tag-store';
 
 /**
@@ -113,6 +116,8 @@ export type BulkResult = {
   cancelled: boolean;
   /** Present when the action can be reversed; trash reverses through restore. */
   undo?: BulkUndo;
+  /** FL-1986: of a trash asked from Photos, the items that left Photos and stay in Boards. */
+  keptInBoards?: string[];
 };
 
 export type BulkPayload = {
@@ -130,6 +135,8 @@ export type BulkPayload = {
    * (the album they left) and stay where they are, instead of leaving it.
    */
   alreadyInSource?: string[];
+  /** FL-1986: for the undo of a trash, the items that only left Photos; they go back into Photos. */
+  keptInBoards?: string[];
   sharedLinkId?: string;
   tagIds?: string[];
   newTagNames?: string[];
@@ -1073,13 +1080,35 @@ export const runBulkAction = async (
     case 'delete':
     case 'delete-permanently': {
       const force = action === 'delete-permanently';
-      return finish(
-        await runInChunks(runner, (batch) => gateway.deleteAssets({ assetBulkDeleteDto: { ids: batch, force } })),
-        (succeeded) => (force ? undefined : { action: 'restore', ids: succeeded }),
+      // FL-1986: from Photos, an item that also shows in Boards leaves Photos and stays in Boards
+      const libraryScope = force ? undefined : trashScope(page.url);
+      const kept: string[] = [];
+      const result = finish(
+        await runInChunks(runner, async (batch) => {
+          const answer = await gateway.deleteAssets({ assetBulkDeleteDto: { ids: batch, force, libraryScope } });
+          kept.push(...(answer?.keptInBoards ?? []));
+        }),
+        (succeeded) =>
+          force
+            ? undefined
+            : { action: 'restore', ids: succeeded, ...(kept.length > 0 && { payload: { keptInBoards: kept } }) },
       );
+      return kept.length > 0 ? { ...result, keptInBoards: kept } : result;
     }
     case 'restore': {
-      return finish(await runInChunks(runner, (batch) => gateway.restoreAssets({ bulkIdsDto: { ids: batch } })));
+      const kept = new Set(payload?.keptInBoards);
+      return finish(
+        await runInChunks(runner, async (batch) => {
+          const shared = batch.filter((id) => kept.has(id));
+          const trashed = batch.filter((id) => !kept.has(id));
+          if (shared.length > 0) {
+            await gateway.updateAssets({ assetBulkUpdateDto: { ids: shared, libraryScope: LibraryScope.Both } });
+          }
+          if (trashed.length > 0) {
+            await gateway.restoreAssets({ bulkIdsDto: { ids: trashed } });
+          }
+        }),
+      );
     }
 
     /* POST /stacks and DELETE /stacks — one stack per call, so no chunking. */
