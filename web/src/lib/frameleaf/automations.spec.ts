@@ -1,0 +1,122 @@
+import { WorkflowType, type PluginMethodResponseDto } from '@frameleaf/sdk';
+import { automationParts, automationSummary, moveAction, onlyIfKeys, setOnlyIfKeys } from '$lib/frameleaf/automations';
+import { draftFromDocument, draftToDocument, emptyDraft, type WorkflowDraft } from '$lib/frameleaf/workflows';
+
+const method = (name: string, title: string, uiHints: string[] = []): PluginMethodResponseDto => ({
+  key: `core#${name}`,
+  name,
+  title,
+  description: '',
+  types: [WorkflowType.AssetV1],
+  frameleafEvents: false,
+  uiHints,
+  hostFunctions: false,
+  allowedHosts: [],
+});
+
+const methods = [
+  method('assetFileFilter', 'Filter by file', ['Filter']),
+  method('assetArchive', 'Archive it'),
+  method('assetFavorite', 'Mark it as a favourite'),
+  method('assetAddToAlbums', 'Add it to an album'),
+];
+
+const draftWith = (keys: string[], trigger = 'AssetCreate'): WorkflowDraft => ({
+  ...emptyDraft(trigger),
+  steps: keys.map((method) => ({ method, config: {}, enabled: true, extra: {}, storedSecrets: [] })),
+});
+
+const legacyDocument = {
+  name: 'Legacy',
+  trigger: 'AssetCreate',
+  note: 'keep me',
+  steps: [
+    { method: 'core#assetFileFilter', config: { types: ['IMAGE'] }, note: 'step extra' },
+    { method: 'core#assetArchive', config: {}, enabled: false },
+    { method: 'gone#thing', config: { a: 1 } },
+  ],
+};
+
+// a stand-in for svelte-i18n's formatter: known trigger labels, otherwise the key and its values
+const format = (key: string, options?: { values?: Record<string, unknown> }) => {
+  if (key === 'frameleaf_workflows.trigger_AssetCreate') {
+    return 'Photo or video uploaded';
+  }
+  return options?.values ? `${key}(${JSON.stringify(options.values)})` : key;
+};
+
+describe('automationParts', () => {
+  it('splits filter steps from actions and keeps their positions', () => {
+    const draft = draftWith(['core#assetFileFilter', 'core#assetArchive', 'core#assetAddToAlbums']);
+    const parts = automationParts(draft, methods);
+    expect(parts.conditions.map((c) => c.index)).toEqual([0]);
+    expect(parts.actions.map((a) => a.index)).toEqual([1, 2]);
+  });
+
+  it('treats a step whose method is not installed as an action', () => {
+    expect(automationParts(draftWith(['gone#thing']), methods).actions).toHaveLength(1);
+  });
+});
+
+describe('moveAction', () => {
+  it('reorders actions and leaves conditions where they were', () => {
+    const draft = draftWith(['core#assetFileFilter', 'core#assetArchive', 'core#assetFavorite']);
+    expect(moveAction(draft, methods, 0, 1).steps.map((s) => s.method)).toEqual([
+      'core#assetFileFilter',
+      'core#assetFavorite',
+      'core#assetArchive',
+    ]);
+  });
+
+  it('keeps a condition between two actions in place', () => {
+    const draft = draftWith(['core#assetArchive', 'core#assetFileFilter', 'core#assetFavorite']);
+    expect(moveAction(draft, methods, 0, 1).steps.map((s) => s.method)).toEqual([
+      'core#assetFavorite',
+      'core#assetFileFilter',
+      'core#assetArchive',
+    ]);
+  });
+
+  it('returns the draft unchanged for an out-of-range move', () => {
+    const draft = draftWith(['core#assetArchive']);
+    expect(moveAction(draft, methods, 0, 5)).toBe(draft);
+  });
+});
+
+describe('only if keys', () => {
+  it('a draft that is opened and not changed converts back to the same document', () => {
+    const draft = draftFromDocument(legacyDocument);
+    expect(draftToDocument(setOnlyIfKeys(draft, onlyIfKeys(draft)))).toEqual(draftToDocument(draft));
+  });
+
+  it('remembers which conditions sit under Only if', () => {
+    expect(onlyIfKeys(setOnlyIfKeys(emptyDraft(), ['rating', 'isScreenshot']))).toEqual(['rating', 'isScreenshot']);
+  });
+
+  it('removes extra.automations when the list is emptied, and keeps other extra fields', () => {
+    const draft = { ...emptyDraft(), extra: { other: 1 } };
+    const cleared = setOnlyIfKeys(setOnlyIfKeys(draft, ['rating']), []);
+    expect(cleared.extra).toEqual({ other: 1 });
+  });
+});
+
+describe('automationSummary', () => {
+  it('names the trigger, the conditions and the actions', () => {
+    const draft = draftWith([
+      'core#assetFileFilter',
+      'core#assetFileFilter',
+      'core#assetAddToAlbums',
+      'core#assetFavorite',
+    ]);
+    const summary = automationSummary(draft, methods, format);
+    expect(summary).toContain('"trigger":"photo or video uploaded"');
+    expect(summary).toContain('"count":2');
+    expect(summary).toContain('add it to an album');
+    expect(summary).toContain('mark it as a favourite');
+    expect(summary).toContain('automation_summary_and');
+  });
+
+  it('says there is nothing to do when there are no actions', () => {
+    expect(automationSummary(emptyDraft(), methods, format)).toContain('automation_summary_no_actions');
+  });
+});
