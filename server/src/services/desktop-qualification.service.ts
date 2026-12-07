@@ -327,14 +327,20 @@ export class DesktopQualificationService {
         });
         if (!row) throw new UnauthorizedException('desktop_qualification_invalid');
         const current = (tx: Transaction<DB>) => this.assertProfileCurrent(profile, tx);
-        if (profile.workload === 'clip')
-          await this.activation.activate(
-            grant,
-            row,
-            findDesktopClipSpace(this.spaces, profile.modelKey)!.spaceKey,
-            current,
-          );
-        else await this.activation.activateModel(grant, row, profile.modelKey, current);
+        try {
+          if (profile.workload === 'clip')
+            await this.activation.activate(
+              grant,
+              row,
+              findDesktopClipSpace(this.spaces, profile.modelKey)!.spaceKey,
+              current,
+            );
+          else await this.activation.activateModel(grant, row, profile.modelKey, current);
+        } catch (error) {
+          // The settings changed between the check and the grant: the hour just given is taken back.
+          await this.challenges.lapse(grant, id);
+          throw error;
+        }
         return this.acceptedResponse(row, profile);
       },
     );

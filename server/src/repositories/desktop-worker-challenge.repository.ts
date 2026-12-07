@@ -191,6 +191,18 @@ export class DesktopWorkerChallengeRepository {
     });
   }
 
+  /** A renewal whose grant was then refused: the hour it was given is taken back, so it grants nothing. */
+  async lapse(grant: DesktopWorkerGrant, id: string): Promise<void> {
+    await this.db
+      .updateTable('desktop_worker_qualification')
+      // The table wants an expiry after the start: the renewal's start was a moment ago, so this is past.
+      .set({ expiresAt: sql<Date>`"createdAt" + interval '1 microsecond'` })
+      .where('id', '=', id)
+      .where('deviceId', '=', grant.deviceId)
+      .where('sessionId', '=', grant.sessionId)
+      .execute();
+  }
+
   record(grant: DesktopWorkerGrant, id: string, receipt: DesktopQualificationReceipt): Promise<boolean> {
     z.uuidv4().parse(id);
     if (!(receipt instanceof DesktopQualificationReceipt) || !Object.isFrozen(receipt)) return Promise.resolve(false);

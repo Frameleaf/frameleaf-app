@@ -367,6 +367,11 @@ it('accepted runtime evidence stands an hour at a time, and is carried on with n
       throw new Error('refused');
     }),
   ).rejects.toThrow('refused');
+  const untouched = (await sut.readAccepted(next, second.id))!;
+  expect([untouched.createdAt, untouched.expiresAt]).toEqual([before!.createdAt, before!.expiresAt]);
+  // A renewal whose grant was then refused is taken back: it is no longer accepted, and can be renewed again.
+  await sut.lapse(next, second.id);
+  expect(await sut.readAccepted(next, second.id)).toBeUndefined();
   const renewed = (await sut.renew(next, second.id, admit))!;
   expect(new Date(renewed.createdAt).getTime()).toBeGreaterThanOrEqual(new Date(before!.createdAt).getTime());
   expect(renewed.runtime).toEqual(before!.runtime);

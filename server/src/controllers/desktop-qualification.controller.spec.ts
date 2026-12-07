@@ -166,7 +166,14 @@ const settings = (machineLearning: { enabled: boolean; clip: { enabled: boolean;
     },
   }) as never;
 const inventoryPolicies = { read: vi.fn() };
-const challenges = { issue: vi.fn(), read: vi.fn(), record: vi.fn(), readAccepted: vi.fn(), renew: vi.fn() };
+const challenges = {
+  issue: vi.fn(),
+  read: vi.fn(),
+  record: vi.fn(),
+  readAccepted: vi.fn(),
+  renew: vi.fn(),
+  lapse: vi.fn(),
+};
 /** No model is being held back from this desktop unless a test says so. */
 const holds = { heldUntil: vi.fn(), clearWithdrawal: vi.fn(), workloadConcurrency: vi.fn() };
 let ctx: ControllerContext;
@@ -381,9 +388,14 @@ it('carries a qualification on with no test, granting it again only while it mat
   expect((await post(path, `renew-qualification:${id}`, '{"report":{}}')).status).toBe(400);
   kept({ ...accepted, profileSha256: 'f'.repeat(64) });
   expect((await post(path, `renew-qualification:${id}`, '{}')).status).toBe(409);
+  // A grant refused after the hour was given takes the hour back.
+  kept(accepted);
+  activation.activate.mockRejectedValueOnce(new ConflictException('desktop_model_profile_changed'));
+  expect((await post(path, `renew-qualification:${id}`, '{}')).status).toBe(409);
+  expect(challenges.lapse).toHaveBeenCalledWith(grant, id);
   kept(undefined);
   expect((await post(path, `renew-qualification:${id}`, '{}')).status).toBe(401);
-  expect(activation.activate).toHaveBeenCalledTimes(1);
+  expect(activation.activate).toHaveBeenCalledTimes(2);
 });
 
 it('reads only safe current accepted evidence using a distinct signed operation', async () => {
