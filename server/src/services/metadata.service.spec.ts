@@ -3367,6 +3367,33 @@ describe(MetadataService.name, () => {
       });
     });
 
+    it('checks the photo again for automations when its motion part is newly linked (FL-1970)', async () => {
+      const motionAsset = AssetFactory.create({ type: AssetType.Video });
+      const asset = AssetFactory.create();
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+      mocks.asset.findLivePhotoMatch.mockResolvedValue(motionAsset);
+      mockReadTags({ ContentIdentifier: 'CID' });
+
+      await sut.handleMetadataExtraction({ id: asset.id });
+
+      expect(mocks.event.emit).toHaveBeenCalledWith('AssetChanged', { assetId: asset.id });
+    });
+
+    it('does not check the photo again when the video arrives and the link is already there (FL-1970)', async () => {
+      const photo = AssetFactory.create();
+      const motionAsset = AssetFactory.create({ type: AssetType.Video });
+      photo.livePhotoVideoId = motionAsset.id;
+      mocks.media.probe.mockResolvedValue(videoInfoStub.videoStreamVertical2160p);
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(motionAsset));
+      mocks.asset.findLivePhotoMatch.mockResolvedValue(photo);
+      mockReadTags({ ContentIdentifier: 'CID' });
+
+      await sut.handleMetadataExtraction({ id: motionAsset.id });
+
+      expect(mocks.asset.update).toHaveBeenCalledWith({ id: photo.id, livePhotoVideoId: motionAsset.id });
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetChanged', expect.anything());
+    });
+
     it('keeps the motion part a photo already has', async () => {
       const asset = AssetFactory.create({ livePhotoVideoId: newUuid() });
       mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));

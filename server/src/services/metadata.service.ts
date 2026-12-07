@@ -398,12 +398,18 @@ export class MetadataService extends BaseService {
       // a photo keeps the motion part it has: another file that claims the same identifier never replaces it
       return;
     }
+    const linked = photoAsset.livePhotoVideoId !== motionAsset.id;
     await this.assetRepository.update({ id: photoAsset.id, livePhotoVideoId: motionAsset.id });
     await this.assetRepository.update({ id: motionAsset.id, visibility: AssetVisibility.Hidden });
     await this.albumRepository.removeAssetsFromAll([motionAsset.id]);
     await afterJobCommit(() =>
       this.eventRepository.emit('AssetHide', { assetId: motionAsset.id, userId: motionAsset.ownerId }),
     );
+    if (linked) {
+      // FL-1970: the photo is now a Live Photo: automations that look at changed photos check it again, as
+      // its own checks may have run before its motion part arrived
+      await afterJobCommit(() => this.eventRepository.emit('AssetChanged', { assetId: photoAsset.id }));
+    }
   }
 
   private isOrientationSidewards(orientation: ExifOrientation | number): boolean {
