@@ -340,9 +340,10 @@ describe('AutomationsHome', () => {
     };
     const tidy = workflow({ id: '00000000-0000-4000-8000-000000000064', name: 'Tidy', enabled: false, steps: [] });
 
-    it('runs an automation that is off once and says so, leaving it off', async () => {
+    it('asks first, saying what will happen, then runs an automation that is off once, leaving it off', async () => {
       sdkMock.searchWorkflows.mockResolvedValue([tidy]);
       sdkMock.runWorkflow.mockResolvedValue({} as never);
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
       renderWithTooltips(AutomationsHome, {});
 
       await runOnce('Tidy');
@@ -351,7 +352,14 @@ describe('AutomationsHome', () => {
       expect(await screen.findByRole('status')).toHaveTextContent(
         en.automation_run_once_started.replace('{name}', 'Tidy'),
       );
-      expect(confirmFrameleaf).not.toHaveBeenCalled();
+      // nothing is hidden, locked or archived, so the button is the normal one
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0]).toEqual({
+        title: en.automation_run_once_confirm_title,
+        prompt: `${en.automation_run_once_confirm_prompt_unknown} ${en.automation_run_once_confirm_stays_off}`,
+        confirmText: en.automation_backfill_confirm,
+        cancelText: en.cancel,
+        danger: false,
+      });
       expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
       expect(within(row('Tidy')).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
     });
@@ -365,7 +373,11 @@ describe('AutomationsHome', () => {
 
       await waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
       expect(vi.mocked(confirmFrameleaf).mock.calls[0][0]).toEqual(
-        expect.objectContaining({ title: en.automation_backfill_change_unknown, danger: true }),
+        expect.objectContaining({
+          title: en.automation_backfill_change_unknown,
+          prompt: expect.stringContaining(en.automation_run_once_confirm_prompt_unknown),
+          danger: true,
+        }),
       );
       expect(sdkMock.runWorkflow).not.toHaveBeenCalled();
     });
@@ -373,6 +385,7 @@ describe('AutomationsHome', () => {
     it('says what went wrong when it cannot run', async () => {
       sdkMock.searchWorkflows.mockResolvedValue([tidy]);
       sdkMock.runWorkflow.mockRejectedValue(new Error('down'));
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
       renderWithTooltips(AutomationsHome, {});
 
       await runOnce('Tidy');

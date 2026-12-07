@@ -185,6 +185,38 @@ export function changesLibraryPhotos(draft: WorkflowDraft, methods: PluginMethod
   );
 }
 
+/**
+ * FL-1970: the question asked before every run on the library ("Run once on my library", from the list, the
+ * editor and Activity). It says what will happen, with the number of photos when the preview of this very
+ * draft knows it; the button is the danger one only when the run hides, locks or archives photos.
+ */
+export function libraryRunConfirmation(
+  draft: WorkflowDraft,
+  methods: PluginMethodResponseDto[],
+  translator: Translator,
+  match?: { count: number; partial: boolean } | null,
+): { title: string; prompt: string; confirmText: string; cancelText: string; danger: boolean } {
+  const $t = plain(translator);
+  const danger = changesLibraryPhotos(draft, methods);
+  const count = match ? { values: { count: match.count } } : undefined;
+  let title = $t('automation_run_once_confirm_title');
+  if (danger) {
+    title = match
+      ? $t(match.partial ? 'automation_backfill_change_at_least' : 'automation_backfill_change', count)
+      : $t('automation_backfill_change_unknown');
+  }
+  const runs = match
+    ? $t(match.partial ? 'automation_run_once_confirm_prompt_at_least' : 'automation_run_once_confirm_prompt', count)
+    : $t('automation_run_once_confirm_prompt_unknown');
+  return {
+    title,
+    prompt: draft.enabled ? runs : `${runs} ${$t('automation_run_once_confirm_stays_off')}`,
+    confirmText: $t('automation_backfill_confirm'),
+    cancelText: $t('cancel'),
+    danger,
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Templates (FL-1970)
 

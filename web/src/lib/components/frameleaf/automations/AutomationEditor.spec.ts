@@ -713,10 +713,11 @@ describe('AutomationEditor', () => {
     const archive = () => step('core#assetArchive', {}, 3);
     const tick = () => screen.getByRole('checkbox', { name: 'Also run on photos already in my library' });
 
-    it('runs the saved automation once, then unticks', async () => {
+    it('asks first, then runs the saved automation once, then unticks', async () => {
       const stored = workflow({ enabled: true });
       sdkMock.updateWorkflow.mockResolvedValue(stored);
       sdkMock.runWorkflow.mockResolvedValue({} as never);
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
       setup(draftFromWorkflow(stored), stored);
       await fireEvent.click(tick());
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -724,7 +725,11 @@ describe('AutomationEditor', () => {
       await vi.waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledOnce());
       expect(sdkMock.runWorkflow).toHaveBeenCalledWith({ id });
       await vi.waitFor(() => expect(tick()).not.toBeChecked());
-      expect(confirmFrameleaf).not.toHaveBeenCalled();
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0]).toEqual(
+        expect.objectContaining({ title: en.automation_run_once_confirm_title, danger: false }),
+      );
+      // the first save has finished
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(2));
@@ -735,6 +740,7 @@ describe('AutomationEditor', () => {
       const stored = workflow({ enabled: false });
       sdkMock.updateWorkflow.mockResolvedValue(stored);
       sdkMock.runWorkflow.mockResolvedValue({} as never);
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
       setup(draftFromWorkflow(stored), stored);
       expect(tick()).toBeEnabled();
       expect(screen.getByText(en.automation_backfill_once_off)).toBeInTheDocument();
@@ -743,6 +749,7 @@ describe('AutomationEditor', () => {
 
       await vi.waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledWith({ id }));
       expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.enabled).toBe(false);
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0].prompt).toContain(en.automation_run_once_confirm_stays_off);
     });
 
     it('does not run anything for an automation that is off unless asked', async () => {
@@ -784,8 +791,12 @@ describe('AutomationEditor', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
       await vi.waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
-      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0].title).toBe(
-        'This will change 214 photos already in your library',
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0]).toEqual(
+        expect.objectContaining({
+          title: 'This will change 214 photos already in your library',
+          prompt: 'This runs once on the 214 photos that match now.',
+          danger: true,
+        }),
       );
       // declined: nothing is saved or run, and the box stays ticked
       expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
@@ -802,6 +813,7 @@ describe('AutomationEditor', () => {
       const stored = workflow({ enabled: true });
       sdkMock.updateWorkflow.mockResolvedValue(stored);
       sdkMock.runWorkflow.mockRejectedValue(new Error('down'));
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
       const { onSaved } = setup(draftFromWorkflow(stored), stored);
       await fireEvent.click(tick());
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));

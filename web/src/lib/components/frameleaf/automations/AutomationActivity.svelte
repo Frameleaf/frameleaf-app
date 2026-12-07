@@ -1,12 +1,11 @@
 <script lang="ts">
   /**
    * The Activity tab of a stored automation (FL-1969): the server's real run log with its filter and
-   * manual retry, and runs on the whole library (confirmed first when they hide, lock or archive
-   * photos). The behaviour of the old designer's History tab and library runs, with each step named by
+   * manual retry, and runs on the whole library (always confirmed first). The behaviour of the old designer's History tab and library runs, with each step named by
    * its title.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
-  import { changesLibraryPhotos } from '$lib/frameleaf/automations';
+  import { libraryRunConfirmation } from '$lib/frameleaf/automations';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatDateTime, formatLuxon } from '$lib/frameleaf/date-format';
   import { draftFromWorkflow, findMethod } from '$lib/frameleaf/workflows';
@@ -107,7 +106,7 @@
     return () => (mounted = false);
   });
 
-  /** Running an automation that hides, locks or archives photos on the whole library is confirmed first. */
+  /** Running an automation on the whole library is always confirmed first (FL-1970). */
   let asking = false;
   const runNow = async () => {
     // a second click while the question is open asks nothing more
@@ -116,15 +115,7 @@
     }
     asking = true;
     try {
-      if (
-        changesLibraryPhotos(draftFromWorkflow(workflow), pluginManager.methods) &&
-        !(await confirmFrameleaf({
-          title: $t('automation_backfill_change_unknown'),
-          confirmText: $t('automation_backfill_confirm'),
-          cancelText: $t('cancel'),
-          danger: true,
-        }))
-      ) {
+      if (!(await confirmFrameleaf(libraryRunConfirmation(draftFromWorkflow(workflow), pluginManager.methods, $t)))) {
         return;
       }
       await perform(() => runWorkflow({ id: workflow.id }));

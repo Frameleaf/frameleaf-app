@@ -16,7 +16,7 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
-  import { automationTriggerLabel, changesLibraryPhotos } from '$lib/frameleaf/automations';
+  import { automationTriggerLabel, libraryRunConfirmation } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import {
@@ -178,14 +178,6 @@
     }
   });
 
-  /** The count is quoted as exact only while it is the preview of this very draft. */
-  const confirmTitle = () =>
-    !match
-      ? $t('automation_backfill_change_unknown')
-      : $t(match.partial ? 'automation_backfill_change_at_least' : 'automation_backfill_change', {
-          values: { count: match.count },
-        });
-
   const save = async () => {
     if (blocking.length > 0 || saving) {
       return;
@@ -200,17 +192,9 @@
     saving = true;
     const run = runsOnLibrary;
     try {
-      // hiding, locking or archiving the library is confirmed before anything is saved or run
-      if (
-        run &&
-        changesLibraryPhotos(draft, methods) &&
-        !(await confirmFrameleaf({
-          title: confirmTitle(),
-          confirmText: $t('automation_backfill_confirm'),
-          cancelText: $t('cancel'),
-          danger: true,
-        }))
-      ) {
+      // a run on the library is confirmed before anything is saved or run; the count is quoted only while
+      // it is the preview of this very draft (`match`)
+      if (run && !(await confirmFrameleaf(libraryRunConfirmation(draft, methods, $t, match)))) {
         return;
       }
       // what is saved is the draft as it is now; an edit made while saving stays unsaved

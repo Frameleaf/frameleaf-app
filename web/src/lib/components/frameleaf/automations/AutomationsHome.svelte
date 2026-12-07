@@ -23,7 +23,7 @@
   import {
     automationSummary,
     availableTemplates,
-    changesLibraryPhotos,
+    libraryRunConfirmation,
     draftFromTemplate,
     templateText,
   } from '$lib/frameleaf/automations';
@@ -357,7 +357,7 @@
 
   /**
    * FL-1970: "Run once on my library", on or off: the saved automation runs once on the photos that match
-   * now and stays as it is. One that hides, locks or archives photos is confirmed first, as in the editor.
+   * now and stays as it is. It is always confirmed first, as in the editor (`libraryRunConfirmation`).
    */
   let running = false;
   const runOnce = async (workflow: WorkflowResponseDto) => {
@@ -368,15 +368,7 @@
     error = '';
     notice = '';
     try {
-      if (
-        changesLibraryPhotos(draftFromWorkflow(workflow), pluginManager.methods) &&
-        !(await confirmFrameleaf({
-          title: $t('automation_backfill_change_unknown'),
-          confirmText: $t('automation_backfill_confirm'),
-          cancelText: $t('cancel'),
-          danger: true,
-        }))
-      ) {
+      if (!(await confirmFrameleaf(libraryRunConfirmation(draftFromWorkflow(workflow), pluginManager.methods, $t)))) {
         return;
       }
       await runWorkflow({ id: workflow.id });
