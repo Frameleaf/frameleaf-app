@@ -223,6 +223,46 @@ describe('AutomationEditor', () => {
     expect(within(which).queryByRole('button', { name: /^Remove .*album/i })).toBeNull();
   });
 
+  describe('only photos taken in the last N days', () => {
+    const open = async (stored: WorkflowResponseDto) => {
+      sdkMock.updateWorkflow.mockResolvedValue(workflow());
+      setup(draftFromWorkflow(stored), stored);
+      const which = screen.getByRole('region', { name: 'Which photos' });
+      await fireEvent.click(await within(which).findByRole('button', { name: 'Add a condition' }));
+      return which;
+    };
+    const saved = async () => {
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      return sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.source;
+    };
+
+    it('adds a 30 day rule, drops a fixed taken date, changes the days and removes it again', async () => {
+      const which = await open(workflow({ source: { filter: { takenAt: { gte: '2026-01-01T00:00:00Z' } } } }));
+      const box = within(which).getByRole('checkbox', { name: 'Only photos taken in the last' });
+      expect(box).not.toBeChecked();
+      await fireEvent.click(box);
+      const days = within(which).getByRole('spinbutton', { name: 'Number of days' });
+      expect(days).toHaveValue(30);
+      expect(days).toHaveAttribute('min', '1');
+      expect(days).toHaveAttribute('max', '36500');
+      await fireEvent.change(days, { target: { value: '7' } });
+      expect(within(which).getByRole('spinbutton', { name: 'Number of days' })).toHaveValue(7);
+      expect(await saved()).toEqual({ filter: {}, rollingDates: [{ field: 'takenAt', days: 7 }] });
+    });
+
+    it('unticking removes the rule', async () => {
+      const which = await open(
+        workflow({ source: { filter: {}, rollingDates: [{ field: 'takenAt', days: 14 } as never] } }),
+      );
+      const box = within(which).getByRole('checkbox', { name: 'Only photos taken in the last' });
+      expect(box).toBeChecked();
+      expect(within(which).getByRole('spinbutton', { name: 'Number of days' })).toHaveValue(14);
+      await fireEvent.click(box);
+      expect(within(which).queryByRole('spinbutton', { name: 'Number of days' })).toBeNull();
+      expect((await saved())?.rollingDates ?? []).toEqual([]);
+    });
+  });
+
   it('lets the closeness of a "looks like" search be changed', async () => {
     sdkMock.updateWorkflow.mockResolvedValue(workflow());
     const stored = workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.4 } } });

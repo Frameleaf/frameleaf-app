@@ -28,7 +28,7 @@
     type WorkflowDraft,
     type WorkflowProblem,
   } from '$lib/frameleaf/workflows';
-  import type { PluginMethodResponseDto } from '@frameleaf/sdk';
+  import { Field, type PluginMethodResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCompare, mdiFilterOutline, mdiPlus } from '@mdi/js';
   import { locale, t } from 'svelte-i18n';
@@ -134,6 +134,17 @@
     onChange({ ...draft, source });
   };
 
+  /** "Only photos taken in the last N days": it replaces a fixed taken-on filter, as the old designer did. */
+  const setRolling = (days?: number) => {
+    const source = cloneJson(draft.source ?? { filter: {} });
+    source.rollingDates = (source.rollingDates ?? []).filter((period) => period.field !== 'takenAt');
+    if (days !== undefined) {
+      delete (source.filter as Record<string, unknown>).takenAt;
+      source.rollingDates.push({ field: Field.TakenAt, days });
+    }
+    changeConditions({ ...draft, source });
+  };
+
   const removeStep = (index: number) => {
     settingsOpen = null;
     onChange({ ...draft, steps: draft.steps.filter((_, other) => other !== index) });
@@ -166,6 +177,33 @@
     </div>
     {#if editing === card}
       <WorkflowAutomation {draft} {timezone} part="filters" onChange={changeConditions} />
+      {#if card === 'which'}
+        <div class="au-row au-rolling">
+          <label class="au-row">
+            <input
+              type="checkbox"
+              checked={!!rolling}
+              onchange={(event) => setRolling(event.currentTarget.checked ? 30 : undefined)}
+            />
+            {$t('automation_rolling_capture')}
+          </label>
+          {#if rolling}
+            <input
+              type="number"
+              class="au-days"
+              min="1"
+              max="36500"
+              aria-label={$t('automation_rolling_days')}
+              value={rolling.days}
+              onchange={(event) => {
+                const days = Math.trunc(Number(event.currentTarget.value));
+                setRolling(Math.min(36_500, Math.max(1, Number.isFinite(days) && days > 0 ? days : 30)));
+              }}
+            />
+            <span class="au-muted">{$t('automation_rolling_unit')}</span>
+          {/if}
+        </div>
+      {/if}
     {/if}
   {:else if loadFailed && card === 'which'}
     <InlineError compact message={$t('automation_settings_failed')} {onRetry} {retrying} />

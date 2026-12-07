@@ -66,3 +66,21 @@
 .au-warning {
   color: var(--fl-warning-text);
 }
+.au-rolling {
+  gap: var(--fl-space-3);
+}
+.au-days {
+  box-sizing: border-box;
+  width: 6rem;
+  height: var(--fl-control-height);
+  padding: 0 var(--fl-space-3);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-panel);
+  color: var(--fl-text);
+  font: inherit;
+}
+.au-days:focus-visible {
+  outline: var(--fl-focus-ring);
+  outline-offset: var(--fl-focus-offset);
+}

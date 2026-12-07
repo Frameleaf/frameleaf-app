@@ -17,10 +17,10 @@ import { get } from 'svelte/store';
 /**
  * Workflows (FL-82), ported from the design template's `workflow-schema.mjs`.
  *
- * The designer edits a draft of the complete definition. Fields this app does not use, steps whose
+ * The editor edits a draft of the complete definition. Fields this app does not use, steps whose
  * plugin method is not installed and their parameters all stay in the draft and go back to the
  * server unchanged; the server stores them and refuses to enable or run what cannot run. Checks here
- * mirror the server's so the designer can say what is wrong before saving — the server decides.
+ * mirror the server's so the editor can say what is wrong before saving — the server decides.
  */
 
 export const WORKFLOW_LIMITS = Object.freeze({
