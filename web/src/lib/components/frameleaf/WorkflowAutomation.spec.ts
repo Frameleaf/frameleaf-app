@@ -1,4 +1,3 @@
-import { Field } from '@frameleaf/sdk';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { emptyDraft } from '$lib/frameleaf/workflows';
@@ -7,34 +6,12 @@ import WorkflowAutomation from './WorkflowAutomation.svelte';
 
 beforeEach(() => addMessages('dev', en));
 
-it('keeps fixed dates until rolling capture dates are explicitly chosen', async () => {
-  const source = {
-    filter: { takenAt: { gte: '2026-01-01T00:00:00Z' } },
-    rollingDates: [{ field: Field.CreatedAt, days: 7 }],
-  };
-  const onChange = vi.fn();
-  render(WorkflowAutomation, {
-    draft: { ...emptyDraft('AssetChanged'), source },
-    timezone: 'America/Edmonton',
-    onChange,
-  });
-  expect(screen.getByText(/2026-01-01T00:00:00Z/)).toBeInTheDocument();
-  await fireEvent.click(screen.getByRole('checkbox', { name: en.frameleaf_workflows.rolling_capture }));
-  expect(onChange.mock.calls[0][0].source).toEqual({
-    filter: {},
-    rollingDates: [
-      { field: 'createdAt', days: 7 },
-      { field: 'takenAt', days: 30 },
-    ],
-  });
-  expect(source.filter.takenAt.gte).toBe('2026-01-01T00:00:00Z');
-});
-
 const t = en.frameleaf_workflows;
 const scheduled = (cron: string, onChange = vi.fn()) => {
   render(WorkflowAutomation, {
     draft: { ...emptyDraft('AssetChanged'), source: { filter: { rating: { gte: 4 } } }, schedule: { cron } },
     timezone: 'America/Edmonton',
+    part: 'schedule',
     onChange,
   });
   return onChange;
@@ -44,7 +21,6 @@ const scheduled = (cron: string, onChange = vi.fn()) => {
 describe('When it runs', () => {
   it('reads the choice back with the server’s place, and changes it without touching the search', async () => {
     const onChange = scheduled('15 9 * * *');
-    expect(screen.getByRole('heading', { name: 'When it runs' })).toBeInTheDocument();
     expect(screen.getByText(/^Every day at 9:15/)).toBeInTheDocument();
     expect(screen.getByText(/Times are this server’s \(Edmonton\)\./)).toBeInTheDocument();
     expect(screen.queryByText(/cron/i)).toBeNull();
@@ -85,6 +61,7 @@ describe('When it runs', () => {
     const { rerender } = render(WorkflowAutomation, {
       draft: { ...emptyDraft('AssetChanged'), schedule: { cron: '0 9 * * 1,3' } },
       timezone: 'America/Edmonton',
+      part: 'schedule',
       onChange,
     });
     await fireEvent.click(screen.getByRole('button', { name: 'Wednesday' }));
@@ -145,15 +122,9 @@ describe('When it runs', () => {
       draft: { ...emptyDraft('AssetChanged'), schedule: { cron: '0 9 * * *' } },
       timezone: 'Asia/Tokyo',
       nextRunAt: '2026-11-27T00:00:00.000Z',
+      part: 'schedule',
       onChange: vi.fn(),
     });
     expect(screen.getByText(/Times are this server’s \(Tokyo\)\. Next run: .*27.*9:00/)).toBeInTheDocument();
-  });
-
-  it('uses the plain labels for the search the workflow came from', () => {
-    scheduled('0 9 * * *');
-    expect(screen.getByRole('heading', { name: 'Which photos and videos' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Change the search' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Only photos taken in the last 30 days' })).toBeInTheDocument();
   });
 });

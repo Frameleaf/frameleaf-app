@@ -1,0 +1,79 @@
+/* One action's parameters (FL-82): the fields WorkflowParameter draws, on the Frameleaf tokens. */
+.wd-field {
+  display: grid;
+  gap: 0.375rem;
+  font-size: var(--fl-font-small);
+}
+/* :where keeps this at class specificity so embedded components keep their own input styles. */
+.wd-field :where(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  width: 100%;
+  max-width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-raised);
+  color: var(--fl-text);
+  font: inherit;
+}
+.wd-field :where(input:not([type='checkbox'], [type='radio']), select) {
+  min-height: 2.125rem;
+}
+.wd-field textarea {
+  resize: vertical;
+}
+.wd-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  font-size: var(--fl-font-small);
+}
+.wd-check small {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+  line-height: 1.5;
+}
+.wd-object {
+  display: grid;
+  gap: 0.75rem;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-control);
+  min-width: 0;
+  padding: 0.75rem;
+  margin: 0.625rem 0;
+}
+.wd-object legend {
+  font-size: var(--fl-font-small);
+  padding: 0 0.3rem;
+}
+.wd-enum-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: var(--fl-font-small);
+}
+.wd-enum-list label {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+}
+.wd-reference-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.wd-reference-values span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: var(--fl-font-small);
+}
+.wd-object > p,
+.wd-object small,
+.wd-field small {
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+  line-height: 1.5;
+  margin: 0;
+}

@@ -8,14 +8,13 @@
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { formatDateTime, formatTime } from '$lib/frameleaf/date-format';
   import { onMount } from 'svelte';
-  import { Field } from '@frameleaf/sdk';
   import { locale, t } from 'svelte-i18n';
 
   let {
     draft,
     timezone,
     nextRunAt,
-    part = 'all',
+    part,
     onChange,
   }: {
     draft: WorkflowDraft;
@@ -25,11 +24,10 @@
      * For the Automations editor: `filters` is only the open filter panel, `schedule` only the schedule
      * choices and `semantic` only how close a "looks like" match must be.
      */
-    part?: 'all' | 'filters' | 'schedule' | 'semantic';
+    part: 'filters' | 'schedule' | 'semantic';
     onChange: (draft: WorkflowDraft) => void;
   } = $props();
   let options = $state.raw(emptyFilterPanelOptions());
-  let filtersOpen = $state(false);
   let loadFailed = $state(false);
   let generation = $state(0);
   onMount(() =>
@@ -38,7 +36,7 @@
       generation++;
     }),
   );
-  const showFilters = $derived(part === 'filters' || (part === 'all' && filtersOpen));
+  const showFilters = $derived(part === 'filters');
   $effect(() => {
     void generation;
     if (!showFilters) {
@@ -60,7 +58,7 @@
     return () => controller.abort();
   });
   /**
-   * "When it runs" (FL-1815, prototype WorkflowDesigner.jsx `WorkflowSchedule`): how often, a time and
+   * "When it runs" (FL-1815, prototype `WorkflowSchedule`): how often, a time and
    * the days, read back as a sentence. The server keeps a cron line; `workflow-source` turns the
    * choices into one and back, and a line they cannot say shows as "Custom schedule", untouched.
    */
@@ -137,16 +135,6 @@
         imageEnrichment: next.imageEnrichment,
       },
     });
-  const rolling = $derived(draft.source?.rollingDates?.find((period) => period.field === 'takenAt'));
-  const setRolling = (days?: number) => {
-    const source = cloneJson(draft.source ?? { filter: {} });
-    source.rollingDates = (source.rollingDates ?? []).filter((period) => period.field !== 'takenAt');
-    if (days !== undefined) {
-      delete source.filter.takenAt;
-      source.rollingDates.push({ field: Field.TakenAt, days });
-    }
-    onChange({ ...draft, source });
-  };
 </script>
 
 {#snippet distance()}
@@ -177,72 +165,9 @@
   {#if loadFailed}<p role="alert">{$t('errors.something_went_wrong')}</p>{/if}
   <FilterPanel embedded section="all" {query} {options} onChange={changeFilter} />
 {:else if part === 'semantic'}
-  <div class="automation bare">{@render distance()}</div>
+  <div class="automation">{@render distance()}</div>
 {:else}
-  <section class="automation" class:bare={part === 'schedule'} aria-label={$t('frameleaf_workflows.automation')}>
-    {#if part === 'all'}
-      <h3>{$t('frameleaf_workflows.conditions')}</h3>
-      <p>{$t('frameleaf_workflows.conditions_help')}</p>
-      <Button
-        onclick={() => {
-          if (!draft.source) {
-            onChange({ ...draft, source: { filter: {} } });
-          }
-          filtersOpen = !filtersOpen;
-        }}
-        pressed={filtersOpen}>{$t('frameleaf_workflows.edit_conditions')}</Button
-      >
-      {#if filtersOpen}
-        {#if loadFailed}<p role="alert">{$t('errors.something_went_wrong')}</p>{/if}
-        <FilterPanel embedded section="all" {query} {options} onChange={changeFilter} />
-      {/if}
-      {#if draft.source}
-        <details>
-          <summary>{$t('frameleaf_workflows.copied_conditions')}</summary>
-          <pre>{JSON.stringify(draft.source.filter, null, 2)}</pre>
-        </details>
-        <label>
-          <input
-            type="checkbox"
-            checked={!!rolling}
-            onchange={(event) => setRolling(event.currentTarget.checked ? 30 : undefined)}
-          />
-          {$t('frameleaf_workflows.rolling_capture')}
-        </label>
-        {#if rolling}
-          <label
-            >{$t('frameleaf_workflows.last_days')}
-            <input
-              type="number"
-              min="1"
-              max="36500"
-              value={rolling.days}
-              onchange={(event) => setRolling(Number(event.currentTarget.value))}
-            />
-          </label>
-        {/if}
-        {#if draft.source.semantic}
-          <p>{draft.source.semantic.query ?? $t('frameleaf_workflows.similar_photo')}</p>
-          {@render distance()}
-        {/if}
-      {/if}
-      <h3>{$t('frameleaf_workflows.schedule')}</h3>
-      <label>
-        <input
-          type="checkbox"
-          checked={!!draft.schedule}
-          disabled={draft.trigger === 'Schedule' && !!draft.schedule}
-          onchange={(event) =>
-            onChange({
-              ...draft,
-              source: draft.source ?? { filter: {} },
-              schedule: event.currentTarget.checked ? { ...DEFAULT_SCHEDULE } : null,
-            })}
-        />
-        {$t('frameleaf_workflows.schedule_enabled')}
-      </label>
-      {#if draft.trigger === 'AssetChanged'}<p>{$t('frameleaf_workflows.every_change')}</p>{/if}
-    {/if}
+  <section class="automation" aria-label={$t('frameleaf_workflows.automation')}>
     {#if draft.schedule && frequency === 'custom'}
       <div class="custom">
         <p>
@@ -363,27 +288,11 @@
 
 <style>
   .automation {
-    border-block: 1px solid var(--fl-border);
-    padding-block: var(--fl-space-4);
     display: grid;
     gap: var(--fl-space-3);
   }
-  .automation.bare {
-    border-block: 0;
-    padding-block: 0;
-  }
-  h3,
   p {
     margin: 0;
-  }
-  /* with the 12px gap: a heading stands 44px clear of the section above and var(--fl-space-4) from its own content */
-  h3:not(:first-child) {
-    margin-top: var(--fl-space-8);
-  }
-  h3 {
-    margin-bottom: var(--fl-space-1);
-  }
-  p {
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.5;
@@ -425,7 +334,6 @@
     color: var(--fl-text);
     font: inherit;
   }
-  /* workflow-designer.css .wd-days */
   .days {
     display: flex;
     flex-wrap: wrap;
@@ -449,7 +357,6 @@
     color: var(--fl-text);
     font-weight: 600;
   }
-  /* workflow-designer.css .wd-custom */
   .custom {
     display: flex;
     flex-wrap: wrap;
@@ -464,14 +371,8 @@
   .custom p {
     max-width: 52ch;
   }
-  pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    font-size: var(--fl-font-small);
-  }
   input:focus-visible,
   select:focus-visible,
-  summary:focus-visible,
   .days button:focus-visible {
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);

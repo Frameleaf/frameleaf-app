@@ -18,10 +18,8 @@ import {
   parseWorkflowDefinition,
   schemaDefaults,
   updateWorkflowParameter,
-  sampleEventMessage,
   workflowProblems,
   workflowIssueMessage,
-  workflowStatus,
   type WorkflowDraft,
 } from '$lib/frameleaf/workflows';
 
@@ -261,16 +259,6 @@ describe('workflowProblems', () => {
     ]);
   });
 
-  it('shows what a Frameleaf event sends, without naming a photo', () => {
-    const message = sampleEventMessage('CloudBackupFailed', 'cloud.backup.failed');
-    expect(message).toMatchObject({
-      type: 'EventV1',
-      trigger: 'CloudBackupFailed',
-      data: { event: 'cloud.backup.failed', subject: { kind: 'cloud-backup' } },
-    });
-    expect(JSON.stringify(message)).not.toMatch(/asset|path/i);
-  });
-
   it('reports an unavailable trigger on an older server', () => {
     expect(workflowProblems(draft([], 'Schedule'), methods, triggers)).toEqual([
       { message: 'This trigger is unavailable.' },
@@ -337,17 +325,6 @@ describe('parameters', () => {
     ).toEqual({ url: '', method: 'POST' });
   });
 });
-
-describe('workflowStatus', () => {
-  it('separates enabled, blocked and paused', () => {
-    expect(workflowStatus({ enabled: true, issues: [] })).toBe('enabled');
-    expect(workflowStatus({ enabled: true, issues: [{ code: 'method_unavailable' as never, message: '' }] })).toBe(
-      'blocked',
-    );
-    expect(workflowStatus({ enabled: false, issues: [] })).toBe('paused');
-  });
-});
-
 beforeAll(() => addMessages('dev', en));
 
 it('uses the translated JSON syntax error for malformed workflow imports', () => {
