@@ -26,7 +26,7 @@
     paused = false,
     backfillOff = false,
     backfill = $bindable(false),
-    count = $bindable(null),
+    match = $bindable(null),
   }: {
     draft: WorkflowDraft;
     methods: PluginMethodResponseDto[];
@@ -38,8 +38,8 @@
     backfillOff?: boolean;
     /** Whether to also run the saved automation on the photos already in the library. */
     backfill?: boolean;
-    /** How many photos match, once known. */
-    count?: number | null;
+    /** How many photos match, and whether that is only a lower bound; null unless it is for this very draft. */
+    match?: { count: number; partial: boolean } | null;
   } = $props();
 
   const DEBOUNCE_MS = 400;
@@ -52,9 +52,10 @@
 
   $effect(() => {
     void attempt; // Try again asks again
+    // a new draft has no count until its own preview arrives
+    match = null;
     if (paused) {
       result = null;
-      count = null;
       loading = false;
       failed = false;
       return;
@@ -69,10 +70,11 @@
         const response = await previewWorkflow({ workflowPreviewDto: dto });
         if (mine === generation) {
           result = response;
-          count = response.count;
+          match = { count: response.count, partial: response.partial };
         }
       } catch {
         if (mine === generation) {
+          result = null;
           failed = true;
         }
       } finally {
@@ -135,8 +137,10 @@
       <p id="{uid}-note" class="note">
         {#if backfillOff}
           {$t('automation_backfill_off')}
-        {:else if backfill && changes && count !== null}
-          {$t('automation_backfill_change', { values: { count } })}
+        {:else if backfill && changes && match}
+          {$t(match.partial ? 'automation_backfill_change_at_least' : 'automation_backfill_change', {
+            values: { count: match.count },
+          })}
         {:else}
           {$t('automation_backfill_hint')}
         {/if}

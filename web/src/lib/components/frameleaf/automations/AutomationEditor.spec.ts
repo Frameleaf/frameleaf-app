@@ -354,5 +354,82 @@ describe('AutomationEditor', () => {
       await vi.waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledWith({ id }));
       expect(sdkMock.updateWorkflow).toHaveBeenCalledOnce();
     });
+
+    it('keeps the save when running on the library fails, and says so', async () => {
+      const stored = workflow({ enabled: true });
+      sdkMock.updateWorkflow.mockResolvedValue(stored);
+      sdkMock.runWorkflow.mockRejectedValue(new Error('down'));
+      const { onSaved } = setup(draftFromWorkflow(stored), stored);
+      await fireEvent.click(tick());
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByText(en.automation_backfill_failed)).toBeInTheDocument();
+      expect(onSaved).toHaveBeenCalledWith(stored);
+      expect(tick()).not.toBeChecked();
+    });
+
+    /** An archive automation that is on, whose previews answer in turn, and whose confirmation is declined. */
+    const confirmTitleFor = (previews: (object | Error)[]) => {
+      const stored = workflow({ enabled: true, steps: [archive()] });
+      for (const preview of previews) {
+        if (preview instanceof Error) {
+          sdkMock.previewWorkflow.mockRejectedValueOnce(preview);
+        } else {
+          sdkMock.previewWorkflow.mockResolvedValueOnce(preview as never);
+        }
+      }
+      sdkMock.updateWorkflow.mockResolvedValue(stored);
+      sdkMock.runWorkflow.mockResolvedValue({} as never);
+      vi.mocked(confirmFrameleaf).mockResolvedValue(false);
+      setup(draftFromWorkflow(stored), stored);
+    };
+    const good = (partial: boolean) => ({ count: 214, exampleAssetIds: [], issues: [], partial, steps: [] });
+
+    it('says at least when the count is only a lower bound', async () => {
+      confirmTitleFor([good(true)]);
+      expect(await screen.findByText('At least 214 matching photos')).toBeInTheDocument();
+      await fireEvent.click(tick());
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await vi.waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0].title).toBe(
+        'This will change at least 214 photos already in your library',
+      );
+    });
+
+    it('does not quote an old count after a later preview failed', async () => {
+      confirmTitleFor([good(false), new Error('down')]);
+      expect(await screen.findByText('214 matching photos')).toBeInTheDocument();
+      await fireEvent.click(tick());
+      await fireEvent.input(screen.getByRole('textbox', { name: 'Automation name' }), { target: { value: 'Changed' } });
+      expect(await screen.findByText(en.automation_preview_failed)).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await vi.waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0].title).toBe(en.automation_backfill_change_unknown);
+    });
+
+    it('does not quote the count of the previous draft while a new preview is pending', async () => {
+      confirmTitleFor([good(false)]);
+      expect(await screen.findByText('214 matching photos')).toBeInTheDocument();
+      await fireEvent.click(tick());
+      sdkMock.previewWorkflow.mockReturnValue(new Promise(() => {}) as never);
+      await fireEvent.input(screen.getByRole('textbox', { name: 'Automation name' }), { target: { value: 'Changed' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await vi.waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0].title).toBe(en.automation_backfill_change_unknown);
+    });
+
+    it('opens one confirmation for two quick clicks on Save', async () => {
+      confirmTitleFor([good(false)]);
+      vi.mocked(confirmFrameleaf).mockReturnValue(new Promise(() => {}));
+      await fireEvent.click(tick());
+      const save = screen.getByRole('button', { name: 'Save' });
+      await fireEvent.click(save);
+      await fireEvent.click(save);
+
+      expect(confirmFrameleaf).toHaveBeenCalledOnce();
+    });
   });
 });

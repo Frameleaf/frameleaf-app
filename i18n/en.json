@@ -1528,6 +1528,7 @@
   "automation_back": "Back to Automations",
   "automation_backfill": "Also run on photos already in my library",
   "automation_backfill_change": "This will change {count, plural, one {# photo} other {# photos}} already in your library",
+  "automation_backfill_change_at_least": "This will change at least {count, plural, one {# photo} other {# photos}} already in your library",
   "automation_backfill_change_unknown": "This will change photos already in your library",
   "automation_backfill_confirm": "Run on my library",
   "automation_backfill_failed": "Saved, but it could not be run on your library. Try again from Activity.",

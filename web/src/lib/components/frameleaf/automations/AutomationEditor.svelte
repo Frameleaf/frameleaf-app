@@ -75,7 +75,7 @@
   let saving = $state(false);
   /** The preview's "Also run on photos already in my library", and how many photos it counted. */
   let backfill = $state(false);
-  let matchCount = $state<number | null>(null);
+  let match = $state<{ count: number; partial: boolean } | null>(null);
   let capabilities = $state<WorkflowCapabilitiesDto | null>(null);
   let capabilitiesFailed = $state(false);
   let capabilitiesLoading = $state(false);
@@ -142,32 +142,44 @@
 
   /** An automation that is off, or one an event starts, has nothing to run on the library. */
   const runsOnLibrary = $derived(backfill && draft.enabled && !isEvent);
+  // the checkbox is hidden for an event and for a draft with problems; it must not come back ticked
+  $effect(() => {
+    if (backfill && (isEvent || blocking.length > 0)) {
+      backfill = false;
+    }
+  });
+
+  /** The count is quoted as exact only while it is the preview of this very draft. */
+  const confirmTitle = () =>
+    !match
+      ? $t('automation_backfill_change_unknown')
+      : $t(match.partial ? 'automation_backfill_change_at_least' : 'automation_backfill_change', {
+          values: { count: match.count },
+        });
 
   const save = async () => {
     if (blocking.length > 0 || saving) {
       return;
     }
-    // hiding, locking or archiving the library is confirmed before anything is saved or run
-    if (
-      runsOnLibrary &&
-      changesLibraryPhotos(draft, methods) &&
-      !(await confirmFrameleaf({
-        title:
-          matchCount === null
-            ? $t('automation_backfill_change_unknown')
-            : $t('automation_backfill_change', { values: { count: matchCount } }),
-        confirmText: $t('automation_backfill_confirm'),
-        cancelText: $t('cancel'),
-        danger: true,
-      }))
-    ) {
-      return;
-    }
+    // held from the click, so a second click cannot open a second confirmation
     saving = true;
-    // what is saved is the draft as it is now; an edit made while saving stays unsaved
-    const sent = JSON.stringify(draft);
     const run = runsOnLibrary;
     try {
+      // hiding, locking or archiving the library is confirmed before anything is saved or run
+      if (
+        run &&
+        changesLibraryPhotos(draft, methods) &&
+        !(await confirmFrameleaf({
+          title: confirmTitle(),
+          confirmText: $t('automation_backfill_confirm'),
+          cancelText: $t('cancel'),
+          danger: true,
+        }))
+      ) {
+        return;
+      }
+      // what is saved is the draft as it is now; an edit made while saving stays unsaved
+      const sent = JSON.stringify(draft);
       const response = stored
         ? await updateWorkflow({ id: stored.id, workflowUpdateDto: draftToUpdateDto(draft) })
         : await createWorkflow({ workflowCreateDto: draftToCreateDto(draft) });
@@ -342,7 +354,7 @@
           paused={blocking.length > 0 || isEvent}
           backfillOff={!draft.enabled}
           bind:backfill
-          bind:count={matchCount}
+          bind:match
         />
       </aside>
     </div>
