@@ -1326,13 +1326,13 @@ describe(MediaHealthService.name, () => {
           originalFileName: 'missing.jpg',
         }),
       );
-      // its details are read again as work of the asking job's run, which keeps an import's metadata rules; its
-      // previews outside it, as the run may already hold this photo's finished thumbnails (11b)
+      // its details are read again as work of the asking job's run, which keeps an import's metadata rules
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
         { name: JobName.SidecarCheck, data: { id: 'asset-1', source: 'upload' } },
       ]);
-      expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith([
-        { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
+      // FL-1985: not beside it: the details read leads to the move, then the previews and a video's encode
+      expect(mocks.job.queueOutsideRun).not.toHaveBeenCalledWith([
+        expect.objectContaining({ name: JobName.AssetGenerateThumbnails }),
       ]);
       // FL-845: what failed on the old file is cleared first, so a step set aside after it never blocks the new one
       expect(mediaHealthRepository.clearProcessingFailures).toHaveBeenCalledWith('asset-1');
@@ -1513,11 +1513,9 @@ describe(MediaHealthService.name, () => {
             },
           ],
         });
-        expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith(
-          expect.arrayContaining([
-            { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
-          ]),
-        );
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([
+          { name: JobName.SidecarCheck, data: { id: 'asset-1', source: 'upload' } },
+        ]);
       });
 
       it('never puts anything at the photo’s place for a copy that no longer matches, or over a file there', async () => {
@@ -4755,9 +4753,9 @@ describe(MediaHealthService.name, () => {
       });
       expect(fixState()).toEqual({ fixState: 'part-saved', partSaved: true, repairEngine: 2 });
       // previews are made again, as after an upload, so the follow-up work runs too
-      expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith(
-        expect.arrayContaining([{ name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } }]),
-      );
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.SidecarCheck, data: { id: 'asset-1', source: 'upload' } },
+      ]);
     });
 
     it('repairs, but leaves the damaged file where it is while the drive for the kept copy is unplugged', async () => {
@@ -5121,9 +5119,9 @@ describe(MediaHealthService.name, () => {
         expect.objectContaining({ status: MediaHealthStatus.Relinked }),
       );
       expect(fixState()).toMatchObject({ fixState: 'found-again', searchPending: false });
-      expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith(
-        expect.arrayContaining([{ name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } }]),
-      );
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.SidecarCheck, data: { id: 'asset-1', source: 'upload' } },
+      ]);
     });
 
     it('waits for the Upload drive before putting back a copy of a changed file (F2)', async () => {
@@ -5181,9 +5179,9 @@ describe(MediaHealthService.name, () => {
         expect.objectContaining({ healthId: 'health-1', status: MediaHealthStatus.Relinked }),
       );
       // the asset is unchanged: its previews are made again from the file that is back
-      expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith(
-        expect.arrayContaining([{ name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } }]),
-      );
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.SidecarCheck, data: { id: 'asset-1', source: 'upload' } },
+      ]);
     });
 
     it('asks Cloud Backup again later while a backup runs, without searching again', async () => {
@@ -6486,13 +6484,13 @@ describe(MediaHealthService.name, () => {
         await expect(readFile(damaged, 'utf8')).resolves.toBe('the damaged file');
         expect(result).toMatchObject({ fixState: 'cant-repair', canAct: true });
         expect(mocks.job.queue).not.toHaveBeenCalled();
-        // its details and previews are read again from the file it uses now, as after a relink; the previews
-        // outside any run
+        // its details and previews are read again from the file it uses now, as after a relink
         expect(mocks.job.queueAll).toHaveBeenCalledWith([
           { name: JobName.SidecarCheck, data: { id: 'asset-1', source: 'upload' } },
         ]);
-        expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith([
-          { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
+        // FL-1985: not beside it: the details read leads to the move, then the previews and a video's encode
+        expect(mocks.job.queueOutsideRun).not.toHaveBeenCalledWith([
+          expect.objectContaining({ name: JobName.AssetGenerateThumbnails }),
         ]);
       });
 
