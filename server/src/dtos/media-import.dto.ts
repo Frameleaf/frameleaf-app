@@ -348,7 +348,9 @@ export class MediaCreatorItemsQueryDto extends createZodDto(
       .min(1)
       .max(256)
       .optional()
-      .describe('Only one playlist, board or album: by the place the site gave each item, then by date'),
+      .describe(
+        'Only one playlist, board or album: items the site gave a place come first in that order, the rest follow in the chosen sort',
+      ),
     unwatched: stringToBool.optional().describe('Only items not watched yet'),
     q: z.string().trim().max(200).optional().describe('Words to find in the title, text or tags'),
     sort: z.enum(['newest', 'oldest', 'longest']).meta({ id: 'MediaCreatorItemSort' }).default('newest'),

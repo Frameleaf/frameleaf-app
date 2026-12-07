@@ -42031,7 +42031,7 @@
             "name": "list",
             "required": false,
             "in": "query",
-            "description": "Only one playlist, board or album: by the place the site gave each item, then by date",
+            "description": "Only one playlist, board or album: items the site gave a place come first in that order, the rest follow in the chosen sort",
             "schema": {
               "minLength": 1,
               "maxLength": 256,
