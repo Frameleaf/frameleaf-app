@@ -50,6 +50,8 @@ import { getFrameleafEventTriggers, getWorkflowTriggers, isMethodCompatible } fr
 
 /** FL-729: the preview checks built-in filters on at most this many matches. */
 const PREVIEW_FILTER_LIMIT = 10_000;
+/** FL-1970: how long how close nonsense gets to a library is reused for the suggested closeness. */
+const NONSENSE_BOUND_MS = 5 * 60_000;
 /** How many matches the preview shows, as `previewSource` does. */
 const PREVIEW_EXAMPLES = 12;
 
@@ -66,6 +68,12 @@ type StoredWorkflow = NonNullable<Awaited<ReturnType<WorkflowRepository['get']>>
 export class WorkflowService extends BaseService {
   /** FL-1970: `NONSENSE_SEARCH_TEXTS` encoded, by model and text profile. */
   private readonly nonsenseEmbeddings = new Map<string, string[]>();
+  /**
+   * FL-1970: how close nonsense gets to each owner's library, by owner and model, for `NONSENSE_BOUND_MS`.
+   * ponytail: one entry per owner and model, replaced when stale and never evicted; bound it (an LRU) if
+   * a server ever has owners by the thousand.
+   */
+  private readonly nonsenseBounds = new Map<string, { at: number; distance: number }>();
 
   async capabilities(): Promise<WorkflowCapabilitiesDto> {
     const { server } = await this.getConfig({ withCache: true });
@@ -193,11 +201,19 @@ export class WorkflowService extends BaseService {
       : { suggestedMaxDistance: suggested, loosestMaxDistance: nonsense };
   }
 
-  /** FL-1970: how close the nearest of the owner's photos gets to any nonsense words; encoded once per model. */
+  /**
+   * FL-1970: how close the nearest of the owner's photos gets to any nonsense words. The words are encoded
+   * once per model, as the typed words are (`prepareSource`: default text profile, no language).
+   */
   private async nonsenseDistance(ownerId: string): Promise<number | null> {
     const { machineLearning } = await this.getConfig({ withCache: true });
     const modelName = machineLearning.clip.modelName;
     const cacheKey = `${modelName}\u{0}${await this.machineLearningRepository.clipCacheKey(modelName)}`;
+    const boundKey = `${ownerId}\u{0}${cacheKey}`;
+    const bound = this.nonsenseBounds.get(boundKey);
+    if (bound && Date.now() - bound.at < NONSENSE_BOUND_MS) {
+      return bound.distance;
+    }
     let anchors = this.nonsenseEmbeddings.get(cacheKey);
     if (!anchors) {
       const selection = await this.selectClipTextDestination();
@@ -210,7 +226,13 @@ export class WorkflowService extends BaseService {
       anchors.map((anchor) => this.searchRepository.getNearestSearchDistance(anchor, [ownerId])),
     );
     const found = distances.filter((distance): distance is number => distance !== null);
-    return found.length > 0 ? Math.min(...found) : null;
+    if (found.length === 0) {
+      // nothing looked at yet: not kept, so the first photos looked at count at once
+      return null;
+    }
+    const distance = Math.min(...found);
+    this.nonsenseBounds.set(boundKey, { at: Date.now(), distance });
+    return distance;
   }
 
   /**

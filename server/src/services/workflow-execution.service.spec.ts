@@ -1665,8 +1665,25 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
       return sut.onWorkflowEnrichment({ job: { name, data: { id: assetId } }, response: JobStatus.Success } as never);
     };
     const added = () => sut.onAssetMetadataExtracted({ userId, assetId, source: 'upload' } as never);
-    return { sut, mocks, assetId, looksLike, extracted, plain, changed, runsOf, lookedAt, added };
+    return { sut, mocks, assetId, looksLike, extracted, plain, changed, runsOf, lookedAt, added, held };
   };
+
+  it('runs it when the photo is looked at while it is being held, and leaves no hold behind', async () => {
+    const { mocks, looksLike, extracted, runsOf, added, held } = setup();
+    // the embedding lands between the first look and the hold
+    mocks.workflow.holdForContents.mockImplementation((chainId, id, workflowIds) => {
+      const key = `${chainId}:${id}`;
+      held.set(key, new Set([...(held.get(key) ?? []), ...workflowIds]));
+      mocks.workflow.hasEmbedding.mockResolvedValue(true);
+      return Promise.resolve();
+    });
+
+    await added();
+
+    expect(runsOf(looksLike.id)).toHaveLength(1);
+    expect(runsOf(extracted.id)).toHaveLength(1);
+    expect([...held.values()].flatMap((ids) => [...ids])).toEqual([]);
+  });
 
   it('does not run a "looks like" automation when the photo is added before it has been looked at', async () => {
     const { looksLike, extracted, plain, runsOf, added } = setup();

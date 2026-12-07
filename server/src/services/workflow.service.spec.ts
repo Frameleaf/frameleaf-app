@@ -1095,8 +1095,9 @@ describe('the closeness suggested for typed words (FL-1970)', () => {
     mocks.machineLearning.encodeText.mockImplementation((_selection, text) => Promise.resolve(`[${text}]`));
     return { sut, mocks };
   };
+  const owner = factory.auth();
   const preview = (sut: WorkflowService, semantic: object) =>
-    sut.preview(factory.auth(), {
+    sut.preview(owner, {
       trigger: 'AssetCreate',
       source: { filter: {}, semantic: { maxDistance: 0.4, ...semantic } },
       steps: [],
@@ -1127,6 +1128,45 @@ describe('the closeness suggested for typed words (FL-1970)', () => {
     const texts = mocks.machineLearning.encodeText.mock.calls.map(([, text]) => text);
     expect(texts.filter((text) => text === 'asdf jkl')).toHaveLength(1);
     expect(texts).toEqual(expect.arrayContaining(['receipt', 'dog']));
+  });
+
+  it('is as far as nonsense gets in a library too small to say what an unrelated photo scores', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockImplementation((embedding) =>
+      Promise.resolve(embedding === '[receipt]' ? 0.9 : 0.96),
+    );
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(null);
+
+    const result = await preview(sut, { query: 'receipt' });
+
+    expect(result.suggestedMaxDistance).toBe(0.96);
+    expect(result.loosestMaxDistance).toBe(0.96);
+  });
+
+  it('measures nonsense against the library once every few minutes, with the words’ own text settings', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockImplementation((embedding) =>
+      Promise.resolve(['[receipt]', '[dog]'].includes(embedding) ? 0.9 : 0.96),
+    );
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+    const nonsenseLookups = () =>
+      mocks.search.getNearestSearchDistance.mock.calls.filter(([embedding]) => embedding === '[asdf jkl]').length;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+
+    await preview(sut, { query: 'receipt' });
+    await preview(sut, { query: 'dog' });
+    expect(nonsenseLookups()).toBe(1);
+
+    now.mockReturnValue(1_000_000 + 6 * 60_000);
+    await preview(sut, { query: 'dog' });
+    expect(nonsenseLookups()).toBe(2);
+    now.mockRestore();
+
+    // the words and the nonsense are encoded alike: same model, default text profile, no language
+    const options = mocks.machineLearning.encodeText.mock.calls.map(([, text, options]) => ({ text, options }));
+    expect(options.find(({ text }) => text === 'receipt')?.options).toEqual(
+      options.find(({ text }) => text === 'asdf jkl')?.options,
+    );
   });
 
   it('is absent when nothing in the library looks closer than nonsense', async () => {

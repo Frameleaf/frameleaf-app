@@ -721,12 +721,16 @@ export class WorkflowExecutionService extends BaseService {
     if (byContents.length === 0 || !smartSearch) return;
     if (await this.workflowRepository.hasEmbedding(assetId)) {
       await this.jobRepository.queueAll(this.contentsTriggerJobs(byContents, assetId));
-    } else {
-      await this.workflowRepository.holdForContents(
-        heldForContentsChainId(assetId),
-        assetId,
-        byContents.map(({ id }) => id),
-      );
+      return;
+    }
+    const chainId = heldForContentsChainId(assetId);
+    const ids = byContents.map(({ id }) => id);
+    await this.workflowRepository.holdForContents(chainId, assetId, ids);
+    // looked at while it was being held: `onAssetLookedAt` may have found no hold, so run it here; the
+    // shared chain runs it once even when both do
+    if (await this.workflowRepository.hasEmbedding(assetId)) {
+      await this.jobRepository.queueAll(this.contentsTriggerJobs(byContents, assetId));
+      await this.workflowRepository.releaseHeldForContents(chainId, assetId, ids);
     }
   }
 

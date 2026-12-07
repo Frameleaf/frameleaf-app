@@ -75,6 +75,21 @@ export type WorkflowRunLog = Insertable<WorkflowLogTable> & {
   error?: string | null;
 };
 
+/**
+ * FL-1970: whether a save cancels the workflow's runs on the library: only when it switches an enabled
+ * workflow off, or changes what the workflow does. Saving a workflow that is off as it is (the editor
+ * sends `enabled: false` and the whole definition on every save) keeps its one-time run going.
+ */
+export const saveCancelsRuns = (
+  stored: { enabled: boolean; definition: WorkflowDefinitionDocument | null },
+  dto: Updateable<WorkflowTable>,
+  replacement?: { definition: WorkflowDefinitionDocument },
+): boolean =>
+  (dto.enabled === false && stored.enabled) ||
+  (!!replacement &&
+    (stored.definition === null ||
+      workflowDefinitionHash(stored.definition) !== workflowDefinitionHash(replacement.definition)));
+
 @Injectable()
 export class WorkflowRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -448,21 +463,21 @@ export class WorkflowRepository {
     options?: { unlessChangedFrom: WorkflowDefinitionDocument | null },
   ) {
     return this.db.transaction().execute(async (tx) => {
-      await tx.selectFrom('workflow').select('id').where('id', '=', id).forUpdate().execute();
-      if (options) {
-        const current = await tx
-          .selectFrom('workflow_definition')
-          .select('definition')
-          .where('workflowId', '=', id)
-          .executeTakeFirst();
-        if (!isDeepStrictEqual(current?.definition ?? null, options.unlessChangedFrom)) {
-          return this.replaceAndReturn(tx, id);
-        }
+      const row = await tx.selectFrom('workflow').select('enabled').where('id', '=', id).forUpdate().executeTakeFirst();
+      const current = await tx
+        .selectFrom('workflow_definition')
+        .select('definition')
+        .where('workflowId', '=', id)
+        .executeTakeFirst();
+      if (options && !isDeepStrictEqual(current?.definition ?? null, options.unlessChangedFrom)) {
+        return this.replaceAndReturn(tx, id);
       }
-      if (replacement || dto.enabled === false) {
+      if (row && saveCancelsRuns({ enabled: row.enabled, definition: current?.definition ?? null }, dto, replacement)) {
         await sql`UPDATE workflow_batch SET status='cancelled',"updatedAt"=now(),"finishedAt"=now() WHERE "workflowId"=${id}::uuid AND status IN ('pending','running')`.execute(
           tx,
         );
+      }
+      if (replacement || dto.enabled === false) {
         await sql`DELETE FROM workflow_schedule WHERE "workflowId"=${id}::uuid`.execute(tx);
       }
       if (dto.logging === false) {
