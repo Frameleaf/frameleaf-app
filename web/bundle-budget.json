@@ -84,7 +84,7 @@
     "/admin/users/[id]/edit": 457780,
     "/auth/allow-app": 481138,
     "/auth/allow-extension": 474829,
-    "/auth/change-password": 465543,
+    "/auth/change-password": 474829,
     "/auth/choose-password": 474448,
     "/auth/login": 491310,
     "/auth/logout": 471541,
@@ -589,6 +589,17 @@
         "/photography/invoice/[token]": 10170,
         "/photography/pay/[slug]": 10179,
         "/photography/sign/[token]": 9878
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 9286,
+      "date": "2026-12-07",
+      "raised": 1,
+      "reason": "FL-1986: a trash asked from Photos says where it was asked from and reports what stayed in Boards; that code is in the shared shell every page loads, and the change-password page had 25 bytes left",
+      "removed": 0,
+      "routes": {
+        "/auth/change-password": 9286
       }
     }
   ]
