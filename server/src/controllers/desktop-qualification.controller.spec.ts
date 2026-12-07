@@ -172,7 +172,7 @@ const challenges = {
   record: vi.fn(),
   readAccepted: vi.fn(),
   renew: vi.fn(),
-  lapse: vi.fn(),
+  kept: vi.fn(),
 };
 /** No model is being held back from this desktop unless a test says so. */
 const holds = { heldUntil: vi.fn(), clearWithdrawal: vi.fn(), workloadConcurrency: vi.fn() };
@@ -369,33 +369,30 @@ it.skipIf(!process.env.FRAMELEAF_FACTORY_ATTESTATION)(
 
 it('carries a qualification on with no test, granting it again only while it matches the configured model', async () => {
   const accepted = acceptedRow();
-  // As the repository does: the row is checked before it is carried on, and a refusal leaves it alone.
-  const kept = (row: unknown) =>
-    challenges.renew.mockImplementation(async (_grant, _id, admit) => {
-      if (row) await admit(row);
-      return row;
-    });
-  kept(accepted);
+  // As the grant does: the settings are read again and the hour given inside its transaction.
+  activation.activate.mockImplementation((_grant, _row, _space, current) => current({}));
+  challenges.kept.mockResolvedValue(accepted);
+  challenges.renew.mockResolvedValue(accepted);
   const path = `/desktop/worker/qualifications/${id}/renew`;
   const response = await post(path, `renew-qualification:${id}`, '{}');
   expect(response.status).toBe(200);
   expect(response.headers['cache-control']).toBe('no-store');
   expect(response.body).toMatchObject({ id, sessionId, modelKey: profile.modelKey });
-  expect(challenges.renew).toHaveBeenCalledWith(grant, id, expect.any(Function));
-  expect(activation.activate).toHaveBeenCalledTimes(1);
-  // Another operation's proof, a body, a changed profile and a withdrawn qualification are all refused.
+  expect(challenges.renew).toHaveBeenCalledWith(grant, id, {});
+  // Another operation's proof, a body, a changed profile and a withdrawn qualification are all refused,
+  // and none of them is given the hour.
   expect((await post(path, `accepted-qualification:${id}`, '{}')).status).toBe(401);
   expect((await post(path, `renew-qualification:${id}`, '{"report":{}}')).status).toBe(400);
-  kept({ ...accepted, profileSha256: 'f'.repeat(64) });
+  challenges.kept.mockResolvedValue({ ...accepted, profileSha256: 'f'.repeat(64) });
   expect((await post(path, `renew-qualification:${id}`, '{}')).status).toBe(409);
-  // A grant refused after the hour was given takes the hour back.
-  kept(accepted);
-  activation.activate.mockRejectedValueOnce(new ConflictException('desktop_model_profile_changed'));
-  expect((await post(path, `renew-qualification:${id}`, '{}')).status).toBe(409);
-  expect(challenges.lapse).toHaveBeenCalledWith(grant, id);
-  kept(undefined);
+  challenges.kept.mockResolvedValue(undefined);
   expect((await post(path, `renew-qualification:${id}`, '{}')).status).toBe(401);
-  expect(activation.activate).toHaveBeenCalledTimes(2);
+  // A grant that is refused never reaches the hour.
+  challenges.kept.mockResolvedValue(accepted);
+  activation.activate.mockRejectedValueOnce(new ConflictException('desktop_pool_policy_changed'));
+  expect((await post(path, `renew-qualification:${id}`, '{}')).status).toBe(409);
+  expect(challenges.renew).toHaveBeenCalledTimes(1);
+  activation.activate.mockReset();
 });
 
 it('reads only safe current accepted evidence using a distinct signed operation', async () => {

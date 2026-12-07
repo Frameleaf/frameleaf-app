@@ -155,52 +155,44 @@ export class DesktopWorkerChallengeRepository {
    * before the computer says it is still there, not how long the evidence is good for. One that has lapsed
    * (the computer was off) is carried on the same way; one that was withdrawn is gone and is not found.
    */
-  renew(
-    grant: DesktopWorkerGrant,
-    id: string,
-    admit: (row: Selectable<DesktopQualificationTables['desktop_worker_qualification']>) => void | Promise<void>,
-  ) {
+  kept(grant: DesktopWorkerGrant, id: string) {
     z.uuidv4()
       .refine((value) => value === value.toLowerCase())
       .parse(id);
-    return this.db.transaction().execute(async (db) => {
-      if (!(await lockDesktopWorker(db, grant))) return;
-      const row = await db
-        .selectFrom('desktop_worker_qualification')
-        .selectAll()
-        .where('id', '=', id)
-        .where('deviceId', '=', grant.deviceId)
-        .where('sessionId', '=', grant.sessionId)
-        .where('authorizationEpoch', '=', grant.authorizationEpoch)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!row) return;
-      // A renewal that is refused throws here and leaves the row as it was.
-      await admit(row);
-      // One reading of the clock for both: the table allows no more than an hour between them.
-      return db
+    return this.scopedQualification(this.db, grant, id).selectAll().executeTakeFirst();
+  }
+
+  /**
+   * Gives the hour, inside the transaction that grants the model: if the grant is refused, so is the hour,
+   * and nothing can be claimed on it in between.
+   */
+  renew(grant: DesktopWorkerGrant, id: string, tx: Transaction<DB>) {
+    const db = tx.withTables<DesktopQualificationTables>();
+    return (
+      db
         .updateTable('desktop_worker_qualification')
+        // One reading of the clock for both: the table allows no more than an hour between them.
         .from(sql<{ now: Date }>`(select clock_timestamp() as now)`.as('clock'))
         .set({
           createdAt: sql<Date>`clock.now`,
           expiresAt: sql<Date>`clock.now + interval '1 hour'`,
         })
         .where('id', '=', id)
+        .where('deviceId', '=', grant.deviceId)
+        .where('sessionId', '=', grant.sessionId)
+        .where('authorizationEpoch', '=', grant.authorizationEpoch)
         .returningAll('desktop_worker_qualification')
-        .executeTakeFirst();
-    });
+        .executeTakeFirst()
+    );
   }
 
-  /** A renewal whose grant was then refused: the hour it was given is taken back, so it grants nothing. */
-  async lapse(grant: DesktopWorkerGrant, id: string): Promise<void> {
-    await this.db
-      .updateTable('desktop_worker_qualification')
-      // The table wants an expiry after the start: the renewal's start was a moment ago, so this is past.
-      .set({ expiresAt: sql<Date>`"createdAt" + interval '1 microsecond'` })
+  private scopedQualification(db: Kysely<ChallengeDatabase>, grant: DesktopWorkerGrant, id: string) {
+    return db
+      .selectFrom('desktop_worker_qualification')
       .where('id', '=', id)
       .where('deviceId', '=', grant.deviceId)
       .where('sessionId', '=', grant.sessionId)
-      .execute();
+      .where('authorizationEpoch', '=', grant.authorizationEpoch);
   }
 
   record(grant: DesktopWorkerGrant, id: string, receipt: DesktopQualificationReceipt): Promise<boolean> {

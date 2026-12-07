@@ -318,29 +318,28 @@ export class DesktopQualificationService {
         const grant = await this.auth.authenticate(authorization, proof, `renew-qualification:${id}`, payload);
         subject += `, device ${grant.deviceId}`;
         parse(z.strictObject({}), payload);
-        // Checked before the hour is given: a renewal that is refused leaves the qualification as it was.
-        let profile!: Awaited<ReturnType<typeof this.selected>>;
-        const row = await this.challenges.renew(grant, id, async (kept) => {
-          subject += `, ${kept.modelKey}`;
-          profile = await this.selected(kept.modelKey, kept.runtime.provider, kept.runtime.sourceRevision);
-          this.assertAccepted(kept, profile);
-        });
+        const kept = await this.challenges.kept(grant, id);
+        if (!kept) throw new UnauthorizedException('desktop_qualification_invalid');
+        subject += `, ${kept.modelKey}`;
+        const profile = await this.selected(kept.modelKey, kept.runtime.provider, kept.runtime.sourceRevision);
+        this.assertAccepted(kept, profile);
+        // The hour is given inside the grant's own transaction, after the settings are read again there:
+        // a renewal that is refused at any point leaves the qualification as it was.
+        let row: typeof kept | undefined;
+        const current = async (tx: Transaction<DB>) => {
+          await this.assertProfileCurrent(profile, tx);
+          row = await this.challenges.renew(grant, id, tx);
+          if (!row) throw new UnauthorizedException('desktop_qualification_invalid');
+        };
+        if (profile.workload === 'clip')
+          await this.activation.activate(
+            grant,
+            kept,
+            findDesktopClipSpace(this.spaces, profile.modelKey)!.spaceKey,
+            current,
+          );
+        else await this.activation.activateModel(grant, kept, profile.modelKey, current);
         if (!row) throw new UnauthorizedException('desktop_qualification_invalid');
-        const current = (tx: Transaction<DB>) => this.assertProfileCurrent(profile, tx);
-        try {
-          if (profile.workload === 'clip')
-            await this.activation.activate(
-              grant,
-              row,
-              findDesktopClipSpace(this.spaces, profile.modelKey)!.spaceKey,
-              current,
-            );
-          else await this.activation.activateModel(grant, row, profile.modelKey, current);
-        } catch (error) {
-          // The settings changed between the check and the grant: the hour just given is taken back.
-          await this.challenges.lapse(grant, id);
-          throw error;
-        }
         return this.acceptedResponse(row, profile);
       },
     );

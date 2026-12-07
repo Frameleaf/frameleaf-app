@@ -357,24 +357,25 @@ it('accepted runtime evidence stands an hour at a time, and is carried on with n
   const next = (await workers.consume(replacement!.id, replacement!.tokenHash, 1))!;
   expect(await sut.readAccepted(next, second.id)).toBeUndefined();
   // Neither the session it was made in nor another computer can carry it on.
-  const admit = () => {};
-  expect(await sut.renew(current, second.id, admit)).toBeUndefined();
-  expect(await sut.renew((await setup()).grant, second.id, admit)).toBeUndefined();
-  // A refused renewal leaves the row as it was.
-  const before = await sut.renew(next, second.id, admit);
-  await expect(
-    sut.renew(next, second.id, () => {
-      throw new Error('refused');
-    }),
-  ).rejects.toThrow('refused');
-  const untouched = (await sut.readAccepted(next, second.id))!;
-  expect([untouched.createdAt, untouched.expiresAt]).toEqual([before!.createdAt, before!.expiresAt]);
-  // A renewal whose grant was then refused is taken back: it is no longer accepted, and can be renewed again.
-  await sut.lapse(next, second.id);
+  const renew = (grant: typeof next, refuse = false) =>
+    db.transaction().execute(async (tx) => {
+      const row = await sut.renew(grant, second.id, tx);
+      // While the grant is still being decided, nothing outside it sees the hour.
+      expect(await sut.readAccepted(next, second.id)).toBeUndefined();
+      if (refuse) throw new Error('refused');
+      return row;
+    });
+  expect(await renew(current)).toBeUndefined();
+  expect(await renew((await setup()).grant)).toBeUndefined();
+  // A refused grant leaves the row as it was: lapsed, both times unchanged.
+  const before = (await sut.kept(next, second.id))!;
+  await expect(renew(next, true)).rejects.toThrow('refused');
   expect(await sut.readAccepted(next, second.id)).toBeUndefined();
-  const renewed = (await sut.renew(next, second.id, admit))!;
-  expect(new Date(renewed.createdAt).getTime()).toBeGreaterThanOrEqual(new Date(before!.createdAt).getTime());
-  expect(renewed.runtime).toEqual(before!.runtime);
+  const untouched = (await sut.kept(next, second.id))!;
+  expect([untouched.createdAt, untouched.expiresAt]).toEqual([before.createdAt, before.expiresAt]);
+  const renewed = (await renew(next))!;
+  expect(new Date(renewed.createdAt).getTime()).toBeGreaterThanOrEqual(new Date(before.createdAt).getTime());
+  expect(renewed.runtime).toEqual(before.runtime);
   expect(typeof renewed.runtime).toBe('object');
   expect(renewed).toMatchObject({ id: second.id, sessionId: replacement!.id, modelKey: profile.modelKey });
   expect(new Date(renewed.expiresAt).getTime() - new Date(renewed.createdAt).getTime()).toBe(3_600_000);
