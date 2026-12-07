@@ -434,6 +434,24 @@ describe(AssetService.name, () => {
       });
     });
 
+    it('still trashes a Photos-only archived Live Photo video named on its own (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset: motion } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Archive });
+      await ctx.newAsset({ ownerId: user.id, livePhotoVideoId: motion.id });
+
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [motion.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [] });
+      await expect(ctx.get(AssetRepository).getById(motion.id)).resolves.toMatchObject({
+        deletedAt: expect.any(Date),
+      });
+    });
+
     it('does not list a Live Photo video that another still keeps in Photos (FL-1986)', async () => {
       const { sut, ctx } = setup();
       ctx.getMock(JobRepository).queue.mockResolvedValue();

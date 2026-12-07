@@ -1596,7 +1596,10 @@ export class AssetService extends BaseService {
         .filter((asset) => asset.libraryScope === LibraryScope.Both && !follows(asset))
         .map(({ id }) => id);
       const boardsOnly = own
-        .filter((asset) => asset.libraryScope === LibraryScope.Design || follows(asset))
+        .filter(
+          (asset) =>
+            asset.libraryScope === LibraryScope.Design || (asset.libraryScope === LibraryScope.Both && follows(asset)),
+        )
         .map(({ id }) => id);
       // `setLibraryScope` also answers with the Live Photo videos it moved: a still and its video stay together
       const moved =
