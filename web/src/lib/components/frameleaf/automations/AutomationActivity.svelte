@@ -106,6 +106,11 @@
     return () => (mounted = false);
   });
 
+  /** FL-1970: an automation that starts on a Frameleaf event has no photos to run on, as in the list's menu. */
+  const runsOnEvent = $derived(
+    pluginManager.eventTriggers.some((item) => item.trigger === draftFromWorkflow(workflow).trigger),
+  );
+
   /** Running an automation on the whole library is always confirmed first (FL-1970). */
   let asking = false;
   const runNow = async () => {
@@ -166,15 +171,19 @@
   {#if capabilities}
     <section class="batches" aria-label={$t('automation_activity_batches')}>
       <h3>{$t('automation_activity_batches')}</h3>
-      <!-- FL-1970: an automation that is off runs once, and stays off -->
-      <p class="muted">
-        {workflow.enabled ? $t('automation_activity_run_now_help') : $t('automation_activity_run_once_help')}
-      </p>
-      {#if dirty}<p class="muted">{$t('automation_activity_save_before_run')}</p>{/if}
+      {#if !runsOnEvent}
+        <!-- FL-1970: an automation that is off runs once, and stays off -->
+        <p class="muted">
+          {workflow.enabled ? $t('automation_activity_run_now_help') : $t('automation_activity_run_once_help')}
+        </p>
+        {#if dirty}<p class="muted">{$t('automation_activity_save_before_run')}</p>{/if}
+      {/if}
       <div class="row">
-        <Button disabled={busy || dirty || workflow.issues.length > 0} onclick={() => void runNow()}
-          >{workflow.enabled ? $t('automation_activity_run_now') : $t('automation_run_once')}</Button
-        >
+        {#if !runsOnEvent}
+          <Button disabled={busy || dirty || workflow.issues.length > 0} onclick={() => void runNow()}
+            >{workflow.enabled ? $t('automation_activity_run_now') : $t('automation_run_once')}</Button
+          >
+        {/if}
         <Button disabled={busy} onclick={() => void perform(async () => {})}>{$t('refresh')}</Button>
       </div>
       <ul aria-live="polite" aria-busy={busy}>

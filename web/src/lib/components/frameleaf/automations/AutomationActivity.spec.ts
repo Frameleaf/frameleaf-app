@@ -15,7 +15,7 @@ import en from '../../../../../../i18n/en.json';
 import AutomationActivity from './AutomationActivity.svelte';
 
 const plugins = vi.hoisted(() => ({
-  pluginManager: { methods: [] as PluginMethodResponseDto[] },
+  pluginManager: { methods: [] as PluginMethodResponseDto[], eventTriggers: [] as { trigger: string }[] },
 }));
 vi.mock('$lib/managers/plugin-manager.svelte', () => plugins);
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
@@ -60,6 +60,7 @@ beforeEach(() => {
       schema: { type: 'object', properties: {} },
     },
   ];
+  plugins.pluginManager.eventTriggers = [];
   sdkMock.getWorkflowCapabilities.mockResolvedValue({ batchRuns: true } as never);
   sdkMock.getWorkflowBatches.mockResolvedValue([]);
 });
@@ -292,6 +293,17 @@ describe('AutomationActivity', () => {
     expect(vi.mocked(confirmFrameleaf).mock.calls[0][0].prompt).toBe(
       `${en.automation_run_once_confirm_prompt_unknown} ${en.automation_run_once_confirm_stays_off}`,
     );
+  });
+
+  it('offers no run on the library for an automation that starts on a Frameleaf event (FL-1970)', async () => {
+    plugins.pluginManager.eventTriggers = [{ trigger: 'CloudBackupFailed' }];
+    sdkMock.getWorkflowLogs.mockResolvedValue([]);
+    render(AutomationActivity, { workflow: workflow({ enabled: false, trigger: 'CloudBackupFailed' as never }) });
+
+    expect(await screen.findByRole('button', { name: en.refresh })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.automation_run_once })).toBeNull();
+    expect(screen.queryByRole('button', { name: en.automation_activity_run_now })).toBeNull();
+    expect(screen.queryByText(en.automation_activity_run_once_help)).toBeNull();
   });
 
   it('asks to save changes before running', async () => {

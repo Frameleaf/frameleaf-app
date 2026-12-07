@@ -462,6 +462,15 @@ describe('AutomationEditor', () => {
       expect((await savedSource())?.semantic).toBeUndefined();
     });
 
+    it('waits for the suggestion before saving new words, so the fallback closeness is not stored', async () => {
+      suggest({ 'a cat': { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.96 } });
+      const which = await openWhich(workflow({ source: { filter: {} } }));
+      await fireEvent.input(field(which), { target: { value: 'a cat' } });
+      await fireEvent.change(field(which));
+      // saved at once, before the preview has answered
+      expect((await savedSource())?.semantic).toEqual({ query: 'a cat', maxDistance: 0.92 });
+    });
+
     it('takes the suggestion for new words after a visit to Activity before it arrived', async () => {
       suggest({ 'a cat': { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.96 } });
       sdkMock.getWorkflowLogs.mockResolvedValue([]);

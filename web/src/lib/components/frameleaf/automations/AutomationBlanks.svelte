@@ -38,7 +38,12 @@
   let outcome: Record<string, unknown> | undefined;
   const ready = $derived(blanksAnswered(template, answers));
 
-  let error = $state('');
+  /** What could not be loaded: the places, and each tag or album search by its blank, until it next works. */
+  let placesFailed = $state(false);
+  let searchFailed = $state<Record<string, boolean>>({});
+  const error = $derived(
+    placesFailed || Object.values(searchFailed).some(Boolean) ? $t('automation_template_blanks_load_failed') : '',
+  );
   let places = $state<ComboBoxOption[] | undefined>();
   let matches = $state<Record<string, ComboBoxOption[]>>({});
   /** The option chosen for each picker blank, kept so a later search that leaves it out still shows it. */
@@ -95,10 +100,11 @@
               const found = await searchWorkflowReferences(kind, query, abort.signal);
               if (!abort.signal.aborted) {
                 matches[blank.key] = found.map((item) => ({ id: item.id, label: item.label, value: item.id }));
+                searchFailed = { ...searchFailed, [blank.key]: false };
               }
             } catch {
               if (!abort.signal.aborted) {
-                error = $t('automation_template_blanks_load_failed');
+                searchFailed = { ...searchFailed, [blank.key]: true };
               }
             }
           })();
@@ -114,7 +120,7 @@
       places = found.map((place) => ({ id: place.id, label: place.name, value: place.id }));
     } catch {
       places = [];
-      error = $t('automation_template_blanks_load_failed');
+      placesFailed = true;
     }
   };
 

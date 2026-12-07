@@ -349,9 +349,16 @@
             openDropdown();
           },
         },
+        // Enter and Escape act on an open list only; with it closed they do what they do in any field
+        // (submit the form, close the dialog)
         {
           shortcut: { key: 'Enter' },
-          onShortcut: () => {
+          preventDefault: false,
+          onShortcut: (event) => {
+            if (!isOpen) {
+              return;
+            }
+            event.preventDefault();
             if (selectedIndex !== undefined && filteredOptions.length > 0) {
               handleSelect(filteredOptions[selectedIndex]);
             }
@@ -360,11 +367,12 @@
         },
         {
           shortcut: { key: 'Escape' },
+          preventDefault: false,
           onShortcut: (event) => {
             if (!isOpen) {
               return;
             }
-
+            event.preventDefault();
             event.stopPropagation();
             closeDropdown();
           },

@@ -47,7 +47,7 @@
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiCheckCircleOutline, mdiDotsHorizontal, mdiPlayCircleOutline } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
 
   let {
@@ -190,6 +190,31 @@
     }
   });
 
+  /**
+   * FL-1970: typed words still waiting for the library's closeness suggestion. A save waits for it (or for
+   * the preview to give up), so it never stores the fallback closeness the suggestion is about to replace.
+   */
+  const awaitingSuggestion = $derived(!!adoptFor && adoptFor === draft.source?.semantic?.query && checking);
+  const SUGGESTION_WAIT_MS = 10_000;
+  const suggestionSettled = async () => {
+    let stop = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SUGGESTION_WAIT_MS);
+      stop = $effect.root(() => {
+        $effect(() => {
+          if (!awaitingSuggestion) {
+            resolve();
+          }
+        });
+      });
+    });
+    clearTimeout(timer);
+    stop();
+    // the suggestion reaches the draft in the same update
+    await tick();
+  };
+
   const save = async () => {
     if (blocking.length > 0 || saving) {
       return;
@@ -204,6 +229,9 @@
     saving = true;
     const run = runsOnLibrary;
     try {
+      if (awaitingSuggestion) {
+        await suggestionSettled();
+      }
       // a run on the library is confirmed before anything is saved or run; the count is quoted only while
       // it is the preview of this very draft (`match`)
       if (run && !(await confirmFrameleaf(libraryRunConfirmation(draft, methods, $t, match)))) {

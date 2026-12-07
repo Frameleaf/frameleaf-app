@@ -65,3 +65,28 @@ it('ignores an empty observer update and disconnects on teardown', () => {
   view.unmount();
   expect(observer.mock.results[0].value.disconnect).toHaveBeenCalledOnce();
 });
+
+it('takes Enter only while its list is open, so a closed one lets the form submit', async () => {
+  const onSelect = vi.fn();
+  render(TestWrapper, { component: Combobox, componentProps: { label: 'Choice', options, onSelect } });
+  const input = screen.getByRole('combobox');
+  await fireEvent.focus(input);
+  await fireEvent.keyDown(input, { key: 'ArrowDown' });
+  // the open list takes Enter to choose
+  expect(await fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(options[0]);
+  expect(input).toHaveAttribute('aria-expanded', 'false');
+  // closed, Enter is left to the form
+  expect(await fireEvent.keyDown(input, { key: 'Enter' })).toBe(true);
+  expect(onSelect).toHaveBeenCalledOnce();
+});
+
+it('takes Escape only while its list is open, so a closed one lets the dialog close', async () => {
+  render(TestWrapper, { component: Combobox, componentProps: { label: 'Choice', options, onSelect: vi.fn() } });
+  const input = screen.getByRole('combobox');
+  await fireEvent.focus(input);
+  expect(input).toHaveAttribute('aria-expanded', 'true');
+  expect(await fireEvent.keyDown(input, { key: 'Escape' })).toBe(false);
+  expect(input).toHaveAttribute('aria-expanded', 'false');
+  expect(await fireEvent.keyDown(input, { key: 'Escape' })).toBe(true);
+});

@@ -169,6 +169,30 @@ describe('AutomationBlanks', () => {
     expect(screen.getByRole('button', { name: en.automation_template_blanks_continue })).toBeEnabled();
   });
 
+  it('stops saying a tag search failed once the next one works (FL-1970)', async () => {
+    const downloads: PluginTemplateResponseDto = {
+      ...homeTag,
+      key: 'immich-plugin-core#downloads',
+      source: { filter: {} },
+      blanks: [homeTag.blanks![1]],
+    };
+    sdkMock.searchTags.mockRejectedValueOnce(new Error('offline'));
+    sdkMock.searchTags.mockResolvedValue([tag('t1', 'Home')]);
+    renderWithTooltips(AutomationBlanks, {
+      template: downloads,
+      title: 'Tag downloaded images',
+      onContinue: vi.fn(),
+      onCancel: vi.fn(),
+    });
+    const picker = screen.getByRole('combobox', { name: en.automation_template_blank_downloads_tag });
+    await fireEvent.focus(picker);
+    expect(await screen.findByRole('alert')).toHaveTextContent(en.automation_template_blanks_load_failed);
+
+    await fireEvent.input(picker, { target: { value: 'Ho' } });
+    await screen.findByRole('option', { name: 'Home' });
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
   it('continues when the form is sent, so Enter in a field works', async () => {
     const onContinue = vi.fn();
     renderWithTooltips(AutomationBlanks, {
