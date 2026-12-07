@@ -214,6 +214,7 @@ export class WorkflowExecutionService extends BaseService {
                   attempt: currentItem.attempt,
                   fromStepId: currentItem.fromStepId ?? undefined,
                   batchId: batch.id,
+                  runsWhileOff: batch.reason === 'manual',
                   definitionSha256: batch.definitionSha256,
                   source,
                   embedding: batch.embedding ?? undefined,
@@ -1143,9 +1144,9 @@ export class WorkflowExecutionService extends BaseService {
     known: { logging?: boolean; definition?: unknown },
   ): Promise<JobStatus | undefined> {
     const { workflowId, assetId } = job;
-    // FL-1970: the photos of a one-time run on the library (and a manual retry of one) run while the
-    // workflow is off; the run must still be active (`isBatchActive`, below)
-    const includeOff = !!job.batchId || !!job.runsWhileOff;
+    // FL-1970: only the photos of a one-time run on the library (and a manual retry of one) run while the
+    // workflow is off, not those of a scheduled run; the run must still be active (`isBatchActive`, below)
+    const includeOff = !!job.runsWhileOff;
     const workflow = await this.workflowRepository.getForWorkflowRun(workflowId, { includeOff });
     if (!workflow) {
       return;
@@ -1156,9 +1157,6 @@ export class WorkflowExecutionService extends BaseService {
     if (isFrameleafEventTrigger(workflow.trigger) || isFrameleafEventTrigger(definitionOf(workflow).trigger)) {
       return JobStatus.Skipped;
     }
-    const chainId = job.causation?.find((entry) => entry.startsWith('chain:'))?.slice(6);
-    if (chainId && !(await this.workflowRepository.claimCausation(chainId, workflowId, assetId, job.runId)))
-      return JobStatus.Skipped;
     if (
       job.definitionSha256 &&
       !job.fromStepId &&
@@ -1166,6 +1164,11 @@ export class WorkflowExecutionService extends BaseService {
     )
       return JobStatus.Skipped;
     if (job.batchId && !(await this.workflowRepository.isBatchActive(job.batchId))) return JobStatus.Skipped;
+    // FL-1970: claimed only once the job is going ahead: a claim kept by a job skipped for an edit or a
+    // stopped run would keep the photo from ever running
+    const chainId = job.causation?.find((entry) => entry.startsWith('chain:'))?.slice(6);
+    if (chainId && !(await this.workflowRepository.claimCausation(chainId, workflowId, assetId, job.runId)))
+      return JobStatus.Skipped;
     const condition = job.source ?? definitionOf(workflow).source;
     let preparedSource:
       | { source: import('src/utils/workflow-source.js').WorkflowSource; embedding?: string; embeddingKey?: string }

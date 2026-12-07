@@ -1180,6 +1180,21 @@ describe('the closeness suggested for typed words (FL-1970)', () => {
     expect(result.loosestMaxDistance).toBeUndefined();
   });
 
+  it('never fails the preview: when it cannot be worked out, the count and examples still come back', async () => {
+    const { sut, mocks } = setup();
+    const example = newUuid();
+    mocks.workflow.previewSource.mockResolvedValue({ count: 3, exampleAssetIds: [example] });
+    mocks.search.getNearestSearchDistance.mockRejectedValue(new Error('distance query failed'));
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+
+    const result = await preview(sut, { query: 'receipt' });
+
+    expect(result.count).toBe(3);
+    expect(result.exampleAssetIds).toEqual([example]);
+    expect(result.suggestedMaxDistance).toBeUndefined();
+    expect(result.loosestMaxDistance).toBeUndefined();
+  });
+
   it('is absent before any photo has been looked at', async () => {
     const { sut, mocks } = setup();
     mocks.search.getNearestSearchDistance.mockResolvedValue(null);

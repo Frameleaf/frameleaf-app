@@ -785,12 +785,23 @@ describe(WorkflowExecutionService.name, () => {
         expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
       });
 
+      it('does not run a photo of a scheduled run while the automation is off', async () => {
+        switchedOff();
+        mocks.workflow.isBatchActive.mockResolvedValue(true);
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await sut.handleAssetTrigger({ workflowId, assetId, runId: newUuid(), batchId: newUuid() });
+
+        expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
+        expect(mocks.workflow.getForWorkflowRun).toHaveBeenCalledWith(workflowId, { includeOff: false });
+      });
+
       it('stops a photo of the run once the run is cancelled', async () => {
         switchedOff();
         mocks.workflow.isBatchActive.mockResolvedValue(false);
 
         await expect(
-          sut.handleAssetTrigger({ workflowId, assetId, runId: newUuid(), batchId: newUuid() }),
+          sut.handleAssetTrigger({ workflowId, assetId, runId: newUuid(), batchId: newUuid(), runsWhileOff: true }),
         ).resolves.toBe(JobStatus.Skipped);
 
         expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
@@ -1316,6 +1327,34 @@ describe('workflow change causation', () => {
       definitionSha256: 'previous-definition',
     });
     expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
+  });
+  it('keeps the once-per-photo claim free when the job is skipped for an edit or a stopped run', async () => {
+    const { sut, mocks } = newTestService(WorkflowExecutionService);
+    mocks.workflow.getForWorkflowRun.mockResolvedValue({
+      id: newUuid(),
+      ownerId: newUuid(),
+      trigger: 'AssetCreate',
+      logging: false,
+      steps: [],
+      definition: { version: 1, trigger: 'AssetCreate', source: { filter: {} }, extra: {}, steps: [] },
+    } as never);
+    mocks.workflow.claimCausation.mockResolvedValue(true);
+    mocks.workflow.isBatchActive.mockResolvedValue(false);
+    const causation = ['chain:added-by-contents'];
+
+    await expect(
+      sut.handleAssetTrigger({
+        workflowId: newUuid(),
+        assetId: newUuid(),
+        causation,
+        definitionSha256: 'previous-definition',
+      }),
+    ).resolves.toBe(JobStatus.Skipped);
+    await expect(
+      sut.handleAssetTrigger({ workflowId: newUuid(), assetId: newUuid(), causation, batchId: newUuid() }),
+    ).resolves.toBe(JobStatus.Skipped);
+
+    expect(mocks.workflow.claimCausation).not.toHaveBeenCalled();
   });
 });
 

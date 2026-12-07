@@ -935,8 +935,8 @@ export type JobItem =
         /** A manual retry is never retried automatically. */
         manual?: boolean;
         /**
-         * FL-1970: a manual retry of a photo from a one-time run on the library, which an automation that
-         * is off can start. Every other run of an automation that is off is skipped.
+         * FL-1970: a photo of a one-time run on the library, or a manual retry of one, which an automation
+         * that is off can start. Every other run of an automation that is off is skipped.
          */
         runsWhileOff?: boolean;
       };

@@ -173,7 +173,14 @@ export class WorkflowService extends BaseService {
             remaining: null,
           })),
         };
-    const suggestion = source.semantic?.query && embedding ? await this.suggestCloseness(auth.user.id, embedding) : {};
+    const suggestion =
+      source.semantic?.query && embedding
+        ? await this.suggestCloseness(auth.user.id, embedding).catch((error: unknown) => {
+            // the suggestion is a hint: without it the preview still answers
+            this.logger.debug(`Could not suggest a closeness for the typed words: ${error}`);
+            return {};
+          })
+        : {};
     await this.validateSource(source, auth.user.id, embeddingKey);
     return {
       ...result,
