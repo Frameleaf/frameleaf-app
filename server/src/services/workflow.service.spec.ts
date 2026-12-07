@@ -1,5 +1,7 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { BadRequestException } from '@nestjs/common';
+import { readFileSync } from 'node:fs';
+import { PluginManifestDto } from 'src/dtos/plugin-manifest.dto.js';
 import { JobName, WorkflowIssueCode, WorkflowType } from 'src/enum.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 import { factory, newUuid } from 'test/small.factory.js';
@@ -83,6 +85,34 @@ describe(WorkflowService.name, () => {
         expect.objectContaining({ key: 'sample#scheduled', trigger: WorkflowTrigger.Schedule }),
       ]);
       expect(mocks.plugin.search).toHaveBeenCalledWith({ enabled: true });
+    });
+
+    it('discovers every core plugin template with its gallery fields, scheduled and change-driven ones included (FL-1970)', async () => {
+      // the manifest as the plugin import stores it, so discovery sees what a real server would
+      const raw = JSON.parse(
+        readFileSync(new URL('../../../packages/plugin-core/manifest.json', import.meta.url), 'utf8'),
+      ) as unknown;
+      const manifest = PluginManifestDto.schema.parse(raw);
+      mocks.plugin.search.mockResolvedValue([{ name: manifest.name, templates: manifest.templates }] as never);
+      const { templates } = await sut.discovery(auth);
+      expect(templates).toHaveLength(manifest.templates.length);
+      const byName = new Map(templates.map((template) => [template.key.split('#')[1], template]));
+      for (const template of manifest.templates) {
+        const { name, icon, categories, source, schedule, blanks, suggest } = template;
+        expect(byName.get(name), name).toMatchObject(
+          JSON.parse(JSON.stringify({ icon, categories, source, schedule, blanks, suggest })) as object,
+        );
+      }
+      expect(byName.get('best')).toMatchObject({
+        trigger: WorkflowTrigger.Schedule,
+        schedule: { cron: '0 9 * * 0' },
+        source: { filter: { technicalScore: { gt: 0.85 } }, rollingDates: [{ field: 'takenAt', days: 7 }] },
+      });
+      expect(byName.get('portfolio')).toMatchObject({
+        trigger: WorkflowTrigger.AssetChanged,
+        source: { filter: { rating: { eq: 5 } } },
+        blanks: [{ key: 'camera', kind: 'text', path: 'source.filter.model.like' }],
+      });
     });
 
     it('lists Frameleaf events apart from the published triggers, to administrators only (FL-819)', async () => {

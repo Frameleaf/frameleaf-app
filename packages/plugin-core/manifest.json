@@ -215,7 +215,7 @@
     {
       "name": "wallpapers",
       "title": "Wallpapers in one album",
-      "description": "Exactly 16:9 or 9:19.5, no camera",
+      "description": "Wide or tall enough for a screen, no camera",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -377,7 +377,7 @@
     {
       "name": "home-tag",
       "title": "Tag photos taken at home",
-      "description": "Within 200 m of Home",
+      "description": "Taken at a place you choose",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -410,7 +410,7 @@
     {
       "name": "slowmo",
       "title": "Slow-motion clips",
-      "description": "Video, 120 fps or more",
+      "description": "Slow-motion videos",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -587,7 +587,7 @@
     {
       "name": "portfolio",
       "title": "Five stars to the portfolio",
-      "description": "Rating 5, my cameras",
+      "description": "Rated 5 stars, taken with a camera you choose",
       "trigger": "AssetChanged",
       "steps": [
         {
