@@ -21,8 +21,11 @@
     draft: WorkflowDraft;
     timezone: string;
     nextRunAt?: string | null;
-    /** `filters` is only the open filter panel and `schedule` only the schedule choices, for the Automations editor. */
-    part?: 'all' | 'filters' | 'schedule';
+    /**
+     * For the Automations editor: `filters` is only the open filter panel, `schedule` only the schedule
+     * choices and `semantic` only how close a "looks like" match must be.
+     */
+    part?: 'all' | 'filters' | 'schedule' | 'semantic';
     onChange: (draft: WorkflowDraft) => void;
   } = $props();
   let options = $state.raw(emptyFilterPanelOptions());
@@ -146,9 +149,35 @@
   };
 </script>
 
+{#snippet distance()}
+  {#if draft.source?.semantic}
+    <label
+      >{$t('frameleaf_workflows.distance')}
+      <input
+        type="number"
+        min="0"
+        max="2"
+        step="0.01"
+        value={draft.source.semantic.maxDistance}
+        onchange={(event) =>
+          onChange({
+            ...draft,
+            source: {
+              ...draft.source!,
+              semantic: { ...draft.source!.semantic!, maxDistance: Number(event.currentTarget.value) },
+            },
+          })}
+      />
+    </label>
+    <p>{$t('frameleaf_workflows.distance_help')}</p>
+  {/if}
+{/snippet}
+
 {#if part === 'filters'}
   {#if loadFailed}<p role="alert">{$t('errors.something_went_wrong')}</p>{/if}
   <FilterPanel embedded section="all" {query} {options} onChange={changeFilter} />
+{:else if part === 'semantic'}
+  <div class="automation bare">{@render distance()}</div>
 {:else}
   <section class="automation" class:bare={part === 'schedule'} aria-label={$t('frameleaf_workflows.automation')}>
     {#if part === 'all'}
@@ -194,25 +223,7 @@
         {/if}
         {#if draft.source.semantic}
           <p>{draft.source.semantic.query ?? $t('frameleaf_workflows.similar_photo')}</p>
-          <label
-            >{$t('frameleaf_workflows.distance')}
-            <input
-              type="number"
-              min="0"
-              max="2"
-              step="0.01"
-              value={draft.source.semantic.maxDistance}
-              onchange={(event) =>
-                onChange({
-                  ...draft,
-                  source: {
-                    ...draft.source!,
-                    semantic: { ...draft.source!.semantic!, maxDistance: Number(event.currentTarget.value) },
-                  },
-                })}
-            />
-          </label>
-          <p>{$t('frameleaf_workflows.distance_help')}</p>
+          {@render distance()}
         {/if}
       {/if}
       <h3>{$t('frameleaf_workflows.schedule')}</h3>

@@ -1,8 +1,9 @@
 import { WorkflowTrigger, WorkflowType, type PluginMethodResponseDto, type WorkflowResponseDto } from '@frameleaf/sdk';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import { draftFromWorkflow, emptyDraft, type WorkflowDraft } from '$lib/frameleaf/workflows';
+import { draftFromWorkflow, draftToUpdateDto, emptyDraft, type WorkflowDraft } from '$lib/frameleaf/workflows';
+import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
 import AutomationEditor from './AutomationEditor.svelte';
 
@@ -53,7 +54,7 @@ const workflow = (overrides: Partial<WorkflowResponseDto> = {}): WorkflowRespons
 
 const setup = (draft: WorkflowDraft, stored?: WorkflowResponseDto) => {
   const onSaved = vi.fn();
-  render(AutomationEditor, { workflow: stored, draft, onSaved, onBack: vi.fn() });
+  renderWithTooltips(AutomationEditor, { workflow: stored, draft, onSaved, onBack: vi.fn() });
   return { onSaved };
 };
 
@@ -64,11 +65,24 @@ beforeEach(() => {
     method('assetFileFilter', 'Filter by file', ['Filter']),
     method('assetArchive', 'Archive'),
   ];
+  sdkMock.getWorkflowCapabilities.mockResolvedValue({ timezone: 'UTC', sourceFilters: true } as never);
+  Element.prototype.scrollIntoView ??= () => {};
+});
+
+const step = (method: string, config: Record<string, unknown>, n: number) => ({
+  id: `00000000-0000-4000-8000-00000000005${n}`,
+  method,
+  config,
+  enabled: true,
+  extra: { note: 'kept' },
+  storedSecrets: [],
 });
 
 describe('AutomationEditor', () => {
-  it('shows the four cards in order', () => {
+  it('shows the four cards in order', async () => {
     setup(emptyDraft());
+    // the settings have loaded and the conditions can be changed
+    expect(await screen.findAllByRole('button', { name: 'Add a condition' })).toHaveLength(2);
     const headings = screen.getAllByRole('heading').map((heading) => heading.textContent?.trim());
     expect(headings).toEqual(['When', 'Which photos', 'Only if', 'Do this']);
   });
@@ -164,5 +178,101 @@ describe('AutomationEditor', () => {
   it('offers Activity only for a stored automation', () => {
     setup(emptyDraft());
     expect(screen.queryByRole('button', { name: 'Activity' })).toBeNull();
+  });
+
+  it('says when the settings could not be loaded, and tries again', async () => {
+    sdkMock.getWorkflowCapabilities
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ timezone: 'UTC', sourceFilters: true } as never);
+    setup({ ...emptyDraft('Schedule'), source: { filter: {} }, schedule: { cron: '0 9 * * *' } });
+    const alerts = await screen.findAllByText('Conditions and schedules could not be loaded.');
+    expect(alerts).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Add a condition' })).toBeNull();
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]);
+    expect(await screen.findAllByRole('button', { name: 'Add a condition' })).toHaveLength(2);
+    expect(screen.getByRole('combobox', { name: 'How often' })).toBeInTheDocument();
+  });
+
+  it('shows the schedule choices when "On a schedule" is chosen', async () => {
+    setup(emptyDraft());
+    await screen.findAllByRole('button', { name: 'Add a condition' });
+    expect(screen.queryByRole('combobox', { name: 'How often' })).toBeNull();
+    await fireEvent.change(screen.getByRole('combobox', { name: 'When' }), { target: { value: 'Schedule' } });
+    expect(screen.getByRole('combobox', { name: 'How often' })).toBeInTheDocument();
+    expect(screen.queryByText('0 9 * * *')).toBeNull();
+  });
+
+  it('removes a schedule from an automation that starts on something else', async () => {
+    sdkMock.updateWorkflow.mockResolvedValue(workflow());
+    const stored = workflow({ source: { filter: {} }, schedule: { cron: '0 9 * * *' } });
+    setup(draftFromWorkflow(stored), stored);
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove schedule' }));
+    expect(screen.queryByRole('button', { name: 'Remove schedule' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.schedule).toBeNull();
+  });
+
+  it('puts a condition added from Only if under Only if', async () => {
+    setup(emptyDraft());
+    const onlyIf = screen.getByRole('region', { name: 'Only if' });
+    await fireEvent.click(await within(onlyIf).findByRole('button', { name: 'Add a condition' }));
+    await fireEvent.click(within(onlyIf).getByRole('button', { name: 'In more than one album' }));
+    expect(within(onlyIf).getByRole('button', { name: /^Remove .*album/i })).toBeInTheDocument();
+    const which = screen.getByRole('region', { name: 'Which photos' });
+    expect(within(which).queryByRole('button', { name: /^Remove .*album/i })).toBeNull();
+  });
+
+  it('lets the closeness of a "looks like" search be changed', async () => {
+    sdkMock.updateWorkflow.mockResolvedValue(workflow());
+    const stored = workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.4 } } });
+    setup(draftFromWorkflow(stored), stored);
+    const which = screen.getByRole('region', { name: 'Which photos' });
+    expect(within(which).getByText('Matches “dog”')).toBeInTheDocument();
+    await fireEvent.change(within(which).getByRole('spinbutton', { name: 'Maximum semantic distance' }), {
+      target: { value: '0.3' },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.source?.semantic).toEqual({
+      query: 'dog',
+      maxDistance: 0.3,
+    });
+  });
+
+  it('saves an old filter step and its settings unchanged', async () => {
+    sdkMock.updateWorkflow.mockResolvedValue(workflow());
+    const stored = workflow({ steps: [step('core#assetFileFilter', { types: ['IMAGE'], minimum: 2 }, 1)] });
+    setup(draftFromWorkflow(stored), stored);
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Automation name' }), { target: { value: 'Holiday' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.steps).toEqual(
+      draftToUpdateDto(draftFromWorkflow(stored)).steps,
+    );
+  });
+
+  it('keeps a step whose action is not installed, warns about it and still saves', async () => {
+    sdkMock.updateWorkflow.mockResolvedValue(workflow());
+    const stored = workflow({ steps: [step('gone#thing', { a: 1 }, 2)] });
+    setup(draftFromWorkflow(stored), stored);
+    const doThis = screen.getByRole('region', { name: 'Do this' });
+    expect(within(doThis).getByText(/not installed|not available|unavailable/i)).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeEnabled();
+    await fireEvent.click(save);
+    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.steps).toEqual(
+      draftToUpdateDto(draftFromWorkflow(stored)).steps,
+    );
+  });
+
+  it('updates, not creates again, when a new automation is saved twice', async () => {
+    const created = workflow();
+    sdkMock.createWorkflow.mockResolvedValue(created);
+    sdkMock.updateWorkflow.mockResolvedValue(created);
+    const { onSaved } = setup(emptyDraft());
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+    expect(sdkMock.createWorkflow).toHaveBeenCalledTimes(1);
+    expect(sdkMock.updateWorkflow).toHaveBeenCalledWith(expect.objectContaining({ id }));
   });
 });

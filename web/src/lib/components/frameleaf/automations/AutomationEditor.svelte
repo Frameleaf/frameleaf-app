@@ -5,31 +5,17 @@
    * it does not show (unknown steps, extra fields) and saves it unchanged. "Do this", the preview beside
    * the cards and Activity are filled by the caller.
    */
+  import AutomationConditions from './AutomationConditions.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
-  import Chip from '$lib/components/frameleaf/Chip.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
-  import WorkflowParameter from '$lib/components/frameleaf/WorkflowParameter.svelte';
-  import { activeFilterFields, emptyDiscoveryQuery, ENRICHMENT_FIELD } from '$lib/components/discovery/query';
-  import {
-    automationParts,
-    automationTriggerLabel,
-    onlyIfKeys,
-    withOnlyIfChange,
-    type AutomationPart,
-  } from '$lib/frameleaf/automations';
+  import { automationParts, automationTriggerLabel } from '$lib/frameleaf/automations';
+  import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
-  import { resolveEntityName } from '$lib/frameleaf/filter-entity-names';
-  import {
-    entityNameKey,
-    FILTER_ENTITY_FALLBACK_KEYS,
-    FILTER_ENTITY_FIELDS,
-    filterEntityIds,
-  } from '$lib/frameleaf/search-chips';
-  import { describeFilterChips } from '$lib/frameleaf/search-filters';
   import {
     cloneJson,
     draftToCreateDto,
@@ -37,9 +23,9 @@
     exportDraft,
     exportFileName,
     findMethod,
-    methodSchema,
     workflowProblems,
     type WorkflowDraft,
+    type WorkflowProblem,
   } from '$lib/frameleaf/workflows';
   import { pluginManager } from '$lib/managers/plugin-manager.svelte';
   import { downloadJson } from '$lib/utils';
@@ -53,23 +39,16 @@
     type WorkflowResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import {
-    mdiArrowLeft,
-    mdiCheckCircleOutline,
-    mdiCompare,
-    mdiDotsHorizontal,
-    mdiFilterOutline,
-    mdiPlayCircleOutline,
-    mdiPlus,
-  } from '@mdi/js';
+  import { mdiArrowLeft, mdiCheckCircleOutline, mdiDotsHorizontal, mdiPlayCircleOutline } from '@mdi/js';
   import { onMount, type Snippet } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from 'svelte-i18n';
 
   let {
     workflow,
     draft: initial,
     onSaved,
     onBack,
+    onDeleted,
     actions,
     preview,
     activity,
@@ -79,6 +58,8 @@
     draft: WorkflowDraft;
     onSaved: (workflow: WorkflowResponseDto) => void;
     onBack: () => void;
+    /** After a delete; without it the editor goes back. */
+    onDeleted?: () => void;
     /** The inside of the "Do this" card. */
     actions?: Snippet<[{ draft: WorkflowDraft; onChange: (draft: WorkflowDraft) => void }]>;
     /** Beside the cards. */
@@ -91,21 +72,38 @@
   let draft = $state<WorkflowDraft>(cloneJson(initial));
   // svelte-ignore state_referenced_locally
   let saved = $state(JSON.stringify(initial));
+  /** The stored automation; a new one becomes stored at its first save, so the next save updates it. */
+  // svelte-ignore state_referenced_locally
+  let stored = $state(workflow);
   let tab = $state<'build' | 'activity'>('build');
-  /** The card whose filter panel is open; a condition added there joins that card. */
-  let editing = $state<'which' | 'onlyIf' | null>(null);
-  let settingsOpen = $state<number | null>(null);
   let error = $state('');
   let saving = $state(false);
   let capabilities = $state<WorkflowCapabilitiesDto | null>(null);
-  let entityNames = $state<Record<string, string | null>>({});
+  let capabilitiesFailed = $state(false);
+  let capabilitiesLoading = $state(false);
   const uid = $props.id();
 
+  /** The server's automation settings (its time zone, whether it filters); conditions and schedules need them. */
+  let mounted = true;
+  const loadCapabilities = async () => {
+    capabilitiesLoading = true;
+    capabilitiesFailed = false;
+    try {
+      const value = await getWorkflowCapabilities();
+      if (mounted) {
+        capabilities = value ?? null;
+        capabilitiesFailed = !value;
+      }
+    } catch {
+      if (mounted) {
+        capabilitiesFailed = true;
+      }
+    } finally {
+      capabilitiesLoading = false;
+    }
+  };
   onMount(() => {
-    let mounted = true;
-    void Promise.resolve(getWorkflowCapabilities())
-      .then((value) => mounted && (capabilities = value ?? null))
-      .catch(() => {});
+    void loadCapabilities();
     return () => (mounted = false);
   });
 
@@ -113,95 +111,27 @@
   const triggers = $derived(pluginManager.triggers);
   const eventTriggers = $derived(pluginManager.eventTriggers);
   const problems = $derived(workflowProblems(draft, methods, triggers, eventTriggers));
+  /**
+   * A step whose method is not installed is kept and saved as it is (the server marks the automation as
+   * needing attention), so it warns where the step is listed and does not stop a save.
+   */
+  const unavailable = (problem: WorkflowProblem) =>
+    problem.step !== undefined && !findMethod(methods, draft.steps[problem.step]?.method ?? '');
+  const blocking = $derived(problems.filter((problem) => !unavailable(problem)));
   const generalProblems = $derived(problems.filter((problem) => problem.step === undefined));
-  const stepProblems = (index: number) => problems.filter((problem) => problem.step === index);
-  const parts = $derived(automationParts(draft, methods));
-  const actionProblems = $derived(parts.actions.flatMap(({ index }) => stepProblems(index)));
+  const actionProblems = $derived(
+    automationParts(draft, methods).actions.flatMap(({ index }) =>
+      problems.filter((problem) => problem.step === index),
+    ),
+  );
   const dirty = $derived(JSON.stringify(draft) !== saved);
   const isEvent = $derived(eventTriggers.some((item) => item.trigger === draft.trigger));
   const triggerChoices = $derived([...triggers, ...eventTriggers].map((item) => item.trigger as string));
-  const showSchedule = $derived(!!capabilities && (draft.trigger === 'Schedule' || !!draft.schedule));
-
-  const queryOf = (value: WorkflowDraft) => ({
-    ...emptyDiscoveryQuery(),
-    filter: value.source?.filter ?? {},
-    imageEnrichment: value.source?.imageEnrichment,
-  });
-  const onlyIf = $derived(onlyIfKeys(draft));
-  const whichFields = $derived(activeFilterFields(queryOf(draft)).filter((field) => !onlyIf.includes(field)));
-  const chips = $derived(
-    describeFilterChips($t, queryOf(draft), {
-      locale: $locale ?? undefined,
-      nameFor: (field, id) => {
-        const kind = FILTER_ENTITY_FIELDS[field];
-        const key = entityNameKey(field, id);
-        if (!kind || !Object.hasOwn(entityNames, key)) {
-          return kind ? '…' : undefined;
-        }
-        return entityNames[key] ?? $t(FILTER_ENTITY_FALLBACK_KEYS[kind]);
-      },
-    }),
-  );
-  const rolling = $derived(draft.source?.rollingDates?.find((period) => period.field === 'takenAt'));
-  const semantic = $derived(draft.source?.semantic);
-
-  // a person, album or tag condition is named, never shown by its id
-  $effect(() => {
-    const groups = filterEntityIds(draft.source?.filter);
-    let cancelled = false;
-    void Promise.all(
-      groups.flatMap(({ field, kind, ids }) =>
-        ids.map(async (id) => [entityNameKey(field, id), await resolveEntityName(kind, id)] as const),
-      ),
-    )
-      .then((entries) => {
-        if (!cancelled && entries.length > 0) {
-          entityNames = { ...entityNames, ...Object.fromEntries(entries) };
-        }
-      })
-      .catch(() => {});
-    return () => (cancelled = true);
-  });
+  const scheduled = $derived(draft.trigger === 'Schedule' || !!draft.schedule);
 
   const update = (next: WorkflowDraft) => {
     draft = next;
     error = '';
-  };
-
-  /** A change to the search conditions keeps the "Only if" marker in step with the fields that are left. */
-  const changeConditions = (next: WorkflowDraft) =>
-    update(
-      withOnlyIfChange(
-        next,
-        activeFilterFields(queryOf(draft)),
-        activeFilterFields(queryOf(next)),
-        editing === 'onlyIf',
-      ),
-    );
-
-  const removeField = (field: string) => {
-    const source = cloneJson(draft.source ?? { filter: {} });
-    if (field === ENRICHMENT_FIELD) {
-      delete source.imageEnrichment;
-    } else {
-      delete (source.filter as Record<string, unknown>)[field];
-    }
-    changeConditions({ ...draft, source });
-  };
-
-  const removeSource = (key: 'rollingDates' | 'semantic') => {
-    const source = cloneJson(draft.source ?? { filter: {} });
-    if (key === 'semantic') {
-      delete source.semantic;
-    } else {
-      source.rollingDates = source.rollingDates?.filter((period) => period.field !== 'takenAt');
-    }
-    update({ ...draft, source });
-  };
-
-  const removeStep = (index: number) => {
-    settingsOpen = null;
-    update({ ...draft, steps: draft.steps.filter((_, other) => other !== index) });
   };
 
   const chooseTrigger = (trigger: string) => {
@@ -218,15 +148,18 @@
   };
 
   const save = async () => {
-    if (problems.length > 0 || saving) {
+    if (blocking.length > 0 || saving) {
       return;
     }
     saving = true;
+    // what is saved is the draft as it is now; an edit made while saving stays unsaved
+    const sent = JSON.stringify(draft);
     try {
-      const response = workflow
-        ? await updateWorkflow({ id: workflow.id, workflowUpdateDto: draftToUpdateDto(draft) })
+      const response = stored
+        ? await updateWorkflow({ id: stored.id, workflowUpdateDto: draftToUpdateDto(draft) })
         : await createWorkflow({ workflowCreateDto: draftToCreateDto(draft) });
-      saved = JSON.stringify(draft);
+      saved = sent;
+      stored = response;
       onSaved(response);
     } catch (error_) {
       error = getServerErrorMessage(error_) ?? $t('automation_save_failed');
@@ -250,7 +183,7 @@
   };
 
   const remove = async () => {
-    if (!workflow) {
+    if (!stored) {
       return;
     }
     const confirmed = await confirmFrameleaf({
@@ -263,80 +196,13 @@
       return;
     }
     try {
-      await deleteWorkflow({ id: workflow.id });
-      onBack();
+      await deleteWorkflow({ id: stored.id });
+      (onDeleted ?? onBack)();
     } catch {
       error = $t('automation_delete_failed');
     }
   };
 </script>
-
-{#snippet conditionChips(fields: string[])}
-  {#each chips.filter((chip) => fields.includes(chip.field)) as chip (chip.field)}
-    <Chip
-      label={chip.label}
-      removeLabel={$t('automation_remove_condition', { values: { name: chip.label } })}
-      onRemove={() => removeField(chip.field)}
-    />
-  {/each}
-{/snippet}
-
-{#snippet addCondition(card: 'which' | 'onlyIf')}
-  {#if capabilities}
-    <div class="foot">
-      <button
-        type="button"
-        class="fl-control link"
-        aria-pressed={editing === card}
-        onclick={() => (editing = editing === card ? null : card)}
-      >
-        <Icon icon={mdiPlus} size="16" aria-hidden />
-        {$t('automation_add_condition')}
-      </button>
-      {#if card === 'which'}<span class="muted">{$t('automation_filters_hint')}</span>{/if}
-    </div>
-    {#if editing === card}
-      <WorkflowAutomation {draft} timezone={capabilities.timezone} part="filters" onChange={changeConditions} />
-    {/if}
-  {/if}
-{/snippet}
-
-{#snippet conditionStep({ index, step }: AutomationPart)}
-  {@const method = findMethod(methods, step.method)}
-  {@const title = method?.title ?? ''}
-  <span class="step">
-    <Chip
-      label={title}
-      selected={settingsOpen === index}
-      removeLabel={$t('automation_remove_condition', { values: { name: title } })}
-      onRemove={() => removeStep(index)}
-    />
-    {#if method && Object.keys(methodSchema(method).properties ?? {}).length > 0}
-      <Button
-        variant="quiet"
-        pressed={settingsOpen === index}
-        label={$t('automation_edit_condition', { values: { name: title } })}
-        onclick={() => (settingsOpen = settingsOpen === index ? null : index)}>{$t('edit')}</Button
-      >
-    {/if}
-  </span>
-  {#each stepProblems(index) as problem, i (i)}<p class="problem">{problem.message}</p>{/each}
-  {#if method && settingsOpen === index}
-    <WorkflowParameter
-      schema={methodSchema(method)}
-      value={step.config ?? {}}
-      label={title}
-      storedSecrets={step.storedSecrets}
-      onChange={(config) =>
-        update({
-          ...draft,
-          steps: draft.steps.map((other, i) =>
-            i === index ? { ...step, config: config as Record<string, unknown> } : other,
-          ),
-        })}
-    />
-  {/if}
-{/snippet}
 
 <div class="automation-editor">
   <header class="head">
@@ -363,22 +229,22 @@
     <Menu label={$t('more')} align="end">
       {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden />{/snippet}
       <MenuItem onSelect={() => downloadJson(exportDraft(draft), exportFileName(draft.name))}>{$t('export')}</MenuItem>
-      {#if workflow}<MenuItem onSelect={() => void remove()}>{$t('delete')}</MenuItem>{/if}
+      {#if stored}<MenuItem onSelect={() => void remove()}>{$t('delete')}</MenuItem>{/if}
     </Menu>
-    <Button variant="primary" disabled={problems.length > 0 || saving} onclick={() => void save()}>
+    <Button variant="primary" disabled={blocking.length > 0 || saving} onclick={() => void save()}>
       {$t('automation_save')}
     </Button>
   </header>
 
-  {#if workflow}
+  {#if stored}
     <div class="tabs" role="group" aria-label={$t('automation_tabs')}>
       <Button pressed={tab === 'build'} onclick={() => (tab = 'build')}>{$t('automation_tab_build')}</Button>
       <Button pressed={tab === 'activity'} onclick={() => (tab = 'activity')}>{$t('automation_tab_activity')}</Button>
     </div>
   {/if}
 
-  {#if error}<p role="alert" class="problem">{error}</p>{/if}
-  {#each generalProblems as problem, i (i)}<p class="problem">{problem.message}</p>{/each}
+  {#if error}<p role="alert" class="au-problem">{error}</p>{/if}
+  {#each generalProblems as problem, i (i)}<p class="au-problem">{problem.message}</p>{/each}
 
   {#if tab === 'activity'}
     {@render activity?.()}
@@ -386,7 +252,7 @@
     <div class="layout" class:with-preview={!!preview}>
       <ol class="stack">
         <li>
-          <section class="card" aria-labelledby="{uid}-when">
+          <section class="au-card" aria-labelledby="{uid}-when">
             <h2 id="{uid}-when"><Icon icon={mdiPlayCircleOutline} size="18" aria-hidden />{$t('automation_when')}</h2>
             <select
               aria-label={$t('automation_when')}
@@ -400,70 +266,47 @@
                 <option value={trigger}>{automationTriggerLabel(trigger, $t)}</option>
               {/each}
             </select>
-            {#if showSchedule && capabilities}
+            {#if scheduled && capabilities}
               <WorkflowAutomation
                 {draft}
                 timezone={capabilities.timezone}
-                nextRunAt={dirty ? null : workflow?.nextRunAt}
+                nextRunAt={dirty ? null : stored?.nextRunAt}
                 part="schedule"
                 onChange={update}
               />
+            {:else if scheduled && capabilitiesFailed}
+              <InlineError
+                compact
+                message={$t('automation_settings_failed')}
+                onRetry={loadCapabilities}
+                retrying={capabilitiesLoading}
+              />
+            {/if}
+            {#if draft.schedule && draft.trigger !== 'Schedule'}
+              <Button onclick={() => update({ ...draft, schedule: null })}>{$t('automation_remove_schedule')}</Button>
             {/if}
           </section>
         </li>
 
         {#if !isEvent}
-          <li>
-            <section class="card" aria-labelledby="{uid}-which">
-              <h2 id="{uid}-which">
-                <Icon icon={mdiFilterOutline} size="18" aria-hidden />{$t('automation_which_photos')}
-              </h2>
-              <div class="chips">
-                {#each parts.conditions as condition (condition.index)}{@render conditionStep(condition)}{/each}
-                {@render conditionChips(whichFields)}
-                {#if rolling}
-                  <Chip
-                    label={$t('automation_taken_last_days', { values: { days: rolling.days } })}
-                    removeLabel={$t('automation_remove_condition', {
-                      values: { name: $t('automation_taken_last_days', { values: { days: rolling.days } }) },
-                    })}
-                    onRemove={() => removeSource('rollingDates')}
-                  />
-                {/if}
-                {#if semantic}
-                  {@const label = semantic.query
-                    ? $t('automation_matches_words', { values: { words: semantic.query } })
-                    : $t('frameleaf_workflows.similar_photo')}
-                  <Chip
-                    {label}
-                    removeLabel={$t('automation_remove_condition', { values: { name: label } })}
-                    onRemove={() => removeSource('semantic')}
-                  />
-                {/if}
-                {#if parts.conditions.length === 0 && whichFields.length === 0 && !rolling && !semantic}
-                  <Chip label={$t('automation_every_photo')} />
-                {/if}
-              </div>
-              {@render addCondition('which')}
-            </section>
-          </li>
-
-          <li>
-            <section class="card" aria-labelledby="{uid}-only-if">
-              <div class="label-row">
-                <h2 id="{uid}-only-if"><Icon icon={mdiCompare} size="18" aria-hidden />{$t('automation_only_if')}</h2>
-                <span class="muted">{$t('automation_optional')}</span>
-              </div>
-              {#if onlyIf.length > 0}<div class="chips">{@render conditionChips(onlyIf)}</div>{/if}
-              {@render addCondition('onlyIf')}
-            </section>
-          </li>
+          <AutomationConditions
+            {draft}
+            {methods}
+            {problems}
+            timezone={capabilities?.timezone ?? null}
+            loadFailed={capabilitiesFailed}
+            retrying={capabilitiesLoading}
+            onRetry={loadCapabilities}
+            onChange={update}
+          />
         {/if}
 
         <li>
-          <section class="card" aria-labelledby="{uid}-do">
+          <section class="au-card" aria-labelledby="{uid}-do">
             <h2 id="{uid}-do"><Icon icon={mdiCheckCircleOutline} size="18" aria-hidden />{$t('automation_do_this')}</h2>
-            {#each actionProblems as problem, i (i)}<p class="problem">{problem.message}</p>{/each}
+            {#each actionProblems as problem, i (i)}
+              <p class={unavailable(problem) ? 'au-warning' : 'au-problem'}>{problem.message}</p>
+            {/each}
             {@render actions?.({ draft, onChange: update })}
           </section>
         </li>
@@ -527,47 +370,6 @@
     padding: 0;
     list-style: none;
   }
-  .card {
-    display: grid;
-    gap: var(--fl-space-3);
-    padding: var(--fl-space-4) var(--fl-space-5);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
-    background: var(--fl-panel);
-  }
-  h2 {
-    display: flex;
-    align-items: center;
-    gap: var(--fl-space-2);
-    margin: 0;
-    color: var(--fl-muted);
-    font-size: var(--fl-font-micro);
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-  .label-row,
-  .foot,
-  .step {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--fl-space-2);
-  }
-  .foot {
-    justify-content: space-between;
-    gap: var(--fl-space-3);
-  }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--fl-space-2);
-  }
-  .muted {
-    color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-  }
   select {
     width: 100%;
     min-height: var(--fl-control-target);
@@ -578,36 +380,16 @@
     color: var(--fl-text);
     font: inherit;
   }
-  .link {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--fl-space-1);
-    min-height: var(--fl-control-height);
-    padding: 0 var(--fl-space-2);
-    border: 0;
-    border-radius: var(--fl-radius-control);
-    background: none;
-    color: var(--fl-accent);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .link:hover,
-  .link[aria-pressed='true'] {
-    background: var(--fl-accent-soft);
-  }
-  .problem {
-    margin: 0;
-    color: var(--fl-danger-text);
-    font-size: var(--fl-font-small);
+  /* a button is as wide as its words, not the card */
+  .au-card > :global(button) {
+    justify-self: start;
   }
   .preview {
     position: sticky;
     top: 0;
   }
   .name:focus-visible,
-  select:focus-visible,
-  .link:focus-visible {
+  select:focus-visible {
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);
   }
