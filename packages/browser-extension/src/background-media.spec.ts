@@ -155,6 +155,9 @@ beforeEach(async () => {
     alarms: { create: vi.fn().mockResolvedValue(undefined), onAlarm: event() },
     commands: { onCommand: event() },
     action: {
+      onClicked: event(),
+      setPopup: vi.fn().mockResolvedValue(undefined),
+      openPopup: vi.fn().mockResolvedValue(undefined),
       setBadgeText: vi.fn().mockResolvedValue(undefined),
       setBadgeBackgroundColor: vi.fn().mockResolvedValue(undefined),
       setTitle: vi.fn().mockResolvedValue(undefined),
@@ -991,5 +994,63 @@ describe('media downloads from the popup (FL-1427)', () => {
       // not yet confirmed by the Library, so it can still be withdrawn
       expect.objectContaining({ kind: 'subscription', canCancel: true }),
     ]);
+  });
+});
+
+describe('one click on the toolbar button', () => {
+  const click = async (times = 1) => {
+    const listener = vi.mocked(chrome.action.onClicked.addListener).mock
+      .calls[0][0] as (tab: unknown) => void;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      for (let index = 0; index < times; index++) listener(tab);
+      await vi.advanceTimersByTimeAsync(5000);
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  const queued = async () => {
+    const reply = await handleMessage({ type: 'queue' }, popup);
+    return reply.ok ? (reply.queue?.items ?? []) : [];
+  };
+  const withCreator = (state: string) =>
+    json({ ...operation(state), creator: 'Someone', creatorId: '@someone' });
+  beforeEach(() => {
+    signedIn('media');
+    tab = { id: 7, url: 'https://www.youtube.com/watch?v=1', title: 'A clip' };
+    media['POST /api/media-imports/inspect'] = () => withCreator('inspecting');
+    media[`GET /api/media-imports/${INSPECTION}`] = () => withCreator('ready');
+  });
+
+  it('downloads the video once your Library has looked, without opening the window', async () => {
+    await click();
+    expect(await queued()).toEqual([
+      expect.objectContaining({ kind: 'media', label: 'A clip' }),
+    ]);
+    expect(chrome.action.openPopup).not.toHaveBeenCalled();
+  });
+  it('two quick clicks open the window and download nothing', async () => {
+    await click(2);
+    expect(chrome.action.openPopup).toHaveBeenCalledOnce();
+    expect(mediaCalls()).toEqual([]);
+    expect(await queued()).toEqual([]);
+  });
+  it('opens the window instead when it has to ask: no creator to file under, or any other site', async () => {
+    media[`GET /api/media-imports/${INSPECTION}`] = () =>
+      json(operation('ready'));
+    await click();
+    expect(chrome.action.openPopup).toHaveBeenCalledOnce();
+    tab = { id: 7, url: 'https://news.example/story', title: 'A story' };
+    await click();
+    expect(chrome.action.openPopup).toHaveBeenCalledTimes(2);
+    expect(await queued()).toEqual([]);
+  });
+  it('“Ask before downloading” hands every click back to the window', async () => {
+    await handleMessage({ type: 'ask-first', on: true }, popup);
+    expect(chrome.action.setPopup).toHaveBeenLastCalledWith({
+      popup: 'popup.html',
+    });
+    await handleMessage({ type: 'ask-first', on: false }, popup);
+    expect(chrome.action.setPopup).toHaveBeenLastCalledWith({ popup: '' });
   });
 });

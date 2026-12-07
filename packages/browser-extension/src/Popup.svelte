@@ -12,6 +12,7 @@
   import { pageChoice } from "./media-panel";
   import {
     activeTabAddress,
+    holdToolbarWindow,
     openOptions,
     sendRequest,
     watchConnection,
@@ -108,6 +109,7 @@
     else if (reply.connection?.status !== "needs-attention") error = "";
   }
   onMount(() => {
+    const release = holdToolbarWindow();
     const stop = watchConnection(() => {
       void loadSignIn();
       void sendRequest({ type: "status" })
@@ -139,7 +141,10 @@
         if (connection) allowLocalhost = connection.binding.origin.startsWith("http:");
         loading = false;
       });
-    return stop;
+    return () => {
+      stop();
+      release();
+    };
   });
   async function tabKey(event: KeyboardEvent, index: number) {
     const keys: Record<string, number> = {

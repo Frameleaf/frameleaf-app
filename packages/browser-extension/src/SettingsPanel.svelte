@@ -10,7 +10,7 @@
   import { sendRequest } from "./platform";
   import { hostOf } from "./sign-in-words";
   import { shortcutWords } from "./shortcuts";
-  import type { ConnectionStatus } from "./settings";
+  import { askFirst, type ConnectionStatus } from "./settings";
 
   let {
     connection,
@@ -39,6 +39,21 @@
       .then((commands) => (shortcuts = shortcutWords(commands)))
       .catch(() => {});
   });
+  /** Off: one click on the toolbar button saves; on: every click opens the window first. */
+  let ask = $state(false);
+  $effect(() => {
+    void askFirst()
+      .then((on) => (ask = on))
+      .catch(() => {});
+  });
+  async function setAsk(on: boolean) {
+    ask = on;
+    const reply = await sendRequest({ type: "ask-first", on }).catch(() => null);
+    if (!reply?.ok) {
+      ask = !on;
+      error = reply?.error ?? "Could not change that. Try again.";
+    }
+  }
   function changeShortcuts() {
     void chrome.tabs.create({
       url: `${browser === "Edge" ? "edge" : "chrome"}://extensions/shortcuts`,
@@ -113,6 +128,22 @@
       >
     </div>
   </div>
+  <label class="switch">
+    <span>
+      <strong>Ask before downloading</strong>
+      <small
+        >When off, one click on the toolbar button saves the video, post or
+        channel you’re on. Click twice quickly to choose first.</small
+      >
+    </span>
+    <input
+      type="checkbox"
+      role="switch"
+      checked={ask}
+      disabled={working}
+      onchange={(event) => void setAsk(event.currentTarget.checked)}
+    />
+  </label>
   <LocalSwitch bind:checked={allowLocalhost} disabled={working} />
   <p class="hint">
     {#if signedIn}

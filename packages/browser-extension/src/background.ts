@@ -27,6 +27,9 @@ import type { ServerBinding } from './api';
 import type { QueueItem, QueueProgress } from './platform';
 import { LibraryFailure } from './media-api';
 import { handleMedia, registerMediaWatch } from './media-background';
+import { mediaUrl } from './media-discovery';
+import { pageChoice } from './media-panel';
+import { autoRequest, ToolbarClicks } from './toolbar';
 import {
   listMediaReceipts,
   mediaReceiptDone,
@@ -85,6 +88,8 @@ import {
 import {
   accessFor,
   addPendingRemoval,
+  askFirst,
+  setAskFirst,
   connectionStatus,
   pendingRemovals,
   setPendingRemovals,
@@ -305,7 +310,7 @@ async function queueProgress(): Promise<QueueProgress> {
   };
 }
 /** FL-1427: the Media tab. Never queued behind other messages: the Library may take a while. */
-async function runMedia(message: { type: string }): Promise<ExtensionReply> {
+async function runMedia(message: { type: string; [key: string]: unknown }): Promise<ExtensionReply> {
   let current: Awaited<ReturnType<typeof connectionStatus>> = null;
   try {
     current = await connectionStatus();
@@ -660,6 +665,12 @@ export function handleMessage(
           };
         case 'dismiss-notice':
           await setSignInNotice(null);
+          break;
+        case 'ask-first':
+          if (!('on' in message) || typeof message.on !== 'boolean')
+            throw new Error();
+          await setAskFirst(message.on);
+          await applyToolbar();
           break;
         case 'queue': {
           const queue = await queueProgress();
@@ -1255,6 +1266,107 @@ function updateBadge() {
     .catch(() => {});
 }
 onDeliverySettled(updateBadge);
+
+/**
+ * The toolbar button. With "Ask before downloading" on, or while the window is open, a click is the
+ * browser's own: it opens or closes the window. Otherwise clicks come here (see toolbar.ts).
+ */
+let windowsOpen = 0;
+async function applyToolbar() {
+  const ask = await askFirst().catch(() => true);
+  await chrome.action.setPopup?.({
+    popup: ask || windowsOpen > 0 ? 'popup.html' : '',
+  });
+}
+/** Opens the window on the tab that was clicked. */
+async function openWindow(tab: chrome.tabs.Tab) {
+  await chrome.action.setPopup({ popup: 'popup.html' });
+  try {
+    const [active] = await chrome.tabs.query({
+      active: true,
+      windowId: tab.windowId,
+    });
+    // the window is about the tab in front: it is never opened over another page
+    if (active?.id !== tab.id) throw new Error();
+    await chrome.action.openPopup({ windowId: tab.windowId });
+  } catch {
+    // It could not be shown (you moved on). The button now opens the window, and says it needs you.
+    await chrome.action.setBadgeText({ text: '!' });
+    await chrome.action.setTitle({
+      title: 'Save to Frameleaf · click to finish saving',
+    });
+  }
+}
+const AUTO_WAIT_MS = 2 * 60 * 1000;
+/** One click: what the page is gets saved, or the window opens to ask. */
+async function autoSave(tab: chrome.tabs.Tab, stopped: () => boolean) {
+  let asked = false;
+  const ask = async () => {
+    if (stopped()) return;
+    asked = true;
+    await openWindow(tab);
+  };
+  const choice = pageChoice(tab.url);
+  // Any other site always asks which files, and where they go.
+  if (choice.kind === 'other') return ask();
+  const state = await runMedia({ type: 'media-state' });
+  if (
+    !state.ok ||
+    !state.media?.capability?.available ||
+    state.media.granted === false ||
+    state.media.page?.url !== mediaUrl(tab.url)?.href
+  )
+    return ask();
+  try {
+    await chrome.action.setBadgeText({ text: '…' });
+    let reply = await runMedia({
+      type: 'media-inspect',
+      mode: choice.kind === 'follow' ? 'subscribe' : 'page',
+    });
+    const until = Date.now() + AUTO_WAIT_MS;
+    while (
+      reply.ok &&
+      reply.media?.operation?.state === 'inspecting' &&
+      !stopped() &&
+      Date.now() < until
+    ) {
+      const { id } = reply.media.operation;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      reply = await runMedia({ type: 'media-poll', id });
+    }
+    // A second click opened the window, which carries on with this same check.
+    if (stopped()) return;
+    const request =
+      reply.ok && reply.media?.operation
+        ? autoRequest(tab.url, tab.title, reply.media.operation)
+        : null;
+    // Anything unsure asks: a site that wants your sign-in shows its Connect row there.
+    if (!request || stopped() || !(await runMedia(request)).ok) await ask();
+  } finally {
+    // the window's own closing puts the badge back; otherwise the "…" goes now
+    if (!asked) updateBadge();
+  }
+}
+const toolbarClicks = new ToolbarClicks<chrome.tabs.Tab>(
+  autoSave,
+  (tab) => void openWindow(tab),
+);
+chrome.action.onClicked?.addListener((tab) => toolbarClicks.click(tab));
+chrome.runtime.onConnect?.addListener((port) => {
+  if (
+    port.name !== 'popup' ||
+    !port.sender ||
+    !trustedSender(port.sender, ['/popup.html'])
+  )
+    return;
+  windowsOpen++;
+  void applyToolbar();
+  port.onDisconnect.addListener(() => {
+    windowsOpen--;
+    void applyToolbar();
+    updateBadge();
+  });
+});
 chrome.commands.onCommand.addListener((command) => {
   void handleCommand(command).catch(() => {});
 });
@@ -1271,6 +1383,7 @@ registerBackground(
   async () => {
     await initializeStorage();
     await ensureDeliveryAlarm();
+    await applyToolbar();
     wake();
     await initializeCaptureMenus();
   },
