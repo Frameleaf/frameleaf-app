@@ -1254,6 +1254,18 @@ where
   and "library"."ownerId" = $2::uuid
   and "library"."deletedAt" is null
 
+-- AlbumRepository.getICloudSharedAlbums
+SELECT
+  a."albumId",
+  a.source ->> 'sharedCollection' AS shared
+FROM
+  icloud_album a
+  JOIN icloud_connection c ON c.id = a."connectionId"
+WHERE
+  a."albumId" = ANY ($1::uuid[])
+  AND c."ownerId" = $2::uuid
+  AND a.source ->> 'sharedCollection' IN ('made', 'joined', 'ended')
+
 -- AlbumRepository.isCoverFollowingNewest
 SELECT
   "albumId"

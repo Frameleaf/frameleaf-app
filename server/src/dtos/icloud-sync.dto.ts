@@ -277,7 +277,18 @@ export class ICloudInventoryResponseDto extends createZodDto(
         }),
       ),
       albums: z.array(
-        z.object({ id: z.string(), libraryId: z.string(), name: z.string(), parentId: z.string().nullable() }),
+        z.object({
+          id: z.string(),
+          libraryId: z.string(),
+          name: z.string(),
+          parentId: z.string().nullable(),
+          shared: z
+            .string()
+            .optional()
+            .describe(
+              'FL-1956: present for an iCloud Shared Album: made (you made it), joined (you joined it) or ended (no longer shared in iCloud; kept, no longer synced). Its libraryId is the iCloud key of the album, not a library; choose it in config albums by its id, never by libraryId.',
+            ),
+        }),
       ),
       complete: z.boolean(),
       recent: z

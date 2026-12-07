@@ -114,6 +114,7 @@
     mdiTextBoxCheckOutline,
     mdiTuneVariant,
     mdiAutoFix,
+    mdiCloudOffOutline,
     mdiFolderOutline,
     mdiUpload,
   } from '@mdi/js';
@@ -767,6 +768,18 @@
         {#if album.isSmart}
           <span class="badge-pill"><Icon icon={mdiAutoFix} size="14" />{$t('frameleaf_album_smart_badge')}</span>
         {/if}
+        {#if album.icloudSharedAlbum === 'made' || album.icloudSharedAlbum === 'joined'}
+          <!-- FL-1956: an iCloud Shared Album this account made or joined -->
+          <span
+            class="badge-pill"
+            title="{$t('frameleaf_album_icloud_shared_title')} · {$t(
+              album.icloudSharedAlbum === 'made'
+                ? 'frameleaf_album_icloud_shared_made'
+                : 'frameleaf_album_icloud_shared_joined',
+            )}"
+            data-testid="album-icloud-shared-badge">{$t('frameleaf_album_icloud_shared')}</span
+          >
+        {/if}
         {#if album.folderAlbum}
           <!-- FL-838: an album made from a folder in the viewer's library, kept in step with it. -->
           <span class="badge-pill" title={$t('frameleaf_album_folder_mark')} data-testid="album-folder-badge"
@@ -798,6 +811,12 @@
             onSave={(description) => save({ description }, $t('frameleaf_album_description_saved'))}
           />{/if}
 
+        {#if album.icloudSharedAlbum === 'ended'}
+          <p class="rule-row folder-note" role="note" data-testid="album-icloud-shared-ended">
+            <Icon icon={mdiCloudOffOutline} size="16" />
+            <span class="muted">{$t('frameleaf_album_icloud_shared_ended_note')}</span>
+          </p>
+        {/if}
         {#if album.folderAlbum}
           <p class="rule-row folder-note">
             <span class="muted"

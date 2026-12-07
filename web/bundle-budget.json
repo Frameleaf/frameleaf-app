@@ -21,7 +21,7 @@
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 669183,
     "/(user)/people": 713828,
     "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 917319,
-    "/(user)/people/manage": 676271,
+    "/(user)/people/manage": 689849,
     "/(user)/pets": 694221,
     "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 888777,
     "/(user)/photography": 798025,
@@ -520,6 +520,17 @@
       "removed": 0,
       "routes": {
         "/(user)/sharing": 14944
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 13578,
+      "date": "2026-12-06",
+      "raised": 1,
+      "reason": "FL-1956: Shared Album label and strings in the shared album chunk",
+      "removed": 0,
+      "routes": {
+        "/(user)/people/manage": 13578
       }
     }
   ]

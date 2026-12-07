@@ -334,8 +334,9 @@ export class ICloudAlbumRepository {
       }
     }
   }
+  // FL-1956: a Shared Album is no library, so a choice of libraries never leaves it out; a choice of albums can
   private selected(config: ICloudConfig) {
-    return sql`(${config.libraries.length === 0} OR s."libraryKey"=ANY(${config.libraries}::text[]))
+    return sql`(${config.libraries.length === 0} OR s."libraryKey"=ANY(${config.libraries}::text[]) OR s.source ? 'sharedCollection')
       AND (${config.albums.length === 0} OR (s."libraryKey" || ':' || s."sourceId")=ANY(${config.albums}::text[])
         OR coalesce((s.source->>'isFolder')::boolean,false))`;
   }
@@ -427,7 +428,7 @@ export class ICloudAlbumRepository {
           AND coalesce((r.source->>'current')::boolean,true)
           AND r.role='original' AND r.status IN ('committed','finalized','reused') ORDER BY r."updatedAt" DESC,r.id LIMIT 1) r ON true
       WHERE m."connectionId"=${connectionId}::uuid
-        AND (${config.libraries.length === 0} OR m."libraryKey"=ANY(${config.libraries}::text[]))
+        AND (${config.libraries.length === 0} OR m."libraryKey"=ANY(${config.libraries}::text[]) OR s.source ? 'sharedCollection')
         AND (${config.albums.length === 0} OR (m."libraryKey" || ':' || m."sourceAlbumId")=ANY(${config.albums}::text[]))
         AND NOT coalesce((s.source#>>'{_sync,suppressed}')::boolean,false)
         AND EXISTS(SELECT 1 FROM album a JOIN album_user u ON u."albumId"=a.id WHERE a.id=s."albumId" AND a."deletedAt" IS NULL
