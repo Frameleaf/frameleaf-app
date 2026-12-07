@@ -753,6 +753,18 @@ export class MediaImportRepository {
           .where('postId', '=', item.entry.postId)
           .where('mediaCreatorId', 'is', null)
           .execute();
+      // FL-1966: a video a channel check already saved joins the playlist it is now saved from.
+      // ponytail: one list per saved item; a second list needs its own source row if that matters
+      const { playlistId, playlistTitle, playlistIndex, playlistCount } = mediaEntryDetails(item.entry);
+      if (playlistId)
+        await tx
+          .updateTable('asset_source')
+          .set({ playlistId, playlistTitle, playlistIndex, playlistCount })
+          .where('assetId', '=', existing.id)
+          .where('provider', '=', item.entry.provider)
+          .where('postId', '=', item.entry.postId)
+          .where((eb) => eb.or([eb('playlistId', 'is', null), eb('playlistId', '=', playlistId)]))
+          .execute();
       await tx
         .updateTable('media_import_item')
         .set({ assetId: existing.id, state: 'saved', error: null, updatedAt: new Date() })
