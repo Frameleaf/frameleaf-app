@@ -1,5 +1,4 @@
 import {
-  PluginTemplateBlankKind,
   WorkflowTrigger,
   type PluginTemplateResponseDto,
   type TagResponseDto,
@@ -24,11 +23,11 @@ const homeTag: PluginTemplateResponseDto = {
   blanks: [
     {
       key: 'place',
-      kind: PluginTemplateBlankKind.Place,
+      kind: 'place',
       label: 'Your home place',
       path: 'source.filter.namedPlaceIds.any',
     },
-    { key: 'tag', kind: PluginTemplateBlankKind.Tag, label: 'Tag to add', path: 'steps.0.config.tags' },
+    { key: 'tag', kind: 'tag', label: 'Tag to add', path: 'steps.0.config.tags' },
   ],
 };
 
@@ -40,9 +39,7 @@ const portfolio: PluginTemplateResponseDto = {
   uiHints: [],
   source: { filter: { rating: { eq: 5 } } },
   steps: [{ method: 'core#assetAddToAlbums', config: { albumName: 'Portfolio', albumIds: [] } }],
-  blanks: [
-    { key: 'camera', kind: PluginTemplateBlankKind.Text, label: 'Camera model', path: 'source.filter.model.like' },
-  ],
+  blanks: [{ key: 'camera', kind: 'text', label: 'Camera model', path: 'source.filter.model.like' }],
 };
 
 const tag = (id: string, value: string): TagResponseDto => ({
@@ -188,6 +185,42 @@ describe('AutomationBlanks', () => {
 
     await fireEvent.submit(field.closest('form')!);
     await waitFor(() => expect(onContinue).toHaveBeenCalledWith({ camera: 'X-T5' }));
+  });
+
+  it('asks for a blank of a kind it does not know as text (FL-1970)', async () => {
+    const onContinue = vi.fn();
+    renderWithTooltips(AutomationBlanks, {
+      template: {
+        ...portfolio,
+        blanks: [{ key: 'lens', kind: 'lens', label: 'Lens name', path: 'source.filter.lensModel.like' }],
+      },
+      title: 'Five stars to the portfolio',
+      onContinue,
+      onCancel: vi.fn(),
+    });
+
+    const field = screen.getByRole('textbox', { name: 'Lens name' });
+    await fireEvent.input(field, { target: { value: '35mm' } });
+    await fireEvent.click(screen.getByRole('button', { name: en.automation_template_blanks_continue }));
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith({ lens: '35mm' }));
+  });
+
+  it('shows the person blank’s own label above the person picker (FL-1970)', async () => {
+    sdkMock.getPeoplePicker.mockResolvedValue({ people: [], hasNextPage: false } as never);
+    renderWithTooltips(AutomationBlanks, {
+      template: {
+        ...portfolio,
+        blanks: [{ key: 'who', kind: 'person', label: 'Who is in them', path: 'source.filter.personIds.any' }],
+      },
+      title: 'Five stars to the portfolio',
+      onContinue: vi.fn(),
+      onCancel: vi.fn(),
+    });
+
+    const label = screen.getByText('Who is in them');
+    expect(label).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Who is in them' })).toBeInTheDocument();
+    await waitFor(() => expect(sdkMock.getPeoplePicker).toHaveBeenCalled());
   });
 
   it('closes on Cancel without answers', async () => {

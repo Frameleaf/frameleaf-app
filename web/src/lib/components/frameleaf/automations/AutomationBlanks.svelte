@@ -10,14 +10,9 @@
   import Picker from '$lib/components/frameleaf/Picker.svelte';
   import PersonPicker from '$lib/components/frameleaf/people/PersonPicker.svelte';
   import type { ComboBoxOption } from '$lib/components/shared-components/Combobox.svelte';
-  import { blanksAnswered, templateBlankLabel } from '$lib/frameleaf/automations';
+  import { blankInputKind, blanksAnswered, templateBlankLabel, type BlankInputKind } from '$lib/frameleaf/automations';
   import { searchWorkflowReferences, type WorkflowReferenceKind } from '$lib/frameleaf/workflow-references';
-  import {
-    getUserPlaces,
-    PluginTemplateBlankKind,
-    type PluginTemplateBlankDto,
-    type PluginTemplateResponseDto,
-  } from '@frameleaf/sdk';
+  import { getUserPlaces, type PluginTemplateBlankDto, type PluginTemplateResponseDto } from '@frameleaf/sdk';
   import { onDestroy, onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -52,9 +47,9 @@
   const aborts = new Map<string, AbortController>();
   let fields = $state<HTMLElement>();
 
-  const REFERENCE_KINDS: Partial<Record<PluginTemplateBlankKind, WorkflowReferenceKind>> = {
-    [PluginTemplateBlankKind.Tag]: 'TagId',
-    [PluginTemplateBlankKind.Album]: 'AlbumId',
+  const REFERENCE_KINDS: Partial<Record<BlankInputKind, WorkflowReferenceKind>> = {
+    tag: 'TagId',
+    album: 'AlbumId',
   };
 
   const labelOf = (blank: PluginTemplateBlankDto) => templateBlankLabel(template, blank, $t);
@@ -128,7 +123,7 @@
   };
 
   onMount(async () => {
-    if (blanks.some((blank) => blank.kind === PluginTemplateBlankKind.Place)) {
+    if (blanks.some((blank) => blankInputKind(blank.kind) === 'place')) {
       void loadPlaces();
     }
     // the first blank's field takes the cursor as the dialog opens; a picker opens its list with it
@@ -178,9 +173,12 @@
     <div class="fields" bind:this={fields}>
       {#each blanks as blank (blank.key)}
         {@const label = labelOf(blank)}
-        {@const reference = REFERENCE_KINDS[blank.kind]}
+        {@const kind = blankInputKind(blank.kind)}
+        {@const reference = REFERENCE_KINDS[kind]}
         <div class="field">
-          {#if blank.kind === PluginTemplateBlankKind.Person}
+          {#if kind === 'person'}
+            <!-- the picker is a group named by the label; the label is shown too, as the other blanks' are -->
+            <span class="label" aria-hidden="true">{label}</span>
             <PersonPicker {label} selectedId={chosen(blank)} onPick={(person) => answer(blank, [person.id])} />
           {:else if reference}
             {@const options = withPicked(blank, matches[blank.key] ?? [])}
@@ -192,7 +190,7 @@
               onSearch={(query) => search(blank, reference, query)}
               onSelect={(option) => pick(blank, option)}
             />
-          {:else if blank.kind === PluginTemplateBlankKind.Place}
+          {:else if kind === 'place'}
             <Picker
               {label}
               placeholder={$t('automation_template_blanks_choose')}
@@ -255,6 +253,12 @@
   }
   .field label {
     font-weight: 600;
+  }
+  /* as the album, tag and place pickers label themselves */
+  .field .label {
+    color: var(--fl-text);
+    font-size: var(--fl-font-small);
+    font-weight: 500;
   }
   .field input {
     box-sizing: border-box;

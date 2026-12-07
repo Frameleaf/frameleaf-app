@@ -18770,7 +18770,8 @@ export type PluginResponseDto = {
 export type PluginTemplateBlankDto = {
     /** Blank key (unique within the template) */
     key: string;
-    kind: PluginTemplateBlankKind;
+    /** What the person chooses: person, album, tag or place (a list of ids), or text. Treat any other value as text */
+    kind: string;
     /** What to ask, in plain words */
     label: string;
     /** Where the answer goes: a dotted path into source.filter or steps.<index>.config, for example steps.1.config.albumIds. Ids are written as a list, text as text */
@@ -18811,8 +18812,8 @@ export type PluginTemplateSuggestDto = {
 export type LegacyPluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories */
-    categories?: PluginTemplateCategory[];
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    categories?: string[];
     /** Template description */
     description: string;
     /** Icon, as an @mdi/js export name such as mdiImageAlbum */
@@ -24241,8 +24242,8 @@ export type WorkflowEventTriggerResponseDto = {
 export type PluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories */
-    categories?: PluginTemplateCategory[];
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    categories?: string[];
     /** Template description */
     description: string;
     /** Icon, as an @mdi/js export name such as mdiImageAlbum */
@@ -51779,24 +51780,6 @@ export enum WorkflowTrigger {
     Schedule = "Schedule",
     AssetMetadataExtraction = "AssetMetadataExtraction",
     AssetTagged = "AssetTagged"
-}
-export enum PluginTemplateBlankKind {
-    Person = "person",
-    Album = "album",
-    Tag = "tag",
-    Place = "place",
-    Text = "text"
-}
-export enum PluginTemplateCategory {
-    Tidy = "tidy",
-    People = "people",
-    Sharing = "sharing",
-    Documents = "documents",
-    Travel = "travel",
-    Video = "video",
-    Memories = "memories",
-    Work = "work",
-    Safety = "safety"
 }
 export enum ImageEnrichmentFilter {
     Nsfw = "nsfw",

@@ -130922,9 +130922,9 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
             "items": {
-              "$ref": "#/components/schemas/PluginTemplateCategory"
+              "type": "string"
             },
             "type": "array"
           },
@@ -167115,7 +167115,8 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/PluginTemplateBlankKind"
+            "description": "What the person chooses: person, album, tag or place (a list of ids), or text. Treat any other value as text",
+            "type": "string"
           },
           "label": {
             "description": "What to ask, in plain words",
@@ -167136,32 +167137,6 @@
         ],
         "type": "object"
       },
-      "PluginTemplateBlankKind": {
-        "description": "What the person chooses: a person, album, tag or named place (a list of ids), or text",
-        "enum": [
-          "person",
-          "album",
-          "tag",
-          "place",
-          "text"
-        ],
-        "type": "string"
-      },
-      "PluginTemplateCategory": {
-        "description": "Gallery category",
-        "enum": [
-          "tidy",
-          "people",
-          "sharing",
-          "documents",
-          "travel",
-          "video",
-          "memories",
-          "work",
-          "safety"
-        ],
-        "type": "string"
-      },
       "PluginTemplateResponseDto": {
         "properties": {
           "blanks": {
@@ -167172,9 +167147,9 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
             "items": {
-              "$ref": "#/components/schemas/PluginTemplateCategory"
+              "type": "string"
             },
             "type": "array"
           },

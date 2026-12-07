@@ -1,6 +1,4 @@
 import {
-  PluginTemplateBlankKind,
-  PluginTemplateCategory,
   WorkflowTrigger,
   WorkflowType,
   type PluginMethodResponseDto,
@@ -250,7 +248,7 @@ const template = (overrides: Partial<PluginTemplateResponseDto> = {}): PluginTem
   description: 'File name starts with IMG-WA',
   trigger: WorkflowTrigger.AssetCreate,
   uiHints: [],
-  categories: [PluginTemplateCategory.Tidy],
+  categories: ['tidy'],
   steps: [{ method: 'core#assetArchive', config: {}, enabled: true }],
   ...overrides,
 });
@@ -297,13 +295,13 @@ describe('filterTemplates', () => {
     key: 'immich-plugin-core#short-clips',
     title: 'Archive accidental clips',
     description: 'Video shorter than 2 seconds',
-    categories: [PluginTemplateCategory.Video, PluginTemplateCategory.Tidy],
+    categories: ['video', 'tidy'],
   });
   const drone = template({
     key: 'immich-plugin-core#drone',
     title: 'Drone footage',
     description: 'Camera make DJI',
-    categories: [PluginTemplateCategory.Video, PluginTemplateCategory.Travel],
+    categories: ['video', 'travel'],
   });
   const legacy = template({
     key: 'immich-plugin-core#old',
@@ -375,8 +373,8 @@ describe('draftFromTemplate', () => {
       { method: 'core#assetAddToAlbums', config: { albumIds: [] }, enabled: false },
     ],
     blanks: [
-      { key: 'person', kind: PluginTemplateBlankKind.Person, label: 'Who', path: 'source.filter.personIds' },
-      { key: 'album', kind: PluginTemplateBlankKind.Album, label: 'Album', path: 'steps.1.config.albumIds' },
+      { key: 'person', kind: 'person', label: 'Who', path: 'source.filter.personIds' },
+      { key: 'album', kind: 'album', label: 'Album', path: 'steps.1.config.albumIds' },
     ],
   });
 
@@ -406,8 +404,8 @@ describe('draftFromTemplate', () => {
       trigger: WorkflowTrigger.Schedule,
       schedule: { cron: '0 9 * * 0' },
       blanks: [
-        { key: 'place', kind: PluginTemplateBlankKind.Place, label: 'Place', path: 'source.filter.namedPlaceIds.any' },
-        { key: 'url', kind: PluginTemplateBlankKind.Text, label: 'Address', path: 'steps.0.config.url' },
+        { key: 'place', kind: 'place', label: 'Place', path: 'source.filter.namedPlaceIds.any' },
+        { key: 'url', kind: 'text', label: 'Address', path: 'steps.0.config.url' },
       ],
     });
     const draft = draftFromTemplate(home, { place: ['pl1'], url: '  https://example.test/hook ' });
@@ -426,14 +424,13 @@ describe('draftFromTemplate', () => {
   it('refuses a blank left open, and a path that does not resolve', () => {
     expect(() => draftFromTemplate(withBlanks, { person: ['p1'] })).toThrow(TemplateBlankError);
     expect(() => draftFromTemplate(withBlanks, { person: [], album: ['a1'] })).toThrow(TemplateBlankError);
-    const blank = (path: string) =>
-      template({ blanks: [{ key: 'x', kind: PluginTemplateBlankKind.Text, label: 'X', path }] });
+    const blank = (path: string) => template({ blanks: [{ key: 'x', kind: 'text', label: 'X', path }] });
     expect(() => draftFromTemplate(blank('steps.3.config.url'), { x: 'a' })).toThrow(TemplateBlankError);
     expect(() => draftFromTemplate(blank('steps.0.config.__proto__.x'), { x: 'a' })).toThrow(TemplateBlankError);
     expect(() => draftFromTemplate(blank('name'), { x: 'a' })).toThrow(TemplateBlankError);
     const inTheWay = template({
       source: { filter: { model: 'X-T5' } as never },
-      blanks: [{ key: 'x', kind: PluginTemplateBlankKind.Text, label: 'X', path: 'source.filter.model.like' }],
+      blanks: [{ key: 'x', kind: 'text', label: 'X', path: 'source.filter.model.like' }],
     });
     expect(() => draftFromTemplate(inTheWay, { x: 'a' })).toThrow(TemplateBlankError);
   });
@@ -443,7 +440,7 @@ describe('draftFromTemplate', () => {
     expect(blanksAnswered(withBlanks, { person: ['p1'] })).toBe(false);
     expect(blanksAnswered(withBlanks, { person: ['p1'], album: ['a1'] })).toBe(true);
     const text = template({
-      blanks: [{ key: 'x', kind: PluginTemplateBlankKind.Text, label: 'X', path: 'steps.0.config.url' }],
+      blanks: [{ key: 'x', kind: 'text', label: 'X', path: 'steps.0.config.url' }],
     });
     expect(blanksAnswered(text, { x: '   ' })).toBe(false);
     expect(blanksAnswered(text, { x: 'X-T5' })).toBe(true);

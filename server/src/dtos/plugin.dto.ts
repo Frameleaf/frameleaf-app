@@ -104,8 +104,20 @@ export const PluginTemplateBlankSchema = z
         'Where the answer goes: a dotted path into source.filter or steps.<index>.config, for example steps.1.config.albumIds. Ids are written as a list, text as text',
       ),
   })
-  .meta({ id: 'PluginTemplateBlankDto' });
+  .meta({ id: 'PluginManifestTemplateBlankDto' });
 export type PluginTemplateBlank = z.infer<typeof PluginTemplateBlankSchema>;
+
+/**
+ * FL-1970: in responses the category and blank kind are plain text, not closed lists, so a later value
+ * does not break a client that reads them strictly; the manifest still checks them against the lists.
+ */
+const PluginTemplateBlankResponseSchema = PluginTemplateBlankSchema.extend({
+  kind: z
+    .string()
+    .describe(
+      'What the person chooses: person, album, tag or place (a list of ids), or text. Treat any other value as text',
+    ),
+}).meta({ id: 'PluginTemplateBlankDto' });
 
 export const PluginTemplateSuggestSchema = z
   .object({
@@ -136,6 +148,14 @@ export const PluginTemplateResponseSchema = z
     steps: z.array(PluginTemplateStepResponseSchema).describe('Workflow steps'),
     uiHints: z.array(z.string()).describe('Ui hints, for example "smart-album"'),
     ...pluginTemplateGalleryShape,
+    categories: z
+      .array(z.string())
+      .optional()
+      .describe(`Gallery categories, such as ${PLUGIN_TEMPLATE_CATEGORIES.join(', ')}; ignore any other value`),
+    blanks: z
+      .array(PluginTemplateBlankResponseSchema)
+      .optional()
+      .describe('What the person must choose before the automation can be turned on'),
   })
   .meta({ id: 'PluginTemplateResponseDto' });
 

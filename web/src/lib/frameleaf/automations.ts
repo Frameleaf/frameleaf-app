@@ -1,6 +1,4 @@
 import {
-  PluginTemplateBlankKind,
-  PluginTemplateCategory,
   type PluginMethodResponseDto,
   type PluginTemplateBlankDto,
   type PluginTemplateResponseDto,
@@ -190,8 +188,22 @@ export function changesLibraryPhotos(draft: WorkflowDraft, methods: PluginMethod
 // ---------------------------------------------------------------------------------------------------
 // Templates (FL-1970)
 
-/** The gallery's category tabs, in the prototype's order (automations-data.mjs `categories`); `all` first. */
-export const TEMPLATE_CATEGORIES = ['all', ...Object.values(PluginTemplateCategory)] as const;
+/**
+ * The gallery's category tabs, in the prototype's order (automations-data.mjs `categories`); `all` first.
+ * The server sends categories as plain text: one not listed here gets no tab, and its template shows under All.
+ */
+export const TEMPLATE_CATEGORIES = [
+  'all',
+  'tidy',
+  'people',
+  'sharing',
+  'documents',
+  'travel',
+  'video',
+  'memories',
+  'work',
+  'safety',
+] as const;
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 
 /** The plugin whose templates are named on their own in translation keys. */
@@ -286,12 +298,14 @@ export function availableTemplates(
   );
 }
 
-const ID_KINDS = new Set<string>([
-  PluginTemplateBlankKind.Person,
-  PluginTemplateBlankKind.Album,
-  PluginTemplateBlankKind.Tag,
-  PluginTemplateBlankKind.Place,
-]);
+/** The blank kinds answered with a list of ids. */
+const ID_BLANK_KINDS = ['person', 'album', 'tag', 'place'] as const;
+const ID_KINDS = new Set<string>(ID_BLANK_KINDS);
+export type BlankInputKind = (typeof ID_BLANK_KINDS)[number] | 'text';
+
+/** How a blank is asked: its own picker for a kind the app knows; any other kind, a later one included, as text. */
+export const blankInputKind = (kind: string): BlankInputKind =>
+  ID_KINDS.has(kind) ? (kind as BlankInputKind) : 'text';
 
 /** Whether a blank has an answer: at least one id for a person, album, tag or place; text that is not empty. */
 export function blankAnswered(blank: Pick<PluginTemplateBlankDto, 'kind'>, value: unknown): boolean {

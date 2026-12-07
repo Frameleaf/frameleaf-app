@@ -1,6 +1,4 @@
 import {
-  PluginTemplateBlankKind,
-  PluginTemplateCategory,
   WorkflowTrigger,
   WorkflowType,
   type PluginMethodResponseDto,
@@ -50,7 +48,7 @@ const template = (overrides: Partial<PluginTemplateResponseDto> = {}): PluginTem
   description: 'Every new photo',
   trigger: WorkflowTrigger.AssetCreate,
   uiHints: [],
-  categories: [PluginTemplateCategory.Tidy],
+  categories: ['tidy'],
   steps: [{ method: 'core#assetArchive', config: {}, enabled: true }],
   ...overrides,
 });
@@ -60,7 +58,7 @@ const many = (count: number) =>
     template({
       key: `third-party#t-${index + 1}`,
       title: `Template ${index + 1}`,
-      categories: index % 2 === 0 ? [PluginTemplateCategory.Video] : [PluginTemplateCategory.Tidy],
+      categories: index % 2 === 0 ? ['video'] : ['tidy'],
     }),
   );
 
@@ -72,11 +70,9 @@ const webhook = template({
   title: 'Tell my home server about new photos',
   description: 'Any photo',
   icon: 'mdiWebhook',
-  categories: [PluginTemplateCategory.Safety, PluginTemplateCategory.Work],
+  categories: ['safety', 'work'],
   steps: [{ method: 'core#webhook', config: { url: '', method: 'POST' } }],
-  blanks: [
-    { key: 'url', kind: PluginTemplateBlankKind.Text, label: 'Web address to send to', path: 'steps.0.config.url' },
-  ],
+  blanks: [{ key: 'url', kind: 'text', label: 'Web address to send to', path: 'steps.0.config.url' }],
 });
 
 const created = (overrides: Partial<WorkflowResponseDto> = {}): WorkflowResponseDto => ({
@@ -159,6 +155,24 @@ describe('AutomationTemplates', () => {
 
     await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } });
     expect(screen.getByText('No templates match “nothing like it”.')).toBeInTheDocument();
+  });
+
+  it('gives a category it does not know no tab, and still shows the template under All (FL-1970)', () => {
+    render(AutomationTemplates, {
+      templates: [
+        template({ categories: ['tidy'] }),
+        template({ key: 'third-party#pets', title: 'Pets', categories: ['pets'] }),
+      ],
+      onChoose: vi.fn(),
+    });
+
+    const tabs = screen.getByRole('tablist', { name: en.automation_template_categories });
+    expect(
+      within(tabs)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent?.trim()),
+    ).toEqual([en.automation_category_all, en.automation_category_tidy]);
+    expect(cards()).toHaveLength(2);
   });
 
   it('lets the list of cards be reached with the keyboard', () => {
