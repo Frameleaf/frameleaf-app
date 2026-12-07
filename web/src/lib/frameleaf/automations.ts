@@ -68,23 +68,52 @@ export function setOnlyIfKeys(draft: WorkflowDraft, keys: string[]): WorkflowDra
   };
 }
 
+/**
+ * After the search conditions change: a field added while "Only if" was being edited joins it, and a
+ * field that is gone leaves it, so removing the last "Only if" condition drops the marker too.
+ * `before` and `after` are the active filter fields either side of the change.
+ */
+export function withOnlyIfChange(
+  draft: WorkflowDraft,
+  before: string[],
+  after: string[],
+  addedToOnlyIf: boolean,
+): WorkflowDraft {
+  const keys = onlyIfKeys(draft).filter((key) => after.includes(key));
+  if (addedToOnlyIf) {
+    keys.push(...after.filter((key) => !before.includes(key) && !keys.includes(key)));
+  }
+  return setOnlyIfKeys(draft, keys);
+}
+
+const triggerLabel = (trigger: string, $t: Translate): string | undefined => {
+  const key = `automation_trigger_${trigger}`;
+  const label = $t(key);
+  return label === key ? undefined : label;
+};
+
+/** What starts an automation, in plain words; a trigger with no words reads "Something else happens". */
+export const automationTriggerLabel = (trigger: string, $t: Translate): string =>
+  triggerLabel(trigger, $t) ?? $t('automation_trigger_other');
+
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** One sentence: when it happens, how many conditions apply, and what it does. */
 export function automationSummary(draft: WorkflowDraft, methods: PluginMethodResponseDto[], $t: Translate): string {
   const { conditions, actions } = automationParts(draft, methods);
-  const triggerKey = `frameleaf_workflows.trigger_${draft.trigger}`;
-  const label = $t(triggerKey);
-  const hasLabel = label !== triggerKey;
+  const label = triggerLabel(draft.trigger, $t);
   const titles = actions.map(({ step }) => {
     const title = findMethod(methods, step.method)?.title;
     return title ? lowerFirst(title) : $t('automation_summary_unavailable_action');
   });
 
   const clauses = [
-    hasLabel
-      ? $t('automation_summary_when', { values: { trigger: lowerFirst(label) } })
-      : $t('automation_summary_when_generic'),
+    // "On a schedule" already says when; every other trigger reads "When a photo or video is added"
+    draft.trigger === 'Schedule' && label
+      ? label
+      : label
+        ? $t('automation_summary_when', { values: { trigger: lowerFirst(label) } })
+        : $t('automation_summary_when_generic'),
   ];
   if (conditions.length > 0) {
     clauses.push($t('automation_summary_matches', { values: { count: conditions.length } }));

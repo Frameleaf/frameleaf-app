@@ -1,5 +1,13 @@
 import { WorkflowType, type PluginMethodResponseDto } from '@frameleaf/sdk';
-import { automationParts, automationSummary, moveAction, onlyIfKeys, setOnlyIfKeys } from '$lib/frameleaf/automations';
+import {
+  automationParts,
+  automationSummary,
+  automationTriggerLabel,
+  moveAction,
+  onlyIfKeys,
+  setOnlyIfKeys,
+  withOnlyIfChange,
+} from '$lib/frameleaf/automations';
 import { draftFromDocument, draftToDocument, emptyDraft, type WorkflowDraft } from '$lib/frameleaf/workflows';
 
 const method = (name: string, title: string, uiHints: string[] = []): PluginMethodResponseDto => ({
@@ -39,8 +47,14 @@ const legacyDocument = {
 
 // a stand-in for svelte-i18n's formatter: known trigger labels, otherwise the key and its values
 const format = (key: string, options?: { values?: Record<string, unknown> }) => {
-  if (key === 'frameleaf_workflows.trigger_AssetCreate') {
-    return 'Photo or video uploaded';
+  const labels: Record<string, string> = {
+    automation_trigger_AssetCreate: 'A photo or video is added',
+    automation_trigger_Schedule: 'On a schedule',
+    automation_trigger_other: 'Something else happens',
+  };
+  const label = labels[key];
+  if (label) {
+    return label;
   }
   return options?.values ? `${key}(${JSON.stringify(options.values)})` : key;
 };
@@ -109,7 +123,7 @@ describe('automationSummary', () => {
       'core#assetFavorite',
     ]);
     const summary = automationSummary(draft, methods, format);
-    expect(summary).toContain('"trigger":"photo or video uploaded"');
+    expect(summary).toContain('"trigger":"a photo or video is added"');
     expect(summary).toContain('"count":2');
     expect(summary).toContain('add it to an album');
     expect(summary).toContain('mark it as a favourite');
@@ -130,5 +144,42 @@ describe('automationSummary', () => {
     const summary = automationSummary(draftWith(['core#assetArchive'], 'SomethingNew'), methods, format);
     expect(summary).toContain('automation_summary_when_generic');
     expect(summary).not.toContain('SomethingNew');
+  });
+});
+
+describe('automationTriggerLabel', () => {
+  it('names a trigger in plain words', () => {
+    expect(automationTriggerLabel('AssetCreate', format)).toBe('A photo or video is added');
+  });
+
+  it('names a trigger it has no words for generically, never by its code', () => {
+    expect(automationTriggerLabel('SomethingNew', format)).toBe('Something else happens');
+  });
+});
+
+describe('automationSummary on a schedule', () => {
+  it('starts with the schedule rather than "When"', () => {
+    const summary = automationSummary(draftWith(['core#assetArchive'], 'Schedule'), methods, format);
+    expect(summary.startsWith('On a schedule, ')).toBe(true);
+  });
+});
+
+describe('withOnlyIfChange', () => {
+  const draft = setOnlyIfKeys(emptyDraft(), ['isFavorite']);
+
+  it('puts a condition added from Only if under Only if', () => {
+    const next = withOnlyIfChange(draft, ['isFavorite'], ['isFavorite', 'rating'], true);
+    expect(onlyIfKeys(next)).toEqual(['isFavorite', 'rating']);
+  });
+
+  it('leaves a condition added from Which photos under Which photos', () => {
+    const next = withOnlyIfChange(draft, ['isFavorite'], ['isFavorite', 'rating'], false);
+    expect(onlyIfKeys(next)).toEqual(['isFavorite']);
+  });
+
+  it('forgets a condition that was removed, and drops the marker with the last one', () => {
+    const next = withOnlyIfChange(draft, ['isFavorite', 'rating'], ['rating'], false);
+    expect(onlyIfKeys(next)).toEqual([]);
+    expect(next.extra).toEqual({});
   });
 });

@@ -15,11 +15,14 @@
     draft,
     timezone,
     nextRunAt,
+    part = 'all',
     onChange,
   }: {
     draft: WorkflowDraft;
     timezone: string;
     nextRunAt?: string | null;
+    /** `filters` is only the open filter panel and `schedule` only the schedule choices, for the Automations editor. */
+    part?: 'all' | 'filters' | 'schedule';
     onChange: (draft: WorkflowDraft) => void;
   } = $props();
   let options = $state.raw(emptyFilterPanelOptions());
@@ -32,9 +35,10 @@
       generation++;
     }),
   );
+  const showFilters = $derived(part === 'filters' || (part === 'all' && filtersOpen));
   $effect(() => {
     void generation;
-    if (!filtersOpen) {
+    if (!showFilters) {
       return;
     }
     const controller = new AbortController();
@@ -142,197 +146,209 @@
   };
 </script>
 
-<section class="automation" aria-label={$t('frameleaf_workflows.automation')}>
-  <h3>{$t('frameleaf_workflows.conditions')}</h3>
-  <p>{$t('frameleaf_workflows.conditions_help')}</p>
-  <Button
-    onclick={() => {
-      if (!draft.source) {
-        onChange({ ...draft, source: { filter: {} } });
-      }
-      filtersOpen = !filtersOpen;
-    }}
-    pressed={filtersOpen}>{$t('frameleaf_workflows.edit_conditions')}</Button
-  >
-  {#if filtersOpen}
-    {#if loadFailed}<p role="alert">{$t('errors.something_went_wrong')}</p>{/if}
-    <FilterPanel embedded section="all" {query} {options} onChange={changeFilter} />
-  {/if}
-  {#if draft.source}
-    <details>
-      <summary>{$t('frameleaf_workflows.copied_conditions')}</summary>
-      <pre>{JSON.stringify(draft.source.filter, null, 2)}</pre>
-    </details>
-    <label>
-      <input
-        type="checkbox"
-        checked={!!rolling}
-        onchange={(event) => setRolling(event.currentTarget.checked ? 30 : undefined)}
-      />
-      {$t('frameleaf_workflows.rolling_capture')}
-    </label>
-    {#if rolling}
-      <label
-        >{$t('frameleaf_workflows.last_days')}
+{#if part === 'filters'}
+  {#if loadFailed}<p role="alert">{$t('errors.something_went_wrong')}</p>{/if}
+  <FilterPanel embedded section="all" {query} {options} onChange={changeFilter} />
+{:else}
+  <section class="automation" class:bare={part === 'schedule'} aria-label={$t('frameleaf_workflows.automation')}>
+    {#if part === 'all'}
+      <h3>{$t('frameleaf_workflows.conditions')}</h3>
+      <p>{$t('frameleaf_workflows.conditions_help')}</p>
+      <Button
+        onclick={() => {
+          if (!draft.source) {
+            onChange({ ...draft, source: { filter: {} } });
+          }
+          filtersOpen = !filtersOpen;
+        }}
+        pressed={filtersOpen}>{$t('frameleaf_workflows.edit_conditions')}</Button
+      >
+      {#if filtersOpen}
+        {#if loadFailed}<p role="alert">{$t('errors.something_went_wrong')}</p>{/if}
+        <FilterPanel embedded section="all" {query} {options} onChange={changeFilter} />
+      {/if}
+      {#if draft.source}
+        <details>
+          <summary>{$t('frameleaf_workflows.copied_conditions')}</summary>
+          <pre>{JSON.stringify(draft.source.filter, null, 2)}</pre>
+        </details>
+        <label>
+          <input
+            type="checkbox"
+            checked={!!rolling}
+            onchange={(event) => setRolling(event.currentTarget.checked ? 30 : undefined)}
+          />
+          {$t('frameleaf_workflows.rolling_capture')}
+        </label>
+        {#if rolling}
+          <label
+            >{$t('frameleaf_workflows.last_days')}
+            <input
+              type="number"
+              min="1"
+              max="36500"
+              value={rolling.days}
+              onchange={(event) => setRolling(Number(event.currentTarget.value))}
+            />
+          </label>
+        {/if}
+        {#if draft.source.semantic}
+          <p>{draft.source.semantic.query ?? $t('frameleaf_workflows.similar_photo')}</p>
+          <label
+            >{$t('frameleaf_workflows.distance')}
+            <input
+              type="number"
+              min="0"
+              max="2"
+              step="0.01"
+              value={draft.source.semantic.maxDistance}
+              onchange={(event) =>
+                onChange({
+                  ...draft,
+                  source: {
+                    ...draft.source!,
+                    semantic: { ...draft.source!.semantic!, maxDistance: Number(event.currentTarget.value) },
+                  },
+                })}
+            />
+          </label>
+          <p>{$t('frameleaf_workflows.distance_help')}</p>
+        {/if}
+      {/if}
+      <h3>{$t('frameleaf_workflows.schedule')}</h3>
+      <label>
         <input
-          type="number"
-          min="1"
-          max="36500"
-          value={rolling.days}
-          onchange={(event) => setRolling(Number(event.currentTarget.value))}
-        />
-      </label>
-    {/if}
-    {#if draft.source.semantic}
-      <p>{draft.source.semantic.query ?? $t('frameleaf_workflows.similar_photo')}</p>
-      <label
-        >{$t('frameleaf_workflows.distance')}
-        <input
-          type="number"
-          min="0"
-          max="2"
-          step="0.01"
-          value={draft.source.semantic.maxDistance}
+          type="checkbox"
+          checked={!!draft.schedule}
+          disabled={draft.trigger === 'Schedule' && !!draft.schedule}
           onchange={(event) =>
             onChange({
               ...draft,
-              source: {
-                ...draft.source!,
-                semantic: { ...draft.source!.semantic!, maxDistance: Number(event.currentTarget.value) },
-              },
+              source: draft.source ?? { filter: {} },
+              schedule: event.currentTarget.checked ? { ...DEFAULT_SCHEDULE } : null,
             })}
         />
+        {$t('frameleaf_workflows.schedule_enabled')}
       </label>
-      <p>{$t('frameleaf_workflows.distance_help')}</p>
+      {#if draft.trigger === 'AssetChanged'}<p>{$t('frameleaf_workflows.every_change')}</p>{/if}
     {/if}
-  {/if}
-  <h3>{$t('frameleaf_workflows.schedule')}</h3>
-  <label>
-    <input
-      type="checkbox"
-      checked={!!draft.schedule}
-      disabled={draft.trigger === 'Schedule' && !!draft.schedule}
-      onchange={(event) =>
-        onChange({
-          ...draft,
-          source: draft.source ?? { filter: {} },
-          schedule: event.currentTarget.checked ? { ...DEFAULT_SCHEDULE } : null,
-        })}
-    />
-    {$t('frameleaf_workflows.schedule_enabled')}
-  </label>
-  {#if draft.trigger === 'AssetChanged'}<p>{$t('frameleaf_workflows.every_change')}</p>{/if}
-  {#if draft.schedule && frequency === 'custom'}
-    <div class="custom">
-      <p>
-        <strong>{$t('frameleaf_workflows.custom_title')}</strong>
-        {$t('frameleaf_workflows.custom_body')}
-      </p>
-      <Button onclick={() => changeSchedule({ frequency: 'daily', time: '09:00' })}>
-        {$t('frameleaf_workflows.custom_replace')}
-      </Button>
-    </div>
-    <p>{$t('frameleaf_workflows.timezone', { values: { timezone: place } })}</p>
-  {:else if draft.schedule}
-    <div class="row">
-      <label class="field">
-        {$t('frameleaf_workflows.frequency')}
-        <select
-          value={frequency}
-          onchange={(event) => changeFrequency(event.currentTarget.value as ScheduleControls['frequency'])}
-        >
-          {#each ['hourly', 'daily', 'weekly', 'days', 'monthly', 'yearly'] as const as option (option)}
-            <option value={option}>{$t(`frameleaf_workflows.${option}`)}</option>
-          {/each}
-        </select>
-      </label>
-      {#if frequency === 'weekly'}
-        <label class="field">
-          {$t('frameleaf_workflows.weekday')}
-          <select value={controls.weekday} onchange={(event) => changeSchedule({ weekday: event.currentTarget.value })}>
-            {#each ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const as day, index (day)}
-              <option value={String(index)}>{$t(`frameleaf_workflows.${day}`)}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      {#if frequency === 'yearly'}
-        <label class="field">
-          {$t('frameleaf_workflows.month')}
-          <select
-            value={controls.month}
-            onchange={(event) => changeSchedule({ month: Number(event.currentTarget.value) })}
-          >
-            {#each MONTHS as month (month)}
-              <option value={month}>{monthName(month)}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      {#if frequency === 'monthly' || frequency === 'yearly'}
-        <label class="field">
-          {$t('frameleaf_workflows.month_day')}
-          <select
-            value={controls.monthDay}
-            onchange={(event) => changeSchedule({ monthDay: Number(event.currentTarget.value) })}
-          >
-            {#each MONTH_DAYS as day (day)}
-              <option value={day}>{day}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      {#if frequency === 'hourly'}
-        <label class="field">
-          {$t('frameleaf_workflows.minutes_past')}
-          <input
-            type="number"
-            min="0"
-            max="59"
-            value={minute}
-            onchange={(event) => {
-              const minutes = Math.min(59, Math.max(0, Math.trunc(Number(event.currentTarget.value)) || 0));
-              changeSchedule({ time: `${String(hour).padStart(2, '0')}:${String(minutes).padStart(2, '0')}` });
-            }}
-          />
-        </label>
-      {:else}
-        <label class="field">
-          {$t('frameleaf_workflows.time')}
-          <input
-            type="time"
-            value={controls.time}
-            onchange={(event) => event.currentTarget.value && changeSchedule({ time: event.currentTarget.value })}
-          />
-        </label>
-      {/if}
-    </div>
-    {#if frequency === 'days'}
-      <div class="days" role="group" aria-label={$t('frameleaf_workflows.days_group')}>
-        {#each WEEKDAYS as day (day)}
-          <button
-            type="button"
-            class="fl-control"
-            aria-pressed={controls.days.includes(day)}
-            aria-label={dayName(day, 'long')}
-            onclick={() => toggleDay(day)}
-          >
-            {dayName(day, 'short')}
-          </button>
-        {/each}
+    {#if draft.schedule && frequency === 'custom'}
+      <div class="custom">
+        <p>
+          <strong>{$t('frameleaf_workflows.custom_title')}</strong>
+          {$t('frameleaf_workflows.custom_body')}
+        </p>
+        <Button onclick={() => changeSchedule({ frequency: 'daily', time: '09:00' })}>
+          {$t('frameleaf_workflows.custom_replace')}
+        </Button>
       </div>
+      <p>{$t('frameleaf_workflows.timezone', { values: { timezone: place } })}</p>
+    {:else if draft.schedule}
+      <div class="row">
+        <label class="field">
+          {$t('frameleaf_workflows.frequency')}
+          <select
+            value={frequency}
+            onchange={(event) => changeFrequency(event.currentTarget.value as ScheduleControls['frequency'])}
+          >
+            {#each ['hourly', 'daily', 'weekly', 'days', 'monthly', 'yearly'] as const as option (option)}
+              <option value={option}>{$t(`frameleaf_workflows.${option}`)}</option>
+            {/each}
+          </select>
+        </label>
+        {#if frequency === 'weekly'}
+          <label class="field">
+            {$t('frameleaf_workflows.weekday')}
+            <select
+              value={controls.weekday}
+              onchange={(event) => changeSchedule({ weekday: event.currentTarget.value })}
+            >
+              {#each ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const as day, index (day)}
+                <option value={String(index)}>{$t(`frameleaf_workflows.${day}`)}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        {#if frequency === 'yearly'}
+          <label class="field">
+            {$t('frameleaf_workflows.month')}
+            <select
+              value={controls.month}
+              onchange={(event) => changeSchedule({ month: Number(event.currentTarget.value) })}
+            >
+              {#each MONTHS as month (month)}
+                <option value={month}>{monthName(month)}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        {#if frequency === 'monthly' || frequency === 'yearly'}
+          <label class="field">
+            {$t('frameleaf_workflows.month_day')}
+            <select
+              value={controls.monthDay}
+              onchange={(event) => changeSchedule({ monthDay: Number(event.currentTarget.value) })}
+            >
+              {#each MONTH_DAYS as day (day)}
+                <option value={day}>{day}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        {#if frequency === 'hourly'}
+          <label class="field">
+            {$t('frameleaf_workflows.minutes_past')}
+            <input
+              type="number"
+              min="0"
+              max="59"
+              value={minute}
+              onchange={(event) => {
+                const minutes = Math.min(59, Math.max(0, Math.trunc(Number(event.currentTarget.value)) || 0));
+                changeSchedule({ time: `${String(hour).padStart(2, '0')}:${String(minutes).padStart(2, '0')}` });
+              }}
+            />
+          </label>
+        {:else}
+          <label class="field">
+            {$t('frameleaf_workflows.time')}
+            <input
+              type="time"
+              value={controls.time}
+              onchange={(event) => event.currentTarget.value && changeSchedule({ time: event.currentTarget.value })}
+            />
+          </label>
+        {/if}
+      </div>
+      {#if frequency === 'days'}
+        <div class="days" role="group" aria-label={$t('frameleaf_workflows.days_group')}>
+          {#each WEEKDAYS as day (day)}
+            <button
+              type="button"
+              class="fl-control"
+              aria-pressed={controls.days.includes(day)}
+              aria-label={dayName(day, 'long')}
+              onclick={() => toggleDay(day)}
+            >
+              {dayName(day, 'short')}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      <p>
+        <strong>{summary}</strong>
+        {$t('frameleaf_workflows.timezone', { values: { timezone: place } })}
+        {nextRunAt
+          ? $t('frameleaf_workflows.next_run', {
+              values: {
+                at: formatDateTime(nextRunAt, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone }),
+              },
+            })
+          : $t('frameleaf_workflows.next_run_after_save')}
+      </p>
     {/if}
-    <p>
-      <strong>{summary}</strong>
-      {$t('frameleaf_workflows.timezone', { values: { timezone: place } })}
-      {nextRunAt
-        ? $t('frameleaf_workflows.next_run', {
-            values: { at: formatDateTime(nextRunAt, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone }) },
-          })
-        : $t('frameleaf_workflows.next_run_after_save')}
-    </p>
-  {/if}
-</section>
+  </section>
+{/if}
 
 <style>
   .automation {
@@ -340,6 +356,10 @@
     padding-block: var(--fl-space-4);
     display: grid;
     gap: var(--fl-space-3);
+  }
+  .automation.bare {
+    border-block: 0;
+    padding-block: 0;
   }
   h3,
   p {
