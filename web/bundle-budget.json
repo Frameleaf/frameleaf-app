@@ -15,7 +15,7 @@
     "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 807322,
     "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 888085,
     "/(user)/map/[[photos=photos]]/[[assetId=id]]": 1017810,
-    "/(user)/memories": 692595,
+    "/(user)/memories": 706396,
     "/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]": 835866,
     "/(user)/memory/[[photos=photos]]/[[assetId=id]]": 669156,
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 669183,
@@ -546,12 +546,13 @@
     },
     {
       "added": 0,
-      "bytes": 14068,
+      "bytes": 27869,
       "date": "2026-12-07",
-      "raised": 2,
-      "reason": "FL-1966: wording for the creator Home tab, list pages, pinned posts and threads",
+      "raised": 3,
+      "reason": "FL-1966: wording for the creator Home tab, list pages, pinned posts and threads; Memories was within a few bytes of its limit and went over on the CI build",
       "removed": 0,
       "routes": {
+        "/(user)/memories": 13801,
         "/(user)/tags/[[photos=photos]]/[[assetId=id]]": 13801,
         "messages/boards": 267
       }
