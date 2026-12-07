@@ -559,11 +559,11 @@
       }
     },
     {
-      "date": "2026-12-07",
-      "reason": "FL-1969: the Automations page is a new route; its link in the sidebar and its wording load with the shell (Explore was within 2 KB of its limit); the wording moves to its own message area with the templates in FL-1970",
-      "raised": 2,
-      "bytes": 21845,
       "added": 1,
+      "bytes": 21845,
+      "date": "2026-12-07",
+      "raised": 2,
+      "reason": "FL-1969: the Automations page is a new route; its link in the sidebar and its wording load with the shell (Explore was within 2 KB of its limit); the wording moves to its own message area with the templates in FL-1970",
       "removed": 0,
       "routes": {
         "/(user)/explore": 14394,
