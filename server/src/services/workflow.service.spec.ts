@@ -558,9 +558,32 @@ describe(WorkflowService.name, () => {
     it('refuses to retry a paused workflow', async () => {
       mocks.workflow.get.mockResolvedValue(stored({ enabled: false }) as never);
       mocks.workflow.getLatestRunAttempt.mockResolvedValue({ runId, triggerDataId: assetId, attempt: 0 } as never);
+      mocks.workflow.isManualBatchRun.mockResolvedValue(false);
 
       await expect(sut.retryRun(auth, workflowId, runId)).rejects.toThrow(/Enable this workflow/);
+      expect(mocks.workflow.isManualBatchRun).toHaveBeenCalledWith(workflowId, runId);
       expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('retries a photo of a one-time run on the library while the automation is off (FL-1970)', async () => {
+      mocks.workflow.get.mockResolvedValue(stored({ enabled: false }) as never);
+      mocks.workflow.getLatestRunAttempt.mockResolvedValue({ runId, triggerDataId: assetId, attempt: 1 } as never);
+      mocks.workflow.isManualBatchRun.mockResolvedValue(true);
+
+      await sut.retryRun(auth, workflowId, runId);
+
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.WorkflowAssetTrigger,
+        data: {
+          workflowId,
+          assetId,
+          runId,
+          attempt: 2,
+          manual: true,
+          runsWhileOff: true,
+          executionId: expect.any(String),
+        },
+      });
     });
 
     it('refuses to retry a run without the photo that started it', async () => {
@@ -575,6 +598,91 @@ describe(WorkflowService.name, () => {
 
       await expect(sut.retryRun(auth, workflowId, runId)).rejects.toBeInstanceOf(BadRequestException);
       expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a one-time run on the library (FL-1970)', () => {
+    const definition = {
+      version: 1,
+      trigger: WorkflowTrigger.AssetCreate,
+      source: { filter: {} },
+      extra: {},
+      steps: [
+        {
+          id: newUuid(),
+          method: 'immich-plugin-core#webhook',
+          config: { url: 'https://hooks.example.test' },
+          enabled: true,
+          extra: {},
+        },
+      ],
+    };
+    const batch = {
+      id: newUuid(),
+      workflowId,
+      status: 'pending',
+      reason: 'manual',
+      total: 3,
+      completed: 0,
+      skipped: 0,
+      failed: 0,
+      error: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      finishedAt: null,
+      snapshotAt: new Date(),
+    };
+
+    beforeEach(() => {
+      (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vi.fn().mockResolvedValue({
+        machineLearning: { nsfwDetection: { enabled: false }, imageDescription: { enabled: false } },
+      });
+      mocks.workflow.createBatch.mockResolvedValue(batch as never);
+    });
+
+    it('starts on an automation that is off, which stays off', async () => {
+      mocks.workflow.get.mockResolvedValue(stored({ enabled: false, definition }) as never);
+
+      await expect(sut.runBatch(auth, workflowId)).resolves.toMatchObject({ id: batch.id, reason: 'manual' });
+
+      expect(mocks.workflow.createBatch).toHaveBeenCalledWith(
+        expect.objectContaining({ workflowId, reason: 'manual', source: definition.source }),
+      );
+      expect(mocks.workflow.update).not.toHaveBeenCalled();
+    });
+
+    it('never starts a scheduled run of an automation that is off', async () => {
+      mocks.workflow.get.mockResolvedValue(stored({ enabled: false, definition }) as never);
+
+      await expect(sut.runBatch(auth, workflowId, 'schedule')).rejects.toThrow(/Enable this workflow/);
+      expect(mocks.workflow.createBatch).not.toHaveBeenCalled();
+    });
+
+    it('refuses an automation that needs attention, with the reason', async () => {
+      mocks.workflow.get.mockResolvedValue(
+        stored({
+          enabled: false,
+          definition: { ...definition, steps: [{ ...definition.steps[0], method: 'immich-plugin-core#gone' }] },
+        }) as never,
+      );
+
+      await expect(sut.runBatch(auth, workflowId)).rejects.toThrow(/Step 1: this plugin method is unavailable/);
+      expect(mocks.workflow.createBatch).not.toHaveBeenCalled();
+    });
+
+    it('still refuses an automation that runs on a Frameleaf event while it is off', async () => {
+      mocks.workflow.get.mockResolvedValue(
+        stored({
+          enabled: false,
+          trigger: WorkflowTrigger.CloudBackupFailed,
+          definition: { version: 1, trigger: WorkflowTrigger.CloudBackupFailed, steps: [], extra: {} },
+        }) as never,
+      );
+
+      await expect(sut.runBatch(auth, workflowId)).rejects.toThrow(
+        'This workflow runs each time its event happens in Frameleaf',
+      );
+      expect(mocks.workflow.createBatch).not.toHaveBeenCalled();
     });
   });
 });

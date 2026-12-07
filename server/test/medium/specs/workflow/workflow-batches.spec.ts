@@ -64,16 +64,22 @@ describe('durable workflow selections', () => {
       [],
     );
     await repository.update(workflow.id, { enabled: false });
+    const input = {
+      workflowId: workflow.id,
+      ownerId: user.id,
+      definition,
+      source: { filter: {} },
+      definitionSha256: workflowDefinitionHash(definition),
+      snapshotAt: new Date(),
+    };
+    // a schedule never runs a workflow that is off; a person can run it once on the library (FL-1970)
+    await expect(repository.createBatch({ ...input, reason: 'schedule' })).rejects.toThrow();
+    await expect(repository.createBatch({ ...input, reason: 'manual' })).resolves.toMatchObject({
+      reason: 'manual',
+      status: 'pending',
+    });
     await expect(
-      repository.createBatch({
-        workflowId: workflow.id,
-        ownerId: user.id,
-        definition,
-        source: { filter: {} },
-        definitionSha256: workflowDefinitionHash(definition),
-        reason: 'manual',
-        snapshotAt: new Date(),
-      }),
+      repository.createBatch({ ...input, reason: 'manual', definitionSha256: 'an-older-definition' }),
     ).rejects.toThrow();
   });
   it('persists a retry checkpoint and retains active steps during cleanup', async () => {

@@ -213,8 +213,9 @@ export class WorkflowRepository {
         .select('definition')
         .where('workflowId', '=', input.workflowId)
         .executeTakeFirst();
+      // FL-1970: a one-time run on the library can start while the workflow is off; a schedule cannot
       if (
-        !current.enabled ||
+        (input.reason === 'schedule' && !current.enabled) ||
         current.ownerId !== input.ownerId ||
         (stored && workflowDefinitionHash(stored.definition) !== input.definitionSha256)
       )
@@ -382,8 +383,12 @@ export class WorkflowRepository {
     return this.queryBuilder().where('workflow.id', '=', id).executeTakeFirst();
   }
 
+  /**
+   * A workflow as a run reads it. Only an enabled one is found, unless `includeOff` asks for one that is
+   * off too: the photos of a one-time run on the library, which can be started while it is off (FL-1970).
+   */
   @GenerateSql({ params: [DummyValue.UUID] })
-  async getForWorkflowRun(id: string) {
+  async getForWorkflowRun(id: string, { includeOff = false }: { includeOff?: boolean } = {}) {
     return this.db
       .selectFrom('workflow')
       .leftJoin('workflow_definition', 'workflow_definition.workflowId', 'workflow.id')
@@ -420,7 +425,7 @@ export class WorkflowRepository {
         ).as('steps'),
       ])
       .where('workflow.id', '=', id)
-      .where('workflow.enabled', '=', true)
+      .$if(!includeOff, (qb) => qb.where('workflow.enabled', '=', true))
       .executeTakeFirst();
   }
 
@@ -642,6 +647,54 @@ export class WorkflowRepository {
       this.db,
     );
     return row?.runId === runId;
+  }
+  /**
+   * FL-1970: the workflows that wait for a photo to be looked at (its smart search embedding) before
+   * they run for it, kept as causation rows under a chain of their own, so a restart keeps them.
+   */
+  async holdForContents(chainId: string, assetId: string, workflowIds: string[]): Promise<void> {
+    if (workflowIds.length === 0) return;
+    await this.db
+      .insertInto('workflow_causation')
+      .values(
+        workflowIds.map((workflowId) => ({ chainId, workflowId, assetId, runId: sql<string>`gen_random_uuid()` })),
+      )
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+  }
+  async getHeldForContents(chainId: string, assetId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('workflow_causation')
+      .select('workflowId')
+      .where('chainId', '=', chainId)
+      .where('assetId', '=', assetId)
+      .execute();
+    return rows.map(({ workflowId }) => workflowId);
+  }
+  async releaseHeldForContents(chainId: string, assetId: string, workflowIds: string[]): Promise<void> {
+    if (workflowIds.length === 0) return;
+    await this.db
+      .deleteFrom('workflow_causation')
+      .where('chainId', '=', chainId)
+      .where('assetId', '=', assetId)
+      .where('workflowId', '=', anyUuid(workflowIds))
+      .execute();
+  }
+  /** FL-1970: whether the photo has been looked at (it has a smart search embedding). */
+  async hasEmbedding(assetId: string): Promise<boolean> {
+    return !!(await this.db
+      .selectFrom('smart_search')
+      .select('assetId')
+      .where('assetId', '=', assetId)
+      .executeTakeFirst());
+  }
+  /** FL-1970: whether the run is a photo of a one-time run on the library (a batch item's id is its run id). */
+  async isManualBatchRun(workflowId: string, runId: string): Promise<boolean> {
+    const { rows } =
+      await sql`SELECT 1 FROM workflow_batch_item i JOIN workflow_batch b ON b.id=i."batchId" WHERE i.id=${runId}::uuid AND b."workflowId"=${workflowId}::uuid AND b.reason='manual'`.execute(
+        this.db,
+      );
+    return rows.length > 0;
   }
   async getAssetOwner(assetId: string) {
     return (await this.db.selectFrom('asset').select('ownerId').where('id', '=', assetId).executeTakeFirst())?.ownerId;
