@@ -375,6 +375,56 @@ describe('durable Boards media imports', () => {
     await db.deleteFrom('asset').where('id', '=', asset.id).execute();
     expect((await repo.items(operation.id))[0].assetId).toBe(asset.id);
   });
+  it('files an already saved item under each list it is saved from later (FL-1966)', async () => {
+    const { repo, auth, dto, ctx } = await setup();
+    const operation = await repo.create(auth, dto),
+      item = (await repo.items(operation.id))[0];
+    const authority = await claim(auth.user.id, operation.id, item.id);
+    await repo.uploadId(authority);
+    const { asset } = await ctx.newAsset({ ownerId: auth.user.id, libraryScope: LibraryScope.Design });
+    await db
+      .transaction()
+      .execute((tx) =>
+        repo.publish(tx, authority, () => Promise.resolve({ id: asset.id, status: 'created' as const })),
+      );
+    const sources = () =>
+      db
+        .selectFrom('asset_source')
+        .select(['playlistId', 'playlistTitle', 'playlistIndex', 'playlistCount', 'createdAt'])
+        .where('assetId', '=', asset.id)
+        .orderBy('id')
+        .execute();
+    const [first] = await sources();
+    expect(first).toMatchObject({ playlistId: null, playlistIndex: null });
+    /** The same item saved again, this time from a list. */
+    const again = async (list: object) => {
+      const repeat = await repo.create(auth, { ...dto, idempotencyKey: randomUUID() });
+      const [receipt] = await repo.items(repeat.id);
+      const reused = await repo.reusePublished(await claim(auth.user.id, repeat.id, receipt.id), {
+        ...receipt,
+        entry: { ...receipt.entry, ...list },
+      });
+      expect(reused).toBe(true);
+    };
+
+    // saved by a channel check, then from a playlist: the one row joins the playlist
+    await again({ playlistId: 'A', playlistTitle: 'First', playlistIndex: 2, playlistCount: 5 });
+    expect(await sources()).toEqual([
+      { playlistId: 'A', playlistTitle: 'First', playlistIndex: 2, playlistCount: 5, createdAt: first.createdAt },
+    ]);
+    // then from another playlist: a second row, which keeps when the item was first saved
+    await again({ playlistId: 'B', playlistTitle: 'Second', playlistIndex: 1, playlistCount: 3 });
+    expect(await sources()).toEqual([
+      { playlistId: 'A', playlistTitle: 'First', playlistIndex: 2, playlistCount: 5, createdAt: first.createdAt },
+      { playlistId: 'B', playlistTitle: 'Second', playlistIndex: 1, playlistCount: 3, createdAt: first.createdAt },
+    ]);
+    // the first playlist again, reordered: its own row moves, no third row
+    await again({ playlistId: 'A', playlistTitle: 'First', playlistIndex: 4, playlistCount: 6 });
+    expect((await sources()).map((row) => [row.playlistId, row.playlistIndex])).toEqual([
+      ['A', 4],
+      ['B', 1],
+    ]);
+  });
   it('retains collection removals for the subscription and leaves other imports alone', async () => {
     const { repo, auth, dto, ctx, preview } = await setup();
     await db
