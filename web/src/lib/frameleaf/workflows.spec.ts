@@ -348,7 +348,7 @@ it('translates first-party workflow issue codes while retaining local field vali
     workflowIssueMessage({ code: 'config_invalid' as never, step: 2, message: 'Step 3 / Album name must be text.' }),
   ).toBe('Step 3 / Album name must be text.');
   expect(workflowIssueMessage({ code: 'config_invalid' as never, step: 2, message: '' })).toBe(
-    'Step 3: review the configured values before enabling this workflow.',
+    'Step 3: review the configured values before turning this automation on.',
   );
   expect(workflowIssueMessage({ code: 'future-plugin-code' as never, message: 'plugin detail' })).toBe('plugin detail');
 });
