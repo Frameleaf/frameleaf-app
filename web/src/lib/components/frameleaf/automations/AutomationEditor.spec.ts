@@ -514,7 +514,7 @@ describe('AutomationEditor', () => {
       const which = await openWhich(
         workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.85 } } }),
       );
-      await fireEvent.input(field(which), { target: { value: '   ' } });
+      await fireEvent.input(field(which), { target: { value: ' '.repeat(3) } });
       await vi.waitFor(() => expect(within(which).queryByText('Matches “dog”')).toBeNull());
 
       expect((await savedSource())?.semantic).toBeUndefined();

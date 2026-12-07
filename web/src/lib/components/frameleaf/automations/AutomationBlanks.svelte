@@ -69,7 +69,7 @@
   /** The search's options, with the chosen one added when the search left it out. */
   const withPicked = (blank: PluginTemplateBlankDto, options: ComboBoxOption[]) => {
     const kept = picked[blank.key];
-    return kept && kept.value === chosen(blank) && !options.some((option) => option.value === kept.value)
+    return kept && kept.value === chosen(blank) && options.every((option) => option.value !== kept.value)
       ? [kept, ...options]
       : options;
   };

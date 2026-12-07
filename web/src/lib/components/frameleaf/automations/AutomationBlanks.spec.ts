@@ -88,7 +88,7 @@ describe('AutomationBlanks', () => {
     const proceed = screen.getByRole('button', { name: en.automation_template_blanks_continue });
     expect(proceed).toBeDisabled();
 
-    await fireEvent.input(field, { target: { value: '   ' } });
+    await fireEvent.input(field, { target: { value: ' '.repeat(3) } });
     expect(proceed).toBeDisabled();
 
     await fireEvent.input(field, { target: { value: 'X-T5' } });

@@ -313,7 +313,7 @@ describe('filterTemplates', () => {
 
   it('returns everything for all and an empty query', () => {
     expect(filterTemplates(all, 'all', '')).toEqual(all);
-    expect(filterTemplates(all, 'all', '   ')).toEqual(all);
+    expect(filterTemplates(all, 'all', ' '.repeat(3))).toEqual(all);
   });
 
   it('keeps one category', () => {
@@ -442,7 +442,7 @@ describe('draftFromTemplate', () => {
     const text = template({
       blanks: [{ key: 'x', kind: 'text', label: 'X', path: 'steps.0.config.url' }],
     });
-    expect(blanksAnswered(text, { x: '   ' })).toBe(false);
+    expect(blanksAnswered(text, { x: ' '.repeat(3) })).toBe(false);
     expect(blanksAnswered(text, { x: 'X-T5' })).toBe(true);
   });
 });

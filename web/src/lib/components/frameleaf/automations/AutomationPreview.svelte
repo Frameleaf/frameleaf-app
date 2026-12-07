@@ -28,8 +28,11 @@
     oneTime = false,
     backfill = $bindable(false),
     match = $bindable(null),
-    suggestion = $bindable(null),
-    checking = $bindable(false),
+    // written here for the editor to read; never read in this component
+    // eslint-disable-next-line no-useless-assignment
+    suggestion = $bindable(),
+    // eslint-disable-next-line no-useless-assignment
+    checking = $bindable(),
   }: {
     draft: WorkflowDraft;
     methods: PluginMethodResponseDto[];
