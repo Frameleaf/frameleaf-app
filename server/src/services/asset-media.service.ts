@@ -502,10 +502,9 @@ export class AssetMediaService extends BaseService {
     });
     if (restored) {
       await this.storageRepository.utimes(file.originalPath, new Date(), new Date(dto.fileModifiedAt));
-      await this.jobRepository.queueAll([
-        { name: JobName.SidecarCheck, data: { id: asset.id, source: 'upload' } },
-        { name: JobName.AssetGenerateThumbnails, data: { id: asset.id, source: 'upload' } },
-      ]);
+      // FL-1983: the sidecar check leads to metadata and the storage template move, which then queues the thumbnails
+      // and the video encode; a thumbnail job queued beside it would queue the encode on the path about to move
+      await this.jobRepository.queueAll([{ name: JobName.SidecarCheck, data: { id: asset.id, source: 'upload' } }]);
       this.logger.log(`Upload restored the lost original of asset ${asset.id}`);
     }
     return restored;
