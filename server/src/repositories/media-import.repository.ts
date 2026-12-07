@@ -69,6 +69,15 @@ export type MediaConnection = Selectable<MediaConnectionTable>;
 export type MediaSubscription = Selectable<MediaSubscriptionTable>;
 export type MediaCreator = Selectable<MediaCreatorTable>;
 export type MediaCreatorList = { id: string; title: string; index: number | null; count: number | null };
+/**
+ * FL-1980: each list an item is in, once, across every source row of the asset and its creator (the same file
+ * saved from two posts has two): the place its newest row holds, and when it first joined.
+ */
+const memberLists = sql`(select distinct on (list."listId") list."listId" as id, list.title, list."index", list."count",
+    min(list."createdAt") over (partition by list."listId") as joined
+  from asset_source_list list join asset_source held on held.id = list."sourceId"
+  where held."assetId" = source."assetId" and held."mediaCreatorId" = source."mediaCreatorId"
+  order by list."listId", held."createdAt" desc, held.id desc)`;
 /** FL-1980: an item's place is the one in the list asked for, else in the first list it joined. */
 const placed = <T extends { lists: MediaCreatorList[] }>(rows: T[]) =>
   rows.map((row) => {
@@ -785,23 +794,18 @@ export class MediaImportRepository {
   }
   /**
    * FL-1980: a saved item joins the playlist, board or album it is saved from, or takes its new place there.
-   * It keeps every list it was in before: one source row per save, so the caption index reads each item once,
-   * and every source row of the post holds the same lists, a new row taking those of the rows before it.
+   * It keeps every list it was in before: one source row per save, so the caption index reads each item once.
+   * Every source row of the post takes the place; `memberLists` reads an item's lists across all its rows.
    */
   private async joinList(tx: Transaction<DB>, assetId: string, entry: MediaImportItem['entry']) {
     const { playlistId, playlistTitle, playlistIndex, playlistCount } = mediaEntryDetails(entry);
-    const post = sql`"assetId" = ${assetId}::uuid and provider = ${entry.provider} and "postId" = ${entry.postId}`;
-    if (playlistId)
-      await sql`insert into asset_source_list ("sourceId", "listId", title, "index", "count")
-        select id, ${playlistId}, ${playlistTitle}, ${playlistIndex}::integer, ${playlistCount}::integer
-        from asset_source where ${post}
-        on conflict ("sourceId", "listId") do update
-          set title = excluded.title, "index" = excluded."index", "count" = excluded."count"`.execute(tx);
-    await sql`with post as (select id from asset_source where ${post})
-      insert into asset_source_list ("sourceId", "listId", title, "index", "count", "createdAt")
-      select post.id, held."listId", held.title, held."index", held."count", held."createdAt"
-      from post, asset_source_list held where held."sourceId" in (select id from post)
-      on conflict do nothing`.execute(tx);
+    if (!playlistId) return;
+    await sql`insert into asset_source_list ("sourceId", "listId", title, "index", "count")
+      select id, ${playlistId}, ${playlistTitle}, ${playlistIndex}::integer, ${playlistCount}::integer
+      from asset_source
+      where "assetId" = ${assetId}::uuid and provider = ${entry.provider} and "postId" = ${entry.postId}
+      on conflict ("sourceId", "listId") do update
+        set title = excluded.title, "index" = excluded."index", "count" = excluded."count"`.execute(tx);
   }
   /**
    * FL-1966: whether a saved item takes the pin its inspection saw. A subscription's check knows the pin is
@@ -1187,9 +1191,9 @@ export class MediaImportRepository {
       'source.duration',
       'source.postId',
       sql<MediaCreatorList[]>`coalesce((select jsonb_agg(jsonb_build_object(
-          'id', member."listId", 'title', member.title, 'index', member."index", 'count', member."count")
-          order by (member."listId" = ${list ?? null}::text) desc nulls last, member."createdAt", member."listId")
-        from asset_source_list member where member."sourceId" = source.id), '[]'::jsonb)`.as('lists'),
+          'id', member.id, 'title', member.title, 'index', member."index", 'count', member."count")
+          order by (member.id = ${list ?? null}::text) desc nulls last, member.joined, member.id)
+        from ${memberLists} member), '[]'::jsonb)`.as('lists'),
       'source.threadId',
       'source.pinned',
       'source.pageUrl',
@@ -1208,7 +1212,7 @@ export class MediaImportRepository {
     await this.creator(ownerId, id);
     const words = dto.q ? `%${dto.q.replaceAll(/[\\%_]/g, String.raw`\$&`)}%` : null;
     const published = sql<Date>`coalesce(source."publishedAt", source."createdAt")`;
-    const member = sql`from asset_source_list member where member."sourceId" = source.id and member."listId" = ${dto.list ?? null}`;
+    const member = sql`from ${memberLists} member where member.id = ${dto.list ?? null}`;
     return placed(
       await this.itemRows(ownerId, dto.list)
         .where('creator.id', '=', id)

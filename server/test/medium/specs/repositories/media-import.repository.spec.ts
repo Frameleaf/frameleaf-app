@@ -389,12 +389,12 @@ describe('durable Boards media imports', () => {
       );
     /** The item's lists, and how many source rows it has: always one, so caption search finds it once. */
     const lists = async () => {
-      const { rows } = await sql<{ list: string; title: string; index: number; count: number; sources: string }>`
+      const { rows } = await sql<{ list: string; title: string; index: number; count: number; sources: number }>`
         select member."listId" as list, member.title, member."index", member."count",
-          (select count(*) from asset_source where "assetId" = ${asset.id}) as sources
+          (select count(*)::int from asset_source where "assetId" = ${asset.id}) as sources
         from asset_source_list member join asset_source source on source.id = member."sourceId"
         where source."assetId" = ${asset.id} order by member."listId"`.execute(db);
-      expect(rows.every((row) => row.sources === '1')).toBe(true);
+      expect(rows.every((row) => row.sources === 1)).toBe(true);
       return rows.map((row) => [row.list, row.title, row.index, row.count]);
     };
     expect(await lists()).toEqual([]);
@@ -624,6 +624,28 @@ describe('Boards creators', () => {
       expect.objectContaining({ playlistId: 'list', playlistIndex: 3, lists: both }),
     ]);
     expect((await repo.creators(auth.user.id))[0].savedCount).toBe(1);
+    // the same file saved from another post of the creator, in a third list: a second source row, and still
+    // one item that every one of its lists finds, each list named once
+    await sql`with other as (insert into asset_source ("assetId", "captureId", "pageUrl", title, "capturedAt",
+          provider, "postId", "mediaCreatorId")
+        select "assetId", gen_random_uuid(), "pageUrl", title, "capturedAt", provider, 'another post', "mediaCreatorId"
+        from asset_source where "assetId" = ${asset.id} returning id)
+      insert into asset_source_list ("sourceId", "listId", title, "index") select id, 'third', 'Third', 7 from other`.execute(
+      db,
+    );
+    for (const [list, index] of [
+      ['list', 3],
+      ['second', 1],
+      ['third', 7],
+    ] as const) {
+      expect(await repo.creatorItems(auth.user.id, creator.id, page({ list }))).toMatchObject([
+        { assetId: asset.id, playlistId: list, playlistIndex: index },
+      ]);
+    }
+    expect(await repo.creatorItems(auth.user.id, creator.id, page())).toMatchObject([
+      { playlistId: 'list', lists: [...both, { id: 'third', title: 'Third', index: 7, count: null }] },
+    ]);
+    await db.deleteFrom('asset_source').where('postId', '=', 'another post').execute();
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ section: 'video' }))).toHaveLength(0);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ q: 'LARCH' }))).toHaveLength(1);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ q: '100%' }))).toHaveLength(0);

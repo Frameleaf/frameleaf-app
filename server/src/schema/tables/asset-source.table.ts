@@ -88,9 +88,9 @@ export class AssetSourceTable {
 }
 
 /**
- * FL-1980: each playlist, board or album a saved item was saved from, with its own place there. Every source
- * row of one post holds the same lists. Read and written with raw SQL only, so it stays out of the DB type
- * union (TS2590).
+ * FL-1980: each playlist, board or album a saved item was saved from, with its own place there. An item's
+ * lists are those of every source row of its asset and creator. Read and written with raw SQL only, so it
+ * stays out of the DB type union (TS2590).
  */
 @Table('asset_source_list')
 export class AssetSourceListTable {
