@@ -23,7 +23,7 @@ export const deleteAssets = async (
     const ids = assets.map((a) => a.id);
     // FL-1986: from Photos, an item that also shows in Boards leaves Photos and stays in Boards
     const answer = await deleteBulk({
-      assetBulkDeleteDto: { ids, force, libraryScope: force ? undefined : trashScope(page.url?.href) },
+      assetBulkDeleteDto: { ids, force, libraryScope: force ? undefined : trashScope(page) },
     });
     const kept = keptInBoards(answer);
     onAssetDelete(ids);

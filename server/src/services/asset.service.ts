@@ -1575,7 +1575,11 @@ export class AssetService extends BaseService {
     );
   }
 
-  async deleteAll(auth: AuthDto, dto: AssetBulkDeleteDto): Promise<AssetBulkDeleteResponseDto | void> {
+  async deleteAll(
+    auth: AuthDto,
+    dto: AssetBulkDeleteDto,
+    onlyPhotosItems = false,
+  ): Promise<AssetBulkDeleteResponseDto | void> {
     const { ids, force } = dto;
 
     await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
@@ -1585,15 +1589,23 @@ export class AssetService extends BaseService {
     // Boards-only is left alone, so the same request sent again (a retry, a lost answer) trashes nothing more.
     if (!force && dto.libraryScope === LibraryScope.Personal) {
       const own = (await this.assetRepository.getByIds(ids)).filter((asset) => asset.ownerId === auth.user.id);
-      const shared = own.filter((asset) => asset.libraryScope === LibraryScope.Both).map(({ id }) => id);
-      const boardsOnly = own.filter((asset) => asset.libraryScope === LibraryScope.Design).map(({ id }) => id);
+      // a Live Photo video follows its still: named on its own it is left where it is, never split from the still
+      const follows = (asset: (typeof own)[number]) => asset.visibility === AssetVisibility.Hidden;
+      const shared = own
+        .filter((asset) => asset.libraryScope === LibraryScope.Both && !follows(asset))
+        .map(({ id }) => id);
+      const boardsOnly = own
+        .filter((asset) => asset.libraryScope === LibraryScope.Design || follows(asset))
+        .map(({ id }) => id);
       // `setLibraryScope` also answers with the Live Photo videos it moved: a still and its video stay together
       const moved =
         shared.length > 0 ? await this.assetRepository.setLibraryScope(shared, auth.user.id, LibraryScope.Design) : [];
       if (moved.length > 0) await this.afterLibraryScopeChange(moved, auth.user.id);
       const keep = new Set([...shared, ...boardsOnly, ...moved]);
       const rest = ids.filter((id) => !keep.has(id));
-      if (rest.length > 0) await this.deleteAll(auth, { ids: rest });
+      // the trash checks again, under its own locks, that each item is still only in Photos: one that a
+      // download put into Boards a moment ago is left where it is
+      if (rest.length > 0) await this.deleteAll(auth, { ids: rest }, true);
       // only what this request took out of Photos: Undo puts these back, and must not pull a Boards-only item in
       const taken = new Set([...shared, ...moved]);
       return { keptInBoards: ids.filter((id) => taken.has(id)) };
@@ -1608,7 +1620,11 @@ export class AssetService extends BaseService {
       auth.user.id,
       TrashReviewAction.Trash,
       ids,
-      { lockedOwnerId: getLockedOwnerId(auth), privacy: getHiddenContentQueryOptions(auth) },
+      {
+        lockedOwnerId: getLockedOwnerId(auth),
+        privacy: getHiddenContentQueryOptions(auth),
+        ...(onlyPhotosItems && { libraryScope: LibraryScope.Personal }),
+      },
       () => true,
       auth,
       (value) => {

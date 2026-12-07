@@ -17,6 +17,7 @@ import { hasEditConfiguration, withICloudPublicationTransaction } from 'src/repo
 import { DB } from 'src/schema/index.js';
 import { AssetUploadResourceTable } from 'src/schema/tables/asset-upload-resource.table.js';
 import { ASSET_UPLOAD_LIMITS } from 'src/utils/asset-upload-resource.js';
+import { holdBoardsPreference } from 'src/utils/library-scope.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 export type AssetUploadResource = Selectable<AssetUploadResourceTable>;
@@ -155,6 +156,9 @@ export class AssetUploadResourceRepository {
       ownerId,
       ids.map((id) => ({ channel: 'device', id })),
       async (tx) => {
+        // FL-1986: before any row lock, so a capture or download and a save of "Show Boards albums in Photos"
+        // run one after the other and never wait on each other's rows
+        await holdBoardsPreference(tx, ownerId);
         await this.ready(tx);
         const rows: AssetUploadResource[] = [];
         for (const id of [...ids].sort()) {

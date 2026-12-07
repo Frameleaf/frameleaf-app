@@ -49,7 +49,12 @@ import {
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { folderOf, isFolderPhoto } from 'src/utils/folder-albums.js';
 import { type HiddenContentQueryOptions, everyOwnersRules } from 'src/utils/hidden-content.js';
-import { libraryScopePredicate, showBoardsItemsInPhotos, showsBoardsInPhotos } from 'src/utils/library-scope.js';
+import {
+  holdBoardsPreference,
+  libraryScopePredicate,
+  showBoardsItemsInPhotos,
+  showsBoardsInPhotos,
+} from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, notLockedOrOwnedBy } from 'src/utils/locked.js';
 
 // shortcut: hierarchy edits serialize across users; shard this lock if measured contention warrants it.
@@ -904,10 +909,12 @@ export class AlbumRepository {
     const userIds = albumUsers.map((u) => u.userId);
     const roles = albumUsers.map((u) => u.role);
     const execute = async (tx: Kysely<DB>) => {
+      // FL-1986: with "Show Boards albums in Photos" on, a new Boards album is in Photos from the start. The
+      // setting is read after a save of it in flight, never beside it.
+      const ownerId = albumUsers.find((u) => u.role === AlbumUserRole.Owner)!.userId;
+      if (album.libraryScope === LibraryScope.Design) await holdBoardsPreference(tx, ownerId);
       await lockAlbumHierarchy(tx);
       await assertAlbumDepth(tx, album.parentId, 1);
-      // FL-1986: with "Show Boards albums in Photos" on, a new Boards album is in Photos from the start
-      const ownerId = albumUsers.find((u) => u.role === AlbumUserRole.Owner)!.userId;
       const values =
         album.libraryScope === LibraryScope.Design && (await showsBoardsInPhotos(tx, ownerId))
           ? { ...album, libraryScope: LibraryScope.Both }

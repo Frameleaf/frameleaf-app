@@ -63,7 +63,8 @@ export const showBoardsItemsInPhotos = async (db: Kysely<DB>, ownerId: string, a
 /**
  * FL-1986: held (shared) by a write that reads "Show Boards albums in Photos" for a new item, so it and the
  * preference save (`DatabaseRepository.withUserPreferencesLock`, the same key, exclusive) run one after the
- * other and the later one sees the earlier one's rows. Take it before any row lock in the transaction.
+ * other and the later one sees the earlier one's rows. Take it before any row lock in the transaction: the
+ * save holds its side while it waits for rows, so a writer that asks late can deadlock with it.
  */
 export const holdBoardsPreference = async (tx: Kysely<DB>, ownerId: string) => {
   await sql`select pg_advisory_xact_lock_shared(-2, hashtext(${ownerId})::int)`.execute(tx);

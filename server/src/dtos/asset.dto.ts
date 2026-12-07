@@ -149,7 +149,8 @@ const AssetBulkDeleteSchema = BulkIdsSchema.extend({
   ),
 }).meta({ id: 'AssetBulkDeleteDto' });
 
-// FL-1986: only a delete that names `libraryScope` is answered with this; any other gets no content, as before.
+// FL-1986: only a delete with `libraryScope: personal` and without `force` is answered with this; any other
+// (`force`, `libraryScope: design`, no scope) gets no content, as before.
 const AssetBulkDeleteResponseSchema = z
   .object({
     keptInBoards: z

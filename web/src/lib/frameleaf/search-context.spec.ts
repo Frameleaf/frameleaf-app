@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { createLibrarySession, writeLibraryView, type LibraryViewState } from '$lib/frameleaf/library-session';
 import { discoveryContextChips, withoutDiscoveryContext } from '$lib/frameleaf/search-chips';
-import { albumSearchContext, searchContextFor, workspaceHref, libraryUploadScope } from '$lib/frameleaf/search-context';
+import {
+  albumSearchContext,
+  libraryUploadScope,
+  searchContextFor,
+  trashScope,
+  workspaceHref,
+} from '$lib/frameleaf/search-context';
 
 const albumId = '11111111-2222-4333-8444-555555555555';
 const petId = '99999999-8888-4777-8666-555555555555';
@@ -176,4 +182,15 @@ it('keeps dropped and picked files in their originating workspace', () => {
     LibraryScope.Design,
   );
   expect(libraryUploadScope(onPage(`/albums/${albumId}`), { libraryScope: LibraryScope.Both })).toBeUndefined();
+});
+
+it('FL-1986: a trash says it was asked from Photos unless the page or its album is Boards', () => {
+  const album = (libraryScope: LibraryScope) => ({ album: { libraryScope } });
+  expect(trashScope({ url: onPage('/photos') })).toBe(LibraryViewScope.Personal);
+  expect(trashScope({ url: onPage('/pro') })).toBeUndefined();
+  expect(trashScope({ url: onPage(`/albums/${albumId}`), data: album(LibraryScope.Design) })).toBeUndefined();
+  expect(trashScope({ url: onPage(`/albums/${albumId}`), data: album(LibraryScope.Both) })).toBe(
+    LibraryViewScope.Personal,
+  );
+  expect(trashScope({})).toBe(LibraryViewScope.Personal);
 });

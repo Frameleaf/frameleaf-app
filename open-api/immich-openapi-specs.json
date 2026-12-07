@@ -17984,10 +17984,10 @@
                 }
               }
             },
-            "description": "When `libraryScope` was sent"
+            "description": "Only for `libraryScope: personal` without `force`: what stayed in Boards"
           },
           "204": {
-            "description": "When `libraryScope` was not sent"
+            "description": "Every other delete, `force` and `libraryScope: design` included"
           }
         },
         "security": [

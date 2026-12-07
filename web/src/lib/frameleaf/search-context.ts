@@ -94,9 +94,12 @@ export const libraryUploadScope = (url: URL, album?: Pick<AlbumResponseDto, 'lib
 /**
  * FL-1986: nothing done in Photos removes an item from Boards. A trash asked from Photos says so, and the
  * server takes a Boards item out of Photos instead of trashing it; one asked from Boards is a real trash.
+ * A Boards album opened without the Boards view in its address is still Boards: the loaded album says so.
  */
-export const trashScope = (href: string | undefined) =>
-  href && libraryUploadScope(new URL(href)) ? undefined : LibraryViewScope.Personal;
+export const trashScope = (page: { url?: { href: string }; data?: unknown }) =>
+  page.url && libraryUploadScope(new URL(page.url.href), (page.data as { album?: AlbumResponseDto } | undefined)?.album)
+    ? undefined
+    : LibraryViewScope.Personal;
 
 /** The answer to a trash that named where it was asked from: the items that stay in Boards. */
 export const keptInBoards = (answer: unknown): string[] =>

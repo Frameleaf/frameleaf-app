@@ -149,8 +149,12 @@ export class AssetController {
     description: 'Deletes multiple assets at the same time.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  @ApiResponse({ status: 200, type: AssetBulkDeleteResponseDto, description: 'When `libraryScope` was sent' })
-  @ApiResponse({ status: 204, description: 'When `libraryScope` was not sent' })
+  @ApiResponse({
+    status: 200,
+    type: AssetBulkDeleteResponseDto,
+    description: 'Only for `libraryScope: personal` without `force`: what stayed in Boards',
+  })
+  @ApiResponse({ status: 204, description: 'Every other delete, `force` and `libraryScope: design` included' })
   async deleteAssets(
     @Auth() auth: AuthDto,
     @Body() dto: AssetBulkDeleteDto,

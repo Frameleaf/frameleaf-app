@@ -1081,7 +1081,7 @@ export const runBulkAction = async (
     case 'delete-permanently': {
       const force = action === 'delete-permanently';
       // FL-1986: from Photos, an item that also shows in Boards leaves Photos and stays in Boards
-      const libraryScope = force ? undefined : trashScope(page.url?.href);
+      const libraryScope = force ? undefined : trashScope(page);
       const kept: string[] = [];
       const result = finish(
         await runInChunks(runner, async (batch) => {

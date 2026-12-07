@@ -174,7 +174,8 @@ export class BulkController {
     const message =
       kept === 0
         ? done
-        : kept === result.succeeded.length
+        : // only a whole, clean run says just this; a failure, a skip or a cancel keeps its own summary
+          kept === result.requested && !result.cancelled
           ? translate('frameleaf_boards_removed_from_photos')
           : `${done}. ${translate('frameleaf_boards_kept_count', { values: { count: kept } })}`;
     if (result.succeeded.length > 0) {
