@@ -85,7 +85,7 @@
     mdiFileImageOutline,
     mdiMapMarkerOutline,
     mdiMapMarkerPlusOutline,
-    mdiTuneVariant,
+    mdiRobotOutline,
     mdiPlayOutline,
     mdiShieldAlertOutline,
     mdiShieldCheckOutline,
@@ -900,7 +900,7 @@
   >
     <ItemList>
       <Item
-        icon={mdiTuneVariant}
+        icon={mdiRobotOutline}
         name={$t('library_care_tool_workflows')}
         detail={$t('library_care_tool_workflows_description')}
       >

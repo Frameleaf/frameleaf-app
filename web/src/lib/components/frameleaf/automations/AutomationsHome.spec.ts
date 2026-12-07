@@ -7,15 +7,17 @@ import {
 } from '@frameleaf/sdk';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
-import { goto } from '$app/navigation';
+import { beforeNavigate, goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
+import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
 import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
 import AutomationsHome from './AutomationsHome.svelte';
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
+vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 vi.mock('$lib/frameleaf/workflow-source', async (original) => {
   const actual = await original<typeof import('$lib/frameleaf/workflow-source')>();
   return { ...actual, workflowFromSearch: vi.fn(actual.workflowFromSearch) };
@@ -86,14 +88,16 @@ beforeEach(() => {
 });
 
 describe('AutomationsHome', () => {
-  it('lists the automations with their summary and On, Paused or Needs attention with the reason', async () => {
+  it('lists the automations with their summary and switch, and what needs attention with the reason', async () => {
     sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused, broken]);
     renderWithTooltips(AutomationsHome, {});
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Automations' })).toBeInTheDocument();
     await screen.findByRole('button', { name: /^Receipts/ });
-    expect(opener('Receipts')).toHaveTextContent(/^Receipts\s*When a photo or video is added, archive\.\s*On$/);
-    expect(opener('Old screenshots')).toHaveTextContent(/Paused$/);
+    // On or off is said by the switch alone
+    expect(opener('Receipts')).toHaveTextContent(/^Receipts\s*When a photo or video is added, archive\.$/);
+    expect(within(row('Receipts')).getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+    expect(within(row('Old screenshots')).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
     expect(within(opener('Faces')).getByText(/^Needs attention · Step 1/)).toBeInTheDocument();
     // a paused automation the server cannot run cannot be turned on from the list
     expect(within(row('Faces')).getByRole('switch')).toBeDisabled();
@@ -118,7 +122,8 @@ describe('AutomationsHome', () => {
     await fireEvent.click(await screen.findByRole('switch', { name: 'Receipts on or off' }));
 
     expect(sdkMock.updateWorkflow).toHaveBeenCalledWith({ id: workflow().id, workflowUpdateDto: { enabled: false } });
-    await waitFor(() => expect(opener('Receipts')).toHaveTextContent(/Paused$/));
+    await waitFor(() => expect(within(row('Receipts')).getByRole('switch')).toHaveAttribute('aria-checked', 'false'));
+    expect(screen.getByRole('status')).toHaveTextContent(en.automation_paused_toast);
   });
 
   it('puts the switch back when the change fails', async () => {
@@ -210,5 +215,148 @@ describe('AutomationsHome', () => {
 
     expect(await screen.findByLabelText(en.automation_name)).toHaveValue('From elsewhere');
     expect(screen.getByRole('switch', { name: en.automation_switch })).toHaveAttribute('aria-checked', 'false');
+  });
+  it('says an unknown ?automation=<id> no longer exists and replaces the address with the list', async () => {
+    sdkMock.searchWorkflows.mockResolvedValue([workflow()]);
+    renderWithTooltips(AutomationsHome, { automation: 'gone' });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(en.automation_not_found);
+    expect(screen.queryByLabelText(en.automation_name)).not.toBeInTheDocument();
+    expect(goto).toHaveBeenLastCalledWith('/automations', expect.objectContaining({ replaceState: true }));
+  });
+
+  it('reloads the list after the open automation is deleted', async () => {
+    sdkMock.searchWorkflows.mockResolvedValueOnce([workflow(), paused]).mockResolvedValue([paused]);
+    sdkMock.deleteWorkflow.mockResolvedValue();
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+    renderWithTooltips(AutomationsHome, { automation: workflow().id });
+    await screen.findByLabelText(en.automation_name);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(en.automation_deleted);
+    expect(sdkMock.deleteWorkflow).toHaveBeenCalledWith({ id: workflow().id });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Receipts/ })).not.toBeInTheDocument());
+    expect(sdkMock.searchWorkflows).toHaveBeenCalledTimes(2);
+    expect(goto).toHaveBeenLastCalledWith('/automations', expect.anything());
+  });
+
+  it('adds a saved new automation to the list and replaces the address with its id', async () => {
+    const created = workflow({ id: '00000000-0000-4000-8000-000000000069', name: 'Archive screenshots' });
+    sdkMock.searchWorkflows.mockResolvedValue([paused]);
+    sdkMock.createWorkflow.mockResolvedValue(created);
+    plugins.pluginManager.templates = [
+      {
+        key: 'core#archive-screenshots',
+        title: 'Archive screenshots',
+        description: '',
+        trigger: 'AssetCreate',
+        uiHints: [],
+        steps: [{ method: 'core#assetArchive', config: {}, enabled: true }],
+      },
+    ];
+    renderWithTooltips(AutomationsHome, { automation: 'new', template: 'core#archive-screenshots' });
+    await screen.findByLabelText(en.automation_name);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(goto).toHaveBeenLastCalledWith(
+        `/automations?automation=${created.id}`,
+        expect.objectContaining({ replaceState: true }),
+      ),
+    );
+    await fireEvent.click(screen.getByRole('button', { name: en.automation_back }));
+    const list = await screen.findByRole('list');
+    expect(within(list).getByRole('button', { name: /^Archive screenshots/ })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: /^Old screenshots/ })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(en.automation_saved);
+    expect(confirmFrameleaf).not.toHaveBeenCalled();
+  });
+
+  it('says so when an export fails', async () => {
+    sdkMock.searchWorkflows.mockResolvedValue([workflow()]);
+    sdkMock.getWorkflowForShare.mockRejectedValue(new Error('down'));
+    renderWithTooltips(AutomationsHome, {});
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'More for Receipts' }));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Export' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(en.automation_export_failed);
+  });
+
+  it('says so when a file cannot be imported, and stays on the list', async () => {
+    sdkMock.searchWorkflows.mockResolvedValue([]);
+    renderWithTooltips(AutomationsHome, {});
+    await screen.findByText(en.automation_empty_title);
+    const file = new File(['not json'], 'automation.json', { type: 'application/json' });
+
+    await fireEvent.change(screen.getByTestId('automation-import-input'), { target: { files: [file] } });
+
+    expect(await screen.findByRole('alert')).not.toBeEmptyDOMElement();
+    expect(screen.queryByLabelText(en.automation_name)).not.toBeInTheDocument();
+  });
+
+  it('opens ?automation=new&workflowAlbum=… as a draft that adds matching photos to that album', async () => {
+    sdkMock.searchWorkflows.mockResolvedValue([]);
+    sdkMock.createWorkflow.mockResolvedValue(workflow());
+    renderWithTooltips(AutomationsHome, { automation: 'new', workflowAlbum: 'album-1', workflowName: 'Summer' });
+    expect(await screen.findByLabelText(en.automation_name)).toHaveValue('Summer');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalled());
+    expect(sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto.steps).toEqual([
+      expect.objectContaining({ method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: ['album-1'] } }),
+    ]);
+  });
+
+  describe('leaving unsaved changes', () => {
+    const leave = (url: string, type = 'link') => {
+      const cancel = vi.fn();
+      const guard = vi.mocked(beforeNavigate).mock.calls.at(-1)![0];
+      guard({ cancel, to: { url: new URL(url, 'https://frameleaf.test') }, type } as never);
+      return cancel;
+    };
+
+    const editName = async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([workflow()]);
+      renderWithTooltips(AutomationsHome, { automation: workflow().id });
+      const name = await screen.findByLabelText(en.automation_name);
+      await fireEvent.input(name, { target: { value: 'Receipts and bills' } });
+      return name;
+    };
+
+    it('asks first, and keeping the changes stays in the editor with the draft', async () => {
+      vi.mocked(confirmFrameleaf).mockResolvedValue(false);
+      const name = await editName();
+
+      const cancel = leave('/photos');
+
+      expect(cancel).toHaveBeenCalled();
+      await waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
+      expect(name).toHaveValue('Receipts and bills');
+      expect(goto).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: '/photos' }));
+    });
+
+    it('goes on once the changes are discarded, by a link or the browser’s Back', async () => {
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+      await editName();
+
+      expect(leave('/automations', 'popstate')).toHaveBeenCalled();
+
+      await waitFor(() => expect(goto).toHaveBeenLastCalledWith(new URL('https://frameleaf.test/automations')));
+      expect(confirmFrameleaf).toHaveBeenCalledOnce();
+    });
+
+    it('lets the page go without asking when nothing changed', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([workflow()]);
+      renderWithTooltips(AutomationsHome, { automation: workflow().id });
+      await screen.findByLabelText(en.automation_name);
+
+      expect(leave('/photos')).not.toHaveBeenCalled();
+      expect(confirmFrameleaf).not.toHaveBeenCalled();
+    });
   });
 });

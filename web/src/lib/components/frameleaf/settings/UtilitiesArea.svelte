@@ -36,6 +36,17 @@
       void goto(commandCenterUrl('care', 'unused-files'), { replaceState: true });
     }
   });
+  // FL-1969: an old Workflows link that carries an automation, a search, a name or an album opens the
+  // Automations page with the same values, in its place in the history; without any it shows the card.
+  $effect(() => {
+    if (page.url.searchParams.get('section') !== 'workflows') {
+      return;
+    }
+    const params = automationParamsFromWorkflows(page.url.searchParams);
+    if (params.automation || params.workflowName) {
+      void goto(Route.automations(params), { replaceState: true });
+    }
+  });
   const parentTool = $derived(selected?.parent ? utilityTool(selected.parent) : undefined);
   const denied = $derived(selected?.adminOnly && !authManager.user.isAdmin);
   let data = $state<UtilityData | null>(null);
@@ -145,14 +156,11 @@
       {:else if data.tool === 'geolocation'}<GeolocationUtility />
       {:else if data.tool === 'location-history'}<LocationHistoryUtility />
       {:else if data.tool === 'workflows'}
-        <!-- FL-1969: Workflows became Automations, a page of its own; an old link goes on with what it carried. -->
+        <!-- FL-1969: Workflows became Automations, a page of its own. -->
         <section class="moved" aria-labelledby="workflows-moved">
           <h2 id="workflows-moved">{$t('automation_moved_title')}</h2>
           <p>{$t('automation_moved_body')}</p>
-          <Button
-            variant="primary"
-            onclick={() => goto(Route.automations(automationParamsFromWorkflows(page.url.searchParams)))}
-          >
+          <Button variant="primary" onclick={() => goto(Route.automations())}>
             {$t('automation_moved_open')}
           </Button>
         </section>

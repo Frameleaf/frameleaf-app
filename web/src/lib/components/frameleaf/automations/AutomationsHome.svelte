@@ -6,7 +6,7 @@
    * (`?automation=<id>`, or `new`), so a link or the browser's Back opens and closes it.
    */
   import AutomationEditor from './AutomationEditor.svelte';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -17,6 +17,7 @@
   import { emptyDiscoveryQuery, parseDiscoveryQueryText } from '$lib/components/discovery/query';
   import { automationSummary } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
   import {
     cloneJson,
@@ -71,6 +72,8 @@
   let shown: string | undefined;
   let notice = $state('');
   let error = $state('');
+  /** Whether the open automation has unsaved changes (the editor reports it). */
+  let dirty = $state(false);
 
   const load = async () => {
     loadFailed = false;
@@ -191,6 +194,8 @@
   };
 
   const close = () => {
+    // the editor's own Back has already asked about unsaved changes
+    dirty = false;
     editing = null;
     shown = undefined;
     navigate();
@@ -214,6 +219,45 @@
     notice = $t('automation_deleted');
     void load();
   };
+
+  /**
+   * Leaving the open automation with unsaved changes by any other way (the browser's Back, a link)
+   * asks once; keeping the changes stays in the editor. The page's own address change for a just-saved
+   * automation is not leaving it.
+   */
+  beforeNavigate(({ cancel, to, type }) => {
+    if (!editing || !dirty || !to || type === 'leave') {
+      return;
+    }
+    if (to.url.pathname === Route.automations() && (to.url.searchParams.get('automation') ?? undefined) === shown) {
+      return;
+    }
+    cancel();
+    void confirmLeave(to.url);
+  });
+
+  const confirmLeave = async (destination: URL) => {
+    const discard = await confirmFrameleaf({
+      title: $t('automation_discard_prompt'),
+      confirmText: $t('frameleaf_workflows.discard_confirm'),
+      cancelText: $t('frameleaf_workflows.discard_keep'),
+      danger: true,
+    });
+    if (discard) {
+      dirty = false;
+      await goto(destination);
+    }
+  };
+
+  // closing or reloading the tab gets the browser's own warning
+  const warnBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+  $effect(() => {
+    if (!editing || !dirty) {
+      return;
+    }
+    addEventListener('beforeunload', warnBeforeUnload);
+    return () => removeEventListener('beforeunload', warnBeforeUnload);
+  });
 
   const toggle = async (workflow: WorkflowResponseDto, enabled: boolean) => {
     error = '';
@@ -279,7 +323,14 @@
 
 {#if editing}
   {#key editing}
-    <AutomationEditor workflow={editing.workflow} draft={editing.draft} {onSaved} onBack={close} {onDeleted} />
+    <AutomationEditor
+      workflow={editing.workflow}
+      draft={editing.draft}
+      {onSaved}
+      onBack={close}
+      {onDeleted}
+      onDirtyChange={(value) => (dirty = value)}
+    />
   {/key}
 {:else}
   <div class="automations">
@@ -327,10 +378,9 @@
                 <span class="au-muted">
                   {automationSummary(draftFromWorkflow(workflow), pluginManager.methods, $t)}
                 </span>
+                <!-- On or off is the switch's to say; the line only appears when something needs fixing -->
                 {#if workflow.issues.length > 0}
                   <span class="au-warning">{$t('automation_attention')} · {issueReason(workflow)}</span>
-                {:else}
-                  <span class="au-muted">{workflow.enabled ? $t('automation_on') : $t('automation_paused')}</span>
                 {/if}
               </button>
               <Toggle

@@ -20,6 +20,11 @@ describe('old Workflows addresses', () => {
       () => workflows({ url: at('/workflows?workflowQuery=%7B%7D&workflowName=Dogs') } as never),
       '/automations?automation=new&workflowQuery=%7B%7D&workflowName=Dogs',
     ],
+    [
+      '/workflows/abc?workflowQuery=…',
+      () => viewWorkflow({ url: at('/workflows/abc?workflowQuery=%7B%7D'), params: { workflowId: 'abc' } } as never),
+      '/automations?automation=abc&workflowQuery=%7B%7D',
+    ],
   ])('%s redirects to the Automations page', async (_, load, location) => {
     await expect(load()).rejects.toMatchObject({ status: 307, location });
     expect(auth.authenticate).toHaveBeenCalled();

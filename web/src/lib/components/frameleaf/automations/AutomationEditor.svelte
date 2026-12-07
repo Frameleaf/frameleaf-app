@@ -53,6 +53,7 @@
     onSaved,
     onBack,
     onDeleted,
+    onDirtyChange,
   }: {
     /** The stored automation, or none for a new one. */
     workflow?: WorkflowResponseDto;
@@ -61,6 +62,8 @@
     onBack: () => void;
     /** After a delete; without it the editor goes back. */
     onDeleted?: () => void;
+    /** Whether there are unsaved changes, each time that changes, so the page can guard leaving. */
+    onDirtyChange?: (dirty: boolean) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -118,6 +121,7 @@
   const blocking = $derived(problems.filter((problem) => !unavailable(problem)));
   const generalProblems = $derived(problems.filter((problem) => problem.step === undefined));
   const dirty = $derived(JSON.stringify(draft) !== saved);
+  $effect(() => onDirtyChange?.(dirty));
   const isEvent = $derived(eventTriggers.some((item) => item.trigger === draft.trigger));
   const triggerChoices = $derived([...triggers, ...eventTriggers].map((item) => item.trigger as string));
   const scheduled = $derived(draft.trigger === 'Schedule' || !!draft.schedule);

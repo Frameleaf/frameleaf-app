@@ -1562,7 +1562,6 @@
   "automation_on": "On",
   "automation_only_if": "Only if",
   "automation_optional": "(optional)",
-  "automation_paused": "Paused",
   "automation_paused_toast": "Automation paused.",
   "automation_preview": "Preview",
   "automation_preview_at_least": "At least {count, plural, one {# matching photo} other {# matching photos}}",
