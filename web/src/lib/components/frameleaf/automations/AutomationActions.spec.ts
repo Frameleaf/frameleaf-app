@@ -5,11 +5,13 @@ import { emptyDraft, type WorkflowDraft, type WorkflowDraftStep } from '$lib/fra
 import en from '../../../../../../i18n/en.json';
 import AutomationActions from './AutomationActions.svelte';
 
+const EMPTY_SCHEMA: Record<string, unknown> = { type: 'object', properties: {} };
+
 const method = (
   name: string,
   title: string,
   uiHints: string[] = [],
-  schema: Record<string, unknown> = { type: 'object', properties: {} },
+  schema: Record<string, unknown> = EMPTY_SCHEMA,
 ): PluginMethodResponseDto => ({
   key: `core#${name}`,
   name,

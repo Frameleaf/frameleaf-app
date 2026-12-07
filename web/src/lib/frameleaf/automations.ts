@@ -1,4 +1,5 @@
 import type { PluginMethodResponseDto } from '@frameleaf/sdk';
+import type { MessageFormatter } from 'svelte-i18n';
 import { activeFilterFields, emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { findMethod, isFilterMethod, type WorkflowDraft, type WorkflowDraftStep } from '$lib/frameleaf/workflows';
 
@@ -12,6 +13,10 @@ export type AutomationPart = { index: number; step: WorkflowDraftStep };
 export type AutomationParts = { conditions: AutomationPart[]; actions: AutomationPart[] };
 
 type Translate = (key: string, options?: { values?: Record<string, unknown> }) => string;
+/** The app's own translator, or a plain one a test passes in. */
+type Translator = Translate | MessageFormatter;
+// the app's translator is typed to its known keys; these helpers also build keys (one per trigger)
+const plain = ($t: Translator): Translate => $t as unknown as Translate;
 
 /** Filter steps are conditions; any other step, including one whose method is not installed, is an action. */
 export function automationParts(draft: WorkflowDraft, methods: PluginMethodResponseDto[]): AutomationParts {
@@ -94,8 +99,10 @@ const triggerLabel = (trigger: string, $t: Translate): string | undefined => {
 };
 
 /** What starts an automation, in plain words; a trigger with no words reads "Something else happens". */
-export const automationTriggerLabel = (trigger: string, $t: Translate): string =>
-  triggerLabel(trigger, $t) ?? $t('automation_trigger_other');
+export const automationTriggerLabel = (trigger: string, translator: Translator): string => {
+  const $t = plain(translator);
+  return triggerLabel(trigger, $t) ?? $t('automation_trigger_other');
+};
 
 /**
  * How many conditions choose the photos: filter steps that are on, the search conditions (Which photos
@@ -123,9 +130,10 @@ const lowerFirst = (text: string, locale?: string) =>
 export function automationSummary(
   draft: WorkflowDraft,
   methods: PluginMethodResponseDto[],
-  $t: Translate,
+  translator: Translator,
   locale?: string,
 ): string {
+  const $t = plain(translator);
   const actions = automationParts(draft, methods).actions.filter(({ step }) => step.enabled);
   const conditions = automationConditionCount(draft, methods);
   const label = triggerLabel(draft.trigger, $t);
@@ -168,7 +176,7 @@ export function changesLibraryPhotos(draft: WorkflowDraft, methods: PluginMethod
  * The Automations page's address parameters for an old Workflows address: the automation it opened
  * (`workflowId`), or a new one copied from a search or an album, with the same values.
  */
-export function automationParamsFromWorkflows(search: URLSearchParams, id = search.get('workflowId')) {
+export function automationParamsFromWorkflows(search: Pick<URLSearchParams, 'get'>, id = search.get('workflowId')) {
   const workflowQuery = search.get('workflowQuery') || undefined;
   const workflowAlbum = search.get('workflowAlbum') || undefined;
   return {

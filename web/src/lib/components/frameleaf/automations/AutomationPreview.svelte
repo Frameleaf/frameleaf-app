@@ -65,7 +65,7 @@
     const mine = generation;
     loading = true;
     failed = false;
-    const timer = setTimeout(async () => {
+    const load = async () => {
       try {
         const response = await previewWorkflow({ workflowPreviewDto: dto });
         if (mine === generation) {
@@ -82,7 +82,8 @@
           loading = false;
         }
       }
-    }, DEBOUNCE_MS);
+    };
+    const timer = setTimeout(() => void load(), DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
       generation++;
