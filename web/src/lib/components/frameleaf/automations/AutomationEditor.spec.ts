@@ -370,7 +370,8 @@ describe('AutomationEditor', () => {
       suggest({ 'a dog on a beach': { suggestedMaxDistance: 0.93, loosestMaxDistance: 0.96 } });
       const which = await openWhich(workflow({ source: { filter: {} } }));
       expect(field(which)).toHaveAttribute('placeholder', en.automation_looks_like_placeholder);
-      expect(field(which)).toHaveAttribute('maxlength', '200');
+      // as long as the server keeps
+      expect(field(which)).toHaveAttribute('maxlength', '2000');
       await fireEvent.input(field(which), { target: { value: '  a dog on a beach ' } });
 
       expect(await within(which).findByText('Matches “a dog on a beach”')).toBeInTheDocument();
@@ -427,6 +428,53 @@ describe('AutomationEditor', () => {
       expect(field(which).getAttribute('aria-describedby')?.split(' ')).toContain(nothing.id);
 
       expect((await savedSource())?.semantic).toEqual({ query: 'a giraffe', maxDistance: 0.4 });
+    });
+
+    it('says when the closeness could not be worked out, without saying nothing looks like the words', async () => {
+      sdkMock.previewWorkflow.mockResolvedValue({
+        count: 3,
+        exampleAssetIds: [],
+        issues: [],
+        partial: false,
+        steps: [],
+        suggestionUnavailable: true,
+      } as never);
+      const which = await openWhich(workflow({ source: { filter: {} } }));
+      await fireEvent.input(field(which), { target: { value: 'a giraffe' } });
+      const unchecked = await within(which).findByText(en.automation_looks_like_suggestion_failed);
+      expect(within(which).queryByText(en.automation_looks_like_nothing)).toBeNull();
+      expect(field(which).getAttribute('aria-describedby')?.split(' ')).toContain(unchecked.id);
+
+      expect((await savedSource())?.semantic).toEqual({ query: 'a giraffe', maxDistance: 0.4 });
+    });
+
+    it('does not bring back a removed condition with words still being typed', async () => {
+      const which = await openWhich(
+        workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.85 } } }),
+      );
+      await fireEvent.input(field(which), { target: { value: 'cat' } });
+      await fireEvent.click(within(which).getByRole('button', { name: 'Remove Matches “dog”' }));
+      // longer than the pause after typing
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      expect(field(which)).toHaveValue('');
+      expect(within(which).queryByText('Matches “cat”')).toBeNull();
+      expect((await savedSource())?.semantic).toBeUndefined();
+    });
+
+    it('takes the suggestion for new words after a visit to Activity before it arrived', async () => {
+      suggest({ 'a cat': { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.96 } });
+      sdkMock.getWorkflowLogs.mockResolvedValue([]);
+      sdkMock.getWorkflowBatches.mockResolvedValue([]);
+      const which = await openWhich(workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.4 } } }));
+      await fireEvent.input(field(which), { target: { value: 'a cat' } });
+      await fireEvent.change(field(which));
+      // away before the preview answers, and back
+      await fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+      await fireEvent.click(screen.getByRole('button', { name: en.automation_tab_build }));
+      await vi.waitFor(() => expect(screen.getByRole('slider', { name: en.automation_closeness })).toHaveValue('0.92'));
+
+      expect((await savedSource())?.semantic).toEqual({ query: 'a cat', maxDistance: 0.92 });
     });
 
     it('opens a stored automation at 0.4 as it is: nothing unsaved, and Run once still works', async () => {

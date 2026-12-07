@@ -135,6 +135,24 @@ describe('core plugin manifest', () => {
     expect(visible.filter((text) => /\basset/i.test(text))).toEqual([]);
   });
 
+  it('collects WhatsApp images by both of the names WhatsApp gives them', () => {
+    const template = raw.templates.find(({ name }) => name === 'chat-images');
+    type NameFilter = { startsWith?: string; like?: string };
+    // as the search matches a file name: case-insensitive, `startsWith` at the start, `like` anywhere
+    const matches = (filter: NameFilter, name: string) =>
+      name.toLowerCase().startsWith((filter.startsWith ?? '').toLowerCase()) &&
+      name.toLowerCase().includes((filter.like ?? '').toLowerCase());
+    const filters = [template?.source?.filter, (template as { suggest?: { filter: unknown } })?.suggest?.filter].map(
+      (filter) => (filter as { originalFileName: NameFilter }).originalFileName,
+    );
+    for (const filter of filters) {
+      expect(matches(filter, 'IMG-WA0001.jpg')).toBe(true);
+      expect(matches(filter, 'IMG-20230512-WA0001.jpg')).toBe(true);
+      expect(matches(filter, 'IMG_1234.JPG')).toBe(false);
+      expect(matches(filter, 'IMG-20230512-0001.jpg')).toBe(false);
+    }
+  });
+
   it('gives every template a unique name', () => {
     const names = raw.templates.map(({ name }) => name);
     expect(new Set(names).size).toBe(names.length);

@@ -200576,6 +200576,9 @@
             "maximum": 2,
             "minimum": 0,
             "type": "number"
+          },
+          "suggestionUnavailable": {
+            "type": "boolean"
           }
         },
         "required": [

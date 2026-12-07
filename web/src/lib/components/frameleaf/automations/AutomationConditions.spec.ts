@@ -27,7 +27,7 @@ describe('AutomationConditions', () => {
       methods: [],
       problems: [],
       timezone: 'UTC',
-      adoptStoredWords: true,
+      adoptFor: 'dog',
       onChange,
     });
     await rerender({ suggestion: { query: 'dog', suggested: 0.4, loosest: 0.5 } });
@@ -41,7 +41,7 @@ describe('AutomationConditions', () => {
       methods: [],
       problems: [],
       timezone: 'UTC',
-      adoptStoredWords: true,
+      adoptFor: 'dog',
       onChange,
     });
     await rerender({ suggestion: { query: 'dog', suggested: 0.9, loosest: 0.95 } });

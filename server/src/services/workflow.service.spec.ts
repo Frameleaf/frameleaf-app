@@ -111,7 +111,7 @@ describe(WorkflowService.name, () => {
       expect(byName.get('portfolio')).toMatchObject({
         trigger: WorkflowTrigger.AssetChanged,
         source: { filter: { rating: { eq: 5 } } },
-        blanks: [{ key: 'camera', kind: 'text', path: 'source.filter.model.like' }],
+        blanks: [{ key: 'camera', kind: 'text', path: 'source.filter.model.eq' }],
       });
     });
 
@@ -1178,6 +1178,7 @@ describe('the closeness suggested for typed words (FL-1970)', () => {
 
     expect(result.suggestedMaxDistance).toBeUndefined();
     expect(result.loosestMaxDistance).toBeUndefined();
+    expect(result.suggestionUnavailable).toBeUndefined();
   });
 
   it('never fails the preview: when it cannot be worked out, the count and examples still come back', async () => {
@@ -1193,6 +1194,8 @@ describe('the closeness suggested for typed words (FL-1970)', () => {
     expect(result.exampleAssetIds).toEqual([example]);
     expect(result.suggestedMaxDistance).toBeUndefined();
     expect(result.loosestMaxDistance).toBeUndefined();
+    // a failed measurement is told apart from nothing looking like the words
+    expect(result.suggestionUnavailable).toBe(true);
   });
 
   it('is absent before any photo has been looked at', async () => {

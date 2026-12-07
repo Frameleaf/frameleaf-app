@@ -123,7 +123,7 @@
     {
       "name": "chat-images",
       "title": "Collect chat app images",
-      "description": "Adds new photos and videos whose file name starts with IMG-WA to an album called Chat images",
+      "description": "Adds new pictures saved by WhatsApp (file names like IMG-WA0001 or IMG-20230512-WA0001) to an album called Chat images",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -139,14 +139,16 @@
       "source": {
         "filter": {
           "originalFileName": {
-            "startsWith": "IMG-WA"
+            "startsWith": "IMG-",
+            "like": "-WA"
           }
         }
       },
       "suggest": {
         "filter": {
           "originalFileName": {
-            "startsWith": "IMG-WA"
+            "startsWith": "IMG-",
+            "like": "-WA"
           }
         },
         "minimum": 10
@@ -235,7 +237,7 @@
     {
       "name": "wallpapers",
       "title": "Wallpapers in one album",
-      "description": "Adds new pictures shaped exactly like a widescreen (16:9) or a tall phone screen, with no camera details, to an album called Wallpapers",
+      "description": "Adds new pictures shaped exactly like a widescreen (16:9) or a tall 9:19.5 phone screen, with no camera details, to an album called Wallpapers",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -254,6 +256,9 @@
             "eq": "IMAGE"
           },
           "make": {
+            "eq": null
+          },
+          "model": {
             "eq": null
           },
           "or": [
@@ -278,6 +283,9 @@
             "eq": "IMAGE"
           },
           "make": {
+            "eq": null
+          },
+          "model": {
             "eq": null
           },
           "or": [
@@ -575,7 +583,7 @@
     {
       "name": "best",
       "title": "Favourite the best of each week",
-      "description": "Every Sunday morning, marks your sharpest, best-exposed photos from the last 7 days as favourites",
+      "description": "Every Sunday at 9 in the morning, your server’s time, marks photos from the last 7 days that score very high for sharpness and exposure as favourites",
       "trigger": "Schedule",
       "steps": [
         {
@@ -631,15 +639,15 @@
         {
           "key": "camera",
           "kind": "text",
-          "label": "Camera model, for example X-T5",
-          "path": "source.filter.model.like"
+          "label": "Camera model exactly as your photos show it, for example X-T5",
+          "path": "source.filter.model.eq"
         }
       ]
     },
     {
       "name": "webhook-new",
       "title": "Tell my home server about new photos",
-      "description": "Sends the details of every new photo and video to a web address you choose",
+      "description": "Sends the details of every new photo and video, except hidden and locked ones, to a web address you choose",
       "trigger": "AssetCreate",
       "steps": [
         {

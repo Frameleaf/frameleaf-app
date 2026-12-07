@@ -10,6 +10,19 @@ import { cloneJson, emptyDraft, type WorkflowDraft } from './workflows';
  */
 export const LOOKS_LIKE_FALLBACK_DISTANCE = 0.4;
 
+/** FL-1970: the longest typed words the server keeps (`WorkflowSourceSchema`, server `workflow-source.ts`). */
+export const LOOKS_LIKE_MAX_LENGTH = 2000;
+
+/** FL-1970: the preview's closeness suggestion for typed words, with the words it was asked for. */
+export type LooksLikeSuggestion = {
+  query: string;
+  /** Absent when nothing looks like the words, or when it could not be worked out (`unavailable`). */
+  suggested?: number;
+  loosest?: number;
+  /** The closeness could not be worked out this time; not the same as nothing looking like the words. */
+  unavailable?: boolean;
+};
+
 /** Compile once, so saved-search edits and date shortcuts cannot change an existing rule. */
 export function workflowFromSearch(query: DiscoveryQuery, name = ''): WorkflowDraft {
   if (query.mode === 'speech') {

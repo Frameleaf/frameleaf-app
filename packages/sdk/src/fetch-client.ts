@@ -24311,6 +24311,7 @@ export type WorkflowPreviewResponseDto = {
         result: WorkflowPreviewStepResult;
     }[];
     suggestedMaxDistance?: number;
+    suggestionUnavailable?: boolean;
 };
 export type LegacyWorkflowTriggerResponseDto = {
     trigger: Trigger;

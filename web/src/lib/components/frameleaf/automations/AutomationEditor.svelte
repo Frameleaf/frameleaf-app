@@ -19,6 +19,7 @@
   import { automationTriggerLabel, libraryRunConfirmation } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
+  import { LOOKS_LIKE_FALLBACK_DISTANCE, type LooksLikeSuggestion } from '$lib/frameleaf/workflow-source';
   import {
     cloneJson,
     draftFromWorkflow,
@@ -87,7 +88,18 @@
   let backfill = $state(false);
   let match = $state<{ count: number; partial: boolean } | null>(null);
   /** FL-1970: the closeness the preview suggests for the draft's typed words. */
-  let suggestion = $state<{ query: string; suggested?: number; loosest?: number } | null>(null);
+  let suggestion = $state<LooksLikeSuggestion | null>(null);
+  /**
+   * FL-1970: the typed words that take the next suggestion for them (`AutomationConditions`), kept here so a
+   * visit to the Activity tab does not drop it. A draft not stored yet still at the fallback closeness takes
+   * the suggestion; a stored automation keeps its closeness.
+   */
+  // svelte-ignore state_referenced_locally
+  let adoptFor = $state<string | null>(
+    !workflow && initial.source?.semantic?.maxDistance === LOOKS_LIKE_FALLBACK_DISTANCE
+      ? (initial.source.semantic.query ?? null)
+      : null,
+  );
   let checking = $state(false);
   let capabilities = $state<WorkflowCapabilitiesDto | null>(null);
   let capabilitiesFailed = $state(false);
@@ -385,7 +397,7 @@
             {smartSearch}
             {suggestion}
             {checking}
-            adoptStoredWords={!workflow}
+            bind:adoptFor
             onRetry={loadCapabilities}
             onChange={update}
           />

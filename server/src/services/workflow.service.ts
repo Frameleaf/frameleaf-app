@@ -178,7 +178,7 @@ export class WorkflowService extends BaseService {
         ? await this.suggestCloseness(auth.user.id, embedding).catch((error: unknown) => {
             // the suggestion is a hint: without it the preview still answers
             this.logger.debug(`Could not suggest a closeness for the typed words: ${error}`);
-            return {};
+            return { suggestionUnavailable: true };
           })
         : {};
     await this.validateSource(source, auth.user.id, embeddingKey);

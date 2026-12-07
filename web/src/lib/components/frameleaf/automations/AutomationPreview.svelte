@@ -7,6 +7,7 @@
    */
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import { automationSummary, changesLibraryPhotos } from '$lib/frameleaf/automations';
+  import type { LooksLikeSuggestion } from '$lib/frameleaf/workflow-source';
   import { draftToCreateDto, type WorkflowDraft } from '$lib/frameleaf/workflows';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -50,9 +51,9 @@
     match?: { count: number; partial: boolean } | null;
     /**
      * FL-1970: for typed words, the closeness the server suggests from the library, and how far nonsense gets,
-     * with the words it was asked for; no `suggested` when nothing looks like them.
+     * with the words it was asked for; no `suggested` when nothing looks like them or it could not be worked out.
      */
-    suggestion?: { query: string; suggested?: number; loosest?: number } | null;
+    suggestion?: LooksLikeSuggestion | null;
     /** FL-1970: a preview request is waiting or on its way; false once it answered, failed or is paused. */
     checking?: boolean;
   } = $props();
@@ -91,7 +92,12 @@
           match = { count: response.count, partial: response.partial };
           const query = dto.source?.semantic?.query;
           if (query) {
-            suggestion = { query, suggested: response.suggestedMaxDistance, loosest: response.loosestMaxDistance };
+            suggestion = {
+              query,
+              suggested: response.suggestedMaxDistance,
+              loosest: response.loosestMaxDistance,
+              unavailable: response.suggestionUnavailable,
+            };
           }
         }
       } catch {

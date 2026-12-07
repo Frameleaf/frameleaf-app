@@ -22,7 +22,11 @@
     filterEntityIds,
   } from '$lib/frameleaf/search-chips';
   import { describeFilterChips } from '$lib/frameleaf/search-filters';
-  import { LOOKS_LIKE_FALLBACK_DISTANCE } from '$lib/frameleaf/workflow-source';
+  import {
+    LOOKS_LIKE_FALLBACK_DISTANCE,
+    LOOKS_LIKE_MAX_LENGTH,
+    type LooksLikeSuggestion,
+  } from '$lib/frameleaf/workflow-source';
   import {
     cloneJson,
     findMethod,
@@ -46,7 +50,7 @@
     smartSearch = true,
     suggestion = null,
     checking = false,
-    adoptStoredWords = false,
+    adoptFor = $bindable(null),
     onRetry,
     onChange,
   }: {
@@ -61,14 +65,16 @@
     /** FL-1970: whether the server can match photos by what they show (smart search is on). */
     smartSearch?: boolean;
     /** FL-1970: the closeness the preview suggests for typed words, with the words it was asked for. */
-    suggestion?: { query: string; suggested?: number; loosest?: number } | null;
+    suggestion?: LooksLikeSuggestion | null;
     /** FL-1970: the preview is asking the server now. */
     checking?: boolean;
     /**
-     * FL-1970: the draft is not stored yet (a search saved as an automation, an imported file): typed words
-     * still at the fallback closeness take the suggestion. A stored automation keeps its closeness.
+     * FL-1970: the words that take the next suggestion for them; none once it came, or the closeness was set
+     * by hand. Kept by the editor, so it outlasts a visit to the Activity tab. A draft not stored yet (a search
+     * saved as an automation, an imported file) starts with its words at the fallback closeness here; a stored
+     * automation keeps its closeness.
      */
-    adoptStoredWords?: boolean;
+    adoptFor?: string | null;
     onRetry?: () => void;
     onChange: (draft: WorkflowDraft) => void;
   } = $props();
@@ -113,22 +119,15 @@
    * it is removed or words replace it. The words reach the draft after a pause in typing, so the preview
    * is not asked at every key.
    */
-  const LOOKS_LIKE_MAX = 200;
   const LOOKS_LIKE_PAUSE_MS = 300;
   // svelte-ignore state_referenced_locally
   let looksLike = $state(draft.source?.semantic?.query ?? '');
   let looksLikeTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The words that take the next suggestion for them; none once it came, or the closeness was set by hand. */
-  // svelte-ignore state_referenced_locally
-  let adoptFor = $state<string | null>(
-    adoptStoredWords && draft.source?.semantic?.maxDistance === LOOKS_LIKE_FALLBACK_DISTANCE
-      ? (draft.source.semantic.query ?? null)
-      : null,
-  );
   const applyLooksLike = () => {
     clearTimeout(looksLikeTimer);
     looksLikeTimer = undefined;
-    const query = looksLike.trim().slice(0, LOOKS_LIKE_MAX);
+    // the field holds no more than the server keeps (`maxlength`), so nothing is cut here
+    const query = looksLike.trim();
     const current = draft.source?.semantic;
     if (query === (current?.query ?? '') || (!query && !current?.query)) {
       return;
@@ -167,7 +166,9 @@
   /** The suggestion for the words in the draft now; one for words since changed is not theirs. */
   const suggested = $derived(semantic?.query && suggestion?.query === semantic.query ? suggestion : null);
   const awaitingSuggestion = $derived(!!adoptFor && adoptFor === semantic?.query && checking);
-  const nothingLooksLike = $derived(!!suggested && suggested.suggested === undefined);
+  /** Only a suggestion that was worked out can say nothing looks like the words. */
+  const nothingLooksLike = $derived(!!suggested && suggested.suggested === undefined && !suggested.unavailable);
+  const suggestionUnavailable = $derived(!!suggested?.unavailable);
   // the words waiting for a suggestion take it once, whatever it says
   $effect(() => {
     if (adoptFor && suggested && suggested.query === adoptFor) {
@@ -251,6 +252,11 @@
   const removeSource = (key: 'rollingDates' | 'semantic') => {
     const source = cloneJson(draft.source ?? { filter: {} });
     if (key === 'semantic') {
+      // words still being typed must not bring back the condition just removed
+      clearTimeout(looksLikeTimer);
+      looksLikeTimer = undefined;
+      looksLike = '';
+      adoptFor = null;
       delete source.semantic;
     } else {
       source.rollingDates = source.rollingDates?.filter((period) => period.field !== 'takenAt');
@@ -424,12 +430,13 @@
         id="{uid}-looks-like"
         type="text"
         class="au-text"
-        maxlength={LOOKS_LIKE_MAX}
+        maxlength={LOOKS_LIKE_MAX_LENGTH}
         placeholder={$t('automation_looks_like_placeholder')}
         disabled={!smartSearch}
         aria-describedby={[
           !smartSearch && `${uid}-looks-like-off`,
           smartSearch && nothingLooksLike && `${uid}-looks-like-nothing`,
+          smartSearch && suggestionUnavailable && `${uid}-looks-like-unchecked`,
         ]
           .filter(Boolean)
           .join(' ') || undefined}
@@ -450,6 +457,8 @@
           <p class="au-muted" role="status">{$t('automation_looks_like_checking')}</p>
         {:else if smartSearch && nothingLooksLike}
           <p id="{uid}-looks-like-nothing" class="au-warning">{$t('automation_looks_like_nothing')}</p>
+        {:else if smartSearch && suggestionUnavailable}
+          <p id="{uid}-looks-like-unchecked" class="au-muted">{$t('automation_looks_like_suggestion_failed')}</p>
         {/if}
         <div class="au-closeness">
           <label for="{uid}-closeness">{$t('automation_closeness')}</label>
