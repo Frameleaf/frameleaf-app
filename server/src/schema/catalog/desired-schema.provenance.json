@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "2f3b41ed7892b2af64ba70f4f9fbf36a8221d74a",
+  "sourceCommit": "ddb353382f45bdc6fb1201df28ad24d4b2286e2c",
   "sourceHashes": {
     "src/enum.ts": "5828f72885efdef4187484f76fdf40dae50df49d3b4af290f3bf23983ba51b2f",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -63,7 +63,7 @@
     "src/schema/tables/asset-processing-failure.table.ts": "4c11f59081745bd002e83070dc19e60a471d09afe6fb9138c077107789ba7fad",
     "src/schema/tables/asset-restoration.table.ts": "46e87861f5610b0354eeb3739e2aad4264e2dd764e527a248668b859194a456f",
     "src/schema/tables/asset-scan-crop.table.ts": "56a8ce0d91351d4c4be2c47ac037740fc51d7cc14c5384f5a64b26bb71aa1f9c",
-    "src/schema/tables/asset-source.table.ts": "1e46e511883789b00479b4234c5d69efb344553cca3fc7013b9bf19470005011",
+    "src/schema/tables/asset-source.table.ts": "769af1960f563c101730f955d951a9826863f668d54a5df07be6943268bce920",
     "src/schema/tables/asset-upload-resource.table.ts": "74a352d564053c96c4502d8fc77e1d5c0870ef0c662033235be65f52d07e426a",
     "src/schema/tables/asset-upload-skip-exception.table.ts": "dae4baaf4a0f6ac7f124240ef00abab7a627e9fa0c70c796ce1fdb31be77f9c3",
     "src/schema/tables/asset-video-fingerprint.table.ts": "6eb73330cc4a52680d49b055a42ee7c8a9987dce91cb6b4a0310aa3040ccbec1",
@@ -223,6 +223,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "3de98a89bf213718bc0124f467c6b4bfc14ec879dffd6c8762eeef7c5e5e792b",
-  "rawMetadataSha256": "c473139c0a59b947c28a7e3dec10ccae8788e790c924c1379172e5874240cda4"
+  "dumpSha256": "eecf2476049667feaafcd2dc3a0874ea74d922c94b8ac0d1544ae334707882df",
+  "rawMetadataSha256": "4dc1b3c73507df2e57ddd220553fff6d10764655af4c5cd11f2fd85b41be59df"
 }

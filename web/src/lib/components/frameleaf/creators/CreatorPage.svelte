@@ -141,7 +141,7 @@
   /* ---- what was saved ---- */
   let query = $state('');
   let search = $state('');
-  let sort = $state(MediaCreatorItemSort.Newest);
+  let sort = $state<MediaCreatorItemSort>(MediaCreatorItemSort.Newest);
   /** What the Library is asked for: a filter the page does not show is not applied. */
   const asked = $derived(
     list
