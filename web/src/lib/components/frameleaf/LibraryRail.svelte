@@ -262,10 +262,14 @@
       return true;
     }
     const onRow = railElement?.contains(holder) ?? false;
-    if (!holder.dataset.albumId || !railMenu?.openFor(holder.dataset.albumId, at, onRow)) {
-      if (!onRow && holder.dataset.albumId) {
-        // A card the page shows before the sidebar's list holds it: read the list so the next try opens.
-        void refreshAlbums();
+    const id = holder.dataset.albumId;
+    if (!id || !railMenu?.openFor(id, at, onRow)) {
+      if (!onRow && id) {
+        // A card the page shows before the sidebar's list holds it: read the list, then open its menu.
+        void refreshAlbums()
+          .then(tick)
+          .then(() => railMenu?.openFor(id, at, false));
+        return true;
       }
       return false;
     }
