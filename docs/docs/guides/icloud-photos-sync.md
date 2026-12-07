@@ -19,7 +19,7 @@ Start with a small album before selecting a large library.
 3. Enter your **Apple account email** and password, then select **Sign in to iCloud**.
 4. If prompted, enter the six-digit code from your trusted device and select **Verify code**. If device approval is required, approve access on your device, then select **Check device approval**.
 5. Select **Load libraries and albums**. If the inventory is incomplete, load it again before relying on the selection. Filter albums by name if needed.
-6. Select the libraries and albums you want. Leaving libraries unselected includes all supported libraries; leaving albums unselected includes all supported photos and videos within the selected libraries, including items outside albums. Albums retain their identity when renamed.
+6. Select the libraries and albums you want. Leaving libraries unselected includes all supported libraries; leaving albums unselected includes all supported photos and videos within the selected libraries, including items outside albums. Shared Albums belong to no library, so they all come in unless you choose albums; then only the Shared Albums you choose come in. Albums retain their identity when renamed.
 7. Choose your settings, select **Save**, then **Run now**.
 
 Passwords and verification codes clear after submission. The server stores an encrypted session so you do not have to enter them for every run. **Check saved session** checks whether that access is still valid.
@@ -160,7 +160,8 @@ The Frameleaf app for iPhone can back up the same iCloud photos the sync imports
 ## Supported media and limits
 
 - Supports exposed originals, original Live Photo motion components, RAW alternatives, and available full-size Apple-rendered image/video edits.
-- Shared sync libraries are distinct from Apple Shared Albums. Shared Albums (`CMM-*`), Apple sharing permissions, and Smart Album semantics are unsupported.
+- Shared sync libraries are distinct from Apple Shared Albums. Shared Albums made on iOS 27 or later come in: each one, whether you made it or someone invited you, becomes an album in your iCloud collection with a **Shared** label, and the photos other people added come in as your own copies. Older Shared Albums (`CMM-*`), Apple sharing permissions and Smart Album semantics are unsupported.
+- When you leave a Shared Album or it stops being shared, Frameleaf keeps the album and its photos, stops syncing it and says **No longer shared in iCloud**. Nothing is deleted. An album has to be missing from two listings in a row before it counts as ended.
 - Edited Live Photo pairing, Apple adjustment rendering, and all special slow-motion/HDR edit behavior are not supported. Do not assume these formats reproduce every Apple effect.
 - At most 100 libraries and 10,000 albums per connection are supported. Larger inventories fail explicitly. The selector shows up to 200 matching albums at once; filtering helps find others.
 - Interrupted downloads restart from the beginning. A run resumes its saved work, but individual file transfers do not resume from a byte offset.

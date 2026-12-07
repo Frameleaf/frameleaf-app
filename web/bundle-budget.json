@@ -21,7 +21,7 @@
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 669183,
     "/(user)/people": 713828,
     "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 917319,
-    "/(user)/people/manage": 689906,
+    "/(user)/people/manage": 689849,
     "/(user)/pets": 694221,
     "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 888777,
     "/(user)/photography": 798025,
@@ -524,13 +524,23 @@
     },
     {
       "added": 0,
-      "bytes": 27436,
+      "bytes": 13578,
       "date": "2026-12-06",
-      "raised": 2,
-      "reason": "FL-1960: album cards on an album page open the sidebar album menu (a few hundred bytes in the shell); People manage and Places were within 0.1 KB of their limits and went over on the CI build",
+      "raised": 1,
+      "reason": "FL-1956: Shared Album label and strings in the shared album chunk",
       "removed": 0,
       "routes": {
-        "/(user)/people/manage": 13635,
+        "/(user)/people/manage": 13578
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 13801,
+      "date": "2026-12-06",
+      "raised": 1,
+      "reason": "FL-1960: album cards on an album page open the sidebar album menu (a few hundred bytes in the shell); Places was within 0.1 KB of its limit and went over on the CI build",
+      "removed": 0,
+      "routes": {
         "/(user)/places": 13801
       }
     }

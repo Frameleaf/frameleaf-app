@@ -111,6 +111,8 @@ describe(ICloudSyncService.name, () => {
     forgetListing: vi.fn(),
     missingRecords: vi.fn().mockResolvedValue([]),
     settleMissing: vi.fn(),
+    sweepCollections: vi.fn(),
+    saveCollectionAlbum: vi.fn(),
   };
   const transport = {
     setSwitchedOn: vi.fn(),
@@ -353,11 +355,97 @@ describe(ICloudSyncService.name, () => {
       undefined,
     );
 
+    // a complete listing that asked for them counts the albums it missed (two misses end one)
+    expect(repository.sweepCollections).toHaveBeenCalledWith('connection', undefined);
+
     // a bridge from before Shared Albums would refuse the field, so it is never sent one
     transport.inventory.mockClear();
     transport.capabilities.mockResolvedValueOnce({});
     await enumerate(connection);
     expect(transport.inventory.mock.calls[0][0]).not.toHaveProperty('collections');
+  });
+
+  it('reads each Shared Album through its change feed into one album, unless the chosen albums leave it out (FL-1956)', async () => {
+    const collection = {
+      area: 'shared',
+      zoneID: { zoneName: 'SharedCollection-B', ownerRecordName: '_other' },
+      collection: true,
+    };
+    repository.inventory.mockResolvedValue({
+      libraries: [],
+      albums: [],
+      collections: [{ id: 'SharedCollection-B', fields: collection }],
+    });
+    const unread = (_id: string, scope: string) =>
+      Promise.resolve(
+        scope === 'changes:SharedCollection-B' || scope.startsWith('skipped:') ? undefined : { complete: true },
+      );
+    repository.checkpoint.mockImplementation(unread);
+    repository.materialize.mockResolvedValue(true);
+    transport.inventory.mockResolvedValue({ session: {}, records: [], complete: true, capabilities: {} });
+    const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
+
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(transport.inventory).toHaveBeenCalledWith(expect.objectContaining({ kind: 'changes', library: collection }));
+    expect(repository.saveCollectionAlbum).not.toHaveBeenCalled();
+
+    // the pass after its change feed is read in full makes the album
+    repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+      Promise.resolve(scope.startsWith('skipped:') ? undefined : { complete: true }),
+    );
+    await enumerate(connection);
+    expect(repository.saveCollectionAlbum).toHaveBeenCalledWith(
+      'connection',
+      'SharedCollection-B',
+      collection,
+      undefined,
+    );
+    expect(repository.materialize).toHaveBeenCalledWith(connection, 'SharedCollection-B', collection, undefined);
+
+    // one Apple or the bridge will not read is skipped for the run, never failing the library's sync; its feed is
+    // not marked read, so its album and membership keep their last complete state until a later run reads it
+    repository.checkpoint.mockImplementation(unread);
+    transport.inventory.mockRejectedValueOnce(new ICloudTransportError('resource_unavailable'));
+    repository.savePage.mockClear();
+    repository.saveCollectionAlbum.mockClear();
+    repository.materialize.mockClear();
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(repository.savePage).toHaveBeenCalledWith(
+      'connection',
+      'skipped:SharedCollection-B',
+      'SharedCollection-B',
+      [],
+      null,
+      true,
+      undefined,
+    );
+    expect(repository.savePage).not.toHaveBeenCalledWith(
+      'connection',
+      'changes:SharedCollection-B',
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      true,
+      undefined,
+    );
+    // the next pass of the run passes it by without asking again
+    repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+      Promise.resolve(scope === 'changes:SharedCollection-B' ? undefined : { complete: true }),
+    );
+    transport.inventory.mockClear();
+    await enumerate(connection);
+    expect(transport.inventory).not.toHaveBeenCalled();
+    expect(repository.saveCollectionAlbum).not.toHaveBeenCalled();
+    expect(repository.materialize).not.toHaveBeenCalledWith(connection, 'SharedCollection-B', collection, undefined);
+
+    // a choice of albums without it leaves it alone
+    const chosen = { ...connection, config: { ...connection.config, albums: ['lib:album'] } };
+    repository.withSession.mockImplementation(async (_id, _owner, callback) => (await callback(chosen)).value);
+    transport.inventory.mockClear();
+    repository.saveCollectionAlbum.mockClear();
+    await enumerate(chosen);
+    expect(transport.inventory).not.toHaveBeenCalled();
+    expect(repository.saveCollectionAlbum).not.toHaveBeenCalled();
   });
 
   it('asks Apple about records a listing did not see before calling any deleted in iCloud (FL-1893)', async () => {

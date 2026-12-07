@@ -393,8 +393,7 @@ export class AlbumService extends BaseService {
       albums.map((album) => {
         const item = this.withReadableParent(this.toListItem(album, albumMetadata, pending), readable);
         const origin = origins.get(album.id);
-        const folderAlbum = folderSources.get(album.id);
-        return { ...item, ...(origin && { origin }), ...(folderAlbum && { folderAlbum }) };
+        return { ...item, ...(origin && { origin }), ...folderSources.get(album.id) };
       }),
     );
   }
@@ -500,7 +499,7 @@ export class AlbumService extends BaseService {
           smartKind: (smartBackedIds.get(album.id) as SmartAlbumBuiltInKind | undefined) ?? null,
           ...(recovered.has(album.id) && { recovered: true }),
           ...(origins.has(album.id) && { origin: origins.get(album.id) }),
-          ...(folderSources.has(album.id) && { folderAlbum: folderSources.get(album.id) }),
+          ...folderSources.get(album.id),
         })),
       ),
       positions,
@@ -919,17 +918,33 @@ export class AlbumService extends BaseService {
     return link;
   }
 
-  /** FL-838: the library folder behind each album, told only to the library's owner (never through a shared link). */
+  /**
+   * Where each album comes from, told only to its source's owner (never through a shared link): the library
+   * folder behind it (FL-838) and whether it is an iCloud Shared Album (FL-1956).
+   */
   private async folderSources(auth: AuthDto, albumIds: string[]) {
-    const none = new Map<string, { libraryId: string; folderPath: string }>();
-    return auth.sharedLink
-      ? none
-      : ((await this.albumRepository.getFolderAlbumSources(albumIds, auth.user.id)) ?? none);
+    const sources = new Map<
+      string,
+      { folderAlbum?: { libraryId: string; folderPath: string }; icloudSharedAlbum?: string }
+    >();
+    if (auth.sharedLink) {
+      return sources;
+    }
+    const [folders, shared] = await Promise.all([
+      this.albumRepository.getFolderAlbumSources(albumIds, auth.user.id),
+      this.albumRepository.getICloudSharedAlbums(albumIds, auth.user.id),
+    ]);
+    for (const [id, folderAlbum] of folders ?? []) {
+      sources.set(id, { folderAlbum });
+    }
+    for (const [id, icloudSharedAlbum] of shared ?? []) {
+      sources.set(id, { ...sources.get(id), icloudSharedAlbum });
+    }
+    return sources;
   }
 
   private async folderSourceOf(auth: AuthDto, albumId: string) {
-    const folderAlbum = (await this.folderSources(auth, [albumId])).get(albumId);
-    return folderAlbum ? { folderAlbum } : {};
+    return (await this.folderSources(auth, [albumId])).get(albumId) ?? {};
   }
 
   /**
