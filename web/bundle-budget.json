@@ -27,7 +27,7 @@
     "/(user)/photography": 798025,
     "/(user)/photography/develop": 727627,
     "/(user)/photos/[[assetId=id]]": 889460,
-    "/(user)/places": 688064,
+    "/(user)/places": 701865,
     "/(user)/pro/[[photos=photos]]/[[assetId=id]]": 859113,
     "/(user)/raw-support": 690707,
     "/(user)/recently-added/[[assetId=id]]": 884808,
@@ -531,6 +531,17 @@
       "removed": 0,
       "routes": {
         "/(user)/people/manage": 13578
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 13801,
+      "date": "2026-12-06",
+      "raised": 1,
+      "reason": "FL-1960: album cards on an album page open the sidebar album menu (a few hundred bytes in the shell); Places was within 0.1 KB of its limit and went over on the CI build",
+      "removed": 0,
+      "routes": {
+        "/(user)/places": 13801
       }
     }
   ]

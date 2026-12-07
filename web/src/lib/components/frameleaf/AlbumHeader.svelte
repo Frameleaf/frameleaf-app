@@ -1262,7 +1262,14 @@
           {@const inside = insideCount(child.id)}
           {@const childName = child.albumName || $t('unnamed_album')}
           <!-- The collections inside, as cards (prototype `pro-subcollections`): cover, own mark, counts. -->
-          <a class="sub-card" href={albumHref(child.id)} data-testid="sub-collection-card">
+          <!-- `data-album-menu`: a right-click opens the sidebar's album menu for it (LibraryRail). -->
+          <a
+            class="sub-card"
+            href={albumHref(child.id)}
+            data-testid="sub-collection-card"
+            data-album-id={child.id}
+            data-album-menu
+          >
             <span class="sub-cover" aria-hidden="true">
               {#if cover}
                 <img src={cover} alt="" loading="lazy" draggable="false" />

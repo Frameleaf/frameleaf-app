@@ -82,6 +82,8 @@
   });
   let target = $state<Target | null>(null);
   let at = $state<{ x: number; y: number } | null>(null);
+  /** Rename edits the sidebar row in place, so a menu opened away from a row leaves it to "Edit details…". */
+  let canRename = $state(true);
   let actions: AlbumActions | undefined = $state();
   // The dialogs (and the icon catalogue they read) load the first time a menu opens, not with every page.
   let used = $state(false);
@@ -128,12 +130,13 @@
   const nameOf = (album: { albumName: string } | undefined) => album?.albumName || $t('unnamed_album');
 
   /** Opens the menu for the album with this id at the point; false when the sidebar does not know it. */
-  export const openFor = (id: string, point: { x: number; y: number }) => {
+  export const openFor = (id: string, point: { x: number; y: number }, onRow = true) => {
     const album = albums.find((candidate) => candidate.id === id);
     if (!album) {
       return false;
     }
     target = { album };
+    canRename = onRow;
     at = point;
     used = true;
     void loadFull().catch(() => {
@@ -181,7 +184,7 @@
       {/if}
       <div class="menu-separator" role="separator"></div>
     {/if}
-    {#if editor}
+    {#if editor && canRename}
       <MenuItem onSelect={() => onRename(album.id)}>
         <Icon icon={mdiRenameOutline} size="18" aria-hidden={true} />{$t('rename')}
       </MenuItem>

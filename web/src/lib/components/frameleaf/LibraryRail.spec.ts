@@ -1110,6 +1110,49 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
     pin(['rockies']);
   });
 
+  it('opens the same menu from an album card on the page, without the in-row Rename', async () => {
+    render(LibraryRail);
+    await screen.findByRole('link', { name: 'Rockies' });
+    const card = document.createElement('a');
+    card.dataset.albumId = 'rockies';
+    card.dataset.albumMenu = '';
+    document.body.append(card);
+
+    await fireEvent.contextMenu(card, { clientX: 300, clientY: 200 });
+
+    const menu = await screen.findByRole('menu', { name: 'Actions for Rockies' });
+    expect(within(menu).getByRole('menuitem', { name: 'Edit details…' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'Rename' })).not.toBeInTheDocument();
+    card.remove();
+  });
+
+  it('reads the albums again for a card the sidebar does not know yet, then opens its menu', async () => {
+    render(LibraryRail);
+    await screen.findByRole('link', { name: 'Rockies' });
+    const late = mine({ id: 'late', albumName: 'Late', kind: AlbumKind.Album, parentId: 'family' });
+    serve({
+      roots: [
+        {
+          album: family,
+          children: [
+            { album: rockies, children: [] },
+            { album: late, children: [] },
+          ],
+        },
+      ],
+    });
+    const card = document.createElement('a');
+    card.dataset.albumId = 'late';
+    card.dataset.albumMenu = '';
+    document.body.append(card);
+
+    // not cancelled would mean the browser's own menu
+    expect(await fireEvent.contextMenu(card, { clientX: 300, clientY: 200 })).toBe(false);
+
+    expect(await screen.findByRole('menu', { name: 'Actions for Late' })).toBeInTheDocument();
+    card.remove();
+  });
+
   it('offers an album’s commands at the pointer, including taking it out of its collection', async () => {
     render(LibraryRail);
     await fireEvent.contextMenu(await screen.findByRole('link', { name: 'Rockies' }), { clientX: 50, clientY: 60 });

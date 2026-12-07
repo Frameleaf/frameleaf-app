@@ -243,6 +243,11 @@
   let renameZone = $state('');
   const contextTarget = (target: EventTarget | null) => {
     const element = target instanceof Element ? target : null;
+    // A card for an album inside the open one (AlbumHeader's strip) opens the same menu as its sidebar row.
+    const card = element?.closest<HTMLElement>('[data-album-menu]');
+    if (card) {
+      return card;
+    }
     if (!element || !railElement?.contains(element) || iconOnly) {
       return null;
     }
@@ -256,7 +261,16 @@
       railMenu?.openHeading(section, at);
       return true;
     }
-    if (!holder.dataset.albumId || !railMenu?.openFor(holder.dataset.albumId, at)) {
+    const onRow = railElement?.contains(holder) ?? false;
+    const id = holder.dataset.albumId;
+    if (!id || !railMenu?.openFor(id, at, onRow)) {
+      if (!onRow && id) {
+        // A card the page shows before the sidebar's list holds it: read the list, then open its menu.
+        void refreshAlbums()
+          .then(tick)
+          .then(() => railMenu?.openFor(id, at, false));
+        return true;
+      }
       return false;
     }
     renameZone = holder.closest<HTMLElement>('[data-rail-zone]')?.dataset.railZone ?? '';
