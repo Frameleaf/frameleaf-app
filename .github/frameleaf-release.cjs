@@ -1181,7 +1181,13 @@ async function forgejoAsGithub(endpoint, request = forgejo) {
       conclusion: FORGEJO_DONE.has(job.status) ? job.status : null,
       run_attempt: run.run_attempt,
     }));
-    return { total_count: jobs.length, jobs };
+    // FL-1964: callers page through jobs like GitHub; give each page its slice, not the whole list.
+    const size = Number(params.get("per_page")) || jobs.length;
+    const page = Number(params.get("page")) || 1;
+    return {
+      total_count: jobs.length,
+      jobs: jobs.slice((page - 1) * size, page * size),
+    };
   }
   throw new Error(`No Forgejo equivalent for ${endpoint}`);
 }
