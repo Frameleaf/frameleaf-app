@@ -75,6 +75,31 @@ describe('Utilities area', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(state.load).toHaveBeenCalledTimes(2));
   });
+  it('opens an old Workflows link that names an automation or a search on Automations, in its place (FL-1969)', () => {
+    state.url.searchParams.set('section', 'workflows');
+    state.url.searchParams.set('workflowId', 'abc');
+    const { unmount } = render(UtilitiesArea);
+    expect(state.goto).toHaveBeenCalledWith('/automations?automation=abc', { replaceState: true });
+    unmount();
+
+    state.goto.mockReset();
+    state.url = new SvelteURL(
+      'http://localhost/user-settings?area=utilities&section=workflows&workflowQuery=%7B%7D&workflowName=Dogs',
+    );
+    render(UtilitiesArea);
+    expect(state.goto).toHaveBeenCalledWith('/automations?automation=new&workflowQuery=%7B%7D&workflowName=Dogs', {
+      replaceState: true,
+    });
+  });
+  it('shows a plain old Workflows link that Workflows are now Automations, with a way there', async () => {
+    state.url.searchParams.set('section', 'workflows');
+    state.load.mockResolvedValue({ tool: 'workflows' });
+    render(UtilitiesArea);
+    expect(await screen.findByRole('heading', { name: 'Workflows are now Automations' })).toBeInTheDocument();
+    expect(state.goto).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Open Automations' }));
+    expect(state.goto).toHaveBeenLastCalledWith('/automations');
+  });
   it('does not reload the tool when the photo viewer query changes', async () => {
     state.url.searchParams.set('section', 'duplicates');
     render(UtilitiesArea);

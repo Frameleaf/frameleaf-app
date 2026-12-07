@@ -70,7 +70,6 @@ import {
   mdiPawOutline,
   mdiMapOutline,
   mdiCameraOutline,
-  mdiTuneVariant,
 } from '@mdi/js';
 import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { buildAlbumTree, type FrameleafAlbumNode } from '$lib/frameleaf/album-tree';
@@ -151,7 +150,6 @@ export const buildPageCommands = ($t: MessageFormatter, context: CommandIndexCon
       : []),
     ...(context.map ? [{ id: 'map', title: $t('map'), icon: mdiMapOutline, href: Route.map() }] : []),
     { id: 'raw-support', title: $t('frameleaf_raw_support_nav'), icon: mdiCameraOutline, href: Route.rawSupport() },
-    { id: 'workflows', title: $t('workflows'), icon: mdiTuneVariant, href: Route.workflows() },
     { id: 'duplicates', title: $t('review_duplicates'), icon: mdiContentDuplicate, href: Route.duplicatesUtility() },
     {
       id: 'large-files',

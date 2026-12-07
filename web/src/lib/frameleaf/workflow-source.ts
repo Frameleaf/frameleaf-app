@@ -28,28 +28,36 @@ export function workflowFromSearch(query: DiscoveryQuery, name = ''): WorkflowDr
  * line saved earlier that these choices cannot say; it is kept as it is until it is replaced.
  */
 export type ScheduleControls = {
-  frequency: 'hourly' | 'daily' | 'weekly' | 'days' | 'custom';
+  frequency: 'hourly' | 'daily' | 'weekly' | 'days' | 'monthly' | 'yearly' | 'custom';
   time: string;
   weekday: string;
   /** Days of the week, 0 is Sunday; for `days`, and the one day of `weekly`. */
   days: number[];
+  /** Day of the month, 1 to 28 so every month has it; for `monthly` and `yearly`. */
+  monthDay: number;
+  /** 1 is January; for `yearly`. */
+  month: number;
   cron: string;
 };
 
 const NUMBER = /^\d+$/;
+const MONTH_DAY = /^([1-9]|1\d|2[0-8])$/;
+const MONTH = /^([1-9]|1[0-2])$/;
 const within = (value: string | undefined, max: number) => NUMBER.test(value ?? '') && Number(value) <= max;
 
 export function scheduleControls(schedule: WorkflowScheduleDto): ScheduleControls {
   const cron = typeof schedule.cron === 'string' ? schedule.cron : '';
   const [minute, hour, day, month, weekday, extra] = cron.trim().split(/\s+/, 6);
-  const simple = extra === undefined && within(minute, 59) && day === '*' && month === '*';
-  const timed = simple && within(hour, 23);
+  const simple = extra === undefined && within(minute, 59);
+  const everyDay = simple && day === '*' && month === '*';
+  const timed = everyDay && within(hour, 23);
+  const clock = simple && within(hour, 23) && weekday === '*';
   const days = /^[0-6](,[0-6])*$/.test(weekday ?? '')
     ? [...new Set(weekday.split(',').map(Number))].sort((a, b) => a - b)
     : [];
   return {
     frequency:
-      simple && hour === '*' && weekday === '*'
+      everyDay && hour === '*' && weekday === '*'
         ? 'hourly'
         : timed && weekday === '*'
           ? 'daily'
@@ -57,10 +65,16 @@ export function scheduleControls(schedule: WorkflowScheduleDto): ScheduleControl
             ? 'weekly'
             : timed && days.length > 1
               ? 'days'
-              : 'custom',
+              : clock && MONTH_DAY.test(day ?? '') && month === '*'
+                ? 'monthly'
+                : clock && MONTH_DAY.test(day ?? '') && MONTH.test(month ?? '')
+                  ? 'yearly'
+                  : 'custom',
     time: `${within(hour, 23) ? hour.padStart(2, '0') : '09'}:${within(minute, 59) ? minute.padStart(2, '0') : '00'}`,
     weekday: String(days[0] ?? 1),
     days: days.length > 0 ? days : [1, 3, 5],
+    monthDay: MONTH_DAY.test(day ?? '') ? Number(day) : 1,
+    month: MONTH.test(month ?? '') ? Number(month) : 1,
     cron,
   };
 }
@@ -71,9 +85,11 @@ export function workflowSchedule(controls: ScheduleControls): WorkflowScheduleDt
   }
   const [hour, minute] = controls.time.split(':').map(Number);
   const days = [...new Set(controls.days)].sort((a, b) => a - b).join(',');
+  const { frequency } = controls;
+  const monthly = frequency === 'monthly' || frequency === 'yearly';
   return {
-    cron: `${minute || 0} ${controls.frequency === 'hourly' ? '*' : hour || 0} * * ${
-      controls.frequency === 'weekly' ? controls.weekday : controls.frequency === 'days' && days ? days : '*'
-    }`,
+    cron: `${minute || 0} ${frequency === 'hourly' ? '*' : hour || 0} ${monthly ? controls.monthDay : '*'} ${
+      frequency === 'yearly' ? controls.month : '*'
+    } ${frequency === 'weekly' ? controls.weekday : frequency === 'days' && days ? days : '*'}`,
   };
 }

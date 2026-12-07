@@ -2,7 +2,7 @@
 title: Automatic and scheduled workflows
 ---
 
-Workflows apply your installed actions to matching photos and videos in your own library. Open **Settings → Utilities → Workflows**, choose **Automate this search** from Save search, or choose **Automatically add matching photos** in an album's menu. The album shortcut starts with an additive album action; choose the conditions before enabling it.
+Workflows apply your installed actions to matching photos and videos in your own library. Open **Automations** in the main navigation, choose **Automate this search** from Save search, or choose **Automatically add matching photos** in an album's menu. The album shortcut starts with an additive album action; choose the conditions before enabling it.
 
 Choose **After every matching change** to run again after supported metadata, tag, rating, people, pet, or completed-enrichment changes while the item still matches. Workflow-generated changes carry their ancestry, so the same workflow cannot process the same item twice within one causal chain. Other legacy triggers remain available.
 

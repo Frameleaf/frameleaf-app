@@ -50,6 +50,7 @@
     "/auth/onboarding",
     "/auth/pin-prompt",
     "/auth/register",
+    "/automations",
     "/best-photos/[[photos=photos]]/[[assetId=id]]",
     "/buy",
     "/develop-batches",

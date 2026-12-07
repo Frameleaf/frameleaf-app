@@ -282,9 +282,18 @@ const routes = {
 
   downloadsUtility: () => utilitiesPath('downloads'),
 
-  // workflows
-  workflows: () => utilitiesPath('workflows'),
-  viewWorkflow: ({ id }: { id: string }) => utilitiesPath('workflows', { workflowId: id }),
+  // automations (FL-1969): a page of its own. `automation` is an automation's id, or `new` for a blank one,
+  // one built from `template`, or one copied from a search (`workflowQuery`) or an album (`workflowAlbum`).
+  automations: (params?: {
+    automation?: string;
+    template?: string;
+    workflowQuery?: string;
+    workflowName?: string;
+    workflowAlbum?: string;
+  }) => '/automations' + asQueryString(params),
+  // Workflows became Automations; the old names open the new page.
+  workflows: () => '/automations',
+  viewWorkflow: ({ id }: { id: string }) => '/automations' + asQueryString({ automation: id }),
 
   // render workers
   renderWorkers: () => commandCenterPath('processing', 'computers'),

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * One workflow step parameter (FL-82), ported from `Parameter` in the design template's
-   * `WorkflowDesigner.jsx`: objects as fieldsets in the plugin's order, lists of choices, tag and album
+   * One workflow step parameter (FL-82), ported from `Parameter` in the design template:
+   * objects as fieldsets in the plugin's order, lists of choices, tag and album
    * references, switches, choices and text or number fields. Every edit goes through
    * `updateWorkflowParameter`, so fields the schema does not describe stay as they are, and a value
    * outside the schema's choices is shown as the current value instead of being dropped.
@@ -9,6 +9,7 @@
    * Credential parameters are write-only: a stored value is never shown, only replaced or removed.
    */
   import Self from '$lib/components/frameleaf/WorkflowParameter.svelte';
+  import '$lib/frameleaf/workflow-parameter.css';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Picker from '$lib/components/frameleaf/Picker.svelte';
   import type { ComboBoxOption } from '$lib/components/shared-components/Combobox.svelte';

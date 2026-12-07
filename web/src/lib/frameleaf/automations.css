@@ -1,0 +1,96 @@
+/* The Automations editor cards (FL-1969), prototype automations.css `.au-card` and friends on the Frameleaf tokens. */
+.au-card {
+  display: grid;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-4) var(--fl-space-5);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-card);
+  background: var(--fl-panel);
+}
+.au-card h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  margin: 0;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-micro);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.au-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-2);
+}
+.au-row.spread {
+  justify-content: space-between;
+  gap: var(--fl-space-3);
+}
+.au-muted {
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+}
+.au-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-1);
+  width: fit-content;
+  min-height: var(--fl-control-height);
+  padding: 0 var(--fl-space-2);
+  border: 0;
+  border-radius: var(--fl-radius-control);
+  background: none;
+  color: var(--fl-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.au-link:hover,
+.au-link[aria-pressed='true'] {
+  background: var(--fl-accent-soft);
+}
+.au-link:focus-visible {
+  outline: var(--fl-focus-ring);
+  outline-offset: var(--fl-focus-offset);
+}
+.au-problem,
+.au-warning {
+  margin: 0;
+  font-size: var(--fl-font-small);
+}
+.au-problem {
+  color: var(--fl-danger);
+}
+.au-warning {
+  color: var(--fl-warning);
+}
+.au-rolling {
+  gap: var(--fl-space-3);
+}
+.au-days {
+  box-sizing: border-box;
+  width: 6rem;
+  height: var(--fl-control-height);
+  padding: 0 var(--fl-space-3);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-panel);
+  color: var(--fl-text);
+  font: inherit;
+}
+.au-days:focus-visible {
+  outline: var(--fl-focus-ring);
+  outline-offset: var(--fl-focus-offset);
+}
+/* a condition step with its Edit button and on/off switch; one that is off is dimmed and its switch says "Off" */
+.au-step {
+  gap: var(--fl-space-2);
+  /* the chip, Edit and the switch move to the next line together */
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+.au-off .au-step-chip {
+  opacity: 0.6;
+}

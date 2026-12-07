@@ -15,12 +15,12 @@ import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 
 /**
- * Workflows (FL-82), ported from the design template's `workflow-schema.mjs` and `WorkflowDesigner.jsx`.
+ * Workflows (FL-82), ported from the design template's `workflow-schema.mjs`.
  *
- * The designer edits a draft of the complete definition. Fields this app does not use, steps whose
+ * The editor edits a draft of the complete definition. Fields this app does not use, steps whose
  * plugin method is not installed and their parameters all stay in the draft and go back to the
  * server unchanged; the server stores them and refuses to enable or run what cannot run. Checks here
- * mirror the server's so the designer can say what is wrong before saving — the server decides.
+ * mirror the server's so the editor can say what is wrong before saving — the server decides.
  */
 
 export const WORKFLOW_LIMITS = Object.freeze({
@@ -697,12 +697,6 @@ const hasPath = (value: unknown, path: string[]) => {
   return true;
 };
 
-export type WorkflowStatus = 'enabled' | 'blocked' | 'paused';
-
-/** Enabled, paused, or enabled but blocked because the server can no longer run it. */
-export const workflowStatus = (workflow: Pick<WorkflowResponseDto, 'enabled' | 'issues'>): WorkflowStatus =>
-  workflow.enabled ? (workflow.issues.length > 0 ? 'blocked' : 'enabled') : 'paused';
-
 export const isFilterMethod = (method: PluginMethodResponseDto | undefined) => !!method?.uiHints.includes('Filter');
 
 /** The file name of an exported workflow. */
@@ -714,44 +708,3 @@ export const exportFileName = (name: string | null) =>
       .replaceAll(/\s+/g, '-')
       .toLowerCase() || 'frameleaf-workflow'
   }.json`;
-
-/**
- * FL-819: what the web address receives when a Frameleaf event happens, with sample values, so Check can
- * show it instead of counting photos. The shape is the webhook step's message; the values are made up.
- */
-export const sampleEventMessage = (trigger: string, event: string) => {
-  const samples: Record<string, { subject: Record<string, string>; detail: Record<string, string | number> }> = {
-    StudioExportCompleted: {
-      subject: { kind: 'studio-export', name: 'Summer in the Rockies' },
-      detail: { projectId: '5c7e…', format: 'video/mp4' },
-    },
-    CloudBackupCompleted: {
-      subject: { kind: 'cloud-backup', name: 'Cloud Backup' },
-      detail: { uploaded: 214, alreadyBackedUp: 48_212, missing: 0, bytesUploaded: 1_288_490_188 },
-    },
-    CloudBackupFailed: {
-      subject: { kind: 'cloud-backup', name: 'Cloud Backup' },
-      detail: { uploaded: 12, alreadyBackedUp: 48_212, missing: 0, bytesUploaded: 52_428_800 },
-    },
-    ClientsGalleryApproved: {
-      subject: { kind: 'clients-gallery', name: 'Engagement, Lake Louise' },
-      detail: { chosen: 42, round: 1 },
-    },
-    CloudJobCompleted: {
-      subject: { kind: 'cloud-job', name: 'Restoration' },
-      detail: { job: 'restoration', stage: 'full' },
-    },
-  };
-  const sample = samples[trigger] ?? { subject: { kind: 'event', name: '' }, detail: {} };
-  return {
-    type: 'EventV1',
-    trigger,
-    data: {
-      event,
-      deliveryId: '…',
-      occurredAt: '2026-11-10T09:41:00.000Z',
-      subject: { kind: sample.subject.kind, id: '…', name: sample.subject.name },
-      detail: sample.detail,
-    },
-  };
-};

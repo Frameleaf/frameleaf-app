@@ -28,6 +28,7 @@ export const RESERVED_BASE_PATHS: ReadonlySet<string> = new Set([
   'albums',
   'archive',
   'auth',
+  'automations',
   'best-photos',
   'buy',
   'develop-batches',

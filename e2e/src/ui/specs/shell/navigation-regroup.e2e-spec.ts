@@ -96,9 +96,10 @@ test.describe('Navigation and Settings regroup (FL-1806)', () => {
         .getByRole('button', { name: 'Import', exact: true }),
     ).toHaveAttribute('aria-current', 'page');
 
+    // FL-1969: Workflows became Automations, a page of its own.
     await page.goto('/workflows');
-    await expect(page).toHaveURL(/area=utilities&section=workflows/);
-    await expect(railLink(page, 'Library care')).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(/\/automations$/);
+    await expect(railLink(page, 'Automations')).toHaveAttribute('aria-current', 'page');
   });
 
   test('Clients is always in the top bar', async ({ page }) => {

@@ -1144,9 +1144,7 @@
             {#if canAutomate}
               <MenuItem
                 onSelect={() =>
-                  void goto(
-                    `${Route.workflows()}&${new URLSearchParams({ workflowAlbum: album.id, workflowName: name })}`,
-                  )}
+                  void goto(Route.automations({ automation: 'new', workflowAlbum: album.id, workflowName: name }))}
               >
                 <Icon icon={mdiAutoFix} size="18" />
                 {$t('frameleaf_workflows.automate_album')}

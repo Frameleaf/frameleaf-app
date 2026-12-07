@@ -18,10 +18,8 @@ import {
   parseWorkflowDefinition,
   schemaDefaults,
   updateWorkflowParameter,
-  sampleEventMessage,
   workflowProblems,
   workflowIssueMessage,
-  workflowStatus,
   type WorkflowDraft,
 } from '$lib/frameleaf/workflows';
 
@@ -83,7 +81,7 @@ describe('parseWorkflowDefinition', () => {
 
   it('refuses values that are not ordinary JSON and oversized files', () => {
     expect(() => parseWorkflowDefinition({ trigger: 'AssetCreate', steps: [], at: new Date() })).toThrow(
-      /ordinary JSON/,
+      en.frameleaf_workflows.validation_definition_json,
     );
     expect(() => parseWorkflowDefinition('x'.repeat(300_000))).toThrow(/256 KB/);
     expect(() => importWorkflowFile(JSON.stringify(imported), 200_000)).toThrow(/100 KB/);
@@ -91,7 +89,7 @@ describe('parseWorkflowDefinition', () => {
       parseWorkflowDefinition(
         '{"trigger":"AssetCreate","steps":[{"method":"a#b","config":{"nested":{"__proto__":{"token":"probe"}}}}]}',
       ),
-    ).toThrow(/prototype keys/);
+    ).toThrow(en.frameleaf_workflows.validation_definition_prototype);
   });
 });
 
@@ -261,16 +259,6 @@ describe('workflowProblems', () => {
     ]);
   });
 
-  it('shows what a Frameleaf event sends, without naming a photo', () => {
-    const message = sampleEventMessage('CloudBackupFailed', 'cloud.backup.failed');
-    expect(message).toMatchObject({
-      type: 'EventV1',
-      trigger: 'CloudBackupFailed',
-      data: { event: 'cloud.backup.failed', subject: { kind: 'cloud-backup' } },
-    });
-    expect(JSON.stringify(message)).not.toMatch(/asset|path/i);
-  });
-
   it('reports an unavailable trigger on an older server', () => {
     expect(workflowProblems(draft([], 'Schedule'), methods, triggers)).toEqual([
       { message: 'This trigger is unavailable.' },
@@ -337,17 +325,6 @@ describe('parameters', () => {
     ).toEqual({ url: '', method: 'POST' });
   });
 });
-
-describe('workflowStatus', () => {
-  it('separates enabled, blocked and paused', () => {
-    expect(workflowStatus({ enabled: true, issues: [] })).toBe('enabled');
-    expect(workflowStatus({ enabled: true, issues: [{ code: 'method_unavailable' as never, message: '' }] })).toBe(
-      'blocked',
-    );
-    expect(workflowStatus({ enabled: false, issues: [] })).toBe('paused');
-  });
-});
-
 beforeAll(() => addMessages('dev', en));
 
 it('uses the translated JSON syntax error for malformed workflow imports', () => {
@@ -371,7 +348,7 @@ it('translates first-party workflow issue codes while retaining local field vali
     workflowIssueMessage({ code: 'config_invalid' as never, step: 2, message: 'Step 3 / Album name must be text.' }),
   ).toBe('Step 3 / Album name must be text.');
   expect(workflowIssueMessage({ code: 'config_invalid' as never, step: 2, message: '' })).toBe(
-    'Step 3: review the configured values before enabling this workflow.',
+    'Step 3: review the configured values before turning this automation on.',
   );
   expect(workflowIssueMessage({ code: 'future-plugin-code' as never, message: 'plugin detail' })).toBe('plugin detail');
 });
