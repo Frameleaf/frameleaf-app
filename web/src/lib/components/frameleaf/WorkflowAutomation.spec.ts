@@ -56,6 +56,8 @@ describe('When it runs', () => {
       'Every day',
       'Every week',
       'On chosen days',
+      'Every month',
+      'Every year',
     ]);
     await fireEvent.change(often, { target: { value: 'weekly' } });
     expect(onChange.mock.calls[0][0]).toMatchObject({
@@ -106,7 +108,7 @@ describe('When it runs', () => {
 
   it('shows a schedule it cannot say as Custom schedule, leaves it alone, and can replace it', async () => {
     const onChange = scheduled('15 1,8 * * 1-5');
-    expect(screen.getByText('Custom schedule.')).toBeInTheDocument();
+    expect(screen.getByText('A custom schedule.')).toBeInTheDocument();
     expect(screen.getByText(t.custom_body)).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: t.frequency })).toBeNull();
     expect(screen.queryByText(/1,8/)).toBeNull();
@@ -114,6 +116,28 @@ describe('When it runs', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Replace with a simple schedule' }));
     expect(onChange.mock.calls[0][0].schedule).toEqual({ cron: '0 9 * * *' });
+  });
+
+  it('shows a cron line it cannot express only as a sentence', () => {
+    scheduled('*/5 * * * *');
+    expect(screen.getByText(/A custom schedule/)).toBeInTheDocument();
+    expect(screen.queryByText('*/5 * * * *')).toBeNull();
+    expect(screen.queryByDisplayValue('*/5 * * * *')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('picks the day of the month for a monthly schedule', async () => {
+    const onChange = scheduled('0 9 15 * *');
+    expect(screen.getByText(/^Every month on day 15 at 9:00/)).toBeInTheDocument();
+    await fireEvent.change(screen.getByRole('combobox', { name: t.month_day }), { target: { value: '28' } });
+    expect(onChange.mock.calls[0][0].schedule).toEqual({ cron: '0 9 28 * *' });
+  });
+
+  it('picks the month and day for a yearly schedule, and switches to it from daily', async () => {
+    const onChange = scheduled('0 9 1 12 *');
+    expect(screen.getByText(/^Every year on 1 December at 9:00/)).toBeInTheDocument();
+    await fireEvent.change(screen.getByRole('combobox', { name: t.month }), { target: { value: '3' } });
+    expect(onChange.mock.calls[0][0].schedule).toEqual({ cron: '0 9 1 3 *' });
   });
 
   it('says the next run in the server’s time', () => {

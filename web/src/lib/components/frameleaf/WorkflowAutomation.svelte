@@ -81,6 +81,10 @@
     }
   };
   const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
+  const MONTH_DAYS = Array.from({ length: 28 }, (_, index) => index + 1);
+  const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
+  const monthName = (month: number) =>
+    formatDateTime(Date.UTC(2024, month - 1, 1), { month: 'long', timeZone: 'UTC' }, $locale ?? undefined);
   /** 7 January 2024 was a Sunday. */
   const dayName = (day: number, weekday: 'long' | 'short') =>
     formatDateTime(Date.UTC(2024, 0, 7 + day), { weekday, timeZone: 'UTC' }, $locale ?? undefined);
@@ -95,14 +99,20 @@
           ? $t('frameleaf_workflows.summary_weekly', {
               values: { day: dayName(Number(controls.weekday), 'long'), time: clock },
             })
-          : $t('frameleaf_workflows.summary_days', {
-              values: {
-                days: new Intl.ListFormat($locale ?? undefined, { style: 'long', type: 'conjunction' }).format(
-                  controls.days.map((day) => dayName(day, 'long')),
-                ),
-                time: clock,
-              },
-            }),
+          : frequency === 'monthly'
+            ? $t('frameleaf_workflows.summary_monthly', { values: { day: controls.monthDay, time: clock } })
+            : frequency === 'yearly'
+              ? $t('frameleaf_workflows.summary_yearly', {
+                  values: { day: controls.monthDay, month: monthName(controls.month), time: clock },
+                })
+              : $t('frameleaf_workflows.summary_days', {
+                  values: {
+                    days: new Intl.ListFormat($locale ?? undefined, { style: 'long', type: 'conjunction' }).format(
+                      controls.days.map((day) => dayName(day, 'long')),
+                    ),
+                    time: clock,
+                  },
+                }),
   );
   /** "America/Edmonton" reads as "Edmonton". */
   const place = $derived(timezone.split('/').at(-1)?.replaceAll('_', ' ') ?? timezone);
@@ -231,7 +241,7 @@
           value={frequency}
           onchange={(event) => changeFrequency(event.currentTarget.value as ScheduleControls['frequency'])}
         >
-          {#each ['hourly', 'daily', 'weekly', 'days'] as const as option (option)}
+          {#each ['hourly', 'daily', 'weekly', 'days', 'monthly', 'yearly'] as const as option (option)}
             <option value={option}>{$t(`frameleaf_workflows.${option}`)}</option>
           {/each}
         </select>
@@ -242,6 +252,32 @@
           <select value={controls.weekday} onchange={(event) => changeSchedule({ weekday: event.currentTarget.value })}>
             {#each ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const as day, index (day)}
               <option value={String(index)}>{$t(`frameleaf_workflows.${day}`)}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if frequency === 'yearly'}
+        <label class="field">
+          {$t('frameleaf_workflows.month')}
+          <select
+            value={controls.month}
+            onchange={(event) => changeSchedule({ month: Number(event.currentTarget.value) })}
+          >
+            {#each MONTHS as month (month)}
+              <option value={month}>{monthName(month)}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if frequency === 'monthly' || frequency === 'yearly'}
+        <label class="field">
+          {$t('frameleaf_workflows.month_day')}
+          <select
+            value={controls.monthDay}
+            onchange={(event) => changeSchedule({ monthDay: Number(event.currentTarget.value) })}
+          >
+            {#each MONTH_DAYS as day (day)}
+              <option value={day}>{day}</option>
             {/each}
           </select>
         </label>
