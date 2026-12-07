@@ -256,7 +256,7 @@ it('sign-in replacement deletes prior challenge evidence and cannot reuse its re
   expect(fresh.reportSha256).toBeNull();
 });
 
-it('accepted runtime evidence has an absolute lifetime across retries and renewal, and replacement cannot revive it', async () => {
+it('accepted runtime evidence stands an hour at a time, and is carried on with no new test across lapse and a new session', async () => {
   const { sut, workers, grant, photo, user } = await setup();
   const proofDb =
     db.withTables<import('src/schema/tables/desktop-worker-qualification.table.js').DesktopQualificationTables>();
@@ -345,13 +345,42 @@ it('accepted runtime evidence has an absolute lifetime across retries and renewa
     modelKeys: [],
   });
   expect(replacement).toBeDefined();
+  // The computer's evidence is kept for its next session, where it grants nothing until it is renewed.
   expect(
     await proofDb
       .selectFrom('desktop_worker_qualification')
-      .select('id')
+      .select(['id', 'sessionId'])
       .where('deviceId', '=', grant.deviceId)
       .execute(),
-  ).toHaveLength(0);
+  ).toEqual([{ id: second.id, sessionId: replacement!.id }]);
+  expect(replacement!.modelKeys).toEqual([]);
+  const next = (await workers.consume(replacement!.id, replacement!.tokenHash, 1))!;
+  expect(await sut.readAccepted(next, second.id)).toBeUndefined();
+  // Neither the session it was made in nor another computer can carry it on.
+  const renew = (grant: typeof next, refuse = false) =>
+    db.transaction().execute(async (tx) => {
+      const row = await sut.renew(grant, second.id, tx);
+      // While the grant is still being decided, nothing outside it sees the hour.
+      expect(await sut.readAccepted(next, second.id)).toBeUndefined();
+      if (refuse) throw new Error('refused');
+      return row;
+    });
+  expect(await renew(current)).toBeUndefined();
+  expect(await renew((await setup()).grant)).toBeUndefined();
+  // A refused grant leaves the row as it was: lapsed, both times unchanged.
+  const before = (await sut.kept(next, second.id))!;
+  await expect(renew(next, true)).rejects.toThrow('refused');
+  expect(await sut.readAccepted(next, second.id)).toBeUndefined();
+  const untouched = (await sut.kept(next, second.id))!;
+  expect([untouched.createdAt, untouched.expiresAt]).toEqual([before.createdAt, before.expiresAt]);
+  const renewed = (await renew(next))!;
+  expect(new Date(renewed.createdAt).getTime()).toBeGreaterThanOrEqual(new Date(before.createdAt).getTime());
+  expect(renewed.runtime).toEqual(before.runtime);
+  expect(typeof renewed.runtime).toBe('object');
+  expect(renewed).toMatchObject({ id: second.id, sessionId: replacement!.id, modelKey: profile.modelKey });
+  expect(new Date(renewed.expiresAt).getTime() - new Date(renewed.createdAt).getTime()).toBe(3_600_000);
+  expect(new Date(renewed.expiresAt).getTime()).toBeGreaterThan(Date.now());
+  expect(await sut.readAccepted(next, second.id)).toMatchObject({ id: second.id });
 });
 
 it('accepted evidence cannot be read by a different authenticated worker', async () => {

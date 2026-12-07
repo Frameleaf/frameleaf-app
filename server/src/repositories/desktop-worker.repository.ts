@@ -274,9 +274,30 @@ export class DesktopWorkerRepository {
         expiresAt: expires,
         revokedAt: null,
       };
-      // A new photo association must never revive attempts or qualifications from an earlier sign-in.
+      // A new photo association must never revive attempts from an earlier sign-in. The computer's
+      // qualifications are kept for the new session, where they grant nothing (its `modelKeys` start as
+      // issued) until the computer renews each one, which checks it against the models configured then.
+      const qualifications = db.withTables<DesktopQualificationTables>();
+      const kept = await qualifications
+        .selectFrom('desktop_worker_qualification')
+        .selectAll()
+        .where('deviceId', '=', input.deviceId)
+        .where('authorizationEpoch', '=', input.authorizationEpoch)
+        .execute();
       await db.deleteFrom('desktop_worker_session').where('deviceId', '=', input.deviceId).execute();
-      return db.insertInto('desktop_worker_session').values(values).returningAll().executeTakeFirst();
+      const created = await db.insertInto('desktop_worker_session').values(values).returningAll().executeTakeFirst();
+      if (created && kept.length > 0)
+        await qualifications
+          .insertInto('desktop_worker_qualification')
+          .values(
+            kept.map((row) => ({
+              ...row,
+              sessionId: created.id,
+              runtime: sql<typeof row.runtime>`${JSON.stringify(row.runtime)}::text::jsonb`,
+            })),
+          )
+          .execute();
+      return created;
     });
   }
 

@@ -126,6 +126,22 @@ export class DesktopWorkerController {
     return this.qualification.accepted(authorization, proof, id);
   }
 
+  @Post('worker/qualifications/:id/renew')
+  @UseGuards(DesktopWorkerLanGuard)
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ public: true })
+  @Endpoint({ summary: 'Carry an accepted qualification on without testing the model again', history: history() })
+  async renewDesktopAcceptedQualification(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-frameleaf-desktop-proof') proof: string | undefined,
+    @Param() { id }: DesktopQualificationIdParamDto,
+    @Body() dto: DesktopWorkerPayloadDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<DesktopAcceptedQualificationDto> {
+    response.setHeader('Cache-Control', 'no-store');
+    return this.qualification.renew(authorization, proof, id, dto.payload);
+  }
+
   @Post('worker/claim')
   @UseGuards(DesktopWorkerLanGuard)
   @HttpCode(HttpStatus.OK)

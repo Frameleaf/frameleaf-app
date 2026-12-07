@@ -293,23 +293,74 @@ export class DesktopQualificationService {
         subject += `, ${row.modelKey}`;
         const profile = await this.selected(row.modelKey, row.runtime.provider, row.runtime.sourceRevision);
         this.assertAccepted(row, profile);
-        return {
-          id: row.id,
-          deviceId: row.deviceId,
-          sessionId: row.sessionId,
-          authorizationEpoch: row.authorizationEpoch,
-          modelKey: row.modelKey,
-          configSha256: row.configSha256,
-          inputKind: row.inputKind,
-          bindingSha256: createDesktopModelChallenge(profile, row.id).bindingSha256,
-          manifestSha256: row.runtime.manifestSha256,
-          runtimeFingerprint: row.runtimeFingerprint,
-          reportSha256: row.reportSha256,
-          qualifiedAt: new Date(row.createdAt).toISOString(),
-          expiresAt: new Date(row.expiresAt).toISOString(),
-        };
+        return this.acceptedResponse(row, profile);
       },
     );
+  }
+
+  /**
+   * A computer qualifies a model once. What that proved (its signed runtime, the model, the computer) does not
+   * change with time or with a new session, so from then on it asks for the same qualification to be carried
+   * on, with no test: here it is checked against the model configured now and granted to the session again.
+   * A model that was withdrawn, or whose profile changed, has no qualification to renew and is tested again.
+   */
+  renew(
+    authorization: string | undefined,
+    proof: string | undefined,
+    id: string,
+    payload: string,
+  ): Promise<DesktopAcceptedQualificationDto> {
+    let subject = `qualification ${id}`;
+    return this.logged(
+      'qualification renewal',
+      () => subject,
+      async () => {
+        const grant = await this.auth.authenticate(authorization, proof, `renew-qualification:${id}`, payload);
+        subject += `, device ${grant.deviceId}`;
+        parse(z.strictObject({}), payload);
+        const kept = await this.challenges.kept(grant, id);
+        if (!kept) throw new UnauthorizedException('desktop_qualification_invalid');
+        subject += `, ${kept.modelKey}`;
+        const profile = await this.selected(kept.modelKey, kept.runtime.provider, kept.runtime.sourceRevision);
+        this.assertAccepted(kept, profile);
+        // The hour is given inside the grant's own transaction, after the settings are read again there:
+        // a renewal that is refused at any point leaves the qualification as it was.
+        let row: typeof kept | undefined;
+        const current = async (tx: Transaction<DB>) => {
+          await this.assertProfileCurrent(profile, tx);
+          row = await this.challenges.renew(grant, id, tx);
+          if (!row) throw new UnauthorizedException('desktop_qualification_invalid');
+        };
+        if (profile.workload === 'clip')
+          await this.activation.activate(
+            grant,
+            kept,
+            findDesktopClipSpace(this.spaces, profile.modelKey)!.spaceKey,
+            current,
+          );
+        else await this.activation.activateModel(grant, kept, profile.modelKey, current);
+        if (!row) throw new UnauthorizedException('desktop_qualification_invalid');
+        return this.acceptedResponse(row, profile);
+      },
+    );
+  }
+
+  private acceptedResponse(row: AcceptedQualification, profile: DesktopModelProfile): DesktopAcceptedQualificationDto {
+    return {
+      id: row.id,
+      deviceId: row.deviceId,
+      sessionId: row.sessionId,
+      authorizationEpoch: row.authorizationEpoch,
+      modelKey: row.modelKey,
+      configSha256: row.configSha256,
+      inputKind: row.inputKind,
+      bindingSha256: createDesktopModelChallenge(profile, row.id).bindingSha256,
+      manifestSha256: row.runtime.manifestSha256,
+      runtimeFingerprint: row.runtimeFingerprint,
+      reportSha256: row.reportSha256,
+      qualifiedAt: new Date(row.createdAt).toISOString(),
+      expiresAt: new Date(row.expiresAt).toISOString(),
+    };
   }
 
   private assertAccepted(row: AcceptedQualification, profile: DesktopModelProfile) {
