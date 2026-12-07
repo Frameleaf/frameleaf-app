@@ -589,6 +589,20 @@ export function findMethod(methods: PluginMethodResponseDto[], method: string) {
   return match ? methods.find((item) => item.key === `${match[1]}#${match[2]}`) : undefined;
 }
 
+/**
+ * Whether a step's action can run on a trigger, as the server decides (`MethodIncompatible`): on a trigger
+ * that hands over photos the action takes one of its types (`types`); on a Frameleaf event it takes the
+ * event (`events`, FL-819). Each is true when that rule is broken.
+ */
+export const stepTriggerMismatch = (
+  method: Pick<PluginMethodResponseDto, 'types' | 'frameleafEvents'>,
+  trigger: Pick<WorkflowTriggerResponseDto, 'types'> | undefined,
+  event: boolean,
+) => ({
+  types: !!trigger && method.types.every((type) => !trigger.types.includes(type)),
+  events: event && !method.frameleafEvents,
+});
+
 /** What stops a draft from running with the installed methods and triggers; every step counts. */
 export function workflowProblems(
   draft: Pick<WorkflowDraft, 'trigger' | 'steps' | 'source' | 'schedule'>,
@@ -623,13 +637,14 @@ export function workflowProblems(
       });
       continue;
     }
-    if (trigger && method.types.every((type) => !trigger.types.includes(type))) {
+    const mismatch = stepTriggerMismatch(method, trigger, event);
+    if (mismatch.types) {
       problems.push({
         step: index,
         message: get(t)('frameleaf_workflows.validation_method_trigger', { values: { step: label } }),
       });
     }
-    if (event && !method.frameleafEvents) {
+    if (mismatch.events) {
       problems.push({
         step: index,
         message: get(t)('frameleaf_workflows.validation_event_method', { values: { step: label } }),

@@ -12,6 +12,7 @@ import {
   emptyDraft,
   findMethod,
   isFilterMethod,
+  stepTriggerMismatch,
   type WorkflowDraft,
   type WorkflowDraftStep,
 } from '$lib/frameleaf/workflows';
@@ -315,19 +316,30 @@ export function filterTemplates(
 
 /**
  * The templates this server can run: its trigger is one the server offers, and every step's action
- * is installed. Any other template is left out of the gallery rather than offered and refused.
+ * is installed and can run on that trigger (the editor's rule, `stepTriggerMismatch`). Any other template
+ * is left out of the gallery rather than offered and refused.
  */
 export function availableTemplates(
   templates: PluginTemplateResponseDto[],
   methods: PluginMethodResponseDto[],
-  triggers: Pick<WorkflowTriggerResponseDto, 'trigger'>[],
+  triggers: Pick<WorkflowTriggerResponseDto, 'trigger' | 'types'>[],
   eventTriggers: Pick<WorkflowEventTriggerResponseDto, 'trigger'>[] = [],
 ): PluginTemplateResponseDto[] {
-  const offered = new Set<string>([...triggers, ...eventTriggers].map(({ trigger }) => trigger));
-  return templates.filter(
-    (template) =>
-      offered.has(template.trigger) && template.steps.every((step) => findMethod(methods, step.method) !== undefined),
-  );
+  return templates.filter((template) => {
+    const trigger = triggers.find((item) => item.trigger === template.trigger);
+    const event = eventTriggers.some((item) => item.trigger === template.trigger);
+    if (!trigger && !event) {
+      return false;
+    }
+    return template.steps.every((step) => {
+      const method = findMethod(methods, step.method);
+      if (!method) {
+        return false;
+      }
+      const mismatch = stepTriggerMismatch(method, trigger, event);
+      return !mismatch.types && !mismatch.events;
+    });
+  });
 }
 
 /** The blank kinds answered with a list of ids. */

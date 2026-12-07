@@ -342,7 +342,10 @@ describe('filterTemplates', () => {
 });
 
 describe('availableTemplates', () => {
-  const triggers = [{ trigger: WorkflowTrigger.AssetCreate }];
+  const triggers = [
+    { trigger: WorkflowTrigger.AssetCreate, types: [WorkflowType.AssetV1] },
+    { trigger: 'AlbumShared' as WorkflowTrigger, types: ['AlbumV1' as WorkflowType] },
+  ];
 
   it('leaves out a template whose action is not installed, or whose trigger the server does not offer', () => {
     const ready = template();
@@ -355,10 +358,25 @@ describe('availableTemplates', () => {
     ]);
   });
 
-  it('offers a template on a Frameleaf event the server lists', () => {
-    const event = template({ key: 'x#d', trigger: 'CloudBackupFailed' as WorkflowTrigger });
-    expect(availableTemplates([event], methods, triggers)).toEqual([]);
-    expect(availableTemplates([event], methods, triggers, [{ trigger: 'CloudBackupFailed' }])).toEqual([event]);
+  it('offers a template on a Frameleaf event the server lists, when every step takes the event', () => {
+    const webhook = { ...method('webhook', 'Send a web request'), frameleafEvents: true };
+    const event = template({
+      key: 'x#d',
+      trigger: 'CloudBackupFailed' as WorkflowTrigger,
+      steps: [{ method: 'core#webhook', config: {} }],
+    });
+    // archiving a photo cannot run on an event: the server would refuse the step
+    const archiveOnEvent = template({ key: 'x#e', trigger: 'CloudBackupFailed' as WorkflowTrigger });
+    const eventTriggers = [{ trigger: 'CloudBackupFailed' }];
+    expect(availableTemplates([event], [...methods, webhook], triggers)).toEqual([]);
+    expect(availableTemplates([event, archiveOnEvent], [...methods, webhook], triggers, eventTriggers)).toEqual([
+      event,
+    ]);
+  });
+
+  it('leaves out a template whose action takes none of what its trigger hands over', () => {
+    const onAlbum = template({ key: 'x#f', trigger: 'AlbumShared' as WorkflowTrigger });
+    expect(availableTemplates([onAlbum], methods, triggers)).toEqual([]);
   });
 });
 
