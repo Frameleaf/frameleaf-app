@@ -29867,6 +29867,16 @@
           "synchronize": true
         },
         {
+          "name": "icloud_resource_successor_idx",
+          "definition": "CREATE INDEX icloud_resource_successor_idx ON public.icloud_resource USING btree (((source #>> '{_sync,successor,assetId}'::text[]))) WHERE ((source #>> '{_sync,successor,assetId}'::text[]) IS NOT NULL)",
+          "tableName": "icloud_resource",
+          "expression": "(source #>> '{_sync,successor,assetId}'::text[])",
+          "using": "btree",
+          "where": "((source #>> '{_sync,successor,assetId}'::text[]) IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "icloud_resource_reservation_contributors_idx",
           "definition": "CREATE INDEX icloud_resource_reservation_contributors_idx ON public.icloud_resource USING btree (\"connectionId\") WHERE ((status <> ALL (ARRAY['finalized'::text, 'removed'::text])) AND ((\"reservedBytes\" > 0) OR (\"leaseExpiresAt\" IS NOT NULL)))",
           "tableName": "icloud_resource",

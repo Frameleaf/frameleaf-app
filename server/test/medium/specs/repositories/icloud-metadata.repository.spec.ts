@@ -739,6 +739,33 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
     }
     const copyBefore = { isFavorite: false, visibility: 'timeline', fileCreatedAt: new Date('2020-03-04T12:34:56Z') };
 
+    // FL-1963: "Added by" follows the merge to the kept photo
+    it('reads the Shared Library contributors of the trashed copy for the kept photo', async () => {
+      const ctx = await merged();
+      await sourceUpdate(ctx.resourceId, { contributors: ['_partner'] });
+      const contributorsOf = (assetId: string) => new AssetRepository(db).getICloudContributors(assetId, ctx.ownerId);
+      expect(await contributorsOf(ctx.keptId)).toMatchObject({ parsed: ['_partner'] });
+      expect(await contributorsOf(ctx.assetId)).toMatchObject({ parsed: ['_partner'] });
+
+      // a trashed kept photo is no live successor, though the link is still recorded
+      await sql`UPDATE asset SET "deletedAt"=now() WHERE id=${ctx.keptId}::uuid`.execute(db);
+      expect(await contributorsOf(ctx.keptId)).toBeUndefined();
+      await sql`UPDATE asset SET "deletedAt"=NULL WHERE id=${ctx.keptId}::uuid`.execute(db);
+      expect(await contributorsOf(ctx.keptId)).toMatchObject({ parsed: ['_partner'] });
+
+      // restoring the copy voids the successor
+      await new TrashRepository(db).restoreAll([ctx.assetId]);
+      expect(await contributorsOf(ctx.keptId)).toBeUndefined();
+    });
+
+    it('reads nothing for a photo with no iCloud item and no successor link', async () => {
+      const ctx = await merged();
+      await sourceUpdate(ctx.resourceId, { contributors: ['_partner'] });
+      const otherId = randomUUID();
+      await seedCanonicalAsset(db, { id: otherId, ownerId: ctx.ownerId, originalPath: '/original/other' });
+      expect(await new AssetRepository(db).getICloudContributors(otherId, ctx.ownerId)).toBeUndefined();
+    });
+
     it('applies a later iCloud favourite to the kept photo and leaves the trashed copy as it was', async () => {
       const ctx = await merged();
       await sourceUpdate(ctx.resourceId, { isFavorite: true });

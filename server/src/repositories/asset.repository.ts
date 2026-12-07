@@ -104,6 +104,7 @@ import {
 import { TimelineDatesToCheck, hasDateToCheck, hasGoodDate } from 'src/utils/date-sanity.js';
 import { lockDerivedResults, releaseDerivedResults } from 'src/utils/derivative-locks.js';
 import { favoriteFor } from 'src/utils/favorite.js';
+import { liveICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { normalizeImportPath } from 'src/utils/library-paths.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { encryptsFilesOf } from 'src/utils/locked-encryption-set.js';
@@ -3010,6 +3011,9 @@ export class AssetRepository {
    * id: the owner of its private PrimarySync zone. The list is the parsed `source.contributors`, else the raw
    * CPLAsset or CPLMaster field, so photos synced before it was parsed are read too. Undefined when the photo has
    * no Shared Library record. By `assetId` only, on its index (`icloud_resource_asset_idx`).
+   *
+   * FL-1963: a photo with no iCloud item of its own, kept by a duplicate merge, reads the item whose live successor
+   * it is (FL-1958), on `icloud_resource_successor_idx`. One hop: a successor's own successor is never followed.
    */
   async getICloudContributors(assetId: string, ownerId: string): Promise<ICloudContributorsRow | undefined> {
     const { rows } = await sql<ICloudContributorsRow>`
@@ -3019,9 +3023,18 @@ export class AssetRepository {
           WHERE l."connectionId"=r."connectionId" AND l."recordType"='Library' AND NOT l.deleted
             AND l.fields->>'area'='private' AND l.fields#>>'{zoneID,zoneName}'='PrimarySync'
           LIMIT 1) account
-      FROM public.icloud_resource r
-      WHERE r."assetId"=${assetId}::uuid AND r."ownerId"=${ownerId}::uuid AND r."auditRequestId" IS NULL
-        AND coalesce(r.source->'contributors', r.source#>'{assetFields,contributors}', r.source#>'{masterFields,contributors}') IS NOT NULL
+      FROM (
+        SELECT 0 hop, own.* FROM public.icloud_resource own
+          WHERE own."assetId"=${assetId}::uuid AND own."ownerId"=${ownerId}::uuid AND own."auditRequestId" IS NULL
+        UNION ALL
+        SELECT 1 hop, merged.* FROM public.icloud_resource merged
+          WHERE (merged.source#>>'{_sync,successor,assetId}')=${assetId}::text AND merged."ownerId"=${ownerId}::uuid
+            AND merged."auditRequestId" IS NULL AND ${liveICloudSuccessor('merged')}
+            AND NOT EXISTS (SELECT 1 FROM public.icloud_resource mine WHERE mine."assetId"=${assetId}::uuid
+              AND mine."ownerId"=${ownerId}::uuid AND mine."auditRequestId" IS NULL)
+      ) r
+      WHERE coalesce(r.source->'contributors', r.source#>'{assetFields,contributors}', r.source#>'{masterFields,contributors}') IS NOT NULL
+      ORDER BY r.hop, r.id
       LIMIT 1`.execute(this.db);
     return rows[0];
   }
