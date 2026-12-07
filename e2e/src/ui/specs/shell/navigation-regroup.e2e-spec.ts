@@ -121,7 +121,7 @@ test.describe('One Library care page (FL-1807)', () => {
       await expect(page.getByRole('region', { name: group })).toBeVisible();
     }
     await expect(page.getByRole('region', { name: 'Tools' })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Automate' }).getByText('Workflows')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Automate' }).getByText('Automations')).toBeVisible();
   });
 
   test('the old Tools directory opens Library care', async ({ page }) => {
