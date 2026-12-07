@@ -7,8 +7,9 @@ import {
   MediaImportCreateDto,
   MediaSubscriptionCreateDto,
 } from 'src/dtos/media-import.dto.js';
-import { LibraryScope, Permission } from 'src/enum.js';
+import { LibraryScope, Permission, UserMetadataKey } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
+import { AlbumMergeRepository } from 'src/repositories/album-merge.repository.js';
 import { AssetUploadResourceRepository } from 'src/repositories/asset-upload-resource.repository.js';
 import { CaptureRepository } from 'src/repositories/capture.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -764,5 +765,74 @@ describe('Boards creators', () => {
       generation: wider.generation,
     });
     expect(await db.selectFrom('asset').select('id').where('id', '=', asset.id).execute()).toHaveLength(1);
+  });
+  it('keeps a download that matched a Photos item as one item in both places (FL-1986)', async () => {
+    const { repo, auth, dto, ctx } = await setup();
+    const operation = await repo.create(auth, dto),
+      item = (await repo.items(operation.id))[0];
+    const authority = await claim(auth.user.id, operation.id, item.id);
+    await repo.uploadId(authority);
+    const { asset } = await ctx.newAsset({ ownerId: auth.user.id });
+    await db
+      .transaction()
+      .execute((tx) => repo.publish(tx, authority, () => Promise.resolve({ id: asset.id, status: 'duplicate' })));
+    const rows = await db
+      .selectFrom('asset')
+      .select(['id', 'libraryScope'])
+      .where('ownerId', '=', auth.user.id)
+      .execute();
+    expect(rows).toEqual([{ id: asset.id, libraryScope: LibraryScope.Both }]);
+    expect(await db.selectFrom('album_asset').select('assetId').where('albumId', '=', dto.albumId!).execute()).toEqual([
+      { assetId: asset.id },
+    ]);
+  });
+  it('shows a new download in Photos while "Show Boards albums in Photos" is on (FL-1986)', async () => {
+    const { repo, auth, dto, ctx } = await setup();
+    await db
+      .insertInto('user_metadata')
+      .values({ userId: auth.user.id, key: UserMetadataKey.Preferences, value: { boards: { showInPhotos: true } } })
+      .execute();
+    const operation = await repo.create(auth, dto),
+      item = (await repo.items(operation.id))[0];
+    const authority = await claim(auth.user.id, operation.id, item.id);
+    await repo.uploadId(authority);
+    const { asset } = await ctx.newAsset({ ownerId: auth.user.id, libraryScope: LibraryScope.Design });
+    await db
+      .transaction()
+      .execute((tx) => repo.publish(tx, authority, () => Promise.resolve({ id: asset.id, status: 'created' })));
+    expect(
+      await db.selectFrom('asset').select('libraryScope').where('id', '=', asset.id).executeTakeFirstOrThrow(),
+    ).toEqual({ libraryScope: LibraryScope.Both });
+  });
+  it('keeps downloading into the album a Boards album was merged into (FL-1986)', async () => {
+    const { repo, auth, dto, ctx, album } = await setup();
+    const { album: photos } = await ctx.newAlbum({ ownerId: auth.user.id });
+    const creator = await db
+      .insertInto('media_creator')
+      .values({ ownerId: auth.user.id, provider: 'fixture', creatorId: 'creator', name: 'Creator', albumId: album.id })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await expect(repo.destination(db, auth.user.id, photos.id)).rejects.toThrow('Boards collection is unavailable');
+
+    const merge = new AlbumMergeRepository(db);
+    await merge.moveImportAlbums(album.id, photos.id);
+    await merge.keepInBoards(album.id, photos.id);
+
+    await expect(repo.destination(db, auth.user.id, photos.id)).resolves.not.toThrow();
+    expect(
+      await db.selectFrom('media_creator').select('albumId').where('id', '=', creator.id).executeTakeFirstOrThrow(),
+    ).toEqual({ albumId: photos.id });
+    // a new download goes where the creator now points
+    const operation = await repo.create(auth, { ...dto, albumId: photos.id }),
+      item = (await repo.items(operation.id))[0];
+    const authority = await claim(auth.user.id, operation.id, item.id);
+    await repo.uploadId(authority);
+    const { asset } = await ctx.newAsset({ ownerId: auth.user.id, libraryScope: LibraryScope.Design });
+    await db
+      .transaction()
+      .execute((tx) => repo.publish(tx, authority, () => Promise.resolve({ id: asset.id, status: 'created' })));
+    expect(await db.selectFrom('album_asset').select('assetId').where('albumId', '=', photos.id).execute()).toEqual([
+      { assetId: asset.id },
+    ]);
   });
 });

@@ -48,6 +48,7 @@ import {
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { hiddenFromOthers, tagIsSuppressed } from 'src/utils/database.js';
 import { withDatabaseCleanup } from 'src/utils/execution-database.js';
+import { showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
 import { isNotLocked } from 'src/utils/locked.js';
 import {
   MEDIA_RECENT_COUNT,
@@ -882,6 +883,15 @@ export class MediaImportRepository {
       .values({ albumId: row.albumId!, assetId: asset.id })
       .onConflict((oc) => oc.doNothing())
       .execute();
+    // FL-1986: a download that matched a Photos item is a Boards item too from here on, so trashing it from
+    // Photos leaves it in Boards; a new one follows "Show Boards albums in Photos".
+    await tx
+      .updateTable('asset')
+      .set({ libraryScope: LibraryScope.Both })
+      .where('id', '=', asset.id)
+      .where('libraryScope', '=', LibraryScope.Personal)
+      .execute();
+    await showBoardsItemsInPhotos(tx, row.ownerId, [asset.id]);
     if (row.tagIds.length > 0)
       await tx
         .insertInto('tag_asset')

@@ -4537,6 +4537,10 @@ export type BestPhotosResponse = {
     /** Whether Best Photos appears in web sidebar */
     sidebarWeb: boolean;
 };
+export type BoardsResponse = {
+    /** Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
+    showInPhotos: boolean;
+};
 export type CastResponse = {
     /** Whether an administrator has turned casting off for this user */
     adminDisabled: boolean;
@@ -4743,6 +4747,7 @@ export type UserPreferencesResponseDto = {
     autoStack?: AutoStackResponse;
     backup?: BackupPreferencesResponse;
     bestPhotos?: BestPhotosResponse;
+    boards?: BoardsResponse;
     cast: CastResponse;
     clients?: ClientsResponse;
     cloudProcessing?: CloudProcessingResponse;
@@ -4814,6 +4819,10 @@ export type BestPhotosUpdate = {
     enabled?: boolean;
     /** Whether Best Photos appears in web sidebar */
     sidebarWeb?: boolean;
+};
+export type BoardsUpdate = {
+    /** Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
+    showInPhotos?: boolean;
 };
 export type CastUpdate = {
     /** Administrator only: turn casting off for this user. Accepted only by the admin user preferences endpoint; ignored when a user updates their own preferences */
@@ -5014,6 +5023,7 @@ export type UserPreferencesUpdateDto = {
     avatar?: AvatarUpdate;
     backup?: BackupPreferencesUpdate;
     bestPhotos?: BestPhotosUpdate;
+    boards?: BoardsUpdate;
     cast?: CastUpdate;
     clients?: ClientsUpdate;
     cloudProcessing?: CloudProcessingUpdate;
@@ -7068,6 +7078,8 @@ export type AssetBulkDeleteDto = {
     force?: boolean;
     /** IDs to process */
     ids: string[];
+    /** Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash */
+    libraryScope?: LibraryViewScope;
 };
 export type AssetMetadataUpsertItemDto = {
     /** Metadata key */

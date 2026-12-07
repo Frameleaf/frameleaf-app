@@ -49,7 +49,7 @@ import {
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { folderOf, isFolderPhoto } from 'src/utils/folder-albums.js';
 import { type HiddenContentQueryOptions, everyOwnersRules } from 'src/utils/hidden-content.js';
-import { libraryScopePredicate } from 'src/utils/library-scope.js';
+import { libraryScopePredicate, showBoardsItemsInPhotos, showsBoardsInPhotos } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, notLockedOrOwnedBy } from 'src/utils/locked.js';
 
 // shortcut: hierarchy edits serialize across users; shard this lock if measured contention warrants it.
@@ -865,16 +865,25 @@ export class AlbumRepository {
       return [];
     }
 
-    return this.withMembershipWrite([albumId], async (tx) =>
-      tx
+    return this.withMembershipWrite([albumId], async (tx) => {
+      const added = await tx
         .insertInto('album_asset')
         .expression((eb) =>
           eb.selectFrom(dummy).select([asUuid(albumId).as('albumId'), sql`unnest(${assetIds}::uuid[])`.as('assetId')]),
         )
         .onConflict((oc) => oc.doNothing())
         .returning(['assetId', 'updateId'])
-        .execute(),
-    );
+        .execute();
+      // FL-1986: what joins a Boards album follows "Show Boards albums in Photos"
+      const owner = await tx
+        .selectFrom('album_user')
+        .select('userId')
+        .where('albumId', '=', albumId)
+        .where('role', '=', AlbumUserRole.Owner)
+        .executeTakeFirst();
+      if (owner) await showBoardsItemsInPhotos(tx, owner.userId, assetIds);
+      return added;
+    });
   }
   @GenerateSql({
     params: [
@@ -897,8 +906,14 @@ export class AlbumRepository {
     const execute = async (tx: Kysely<DB>) => {
       await lockAlbumHierarchy(tx);
       await assertAlbumDepth(tx, album.parentId, 1);
+      // FL-1986: with "Show Boards albums in Photos" on, a new Boards album is in Photos from the start
+      const ownerId = albumUsers.find((u) => u.role === AlbumUserRole.Owner)!.userId;
+      const values =
+        album.libraryScope === LibraryScope.Design && (await showsBoardsInPhotos(tx, ownerId))
+          ? { ...album, libraryScope: LibraryScope.Both }
+          : album;
       const result = await tx
-        .with('album', (db) => db.insertInto('album').values(album).returningAll())
+        .with('album', (db) => db.insertInto('album').values(values).returningAll())
         .with('album_user', (db) =>
           db
             .insertInto('album_user')
@@ -934,6 +949,7 @@ export class AlbumRepository {
         .executeTakeFirstOrThrow();
       // Closure table: every album is its own ancestor.
       await tx.insertInto('album_closure').values({ id_ancestor: result.id, id_descendant: result.id }).execute();
+      await showBoardsItemsInPhotos(tx, ownerId, assetIds);
       // If parented, copy every ancestor of the parent to be an ancestor of this new node.
       if (result.parentId) {
         const newId = result.id;

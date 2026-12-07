@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { AlbumKind, AlbumUserRole, DatabaseLock } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, DatabaseLock, LibraryScope } from 'src/enum.js';
 import {
   ALBUM_CHANGE_SOFT_DELETED,
   type AlbumChangeInput,
@@ -281,6 +281,22 @@ export class AlbumMergeRepository {
       }
     }
     return changes;
+  }
+
+  /**
+   * FL-1986: a Boards album merged into a Photos album leaves the album that stays in both places, so Boards still
+   * lists it and its creators and subscriptions keep downloading into it (`MediaImportRepository.destination`).
+   * ponytail: an undone merge leaves the album in both places; record a change kind if that ever matters.
+   */
+  async keepInBoards(loserId: string, winnerId: string): Promise<void> {
+    await sql`
+      UPDATE album SET "libraryScope" = ${LibraryScope.Both}
+      WHERE id = ${winnerId}::uuid AND "libraryScope" = ${LibraryScope.Personal}
+        AND EXISTS (
+          SELECT 1 FROM album loser WHERE loser.id = ${loserId}::uuid
+            AND loser."libraryScope" IN (${LibraryScope.Design}, ${LibraryScope.Both})
+        )
+    `.execute(this.db);
   }
 
   /** FL-1840: an Eagle import's folders (and the collection it went inside) that became the loser now go to the winner. */

@@ -1575,10 +1575,25 @@ export class AssetService extends BaseService {
   }
 
   async deleteAll(auth: AuthDto, dto: AssetBulkDeleteDto): Promise<void> {
-    const { ids, force } = dto;
+    const { force } = dto;
+    let { ids } = dto;
 
     await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
     await this.assertNoPrintBack(ids);
+    // FL-1986: nothing done in Photos removes an item from Boards. Trashed from Photos, an item that also
+    // shows in Boards goes back to Boards only; it is trashed for real from Boards.
+    if (!force && dto.libraryScope === LibraryScope.Personal) {
+      const kept = (await this.assetRepository.getByIds(ids))
+        .filter((asset) => asset.ownerId === auth.user.id && asset.libraryScope === LibraryScope.Both)
+        .map(({ id }) => id);
+      if (kept.length > 0) {
+        const scopeIds = await this.assetRepository.setLibraryScope(kept, auth.user.id, LibraryScope.Design);
+        await this.afterLibraryScopeChange(scopeIds, auth.user.id);
+        const keep = new Set(kept);
+        ids = ids.filter((id) => !keep.has(id));
+        if (ids.length === 0) return;
+      }
+    }
     if (force) {
       await this.assetRepository.updateAll(ids, { deletedAt: new Date(), status: AssetStatus.Deleted });
       await this.eventRepository.emit('AssetDeleteAll', { assetIds: ids, userId: auth.user.id });

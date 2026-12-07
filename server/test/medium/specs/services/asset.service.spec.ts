@@ -15,6 +15,7 @@ import {
   AssetVisibility,
   JobName,
   JobStatus,
+  LibraryScope,
   PhysicalFileType,
   SharedLinkType,
   UserMetadataKey,
@@ -323,6 +324,25 @@ describe(AssetService.name, () => {
   });
 
   describe('delete', () => {
+    it('takes a Boards item out of Photos instead of trashing it when asked from Photos (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both });
+      const { album } = await ctx.newAlbum({ ownerId: user.id, libraryScope: LibraryScope.Design }, [asset.id]);
+
+      await sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+        ids: [asset.id],
+        libraryScope: LibraryScope.Personal,
+      });
+
+      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
+        deletedAt: null,
+        libraryScope: LibraryScope.Design,
+      });
+      await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
+    });
+
     it('should delete asset', async () => {
       const { sut, ctx } = setup();
       ctx.getMock(EventRepository).emit.mockResolvedValue();

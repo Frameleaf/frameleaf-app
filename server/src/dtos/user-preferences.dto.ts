@@ -48,6 +48,19 @@ const ClientsUpdateSchema = z
   .optional()
   .meta({ id: 'ClientsUpdate' });
 
+// FL-1986
+const BoardsUpdateSchema = z
+  .object({
+    showInPhotos: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are',
+      ),
+  })
+  .optional()
+  .meta({ id: 'BoardsUpdate' });
+
 const MemoriesUpdateSchema = z
   .object({
     enabled: z.boolean().optional().describe('Whether memories are enabled'),
@@ -456,6 +469,7 @@ const UserPreferencesUpdateSchema = z
     emailNotifications: EmailNotificationsUpdateSchema,
     folders: FoldersUpdateSchema,
     clients: ClientsUpdateSchema,
+    boards: BoardsUpdateSchema,
     memories: MemoriesUpdateSchema,
     people: PeopleUpdateSchema,
     privacy: PrivacyUpdateSchema,
@@ -508,6 +522,16 @@ const ClientsResponseSchema = z
     enabled: z.boolean().describe('Whether Clients is in use and shown in the top bar'),
   })
   .meta({ id: 'ClientsResponse' });
+
+const BoardsResponseSchema = z
+  .object({
+    showInPhotos: z
+      .boolean()
+      .describe(
+        'Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are',
+      ),
+  })
+  .meta({ id: 'BoardsResponse' });
 
 const MemoriesResponseSchema = z
   .object({
@@ -769,6 +793,8 @@ const UserPreferencesResponseSchema = z
     folders: FoldersResponseSchema,
     // always sent; optional in the schema so clients built before Clients existed keep compiling
     clients: ClientsResponseSchema.optional(),
+    // always sent; optional in the schema so clients built before FL-1986 keep compiling
+    boards: BoardsResponseSchema.optional(),
     memories: MemoriesResponseSchema,
     people: PeopleResponseSchema,
     privacy: PrivacyResponseSchema,
