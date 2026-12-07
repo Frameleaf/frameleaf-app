@@ -441,18 +441,17 @@ export const groupPosts = (items: MediaCreatorItemResponse[]): CreatorPost[] => 
 };
 
 export type CreatorGroup = { id: string; title: string; items: MediaCreatorItemResponse[] };
-/** Pinterest boards and playlists: the items that came from the same list. */
+/** Pinterest boards and playlists: the items that came from the same list. FL-1980: an item is in each of its lists. */
 export const groupLists = (items: MediaCreatorItemResponse[]): CreatorGroup[] => {
   const groups = new Map<string, CreatorGroup>();
   for (const item of items) {
-    if (!item.playlistId || !item.playlistTitle) {
-      continue;
-    }
-    const group = groups.get(item.playlistId);
-    if (group) {
-      group.items.push(item);
-    } else {
-      groups.set(item.playlistId, { id: item.playlistId, title: item.playlistTitle, items: [item] });
+    for (const { id, title } of item.lists) {
+      const group = groups.get(id);
+      if (group) {
+        group.items.push(item);
+      } else {
+        groups.set(id, { id, title, items: [item] });
+      }
     }
   }
   return [...groups.values()];

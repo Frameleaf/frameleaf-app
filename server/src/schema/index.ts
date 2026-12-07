@@ -106,7 +106,7 @@ import { AssetPrintBackTable } from 'src/schema/tables/asset-print-back.table.js
 import { AssetProcessingFailureTable } from 'src/schema/tables/asset-processing-failure.table.js';
 import { AssetRestorationTable } from 'src/schema/tables/asset-restoration.table.js';
 import { AssetScanCropTable } from 'src/schema/tables/asset-scan-crop.table.js';
-import { AssetSourceTable } from 'src/schema/tables/asset-source.table.js';
+import { AssetSourceListTable, AssetSourceTable } from 'src/schema/tables/asset-source.table.js';
 import { AssetUploadPartTable, AssetUploadResourceTable } from 'src/schema/tables/asset-upload-resource.table.js';
 import { AssetUploadSkipExceptionTable } from 'src/schema/tables/asset-upload-skip-exception.table.js';
 import { AssetVideoFingerprintTable } from 'src/schema/tables/asset-video-fingerprint.table.js';
@@ -724,6 +724,7 @@ export class ImmichDatabase {
     SpeechWindowTable,
     SpeechCheckpointTable,
     CaptionWindowTable,
+    AssetSourceListTable,
     DevelopBatchItemTable,
     DevelopBatchReturnTable,
     WorkflowBatchTable,

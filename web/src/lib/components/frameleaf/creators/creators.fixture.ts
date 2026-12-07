@@ -65,6 +65,7 @@ export const itemFixture = (change: Partial<MediaCreatorItemResponse> = {}): Med
   playlistId: null,
   playlistIndex: null,
   playlistTitle: null,
+  lists: [],
   position: 0,
   postId: 'post-1',
   publishedAt: date,

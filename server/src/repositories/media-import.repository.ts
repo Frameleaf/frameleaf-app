@@ -68,6 +68,19 @@ export type MediaImportItem = Selectable<MediaImportItemTable>;
 export type MediaConnection = Selectable<MediaConnectionTable>;
 export type MediaSubscription = Selectable<MediaSubscriptionTable>;
 export type MediaCreator = Selectable<MediaCreatorTable>;
+export type MediaCreatorList = { id: string; title: string; index: number | null; count: number | null };
+/** FL-1980: an item's place is the one in the list asked for, else in the first list it joined. */
+const placed = <T extends { lists: MediaCreatorList[] }>(rows: T[]) =>
+  rows.map((row) => {
+    const place = row.lists.at(0);
+    return {
+      ...row,
+      playlistId: place?.id ?? null,
+      playlistTitle: place?.title ?? null,
+      playlistIndex: place?.index ?? null,
+      playlistCount: place?.count ?? null,
+    };
+  });
 export type MediaCreatorItem = Awaited<ReturnType<MediaImportRepository['creatorItems']>>[number];
 type CreatorIdentity = Pick<MediaDownloadInspection, 'kind' | 'provider' | 'creatorId' | 'creator' | 'canonicalUrl'> &
   Pick<Partial<MediaDownloadInspection>, 'profile'>;
@@ -753,19 +766,7 @@ export class MediaImportRepository {
           .where('postId', '=', item.entry.postId)
           .where('mediaCreatorId', 'is', null)
           .execute();
-      // FL-1966: a video a channel check already saved joins the playlist it is now saved from.
-      // ponytail: one list per saved item (its first); a second membership needs its own table, not a
-      // second source row, which the caption index and the list cards would both have to learn about
-      const { playlistId, playlistTitle, playlistIndex, playlistCount } = mediaEntryDetails(item.entry);
-      if (playlistId)
-        await tx
-          .updateTable('asset_source')
-          .set({ playlistId, playlistTitle, playlistIndex, playlistCount })
-          .where('assetId', '=', existing.id)
-          .where('provider', '=', item.entry.provider)
-          .where('postId', '=', item.entry.postId)
-          .where((eb) => eb.or([eb('playlistId', 'is', null), eb('playlistId', '=', playlistId)]))
-          .execute();
+      await this.joinList(tx, existing.id, item.entry);
       if (await this.keepsPin(tx, row, item.entry))
         await tx
           .updateTable('asset_source')
@@ -781,6 +782,26 @@ export class MediaImportRepository {
         .execute();
       return true;
     });
+  }
+  /**
+   * FL-1980: a saved item joins the playlist, board or album it is saved from, or takes its new place there.
+   * It keeps every list it was in before: one source row per save, so the caption index reads each item once,
+   * and every source row of the post holds the same lists, a new row taking those of the rows before it.
+   */
+  private async joinList(tx: Transaction<DB>, assetId: string, entry: MediaImportItem['entry']) {
+    const { playlistId, playlistTitle, playlistIndex, playlistCount } = mediaEntryDetails(entry);
+    const post = sql`"assetId" = ${assetId}::uuid and provider = ${entry.provider} and "postId" = ${entry.postId}`;
+    if (playlistId)
+      await sql`insert into asset_source_list ("sourceId", "listId", title, "index", "count")
+        select id, ${playlistId}, ${playlistTitle}, ${playlistIndex}::integer, ${playlistCount}::integer
+        from asset_source where ${post}
+        on conflict ("sourceId", "listId") do update
+          set title = excluded.title, "index" = excluded."index", "count" = excluded."count"`.execute(tx);
+    await sql`with post as (select id from asset_source where ${post})
+      insert into asset_source_list ("sourceId", "listId", title, "index", "count", "createdAt")
+      select post.id, held."listId", held.title, held."index", held."count", held."createdAt"
+      from post, asset_source_list held where held."sourceId" in (select id from post)
+      on conflict do nothing`.execute(tx);
   }
   /**
    * FL-1966: whether a saved item takes the pin its inspection saw. A subscription's check knows the pin is
@@ -888,6 +909,7 @@ export class MediaImportRepository {
       })
       .onConflict((oc) => oc.column('captureId').doNothing())
       .execute();
+    await this.joinList(tx, asset.id, entry);
     await tx
       .updateTable('media_import_item')
       .set({ state: 'saved', assetId: asset.id, error: null, updatedAt: new Date() })
@@ -1132,7 +1154,7 @@ export class MediaImportRepository {
   }
 
   /** One row per saved item of the owner's creators; nothing of another account, the Trash or Locked. */
-  private creatorSources(ownerId: string, list?: string) {
+  private creatorSources(ownerId: string) {
     return this.db
       .selectFrom('asset_source as source')
       .innerJoin('asset', 'asset.id', 'source.assetId')
@@ -1147,13 +1169,12 @@ export class MediaImportRepository {
       .where(sql<boolean>`not ${hiddenFromOthers(undefined)}`)
       .where(
         sql<boolean>`not exists (select 1 from asset_source later where later."assetId" = source."assetId"
-          and later."mediaCreatorId" = source."mediaCreatorId" and later.id > source.id
-          and (${list ?? null}::text is null or later."playlistId" = ${list ?? null}))`,
+          and later."mediaCreatorId" = source."mediaCreatorId" and later.id > source.id)`,
       );
   }
-  /** `list`: an item saved from two lists is found in each, by its row from that list. */
+  /** FL-1980: `lists` is every list the item is in: the one asked for first, then in the order it joined them. */
   private itemRows(ownerId: string, list?: string) {
-    return this.creatorSources(ownerId, list).select([
+    return this.creatorSources(ownerId).select([
       'asset.id as assetId',
       'asset.type',
       'creator.id as creatorId',
@@ -1165,10 +1186,10 @@ export class MediaImportRepository {
       'source.createdAt as savedAt',
       'source.duration',
       'source.postId',
-      'source.playlistId',
-      'source.playlistTitle',
-      'source.playlistIndex',
-      'source.playlistCount',
+      sql<MediaCreatorList[]>`coalesce((select jsonb_agg(jsonb_build_object(
+          'id', member."listId", 'title', member.title, 'index', member."index", 'count', member."count")
+          order by (member."listId" = ${list ?? null}::text) desc nulls last, member."createdAt", member."listId")
+        from asset_source_list member where member."sourceId" = source.id), '[]'::jsonb)`.as('lists'),
       'source.threadId',
       'source.pinned',
       'source.pageUrl',
@@ -1187,8 +1208,9 @@ export class MediaImportRepository {
     await this.creator(ownerId, id);
     const words = dto.q ? `%${dto.q.replaceAll(/[\\%_]/g, String.raw`\$&`)}%` : null;
     const published = sql<Date>`coalesce(source."publishedAt", source."createdAt")`;
-    return (
-      this.itemRows(ownerId, dto.list)
+    const member = sql`from asset_source_list member where member."sourceId" = source.id and member."listId" = ${dto.list ?? null}`;
+    return placed(
+      await this.itemRows(ownerId, dto.list)
         .where('creator.id', '=', id)
         .$if(!!dto.assetId, (qb) => qb.where('asset.id', '=', dto.assetId!))
         .$if(!!dto.section, (qb) => qb.where('source.section', '=', dto.section!))
@@ -1201,7 +1223,9 @@ export class MediaImportRepository {
         )
         // FL-1966: a list reads in its own order; the post an account pins leads its newest-first timeline.
         .$if(!!dto.list, (qb) =>
-          qb.where('source.playlistId', '=', dto.list!).orderBy('source.playlistIndex', (ob) => ob.asc().nullsLast()),
+          qb
+            .where(sql<boolean>`exists (select 1 ${member})`)
+            .orderBy(sql`(select member."index" ${member})`, (ob) => ob.asc().nullsLast()),
         )
         .$if(dto.section === 'post' && !dto.kind && !dto.list && dto.sort === 'newest', (qb) =>
           qb.orderBy('source.pinned', 'desc'),
@@ -1211,17 +1235,19 @@ export class MediaImportRepository {
         .orderBy('source.id')
         .offset((dto.page - 1) * CREATOR_ITEMS_PAGE)
         .limit(CREATOR_ITEMS_PAGE + 1)
-        .execute()
+        .execute(),
     );
   }
   /** The newest items saved since their creator was last opened, across every creator. */
-  newItems(ownerId: string, limit: number) {
-    return this.itemRows(ownerId)
-      .whereRef('source.createdAt', '>', 'creator.seenAt')
-      .orderBy('source.createdAt', 'desc')
-      .orderBy('source.id')
-      .limit(limit)
-      .execute();
+  async newItems(ownerId: string, limit: number) {
+    return placed(
+      await this.itemRows(ownerId)
+        .whereRef('source.createdAt', '>', 'creator.seenAt')
+        .orderBy('source.createdAt', 'desc')
+        .orderBy('source.id')
+        .limit(limit)
+        .execute(),
+    );
   }
   async watch(ownerId: string, assetId: string, state: { watched: boolean; position: number }) {
     return this.db.transaction().execute(async (tx) => {

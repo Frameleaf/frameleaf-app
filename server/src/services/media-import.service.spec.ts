@@ -610,6 +610,7 @@ describe('creators', () => {
         playlistTitle: null,
         playlistIndex: null,
         playlistCount: null,
+        lists: [],
         threadId: null,
         pinned: false,
         pageUrl: 'https://www.youtube.com/shorts/one',
