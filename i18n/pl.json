@@ -8025,7 +8025,7 @@
   "frameleaf_creators_list_order": "w kolejności z playlisty",
   "frameleaf_creators_list_play": "Odtwarzaj po kolei",
   "frameleaf_creators_list_play_again": "Odtwórz ponownie od początku",
-  "frameleaf_creators_list_saved_so_far": "Zapisano dotąd {saved, number} z {total}",
+  "frameleaf_creators_list_saved_so_far": "Zapisano dotąd: {saved, number} · łącznie: {total}",
   "frameleaf_creators_list_watched": "obejrzano: {count, number}",
   "frameleaf_creators_load_error": "Nie udało się tego wczytać. Spróbuj ponownie.",
   "frameleaf_creators_look_for_new": "Szukaj nowych postów",

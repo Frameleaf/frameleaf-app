@@ -405,7 +405,7 @@ describe('subscription options', () => {
     repository.withCapacity.mockImplementation(async (_row, _provider, action) => action());
     repository.subscription.mockResolvedValue(subscription);
     repository.discovered.mockResolvedValue(undefined);
-    repository.pinned.mockResolvedValue(undefined);
+    repository.pinnedBy.mockResolvedValue(undefined);
     repository.transition.mockResolvedValue(undefined);
     repository.finishSubscription.mockResolvedValue(undefined);
     repository.items.mockResolvedValue([]);
@@ -420,23 +420,15 @@ describe('subscription options', () => {
 
   it('keeps only the post an X account pins now marked as pinned (FL-1966)', async () => {
     const mediaCreatorId = randomUUID();
-    const x = (values: object = {}) => subscriptionRow({ provider: 'twitter', mediaCreatorId, ...values });
-    const post = (postId: string, pinned?: boolean) => ({
-      ...inspection.entries[0],
-      provider: 'twitter',
-      postId,
-      pinned,
-    });
-    const top = { provider: 'twitter', entries: [post('100', true), post('101')] };
-    expect((await run(x(), top)).repository.pinned).toHaveBeenCalledWith(mediaCreatorId, '100');
-    // nothing pinned at the top any more: the earlier pin is cleared
-    expect((await run(x(), { provider: 'twitter', entries: [post('101')] })).repository.pinned).toHaveBeenCalledWith(
-      mediaCreatorId,
-      null,
-    );
+    const x = () => subscriptionRow({ provider: 'twitter', mediaCreatorId });
+    const pinnedBy = async (enumerated: object, subscription = x()) =>
+      (await run(subscription, { provider: 'twitter', ...enumerated })).repository.pinnedBy;
+    expect(await pinnedBy({ pinnedPostId: '100' })).toHaveBeenCalledWith(expect.anything(), mediaCreatorId, '100');
+    // nothing pinned at the top any more: the earlier pin is cleared, whatever date the subscription reaches back to
+    expect(await pinnedBy({ pinnedPostId: null })).toHaveBeenCalledWith(expect.anything(), mediaCreatorId, null);
     // a page further down, or another site, says nothing about the pin
-    expect((await run(x({ historyComplete: true }), top)).repository.pinned).not.toHaveBeenCalled();
-    expect((await run(subscriptionRow({ mediaCreatorId }), {})).repository.pinned).not.toHaveBeenCalled();
+    expect(await pinnedBy({})).not.toHaveBeenCalled();
+    expect(await pinnedBy({ provider: 'fixture', pinnedPostId: '100' }, subscriptionRow())).not.toHaveBeenCalled();
   });
 
   it('takes the latest few from the top with the chosen kinds, then counts that history as complete', async () => {

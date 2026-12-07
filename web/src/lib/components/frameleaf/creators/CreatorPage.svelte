@@ -223,6 +223,13 @@
     });
   });
 
+  // FL-1966: a list page reads the whole list, so its counts and "Up next" are about all of it.
+  $effect(() => {
+    if (list && hasNextPage && !loading && !failed) {
+      untrack(() => void load(page + 1));
+    }
+  });
+
   const isNew = (item: MediaCreatorItemResponse) => !!seenBefore && item.savedAt > seenBefore;
   const filtered = $derived(!!asked.kind !== !!request.kind || !!asked.unwatched || !!asked.q);
   const threads = $derived(layout === 'timeline' ? groupThreads(groupPosts(items)) : []);
@@ -490,6 +497,12 @@
 {/snippet}
 
 {#snippet postBody(post: CreatorPost)}
+  {#if post.first.pinned}
+    <p class="cr-post-note">
+      <Icon icon={mdiPinOutline} size="16" aria-hidden={true} />
+      {$t('frameleaf_creators_pinned_by', { values: { name: creator.name } })}
+    </p>
+  {/if}
   <p class="cr-post-text cr-pre">{post.first.description || post.first.title}</p>
   {#if post.first.tags.length > 0}
     <p class="cr-tags">
@@ -681,7 +694,7 @@
         <h2>{listTitle}</h2>
         {#if items.length > 0}<p>{listLine}</p>{/if}
       </div>
-      {#if layout === 'playlist' && items.length > 0}
+      {#if layout === 'playlist' && items.length > 0 && !hasNextPage}
         <Button variant="primary" onclick={() => onOpenItem(items[Math.max(upNext, 0)], true)}>
           <Icon icon={mdiPlay} size="18" aria-hidden={true} />
           {upNext > 0
@@ -755,12 +768,6 @@
         <li class="cr-post">
           <CreatorAvatar {creator} size={36} />
           <div>
-            {#if head.first.pinned}
-              <p class="cr-post-note">
-                <Icon icon={mdiPinOutline} size="16" aria-hidden={true} />
-                {$t('frameleaf_creators_pinned_by', { values: { name: creator.name } })}
-              </p>
-            {/if}
             <p class="cr-post-head">
               <strong>{creator.name}</strong>
               {#if creator.handle}<span>{creator.handle}</span>{/if}

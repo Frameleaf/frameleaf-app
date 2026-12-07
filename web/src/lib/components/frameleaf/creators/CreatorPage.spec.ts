@@ -142,6 +142,18 @@ describe('CreatorPage', () => {
     expect(onView).toHaveBeenCalledWith({ list: null });
   });
 
+  it('reads the whole list before saying where it carries on (FL-1966)', async () => {
+    const listed = { playlistId: 'PL1', playlistTitle: 'Barn build', watched: true };
+    sdkMock.getMediaCreatorItems
+      .mockResolvedValueOnce(page({ items: [itemFixture(listed)], hasNextPage: true }))
+      .mockResolvedValueOnce(
+        page({ items: [itemFixture({ ...listed, assetId: 'asset-2', watched: false })], page: 2 }),
+      );
+    render(CreatorPage, props({ section: 'playlists', list: 'PL1' }));
+    expect(await screen.findByRole('button', { name: 'Carry on at video 2' })).toBeInTheDocument();
+    expect(lastQuery()).toEqual({ id: 'creator-1', list: 'PL1', page: 2 });
+  });
+
   it('leads an X timeline with the pinned post and keeps a thread together (FL-1966)', async () => {
     const post = (postId: string, change: object) =>
       itemFixture({ assetId: postId, postId, section: MediaSection.Post, kind: MediaItemKind.Image, ...change });

@@ -841,6 +841,8 @@ export class MediaImportRepository {
         postText: entry.description,
         mediaCreatorId: row.mediaCreatorId,
         ...mediaEntryDetails(entry),
+        // FL-1966: only a subscription's check knows the pin is current; a saved preview may be stale
+        pinned: !!row.subscriptionId && entry.pinned === true,
       })
       .onConflict((oc) => oc.column('captureId').doNothing())
       .execute();
@@ -993,8 +995,8 @@ export class MediaImportRepository {
   }
 
   /** FL-1966: only the post an account pins now is pinned; `null` when it pins none. */
-  async pinned(mediaCreatorId: string, postId: string | null) {
-    await this.db
+  async pinned(mediaCreatorId: string, postId: string | null, db: Kysely<DB> = this.db) {
+    await db
       .updateTable('asset_source')
       .set({ pinned: postId === null ? false : sql<boolean>`"postId" = ${postId}` })
       .where('mediaCreatorId', '=', mediaCreatorId)
@@ -1002,6 +1004,10 @@ export class MediaImportRepository {
         postId === null ? eb('pinned', '=', true) : eb.or([eb('pinned', '=', true), eb('postId', '=', postId)]),
       )
       .execute();
+  }
+  /** The same, only while the check that saw it still holds its authority. */
+  pinnedBy(authority: MediaImportAuthority, mediaCreatorId: string, postId: string | null) {
+    return this.fenced(authority, (tx) => this.pinned(mediaCreatorId, postId, tx));
   }
 
   async creator(ownerId: string, id: string, db: Kysely<DB> = this.db) {
@@ -1084,7 +1090,7 @@ export class MediaImportRepository {
   }
 
   /** One row per saved item of the owner's creators; nothing of another account, the Trash or Locked. */
-  private creatorSources(ownerId: string) {
+  private creatorSources(ownerId: string, list?: string) {
     return this.db
       .selectFrom('asset_source as source')
       .innerJoin('asset', 'asset.id', 'source.assetId')
@@ -1099,11 +1105,13 @@ export class MediaImportRepository {
       .where(sql<boolean>`not ${hiddenFromOthers(undefined)}`)
       .where(
         sql<boolean>`not exists (select 1 from asset_source later where later."assetId" = source."assetId"
-          and later."mediaCreatorId" = source."mediaCreatorId" and later.id > source.id)`,
+          and later."mediaCreatorId" = source."mediaCreatorId" and later.id > source.id
+          and (${list ?? null}::text is null or later."playlistId" = ${list ?? null}))`,
       );
   }
-  private itemRows(ownerId: string) {
-    return this.creatorSources(ownerId).select([
+  /** `list`: an item saved from two lists is found in each, by its row from that list. */
+  private itemRows(ownerId: string, list?: string) {
+    return this.creatorSources(ownerId, list).select([
       'asset.id as assetId',
       'asset.type',
       'creator.id as creatorId',
@@ -1138,7 +1146,7 @@ export class MediaImportRepository {
     const words = dto.q ? `%${dto.q.replaceAll(/[\\%_]/g, String.raw`\$&`)}%` : null;
     const published = sql<Date>`coalesce(source."publishedAt", source."createdAt")`;
     return (
-      this.itemRows(ownerId)
+      this.itemRows(ownerId, dto.list)
         .where('creator.id', '=', id)
         .$if(!!dto.assetId, (qb) => qb.where('asset.id', '=', dto.assetId!))
         .$if(!!dto.section, (qb) => qb.where('source.section', '=', dto.section!))

@@ -263,9 +263,18 @@ class Extraction:
             kind = "feed" if authored_only or source.subcategory in FEED_CATEGORIES or source.subcategory.startswith("user-") else "item"
             identity = [None, None, None]
             identifies_creator = authored_only or source.subcategory in ("channel", "profile", "user")
+            pins = []
+
+            def noting_pins(found):
+                # FL-1966: the pinned post is seen here, before the date cut-off or the chosen kinds drop it.
+                for entry in found:
+                    if entry and entry.get("pinned"):
+                        pins.append(entry["postId"])
+                    yield entry
+
             with self.gallery_transport():
                 entries, next_checkpoint, limitation = list_entries(
-                    self.gallery_entries(source, target, set(), identity if identifies_creator else None, requested_kind=kind),
+                    noting_pins(self.gallery_entries(source, target, set(), identity if identifies_creator else None, requested_kind=kind)),
                     max(1, min(request.get("limit") or (100 if kind == "item" else 24), 200)),
                     checkpoint, since, keep=self.keeps if enumerate_feed else None,
                 )
@@ -279,7 +288,11 @@ class Extraction:
                     identity[:] = [*creator_fields(author), creator_profile(author, provider)]
                 elif provider == "reddit" and (user := source.kwdict.get("user")) and user.get("id"):
                     identity[:2] = ["t2_" + user["id"], user.get("name")]
-            return inspection(url, provider, kind, entries, next_checkpoint, limitation, identity=identity)
+            found = inspection(url, provider, kind, entries, next_checkpoint, limitation, identity=identity)
+            if provider == "twitter" and authored_only and enumerate_feed and not checkpoint:
+                # The top of the timeline says which post is pinned now, or that none is.
+                found["pinnedPostId"] = pins[0] if pins else None
+            return found
 
         if self.auth_fields:
             raise BridgeError("unsupported_session")

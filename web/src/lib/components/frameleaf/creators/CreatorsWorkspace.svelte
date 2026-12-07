@@ -92,8 +92,11 @@
     }
   };
 
+  /** FL-1966: a playlist's Play button starts the video; opening the watch view any other way does not. */
+  let autoplay = $state(false);
   const openItem = (opened: MediaCreatorItemResponse, watch = false) => {
     creatorsStore.opened = opened;
+    autoplay = watch;
     if (opened.creatorId === where.creator) {
       view({ item: opened.assetId, watch });
     } else {
@@ -158,7 +161,7 @@
           />
         </div>
         {#if watching && item}
-          <CreatorWatch {item} {creator} onClose={() => view({ watch: false })} onChange={changed} />
+          <CreatorWatch {item} {creator} {autoplay} onClose={() => view({ watch: false })} onChange={changed} />
         {/if}
       {:else}
         <div class="cr-notice">

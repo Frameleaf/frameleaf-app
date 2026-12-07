@@ -82,6 +82,8 @@ export type MediaDownloadInspection = {
   complete: boolean;
   limitation: string | null;
   profile?: MediaCreatorProfile | null;
+  /** FL-1966: read from the top of an X timeline: the post pinned now, `null` for none; absent when not looked at. */
+  pinnedPostId?: string | null;
 };
 
 export type MediaDownloadedFile = {
