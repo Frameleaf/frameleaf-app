@@ -292,16 +292,15 @@ export class AlbumMergeRepository {
    * ponytail: an undone merge leaves the album in both places; record a change kind if that ever matters.
    */
   async keepInBoth(loserId: string, winnerId: string, ownerId: string): Promise<void> {
-    const { rows } = await sql`
+    await sql`
       UPDATE album SET "libraryScope" = ${LibraryScope.Both}
       WHERE id = ${winnerId}::uuid AND "libraryScope" != ${LibraryScope.Both}
         AND EXISTS (
           SELECT 1 FROM album loser
           WHERE loser.id = ${loserId}::uuid AND loser."libraryScope" != album."libraryScope"
         )
-      RETURNING id
     `.execute(this.db);
-    if (rows.length === 0) return;
+    // always: a Photos album merged into one already in both places brings Photos items too (a no-op for a Photos album)
     const members = await this.db.selectFrom('album_asset').select('assetId').where('albumId', '=', winnerId).execute();
     await showBoardsItemsInPhotos(
       this.db,

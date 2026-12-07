@@ -849,6 +849,12 @@ describe('Boards creators', () => {
     // a Photos item in the album that stays is a Boards item too
     expect(await scope('asset', asset.id)).toBe(LibraryScope.Both);
 
+    // a Photos album merged into one already in both places: the items it brought are Boards items too
+    const { asset: brought } = await ctx.newAsset({ ownerId: auth.user.id });
+    await db.insertInto('album_asset').values({ albumId: album.id, assetId: brought.id }).execute();
+    await merge.keepInBoth(photos.id, album.id, auth.user.id);
+    expect(await scope('asset', brought.id)).toBe(LibraryScope.Both);
+
     // two albums of the same kind are left as they are
     const { album: other } = await ctx.newAlbum({ ownerId: auth.user.id });
     const { album: another } = await ctx.newAlbum({ ownerId: auth.user.id });
