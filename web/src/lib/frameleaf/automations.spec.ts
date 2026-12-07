@@ -119,4 +119,16 @@ describe('automationSummary', () => {
   it('says there is nothing to do when there are no actions', () => {
     expect(automationSummary(emptyDraft(), methods, format)).toContain('automation_summary_no_actions');
   });
+
+  it('never shows the code of a method that is not installed', () => {
+    const summary = automationSummary(draftWith(['gone#thing']), methods, format);
+    expect(summary).toContain('automation_summary_unavailable_action');
+    expect(summary).not.toContain('gone#thing');
+  });
+
+  it('never shows the code of a trigger that has no label', () => {
+    const summary = automationSummary(draftWith(['core#assetArchive'], 'SomethingNew'), methods, format);
+    expect(summary).toContain('automation_summary_when_generic');
+    expect(summary).not.toContain('SomethingNew');
+  });
 });

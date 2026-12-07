@@ -75,10 +75,17 @@ export function automationSummary(draft: WorkflowDraft, methods: PluginMethodRes
   const { conditions, actions } = automationParts(draft, methods);
   const triggerKey = `frameleaf_workflows.trigger_${draft.trigger}`;
   const label = $t(triggerKey);
-  const trigger = lowerFirst(label === triggerKey ? draft.trigger : label);
-  const titles = actions.map(({ step }) => lowerFirst(findMethod(methods, step.method)?.title ?? step.method));
+  const hasLabel = label !== triggerKey;
+  const titles = actions.map(({ step }) => {
+    const title = findMethod(methods, step.method)?.title;
+    return title ? lowerFirst(title) : $t('automation_summary_unavailable_action');
+  });
 
-  const clauses = [$t('automation_summary_when', { values: { trigger } })];
+  const clauses = [
+    hasLabel
+      ? $t('automation_summary_when', { values: { trigger: lowerFirst(label) } })
+      : $t('automation_summary_when_generic'),
+  ];
   if (conditions.length > 0) {
     clauses.push($t('automation_summary_matches', { values: { count: conditions.length } }));
   }
