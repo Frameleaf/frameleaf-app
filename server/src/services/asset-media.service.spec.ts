@@ -764,7 +764,6 @@ describe(AssetMediaService.name, () => {
       expect(mocks.job.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.FileDelete }));
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
         { name: JobName.SidecarCheck, data: { id: lost.id, source: 'upload' } },
-        { name: JobName.AssetGenerateThumbnails, data: { id: lost.id, source: 'upload' } },
       ]);
     });
 

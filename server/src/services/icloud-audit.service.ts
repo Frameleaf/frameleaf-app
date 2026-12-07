@@ -52,6 +52,8 @@ export class ICloudAuditService {
           .where('deletedAt', 'is', null)
           .forShare()
           .executeTakeFirst();
+        // FL-1983: metadata queues the thumbnails itself once the storage template has moved the file
+        const withMetadata = resource.pendingJobs.some((job) => job.name === JobName.AssetExtractMetadata);
         for (const job of resource.pendingJobs) {
           if (
             job.data.id !== resource.assetId ||
@@ -59,7 +61,7 @@ export class ICloudAuditService {
           ) {
             throw new Error('audit_outbox_binding_invalid');
           }
-          if (asset) {
+          if (asset && !(withMetadata && job.name === JobName.AssetGenerateThumbnails)) {
             if (job.name === JobName.AssetExtractMetadata) {
               await this.jobs.queue({ name: JobName.AssetExtractMetadata, data: { id: asset.id, source: 'upload' } });
             } else {

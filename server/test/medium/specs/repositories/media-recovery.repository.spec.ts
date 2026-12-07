@@ -190,7 +190,6 @@ describe(MediaRecoveryRepository.name, () => {
     expect(resource.status).toBe('committed');
     expect(resource.pendingJobs).toEqual([
       { name: JobName.AssetExtractMetadata, data: { id: context.assetId, source: 'upload' } },
-      { name: JobName.AssetGenerateThumbnails, data: { id: context.assetId, source: 'upload' } },
     ]);
     expect(await sut.commit(context.commitInput)).toMatchObject({ outcome: 'reused', assetId: context.assetId });
     expect(
