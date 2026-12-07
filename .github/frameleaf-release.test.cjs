@@ -446,8 +446,15 @@ function testQualificationFixture() {
     )
       return { total_count: fixture.runs.length, workflow_runs: fixture.runs };
     if (endpoint === "actions/runs/42") return fixture.finalRun || fixture.run;
-    if (endpoint === "actions/runs/42/attempts/2/jobs?per_page=100")
-      return { total_count: fixture.jobs.length, jobs: fixture.jobs };
+    const page =
+      /^actions\/runs\/42\/attempts\/2\/jobs\?per_page=50&page=(\d+)$/.exec(
+        endpoint,
+      );
+    if (page)
+      return {
+        total_count: fixture.jobs.length,
+        jobs: fixture.jobs.slice((page[1] - 1) * 50, page[1] * 50),
+      };
     throw new Error(`Unexpected qualification endpoint: ${endpoint}`);
   };
   return fixture;

@@ -445,14 +445,26 @@ async function requireTestQualification(sha, request = ci, expected) {
     return run;
   };
   const run = await latestRun();
-  const result = await request(
-    `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
-  );
-  // Fail closed if a response is incomplete instead of certifying a partial page.
+  // FL-1964: GitHub answers 502 when one page asks for 100 jobs of a ~80-job run, so read 50 at a time.
+  const result = { jobs: [], total_count: undefined };
+  for (let page = 1; page <= 10; page++) {
+    const batch = await request(
+      `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=50&page=${page}`,
+    );
+    assert(
+      Array.isArray(batch.jobs) &&
+        Number.isSafeInteger(batch.total_count) &&
+        (result.total_count === undefined ||
+          batch.total_count === result.total_count),
+      "Test qualification: incomplete jobs response",
+    );
+    result.total_count = batch.total_count;
+    result.jobs.push(...batch.jobs);
+    if (batch.jobs.length < 50) break;
+  }
+  // Fail closed if a response is incomplete instead of certifying a partial list.
   assert(
-    Array.isArray(result.jobs) &&
-      result.total_count === result.jobs.length &&
-      result.jobs.length < 100,
+    result.total_count === result.jobs.length,
     "Test qualification: incomplete jobs response",
   );
   const required = onForgejo()
