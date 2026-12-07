@@ -1,0 +1,319 @@
+<script lang="ts">
+  /**
+   * The template library (FL-1970, prototype Automations.jsx `Home`, "Templates"): how many match, a
+   * search, the category tabs, and a card per template with its icon, title and description. The first
+   * 24 are shown until "Show all"; a search or a category shows every match. Choosing a card hands the
+   * template to the page, which asks for its blanks (if any) and opens it unsaved.
+   */
+  import Button from '$lib/components/frameleaf/Button.svelte';
+  import {
+    filterTemplates,
+    TEMPLATE_CATEGORIES,
+    templateText,
+    type TemplateCategory,
+  } from '$lib/frameleaf/automations';
+  import type { PluginTemplateResponseDto } from '@frameleaf/sdk';
+  import { Icon } from '@frameleaf/ui';
+  import {
+    mdiBriefcaseVariantOutline,
+    mdiCameraFrontVariant,
+    mdiDownloadOutline,
+    mdiHomeOutline,
+    mdiImageSizeSelectSmall,
+    mdiMagnify,
+    mdiMessageImageOutline,
+    mdiMotionPlayOutline,
+    mdiPanorama,
+    mdiQuadcopter,
+    mdiRobotOutline,
+    mdiStarOutline,
+    mdiTimerOutline,
+    mdiVideo4kBox,
+    mdiWallpaper,
+    mdiWebhook,
+  } from '@mdi/js';
+  import { t } from 'svelte-i18n';
+
+  let {
+    templates,
+    onChoose,
+  }: {
+    /** The templates this server can run. */
+    templates: PluginTemplateResponseDto[];
+    onChoose: (template: PluginTemplateResponseDto) => void;
+  } = $props();
+
+  /** Cards shown before "Show all", as in the prototype. */
+  const PAGE = 24;
+
+  /** The icons the shipped templates name (their `icon` is an @mdi/js export name); any other gets the automation icon. */
+  const ICONS: Record<string, string> = {
+    mdiBriefcaseVariantOutline,
+    mdiCameraFrontVariant,
+    mdiDownloadOutline,
+    mdiHomeOutline,
+    mdiImageSizeSelectSmall,
+    mdiMessageImageOutline,
+    mdiMotionPlayOutline,
+    mdiPanorama,
+    mdiQuadcopter,
+    mdiStarOutline,
+    mdiTimerOutline,
+    mdiVideo4kBox,
+    mdiWallpaper,
+    mdiWebhook,
+  };
+  const iconFor = (name: string | undefined) => (name && Object.hasOwn(ICONS, name) ? ICONS[name] : mdiRobotOutline);
+
+  const id = $props.id();
+  let category = $state<TemplateCategory>('all');
+  let query = $state('');
+  let showAll = $state(false);
+  const tabs: HTMLButtonElement[] = $state([]);
+
+  const textOf = $derived((template: PluginTemplateResponseDto) => templateText(template, $t));
+  const shown = $derived(filterTemplates(templates, category, query, textOf));
+  const visible = $derived(showAll || query.trim() || category !== 'all' ? shown : shown.slice(0, PAGE));
+
+  /** Arrow keys, Home and End move between the category tabs and choose the one they land on. */
+  const onTabKey = (event: KeyboardEvent, index: number) => {
+    const count = TEMPLATE_CATEGORIES.length;
+    const moves: Record<string, number> = {
+      ArrowRight: (index + 1) % count,
+      ArrowLeft: (index - 1 + count) % count,
+      Home: 0,
+      End: count - 1,
+    };
+    if (!Object.hasOwn(moves, event.key)) {
+      return;
+    }
+    const next = moves[event.key];
+    event.preventDefault();
+    category = TEMPLATE_CATEGORIES[next];
+    tabs[next]?.focus();
+  };
+</script>
+
+<section class="gallery" aria-labelledby="{id}-heading">
+  <div class="gallery-head">
+    <h2 id="{id}-heading">
+      {$t('automation_templates')}
+      <span class="count">{shown.length}</span>
+    </h2>
+    <label class="search">
+      <Icon icon={mdiMagnify} size="18" aria-hidden />
+      <input
+        type="search"
+        aria-label={$t('automation_templates_search')}
+        placeholder={$t('automation_templates_search')}
+        bind:value={query}
+      />
+    </label>
+  </div>
+
+  <div class="chips" role="tablist" aria-label={$t('automation_template_categories')}>
+    {#each TEMPLATE_CATEGORIES as item, index (item)}
+      <button
+        bind:this={tabs[index]}
+        type="button"
+        role="tab"
+        id="{id}-tab-{item}"
+        aria-selected={category === item}
+        aria-controls="{id}-panel"
+        tabindex={category === item ? 0 : -1}
+        onclick={() => (category = item)}
+        onkeydown={(event) => onTabKey(event, index)}
+      >
+        {$t(`automation_category_${item}`)}
+      </button>
+    {/each}
+  </div>
+
+  <div role="tabpanel" id="{id}-panel" aria-labelledby="{id}-tab-{category}">
+    {#if visible.length > 0}
+      <ul class="grid">
+        {#each visible as template (template.key)}
+          {@const text = textOf(template)}
+          <li>
+            <button type="button" class="card" onclick={() => onChoose(template)}>
+              <span class="icon" aria-hidden="true"><Icon icon={iconFor(template.icon)} size="22" /></span>
+              <strong>{text.title}</strong>
+              <span class="description">{text.description}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="empty">
+        {query.trim()
+          ? $t('automation_templates_none_match', { values: { query: query.trim() } })
+          : $t('automation_templates_none')}
+      </p>
+    {/if}
+    {#if visible.length < shown.length}
+      <div class="more">
+        <Button onclick={() => (showAll = true)}>
+          {$t('automation_templates_show_all', { values: { count: shown.length } })}
+        </Button>
+      </div>
+    {/if}
+  </div>
+</section>
+
+<style>
+  /* prototype automations.css `.au-templates-head`, `.au-chips`, `.au-grid` and `.au-template`, on the app's tokens */
+  .gallery {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fl-space-4);
+  }
+  .gallery-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+  }
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    margin: 0;
+    font-size: var(--fl-font-headline);
+  }
+  .count {
+    padding: var(--fl-space-half) var(--fl-space-2);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-canvas);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-height: var(--fl-control-height);
+    padding: 0 var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-panel);
+    color: var(--fl-muted);
+  }
+  .search:focus-within {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+  }
+  .search input {
+    width: 220px;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fl-text);
+    font: inherit;
+    outline: none;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
+  }
+  .chips button {
+    min-height: 36px;
+    padding: 0 var(--fl-space-4);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-panel);
+    color: var(--fl-text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .chips button[aria-selected='true'] {
+    border-color: var(--fl-accent);
+    background: var(--fl-accent);
+    color: var(--fl-accent-text);
+    font-weight: 600;
+  }
+  .chips button:focus-visible,
+  .card:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+    gap: var(--fl-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .grid li {
+    display: grid;
+    min-width: 0;
+  }
+  .card {
+    display: grid;
+    align-content: start;
+    gap: var(--fl-space-3);
+    min-width: 0;
+    padding: var(--fl-space-4);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    background: var(--fl-panel);
+    color: var(--fl-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .card:hover {
+    border-color: var(--fl-accent);
+  }
+  .card strong {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .icon {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-accent-soft);
+    color: var(--fl-accent);
+  }
+  .description,
+  .empty {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    overflow-wrap: anywhere;
+  }
+  .empty {
+    margin: 0;
+  }
+  .more {
+    display: flex;
+    justify-content: center;
+    margin-top: var(--fl-space-6);
+  }
+  @media (max-width: 640px) {
+    .gallery-head {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .search input {
+      width: 100%;
+    }
+    /* the tabs scroll sideways on a phone instead of widening the page */
+    .chips {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: var(--fl-space-1);
+    }
+    .chips button {
+      flex: none;
+    }
+  }
+</style>

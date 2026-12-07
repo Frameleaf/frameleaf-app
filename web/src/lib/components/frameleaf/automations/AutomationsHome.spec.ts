@@ -176,6 +176,7 @@ describe('AutomationsHome', () => {
 
   it('opens a new automation from New automation and from a template', async () => {
     sdkMock.searchWorkflows.mockResolvedValue([]);
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
     plugins.pluginManager.templates = [
       {
         key: 'core#archive-screenshots',
@@ -196,7 +197,9 @@ describe('AutomationsHome', () => {
       expect.objectContaining({ reset: false }),
     );
 
+    // a template's automation is not stored yet, so going back asks before dropping it
     await fireEvent.click(screen.getByRole('button', { name: en.automation_back }));
+    await waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
     // the heading's button; the empty list offers the same one
     await fireEvent.click((await screen.findAllByRole('button', { name: en.automation_new }))[0]);
     expect(await screen.findByLabelText(en.automation_name)).toHaveValue('');
@@ -311,7 +314,8 @@ describe('AutomationsHome', () => {
     // the editor says it saved; the list does not say it again later
     expect(screen.getByText(en.automation_saved)).toHaveAttribute('role', 'status');
     await fireEvent.click(screen.getByRole('button', { name: en.automation_back }));
-    const list = await screen.findByRole('list');
+    // the first list is the automations; the templates follow
+    const list = (await screen.findAllByRole('list'))[0];
     expect(within(list).getByRole('button', { name: /^Archive screenshots/ })).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: /^Old screenshots/ })).toBeInTheDocument();
     expect(screen.queryByText(en.automation_saved)).not.toBeInTheDocument();

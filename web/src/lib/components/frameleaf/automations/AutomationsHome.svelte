@@ -4,8 +4,13 @@
    * what it does, whether it is on, and a switch; a new one, an import, or a template; and the Simple
    * editor in place of the list for the one that is open. The open automation is in the address
    * (`?automation=<id>`, or `new`), so a link or the browser's Back opens and closes it.
+   *
+   * A template (FL-1970) opens as an unsaved new automation that is off, like an import: nothing is
+   * made until the person saves. One with blanks asks for them first; Cancel makes nothing.
    */
+  import AutomationBlanks from './AutomationBlanks.svelte';
   import AutomationEditor from './AutomationEditor.svelte';
+  import AutomationTemplates from './AutomationTemplates.svelte';
   import { beforeNavigate, goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
@@ -15,12 +20,11 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import { emptyDiscoveryQuery, parseDiscoveryQueryText } from '$lib/components/discovery/query';
-  import { automationSummary } from '$lib/frameleaf/automations';
+  import { automationSummary, availableTemplates, draftFromTemplate, templateText } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
   import {
-    cloneJson,
     draftFromWorkflow,
     emptyDraft,
     exportDocument,
@@ -67,8 +71,19 @@
   let workflows = $state<WorkflowResponseDto[]>([]);
   let loaded = $state(false);
   let loadFailed = $state(false);
-  /** The open automation; an imported one starts with unsaved changes, so leaving it asks first. */
+  /** The open automation; an imported one or one from a template starts with unsaved changes, so leaving it asks first. */
   let editing = $state<{ workflow?: WorkflowResponseDto; draft: WorkflowDraft; imported?: boolean } | null>(null);
+  /** The template whose blanks are being asked for. */
+  let asking = $state<PluginTemplateResponseDto | null>(null);
+  /** The templates this server can run; the rest are left out of the gallery. */
+  const templates = $derived(
+    availableTemplates(
+      pluginManager.templates,
+      pluginManager.methods,
+      pluginManager.triggers,
+      pluginManager.eventTriggers,
+    ),
+  );
   /** The `automation` address parameter the page shows now; a different one coming in opens or closes. */
   let shown: string | undefined;
   let notice = $state('');
@@ -94,25 +109,18 @@
   const navigate = (params?: Parameters<typeof Route.automations>[0], replace = false) =>
     void goto(Route.automations(params), { replace, reset: false });
 
-  const draftFromTemplate = (chosen: PluginTemplateResponseDto): WorkflowDraft => ({
-    ...emptyDraft(chosen.trigger),
-    name: chosen.title,
-    description: chosen.description,
-    steps: chosen.steps.map((step) => ({
-      method: step.method,
-      config: cloneJson(step.config),
-      enabled: step.enabled !== false,
-      extra: {},
-      storedSecrets: [],
-    })),
-  });
-
-  /** A new automation from the address: a template, a copied search or album, or a blank one. */
-  const newDraft = (): WorkflowDraft | undefined => {
-    const chosen = template ? pluginManager.templates.find((item) => item.key === template) : undefined;
-    if (chosen) {
-      return draftFromTemplate(chosen);
+  /** A template's draft with its blanks answered; undefined (and said) when the template cannot be filled in. */
+  const templateDraft = (chosen: PluginTemplateResponseDto, answers: Record<string, unknown>) => {
+    try {
+      return draftFromTemplate(chosen, answers, templateText(chosen, $t));
+    } catch {
+      error = $t('automation_template_unusable');
+      return undefined;
     }
+  };
+
+  /** A new automation from the address: a copied search or album, or a blank one. */
+  const newDraft = (): WorkflowDraft | undefined => {
     if (!workflowQuery && !workflowAlbum) {
       return emptyDraft();
     }
@@ -143,11 +151,29 @@
   const show = (wanted: string | undefined) => {
     shown = wanted;
     error = '';
+    asking = null;
     if (!wanted) {
       editing = null;
       return;
     }
     if (wanted === 'new') {
+      const chosen = template ? pluginManager.templates.find((item) => item.key === template) : undefined;
+      if (chosen) {
+        editing = null;
+        if (chosen.blanks?.length) {
+          // the blanks come first, over the list; Cancel goes back to the list
+          asking = chosen;
+          return;
+        }
+        const draft = templateDraft(chosen, {});
+        if (draft) {
+          editing = { draft, imported: true };
+          return;
+        }
+        shown = undefined;
+        navigate(undefined, true);
+        return;
+      }
       const draft = newDraft();
       if (draft) {
         editing = { draft };
@@ -187,12 +213,45 @@
     navigate({ automation: shown });
   };
 
-  const openTemplate = (chosen: PluginTemplateResponseDto) => {
+  /** A chosen template: its blanks first when it has any, otherwise straight to the editor, unsaved and off. */
+  const chooseTemplate = (chosen: PluginTemplateResponseDto) => {
     notice = '';
     error = '';
-    shown = 'new';
-    editing = { draft: draftFromTemplate(chosen) };
-    navigate({ automation: 'new', template: chosen.key });
+    if (chosen.blanks?.length) {
+      asking = chosen;
+      return;
+    }
+    openTemplate(chosen, {});
+  };
+
+  const openTemplate = (chosen: PluginTemplateResponseDto, answers: Record<string, unknown>) => {
+    const draft = templateDraft(chosen, answers);
+    if (!draft) {
+      return;
+    }
+    editing = { draft, imported: true };
+    if (shown !== 'new' || template !== chosen.key) {
+      shown = 'new';
+      navigate({ automation: 'new', template: chosen.key });
+    }
+  };
+
+  /** The blanks were answered: the editor opens on the filled-in draft. */
+  const continueTemplate = (answers: Record<string, unknown>) => {
+    const chosen = asking;
+    asking = null;
+    if (chosen) {
+      openTemplate(chosen, answers);
+    }
+  };
+
+  /** Cancel makes nothing; an address that asked for the template goes back to the list. */
+  const cancelTemplate = () => {
+    asking = null;
+    if (shown === 'new') {
+      shown = undefined;
+      navigate(undefined, true);
+    }
   };
 
   const close = () => {
@@ -415,20 +474,21 @@
       {/if}
     </section>
 
-    {#if loaded && pluginManager.templates.length > 0}
-      <section aria-labelledby="automations-templates">
-        <h2 id="automations-templates">{$t('automation_templates')}</h2>
-        <div class="templates">
-          {#each pluginManager.templates as item (item.key)}
-            <button type="button" class="template" onclick={() => openTemplate(item)}>
-              <strong>{item.title}</strong>
-              <span class="au-muted">{item.description}</span>
-            </button>
-          {/each}
-        </div>
-      </section>
+    {#if loaded && templates.length > 0}
+      <AutomationTemplates {templates} onChoose={chooseTemplate} />
     {/if}
   </div>
+{/if}
+
+{#if asking}
+  {#key asking}
+    <AutomationBlanks
+      template={asking}
+      title={templateText(asking, $t).title}
+      onContinue={continueTemplate}
+      onCancel={cancelTemplate}
+    />
+  {/key}
 {/if}
 
 <style>
@@ -497,8 +557,7 @@
     background: var(--fl-accent-soft);
     color: var(--fl-accent);
   }
-  .open,
-  .template {
+  .open {
     display: grid;
     gap: var(--fl-space-1);
     min-width: 0;
@@ -513,31 +572,13 @@
   .open {
     flex: 1;
   }
-  .open:focus-visible,
-  .template:focus-visible {
+  .open:focus-visible {
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);
   }
-  .open strong,
-  .template strong {
+  .open strong {
     font-weight: 600;
     overflow-wrap: anywhere;
-  }
-  .templates {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
-    gap: var(--fl-space-3);
-  }
-  .template {
-    align-content: start;
-    gap: var(--fl-space-2);
-    padding: var(--fl-space-4);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
-    background: var(--fl-panel);
-  }
-  .template:hover {
-    border-color: var(--fl-accent);
   }
   @media (max-width: 640px) {
     .automations {

@@ -1,6 +1,21 @@
-import { WorkflowType, type PluginMethodResponseDto } from '@frameleaf/sdk';
+import {
+  PluginTemplateBlankKind,
+  PluginTemplateCategory,
+  WorkflowTrigger,
+  WorkflowType,
+  type PluginMethodResponseDto,
+  type PluginTemplateResponseDto,
+} from '@frameleaf/sdk';
 import {
   automationParts,
+  availableTemplates,
+  blanksAnswered,
+  draftFromTemplate,
+  filterTemplates,
+  templateBlankLabel,
+  templateKeyName,
+  templateText,
+  TemplateBlankError,
   automationSummary,
   automationTriggerLabel,
   moveAction,
@@ -226,5 +241,211 @@ describe('withOnlyIfChange', () => {
     const next = withOnlyIfChange(draft, ['isFavorite', 'rating'], ['rating'], false);
     expect(onlyIfKeys(next)).toEqual([]);
     expect(next.extra).toEqual({});
+  });
+});
+
+const template = (overrides: Partial<PluginTemplateResponseDto> = {}): PluginTemplateResponseDto => ({
+  key: 'immich-plugin-core#chat-images',
+  title: 'Collect chat app images',
+  description: 'File name starts with IMG-WA',
+  trigger: WorkflowTrigger.AssetCreate,
+  uiHints: [],
+  categories: [PluginTemplateCategory.Tidy],
+  steps: [{ method: 'core#assetArchive', config: {}, enabled: true }],
+  ...overrides,
+});
+
+describe('templateKeyName', () => {
+  it('names a core template by its name, with every other character run as one underscore', () => {
+    expect(templateKeyName('immich-plugin-core#videos-4k')).toBe('videos_4k');
+    expect(templateKeyName('immich-plugin-core#screenshots-smart-album')).toBe('screenshots_smart_album');
+    expect(templateKeyName('immich-plugin-core#Two  Words--#x')).toBe('two_words_x');
+  });
+
+  it('keeps another plugin in the name, so its templates never take the core words', () => {
+    expect(templateKeyName('my.plugin#chat-images')).toBe('my_plugin_chat_images');
+    expect(templateKeyName('chat-images')).toBe('chat_images');
+  });
+});
+
+describe('templateText and templateBlankLabel', () => {
+  const catalogue: Record<string, string> = {
+    automation_template_chat_images_title: 'Chat pictures',
+    automation_template_chat_images_description: 'From chat apps',
+    automation_template_blank_home_tag_place: 'Where home is',
+  };
+  const $t = (key: string) => catalogue[key] ?? key;
+
+  it('uses the translation keys when there are some, and the manifest words otherwise', () => {
+    expect(templateText(template(), $t)).toEqual({ title: 'Chat pictures', description: 'From chat apps' });
+    expect(templateText(template({ key: 'other#chat-images', title: 'T', description: 'D' }), $t)).toEqual({
+      title: 'T',
+      description: 'D',
+    });
+  });
+
+  it('labels a blank from its key, else from the manifest', () => {
+    const home = template({ key: 'immich-plugin-core#home-tag' });
+    expect(templateBlankLabel(home, { key: 'place', label: 'Your home place' }, $t)).toBe('Where home is');
+    expect(templateBlankLabel(home, { key: 'tag', label: 'Tag to add' }, $t)).toBe('Tag to add');
+  });
+});
+
+describe('filterTemplates', () => {
+  const chat = template();
+  const clips = template({
+    key: 'immich-plugin-core#short-clips',
+    title: 'Archive accidental clips',
+    description: 'Video shorter than 2 seconds',
+    categories: [PluginTemplateCategory.Video, PluginTemplateCategory.Tidy],
+  });
+  const drone = template({
+    key: 'immich-plugin-core#drone',
+    title: 'Drone footage',
+    description: 'Camera make DJI',
+    categories: [PluginTemplateCategory.Video, PluginTemplateCategory.Travel],
+  });
+  const legacy = template({
+    key: 'immich-plugin-core#old',
+    title: 'Old one',
+    description: 'No categories',
+    categories: undefined,
+  });
+  const all = [chat, clips, drone, legacy];
+
+  it('returns everything for all and an empty query', () => {
+    expect(filterTemplates(all, 'all', '')).toEqual(all);
+    expect(filterTemplates(all, 'all', '   ')).toEqual(all);
+  });
+
+  it('keeps one category', () => {
+    expect(filterTemplates(all, 'video', '')).toEqual([clips, drone]);
+    expect(filterTemplates(all, 'tidy', '')).toEqual([chat, clips]);
+  });
+
+  it('matches the title or the description, in any case', () => {
+    expect(filterTemplates(all, 'all', 'ARCHIVE')).toEqual([clips]);
+    expect(filterTemplates(all, 'all', 'dji')).toEqual([drone]);
+  });
+
+  it('applies both', () => {
+    expect(filterTemplates(all, 'travel', 'archive')).toEqual([]);
+    expect(filterTemplates(all, 'video', 'camera')).toEqual([drone]);
+  });
+
+  it('searches the words shown when given them', () => {
+    expect(
+      filterTemplates(all, 'all', 'bilder', (item) => ({
+        title: item === chat ? 'Bilder' : item.title,
+        description: '',
+      })),
+    ).toEqual([chat]);
+  });
+});
+
+describe('availableTemplates', () => {
+  const triggers = [{ trigger: WorkflowTrigger.AssetCreate }];
+
+  it('leaves out a template whose action is not installed, or whose trigger the server does not offer', () => {
+    const ready = template();
+    const missingAction = template({ key: 'x#a', steps: [{ method: 'core#assetShare', config: {} }] });
+    const versioned = template({ key: 'x#b', steps: [{ method: 'core@2#assetArchive', config: {} }] });
+    const scheduled = template({ key: 'x#c', trigger: WorkflowTrigger.Schedule });
+    expect(availableTemplates([ready, missingAction, versioned, scheduled], methods, triggers)).toEqual([
+      ready,
+      versioned,
+    ]);
+  });
+
+  it('offers a template on a Frameleaf event the server lists', () => {
+    const event = template({ key: 'x#d', trigger: 'CloudBackupFailed' as WorkflowTrigger });
+    expect(availableTemplates([event], methods, triggers)).toEqual([]);
+    expect(availableTemplates([event], methods, triggers, [{ trigger: 'CloudBackupFailed' }])).toEqual([event]);
+  });
+});
+
+describe('draftFromTemplate', () => {
+  const withBlanks = template({
+    key: 'immich-plugin-core#person-album',
+    title: 'Person to album',
+    trigger: WorkflowTrigger.AssetChanged,
+    source: { filter: { rating: { eq: 5 } } },
+    steps: [
+      { method: 'core#assetArchive', config: { inverse: false } },
+      { method: 'core#assetAddToAlbums', config: { albumIds: [] }, enabled: false },
+    ],
+    blanks: [
+      { key: 'person', kind: PluginTemplateBlankKind.Person, label: 'Who', path: 'source.filter.personIds' },
+      { key: 'album', kind: PluginTemplateBlankKind.Album, label: 'Album', path: 'steps.1.config.albumIds' },
+    ],
+  });
+
+  it('builds a draft that is off, named after the template, with no blanks', () => {
+    const draft = draftFromTemplate(template(), {});
+    expect(draft).toMatchObject({
+      name: 'Collect chat app images',
+      description: 'File name starts with IMG-WA',
+      trigger: 'AssetCreate',
+      enabled: false,
+      steps: [{ method: 'core#assetArchive', config: {}, enabled: true, extra: {}, storedSecrets: [] }],
+    });
+    expect(draft.source).toBeUndefined();
+  });
+
+  it('writes a person id in the photo conditions and an album id in a step, leaving the template as it was', () => {
+    const draft = draftFromTemplate(withBlanks, { person: ['p1'], album: ['a1'] });
+    expect(draft.source).toEqual({ filter: { rating: { eq: 5 }, personIds: ['p1'] } });
+    expect(draft.steps[1]).toMatchObject({ config: { albumIds: ['a1'] }, enabled: false });
+    expect(draft.steps[0].config).toEqual({ inverse: false });
+    expect(withBlanks.source).toEqual({ filter: { rating: { eq: 5 } } });
+    expect(withBlanks.steps[1].config).toEqual({ albumIds: [] });
+  });
+
+  it('creates the objects on the way, trims text, and keeps a schedule', () => {
+    const home = template({
+      trigger: WorkflowTrigger.Schedule,
+      schedule: { cron: '0 9 * * 0' },
+      blanks: [
+        { key: 'place', kind: PluginTemplateBlankKind.Place, label: 'Place', path: 'source.filter.namedPlaceIds.any' },
+        { key: 'url', kind: PluginTemplateBlankKind.Text, label: 'Address', path: 'steps.0.config.url' },
+      ],
+    });
+    const draft = draftFromTemplate(home, { place: ['pl1'], url: '  https://example.test/hook ' });
+    expect(draft.source).toEqual({ filter: { namedPlaceIds: { any: ['pl1'] } } });
+    expect(draft.steps[0].config).toEqual({ url: 'https://example.test/hook' });
+    expect(draft.schedule).toEqual({ cron: '0 9 * * 0' });
+  });
+
+  it('uses the words the person saw for the name', () => {
+    expect(draftFromTemplate(template(), {}, { title: 'Bilder', description: 'Aus Chats' })).toMatchObject({
+      name: 'Bilder',
+      description: 'Aus Chats',
+    });
+  });
+
+  it('refuses a blank left open, and a path that does not resolve', () => {
+    expect(() => draftFromTemplate(withBlanks, { person: ['p1'] })).toThrow(TemplateBlankError);
+    expect(() => draftFromTemplate(withBlanks, { person: [], album: ['a1'] })).toThrow(TemplateBlankError);
+    const blank = (path: string) =>
+      template({ blanks: [{ key: 'x', kind: PluginTemplateBlankKind.Text, label: 'X', path }] });
+    expect(() => draftFromTemplate(blank('steps.3.config.url'), { x: 'a' })).toThrow(TemplateBlankError);
+    expect(() => draftFromTemplate(blank('steps.0.config.__proto__.x'), { x: 'a' })).toThrow(TemplateBlankError);
+    expect(() => draftFromTemplate(blank('name'), { x: 'a' })).toThrow(TemplateBlankError);
+    const inTheWay = template({
+      source: { filter: { model: 'X-T5' } as never },
+      blanks: [{ key: 'x', kind: PluginTemplateBlankKind.Text, label: 'X', path: 'source.filter.model.like' }],
+    });
+    expect(() => draftFromTemplate(inTheWay, { x: 'a' })).toThrow(TemplateBlankError);
+  });
+
+  it('says whether every blank is answered', () => {
+    expect(blanksAnswered(template(), {})).toBe(true);
+    expect(blanksAnswered(withBlanks, { person: ['p1'] })).toBe(false);
+    expect(blanksAnswered(withBlanks, { person: ['p1'], album: ['a1'] })).toBe(true);
+    const text = template({
+      blanks: [{ key: 'x', kind: PluginTemplateBlankKind.Text, label: 'X', path: 'steps.0.config.url' }],
+    });
+    expect(blanksAnswered(text, { x: '   ' })).toBe(false);
+    expect(blanksAnswered(text, { x: 'X-T5' })).toBe(true);
   });
 });
