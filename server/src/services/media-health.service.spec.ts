@@ -1338,7 +1338,6 @@ describe(MediaHealthService.name, () => {
       expect(mediaHealthRepository.clearProcessingFailures).toHaveBeenCalledWith('asset-1');
       const cleared = vi.mocked(mediaHealthRepository.clearProcessingFailures).mock.invocationCallOrder[0];
       expect(cleared).toBeLessThan(vi.mocked(mocks.job.queueAll).mock.invocationCallOrder[0]);
-      expect(cleared).toBeLessThan(vi.mocked(mocks.job.queueOutsideRun).mock.invocationCallOrder[0]);
       expect(mocks.job.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.FileDelete }));
     });
 
@@ -4394,7 +4393,9 @@ describe(MediaHealthService.name, () => {
       expect(input.originalPath).toContain('.library-care');
       expect(input.sha1.toString('hex')).toBe(checksum);
       expect(input.expectedOriginalPath).toBe(damaged);
-      expect(mocks.job.queueOutsideRun).toHaveBeenCalled();
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.SidecarCheck, data: { id: 'asset-1', source: 'upload' } },
+      ]);
     });
 
     it('records the reviewed repair as the automatic one does, so it is fixed and can be undone (FL-1337)', async () => {
