@@ -44,7 +44,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiDotsHorizontal, mdiPlus, mdiRobotOutline } from '@mdi/js';
   import { onMount, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { locale, t } from 'svelte-i18n';
 
   let {
     automation,
@@ -67,7 +67,8 @@
   let workflows = $state<WorkflowResponseDto[]>([]);
   let loaded = $state(false);
   let loadFailed = $state(false);
-  let editing = $state<{ workflow?: WorkflowResponseDto; draft: WorkflowDraft } | null>(null);
+  /** The open automation; an imported one starts with unsaved changes, so leaving it asks first. */
+  let editing = $state<{ workflow?: WorkflowResponseDto; draft: WorkflowDraft; imported?: boolean } | null>(null);
   /** The `automation` address parameter the page shows now; a different one coming in opens or closes. */
   let shown: string | undefined;
   let notice = $state('');
@@ -89,8 +90,9 @@
   };
   onMount(() => void load());
 
-  const navigate = (params?: Parameters<typeof Route.automations>[0], replaceState = false) =>
-    void goto(Route.automations(params), { replaceState, noScroll: true, keepFocus: true });
+  /** Kit 3 refuses `noScroll`/`keepFocus` (and deprecates `replaceState`); `reset: false` keeps scroll and focus. */
+  const navigate = (params?: Parameters<typeof Route.automations>[0], replace = false) =>
+    void goto(Route.automations(params), { replace, reset: false });
 
   const draftFromTemplate = (chosen: PluginTemplateResponseDto): WorkflowDraft => ({
     ...emptyDraft(chosen.trigger),
@@ -206,7 +208,7 @@
     workflows = exists
       ? workflows.map((item) => (item.id === response.id ? response : item))
       : [response, ...workflows];
-    notice = $t('automation_saved');
+    // the editor says it saved; nothing is left to say on the list afterwards
     // a new automation's first save gives it an id; the address follows, without another history entry
     if (shown !== response.id) {
       shown = response.id;
@@ -214,10 +216,12 @@
     }
   };
 
+  /** The deleted automation leaves the list in place; the list is not loaded again. */
   const onDeleted = () => {
+    const id = editing?.workflow?.id;
     close();
+    workflows = workflows.filter((item) => item.id !== id);
     notice = $t('automation_deleted');
-    void load();
   };
 
   /**
@@ -245,7 +249,12 @@
     });
     if (discard) {
       dirty = false;
-      await goto(destination);
+      // the app's router only goes to its own pages; another site is a full page load
+      if (destination.origin === location.origin) {
+        await goto(destination);
+      } else {
+        location.assign(destination.href);
+      }
     }
   };
 
@@ -293,8 +302,11 @@
     error = '';
     notice = '';
     try {
-      // an imported automation arrives off; it is saved only when the person saves it
-      editing = { draft: importWorkflowFile(await file.text(), file.size) };
+      // an imported automation arrives off; it is saved only when the person saves it, and until
+      // then it is an unsaved new automation in the address and in the leaving guard
+      editing = { draft: importWorkflowFile(await file.text(), file.size), imported: true };
+      shown = 'new';
+      navigate({ automation: 'new' });
     } catch (error_) {
       error = (error_ as Error).message;
     }
@@ -326,6 +338,7 @@
     <AutomationEditor
       workflow={editing.workflow}
       draft={editing.draft}
+      unsaved={editing.imported}
       {onSaved}
       onBack={close}
       {onDeleted}
@@ -376,7 +389,7 @@
               <button type="button" class="open" onclick={() => open(workflow)}>
                 <strong>{name}</strong>
                 <span class="au-muted">
-                  {automationSummary(draftFromWorkflow(workflow), pluginManager.methods, $t)}
+                  {automationSummary(draftFromWorkflow(workflow), pluginManager.methods, $t, $locale ?? undefined)}
                 </span>
                 <!-- On or off is the switch's to say; the line only appears when something needs fixing -->
                 {#if workflow.issues.length > 0}

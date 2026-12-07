@@ -10,6 +10,7 @@ import {
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import en from '../../../../../../i18n/en.json';
 import AutomationActivity from './AutomationActivity.svelte';
 
@@ -17,6 +18,7 @@ const plugins = vi.hoisted(() => ({
   pluginManager: { methods: [] as PluginMethodResponseDto[] },
 }));
 vi.mock('$lib/managers/plugin-manager.svelte', () => plugins);
+vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 vi.mock('$lib/utils', async (original) => ({
   ...(await original<typeof import('$lib/utils')>()),
   getAssetMediaUrl: ({ id, size }: { id: string; size?: string }) => `/api/assets/${id}/thumbnail?size=${size}`,
@@ -143,7 +145,7 @@ describe('AutomationActivity', () => {
       .mockResolvedValue([entry(WorkflowResult.Error, 'Only the failure')] as never);
     render(AutomationActivity, { workflow: workflow() });
 
-    await fireEvent.change(screen.getByRole('combobox', { name: en.automation_activity_filter_all }), {
+    await fireEvent.change(screen.getByRole('combobox', { name: en.automation_activity_filter_label }), {
       target: { value: WorkflowResult.Error },
     });
     first([entry(WorkflowResult.Completed, 'Unfiltered success')] as never);
@@ -194,6 +196,77 @@ describe('AutomationActivity', () => {
     sdkMock.cancelWorkflowBatch.mockResolvedValue({ ...batch, status: WorkflowBatchStatus.Cancelled } as never);
     await fireEvent.click(screen.getByRole('button', { name: en.cancel }));
     expect(sdkMock.cancelWorkflowBatch).toHaveBeenCalledExactlyOnceWith({ id, batchId: batch.id });
+  });
+
+  it('names the results filter by what it does, not by its first choice', async () => {
+    sdkMock.getWorkflowLogs.mockResolvedValue([]);
+    render(AutomationActivity, { workflow: workflow() });
+
+    const filter = await screen.findByRole('combobox', { name: 'Show' });
+    expect(filter).toHaveDisplayValue(en.automation_activity_filter_all);
+    expect(screen.queryByRole('combobox', { name: en.automation_activity_filter_all })).toBeNull();
+  });
+
+  describe('Run now for an automation that archives photos', () => {
+    const archiving = () =>
+      workflow({
+        steps: [
+          {
+            id: '00000000-0000-4000-8000-000000000050',
+            method: 'core#assetArchive',
+            config: {},
+            enabled: true,
+            extra: {},
+            storedSecrets: [],
+          },
+        ],
+      });
+    const start = async () => {
+      plugins.pluginManager.methods.push({
+        ...plugins.pluginManager.methods[0],
+        key: 'core#assetArchive',
+        name: 'assetArchive',
+        title: 'Archive',
+      });
+      sdkMock.getWorkflowLogs.mockResolvedValue([]);
+      sdkMock.runWorkflow.mockResolvedValue({} as never);
+      render(AutomationActivity, { workflow: archiving() });
+      const button = await screen.findByRole('button', { name: en.automation_activity_run_now });
+      await waitFor(() => expect(button).toBeEnabled());
+      await fireEvent.click(button);
+      await waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0]).toEqual(
+        expect.objectContaining({
+          title: en.automation_backfill_change_unknown,
+          confirmText: en.automation_backfill_confirm,
+          danger: true,
+        }),
+      );
+    };
+
+    it('runs it once the person confirms', async () => {
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+      await start();
+      await waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledExactlyOnceWith({ id }));
+    });
+
+    it('does not run it when the person declines', async () => {
+      vi.mocked(confirmFrameleaf).mockResolvedValue(false);
+      await start();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(sdkMock.runWorkflow).not.toHaveBeenCalled();
+    });
+
+    it('does not ask for an automation that changes nothing in the library', async () => {
+      sdkMock.getWorkflowLogs.mockResolvedValue([]);
+      sdkMock.runWorkflow.mockResolvedValue({} as never);
+      render(AutomationActivity, { workflow: workflow() });
+      const button = await screen.findByRole('button', { name: en.automation_activity_run_now });
+      await waitFor(() => expect(button).toBeEnabled());
+      await fireEvent.click(button);
+      await waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledOnce());
+      expect(confirmFrameleaf).not.toHaveBeenCalled();
+    });
   });
 
   it('asks to save changes before running', async () => {

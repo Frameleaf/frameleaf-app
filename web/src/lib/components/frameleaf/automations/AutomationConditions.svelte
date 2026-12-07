@@ -8,6 +8,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Chip from '$lib/components/frameleaf/Chip.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
+  import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
   import WorkflowParameter from '$lib/components/frameleaf/WorkflowParameter.svelte';
   import { activeFilterFields, emptyDiscoveryQuery, ENRICHMENT_FIELD } from '$lib/components/discovery/query';
@@ -145,6 +146,10 @@
     changeConditions({ ...draft, source });
   };
 
+  /** A filter step can be turned off and on again; it is kept, with its settings, while it is off. */
+  const setStepEnabled = (index: number, enabled: boolean) =>
+    onChange({ ...draft, steps: draft.steps.map((other, i) => (i === index ? { ...other, enabled } : other)) });
+
   const removeStep = (index: number) => {
     settingsOpen = null;
     onChange({ ...draft, steps: draft.steps.filter((_, other) => other !== index) });
@@ -197,7 +202,10 @@
               value={rolling.days}
               onchange={(event) => {
                 const days = Math.trunc(Number(event.currentTarget.value));
-                setRolling(Math.min(36_500, Math.max(1, Number.isFinite(days) && days > 0 ? days : 30)));
+                const clamped = Math.min(36_500, Math.max(1, Number.isFinite(days) && days > 0 ? days : 30));
+                // the field shows the number that is kept, even when the stored number does not change
+                event.currentTarget.value = String(clamped);
+                setRolling(clamped);
               }}
             />
             <span class="au-muted">{$t('automation_rolling_unit')}</span>
@@ -213,21 +221,30 @@
 {#snippet conditionStep({ index, step }: AutomationPart)}
   {@const method = findMethod(methods, step.method)}
   {@const title = method?.title ?? ''}
-  <span class="au-row">
-    <Chip
-      label={title}
-      selected={settingsOpen === index}
-      removeLabel={$t('automation_remove_condition', { values: { name: title } })}
-      onRemove={() => removeStep(index)}
-    />
+  <!-- a step that is off stays listed, dimmed, and its switch says "Off" in words -->
+  <span class="au-row au-step" class:au-off={!step.enabled}>
+    <span class="au-step-chip">
+      <Chip
+        label={title}
+        selected={settingsOpen === index}
+        removeLabel={$t('automation_remove_condition', { values: { name: title } })}
+        onRemove={() => removeStep(index)}
+      />
+    </span>
     {#if method && Object.keys(methodSchema(method).properties ?? {}).length > 0}
       <Button
-        variant="quiet"
         pressed={settingsOpen === index}
         label={$t('automation_edit_condition', { values: { name: title } })}
         onclick={() => (settingsOpen = settingsOpen === index ? null : index)}>{$t('edit')}</Button
       >
     {/if}
+    <Toggle
+      label={$t('automation_switch_named', { values: { name: title } })}
+      checked={step.enabled}
+      onLabel={$t('automation_on')}
+      offLabel={$t('automation_off')}
+      onChange={(enabled) => setStepEnabled(index, enabled)}
+    />
   </span>
   {#each problems.filter((problem) => problem.step === index) as problem, i (i)}
     <p class="au-problem">{problem.message}</p>

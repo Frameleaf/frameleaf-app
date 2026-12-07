@@ -147,6 +147,51 @@ describe('automationSummary', () => {
   });
 });
 
+describe('automationSummary counts every condition', () => {
+  it('counts search conditions, a last-N-days rule and a "looks like" search with the filter steps', () => {
+    const draft: WorkflowDraft = {
+      ...draftWith(['core#assetFileFilter', 'core#assetArchive']),
+      source: {
+        filter: { rating: { gte: 4 }, isFavorite: { eq: true }, city: {} } as never,
+        rollingDates: [{ field: 'takenAt' as never, days: 30 }],
+        semantic: { query: 'dog', maxDistance: 0.4 },
+      },
+      extra: { automations: { onlyIf: ['isFavorite'] } },
+    };
+    // one step + two filled-in search fields (the empty one does not count) + the days rule + the search
+    expect(automationSummary(draft, methods, format)).toContain('"count":5');
+  });
+
+  it('counts conditions that come only from the search filter', () => {
+    const draft: WorkflowDraft = {
+      ...draftWith(['core#assetArchive']),
+      source: { filter: { rating: { gte: 4 } } as never },
+    };
+    expect(automationSummary(draft, methods, format)).toContain('"count":1');
+  });
+});
+
+describe('automationSummary leaves out steps that are off', () => {
+  it('neither counts a filter step that is off nor names an action that is off', () => {
+    const draft = draftWith(['core#assetFileFilter', 'core#assetArchive', 'core#assetFavorite']);
+    draft.steps[0].enabled = false;
+    draft.steps[1].enabled = false;
+    const summary = automationSummary(draft, methods, format);
+    expect(summary).not.toContain('automation_summary_matches');
+    expect(summary).not.toContain('archive it');
+    expect(summary).toContain('mark it as a favourite');
+  });
+});
+
+describe('automationSummary in German', () => {
+  it('keeps the capital letter that German nouns need', () => {
+    const summary = automationSummary(draftWith(['core#assetArchive']), methods, format, 'de');
+    expect(summary).toContain('"trigger":"A photo or video is added"');
+    expect(summary).toContain('Archive it');
+    expect(automationSummary(draftWith(['core#assetArchive']), methods, format, 'en')).toContain('archive it');
+  });
+});
+
 describe('automationTriggerLabel', () => {
   it('names a trigger in plain words', () => {
     expect(automationTriggerLabel('AssetCreate', format)).toBe('A photo or video is added');

@@ -5,10 +5,12 @@
    * opens a searchable list of every installed method that is not a filter. Moving only reorders the
    * actions (a filter step keeps its place); a step is never rewritten except by editing its own settings,
    * so its switch, extra fields and stored credentials survive. A step whose method is not installed is
-   * kept as it is, named only as "not available".
+   * kept as it is, named only as "not available". Each action has its own on/off switch; one that is off
+   * stays in place, dimmed, with "Off" beside its switch.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
+  import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowParameter from '$lib/components/frameleaf/WorkflowParameter.svelte';
   import { automationParts, moveAction } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
@@ -43,6 +45,7 @@
   let adding = $state(false);
   let query = $state('');
   let search = $state<HTMLInputElement>();
+  let addButton = $state<HTMLButtonElement>();
 
   const actions = $derived(automationParts(draft, methods).actions);
   const choices = $derived(
@@ -51,18 +54,24 @@
       .filter((method) => method.title.toLowerCase().includes(query.trim().toLowerCase())),
   );
 
-  const toggleAdding = async () => {
-    adding = !adding;
+  /** The list opens with the cursor in its search field. */
+  const openPicker = async () => {
+    adding = true;
     query = '';
-    if (adding) {
-      await tick();
-      search?.focus();
-    }
+    await tick();
+    search?.focus();
+  };
+
+  /** Closing the list, by a pick or by Escape, puts the cursor back on "Add an action". */
+  const closePicker = async () => {
+    adding = false;
+    query = '';
+    await tick();
+    addButton?.focus();
   };
 
   const add = (method: PluginMethodResponseDto) => {
-    adding = false;
-    query = '';
+    void closePicker();
     onChange({
       ...draft,
       steps: [
@@ -77,6 +86,9 @@
       ],
     });
   };
+
+  const setEnabled = (index: number, enabled: boolean) =>
+    onChange({ ...draft, steps: draft.steps.map((step, other) => (other === index ? { ...step, enabled } : step)) });
 
   const remove = (index: number) => onChange({ ...draft, steps: draft.steps.filter((_, other) => other !== index) });
 
@@ -94,12 +106,19 @@
     {#each actions as { index, step }, position (index)}
       {@const method = findMethod(methods, step.method)}
       {@const title = method?.title ?? $t('automation_summary_unavailable_action')}
-      <li class="action">
+      <li class="action" class:au-off={!step.enabled}>
         <div class="head">
           <span class="number" aria-hidden="true">{position + 1}</span>
           <Icon icon={mdiFlashOutline} size="18" aria-hidden />
           <span class="title">{method ? title : $t('automation_action_unavailable')}</span>
           <span class="grow"></span>
+          <Toggle
+            label={$t('automation_switch_named', { values: { name: title } })}
+            checked={step.enabled}
+            onLabel={$t('automation_on')}
+            offLabel={$t('automation_off')}
+            onChange={(enabled) => setEnabled(index, enabled)}
+          />
           {#if method}
             <span class="move">
               <IconButton
@@ -152,25 +171,40 @@
   </ol>
 {/if}
 
-<button type="button" class="fl-control au-link" aria-pressed={adding} onclick={toggleAdding}>
+<button
+  bind:this={addButton}
+  type="button"
+  class="fl-control au-link"
+  aria-pressed={adding}
+  onclick={() => void (adding ? closePicker() : openPicker())}
+>
   <Icon icon={mdiPlus} size="16" aria-hidden />
-  {$t('automation_add_action')}
+  <span id="{uid}-add">{$t('automation_add_action')}</span>
 </button>
 
 {#if adding}
-  <div class="picker">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="picker"
+    onkeydown={(event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        void closePicker();
+      }
+    }}
+  >
     <input
       bind:this={search}
       bind:value={query}
       type="search"
       aria-label={$t('automation_action_search')}
       placeholder={$t('automation_action_search')}
-      aria-controls="{uid}-choices"
     />
     {#if choices.length > 0}
-      <div id="{uid}-choices" class="choices" role="listbox" aria-label={$t('automation_add_action')}>
+      <div class="choices" role="group" aria-labelledby="{uid}-add">
         {#each choices as method (method.key)}
-          <button type="button" role="option" aria-selected="false" onclick={() => add(method)}>
+          <button type="button" onclick={() => add(method)}>
             <Icon icon={mdiFlashOutline} size="18" aria-hidden />
             {method.title}
           </button>
@@ -200,6 +234,7 @@
   }
   .head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-2);
     min-height: var(--fl-control-height);
@@ -221,6 +256,14 @@
     background: var(--fl-hover);
     font-size: var(--fl-font-micro);
     font-weight: 700;
+  }
+  .action.au-off {
+    background: transparent;
+  }
+  .action.au-off > :not(.head),
+  .action.au-off .title,
+  .action.au-off .number {
+    opacity: 0.6;
   }
   .move {
     display: inline-flex;

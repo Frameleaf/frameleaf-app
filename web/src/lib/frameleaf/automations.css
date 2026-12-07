@@ -61,10 +61,10 @@
   font-size: var(--fl-font-small);
 }
 .au-problem {
-  color: var(--fl-danger-text);
+  color: var(--fl-danger);
 }
 .au-warning {
-  color: var(--fl-warning-text);
+  color: var(--fl-warning);
 }
 .au-rolling {
   gap: var(--fl-space-3);
@@ -83,4 +83,11 @@
 .au-days:focus-visible {
   outline: var(--fl-focus-ring);
   outline-offset: var(--fl-focus-offset);
+}
+/* a condition step with its Edit button and on/off switch; one that is off is dimmed and its switch says "Off" */
+.au-step {
+  gap: var(--fl-space-2);
+}
+.au-off .au-step-chip {
+  opacity: 0.6;
 }

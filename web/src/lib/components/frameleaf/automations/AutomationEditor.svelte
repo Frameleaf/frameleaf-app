@@ -21,6 +21,7 @@
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import {
     cloneJson,
+    draftFromWorkflow,
     draftToCreateDto,
     draftToUpdateDto,
     exportDraft,
@@ -50,6 +51,7 @@
   let {
     workflow,
     draft: initial,
+    unsaved = false,
     onSaved,
     onBack,
     onDeleted,
@@ -58,6 +60,8 @@
     /** The stored automation, or none for a new one. */
     workflow?: WorkflowResponseDto;
     draft: WorkflowDraft;
+    /** The draft is not stored yet (an imported file), so it starts with unsaved changes. */
+    unsaved?: boolean;
     onSaved: (workflow: WorkflowResponseDto) => void;
     onBack: () => void;
     /** After a delete; without it the editor goes back. */
@@ -69,13 +73,15 @@
   // svelte-ignore state_referenced_locally
   let draft = $state<WorkflowDraft>(cloneJson(initial));
   // svelte-ignore state_referenced_locally
-  let saved = $state(JSON.stringify(initial));
+  let saved = $state(unsaved ? '' : JSON.stringify(initial));
   /** The stored automation; a new one becomes stored at its first save, so the next save updates it. */
   // svelte-ignore state_referenced_locally
   let stored = $state(workflow);
   let tab = $state<'build' | 'activity'>('build');
   let error = $state('');
   let saving = $state(false);
+  /** "Saved", after a save, until the next change. */
+  let justSaved = $state(false);
   /** The preview's "Also run on photos already in my library", and how many photos it counted. */
   let backfill = $state(false);
   let match = $state<{ count: number; partial: boolean } | null>(null);
@@ -129,6 +135,7 @@
   const update = (next: WorkflowDraft) => {
     draft = next;
     error = '';
+    justSaved = false;
   };
 
   const chooseTrigger = (trigger: string) => {
@@ -165,6 +172,12 @@
     if (blocking.length > 0 || saving) {
       return;
     }
+    // the server refuses to save an automation that is on while a step cannot run; say what to do instead
+    if (draft.enabled && problems.some((problem) => unavailable(problem))) {
+      error = $t('automation_attention_turn_off');
+      justSaved = false;
+      return;
+    }
     // held from the click, so a second click cannot open a second confirmation
     saving = true;
     const run = runsOnLibrary;
@@ -187,13 +200,31 @@
       const response = stored
         ? await updateWorkflow({ id: stored.id, workflowUpdateDto: draftToUpdateDto(draft) })
         : await createWorkflow({ workflowCreateDto: draftToCreateDto(draft) });
-      saved = sent;
+      // the stored copy has the server's step ids; the next save must send them, or every step would be
+      // stored again as a new one and lose what the server keeps by id (its stored credentials)
+      const fresh = draftFromWorkflow(response);
+      if (JSON.stringify(draft) === sent) {
+        draft = fresh;
+      } else {
+        // edited while saving: the edits stay unsaved, and the steps that were saved get their ids
+        draft = {
+          ...draft,
+          steps: draft.steps.map((step, index) => {
+            const match = fresh.steps[index];
+            return !step.id && match?.id && match.method === step.method ? { ...step, id: match.id } : step;
+          }),
+        };
+      }
+      saved = JSON.stringify(fresh);
       stored = response;
+      error = '';
+      justSaved = true;
       onSaved(response);
       if (run) {
         await runOnLibrary(response.id);
       }
     } catch (error_) {
+      justSaved = false;
       error = getServerErrorMessage(error_) ?? $t('automation_save_failed');
     } finally {
       saving = false;
@@ -251,14 +282,24 @@
     <IconButton label={$t('automation_back')} variant="default" onclick={() => void back()}>
       <Icon icon={mdiArrowLeft} size="20" />
     </IconButton>
-    <input
-      class="name"
-      aria-label={$t('automation_name')}
-      placeholder={$t('automation_new')}
-      maxlength={300}
-      value={draft.name ?? ''}
-      oninput={(event) => update({ ...draft, name: event.currentTarget.value || null })}
-    />
+    <div class="titles">
+      <input
+        class="name"
+        aria-label={$t('automation_name')}
+        placeholder={$t('automation_new')}
+        maxlength={300}
+        value={draft.name ?? ''}
+        oninput={(event) => update({ ...draft, name: event.currentTarget.value || null })}
+      />
+      <input
+        class="description"
+        aria-label={$t('automation_description')}
+        placeholder={$t('automation_description_placeholder')}
+        maxlength={2000}
+        value={draft.description ?? ''}
+        oninput={(event) => update({ ...draft, description: event.currentTarget.value || null })}
+      />
+    </div>
     <span class="grow"></span>
     <Toggle
       label={$t('automation_switch')}
@@ -286,6 +327,7 @@
   {/if}
 
   {#if error}<p role="alert" class="au-problem">{error}</p>{/if}
+  {#if justSaved}<p role="status" class="au-muted">{$t('automation_saved')}</p>{/if}
   {#each generalProblems as problem, i (i)}<p class="au-problem">{problem.message}</p>{/each}
 
   {#if tab === 'activity'}
@@ -383,8 +425,14 @@
   .grow {
     flex: 1;
   }
-  .name {
+  .titles {
+    display: grid;
     flex: 0 1 480px;
+    gap: var(--fl-space-2);
+    min-width: 0;
+  }
+  .name,
+  .description {
     min-width: 0;
     min-height: var(--fl-control-height);
     padding: 0 var(--fl-space-3);
@@ -396,8 +444,15 @@
     font-size: var(--fl-font-title);
     font-weight: 650;
   }
+  .description {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    font-weight: 400;
+  }
   .name:hover,
-  .name:focus-visible {
+  .name:focus-visible,
+  .description:hover,
+  .description:focus-visible {
     border-color: var(--fl-border);
   }
   .tabs {
@@ -412,7 +467,7 @@
   }
   .stack {
     display: grid;
-    gap: var(--fl-space-3);
+    gap: var(--fl-space-6);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -436,6 +491,7 @@
     top: 0;
   }
   .name:focus-visible,
+  .description:focus-visible,
   select:focus-visible {
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);
@@ -446,8 +502,8 @@
     }
   }
   @media (max-width: 600px) {
+    /* the phone gutter is 16px; cards and sections stay 24px apart */
     .automation-editor {
-      gap: var(--fl-space-4);
       padding: var(--fl-space-4);
     }
   }

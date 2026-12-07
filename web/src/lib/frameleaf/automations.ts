@@ -1,4 +1,5 @@
 import type { PluginMethodResponseDto } from '@frameleaf/sdk';
+import { activeFilterFields, emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { findMethod, isFilterMethod, type WorkflowDraft, type WorkflowDraftStep } from '$lib/frameleaf/workflows';
 
 /**
@@ -96,15 +97,41 @@ const triggerLabel = (trigger: string, $t: Translate): string | undefined => {
 export const automationTriggerLabel = (trigger: string, $t: Translate): string =>
   triggerLabel(trigger, $t) ?? $t('automation_trigger_other');
 
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+/**
+ * How many conditions choose the photos: filter steps that are on, the search conditions (Which photos
+ * and Only if alike), each "in the last N days" rule and a "looks like" search.
+ */
+export function automationConditionCount(draft: WorkflowDraft, methods: PluginMethodResponseDto[]): number {
+  const steps = automationParts(draft, methods).conditions.filter(({ step }) => step.enabled).length;
+  const source = draft.source;
+  if (!source) {
+    return steps;
+  }
+  const fields = activeFilterFields({
+    ...emptyDiscoveryQuery(),
+    filter: source.filter ?? {},
+    imageEnrichment: source.imageEnrichment,
+  }).length;
+  return steps + fields + (source.rollingDates?.length ?? 0) + (source.semantic ? 1 : 0);
+}
 
-/** One sentence: when it happens, how many conditions apply, and what it does. */
-export function automationSummary(draft: WorkflowDraft, methods: PluginMethodResponseDto[], $t: Translate): string {
-  const { conditions, actions } = automationParts(draft, methods);
+/** A noun keeps its capital in German; elsewhere a title mid-sentence starts in lower case. */
+const lowerFirst = (text: string, locale?: string) =>
+  locale && /^de(?:[-_]|$)/i.test(locale) ? text : text.charAt(0).toLowerCase() + text.slice(1);
+
+/** One sentence: when it happens, how many conditions apply, and what it does. Steps that are off are left out. */
+export function automationSummary(
+  draft: WorkflowDraft,
+  methods: PluginMethodResponseDto[],
+  $t: Translate,
+  locale?: string,
+): string {
+  const actions = automationParts(draft, methods).actions.filter(({ step }) => step.enabled);
+  const conditions = automationConditionCount(draft, methods);
   const label = triggerLabel(draft.trigger, $t);
   const titles = actions.map(({ step }) => {
     const title = findMethod(methods, step.method)?.title;
-    return title ? lowerFirst(title) : $t('automation_summary_unavailable_action');
+    return title ? lowerFirst(title, locale) : $t('automation_summary_unavailable_action');
   });
 
   const clauses = [
@@ -112,11 +139,11 @@ export function automationSummary(draft: WorkflowDraft, methods: PluginMethodRes
     draft.trigger === 'Schedule' && label
       ? label
       : label
-        ? $t('automation_summary_when', { values: { trigger: lowerFirst(label) } })
+        ? $t('automation_summary_when', { values: { trigger: lowerFirst(label, locale) } })
         : $t('automation_summary_when_generic'),
   ];
-  if (conditions.length > 0) {
-    clauses.push($t('automation_summary_matches', { values: { count: conditions.length } }));
+  if (conditions > 0) {
+    clauses.push($t('automation_summary_matches', { values: { count: conditions } }));
   }
   if (titles.length === 0) {
     clauses.push($t('automation_summary_no_actions'));

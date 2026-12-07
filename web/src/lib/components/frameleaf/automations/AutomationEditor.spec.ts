@@ -250,6 +250,22 @@ describe('AutomationEditor', () => {
       expect(await saved()).toEqual({ filter: {}, rollingDates: [{ field: 'takenAt', days: 7 }] });
     });
 
+    it('shows the number of days that is kept when a number out of range is typed', async () => {
+      const which = await open(
+        workflow({ source: { filter: {}, rollingDates: [{ field: 'takenAt', days: 30 } as never] } }),
+      );
+      const days = () => within(which).getByRole('spinbutton', { name: 'Number of days' });
+      for (const [typed, kept] of [
+        ['0', 30],
+        ['', 30],
+        ['99999', 36_500],
+      ] as const) {
+        await fireEvent.change(days(), { target: { value: typed } });
+        expect(days()).toHaveValue(kept);
+      }
+      expect((await saved())?.rollingDates).toEqual([{ field: 'takenAt', days: 36_500 }]);
+    });
+
     it('unticking removes the rule', async () => {
       const which = await open(
         workflow({ source: { filter: {}, rollingDates: [{ field: 'takenAt', days: 14 } as never] } }),
@@ -285,9 +301,11 @@ describe('AutomationEditor', () => {
     setup(draftFromWorkflow(stored), stored);
     await fireEvent.input(screen.getByRole('textbox', { name: 'Automation name' }), { target: { value: 'Holiday' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.steps).toEqual(
-      draftToUpdateDto(draftFromWorkflow(stored)).steps,
-    );
+    // everything but the changed name goes back exactly as it was stored
+    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto).toEqual({
+      ...draftToUpdateDto(draftFromWorkflow(stored)),
+      name: 'Holiday',
+    });
   });
 
   it('keeps a step whose action is not installed, warns about it and still saves', async () => {
@@ -329,6 +347,80 @@ describe('AutomationEditor', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
     expect(await screen.findByText(en.automation_activity_empty)).toBeInTheDocument();
     expect(sdkMock.getWorkflowLogs).toHaveBeenCalledWith(expect.objectContaining({ id }));
+  });
+
+  it('sends the step ids of the first save with the next one', async () => {
+    const created = workflow({
+      steps: [{ ...step('core#assetArchive', {}, 7), extra: {} }],
+    });
+    sdkMock.createWorkflow.mockResolvedValue(created);
+    sdkMock.updateWorkflow.mockResolvedValue(created);
+    const { onSaved } = setup(emptyDraft());
+    await fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
+    await fireEvent.click(screen.getByRole('button', { name: /Archive/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto.steps?.[0]).not.toHaveProperty('id');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledOnce());
+    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.steps).toEqual([
+      expect.objectContaining({ id: created.steps[0].id, method: 'core#assetArchive' }),
+    ]);
+  });
+
+  it('says Saved after a save, and stops saying it after the next change', async () => {
+    const stored = workflow();
+    sdkMock.updateWorkflow.mockResolvedValue({ ...stored, name: 'Holiday' });
+    setup(draftFromWorkflow(stored), stored);
+    const name = screen.getByRole('textbox', { name: 'Automation name' });
+    await fireEvent.input(name, { target: { value: 'Holiday' } });
+    expect(screen.queryByText(en.automation_saved)).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(en.automation_saved)).toHaveAttribute('role', 'status');
+    await fireEvent.input(name, { target: { value: 'Holiday 2' } });
+    expect(screen.queryByText(en.automation_saved)).toBeNull();
+  });
+
+  it('saves a description, and keeps one that was stored', async () => {
+    const stored = workflow({ description: 'Bills and receipts' });
+    sdkMock.updateWorkflow.mockResolvedValue(stored);
+    setup(draftFromWorkflow(stored), stored);
+    const description = screen.getByRole('textbox', { name: en.automation_description });
+    expect(description).toHaveValue('Bills and receipts');
+    expect(description).toHaveAttribute('maxlength', '2000');
+    await fireEvent.input(description, { target: { value: 'Only the bills' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.description).toBe('Only the bills');
+  });
+
+  it('asks to turn off an automation that is on before saving it with a step that is not available', async () => {
+    const stored = workflow({ enabled: true, steps: [step('gone#thing', { a: 1 }, 2)] });
+    setup(draftFromWorkflow(stored), stored);
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(en.automation_attention_turn_off);
+    expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
+
+    sdkMock.updateWorkflow.mockResolvedValue({ ...stored, enabled: false });
+    await fireEvent.click(screen.getByRole('switch', { name: en.automation_switch }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.enabled).toBe(false);
+  });
+
+  it('turns a filter step off and on, keeping it, and shows it as Off', async () => {
+    sdkMock.updateWorkflow.mockResolvedValue(workflow());
+    const stored = workflow({ steps: [step('core#assetFileFilter', { types: ['IMAGE'] }, 1)] });
+    setup(draftFromWorkflow(stored), stored);
+    const which = screen.getByRole('region', { name: 'Which photos' });
+    const toggle = within(which).getByRole('switch', { name: 'Filter by file on or off' });
+    expect(toggle).toHaveTextContent('On');
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(toggle).toHaveTextContent('Off');
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.steps).toEqual([
+      { ...draftToUpdateDto(draftFromWorkflow(stored)).steps![0], enabled: false },
+    ]);
   });
 
   describe('also run on photos already in my library', () => {

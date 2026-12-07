@@ -1,12 +1,15 @@
 <script lang="ts">
   /**
    * The Activity tab of a stored automation (FL-1969): the server's real run log with its filter and
-   * manual retry, and runs on the whole library. The behaviour of the old designer's History tab and
-   * `WorkflowBatches`, with each step named by its title.
+   * manual retry, and runs on the whole library (confirmed first when they hide, lock or archive
+   * photos). The behaviour of the old designer's History tab and library runs, with each step named by
+   * its title.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { changesLibraryPhotos } from '$lib/frameleaf/automations';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatDateTime, formatLuxon } from '$lib/frameleaf/date-format';
-  import { findMethod } from '$lib/frameleaf/workflows';
+  import { draftFromWorkflow, findMethod } from '$lib/frameleaf/workflows';
   import { pluginManager } from '$lib/managers/plugin-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
@@ -104,6 +107,22 @@
     return () => (mounted = false);
   });
 
+  /** Running an automation that hides, locks or archives photos on the whole library is confirmed first. */
+  const runNow = async () => {
+    if (
+      changesLibraryPhotos(draftFromWorkflow(workflow), pluginManager.methods) &&
+      !(await confirmFrameleaf({
+        title: $t('automation_backfill_change_unknown'),
+        confirmText: $t('automation_backfill_confirm'),
+        cancelText: $t('cancel'),
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    await perform(() => runWorkflow({ id: workflow.id }));
+  };
+
   const retry = async (entry: WorkflowLogEntryDto) => {
     try {
       await retryWorkflowRun({ id: workflow.id, runId: entry.runId });
@@ -151,8 +170,7 @@
       <div class="row">
         <Button
           disabled={busy || dirty || !workflow.enabled || workflow.issues.length > 0}
-          onclick={() => void perform(() => runWorkflow({ id: workflow.id }))}
-          >{$t('automation_activity_run_now')}</Button
+          onclick={() => void runNow()}>{$t('automation_activity_run_now')}</Button
         >
         <Button disabled={busy} onclick={() => void perform(async () => {})}>{$t('refresh')}</Button>
       </div>
@@ -204,12 +222,8 @@
     <p class="muted">{$t('automation_activity_off')}</p>
   {:else}
     <label class="field">
-      {$t('automation_activity_filter_all')}
-      <select
-        bind:value={logFilter}
-        onchange={() => void loadLogs(true)}
-        aria-label={$t('automation_activity_filter_all')}
-      >
+      {$t('automation_activity_filter_label')}
+      <select bind:value={logFilter} onchange={() => void loadLogs(true)}>
         <option value="">{$t('automation_activity_filter_all')}</option>
         <option value={WorkflowResult.Completed}>{$t('automation_activity_result_completed')}</option>
         <option value={WorkflowResult.Halted}>{$t('automation_activity_result_halted')}</option>
@@ -288,7 +302,7 @@
     font-size: var(--fl-font-small);
   }
   .problem {
-    color: var(--fl-danger-text);
+    color: var(--fl-danger);
   }
   .batches {
     display: grid;
@@ -355,5 +369,26 @@
   .photo:focus-visible {
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);
+  }
+  /* on a phone the date sits above what happened, instead of squeezing into a narrow column */
+  @media (max-width: 640px) {
+    table,
+    tbody {
+      display: block;
+    }
+    tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--fl-space-2) var(--fl-space-3);
+      padding: var(--fl-space-3) 0;
+      border-bottom: 1px solid var(--fl-border);
+    }
+    td {
+      padding: 0;
+      border-bottom: 0;
+    }
+    td:first-child {
+      grid-column: 1 / -1;
+    }
   }
 </style>

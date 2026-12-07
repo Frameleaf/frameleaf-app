@@ -1,5 +1,5 @@
 import { WorkflowType, type PluginMethodResponseDto } from '@frameleaf/sdk';
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { emptyDraft, type WorkflowDraft, type WorkflowDraftStep } from '$lib/frameleaf/workflows';
 import en from '../../../../../../i18n/en.json';
@@ -68,8 +68,9 @@ describe('AutomationActions', () => {
   it('adds a picked action with its default settings', async () => {
     const { draft, onChange } = setup([step('core#assetFileFilter', 1)]);
     await fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
-    expect(screen.queryByRole('option', { name: /Filter by file/ })).not.toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('option', { name: /Archive/ }));
+    const picker = screen.getByRole('group', { name: 'Add an action' });
+    expect(within(picker).queryByRole('button', { name: /Filter by file/ })).not.toBeInTheDocument();
+    await fireEvent.click(within(picker).getByRole('button', { name: /Archive/ }));
     const next = onChange.mock.calls[0][0] as WorkflowDraft;
     expect(next.steps).toHaveLength(2);
     expect(next.steps[0]).toBe(draft.steps[0]);
@@ -88,9 +89,53 @@ describe('AutomationActions', () => {
     const search = screen.getByRole('searchbox', { name: 'Search actions' });
     await vi.waitFor(() => expect(search).toHaveFocus());
     await fireEvent.input(search, { target: { value: 'fav' } });
-    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(within(screen.getByRole('group', { name: 'Add an action' })).getAllByRole('button')).toHaveLength(1);
     await fireEvent.input(search, { target: { value: 'zzz' } });
     expect(screen.getByText('No matching actions')).toBeInTheDocument();
+  });
+
+  it('is a labelled group of plain buttons, with no list-box roles', async () => {
+    setup([]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Search actions' })).not.toHaveAttribute('aria-controls');
+    expect(within(screen.getByRole('group', { name: 'Add an action' })).getAllByRole('button')).toHaveLength(2);
+  });
+
+  it('closes on Escape and after a pick, and puts the cursor back on Add an action', async () => {
+    setup([]);
+    const add = screen.getByRole('button', { name: 'Add an action' });
+    await fireEvent.click(add);
+    const search = screen.getByRole('searchbox', { name: 'Search actions' });
+    await vi.waitFor(() => expect(search).toHaveFocus());
+    await fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Add an action' })).toBeNull();
+    await vi.waitFor(() => expect(add).toHaveFocus());
+
+    await fireEvent.click(add);
+    await fireEvent.click(
+      within(screen.getByRole('group', { name: 'Add an action' })).getByRole('button', { name: /Favorite/ }),
+    );
+    expect(screen.queryByRole('group', { name: 'Add an action' })).toBeNull();
+    await vi.waitFor(() => expect(add).toHaveFocus());
+  });
+
+  it('turns one action off and on with its own switch, and keeps everything else about it', async () => {
+    const steps = [step('core#assetFavorite', 1), step('core#assetArchive', 2)];
+    const { onChange } = setup(steps);
+    const favorite = screen.getByRole('switch', { name: 'Favorite on or off' });
+    const archive = screen.getByRole('switch', { name: 'Archive on or off' });
+    // the step that is off says so in words, not by colour alone
+    expect(archive).toHaveAttribute('aria-checked', 'false');
+    expect(archive).toHaveTextContent('Off');
+    expect(archive.closest('li')).toHaveClass('au-off');
+    expect(favorite.closest('li')).not.toHaveClass('au-off');
+
+    await fireEvent.click(favorite);
+    expect((onChange.mock.calls[0][0] as WorkflowDraft).steps).toEqual([{ ...steps[0], enabled: false }, steps[1]]);
+    await fireEvent.click(archive);
+    expect((onChange.mock.calls[1][0] as WorkflowDraft).steps).toEqual([steps[0], { ...steps[1], enabled: true }]);
   });
 
   it('moves an action down without moving the filter step or changing the steps', async () => {

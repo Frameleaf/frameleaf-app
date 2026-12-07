@@ -147,7 +147,7 @@ describe('AutomationsHome', () => {
     await fireEvent.click(screen.getByRole('button', { name: en.automation_back }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Automations' })).toBeInTheDocument();
-    expect(goto).toHaveBeenLastCalledWith('/automations', expect.anything());
+    expect(goto).toHaveBeenLastCalledWith('/automations', expect.objectContaining({ reset: false }));
   });
 
   it('opens a row in the editor and puts its id in the address', async () => {
@@ -157,7 +157,8 @@ describe('AutomationsHome', () => {
     await fireEvent.click(await screen.findByRole('button', { name: /^Receipts/ }));
 
     expect(await screen.findByLabelText(en.automation_name)).toHaveValue('Receipts');
-    expect(goto).toHaveBeenLastCalledWith(`/automations?automation=${workflow().id}`, expect.anything());
+    // Kit 3 throws on `noScroll`/`keepFocus`; the page keeps its scroll and focus with `reset: false`
+    expect(goto).toHaveBeenLastCalledWith(`/automations?automation=${workflow().id}`, { replace: false, reset: false });
   });
 
   it('opens ?automation=new&workflowQuery=… as a new draft built from the search', async () => {
@@ -192,7 +193,7 @@ describe('AutomationsHome', () => {
     expect(await screen.findByLabelText(en.automation_name)).toHaveValue('Archive screenshots');
     expect(goto).toHaveBeenLastCalledWith(
       '/automations?automation=new&template=core%23archive-screenshots',
-      expect.anything(),
+      expect.objectContaining({ reset: false }),
     );
 
     await fireEvent.click(screen.getByRole('button', { name: en.automation_back }));
@@ -201,8 +202,9 @@ describe('AutomationsHome', () => {
     expect(await screen.findByLabelText(en.automation_name)).toHaveValue('');
   });
 
-  it('imports a file as a paused new automation', async () => {
+  it('imports a file as a paused, unsaved new automation in the address', async () => {
     sdkMock.searchWorkflows.mockResolvedValue([]);
+    vi.mocked(confirmFrameleaf).mockResolvedValue(false);
     renderWithTooltips(AutomationsHome, {});
     await screen.findByText(en.automation_empty_title);
     const file = new File(
@@ -215,6 +217,12 @@ describe('AutomationsHome', () => {
 
     expect(await screen.findByLabelText(en.automation_name)).toHaveValue('From elsewhere');
     expect(screen.getByRole('switch', { name: en.automation_switch })).toHaveAttribute('aria-checked', 'false');
+    expect(goto).toHaveBeenLastCalledWith('/automations?automation=new', expect.objectContaining({ reset: false }));
+
+    // nothing is stored yet, so going back asks first, and keeping it stays in the editor
+    await fireEvent.click(screen.getByRole('button', { name: en.automation_back }));
+    await waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
+    expect(screen.getByLabelText(en.automation_name)).toHaveValue('From elsewhere');
   });
   it('says an unknown ?automation=<id> no longer exists and replaces the address with the list', async () => {
     sdkMock.searchWorkflows.mockResolvedValue([workflow()]);
@@ -222,11 +230,11 @@ describe('AutomationsHome', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(en.automation_not_found);
     expect(screen.queryByLabelText(en.automation_name)).not.toBeInTheDocument();
-    expect(goto).toHaveBeenLastCalledWith('/automations', expect.objectContaining({ replaceState: true }));
+    expect(goto).toHaveBeenLastCalledWith('/automations', expect.objectContaining({ replace: true, reset: false }));
   });
 
-  it('reloads the list after the open automation is deleted', async () => {
-    sdkMock.searchWorkflows.mockResolvedValueOnce([workflow(), paused]).mockResolvedValue([paused]);
+  it('takes the deleted automation off the list without loading the list again', async () => {
+    sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused]);
     sdkMock.deleteWorkflow.mockResolvedValue();
     vi.mocked(confirmFrameleaf).mockResolvedValue(true);
     renderWithTooltips(AutomationsHome, { automation: workflow().id });
@@ -237,9 +245,10 @@ describe('AutomationsHome', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent(en.automation_deleted);
     expect(sdkMock.deleteWorkflow).toHaveBeenCalledWith({ id: workflow().id });
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Receipts/ })).not.toBeInTheDocument());
-    expect(sdkMock.searchWorkflows).toHaveBeenCalledTimes(2);
-    expect(goto).toHaveBeenLastCalledWith('/automations', expect.anything());
+    expect(screen.queryByRole('button', { name: /^Receipts/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Old screenshots/ })).toBeInTheDocument();
+    expect(sdkMock.searchWorkflows).toHaveBeenCalledTimes(1);
+    expect(goto).toHaveBeenLastCalledWith('/automations', expect.objectContaining({ reset: false }));
   });
 
   it('adds a saved new automation to the list and replaces the address with its id', async () => {
@@ -264,14 +273,16 @@ describe('AutomationsHome', () => {
     await waitFor(() =>
       expect(goto).toHaveBeenLastCalledWith(
         `/automations?automation=${created.id}`,
-        expect.objectContaining({ replaceState: true }),
+        expect.objectContaining({ replace: true, reset: false }),
       ),
     );
+    // the editor says it saved; the list does not say it again later
+    expect(screen.getByText(en.automation_saved)).toHaveAttribute('role', 'status');
     await fireEvent.click(screen.getByRole('button', { name: en.automation_back }));
     const list = await screen.findByRole('list');
     expect(within(list).getByRole('button', { name: /^Archive screenshots/ })).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: /^Old screenshots/ })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(en.automation_saved);
+    expect(screen.queryByText(en.automation_saved)).not.toBeInTheDocument();
     expect(confirmFrameleaf).not.toHaveBeenCalled();
   });
 
@@ -294,7 +305,9 @@ describe('AutomationsHome', () => {
 
     await fireEvent.change(screen.getByTestId('automation-import-input'), { target: { files: [file] } });
 
-    expect(await screen.findByRole('alert')).not.toBeEmptyDOMElement();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(en.frameleaf_workflows.validation_json_syntax);
+    expect(alert.textContent).not.toMatch(/json/i);
     expect(screen.queryByLabelText(en.automation_name)).not.toBeInTheDocument();
   });
 
@@ -316,7 +329,7 @@ describe('AutomationsHome', () => {
     const leave = (url: string, type = 'link') => {
       const cancel = vi.fn();
       const guard = vi.mocked(beforeNavigate).mock.calls.at(-1)![0];
-      guard({ cancel, to: { url: new URL(url, 'https://frameleaf.test') }, type } as never);
+      guard({ cancel, to: { url: new URL(url, location.origin) }, type } as never);
       return cancel;
     };
 
@@ -346,8 +359,24 @@ describe('AutomationsHome', () => {
 
       expect(leave('/automations', 'popstate')).toHaveBeenCalled();
 
-      await waitFor(() => expect(goto).toHaveBeenLastCalledWith(new URL('https://frameleaf.test/automations')));
+      await waitFor(() => expect(goto).toHaveBeenLastCalledWith(new URL('/automations', location.origin)));
       expect(confirmFrameleaf).toHaveBeenCalledOnce();
+    });
+
+    it('leaves for another site with a full page load, not the app router', async () => {
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+      await editName();
+      const calls = vi.mocked(goto).mock.calls.length;
+      const assign = vi.fn();
+      vi.stubGlobal('location', { origin: location.origin, assign });
+      try {
+        expect(leave('https://elsewhere.example/help')).toHaveBeenCalled();
+
+        await waitFor(() => expect(assign).toHaveBeenCalledWith('https://elsewhere.example/help'));
+        expect(vi.mocked(goto).mock.calls.length).toBe(calls);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it('lets the page go without asking when nothing changed', async () => {
