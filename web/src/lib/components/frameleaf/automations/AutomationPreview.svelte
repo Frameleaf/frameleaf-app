@@ -24,7 +24,8 @@
     methods,
     workflowId,
     paused = false,
-    backfillOff = false,
+    backfillHidden = false,
+    oneTime = false,
     backfill = $bindable(false),
     match = $bindable(null),
   }: {
@@ -34,8 +35,10 @@
     workflowId?: string;
     /** Nothing to send, for a draft with problems or one with no photos to count; the sentence still shows. */
     paused?: boolean;
-    /** The automation is off, so there is nothing to run on the library yet. */
-    backfillOff?: boolean;
+    /** FL-1970: the automation cannot run on the library (it has a problem), so the choice is not offered. */
+    backfillHidden?: boolean;
+    /** FL-1970: the automation is off, so a run on the library is once, and it stays off afterwards. */
+    oneTime?: boolean;
     /** Whether to also run the saved automation on the photos already in the library. */
     backfill?: boolean;
     /** How many photos match, and whether that is only a lower bound; null unless it is for this very draft. */
@@ -129,19 +132,19 @@
 
   <p class="summary">{summary}</p>
 
-  {#if !paused}
+  {#if !paused && !backfillHidden}
     <div class="backfill">
       <label>
-        <input type="checkbox" bind:checked={backfill} disabled={backfillOff} aria-describedby="{uid}-note" />
+        <input type="checkbox" bind:checked={backfill} aria-describedby="{uid}-note" />
         {$t('automation_backfill')}
       </label>
       <p id="{uid}-note" class="note">
-        {#if backfillOff}
-          {$t('automation_backfill_off')}
-        {:else if backfill && changes && match}
+        {#if backfill && changes && match}
           {$t(match.partial ? 'automation_backfill_change_at_least' : 'automation_backfill_change', {
             values: { count: match.count },
           })}
+        {:else if oneTime}
+          {$t('automation_backfill_once_off')}
         {:else}
           {$t('automation_backfill_hint')}
         {/if}

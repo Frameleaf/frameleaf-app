@@ -175,12 +175,14 @@
   {#if capabilities}
     <section class="batches" aria-label={$t('automation_activity_batches')}>
       <h3>{$t('automation_activity_batches')}</h3>
-      <p class="muted">{$t('automation_activity_run_now_help')}</p>
+      <!-- FL-1970: an automation that is off runs once, and stays off -->
+      <p class="muted">
+        {workflow.enabled ? $t('automation_activity_run_now_help') : $t('automation_activity_run_once_help')}
+      </p>
       {#if dirty}<p class="muted">{$t('automation_activity_save_before_run')}</p>{/if}
       <div class="row">
-        <Button
-          disabled={busy || dirty || !workflow.enabled || workflow.issues.length > 0}
-          onclick={() => void runNow()}>{$t('automation_activity_run_now')}</Button
+        <Button disabled={busy || dirty || workflow.issues.length > 0} onclick={() => void runNow()}
+          >{workflow.enabled ? $t('automation_activity_run_now') : $t('automation_run_once')}</Button
         >
         <Button disabled={busy} onclick={() => void perform(async () => {})}>{$t('refresh')}</Button>
       </div>

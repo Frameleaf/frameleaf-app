@@ -20,7 +20,13 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import { emptyDiscoveryQuery, parseDiscoveryQueryText } from '$lib/components/discovery/query';
-  import { automationSummary, availableTemplates, draftFromTemplate, templateText } from '$lib/frameleaf/automations';
+  import {
+    automationSummary,
+    availableTemplates,
+    changesLibraryPhotos,
+    draftFromTemplate,
+    templateText,
+  } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
@@ -40,6 +46,7 @@
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
     getWorkflowForShare,
+    runWorkflow,
     searchWorkflows,
     updateWorkflow,
     type PluginTemplateResponseDto,
@@ -157,8 +164,11 @@
       return;
     }
     if (wanted === 'new') {
-      const chosen = template ? pluginManager.templates.find((item) => item.key === template) : undefined;
-      if (chosen) {
+      // only a template the gallery offers opens from the address
+      const chosen = template ? templates.find((item) => item.key === template) : undefined;
+      if (template && !chosen) {
+        error = $t('automation_template_unusable');
+      } else if (chosen) {
         editing = null;
         if (chosen.blanks?.length) {
           // the blanks come first, over the list; Cancel goes back to the list
@@ -170,16 +180,14 @@
           editing = { draft, imported: true };
           return;
         }
-        shown = undefined;
-        navigate(undefined, true);
-        return;
+      } else {
+        const draft = newDraft();
+        if (draft) {
+          editing = { draft };
+          return;
+        }
+        error = $t('errors.something_went_wrong');
       }
-      const draft = newDraft();
-      if (draft) {
-        editing = { draft };
-        return;
-      }
-      error = $t('errors.something_went_wrong');
     } else {
       const workflow = workflows.find((item) => item.id === wanted);
       if (workflow) {
@@ -190,6 +198,7 @@
     }
     editing = null;
     shown = undefined;
+    // the address goes back to the list, which is already shown (`shown` matches it), so the error stays
     navigate(undefined, true);
   };
 
@@ -342,6 +351,43 @@
     }
   };
 
+  /** FL-1970: an automation that starts on a Frameleaf event has no photos to run on. */
+  const runsOnEvent = (workflow: WorkflowResponseDto) =>
+    pluginManager.eventTriggers.some((item) => item.trigger === draftFromWorkflow(workflow).trigger);
+
+  /**
+   * FL-1970: "Run once on my library", on or off: the saved automation runs once on the photos that match
+   * now and stays as it is. One that hides, locks or archives photos is confirmed first, as in the editor.
+   */
+  let running = false;
+  const runOnce = async (workflow: WorkflowResponseDto) => {
+    if (running) {
+      return;
+    }
+    running = true;
+    error = '';
+    notice = '';
+    try {
+      if (
+        changesLibraryPhotos(draftFromWorkflow(workflow), pluginManager.methods) &&
+        !(await confirmFrameleaf({
+          title: $t('automation_backfill_change_unknown'),
+          confirmText: $t('automation_backfill_confirm'),
+          cancelText: $t('cancel'),
+          danger: true,
+        }))
+      ) {
+        return;
+      }
+      await runWorkflow({ id: workflow.id });
+      notice = $t('automation_run_once_started', { values: { name: workflow.name || $t('automation_new') } });
+    } catch (error_) {
+      error = getServerErrorMessage(error_) ?? $t('automation_run_once_failed');
+    } finally {
+      running = false;
+    }
+  };
+
   const exportWorkflow = async (workflow: WorkflowResponseDto) => {
     error = '';
     try {
@@ -466,6 +512,9 @@
               />
               <Menu label={$t('automation_more_named', { values: { name } })} align="end">
                 {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden />{/snippet}
+                {#if !runsOnEvent(workflow) && workflow.issues.length === 0}
+                  <MenuItem onSelect={() => void runOnce(workflow)}>{$t('automation_run_once')}</MenuItem>
+                {/if}
                 <MenuItem onSelect={() => void exportWorkflow(workflow)}>{$t('export')}</MenuItem>
               </Menu>
             </li>

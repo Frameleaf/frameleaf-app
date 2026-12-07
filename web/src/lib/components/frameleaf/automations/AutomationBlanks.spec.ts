@@ -142,6 +142,54 @@ describe('AutomationBlanks', () => {
     expect(await screen.findByText(en.automation_template_blanks_no_places)).toBeInTheDocument();
   });
 
+  it('keeps showing the chosen tag after a search that leaves it out (FL-1970)', async () => {
+    const downloads: PluginTemplateResponseDto = {
+      ...homeTag,
+      key: 'immich-plugin-core#downloads',
+      source: { filter: {} },
+      blanks: [homeTag.blanks![1]],
+    };
+    sdkMock.searchTags.mockResolvedValue([tag('t1', 'Home'), tag('t2', 'Holiday')]);
+    renderWithTooltips(AutomationBlanks, {
+      template: downloads,
+      title: 'Tag downloaded images',
+      onContinue: vi.fn(),
+      onCancel: vi.fn(),
+    });
+    const picker = screen.getByRole('combobox', { name: en.automation_template_blank_downloads_tag });
+    await fireEvent.focus(picker);
+    await fireEvent.click(await screen.findByRole('option', { name: 'Holiday' }));
+    await fireEvent.focusOut(picker);
+
+    sdkMock.searchTags.mockResolvedValue([tag('t1', 'Home')]);
+    await fireEvent.focus(picker);
+    await waitFor(() => expect(sdkMock.searchTags).toHaveBeenCalledTimes(2));
+    await screen.findByRole('option', { name: 'Home' });
+    // the chosen tag is still offered, and the field still shows it
+    expect(screen.getByRole('option', { name: 'Holiday' })).toBeInTheDocument();
+    await fireEvent.focusOut(picker);
+    await waitFor(() => expect(picker).toHaveValue('Holiday'));
+    expect(screen.getByRole('button', { name: en.automation_template_blanks_continue })).toBeEnabled();
+  });
+
+  it('continues when the form is sent, so Enter in a field works', async () => {
+    const onContinue = vi.fn();
+    renderWithTooltips(AutomationBlanks, {
+      template: portfolio,
+      title: 'Five stars to the portfolio',
+      onContinue,
+      onCancel: vi.fn(),
+    });
+    const field = screen.getByLabelText(en.automation_template_blank_portfolio_camera);
+    await fireEvent.input(field, { target: { value: 'X-T5' } });
+    const proceed = screen.getByRole('button', { name: en.automation_template_blanks_continue });
+    expect(proceed).toHaveAttribute('type', 'submit');
+    expect(proceed.getAttribute('form')).toBe(field.closest('form')?.id);
+
+    await fireEvent.submit(field.closest('form')!);
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith({ camera: 'X-T5' }));
+  });
+
   it('closes on Cancel without answers', async () => {
     const onContinue = vi.fn();
     const onCancel = vi.fn();

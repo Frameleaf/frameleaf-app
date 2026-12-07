@@ -94,3 +94,32 @@
 .au-off .au-step-chip {
   opacity: 0.6;
 }
+/* FL-1970: "Looks like…", its label above the field */
+.au-looks-like {
+  display: grid;
+  gap: var(--fl-space-2);
+  max-width: 32rem;
+}
+.au-looks-like label {
+  font-size: var(--fl-font-small);
+  font-weight: 600;
+}
+.au-text {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--fl-control-height);
+  padding: 0 var(--fl-space-3);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-panel);
+  color: var(--fl-text);
+  font: inherit;
+}
+.au-text:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.au-text:focus-visible {
+  outline: var(--fl-focus-ring);
+  outline-offset: var(--fl-focus-offset);
+}

@@ -31,6 +31,7 @@
     type WorkflowDraft,
     type WorkflowProblem,
   } from '$lib/frameleaf/workflows';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { pluginManager } from '$lib/managers/plugin-manager.svelte';
   import { downloadJson } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
@@ -151,12 +152,25 @@
     });
   };
 
-  /** An automation that is off, or one an event starts, has nothing to run on the library. */
-  const runsOnLibrary = $derived(backfill && draft.enabled && !isEvent);
-  // the checkbox is hidden for an event and for a draft with problems; it must not come back ticked
+  /**
+   * FL-1970: on or off, a saved automation can run once on the library; one that is off stays off. One an
+   * event starts has no photos to run on, and one with a problem (a step not installed included, which the
+   * server refuses to run) cannot run.
+   */
+  const libraryRunHidden = $derived(isEvent || problems.length > 0);
+  const runsOnLibrary = $derived(backfill && !libraryRunHidden);
+  // the checkbox is hidden then; it must not come back ticked
   $effect(() => {
-    if (backfill && (isEvent || blocking.length > 0)) {
+    if (backfill && libraryRunHidden) {
       backfill = false;
+    }
+  });
+  /** FL-1970: whether the server can match photos by what they show; unknown counts as yes, the server decides. */
+  const smartSearch = $derived.by(() => {
+    try {
+      return featureFlagsManager.value.smartSearch;
+    } catch {
+      return true;
     }
   });
 
@@ -380,6 +394,7 @@
             timezone={capabilities?.timezone ?? null}
             loadFailed={capabilitiesFailed}
             retrying={capabilitiesLoading}
+            {smartSearch}
             onRetry={loadCapabilities}
             onChange={update}
           />
@@ -398,7 +413,8 @@
           {methods}
           workflowId={stored?.id}
           paused={blocking.length > 0 || isEvent}
-          backfillOff={!draft.enabled}
+          backfillHidden={libraryRunHidden}
+          oneTime={!draft.enabled}
           bind:backfill
           bind:match
         />

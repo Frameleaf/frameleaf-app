@@ -35,6 +35,8 @@ const plugins = vi.hoisted(() => ({
 }));
 vi.mock('$lib/managers/plugin-manager.svelte', () => plugins);
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
+const flags = vi.hoisted(() => ({ featureFlagsManager: { value: { smartSearch: true } } }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => flags);
 
 const id = '00000000-0000-4000-8000-000000000041';
 
@@ -67,6 +69,7 @@ beforeEach(() => {
     method('assetArchive', 'Archive'),
   ];
   sdkMock.getWorkflowCapabilities.mockResolvedValue({ timezone: 'UTC', sourceFilters: true } as never);
+  flags.featureFlagsManager.value.smartSearch = true;
   Element.prototype.scrollIntoView ??= () => {};
 });
 
@@ -295,6 +298,112 @@ describe('AutomationEditor', () => {
     });
   });
 
+  describe('"Looks like…" (FL-1970)', () => {
+    const openWhich = async (stored: WorkflowResponseDto) => {
+      sdkMock.updateWorkflow.mockResolvedValue(stored);
+      setup(draftFromWorkflow(stored), stored);
+      const which = screen.getByRole('region', { name: 'Which photos' });
+      await fireEvent.click(await within(which).findByRole('button', { name: 'Add a condition' }));
+      return which;
+    };
+    const field = (which: HTMLElement) => within(which).getByRole('textbox', { name: en.automation_looks_like });
+    const savedSource = async () => {
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalled());
+      return sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.source;
+    };
+
+    it('adds what the photos look like with the usual closeness, trimmed', async () => {
+      const which = await openWhich(workflow({ source: { filter: {} } }));
+      expect(field(which)).toHaveAttribute('placeholder', en.automation_looks_like_placeholder);
+      expect(field(which)).toHaveAttribute('maxlength', '200');
+      await fireEvent.input(field(which), { target: { value: '  a dog on a beach ' } });
+
+      expect(await within(which).findByText('Matches “a dog on a beach”')).toBeInTheDocument();
+      expect((await savedSource())?.semantic).toEqual({ query: 'a dog on a beach', maxDistance: 0.4 });
+    });
+
+    it('keeps the stored closeness when the words are changed', async () => {
+      const which = await openWhich(
+        workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.85 } } }),
+      );
+      expect(field(which)).toHaveValue('dog');
+      await fireEvent.input(field(which), { target: { value: 'a dog in the snow' } });
+      await fireEvent.change(field(which));
+
+      expect((await savedSource())?.semantic).toEqual({ query: 'a dog in the snow', maxDistance: 0.85 });
+    });
+
+    it('removes the condition when the words are cleared', async () => {
+      const which = await openWhich(
+        workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.85 } } }),
+      );
+      await fireEvent.input(field(which), { target: { value: '   ' } });
+      await vi.waitFor(() => expect(within(which).queryByText('Matches “dog”')).toBeNull());
+
+      expect((await savedSource())?.semantic).toBeUndefined();
+    });
+
+    it('keeps a similar-photo condition through a save that does not touch it, and replaces it with words', async () => {
+      const queryAssetId = '00000000-0000-4000-8000-000000000071';
+      const stored = workflow({ source: { filter: {}, semantic: { queryAssetId, maxDistance: 0.3 } } });
+      const which = await openWhich(stored);
+      expect(within(which).getByText(en.frameleaf_workflows.similar_photo)).toBeInTheDocument();
+      expect(field(which)).toHaveValue('');
+      await fireEvent.change(field(which));
+      expect((await savedSource())?.semantic).toEqual({ queryAssetId, maxDistance: 0.3 });
+
+      await fireEvent.input(field(which), { target: { value: 'a cat' } });
+      await fireEvent.change(field(which));
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(2));
+      expect(sdkMock.updateWorkflow.mock.calls[1][0].workflowUpdateDto.source?.semantic).toEqual({
+        query: 'a cat',
+        maxDistance: 0.4,
+      });
+    });
+
+    it('cannot be used while smart search is off, and warns that a stored one matches nothing', async () => {
+      flags.featureFlagsManager.value.smartSearch = false;
+      const which = await openWhich(
+        workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.85 } } }),
+      );
+      expect(field(which)).toBeDisabled();
+      expect(within(which).getByText(en.automation_looks_like_unavailable)).toBeInTheDocument();
+      expect(within(which).getByText(en.automation_looks_like_off_warning)).toBeInTheDocument();
+      expect(within(which).queryByText(en.automation_looks_like_added_help)).toBeNull();
+    });
+
+    it('says a photo just added is checked a little later, once Frameleaf has looked at it', async () => {
+      const which = await openWhich(workflow({ source: { filter: {} } }));
+      expect(within(which).queryByText(en.automation_looks_like_added_help)).toBeNull();
+      await fireEvent.input(field(which), { target: { value: 'a receipt' } });
+      expect(await within(which).findByText(en.automation_looks_like_added_help)).toBeInTheDocument();
+    });
+
+    it('counts it in the sentence and sends it to the preview', async () => {
+      sdkMock.previewWorkflow.mockResolvedValue({
+        count: 3,
+        exampleAssetIds: [],
+        issues: [],
+        partial: false,
+        steps: [],
+      } as never);
+      const which = await openWhich(workflow({ source: { filter: {} } }));
+      await fireEvent.input(field(which), { target: { value: 'a receipt' } });
+      expect(
+        await screen.findByText('When a photo or video is added, and it matches 1 condition, do nothing yet.'),
+      ).toBeInTheDocument();
+      await vi.waitFor(() =>
+        expect(sdkMock.previewWorkflow).toHaveBeenLastCalledWith({
+          workflowPreviewDto: expect.objectContaining({
+            source: expect.objectContaining({ semantic: { query: 'a receipt', maxDistance: 0.4 } }),
+          }),
+        }),
+      );
+    });
+  });
+
   it('saves an old filter step and its settings unchanged', async () => {
     sdkMock.updateWorkflow.mockResolvedValue(workflow());
     const stored = workflow({ steps: [step('core#assetFileFilter', { types: ['IMAGE'], minimum: 2 }, 1)] });
@@ -445,14 +554,33 @@ describe('AutomationEditor', () => {
       expect(sdkMock.runWorkflow).toHaveBeenCalledOnce();
     });
 
-    it('does not run anything for an automation that is off', async () => {
+    it('runs an automation that is off once, and it stays off (FL-1970)', async () => {
+      const stored = workflow({ enabled: false });
+      sdkMock.updateWorkflow.mockResolvedValue(stored);
+      sdkMock.runWorkflow.mockResolvedValue({} as never);
+      setup(draftFromWorkflow(stored), stored);
+      expect(tick()).toBeEnabled();
+      expect(screen.getByText(en.automation_backfill_once_off)).toBeInTheDocument();
+      await fireEvent.click(tick());
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await vi.waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledWith({ id }));
+      expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.enabled).toBe(false);
+    });
+
+    it('does not run anything for an automation that is off unless asked', async () => {
       const stored = workflow({ enabled: false });
       sdkMock.updateWorkflow.mockResolvedValue(stored);
       setup(draftFromWorkflow(stored), stored);
-      expect(tick()).toBeDisabled();
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalled());
       expect(sdkMock.runWorkflow).not.toHaveBeenCalled();
+    });
+
+    it('is not offered while a step cannot run', () => {
+      const stored = workflow({ enabled: false, steps: [step('gone#thing', { a: 1 }, 2)] });
+      setup(draftFromWorkflow(stored), stored);
+      expect(screen.queryByRole('checkbox', { name: 'Also run on photos already in my library' })).toBeNull();
     });
 
     it('confirms with the match count before an archive action is saved and run', async () => {

@@ -269,6 +269,19 @@ describe('AutomationActivity', () => {
     });
   });
 
+  it('runs an automation that is off once on the library, and says it stays off (FL-1970)', async () => {
+    sdkMock.getWorkflowLogs.mockResolvedValue([]);
+    sdkMock.runWorkflow.mockResolvedValue({} as never);
+    render(AutomationActivity, { workflow: workflow({ enabled: false }) });
+
+    const button = await screen.findByRole('button', { name: en.automation_run_once });
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.getByText(en.automation_activity_run_once_help)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.automation_activity_run_now })).toBeNull();
+    await fireEvent.click(button);
+    await waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledExactlyOnceWith({ id }));
+  });
+
   it('asks to save changes before running', async () => {
     sdkMock.getWorkflowLogs.mockResolvedValue([]);
     render(AutomationActivity, { workflow: workflow(), dirty: true });

@@ -82,12 +82,18 @@
   const tabs: HTMLButtonElement[] = $state([]);
 
   const textOf = $derived((template: PluginTemplateResponseDto) => templateText(template, $t));
-  const shown = $derived(filterTemplates(templates, category, query, textOf));
-  const visible = $derived(showAll || query.trim() || category !== 'all' ? shown : shown.slice(0, PAGE));
+  /** A category tab is shown only while some template is in it; All always is. */
+  const categories = $derived(
+    TEMPLATE_CATEGORIES.filter((item) => item === 'all' || filterTemplates(templates, item, '', textOf).length > 0),
+  );
+  /** The chosen tab, or All once the chosen one has no templates left. */
+  const active = $derived(categories.includes(category) ? category : 'all');
+  const shown = $derived(filterTemplates(templates, active, query, textOf));
+  const visible = $derived(showAll || query.trim() || active !== 'all' ? shown : shown.slice(0, PAGE));
 
   /** Arrow keys, Home and End move between the category tabs and choose the one they land on. */
   const onTabKey = (event: KeyboardEvent, index: number) => {
-    const count = TEMPLATE_CATEGORIES.length;
+    const count = categories.length;
     const moves: Record<string, number> = {
       ArrowRight: (index + 1) % count,
       ArrowLeft: (index - 1 + count) % count,
@@ -99,7 +105,7 @@
     }
     const next = moves[event.key];
     event.preventDefault();
-    category = TEMPLATE_CATEGORIES[next];
+    category = categories[next];
     tabs[next]?.focus();
   };
 </script>
@@ -122,15 +128,15 @@
   </div>
 
   <div class="chips" role="tablist" aria-label={$t('automation_template_categories')}>
-    {#each TEMPLATE_CATEGORIES as item, index (item)}
+    {#each categories as item, index (item)}
       <button
         bind:this={tabs[index]}
         type="button"
         role="tab"
         id="{id}-tab-{item}"
-        aria-selected={category === item}
+        aria-selected={active === item}
         aria-controls="{id}-panel"
-        tabindex={category === item ? 0 : -1}
+        tabindex={active === item ? 0 : -1}
         onclick={() => (category = item)}
         onkeydown={(event) => onTabKey(event, index)}
       >
@@ -139,7 +145,7 @@
     {/each}
   </div>
 
-  <div role="tabpanel" id="{id}-panel" aria-labelledby="{id}-tab-{category}">
+  <div role="tabpanel" id="{id}-panel" aria-labelledby="{id}-tab-{active}" tabindex="0">
     {#if visible.length > 0}
       <ul class="grid">
         {#each visible as template (template.key)}

@@ -120,22 +120,12 @@ describe('AutomationTemplates', () => {
   it('filters by category tab and by search, and says the selected tab', async () => {
     render(AutomationTemplates, { templates: many(40), onChoose: vi.fn() });
     const tabs = screen.getByRole('tablist', { name: en.automation_template_categories });
+    // a category with no templates has no tab (FL-1970)
     expect(
       within(tabs)
         .getAllByRole('tab')
         .map((tab) => tab.textContent?.trim()),
-    ).toEqual([
-      en.automation_category_all,
-      en.automation_category_tidy,
-      en.automation_category_people,
-      en.automation_category_sharing,
-      en.automation_category_documents,
-      en.automation_category_travel,
-      en.automation_category_video,
-      en.automation_category_memories,
-      en.automation_category_work,
-      en.automation_category_safety,
-    ]);
+    ).toEqual([en.automation_category_all, en.automation_category_tidy, en.automation_category_video]);
     expect(within(tabs).getByRole('tab', { name: en.automation_category_all })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -169,6 +159,11 @@ describe('AutomationTemplates', () => {
 
     await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } });
     expect(screen.getByText('No templates match “nothing like it”.')).toBeInTheDocument();
+  });
+
+  it('lets the list of cards be reached with the keyboard', () => {
+    render(AutomationTemplates, { templates: many(2), onChoose: vi.fn() });
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('tabindex', '0');
   });
 
   it('moves between the tabs with the arrow keys', async () => {

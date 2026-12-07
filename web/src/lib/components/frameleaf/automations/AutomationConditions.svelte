@@ -32,6 +32,7 @@
   import { Field, type PluginMethodResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCompare, mdiFilterOutline, mdiPlus } from '@mdi/js';
+  import { onDestroy, untrack } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
   let {
@@ -41,6 +42,7 @@
     timezone,
     loadFailed = false,
     retrying = false,
+    smartSearch = true,
     onRetry,
     onChange,
   }: {
@@ -52,6 +54,8 @@
     /** The automation settings could not be loaded; adding a condition waits for Try again. */
     loadFailed?: boolean;
     retrying?: boolean;
+    /** FL-1970: whether the server can match photos by what they show (smart search is on). */
+    smartSearch?: boolean;
     onRetry?: () => void;
     onChange: (draft: WorkflowDraft) => void;
   } = $props();
@@ -85,6 +89,53 @@
   );
   const rolling = $derived(draft.source?.rollingDates?.find((period) => period.field === 'takenAt'));
   const semantic = $derived(draft.source?.semantic);
+  /** FL-1970: a "looks like" condition on a photo just added waits until Frameleaf has looked at the photo. */
+  const runsWhenAdded = $derived(['AssetCreate', 'AssetMetadataExtraction'].includes(draft.trigger));
+
+  /**
+   * FL-1970: "Looks like…": the words are the condition. A new one gets the usual closeness, an edited one
+   * keeps its own; clearing the words removes it. A similar-photo condition stays until it is removed or
+   * words replace it. The words reach the draft after a pause in typing, so the preview is not asked at
+   * every key.
+   */
+  const LOOKS_LIKE_MAX = 200;
+  const LOOKS_LIKE_DISTANCE = 0.4;
+  const LOOKS_LIKE_PAUSE_MS = 300;
+  // svelte-ignore state_referenced_locally
+  let looksLike = $state(draft.source?.semantic?.query ?? '');
+  let looksLikeTimer: ReturnType<typeof setTimeout> | undefined;
+  const applyLooksLike = () => {
+    clearTimeout(looksLikeTimer);
+    looksLikeTimer = undefined;
+    const query = looksLike.trim().slice(0, LOOKS_LIKE_MAX);
+    const current = draft.source?.semantic;
+    if (query === (current?.query ?? '') || (!query && !current?.query)) {
+      return;
+    }
+    const source = cloneJson(draft.source ?? { filter: {} });
+    if (query) {
+      source.semantic = {
+        query,
+        maxDistance: current?.query ? current.maxDistance : LOOKS_LIKE_DISTANCE,
+      };
+    } else {
+      delete source.semantic;
+    }
+    onChange({ ...draft, source });
+  };
+  const typeLooksLike = (value: string) => {
+    looksLike = value;
+    clearTimeout(looksLikeTimer);
+    looksLikeTimer = setTimeout(applyLooksLike, LOOKS_LIKE_PAUSE_MS);
+  };
+  // the field follows a change made elsewhere (the chip removed, another draft); typing is not undone
+  $effect(() => {
+    const query = semantic?.query ?? '';
+    if (looksLikeTimer === undefined && untrack(() => looksLike.trim()) !== query) {
+      looksLike = query;
+    }
+  });
+  onDestroy(() => clearTimeout(looksLikeTimer));
 
   // a person, album or tag condition is named, never shown by its id
   $effect(() => {
@@ -211,6 +262,24 @@
             <span class="au-muted">{$t('automation_rolling_unit')}</span>
           {/if}
         </div>
+        <div class="au-looks-like">
+          <label for="{uid}-looks-like">{$t('automation_looks_like')}</label>
+          <input
+            id="{uid}-looks-like"
+            type="text"
+            class="au-text"
+            maxlength={LOOKS_LIKE_MAX}
+            placeholder={$t('automation_looks_like_placeholder')}
+            disabled={!smartSearch}
+            aria-describedby={smartSearch ? undefined : `${uid}-looks-like-off`}
+            value={looksLike}
+            oninput={(event) => typeLooksLike(event.currentTarget.value)}
+            onchange={applyLooksLike}
+          />
+          {#if !smartSearch}
+            <p id="{uid}-looks-like-off" class="au-muted">{$t('automation_looks_like_unavailable')}</p>
+          {/if}
+        </div>
       {/if}
     {/if}
   {:else if loadFailed && card === 'which'}
@@ -295,6 +364,11 @@
       {/if}
     </div>
     {#if semantic}
+      {#if !smartSearch}
+        <p class="au-warning">{$t('automation_looks_like_off_warning')}</p>
+      {:else if runsWhenAdded}
+        <p class="au-muted">{$t('automation_looks_like_added_help')}</p>
+      {/if}
       <!-- how close a match must be, as the old designer let people set it -->
       <WorkflowAutomation {draft} timezone={timezone ?? ''} part="semantic" {onChange} />
     {/if}

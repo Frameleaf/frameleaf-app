@@ -46,6 +46,8 @@
   let error = $state('');
   let places = $state<ComboBoxOption[] | undefined>();
   let matches = $state<Record<string, ComboBoxOption[]>>({});
+  /** The option chosen for each picker blank, kept so a later search that leaves it out still shows it. */
+  let picked = $state<Record<string, ComboBoxOption>>({});
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const aborts = new Map<string, AbortController>();
   let fields = $state<HTMLElement>();
@@ -64,8 +66,24 @@
     const value = answers[blank.key];
     return typeof value === 'string' ? value : '';
   };
+  /** The chosen option: the one remembered from the choice, so a later search never empties the field. */
   const optionFor = (blank: PluginTemplateBlankDto, options: ComboBoxOption[]) =>
-    options.find((option) => option.value === chosen(blank));
+    picked[blank.key]?.value === chosen(blank)
+      ? picked[blank.key]
+      : options.find((option) => option.value === chosen(blank));
+  /** The search's options, with the chosen one added when the search left it out. */
+  const withPicked = (blank: PluginTemplateBlankDto, options: ComboBoxOption[]) => {
+    const kept = picked[blank.key];
+    return kept && kept.value === chosen(blank) && !options.some((option) => option.value === kept.value)
+      ? [kept, ...options]
+      : options;
+  };
+  const pick = (blank: PluginTemplateBlankDto, option: ComboBoxOption | undefined) => {
+    if (option) {
+      picked = { ...picked, [blank.key]: option };
+    }
+    answer(blank, option ? [option.value] : undefined);
+  };
 
   /** Tags and albums are searched as the person types, a page at a time, as in the editor (FL-647). */
   const search = (blank: PluginTemplateBlankDto, kind: WorkflowReferenceKind, query: string) => {
@@ -163,14 +181,14 @@
           {#if blank.kind === PluginTemplateBlankKind.Person}
             <PersonPicker {label} selectedId={chosen(blank)} onPick={(person) => answer(blank, [person.id])} />
           {:else if reference}
-            {@const options = matches[blank.key] ?? []}
+            {@const options = withPicked(blank, matches[blank.key] ?? [])}
             <Picker
               {label}
               placeholder={$t('automation_template_blanks_choose')}
               {options}
               selectedOption={optionFor(blank, options)}
               onSearch={(query) => search(blank, reference, query)}
-              onSelect={(option) => answer(blank, option ? [option.value] : undefined)}
+              onSelect={(option) => pick(blank, option)}
             />
           {:else if blank.kind === PluginTemplateBlankKind.Place}
             <Picker
@@ -200,7 +218,10 @@
 
   {#snippet actions()}
     <Button onclick={cancel}>{$t('cancel')}</Button>
-    <Button variant="primary" disabled={!ready} onclick={finish}>{$t('automation_template_blanks_continue')}</Button>
+    <!-- the form's own submit button, so Enter in any field continues too -->
+    <Button variant="primary" type="submit" form="{id}-form" disabled={!ready}
+      >{$t('automation_template_blanks_continue')}</Button
+    >
   {/snippet}
 </Dialog>
 
