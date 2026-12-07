@@ -527,7 +527,7 @@
       "bytes": 13578,
       "date": "2026-12-06",
       "raised": 1,
-      "reason": "FL-1963: main's merged batch (FL-1960 UI pass and others) put People > Manage a few bytes over; this PR has no web change",
+      "reason": "FL-1956: Shared Album label and strings in the shared album chunk",
       "removed": 0,
       "routes": {
         "/(user)/people/manage": 13578

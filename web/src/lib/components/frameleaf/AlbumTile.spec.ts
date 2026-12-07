@@ -67,6 +67,23 @@ describe('AlbumTile', () => {
     render(AlbumTile, { album, currentUserId: 'me' });
     expect(screen.queryByTestId('album-recovered-mark')).toBeNull();
   });
+  it('labels an iCloud Shared Album as shared, and says when it no longer is (FL-1956)', () => {
+    const { unmount } = render(AlbumTile, {
+      album: albumFactory.build({ albumThumbnailAssetId: null, icloudSharedAlbum: 'made' }),
+      currentUserId: 'me',
+    });
+    expect(screen.getByTestId('album-icloud-shared')).toHaveTextContent('Shared');
+    expect(screen.getByTestId('album-icloud-shared')).toHaveTextContent('You made it');
+    unmount();
+
+    render(AlbumTile, {
+      album: albumFactory.build({ albumThumbnailAssetId: null, icloudSharedAlbum: 'ended' }),
+      currentUserId: 'me',
+    });
+    expect(screen.getByTestId('album-icloud-shared')).toHaveTextContent('No longer shared in iCloud');
+    expect(screen.queryByText('Shared')).toBeNull();
+  });
+
   it('marks an album made from a folder with a folder icon by its count, not a badge (FL-838, FL-1836)', () => {
     const album = albumFactory.build({
       albumThumbnailAssetId: null,

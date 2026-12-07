@@ -16,6 +16,7 @@ import {
   icloudReviewReasonKey,
   icloudRunControls,
   icloudRunProgress,
+  icloudSharedKey,
   icloudStatus,
   icloudSummary,
   icloudWeeklyConsentIsCurrent,
@@ -67,6 +68,16 @@ const connection = (overrides: Partial<ICloudConnectionResponseDto> = {}): IClou
     stagingBytes: 20 * GB,
   },
   ...overrides,
+});
+
+describe('icloudSharedKey', () => {
+  it('names what a Shared Album line says, and nothing for other albums (FL-1956)', () => {
+    expect(icloudSharedKey('made')).toBe('frameleaf_album_icloud_shared_made');
+    expect(icloudSharedKey('joined')).toBe('frameleaf_album_icloud_shared_joined');
+    expect(icloudSharedKey('ended')).toBe('frameleaf_album_icloud_shared_ended');
+    expect(icloudSharedKey(undefined)).toBeUndefined();
+    expect(icloudSharedKey('other')).toBeUndefined();
+  });
 });
 
 describe('icloudStatus', () => {
@@ -199,18 +210,26 @@ describe('sync preferences', () => {
       ...icloudDraft(current),
       librariesAll: false,
       libraries: ['personal'],
-      albums: ['personal:a', 'shared:b'],
+      albums: ['personal:a', 'shared:b', 'SharedCollection-C:collection'],
     };
     const inventory = {
       albums: [
         { id: 'personal:a', libraryId: 'personal', name: 'A', parentId: null },
         { id: 'shared:b', libraryId: 'shared', name: 'B', parentId: null },
+        // FL-1956: a Shared Album has no library, so it is kept whatever libraries are chosen
+        {
+          id: 'SharedCollection-C:collection',
+          libraryId: 'SharedCollection-C',
+          name: 'C',
+          parentId: null,
+          shared: 'joined',
+        },
       ],
     };
     const update = icloudDraftUpdate(draft, current, inventory);
     expect(update.config?.stagingBytes).toBe(20 * GB + 7);
     expect(update.config?.libraries).toEqual(['personal']);
-    expect(update.config?.albums).toEqual(['personal:a']);
+    expect(update.config?.albums).toEqual(['personal:a', 'SharedCollection-C:collection']);
     expect(icloudDraftUpdate({ ...draft, stagingGb: '2' }, current).config?.stagingBytes).toBe(2 * GB);
   });
 });

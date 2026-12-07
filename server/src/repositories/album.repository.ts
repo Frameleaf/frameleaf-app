@@ -1616,6 +1616,20 @@ export class AlbumRepository {
     return new Map(rows.map(({ albumId, libraryId, folderPath }) => [albumId, { libraryId, folderPath }]));
   }
 
+  /** FL-1956: which of these albums are iCloud Shared Albums, told only to the iCloud connection's owner. */
+  @GenerateSql({ params: [[DummyValue.UUID], DummyValue.UUID] })
+  async getICloudSharedAlbums(albumIds: string[], viewerId: string): Promise<Map<string, string>> {
+    if (albumIds.length === 0) {
+      return new Map();
+    }
+    const { rows } = await sql<{ albumId: string; shared: string }>`
+      SELECT a."albumId", a.source->>'sharedCollection' AS shared
+      FROM icloud_album a JOIN icloud_connection c ON c.id=a."connectionId"
+      WHERE a."albumId"=ANY(${albumIds}::uuid[]) AND c."ownerId"=${viewerId}::uuid
+        AND a.source->>'sharedCollection' IN ('made','joined','ended')`.execute(this.db);
+    return new Map(rows.map(({ albumId, shared }) => [albumId, shared]));
+  }
+
   /**
    * Makes sure all thumbnails for albums are updated by:
    * - Removing thumbnails from albums without assets
