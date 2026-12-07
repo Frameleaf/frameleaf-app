@@ -52,6 +52,12 @@ export type MediaDownloadEntry = {
   tags?: string[];
   playlistId?: string;
   playlistTitle?: string;
+  /** FL-1966: the item's place in its list (from 1) and the list's size, when the site says. */
+  playlistIndex?: number;
+  playlistCount?: number;
+  /** FL-1966: the account's own thread a post belongs to, and whether the account pinned it. */
+  threadId?: string;
+  pinned?: boolean;
   duration?: number;
 };
 
@@ -76,6 +82,8 @@ export type MediaDownloadInspection = {
   complete: boolean;
   limitation: string | null;
   profile?: MediaCreatorProfile | null;
+  /** FL-1966: read from the top of an X timeline: the post pinned now, `null` for none; absent when not looked at. */
+  pinnedPostId?: string | null;
 };
 
 export type MediaDownloadedFile = {

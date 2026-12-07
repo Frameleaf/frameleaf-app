@@ -89,7 +89,32 @@ describe('media import identity and credentials', () => {
       tags: [],
       playlistId: null,
       playlistTitle: null,
+      playlistIndex: null,
+      playlistCount: null,
+      threadId: null,
+      pinned: false,
       duration: null,
+    });
+    // FL-1966: a place and a size belong to a named list; a thread and a pin stand alone
+    const listed = { playlistId: 'list', playlistTitle: 'Joinery' };
+    expect(
+      mediaEntryDetails({ ...listed, playlistIndex: 2, playlistCount: 9, threadId: ' 100 ', pinned: true }),
+    ).toMatchObject({
+      playlistIndex: 2,
+      playlistCount: 9,
+      threadId: '100',
+      pinned: true,
+    });
+    expect(
+      mediaEntryDetails({ ...listed, playlistIndex: 0, playlistCount: 1.5, pinned: 'yes' as never }),
+    ).toMatchObject({
+      playlistIndex: null,
+      playlistCount: null,
+      pinned: false,
+    });
+    expect(mediaEntryDetails({ playlistIndex: 2, playlistCount: 9 })).toMatchObject({
+      playlistIndex: null,
+      playlistCount: null,
     });
   });
   it('shows a source link only when it is an ordinary web address', () => {

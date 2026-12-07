@@ -356,6 +356,10 @@ export class MediaImportService {
         tags: row.tags,
         playlistId: row.playlistId ?? undefined,
         playlistTitle: row.playlistTitle ?? undefined,
+        playlistIndex: row.playlistIndex ?? undefined,
+        playlistCount: row.playlistCount ?? undefined,
+        threadId: row.threadId ?? undefined,
+        pinned: row.pinned,
         duration: row.duration ?? undefined,
       }),
       title: row.title,
@@ -693,6 +697,10 @@ export class MediaImportService {
           );
           return;
         }
+        // FL-1966: the top of an X timeline says which post is pinned now, whatever the date this
+        // subscription reaches back to.
+        if (inspection.provider === 'twitter' && subscription.mediaCreatorId && inspection.pinnedPostId !== undefined)
+          await this.repository.pinnedBy(authority, subscription.mediaCreatorId, inspection.pinnedPostId);
         if (since)
           inspection.entries = inspection.entries.filter(
             (entry) => !!entry.publishedAt && Date.parse(entry.publishedAt) >= Date.parse(since),

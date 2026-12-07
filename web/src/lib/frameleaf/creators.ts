@@ -34,9 +34,10 @@ import { getAssetMediaUrl } from '$lib/utils';
 import { appPath, withBase } from '$lib/utils/base-path';
 
 export type CreatorSectionId =
-  'videos' | 'shorts' | 'live' | 'playlists' | 'posts' | 'media' | 'photos' | 'reels' | 'boards' | 'pins';
+  'home' | 'videos' | 'shorts' | 'live' | 'playlists' | 'posts' | 'media' | 'photos' | 'reels' | 'boards' | 'pins';
 /** How a section lays its items out. */
-export type CreatorLayout = 'videos' | 'shorts' | 'timeline' | 'media' | 'groups' | 'pins' | 'mixed';
+export type CreatorLayout =
+  'home' | 'videos' | 'shorts' | 'timeline' | 'media' | 'groups' | 'pins' | 'mixed' | 'playlist';
 export type CreatorKind = 'all' | 'video' | 'image';
 export type CreatorState = 'on' | 'paused' | 'attention' | 'saved';
 
@@ -59,7 +60,7 @@ export const CREATOR_PLATFORMS: Record<MediaPlatform, Platform> = {
   youtube: {
     name: 'YouTube',
     icon: mdiYoutube,
-    sections: ['videos', 'shorts', 'live', 'playlists'],
+    sections: ['home', 'videos', 'shorts', 'live', 'playlists'],
     saves: [
       videos,
       { id: 'shorts', label: 'frameleaf_creators_save_shorts', on: true },
@@ -119,6 +120,7 @@ export const CREATOR_PLATFORMS: Record<MediaPlatform, Platform> = {
 };
 
 export const CREATOR_SECTION_LABELS: Record<CreatorSectionId, Translations> = {
+  home: 'frameleaf_creators_section_home',
   videos: 'frameleaf_creators_section_videos',
   shorts: 'frameleaf_creators_section_shorts',
   live: 'frameleaf_creators_section_live',
@@ -199,6 +201,10 @@ export const sectionRequest = (
   section: CreatorSectionId,
 ): { section?: MediaSection; kind?: MediaItemKind; layout: CreatorLayout } => {
   switch (section) {
+    case 'home': {
+      // ponytail: Home is cut from the newest page of everything saved; "See all" opens the full tab
+      return { layout: 'home' };
+    }
     case 'videos': {
       // yt-dlp's sites file each video under Videos; the others' videos are cuts of their posts
       return ['youtube', 'facebook', 'vimeo', 'twitch'].includes(platform)
@@ -452,6 +458,42 @@ export const groupLists = (items: MediaCreatorItemResponse[]): CreatorGroup[] =>
   return [...groups.values()];
 };
 
+/** FL-1966: what one item of a platform's lists is counted as ("84 pins", "12 photos", "5 videos"). */
+export const listCount = (platform: MediaPlatform): Translations =>
+  platform === 'pinterest'
+    ? 'frameleaf_creators_count_pins'
+    : platform === 'facebook'
+      ? 'frameleaf_creators_count_photos'
+      : 'frameleaf_creators_count_videos';
+
+/** FL-1966: the Videos and Pictures chips show only where a tab holds both. */
+export const mixesKinds = (platform: MediaPlatform, section: CreatorSectionId) => {
+  const request = sectionRequest(platform, section);
+  return !request.kind && (section === 'posts' || section === 'media');
+};
+/** FL-1966: "Not watched yet" and "Longest first" show only where there is something to watch. */
+export const canWatch = (section: CreatorSectionId) => !['photos', 'boards', 'pins'].includes(section);
+
+export type CreatorThread = { head: CreatorPost; rest: CreatorPost[] };
+/**
+ * FL-1966: a thread stays together under its first post, where the list first reaches it; the
+ * follow-ups read oldest first. A post outside any thread is a thread of one.
+ */
+export const groupThreads = (posts: CreatorPost[]): CreatorThread[] => {
+  const threads = new Map<string, CreatorPost[]>();
+  for (const post of posts) {
+    const id = post.first.threadId ?? post.id;
+    threads.set(id, [...(threads.get(id) ?? []), post]);
+  }
+  const when = ({ first }: CreatorPost) => first.publishedAt ?? first.savedAt;
+  return [...threads].map(([id, members]) => {
+    const [head, ...rest] = [...members].sort(
+      (a, b) => Number(b.id === id) - Number(a.id === id) || when(a).localeCompare(when(b)),
+    );
+    return { head, rest };
+  });
+};
+
 /** The noun the design uses for what an address is ("channel", "post"…). */
 export const ADDRESS_NOUNS: Record<MediaAddress['what'], Translations> = {
   channel: 'frameleaf_creators_what_channel',
@@ -493,6 +535,8 @@ export type CreatorsLocation = {
   /** The Downloads list, narrowed to one kind. */
   show: string | null;
   section: string | null;
+  /** FL-1966: one playlist, board or album of the creator, opened as its own page. */
+  list: string | null;
   kind: CreatorKind;
   unwatched: boolean;
   /** The Subscription panel on the creator's page. */
@@ -515,6 +559,7 @@ export const readCreatorsLocation = (url: URL): CreatorsLocation => {
     view: !creator && (view === 'subscriptions' || view === 'downloads') ? view : 'home',
     show: !creator && view === 'downloads' ? get('show') : null,
     section: creator ? get('section') : null,
+    list: creator ? get('list') : null,
     kind: creator ? creatorKind(get('kind')) : 'all',
     unwatched: !!creator && get('unwatched') === '1',
     settings: !!creator && get('settings') === '1',
@@ -529,6 +574,9 @@ export const creatorsHref = (location: Partial<CreatorsLocation> = {}) => {
     search.set('creator', location.creator);
     if (location.section) {
       search.set('section', location.section);
+    }
+    if (location.list) {
+      search.set('list', location.list);
     }
     if (location.kind && location.kind !== 'all') {
       search.set('kind', location.kind);

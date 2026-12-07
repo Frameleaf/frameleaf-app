@@ -29,12 +29,18 @@
     creator,
     onClose,
     onChange,
+    autoplay = false,
+    onEnded,
   }: {
     item: MediaCreatorItemResponse;
     creator: MediaCreatorResponseDto;
     onClose: () => void;
     /** The item with its new watched state and position. */
     onChange: (item: MediaCreatorItemResponse) => void;
+    /** FL-1966: start playing once the video can (a playlist's Play button). */
+    autoplay?: boolean;
+    /** The video played to its end, after that was saved. */
+    onEnded?: () => void;
   } = $props();
 
   let video = $state<HTMLVideoElement>();
@@ -157,6 +163,7 @@
         src={getAssetPlaybackUrl({ id: item.assetId })}
         poster={creatorItemImage(item)}
         playsinline
+        {autoplay}
         bind:currentTime={at}
         bind:paused
         onloadedmetadata={loaded}
@@ -166,7 +173,7 @@
             void remember();
           }
         }}
-        onended={() => void remember(true)}
+        onended={() => void remember(true).finally(() => onEnded?.())}
         onclick={() => (paused ? video?.play() : video?.pause())}
       >
         {#each item.captions as caption, index (index)}

@@ -15,7 +15,7 @@
     "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 807322,
     "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 888085,
     "/(user)/map/[[photos=photos]]/[[assetId=id]]": 1017810,
-    "/(user)/memories": 692595,
+    "/(user)/memories": 706396,
     "/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]": 835866,
     "/(user)/memory/[[photos=photos]]/[[assetId=id]]": 669156,
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 669183,
@@ -44,7 +44,7 @@
     "/(user)/studio/projects": 702988,
     "/(user)/suppressed/[[photos=photos]]/[[assetId=id]]": 895879,
     "/(user)/suppressed/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 886057,
-    "/(user)/tags/[[photos=photos]]/[[assetId=id]]": 686211,
+    "/(user)/tags/[[photos=photos]]/[[assetId=id]]": 700012,
     "/(user)/takeout": 669262,
     "/(user)/trash/[[photos=photos]]/[[assetId=id]]": 669265,
     "/(user)/user-settings": 763925,
@@ -97,7 +97,7 @@
     "/photography/pay/[slug]": 460088,
     "/photography/sign/[token]": 461251,
     "/studio/[id]": 476784,
-    "messages/boards": 4386,
+    "messages/boards": 4653,
     "messages/clients": 22054,
     "messages/core": 182405,
     "messages/rest": 45509,
@@ -542,6 +542,19 @@
       "removed": 0,
       "routes": {
         "/(user)/places": 13801
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 27869,
+      "date": "2026-12-07",
+      "raised": 3,
+      "reason": "FL-1966: wording for the creator Home tab, list pages, pinned posts and threads; Memories was within a few bytes of its limit and went over on the CI build",
+      "removed": 0,
+      "routes": {
+        "/(user)/memories": 13801,
+        "/(user)/tags/[[photos=photos]]/[[assetId=id]]": 13801,
+        "messages/boards": 267
       }
     }
   ]

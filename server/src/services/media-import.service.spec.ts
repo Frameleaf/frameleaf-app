@@ -405,13 +405,31 @@ describe('subscription options', () => {
     repository.withCapacity.mockImplementation(async (_row, _provider, action) => action());
     repository.subscription.mockResolvedValue(subscription);
     repository.discovered.mockResolvedValue(undefined);
+    repository.pinnedBy.mockResolvedValue(undefined);
     repository.transition.mockResolvedValue(undefined);
     repository.finishSubscription.mockResolvedValue(undefined);
     repository.items.mockResolvedValue([]);
     downloader.enumerate.mockResolvedValue({ ...inspection, kind: 'feed', entries: [], ...enumerated });
     expect(await service.handleImport({ id: row.id })).toBe(JobStatus.Success);
-    return { options: downloader.enumerate.mock.calls[0][1]!, found: repository.discovered.mock.calls[0][1] };
+    return {
+      options: downloader.enumerate.mock.calls[0][1]!,
+      found: repository.discovered.mock.calls[0][1],
+      repository,
+    };
   };
+
+  it('keeps only the post an X account pins now marked as pinned (FL-1966)', async () => {
+    const mediaCreatorId = randomUUID();
+    const x = () => subscriptionRow({ provider: 'twitter', mediaCreatorId });
+    const pinnedBy = async (enumerated: object, subscription = x()) =>
+      (await run(subscription, { provider: 'twitter', ...enumerated })).repository.pinnedBy;
+    expect(await pinnedBy({ pinnedPostId: '100' })).toHaveBeenCalledWith(expect.anything(), mediaCreatorId, '100');
+    // nothing pinned at the top any more: the earlier pin is cleared, whatever date the subscription reaches back to
+    expect(await pinnedBy({ pinnedPostId: null })).toHaveBeenCalledWith(expect.anything(), mediaCreatorId, null);
+    // a page further down, or another site, says nothing about the pin
+    expect(await pinnedBy({})).not.toHaveBeenCalled();
+    expect(await pinnedBy({ provider: 'fixture', pinnedPostId: '100' }, subscriptionRow())).not.toHaveBeenCalled();
+  });
 
   it('takes the latest few from the top with the chosen kinds, then counts that history as complete', async () => {
     const { options, found } = await run(subscriptionRow(), {
@@ -590,6 +608,10 @@ describe('creators', () => {
         postId: 'post',
         playlistId: null,
         playlistTitle: null,
+        playlistIndex: null,
+        playlistCount: null,
+        threadId: null,
+        pinned: false,
         pageUrl: 'https://www.youtube.com/shorts/one',
         posterPath: '/private/poster.jpg',
         captions: [

@@ -13378,7 +13378,13 @@ export type MediaCreatorItemResponse = {
     hasPoster: boolean;
     kind: MediaItemKind;
     pageUrl: string | null;
+    /** The account pinned this post */
+    pinned: boolean;
+    /** How many items the playlist, board or album holds on the site */
+    playlistCount: number | null;
     playlistId: string | null;
+    /** Place in its playlist, from 1 */
+    playlistIndex: number | null;
     playlistTitle: string | null;
     /** Seconds */
     position: number;
@@ -13389,6 +13395,8 @@ export type MediaCreatorItemResponse = {
     savedBy: MediaSavedBy;
     section: (MediaSection) | null;
     tags: string[];
+    /** Posts of the account's own thread share it */
+    threadId: string | null;
     title: string;
     watched: boolean;
 };
@@ -13829,7 +13837,13 @@ export type MediaImportItemResponse = {
     id: string;
     kind: MediaItemKind;
     pageUrl: string;
+    /** The account had this post pinned when it was looked at; what is saved may differ */
+    pinned: boolean;
+    /** How many items the playlist, board or album holds on the site */
+    playlistCount: number | null;
     playlistId: string | null;
+    /** Place in its playlist, from 1 */
+    playlistIndex: number | null;
     playlistTitle: string | null;
     postId: string;
     provider: string;
@@ -13837,6 +13851,8 @@ export type MediaImportItemResponse = {
     section: (MediaSection) | null;
     state: MediaImportItemState;
     tags: string[];
+    /** Posts of the account's own thread share it */
+    threadId: string | null;
     title: string;
 };
 export type MediaImportResponseDto = {
@@ -36988,10 +37004,11 @@ export function getMediaCreatorBanner({ id }: {
 /**
  * List a creator’s saved items, one page at a time
  */
-export function getMediaCreatorItems({ assetId, id, kind, page, q, section, sort, unwatched }: {
+export function getMediaCreatorItems({ assetId, id, kind, list, page, q, section, sort, unwatched }: {
     assetId?: string;
     id: string;
     kind?: MediaItemKind;
+    list?: string;
     page?: number;
     q?: string;
     section?: MediaSection;
@@ -37004,6 +37021,7 @@ export function getMediaCreatorItems({ assetId, id, kind, page, q, section, sort
     }>(`/media-creators/${encodeURIComponent(id)}/items${QS.query(QS.explode({
         assetId,
         kind,
+        list,
         page,
         q,
         section,

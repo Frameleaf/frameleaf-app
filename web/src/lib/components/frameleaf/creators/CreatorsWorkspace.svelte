@@ -92,12 +92,24 @@
     }
   };
 
-  const openItem = (opened: MediaCreatorItemResponse) => {
+  /** FL-1966: a playlist's Play button starts the video; opening the watch view any other way does not. */
+  let autoplay = $state(false);
+  const openItem = (opened: MediaCreatorItemResponse, watch = false) => {
     creatorsStore.opened = opened;
+    autoplay = watch;
     if (opened.creatorId === where.creator) {
-      view({ item: opened.assetId, watch: false });
+      view({ item: opened.assetId, watch });
     } else {
       void go({ creator: opened.creatorId, item: opened.assetId });
+    }
+  };
+
+  /** FL-1966: a playlist started with its Play button plays through: the next one starts by itself. */
+  const playNext = () => {
+    const following =
+      autoplay && where.list ? items[items.findIndex(({ assetId }) => assetId === where.item) + 1] : null;
+    if (following) {
+      openItem(following, true);
     }
   };
 
@@ -148,6 +160,7 @@
           <CreatorPage
             {creator}
             section={where.section}
+            list={where.list}
             kind={where.kind}
             unwatched={where.unwatched}
             settings={where.settings}
@@ -157,7 +170,19 @@
           />
         </div>
         {#if watching && item}
-          <CreatorWatch {item} {creator} onClose={() => view({ watch: false })} onChange={changed} />
+          {#key item.assetId}
+            <CreatorWatch
+              {item}
+              {creator}
+              {autoplay}
+              onClose={() => {
+                autoplay = false;
+                view({ watch: false });
+              }}
+              onChange={changed}
+              onEnded={playNext}
+            />
+          {/key}
         {/if}
       {:else}
         <div class="cr-notice">
@@ -180,7 +205,10 @@
       {item}
       {creator}
       onClose={() => view({ item: null })}
-      onWatch={() => view({ watch: true })}
+      onWatch={() => {
+        autoplay = false;
+        view({ watch: true });
+      }}
       onChange={changed}
       onDeleted={deleted}
     />

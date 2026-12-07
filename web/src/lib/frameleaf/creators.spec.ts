@@ -1,11 +1,16 @@
-import { MediaSubscriptionState, type MediaCreatorResponseDto } from '@frameleaf/sdk';
+import { MediaSubscriptionState, type MediaCreatorItemResponse, type MediaCreatorResponseDto } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
 import {
   chapterAt,
   clock,
   creatorsHref,
   creatorStatus,
+  canWatch,
+  creatorSection,
   findSaid,
+  groupPosts,
+  groupThreads,
+  mixesKinds,
   readCreatorsLocation,
   saidLines,
 } from '$lib/frameleaf/creators';
@@ -58,5 +63,38 @@ describe('watching a saved video (FL-1900)', () => {
     expect(findSaid(lines, ' FRAME ').map(({ text }) => text)).toEqual(['frame day']);
     expect(findSaid(lines, 'cafe')).toHaveLength(1);
     expect(findSaid(lines, '')).toHaveLength(4);
+  });
+});
+
+describe('a creator page that reads like its platform (FL-1966)', () => {
+  it('opens a channel on Home and keeps an opened list in the address', () => {
+    expect(creatorSection('youtube', null)).toBe('home');
+    expect(creatorSection('x', null)).toBe('posts');
+    const href = creatorsHref({ creator: 'c', section: 'playlists', list: 'PL1' });
+    expect(href).toBe('/pro?area=creators&creator=c&section=playlists&list=PL1');
+    expect(readCreatorsLocation(new URL(href, 'http://x')).list).toBe('PL1');
+  });
+
+  it('shows the kind chips only where a tab holds both, and watching filters only where there is something to watch', () => {
+    expect(mixesKinds('x', 'posts')).toBe(true);
+    expect(mixesKinds('x', 'videos')).toBe(false);
+    expect(mixesKinds('youtube', 'videos')).toBe(false);
+    expect(mixesKinds('pinterest', 'pins')).toBe(false);
+    expect(canWatch('videos')).toBe(true);
+    expect(canWatch('pins')).toBe(false);
+  });
+
+  it('keeps a thread together under its first post, follow-ups oldest first', () => {
+    const post = (postId: string, threadId: string | null, publishedAt: string) =>
+      ({ assetId: postId, postId, threadId, publishedAt, savedAt: publishedAt }) as MediaCreatorItemResponse;
+    const threads = groupThreads(
+      groupPosts([
+        post('5', null, '2026-05'),
+        post('3', '1', '2026-03'),
+        post('2', '1', '2026-02'),
+        post('1', '1', '2026-01'),
+      ]),
+    );
+    expect(threads.map(({ head, rest }) => [head.id, ...rest.map(({ id }) => id)])).toEqual([['5'], ['1', '2', '3']]);
   });
 });
