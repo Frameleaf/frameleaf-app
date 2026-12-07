@@ -192,10 +192,11 @@
     let min = 0;
     let max = 1;
     if (suggested?.suggested !== undefined) {
-      const loosest = Math.max(suggested.loosest ?? 0, suggested.suggested);
-      const span = loosest > suggested.suggested ? loosest - suggested.suggested : 0.05;
+      const loosest = suggested.loosest === undefined ? undefined : Math.max(suggested.loosest, suggested.suggested);
+      const span = loosest !== undefined && loosest > suggested.suggested ? loosest - suggested.suggested : 0.05;
       min = suggested.suggested - span;
-      max = suggested.suggested + span;
+      // never looser than nonsense words get, even when the suggestion is already that far
+      max = loosest ?? suggested.suggested + span;
     }
     const low = Math.max(0, Math.min(min, value));
     const high = Math.min(2, Math.max(max, value));
@@ -333,29 +334,6 @@
             <span class="au-muted">{$t('automation_rolling_unit')}</span>
           {/if}
         </div>
-        <div class="au-looks-like">
-          <label for="{uid}-looks-like">{$t('automation_looks_like')}</label>
-          <input
-            id="{uid}-looks-like"
-            type="text"
-            class="au-text"
-            maxlength={LOOKS_LIKE_MAX}
-            placeholder={$t('automation_looks_like_placeholder')}
-            disabled={!smartSearch}
-            aria-describedby={[
-              !smartSearch && `${uid}-looks-like-off`,
-              smartSearch && nothingLooksLike && `${uid}-looks-like-nothing`,
-            ]
-              .filter(Boolean)
-              .join(' ') || undefined}
-            value={looksLike}
-            oninput={(event) => typeLooksLike(event.currentTarget.value)}
-            onchange={applyLooksLike}
-          />
-          {#if !smartSearch}
-            <p id="{uid}-looks-like-off" class="au-muted">{$t('automation_looks_like_unavailable')}</p>
-          {/if}
-        </div>
       {/if}
     {/if}
   {:else if loadFailed && card === 'which'}
@@ -439,37 +417,61 @@
         <Chip label={$t('automation_every_photo')} />
       {/if}
     </div>
-    {#if semantic}
+    <!-- FL-1970: "Looks like…" is always in view, with what it says and its closeness grouped under it -->
+    <div class="au-looks-like">
+      <label for="{uid}-looks-like">{$t('automation_looks_like')}</label>
+      <input
+        id="{uid}-looks-like"
+        type="text"
+        class="au-text"
+        maxlength={LOOKS_LIKE_MAX}
+        placeholder={$t('automation_looks_like_placeholder')}
+        disabled={!smartSearch}
+        aria-describedby={[
+          !smartSearch && `${uid}-looks-like-off`,
+          smartSearch && nothingLooksLike && `${uid}-looks-like-nothing`,
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined}
+        value={looksLike}
+        oninput={(event) => typeLooksLike(event.currentTarget.value)}
+        onchange={applyLooksLike}
+      />
       {#if !smartSearch}
-        <p class="au-warning">{$t('automation_looks_like_off_warning')}</p>
-      {:else if runsWhenAdded}
-        <p class="au-muted">{$t('automation_looks_like_added_help')}</p>
+        <p id="{uid}-looks-like-off" class="au-muted">{$t('automation_looks_like_unavailable')}</p>
       {/if}
-      {#if smartSearch && awaitingSuggestion}
-        <p class="au-muted" role="status">{$t('automation_looks_like_checking')}</p>
-      {:else if smartSearch && nothingLooksLike}
-        <p id="{uid}-looks-like-nothing" class="au-warning">{$t('automation_looks_like_nothing')}</p>
-      {/if}
-      <div class="au-closeness">
-        <label for="{uid}-closeness">{$t('automation_closeness')}</label>
-        <input
-          id="{uid}-closeness"
-          type="range"
-          min={closeness.min}
-          max={closeness.max}
-          step={closeness.step}
-          value={semantic.maxDistance}
-          aria-valuetext={closenessText}
-          aria-describedby="{uid}-closeness-ends {uid}-closeness-help"
-          onchange={(event) => setCloseness(Number(event.currentTarget.value))}
-        />
-        <div id="{uid}-closeness-ends" class="au-row spread au-muted">
-          <span>{$t('automation_closeness_closer')}</span>
-          <span>{$t('automation_closeness_looser')}</span>
+      {#if semantic}
+        {#if !smartSearch}
+          <p class="au-warning">{$t('automation_looks_like_off_warning')}</p>
+        {:else if runsWhenAdded}
+          <p class="au-muted">{$t('automation_looks_like_added_help')}</p>
+        {/if}
+        {#if smartSearch && awaitingSuggestion}
+          <p class="au-muted" role="status">{$t('automation_looks_like_checking')}</p>
+        {:else if smartSearch && nothingLooksLike}
+          <p id="{uid}-looks-like-nothing" class="au-warning">{$t('automation_looks_like_nothing')}</p>
+        {/if}
+        <div class="au-closeness">
+          <label for="{uid}-closeness">{$t('automation_closeness')}</label>
+          <input
+            id="{uid}-closeness"
+            type="range"
+            min={closeness.min}
+            max={closeness.max}
+            step={closeness.step}
+            value={semantic.maxDistance}
+            aria-valuetext={closenessText}
+            aria-describedby="{uid}-closeness-ends {uid}-closeness-help"
+            onchange={(event) => setCloseness(Number(event.currentTarget.value))}
+          />
+          <div id="{uid}-closeness-ends" class="au-row spread au-muted">
+            <span>{$t('automation_closeness_closer')}</span>
+            <span>{$t('automation_closeness_looser')}</span>
+          </div>
+          <p id="{uid}-closeness-help" class="au-muted">{$t('automation_closeness_help')}</p>
         </div>
-        <p id="{uid}-closeness-help" class="au-muted">{$t('automation_closeness_help')}</p>
-      </div>
-    {/if}
+      {/if}
+    </div>
     {@render addCondition('which')}
   </section>
 </li>

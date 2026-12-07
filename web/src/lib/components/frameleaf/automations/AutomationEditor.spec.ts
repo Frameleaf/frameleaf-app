@@ -305,11 +305,12 @@ describe('AutomationEditor', () => {
   });
 
   describe('"Looks like…" (FL-1970)', () => {
+    // the field is always shown in the card, never inside the "Add a condition" panel
     const openWhich = async (stored: WorkflowResponseDto) => {
       sdkMock.updateWorkflow.mockResolvedValue(stored);
       setup(draftFromWorkflow(stored), stored);
       const which = screen.getByRole('region', { name: 'Which photos' });
-      await fireEvent.click(await within(which).findByRole('button', { name: 'Add a condition' }));
+      await within(which).findByRole('button', { name: 'Add a condition' });
       return which;
     };
     const field = (which: HTMLElement) => within(which).getByRole('textbox', { name: en.automation_looks_like });
@@ -338,6 +339,32 @@ describe('AutomationEditor', () => {
           }),
         }),
       );
+
+    it('sits under the chips, above "Add a condition", with its closeness next to it, the panel closed', async () => {
+      suggest({ dog: { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.96 } });
+      const which = await openWhich(workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.9 } } }));
+      const add = within(which).getByRole('button', { name: 'Add a condition' });
+      expect(add).toHaveAttribute('aria-pressed', 'false');
+      const input = field(which);
+      const chip = within(which).getByText('Matches “dog”');
+      const slider = within(which).getByRole('slider', { name: en.automation_closeness });
+      const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(follows(chip, input)).toBe(true);
+      expect(follows(input, slider)).toBe(true);
+      expect(follows(slider, add)).toBe(true);
+    });
+
+    it('never lets the closeness go looser than nonsense words get, when the suggestion is that far', async () => {
+      suggest({ dog: { suggestedMaxDistance: 0.96, loosestMaxDistance: 0.96 } });
+      const which = await openWhich(workflow({ source: { filter: {} } }));
+      await fireEvent.input(field(which), { target: { value: 'dog' } });
+      await vi.waitFor(() =>
+        expect(within(which).getByRole('slider', { name: en.automation_closeness })).toHaveValue('0.96'),
+      );
+      const slider = within(which).getByRole('slider', { name: en.automation_closeness });
+      expect(Number(slider.getAttribute('max'))).toBeCloseTo(0.96);
+      expect(Number(slider.getAttribute('min'))).toBeCloseTo(0.91);
+    });
 
     it('adds what the photos look like, trimmed, as close as the library suggests', async () => {
       suggest({ 'a dog on a beach': { suggestedMaxDistance: 0.93, loosestMaxDistance: 0.96 } });
