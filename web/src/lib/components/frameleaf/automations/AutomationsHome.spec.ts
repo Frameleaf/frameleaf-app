@@ -235,7 +235,7 @@ describe('AutomationsHome', () => {
 
   it('takes the deleted automation off the list without loading the list again', async () => {
     sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused]);
-    sdkMock.deleteWorkflow.mockResolvedValue();
+    sdkMock.deleteWorkflow.mockResolvedValue(undefined);
     vi.mocked(confirmFrameleaf).mockResolvedValue(true);
     renderWithTooltips(AutomationsHome, { automation: workflow().id });
     await screen.findByLabelText(en.automation_name);
@@ -255,7 +255,7 @@ describe('AutomationsHome', () => {
     const created = workflow({ id: '00000000-0000-4000-8000-000000000070', name: 'Archive screenshots' });
     sdkMock.searchWorkflows.mockResolvedValue([paused]);
     sdkMock.createWorkflow.mockResolvedValue(created);
-    sdkMock.deleteWorkflow.mockResolvedValue();
+    sdkMock.deleteWorkflow.mockResolvedValue(undefined);
     vi.mocked(confirmFrameleaf).mockResolvedValue(true);
     plugins.pluginManager.templates = [
       {

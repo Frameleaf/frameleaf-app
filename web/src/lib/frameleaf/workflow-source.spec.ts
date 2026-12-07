@@ -31,7 +31,7 @@ describe('workflow schedule controls', () => {
     frequency: 'daily',
     time: '09:00',
     weekday: '1',
-    days: [1, 3, 5],
+    days: [1, 3, 5] as number[],
     monthDay: 1,
     month: 1,
     cron: '',
