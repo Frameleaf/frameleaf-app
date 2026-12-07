@@ -181,7 +181,7 @@
   .thumbs {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 2px;
+    gap: var(--fl-space-1);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -214,7 +214,7 @@
   }
   input {
     flex: none;
-    margin-top: 3px;
+    margin-top: var(--fl-space-1);
     accent-color: var(--fl-accent);
   }
 </style>
