@@ -318,11 +318,14 @@ export class DesktopQualificationService {
         const grant = await this.auth.authenticate(authorization, proof, `renew-qualification:${id}`, payload);
         subject += `, device ${grant.deviceId}`;
         parse(z.strictObject({}), payload);
-        const row = await this.challenges.renew(grant, id);
+        // Checked before the hour is given: a renewal that is refused leaves the qualification as it was.
+        let profile!: Awaited<ReturnType<typeof this.selected>>;
+        const row = await this.challenges.renew(grant, id, async (kept) => {
+          subject += `, ${kept.modelKey}`;
+          profile = await this.selected(kept.modelKey, kept.runtime.provider, kept.runtime.sourceRevision);
+          this.assertAccepted(kept, profile);
+        });
         if (!row) throw new UnauthorizedException('desktop_qualification_invalid');
-        subject += `, ${row.modelKey}`;
-        const profile = await this.selected(row.modelKey, row.runtime.provider, row.runtime.sourceRevision);
-        this.assertAccepted(row, profile);
         const current = (tx: Transaction<DB>) => this.assertProfileCurrent(profile, tx);
         if (profile.workload === 'clip')
           await this.activation.activate(

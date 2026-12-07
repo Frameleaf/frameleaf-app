@@ -293,7 +293,7 @@ export class DesktopWorkerRepository {
             kept.map((row) => ({
               ...row,
               sessionId: created.id,
-              runtime: sql<typeof row.runtime>`${JSON.stringify(row.runtime)}::jsonb`,
+              runtime: sql<typeof row.runtime>`${JSON.stringify(row.runtime)}::text::jsonb`,
             })),
           )
           .execute();

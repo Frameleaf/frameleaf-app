@@ -357,9 +357,20 @@ it('accepted runtime evidence stands an hour at a time, and is carried on with n
   const next = (await workers.consume(replacement!.id, replacement!.tokenHash, 1))!;
   expect(await sut.readAccepted(next, second.id)).toBeUndefined();
   // Neither the session it was made in nor another computer can carry it on.
-  expect(await sut.renew(current, second.id)).toBeUndefined();
-  expect(await sut.renew((await setup()).grant, second.id)).toBeUndefined();
-  const renewed = (await sut.renew(next, second.id))!;
+  const admit = () => {};
+  expect(await sut.renew(current, second.id, admit)).toBeUndefined();
+  expect(await sut.renew((await setup()).grant, second.id, admit)).toBeUndefined();
+  // A refused renewal leaves the row as it was.
+  const before = await sut.renew(next, second.id, admit);
+  await expect(
+    sut.renew(next, second.id, () => {
+      throw new Error('refused');
+    }),
+  ).rejects.toThrow('refused');
+  const renewed = (await sut.renew(next, second.id, admit))!;
+  expect(new Date(renewed.createdAt).getTime()).toBeGreaterThanOrEqual(new Date(before!.createdAt).getTime());
+  expect(renewed.runtime).toEqual(before!.runtime);
+  expect(typeof renewed.runtime).toBe('object');
   expect(renewed).toMatchObject({ id: second.id, sessionId: replacement!.id, modelKey: profile.modelKey });
   expect(new Date(renewed.expiresAt).getTime() - new Date(renewed.createdAt).getTime()).toBe(3_600_000);
   expect(new Date(renewed.expiresAt).getTime()).toBeGreaterThan(Date.now());

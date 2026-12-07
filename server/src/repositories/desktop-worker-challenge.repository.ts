@@ -155,23 +155,38 @@ export class DesktopWorkerChallengeRepository {
    * before the computer says it is still there, not how long the evidence is good for. One that has lapsed
    * (the computer was off) is carried on the same way; one that was withdrawn is gone and is not found.
    */
-  renew(grant: DesktopWorkerGrant, id: string) {
+  renew(
+    grant: DesktopWorkerGrant,
+    id: string,
+    admit: (row: Selectable<DesktopQualificationTables['desktop_worker_qualification']>) => void | Promise<void>,
+  ) {
     z.uuidv4()
       .refine((value) => value === value.toLowerCase())
       .parse(id);
     return this.db.transaction().execute(async (db) => {
       if (!(await lockDesktopWorker(db, grant))) return;
-      return db
-        .updateTable('desktop_worker_qualification')
-        .set({
-          createdAt: sql<Date>`clock_timestamp()`,
-          expiresAt: sql<Date>`clock_timestamp() + interval '1 hour'`,
-        })
+      const row = await db
+        .selectFrom('desktop_worker_qualification')
+        .selectAll()
         .where('id', '=', id)
         .where('deviceId', '=', grant.deviceId)
         .where('sessionId', '=', grant.sessionId)
         .where('authorizationEpoch', '=', grant.authorizationEpoch)
-        .returningAll()
+        .forUpdate()
+        .executeTakeFirst();
+      if (!row) return;
+      // A renewal that is refused throws here and leaves the row as it was.
+      await admit(row);
+      // One reading of the clock for both: the table allows no more than an hour between them.
+      return db
+        .updateTable('desktop_worker_qualification')
+        .from(sql<{ now: Date }>`(select clock_timestamp() as now)`.as('clock'))
+        .set({
+          createdAt: sql<Date>`clock.now`,
+          expiresAt: sql<Date>`clock.now + interval '1 hour'`,
+        })
+        .where('id', '=', id)
+        .returningAll('desktop_worker_qualification')
         .executeTakeFirst();
     });
   }
