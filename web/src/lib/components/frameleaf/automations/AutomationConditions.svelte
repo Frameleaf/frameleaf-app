@@ -45,6 +45,8 @@
     retrying = false,
     smartSearch = true,
     suggestion = null,
+    checking = false,
+    adoptStoredWords = false,
     onRetry,
     onChange,
   }: {
@@ -60,6 +62,13 @@
     smartSearch?: boolean;
     /** FL-1970: the closeness the preview suggests for typed words, with the words it was asked for. */
     suggestion?: { query: string; suggested?: number; loosest?: number } | null;
+    /** FL-1970: the preview is asking the server now. */
+    checking?: boolean;
+    /**
+     * FL-1970: the draft is not stored yet (a search saved as an automation, an imported file): typed words
+     * still at the fallback closeness take the suggestion. A stored automation keeps its closeness.
+     */
+    adoptStoredWords?: boolean;
     onRetry?: () => void;
     onChange: (draft: WorkflowDraft) => void;
   } = $props();
@@ -98,16 +107,24 @@
 
   /**
    * FL-1970: "Looks like…": the words are the condition. New or changed words start at the strict
-   * fallback closeness, and take the library's suggestion when the preview brings it (as a search saved
-   * as an automation does); a closeness set by hand is kept while the words stay. Clearing the words
-   * removes the condition. A similar-photo condition stays until it is removed or words replace it. The
-   * words reach the draft after a pause in typing, so the preview is not asked at every key.
+   * fallback closeness, and take the library's suggestion when the preview brings it; so do the words of
+   * a draft not stored yet that is still at the fallback (a search saved as an automation). A closeness
+   * set by hand is kept. Clearing the words removes the condition. A similar-photo condition stays until
+   * it is removed or words replace it. The words reach the draft after a pause in typing, so the preview
+   * is not asked at every key.
    */
   const LOOKS_LIKE_MAX = 200;
   const LOOKS_LIKE_PAUSE_MS = 300;
   // svelte-ignore state_referenced_locally
   let looksLike = $state(draft.source?.semantic?.query ?? '');
   let looksLikeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The words that take the next suggestion for them; none once it came, or the closeness was set by hand. */
+  // svelte-ignore state_referenced_locally
+  let adoptFor = $state<string | null>(
+    adoptStoredWords && draft.source?.semantic?.maxDistance === LOOKS_LIKE_FALLBACK_DISTANCE
+      ? (draft.source.semantic.query ?? null)
+      : null,
+  );
   const applyLooksLike = () => {
     clearTimeout(looksLikeTimer);
     looksLikeTimer = undefined;
@@ -122,6 +139,7 @@
     } else {
       delete source.semantic;
     }
+    adoptFor = query || null;
     onChange({ ...draft, source });
   };
   const typeLooksLike = (value: string) => {
@@ -139,6 +157,7 @@
   onDestroy(() => clearTimeout(looksLikeTimer));
 
   const setCloseness = (maxDistance: number) => {
+    adoptFor = null;
     const source = cloneJson(draft.source ?? { filter: {} });
     if (source.semantic) {
       source.semantic.maxDistance = maxDistance;
@@ -147,19 +166,13 @@
   };
   /** The suggestion for the words in the draft now; one for words since changed is not theirs. */
   const suggested = $derived(semantic?.query && suggestion?.query === semantic.query ? suggestion : null);
-  const awaitingSuggestion = $derived(
-    !!semantic?.query && semantic.maxDistance === LOOKS_LIKE_FALLBACK_DISTANCE && !suggested,
-  );
+  const awaitingSuggestion = $derived(!!adoptFor && adoptFor === semantic?.query && checking);
   const nothingLooksLike = $derived(!!suggested && suggested.suggested === undefined);
-  // a closeness still at the fallback takes the suggestion; one set by hand is never moved
+  // the words waiting for a suggestion take it once, whatever it says
   $effect(() => {
-    const value = suggested?.suggested;
-    if (
-      value !== undefined &&
-      value !== LOOKS_LIKE_FALLBACK_DISTANCE &&
-      semantic?.maxDistance === LOOKS_LIKE_FALLBACK_DISTANCE
-    ) {
-      untrack(() => setCloseness(value));
+    if (adoptFor && suggested && suggested.query === adoptFor) {
+      const value = suggested.suggested;
+      untrack(() => (value === undefined ? (adoptFor = null) : setCloseness(value)));
     }
   });
   /**
@@ -177,8 +190,16 @@
       min = suggested.suggested - span;
       max = suggested.suggested + span;
     }
-    return { min: Math.max(0, Math.min(min, value)), max: Math.min(2, Math.max(max, value)) };
+    const low = Math.max(0, Math.min(min, value));
+    const high = Math.min(2, Math.max(max, value));
+    return { min: low, max: high, step: (high - low) / 100 || 0.01 };
   });
+  /** Where the closeness sits, said in words: the end it is nearer. */
+  const closenessText = $derived(
+    (semantic?.maxDistance ?? 0) - closeness.min <= (closeness.max - closeness.min) / 2
+      ? $t('automation_closeness_closer')
+      : $t('automation_closeness_looser'),
+  );
 
   // a person, album or tag condition is named, never shown by its id
   $effect(() => {
@@ -314,7 +335,12 @@
             maxlength={LOOKS_LIKE_MAX}
             placeholder={$t('automation_looks_like_placeholder')}
             disabled={!smartSearch}
-            aria-describedby={smartSearch ? undefined : `${uid}-looks-like-off`}
+            aria-describedby={[
+              !smartSearch && `${uid}-looks-like-off`,
+              smartSearch && nothingLooksLike && `${uid}-looks-like-nothing`,
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined}
             value={looksLike}
             oninput={(event) => typeLooksLike(event.currentTarget.value)}
             onchange={applyLooksLike}
@@ -415,7 +441,7 @@
       {#if smartSearch && awaitingSuggestion}
         <p class="au-muted" role="status">{$t('automation_looks_like_checking')}</p>
       {:else if smartSearch && nothingLooksLike}
-        <p class="au-warning">{$t('automation_looks_like_nothing')}</p>
+        <p id="{uid}-looks-like-nothing" class="au-warning">{$t('automation_looks_like_nothing')}</p>
       {/if}
       <div class="au-closeness">
         <label for="{uid}-closeness">{$t('automation_closeness')}</label>
@@ -424,8 +450,9 @@
           type="range"
           min={closeness.min}
           max={closeness.max}
-          step="any"
+          step={closeness.step}
           value={semantic.maxDistance}
+          aria-valuetext={closenessText}
           aria-describedby="{uid}-closeness-ends {uid}-closeness-help"
           onchange={(event) => setCloseness(Number(event.currentTarget.value))}
         />

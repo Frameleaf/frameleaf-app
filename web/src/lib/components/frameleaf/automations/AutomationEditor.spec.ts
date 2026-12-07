@@ -394,10 +394,75 @@ describe('AutomationEditor', () => {
       suggest({});
       const which = await openWhich(workflow({ source: { filter: {} } }));
       await fireEvent.input(field(which), { target: { value: 'a giraffe' } });
-      expect(await within(which).findByText(en.automation_looks_like_nothing)).toBeInTheDocument();
+      const nothing = await within(which).findByText(en.automation_looks_like_nothing);
       expect(within(which).queryByText(en.automation_looks_like_checking)).toBeNull();
+      // the field says it too
+      expect(field(which).getAttribute('aria-describedby')?.split(' ')).toContain(nothing.id);
 
       expect((await savedSource())?.semantic).toEqual({ query: 'a giraffe', maxDistance: 0.4 });
+    });
+
+    it('opens a stored automation at 0.4 as it is: nothing unsaved, and Run once still works', async () => {
+      suggest({ dog: { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.96 } });
+      sdkMock.getWorkflowCapabilities.mockResolvedValue({
+        timezone: 'UTC',
+        sourceFilters: true,
+        batchRuns: true,
+      } as never);
+      sdkMock.getWorkflowLogs.mockResolvedValue([]);
+      sdkMock.getWorkflowBatches.mockResolvedValue([]);
+      const stored = workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.4 } } });
+      const onDirtyChange = vi.fn();
+      renderWithTooltips(AutomationEditor, {
+        workflow: stored,
+        draft: draftFromWorkflow(stored),
+        onSaved: vi.fn(),
+        onBack: vi.fn(),
+        onDirtyChange,
+      });
+      await previewAsked('dog');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(screen.getByRole('slider', { name: en.automation_closeness })).toHaveValue('0.4');
+      expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+      await fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+      expect(await screen.findByRole('button', { name: en.automation_run_once })).toBeEnabled();
+    });
+
+    it('keeps a closeness set by hand before the suggestion arrives', async () => {
+      suggest({ 'a cat': { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.96 } });
+      const which = await openWhich(workflow({ source: { filter: {} } }));
+      await fireEvent.input(field(which), { target: { value: 'a cat' } });
+      await fireEvent.change(field(which));
+      await fireEvent.change(within(which).getByRole('slider', { name: en.automation_closeness }), {
+        target: { value: '0.5' },
+      });
+      await previewAsked('a cat');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect((await savedSource())?.semantic).toEqual({ query: 'a cat', maxDistance: 0.5 });
+    });
+
+    it('stops saying it is checking when the preview fails', async () => {
+      sdkMock.previewWorkflow.mockRejectedValue(new Error('offline'));
+      const which = await openWhich(workflow({ source: { filter: {} } }));
+      await fireEvent.input(field(which), { target: { value: 'a cat' } });
+      expect(await within(which).findByText(en.automation_looks_like_checking)).toBeInTheDocument();
+      expect(await screen.findByText(en.automation_preview_failed)).toBeInTheDocument();
+      expect(within(which).queryByText(en.automation_looks_like_checking)).toBeNull();
+    });
+
+    it('names where the closeness sits in words, in a hundred steps', async () => {
+      suggest({ dog: { suggestedMaxDistance: 0.92, loosestMaxDistance: 0.96 } });
+      const which = await openWhich(
+        workflow({ source: { filter: {}, semantic: { query: 'dog', maxDistance: 0.95 } } }),
+      );
+      await previewAsked('dog');
+      const slider = within(which).getByRole('slider', { name: en.automation_closeness });
+      await vi.waitFor(() => expect(Number(slider.getAttribute('step'))).toBeCloseTo(0.0008));
+      expect(slider).toHaveAttribute('aria-valuetext', en.automation_closeness_looser);
+      await fireEvent.change(slider, { target: { value: '0.89' } });
+      await vi.waitFor(() => expect(slider).toHaveAttribute('aria-valuetext', en.automation_closeness_closer));
     });
 
     it('asks for the suggestion when a search saved as an automation is opened', async () => {
@@ -662,10 +727,16 @@ describe('AutomationEditor', () => {
       expect(sdkMock.runWorkflow).not.toHaveBeenCalled();
     });
 
-    it('is not offered while a step cannot run', () => {
-      const stored = workflow({ enabled: false, steps: [step('gone#thing', { a: 1 }, 2)] });
+    it('is not offered while a problem stops a save', () => {
+      const stored = workflow({ enabled: false, trigger: 'AssetChanged' as WorkflowTrigger });
       setup(draftFromWorkflow(stored), stored);
       expect(screen.queryByRole('checkbox', { name: 'Also run on photos already in my library' })).toBeNull();
+    });
+
+    it('is offered beside a step that is not installed, which does not stop a save', () => {
+      const stored = workflow({ enabled: false, steps: [step('gone#thing', { a: 1 }, 2)] });
+      setup(draftFromWorkflow(stored), stored);
+      expect(tick()).toBeInTheDocument();
     });
 
     it('confirms with the match count before an archive action is saved and run', async () => {

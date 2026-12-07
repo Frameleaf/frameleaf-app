@@ -88,6 +88,7 @@
   let match = $state<{ count: number; partial: boolean } | null>(null);
   /** FL-1970: the closeness the preview suggests for the draft's typed words. */
   let suggestion = $state<{ query: string; suggested?: number; loosest?: number } | null>(null);
+  let checking = $state(false);
   let capabilities = $state<WorkflowCapabilitiesDto | null>(null);
   let capabilitiesFailed = $state(false);
   let capabilitiesLoading = $state(false);
@@ -156,10 +157,10 @@
 
   /**
    * FL-1970: on or off, a saved automation can run once on the library; one that is off stays off. One an
-   * event starts has no photos to run on, and one with a problem (a step not installed included, which the
-   * server refuses to run) cannot run.
+   * event starts has no photos to run on, and one with a problem that stops a save is not offered. A step
+   * that is not installed does not stop a save; the server then refuses the run and says why.
    */
-  const libraryRunHidden = $derived(isEvent || problems.length > 0);
+  const libraryRunHidden = $derived(isEvent || blocking.length > 0);
   const runsOnLibrary = $derived(backfill && !libraryRunHidden);
   // the checkbox is hidden then; it must not come back ticked
   $effect(() => {
@@ -398,6 +399,8 @@
             retrying={capabilitiesLoading}
             {smartSearch}
             {suggestion}
+            {checking}
+            adoptStoredWords={!workflow}
             onRetry={loadCapabilities}
             onChange={update}
           />
@@ -421,6 +424,7 @@
           bind:backfill
           bind:match
           bind:suggestion
+          bind:checking
         />
       </aside>
     </div>

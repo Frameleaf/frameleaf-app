@@ -29,6 +29,7 @@
     backfill = $bindable(false),
     match = $bindable(null),
     suggestion = $bindable(null),
+    checking = $bindable(false),
   }: {
     draft: WorkflowDraft;
     methods: PluginMethodResponseDto[];
@@ -49,11 +50,16 @@
      * with the words it was asked for; no `suggested` when nothing looks like them.
      */
     suggestion?: { query: string; suggested?: number; loosest?: number } | null;
+    /** FL-1970: a preview request is waiting or on its way; false once it answered, failed or is paused. */
+    checking?: boolean;
   } = $props();
 
   const DEBOUNCE_MS = 400;
   let result = $state<WorkflowPreviewResponseDto | null>(null);
   let loading = $state(false);
+  $effect(() => {
+    checking = loading;
+  });
   let failed = $state(false);
   let attempt = $state(0);
   let generation = 0;
