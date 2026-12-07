@@ -243,6 +243,20 @@ describe('Library care inside a run', () => {
     ]);
   });
 
+  it('keeps the move that owes previews when a move for another reason is already waiting (FL-1985)', async () => {
+    await jobs.queue({ name: JobName.StorageTemplateMigrationSingle, data: { id: assetId, source: 'sidecar-write' } });
+    await jobs.queue({ name: JobName.StorageTemplateMigrationSingle, data: { id: assetId, source: 'upload' } });
+
+    const moves = await live(JobName.StorageTemplateMigrationSingle);
+    expect(moves.map(({ data }) => data)).toEqual(
+      expect.arrayContaining([
+        { id: assetId, source: 'sidecar-write' },
+        { id: assetId, source: 'upload' },
+      ]),
+    );
+    expect(moves).toHaveLength(2);
+  });
+
   it('gets a photo whose preview failed but whose file opens its previews made again (F1)', async () => {
     const { sut, asset, repository, integrity } = setup();
     await writeFile(asset.originalPath, 'a photo that opens');
