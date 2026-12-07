@@ -122,6 +122,19 @@ describe('core plugin manifest', () => {
     }
   });
 
+  it('never says "asset" in anything a person reads', () => {
+    const visible: string[] = [];
+    const collect = (value: unknown, key?: string) => {
+      if (typeof value === 'string' && key && ['title', 'description', 'label'].includes(key)) visible.push(value);
+      else if (value && typeof value === 'object') {
+        for (const [childKey, child] of Object.entries(value)) collect(child, Array.isArray(value) ? key : childKey);
+      }
+    };
+    collect(raw.methods);
+    collect(raw.templates);
+    expect(visible.filter((text) => /\basset/i.test(text))).toEqual([]);
+  });
+
   it('gives every template a unique name', () => {
     const names = raw.templates.map(({ name }) => name);
     expect(new Set(names).size).toBe(names.length);
@@ -156,6 +169,18 @@ describe('core plugin manifest', () => {
     it('only uses methods this manifest has', () => {
       for (const step of template.steps) {
         expect(methods.has(step.method), step.method).toBe(true);
+      }
+    });
+
+    it('says what it does, not only which photos', () => {
+      const description = (template as Template & { description: string }).description;
+      // a description that states only the condition reads "Taken with…", "Pictures…", "Video…"
+      expect(description).toMatch(/^(Adds|Archives|Marks|Sends|Every) /);
+      for (const step of template.steps) {
+        const albumName = step.config?.albumName;
+        if (typeof albumName === 'string' && albumName !== '') {
+          expect(description).toContain(`an album called ${albumName}`);
+        }
       }
     });
 
