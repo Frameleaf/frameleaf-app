@@ -1748,7 +1748,12 @@ export class ICloudSyncService {
           throw new LocalEffectsPendingError();
         }
       }
+      // FL-1983: an outbox written before 1.3.7 holds thumbnails beside metadata; metadata queues them after the move
+      const withMetadata = committed.pendingJobs.some((job) => job.name === JobName.AssetExtractMetadata);
       for (const job of committed.pendingJobs) {
+        if (withMetadata && job.name === JobName.AssetGenerateThumbnails) {
+          continue;
+        }
         if (job.name === JobName.AssetExtractMetadata || job.name === JobName.AssetGenerateThumbnails) {
           const data: IEntityJob = { id: job.data.id };
           if (job.data.source === 'upload') {

@@ -836,12 +836,12 @@ export class MediaRecoveryRepository {
         if (edit) {
           await editAuthority.published(trx, input.ownerId, edit, assetId, !target.updateId);
         }
+        // FL-1983: metadata only. Its storage template step moves the file out of staging and then queues the
+        // thumbnails, which queue the video encode, so every later step reads the library path. A thumbnail job
+        // queued beside it queued the encode too, on the staging path the move was about to take away.
         const pendingJobs = reused
           ? []
-          : [
-              { name: JobName.AssetExtractMetadata, data: { id: assetId, source: 'upload' } },
-              { name: JobName.AssetGenerateThumbnails, data: { id: assetId, source: 'upload' } },
-            ];
+          : [{ name: JobName.AssetExtractMetadata, data: { id: assetId, source: 'upload' } }];
         await sql`UPDATE public.icloud_resource SET status = 'committed', "assetId" = ${assetId}::uuid,
         path = ${promotedPath}, verification = ${JSON.stringify(scheduledAuthority ? { ...resource.verification, auditFreshDownload: input.scheduled!.receipt } : {})}::text::jsonb || ${JSON.stringify(
           {
