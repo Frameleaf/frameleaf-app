@@ -434,6 +434,30 @@ describe(AssetService.name, () => {
       });
     });
 
+    it('does not list a Live Photo video that another still keeps in Photos (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset: motion } = await ctx.newAsset({
+        ownerId: user.id,
+        libraryScope: LibraryScope.Both,
+        visibility: AssetVisibility.Hidden,
+      });
+      const both = { ownerId: user.id, libraryScope: LibraryScope.Both, livePhotoVideoId: motion.id };
+      const { asset: first } = await ctx.newAsset(both);
+      const { asset: second } = await ctx.newAsset(both);
+
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [first.id, motion.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [first.id] });
+      const assets = ctx.get(AssetRepository);
+      await expect(assets.getById(motion.id)).resolves.toMatchObject({ libraryScope: LibraryScope.Both });
+      await expect(assets.getById(second.id)).resolves.toMatchObject({ libraryScope: LibraryScope.Both });
+    });
+
     it('takes an item that joined Boards mid-request out of Photos and says so (FL-1986)', async () => {
       const { sut, ctx } = setup();
       ctx.getMock(JobRepository).queue.mockResolvedValue();

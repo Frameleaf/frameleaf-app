@@ -145,7 +145,7 @@ const UpdateAssetSchema = UpdateAssetBaseSchema.extend({
 const AssetBulkDeleteSchema = BulkIdsSchema.extend({
   force: z.boolean().optional().describe('Force delete even if in use'),
   libraryScope: LibraryViewScopeSchema.optional().describe(
-    'Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash, and one that is already only in Boards is left alone',
+    'Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash, and one that is already only in Boards is left alone. A Live Photo video named without its still is left where it is and is not listed',
   ),
 }).meta({ id: 'AssetBulkDeleteDto' });
 

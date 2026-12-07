@@ -1591,8 +1591,7 @@ export class AssetService extends BaseService {
       const own = (await this.assetRepository.getByIds(ids)).filter((asset) => asset.ownerId === auth.user.id);
       // a Live Photo video follows its still: named on its own it is left where it is, never split from the still
       const paired = new Set(await this.assetRepository.getLivePhotoVideoIds(ids));
-      const follows = (asset: (typeof own)[number]) =>
-        paired.has(asset.id) || asset.visibility === AssetVisibility.Hidden;
+      const follows = (asset: { id: string }) => paired.has(asset.id);
       const shared = own
         .filter((asset) => asset.libraryScope === LibraryScope.Both && !follows(asset))
         .map(({ id }) => id);
@@ -1624,8 +1623,14 @@ export class AssetService extends BaseService {
       const movedLate =
         late.length > 0 ? await this.assetRepository.setLibraryScope(late, auth.user.id, LibraryScope.Design) : [];
       if (movedLate.length > 0) await this.afterLibraryScopeChange(movedLate, auth.user.id);
-      // only what this request took out of Photos: Undo puts these back, and must not pull a Boards-only item in
-      const taken = new Set([...shared, ...moved, ...late, ...movedLate]);
+      // only what this request took out of Photos: Undo puts these back, and must not pull a Boards-only item in.
+      // A video that another still keeps in Photos was covered by the move but did not leave, so it is not listed.
+      const covered = [...new Set([...shared, ...moved, ...late, ...movedLate])];
+      const taken = new Set(
+        (covered.length > 0 ? await this.assetRepository.getByIds(covered) : [])
+          .filter((asset) => asset.libraryScope === LibraryScope.Design)
+          .map(({ id }) => id),
+      );
       return { keptInBoards: ids.filter((id) => taken.has(id)) };
     }
     if (force) {

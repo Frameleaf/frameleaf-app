@@ -312,6 +312,7 @@
         <Switch
           label={$t('frameleaf_prefs_look_boards_in_photos')}
           checked={albums.draft['boards.showInPhotos']}
+          held={albums.saving}
           onChange={(value) => albums.set('boards.showInPhotos', value)}
         />
       </Row>

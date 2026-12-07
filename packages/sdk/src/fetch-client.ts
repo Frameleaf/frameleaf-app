@@ -4538,7 +4538,7 @@ export type BestPhotosResponse = {
     sidebarWeb: boolean;
 };
 export type BoardsResponse = {
-    /** Whether Boards albums, and the photos, videos and audio in them, also show in Photos. Fonts and other non-media files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
+    /** Whether Boards albums, and the photos and videos in them, also show in Photos. Fonts, audio and other files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
     showInPhotos: boolean;
 };
 export type CastResponse = {
@@ -4821,7 +4821,7 @@ export type BestPhotosUpdate = {
     sidebarWeb?: boolean;
 };
 export type BoardsUpdate = {
-    /** Whether Boards albums, and the photos, videos and audio in them, also show in Photos. Fonts and other non-media files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
+    /** Whether Boards albums, and the photos and videos in them, also show in Photos. Fonts, audio and other files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
     showInPhotos?: boolean;
 };
 export type CastUpdate = {
@@ -7078,7 +7078,7 @@ export type AssetBulkDeleteDto = {
     force?: boolean;
     /** IDs to process */
     ids: string[];
-    /** Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash, and one that is already only in Boards is left alone */
+    /** Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash, and one that is already only in Boards is left alone. A Live Photo video named without its still is left where it is and is not listed */
     libraryScope?: LibraryViewScope;
 };
 export type AssetBulkDeleteResponseDto = {
