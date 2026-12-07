@@ -606,6 +606,43 @@ export class SearchRepository {
     return unrelated === null || Number(count) < UNRELATED_DISTANCE_MIN_SAMPLE ? null : Number(unrelated);
   }
 
+  /**
+   * FL-1970: how close the nearest photo of the person's library looks to a search, over the same
+   * photos `getUnrelatedSearchDistance` measures. Null when none has an embedding. The index returns
+   * its nearest few slightly out of order, so the closest of them is taken.
+   */
+  @GenerateSql({ params: [DummyValue.VECTOR, [DummyValue.UUID]] })
+  getNearestSearchDistance(
+    embedding: string,
+    userIds: string[],
+    libraryScope: LibraryViewScope = LibraryScope.Personal,
+  ): Promise<number | null> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`set local hnsw.ef_search = 100`.execute(trx);
+      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
+      const distance = sql<number>`(smart_search.embedding <=> ${embedding})`;
+      const { nearest } = await trx
+        .with(
+          (cte) => cte('nearest').materialized(),
+          (qb) =>
+            qb
+              .selectFrom('asset')
+              .innerJoin('smart_search', 'smart_search.assetId', 'asset.id')
+              .select(distance.as('distance'))
+              .where('asset.ownerId', '=', anyUuid(userIds))
+              .where('asset.deletedAt', 'is', null)
+              .where(isTimelineVisible('asset'))
+              .where(libraryScopePredicate(libraryScope))
+              .orderBy(distance)
+              .limit(10),
+        )
+        .selectFrom('nearest')
+        .select(sql<number | null>`min(distance)`.as('nearest'))
+        .executeTakeFirstOrThrow();
+      return nearest === null ? null : Number(nearest);
+    });
+  }
+
   @GenerateSql({
     params: [DummyValue.UUID],
   })

@@ -96,9 +96,10 @@ test.describe('Navigation and Settings regroup (FL-1806)', () => {
         .getByRole('button', { name: 'Import', exact: true }),
     ).toHaveAttribute('aria-current', 'page');
 
+    // FL-1969: Workflows became Automations, a page of its own.
     await page.goto('/workflows');
-    await expect(page).toHaveURL(/area=utilities&section=workflows/);
-    await expect(railLink(page, 'Library care')).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(/\/automations$/);
+    await expect(railLink(page, 'Automations')).toHaveAttribute('aria-current', 'page');
   });
 
   test('Clients is always in the top bar', async ({ page }) => {
@@ -120,7 +121,7 @@ test.describe('One Library care page (FL-1807)', () => {
       await expect(page.getByRole('region', { name: group })).toBeVisible();
     }
     await expect(page.getByRole('region', { name: 'Tools' })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Automate' }).getByText('Workflows')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Automate' }).getByText('Automations')).toBeVisible();
   });
 
   test('the old Tools directory opens Library care', async ({ page }) => {

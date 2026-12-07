@@ -75,10 +75,16 @@ describe('Frameleaf rail destinations', () => {
     );
   });
 
-  it('ends with Library care, Trash, Settings and Support in the footer; Import is in Settings', () => {
+  it('ends with Library care, Automations, Trash, Settings and Support in the footer; Import is in Settings', () => {
     const footer = buildRailSections(allCapabilities()).find((section) => section.id === 'footer');
 
-    expect(footer?.destinations.map(({ id }) => id)).toEqual(['libraryCare', 'trash', 'settings', 'support']);
+    expect(footer?.destinations.map(({ id }) => id)).toEqual([
+      'libraryCare',
+      'automations',
+      'trash',
+      'settings',
+      'support',
+    ]);
     expect(find({ ...allCapabilities(), trash: false }, 'trash')).toBeUndefined();
   });
 
@@ -181,6 +187,7 @@ describe('Frameleaf rail destinations', () => {
       'allAlbums',
       'allShared',
       'libraryCare',
+      'automations',
       'settings',
       'support',
     ]);
@@ -229,7 +236,6 @@ describe('Frameleaf rail destinations', () => {
     expect(active(Route.duplicatesUtility())).toEqual(['libraryCare']);
     expect(active(Route.libraryCare())).toEqual(['libraryCare']);
     expect(active(commandCenterUrl('care', 'repair'))).toEqual(['libraryCare']);
-    expect(active(Route.workflows())).toEqual(['libraryCare']);
     // FL-1886: Import is part of Settings again, with iCloud Photos and the phone apps (FL-1808).
     expect(active(Route.importPlace())).toEqual(['settings']);
     expect(active(Route.icloudSyncUtility())).toEqual(['settings']);
@@ -240,6 +246,20 @@ describe('Frameleaf rail destinations', () => {
     expect(active(commandCenterUrl('preferences'))).toEqual(['settings']);
   });
 
+  it('opens Automations from the rail and keeps it current on the page and an open automation (FL-1969)', () => {
+    const automations = find(allCapabilities(), 'automations')!;
+    expect(automations).toMatchObject({ labelKey: 'automation_title', href: '/automations' });
+
+    const destinations = flatten(allCapabilities());
+    const active = (url: string) =>
+      destinations.filter((item) => isDestinationCurrent(url, item)).map((item) => item.id);
+    expect(active(Route.automations())).toEqual(['automations']);
+    expect(active(Route.automations({ automation: 'abc' }))).toEqual(['automations']);
+    // the old Workflows addresses open the Automations page
+    expect(Route.workflows()).toBe('/automations');
+    expect(active(Route.viewWorkflow({ id: 'abc' }))).toEqual(['automations']);
+  });
+
   it('leaves an album page to its tree item instead of All albums', () => {
     const allAlbums = find(allCapabilities(), 'allAlbums')!;
 
@@ -247,7 +267,7 @@ describe('Frameleaf rail destinations', () => {
     expect(isDestinationCurrent(Route.viewAlbum({ id: 'album-id' }), allAlbums)).toBe(false);
   });
 
-  it('keeps Studio, Activity, Clients, RAW support and Workflows out of the rail', () => {
+  it('keeps Studio, Activity, Clients and RAW support out of the rail', () => {
     const hrefs = flatten(allCapabilities()).map((destination) => destination.href);
 
     for (const href of [
@@ -256,7 +276,6 @@ describe('Frameleaf rail destinations', () => {
       Route.activity(),
       Route.photography(),
       Route.rawSupport(),
-      Route.workflows(),
       Route.pets(),
       Route.map(),
     ]) {
@@ -369,7 +388,7 @@ describe('Frameleaf primary destinations', () => {
       Route.sharedLinks(),
       Route.viewPartner({ id: 'partner-id' }),
       Route.buy(),
-      Route.workflows(),
+      Route.automations(),
       Route.trash(),
       Route.utilities(),
     ]) {

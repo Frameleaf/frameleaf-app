@@ -10,6 +10,7 @@
   let {
     variant = 'default',
     type = 'button',
+    form,
     disabled = false,
     pressed,
     label,
@@ -19,6 +20,8 @@
   }: {
     variant?: 'default' | 'primary' | 'quiet' | 'danger';
     type?: 'button' | 'submit' | 'reset';
+    /** The id of the form a submit button outside it belongs to (a dialog's footer). */
+    form?: string;
     disabled?: boolean;
     /** Sets aria-pressed for a two-state action; leave undefined for a plain action. */
     pressed?: boolean;
@@ -33,6 +36,7 @@
 
 <button
   {type}
+  {form}
   {disabled}
   class="fl-control {variant}"
   aria-pressed={pressed}

@@ -1655,7 +1655,11 @@ export class JobRepository {
         };
       }
       case JobName.StorageTemplateMigrationSingle: {
-        return { jobId: item.data.id };
+        // FL-1985: a move that owes the file's previews afterwards (`JobService.onDone`) has a key of its own. Keyed
+        // by the asset alone, a move already waiting for another reason (a sidecar write) kept its own data and the
+        // previews were never queued. Both run, one after the other; the second finds the file in place.
+        const owesPreviews = item.data.source === 'upload' || item.data.source === 'copy';
+        return { jobId: owesPreviews ? `${item.data.id}/previews` : item.data.id };
       }
       case JobName.MediaHealthFixAsset: {
         // FL-1337: one fix per photo at a time, so the feeds of one photo collapse while it is queued or

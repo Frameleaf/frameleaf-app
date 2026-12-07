@@ -224,10 +224,11 @@
   };
 
   const automate = async () => {
-    const params = new URLSearchParams({ workflowQuery: JSON.stringify(query), workflowName: name.trim() });
     open = false;
     onSaved?.('search', true);
-    await goto(`${Route.workflows()}&${params}`);
+    await goto(
+      Route.automations({ automation: 'new', workflowQuery: JSON.stringify(query), workflowName: name.trim() }),
+    );
   };
 
   const saveSearch = async () => {

@@ -1,0 +1,637 @@
+<script lang="ts">
+  /**
+   * The Automations page (FL-1969, prototype Automations.jsx `Home`): a person's automations, each with
+   * what it does, whether it is on, and a switch; a new one, an import, or a template; and the Simple
+   * editor in place of the list for the one that is open. The open automation is in the address
+   * (`?automation=<id>`, or `new`), so a link or the browser's Back opens and closes it.
+   *
+   * A template (FL-1970) opens as an unsaved new automation that is off, like an import: nothing is
+   * made until the person saves. One with blanks asks for them first; Cancel makes nothing.
+   */
+  import AutomationBlanks from './AutomationBlanks.svelte';
+  import AutomationEditor from './AutomationEditor.svelte';
+  import AutomationTemplates from './AutomationTemplates.svelte';
+  import { beforeNavigate, goto } from '$app/navigation';
+  import Button from '$lib/components/frameleaf/Button.svelte';
+  import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
+  import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
+  import Menu from '$lib/components/frameleaf/Menu.svelte';
+  import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
+  import Toggle from '$lib/components/frameleaf/Toggle.svelte';
+  import { emptyDiscoveryQuery, parseDiscoveryQueryText } from '$lib/components/discovery/query';
+  import {
+    automationSummary,
+    availableTemplates,
+    libraryRunConfirmation,
+    draftFromTemplate,
+    templateText,
+  } from '$lib/frameleaf/automations';
+  import '$lib/frameleaf/automations.css';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
+  import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
+  import {
+    draftFromWorkflow,
+    emptyDraft,
+    exportDocument,
+    exportFileName,
+    importWorkflowFile,
+    workflowIssueMessage,
+    workflowProblems,
+    type WorkflowDraft,
+  } from '$lib/frameleaf/workflows';
+  import { pluginManager } from '$lib/managers/plugin-manager.svelte';
+  import { Route } from '$lib/route';
+  import { downloadJson } from '$lib/utils';
+  import { getServerErrorMessage } from '$lib/utils/handle-error';
+  import {
+    getWorkflowForShare,
+    runWorkflow,
+    searchWorkflows,
+    updateWorkflow,
+    type PluginTemplateResponseDto,
+    type WorkflowResponseDto,
+  } from '@frameleaf/sdk';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiDotsHorizontal, mdiPlus, mdiRobotOutline } from '@mdi/js';
+  import { onMount, untrack } from 'svelte';
+  import { locale, t } from 'svelte-i18n';
+
+  let {
+    automation,
+    template,
+    workflowQuery,
+    workflowName,
+    workflowAlbum,
+  }: {
+    /** The open automation's id, or `new`; none shows the list. */
+    automation?: string;
+    /** With `new`: the template to start from. */
+    template?: string;
+    /** With `new`: a search (as JSON) to copy into the automation, and its name. */
+    workflowQuery?: string;
+    workflowName?: string;
+    /** With `new`: an album the automation adds matching photos to. */
+    workflowAlbum?: string;
+  } = $props();
+
+  let workflows = $state<WorkflowResponseDto[]>([]);
+  let loaded = $state(false);
+  let loadFailed = $state(false);
+  /** The open automation; an imported one or one from a template starts with unsaved changes, so leaving it asks first. */
+  let editing = $state<{ workflow?: WorkflowResponseDto; draft: WorkflowDraft; imported?: boolean } | null>(null);
+  /** The template whose blanks are being asked for. */
+  let asking = $state<PluginTemplateResponseDto | null>(null);
+  /** The templates this server can run; the rest are left out of the gallery. */
+  const templates = $derived(
+    availableTemplates(
+      pluginManager.templates,
+      pluginManager.methods,
+      pluginManager.triggers,
+      pluginManager.eventTriggers,
+    ),
+  );
+  /** The `automation` address parameter the page shows now; a different one coming in opens or closes. */
+  let shown: string | undefined;
+  let notice = $state('');
+  let error = $state('');
+  /** Whether the open automation has unsaved changes (the editor reports it). */
+  let dirty = $state(false);
+
+  const load = async () => {
+    loadFailed = false;
+    loaded = false;
+    try {
+      const [list] = await Promise.all([searchWorkflows({}), pluginManager.ready()]);
+      workflows = list;
+    } catch {
+      loadFailed = true;
+    } finally {
+      loaded = true;
+    }
+  };
+  onMount(() => void load());
+
+  /** Kit 3 refuses `noScroll`/`keepFocus` (and deprecates `replaceState`); `reset: false` keeps scroll and focus. */
+  const navigate = (params?: Parameters<typeof Route.automations>[0], replace = false) =>
+    void goto(Route.automations(params), { replace, reset: false });
+
+  /** A template's draft with its blanks answered; undefined (and said) when the template cannot be filled in. */
+  const templateDraft = (chosen: PluginTemplateResponseDto, answers: Record<string, unknown>) => {
+    try {
+      return draftFromTemplate(chosen, answers, templateText(chosen, $t));
+    } catch {
+      error = $t('automation_template_unusable');
+      return undefined;
+    }
+  };
+
+  /** A new automation from the address: a copied search or album, or a blank one. */
+  const newDraft = (): WorkflowDraft | undefined => {
+    if (!workflowQuery && !workflowAlbum) {
+      return emptyDraft();
+    }
+    const parsed = workflowQuery
+      ? parseDiscoveryQueryText(workflowQuery)
+      : { ok: true as const, query: emptyDiscoveryQuery() };
+    if (!parsed.ok) {
+      return undefined;
+    }
+    try {
+      const draft = workflowFromSearch(parsed.query, workflowName);
+      if (workflowAlbum) {
+        draft.steps.push({
+          method: 'immich-plugin-core#assetAddToAlbums',
+          config: { albumIds: [workflowAlbum] },
+          enabled: true,
+          extra: {},
+          storedSecrets: [],
+        });
+      }
+      return draft;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Shows what the address asks for, once the list is there. */
+  const show = (wanted: string | undefined) => {
+    shown = wanted;
+    error = '';
+    asking = null;
+    if (!wanted) {
+      editing = null;
+      return;
+    }
+    if (wanted === 'new') {
+      // only a template the gallery offers opens from the address
+      const chosen = template ? templates.find((item) => item.key === template) : undefined;
+      if (template && !chosen) {
+        error = $t('automation_template_unusable');
+      } else if (chosen) {
+        editing = null;
+        if (chosen.blanks?.length) {
+          // the blanks come first, over the list; Cancel goes back to the list
+          asking = chosen;
+          return;
+        }
+        const draft = templateDraft(chosen, {});
+        if (draft) {
+          editing = { draft, imported: true };
+          return;
+        }
+      } else {
+        const draft = newDraft();
+        if (draft) {
+          editing = { draft };
+          return;
+        }
+        error = $t('errors.something_went_wrong');
+      }
+    } else {
+      const workflow = workflows.find((item) => item.id === wanted);
+      if (workflow) {
+        editing = { workflow, draft: draftFromWorkflow(workflow) };
+        return;
+      }
+      error = $t('automation_not_found');
+    }
+    editing = null;
+    shown = undefined;
+    // the address goes back to the list, which is already shown (`shown` matches it), so the error stays
+    navigate(undefined, true);
+  };
+
+  $effect(() => {
+    const wanted = automation;
+    if (!loaded || loadFailed) {
+      return;
+    }
+    untrack(() => {
+      if (wanted !== shown) {
+        show(wanted);
+      }
+    });
+  });
+
+  const open = (workflow?: WorkflowResponseDto) => {
+    notice = '';
+    error = '';
+    shown = workflow?.id ?? 'new';
+    editing = { workflow, draft: workflow ? draftFromWorkflow(workflow) : emptyDraft() };
+    navigate({ automation: shown });
+  };
+
+  /** A chosen template: its blanks first when it has any, otherwise straight to the editor, unsaved and off. */
+  const chooseTemplate = (chosen: PluginTemplateResponseDto) => {
+    notice = '';
+    error = '';
+    if (chosen.blanks?.length) {
+      asking = chosen;
+      return;
+    }
+    openTemplate(chosen, {});
+  };
+
+  const openTemplate = (chosen: PluginTemplateResponseDto, answers: Record<string, unknown>) => {
+    const draft = templateDraft(chosen, answers);
+    if (!draft) {
+      return;
+    }
+    editing = { draft, imported: true };
+    if (shown !== 'new' || template !== chosen.key) {
+      shown = 'new';
+      navigate({ automation: 'new', template: chosen.key });
+    }
+  };
+
+  /** The blanks were answered: the editor opens on the filled-in draft. */
+  const continueTemplate = (answers: Record<string, unknown>) => {
+    const chosen = asking;
+    asking = null;
+    if (chosen) {
+      openTemplate(chosen, answers);
+    }
+  };
+
+  /** Cancel makes nothing; an address that asked for the template goes back to the list. */
+  const cancelTemplate = () => {
+    asking = null;
+    if (shown === 'new') {
+      shown = undefined;
+      navigate(undefined, true);
+    }
+  };
+
+  const close = () => {
+    // the editor's own Back has already asked about unsaved changes
+    dirty = false;
+    editing = null;
+    shown = undefined;
+    navigate();
+  };
+
+  const onSaved = (response: WorkflowResponseDto) => {
+    const exists = workflows.some((item) => item.id === response.id);
+    workflows = exists
+      ? workflows.map((item) => (item.id === response.id ? response : item))
+      : [response, ...workflows];
+    // the editor says it saved; nothing is left to say on the list afterwards
+    // a new automation's first save gives it an id; the address follows, without another history entry
+    if (shown !== response.id) {
+      shown = response.id;
+      navigate({ automation: response.id }, true);
+    }
+  };
+
+  /** The deleted automation leaves the list in place; the list is not loaded again. */
+  const onDeleted = () => {
+    // the open automation's id; one made in this visit has it from its first save
+    const id = shown;
+    close();
+    workflows = workflows.filter((item) => item.id !== id);
+    notice = $t('automation_deleted');
+  };
+
+  /**
+   * Leaving the open automation with unsaved changes by any other way (the browser's Back, a link)
+   * asks once; keeping the changes stays in the editor. The page's own address change for a just-saved
+   * automation is not leaving it.
+   */
+  beforeNavigate(({ cancel, to, type }) => {
+    if (!editing || !dirty || !to || type === 'leave') {
+      return;
+    }
+    if (to.url.pathname === Route.automations() && (to.url.searchParams.get('automation') ?? undefined) === shown) {
+      return;
+    }
+    cancel();
+    void confirmLeave(to.url);
+  });
+
+  const confirmLeave = async (destination: URL) => {
+    const discard = await confirmFrameleaf({
+      title: $t('automation_discard_prompt'),
+      confirmText: $t('frameleaf_workflows.discard_confirm'),
+      cancelText: $t('frameleaf_workflows.discard_keep'),
+      danger: true,
+    });
+    if (discard) {
+      dirty = false;
+      // the app's router only goes to its own pages; another site is a full page load
+      if (destination.origin === location.origin) {
+        await goto(destination);
+      } else {
+        location.assign(destination.href);
+      }
+    }
+  };
+
+  // closing or reloading the tab gets the browser's own warning
+  const warnBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+  $effect(() => {
+    if (!editing || !dirty) {
+      return;
+    }
+    addEventListener('beforeunload', warnBeforeUnload);
+    return () => removeEventListener('beforeunload', warnBeforeUnload);
+  });
+
+  const toggle = async (workflow: WorkflowResponseDto, enabled: boolean) => {
+    error = '';
+    notice = '';
+    try {
+      const response = await updateWorkflow({ id: workflow.id, workflowUpdateDto: { enabled } });
+      workflows = workflows.map((item) => (item.id === response.id ? response : item));
+      notice = response.enabled ? $t('automation_turned_on_toast') : $t('automation_paused_toast');
+    } catch (error_) {
+      // the switch already moved; it goes back to what the server still has
+      workflow.enabled = !enabled;
+      error = getServerErrorMessage(error_) ?? $t('automation_toggle_failed');
+    }
+  };
+
+  /** FL-1970: an automation that starts on a Frameleaf event has no photos to run on. */
+  const runsOnEvent = (workflow: WorkflowResponseDto) =>
+    pluginManager.eventTriggers.some((item) => item.trigger === draftFromWorkflow(workflow).trigger);
+
+  /**
+   * FL-1970: "Run once on my library", on or off: the saved automation runs once on the photos that match
+   * now and stays as it is. It is always confirmed first, as in the editor (`libraryRunConfirmation`).
+   */
+  let running = false;
+  const runOnce = async (workflow: WorkflowResponseDto) => {
+    if (running) {
+      return;
+    }
+    running = true;
+    error = '';
+    notice = '';
+    try {
+      if (!(await confirmFrameleaf(libraryRunConfirmation(draftFromWorkflow(workflow), pluginManager.methods, $t)))) {
+        return;
+      }
+      await runWorkflow({ id: workflow.id });
+      notice = $t('automation_run_once_started', { values: { name: workflow.name || $t('automation_new') } });
+    } catch (error_) {
+      error = getServerErrorMessage(error_) ?? $t('automation_run_once_failed');
+    } finally {
+      running = false;
+    }
+  };
+
+  const exportWorkflow = async (workflow: WorkflowResponseDto) => {
+    error = '';
+    try {
+      downloadJson(exportDocument(await getWorkflowForShare({ id: workflow.id })), exportFileName(workflow.name));
+    } catch (error_) {
+      error = getServerErrorMessage(error_) ?? $t('automation_export_failed');
+    }
+  };
+
+  let importInput = $state<HTMLInputElement>();
+  const importFile = async (event: Event & { currentTarget: HTMLInputElement }) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) {
+      return;
+    }
+    error = '';
+    notice = '';
+    try {
+      // an imported automation arrives off; it is saved only when the person saves it, and until
+      // then it is an unsaved new automation in the address and in the leaving guard
+      editing = { draft: importWorkflowFile(await file.text(), file.size), imported: true };
+      shown = 'new';
+      navigate({ automation: 'new' });
+    } catch (error_) {
+      error = (error_ as Error).message;
+    }
+  };
+
+  const issueReason = (workflow: WorkflowResponseDto) =>
+    workflowIssueMessage(
+      workflow.issues[0],
+      workflowProblems(
+        draftFromWorkflow(workflow),
+        pluginManager.methods,
+        pluginManager.triggers,
+        pluginManager.eventTriggers,
+      ),
+    );
+</script>
+
+<input
+  bind:this={importInput}
+  type="file"
+  accept="application/json,.json"
+  hidden
+  data-testid="automation-import-input"
+  onchange={(event) => void importFile(event)}
+/>
+
+{#if editing}
+  {#key editing}
+    <AutomationEditor
+      workflow={editing.workflow}
+      draft={editing.draft}
+      unsaved={editing.imported}
+      {onSaved}
+      onBack={close}
+      {onDeleted}
+      onDirtyChange={(value) => (dirty = value)}
+    />
+  {/key}
+{:else}
+  <div class="automations">
+    <header class="head">
+      <div>
+        <h1>{$t('automation_title')}</h1>
+        <p>{$t('automation_intro')}</p>
+      </div>
+      <div class="head-actions">
+        <Button variant="primary" onclick={() => open()}>
+          <Icon icon={mdiPlus} size="16" aria-hidden />
+          {$t('automation_new')}
+        </Button>
+        <Menu label={$t('more')} align="end">
+          {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden />{/snippet}
+          <MenuItem onSelect={() => importInput?.click()}>{$t('automation_import')}</MenuItem>
+        </Menu>
+      </div>
+    </header>
+
+    {#if error}<p role="alert" class="au-problem">{error}</p>{/if}
+    {#if notice}<p role="status" class="au-muted">{notice}</p>{/if}
+
+    <section aria-labelledby="automations-yours">
+      <h2 id="automations-yours">{$t('automation_yours')}</h2>
+      {#if !loaded}
+        <ListSkeleton rows={3} />
+      {:else if loadFailed}
+        <InlineError compact message={$t('automation_load_failed')} onRetry={() => load()} />
+      {:else if workflows.length === 0}
+        <EmptyRow
+          icon={mdiRobotOutline}
+          title={$t('automation_empty_title')}
+          message={$t('automation_empty_body')}
+          action={{ label: $t('automation_new'), onClick: () => open() }}
+        />
+      {:else}
+        <ul class="yours">
+          {#each workflows as workflow (workflow.id)}
+            {@const name = workflow.name || $t('automation_new')}
+            <li>
+              <span class="icon" aria-hidden="true"><Icon icon={mdiRobotOutline} size="20" /></span>
+              <button type="button" class="open" onclick={() => open(workflow)}>
+                <strong>{name}</strong>
+                <span class="au-muted">
+                  {automationSummary(draftFromWorkflow(workflow), pluginManager.methods, $t, $locale ?? undefined)}
+                </span>
+                <!-- On or off is the switch's to say; the line only appears when something needs fixing -->
+                {#if workflow.issues.length > 0}
+                  <span class="au-warning">{$t('automation_attention')} · {issueReason(workflow)}</span>
+                {/if}
+              </button>
+              <Toggle
+                label={$t('automation_switch_named', { values: { name } })}
+                bind:checked={workflow.enabled}
+                onLabel={$t('automation_on')}
+                offLabel={$t('automation_off')}
+                disabled={!workflow.enabled && workflow.issues.length > 0}
+                onChange={(enabled) => void toggle(workflow, enabled)}
+              />
+              <Menu label={$t('automation_more_named', { values: { name } })} align="end">
+                {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden />{/snippet}
+                {#if !runsOnEvent(workflow) && workflow.issues.length === 0}
+                  <MenuItem onSelect={() => void runOnce(workflow)}>{$t('automation_run_once')}</MenuItem>
+                {/if}
+                <MenuItem onSelect={() => void exportWorkflow(workflow)}>{$t('export')}</MenuItem>
+              </Menu>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    {#if loaded && templates.length > 0}
+      <AutomationTemplates {templates} onChoose={chooseTemplate} />
+    {/if}
+  </div>
+{/if}
+
+{#if asking}
+  {#key asking}
+    <AutomationBlanks
+      template={asking}
+      title={templateText(asking, $t).title}
+      onContinue={continueTemplate}
+      onCancel={cancelTemplate}
+    />
+  {/key}
+{/if}
+
+<style>
+  /* prototype automations.css `.au-home`, `.au-head` and `.au-yours`, on the app's tokens */
+  .automations {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fl-space-8);
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: var(--fl-space-6);
+    color: var(--fl-text);
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--fl-space-4);
+  }
+  h1 {
+    margin: 0 0 var(--fl-space-2);
+    font-size: var(--fl-font-display);
+  }
+  .head p {
+    max-width: 60ch;
+    margin: 0;
+    color: var(--fl-muted);
+  }
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+  }
+  h2 {
+    margin: 0 0 var(--fl-space-3);
+    font-size: var(--fl-font-headline);
+  }
+  .automations > p {
+    margin: 0;
+  }
+  .yours {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    background: var(--fl-panel);
+  }
+  .yours li {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4);
+  }
+  .yours li + li {
+    border-top: 1px solid var(--fl-border);
+  }
+  .icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-accent-soft);
+    color: var(--fl-accent);
+  }
+  .open {
+    display: grid;
+    gap: var(--fl-space-1);
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .open {
+    flex: 1;
+  }
+  .open:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+  }
+  .open strong {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 640px) {
+    .automations {
+      gap: var(--fl-space-6);
+      padding: var(--fl-space-4);
+    }
+    .head {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .icon {
+      display: none;
+    }
+  }
+</style>

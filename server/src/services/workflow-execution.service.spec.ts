@@ -6,8 +6,13 @@ import type { FrameleafEventOccurrence } from 'src/utils/workflow-event.js';
 import { JobName, JobStatus, WorkflowResult, WorkflowRunErrorCode, WorkflowType } from 'src/enum.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
-import { WorkflowExecutionService, getAutomaticRetryExecutionId } from 'src/services/workflow-execution.service.js';
+import {
+  WorkflowExecutionService,
+  addedByContentsChainId,
+  getAutomaticRetryExecutionId,
+} from 'src/services/workflow-execution.service.js';
 import { fetchAutomationHop, sendWebhook } from 'src/utils/public-fetch.js';
+import { workflowDefinitionHash } from 'src/utils/workflow-source.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -722,6 +727,105 @@ describe(WorkflowExecutionService.name, () => {
       expect(mocks.workflow.log).not.toHaveBeenCalled();
     });
 
+    describe('an automation that is off, run once on the library (FL-1970)', () => {
+      /** The stored automation is found only by a lookup that asks for one that is off too. */
+      const switchedOff = () => {
+        const workflow = setup();
+        mocks.workflow.getForWorkflowRun.mockImplementation((_id, options) =>
+          Promise.resolve(options?.includeOff ? (workflow as never) : undefined),
+        );
+        return workflow;
+      };
+
+      it('runs each photo of a one-time run on the library while the automation is off', async () => {
+        const workflow = switchedOff();
+        const batchId = newUuid();
+        const itemId = newUuid();
+        const batch = {
+          id: batchId,
+          workflowId,
+          ownerId,
+          reason: 'manual',
+          status: 'running',
+          source: { filter: {} },
+          snapshotAt: new Date(),
+          embedding: null,
+          embeddingKey: null,
+          definitionSha256: workflowDefinitionHash(workflow.definition as never),
+        };
+        mocks.workflow.withRuntimeLock.mockImplementation(async (run) => run(async () => {}));
+        mocks.workflow.search.mockResolvedValue([]);
+        mocks.workflow.pendingBatches.mockResolvedValue([batch] as never);
+        mocks.workflow.nextBatchItem
+          .mockResolvedValueOnce({ id: itemId, assetId, attempt: 0, fromStepId: null })
+          .mockResolvedValue(undefined as never);
+        mocks.workflow.getBatches.mockResolvedValue([batch] as never);
+        mocks.workflow.matchesSource.mockResolvedValue(true);
+        mocks.workflow.isBatchActive.mockResolvedValue(true);
+        mocks.workflow.finishBatchItem.mockResolvedValue();
+        mocks.workflow.finishBatch.mockResolvedValue();
+        mocks.workflow.cancelBatches.mockResolvedValue();
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await sut.runWorkflowPass();
+
+        expect(mocks.workflow.cancelBatches).not.toHaveBeenCalled();
+        expect(mocks.plugin.callMethod).toHaveBeenCalledTimes(2);
+        expect(mocks.workflow.finishBatchItem).toHaveBeenCalledWith(batchId, itemId, 'completed');
+        expect(mocks.workflow.log).toHaveBeenCalledWith(
+          expect.objectContaining({ workflowId, runId: itemId, result: WorkflowResult.Completed }),
+        );
+      });
+
+      it('still skips a run that does not belong to a one-time run on the library', async () => {
+        switchedOff();
+
+        await sut.handleAssetTrigger({ workflowId, assetId, runId: newUuid() });
+
+        expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
+      });
+
+      it('does not run a photo of a scheduled run while the automation is off', async () => {
+        switchedOff();
+        mocks.workflow.isBatchActive.mockResolvedValue(true);
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await sut.handleAssetTrigger({ workflowId, assetId, runId: newUuid(), batchId: newUuid() });
+
+        expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
+        expect(mocks.workflow.getForWorkflowRun).toHaveBeenCalledWith(workflowId, { includeOff: false });
+      });
+
+      it('stops a photo of the run once the run is cancelled', async () => {
+        switchedOff();
+        mocks.workflow.isBatchActive.mockResolvedValue(false);
+
+        await expect(
+          sut.handleAssetTrigger({ workflowId, assetId, runId: newUuid(), batchId: newUuid(), runsWhileOff: true }),
+        ).resolves.toBe(JobStatus.Skipped);
+
+        expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
+      });
+
+      it('runs a manual retry of a photo from that run', async () => {
+        switchedOff();
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await sut.handleAssetTrigger({
+          workflowId,
+          assetId,
+          runId: newUuid(),
+          attempt: 1,
+          manual: true,
+          runsWhileOff: true,
+          executionId: newUuid(),
+        });
+
+        expect(mocks.plugin.callMethod).toHaveBeenCalledTimes(2);
+        expect(mocks.workflow.getForWorkflowRun).toHaveBeenCalledWith(workflowId, { includeOff: true });
+      });
+    });
+
     it('keeps what a plugin stores in its step in the definition too', async () => {
       setup();
       mocks.plugin.callMethod
@@ -1224,6 +1328,34 @@ describe('workflow change causation', () => {
     });
     expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
   });
+  it('keeps the once-per-photo claim free when the job is skipped for an edit or a stopped run', async () => {
+    const { sut, mocks } = newTestService(WorkflowExecutionService);
+    mocks.workflow.getForWorkflowRun.mockResolvedValue({
+      id: newUuid(),
+      ownerId: newUuid(),
+      trigger: 'AssetCreate',
+      logging: false,
+      steps: [],
+      definition: { version: 1, trigger: 'AssetCreate', source: { filter: {} }, extra: {}, steps: [] },
+    } as never);
+    mocks.workflow.claimCausation.mockResolvedValue(true);
+    mocks.workflow.isBatchActive.mockResolvedValue(false);
+    const causation = ['chain:added-by-contents'];
+
+    await expect(
+      sut.handleAssetTrigger({
+        workflowId: newUuid(),
+        assetId: newUuid(),
+        causation,
+        definitionSha256: 'previous-definition',
+      }),
+    ).resolves.toBe(JobStatus.Skipped);
+    await expect(
+      sut.handleAssetTrigger({ workflowId: newUuid(), assetId: newUuid(), causation, batchId: newUuid() }),
+    ).resolves.toBe(JobStatus.Skipped);
+
+    expect(mocks.workflow.claimCausation).not.toHaveBeenCalled();
+  });
 });
 
 it('preserves the schedule cursor when a plugin saves its own state', async () => {
@@ -1510,5 +1642,206 @@ describe('Frameleaf events (FL-819)', () => {
         `sha256=${createHmac('sha256', 'shh-secret').update(`${timestamp}.delivery-1.{}`).digest('hex')}`,
       );
     });
+  });
+});
+
+describe('photo-contents conditions on photos that were just added (FL-1970)', () => {
+  const setup = ({ embedding = false, smartSearch = true } = {}) => {
+    const { sut, mocks } = newTestService(WorkflowExecutionService);
+    const userId = newUuid();
+    const assetId = newUuid();
+    const workflow = (trigger: string, source: Record<string, unknown> | null) => ({
+      id: newUuid(),
+      trigger,
+      definition: { version: 1, trigger, ...(source && { source }), extra: {}, steps: [] },
+    });
+    const looksLike = workflow('AssetCreate', { filter: {}, semantic: { query: 'a dog', maxDistance: 0.9 } });
+    const extracted = workflow('AssetMetadataExtraction', {
+      filter: {},
+      semantic: { query: 'a cat', maxDistance: 0.9 },
+    });
+    const plain = workflow('AssetCreate', { filter: {} });
+    const changed = workflow('AssetChanged', { filter: {}, semantic: { query: 'a dog', maxDistance: 0.9 } });
+    const byTrigger: Record<string, unknown[]> = {
+      AssetCreate: [looksLike, plain],
+      AssetMetadataExtraction: [extracted],
+      AssetChanged: [changed],
+    };
+    (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest.fn().mockResolvedValue({
+      machineLearning: {
+        enabled: smartSearch,
+        clip: { enabled: smartSearch },
+        nsfwDetection: { enabled: false },
+        imageDescription: { enabled: false },
+      },
+    });
+    mocks.workflow.search.mockImplementation(({ trigger }) => Promise.resolve((byTrigger[trigger!] ?? []) as never));
+    mocks.workflow.getAssetOwner.mockResolvedValue(userId);
+    mocks.workflow.isWorkflowEligible.mockResolvedValue(true);
+    let hasEmbedding = embedding;
+    mocks.workflow.hasEmbedding.mockImplementation(() => Promise.resolve(hasEmbedding));
+    // the held photos, as the table keeps them
+    const held = new Map<string, Set<string>>();
+    mocks.workflow.holdForContents.mockImplementation((chainId, id, workflowIds) => {
+      const key = `${chainId}:${id}`;
+      held.set(key, new Set([...(held.get(key) ?? []), ...workflowIds]));
+      return Promise.resolve();
+    });
+    mocks.workflow.getHeldForContents.mockImplementation((chainId, id) =>
+      Promise.resolve([...(held.get(`${chainId}:${id}`) ?? [])]),
+    );
+    mocks.workflow.releaseHeldForContents.mockImplementation((chainId, id, workflowIds) => {
+      for (const workflowId of workflowIds) held.get(`${chainId}:${id}`)?.delete(workflowId);
+      return Promise.resolve();
+    });
+    const queued = () =>
+      mocks.job.queueAll.mock.calls.flatMap(
+        ([jobs]) => jobs as { name: JobName; data: { workflowId: string; assetId: string; causation: string[] } }[],
+      );
+    const runsOf = (workflowId: string) => queued().filter((job) => job.data.workflowId === workflowId);
+    const lookedAt = (name: JobName = JobName.SmartSearch) => {
+      hasEmbedding = true;
+      return sut.onWorkflowEnrichment({ job: { name, data: { id: assetId } }, response: JobStatus.Success } as never);
+    };
+    const added = () => sut.onAssetMetadataExtracted({ userId, assetId, source: 'upload' } as never);
+    return { sut, mocks, assetId, looksLike, extracted, plain, changed, runsOf, lookedAt, added, held };
+  };
+
+  it('runs it when the photo is looked at while it is being held, and leaves no hold behind', async () => {
+    const { mocks, looksLike, extracted, runsOf, added, held } = setup();
+    // the embedding lands between the first look and the hold
+    mocks.workflow.holdForContents.mockImplementation((chainId, id, workflowIds) => {
+      const key = `${chainId}:${id}`;
+      held.set(key, new Set([...(held.get(key) ?? []), ...workflowIds]));
+      mocks.workflow.hasEmbedding.mockResolvedValue(true);
+      return Promise.resolve();
+    });
+
+    await added();
+
+    expect(runsOf(looksLike.id)).toHaveLength(1);
+    expect(runsOf(extracted.id)).toHaveLength(1);
+    expect(
+      held
+        .values()
+        .flatMap((ids) => ids)
+        .toArray(),
+    ).toEqual([]);
+  });
+
+  it('does not run a "looks like" automation when the photo is added before it has been looked at', async () => {
+    const { looksLike, extracted, plain, runsOf, added } = setup();
+
+    await added();
+
+    expect(runsOf(looksLike.id)).toEqual([]);
+    expect(runsOf(extracted.id)).toEqual([]);
+    expect(runsOf(plain.id)).toHaveLength(1);
+  });
+
+  it('runs it once, after the photo has been looked at', async () => {
+    const { assetId, looksLike, extracted, runsOf, added, lookedAt } = setup();
+
+    await added();
+    await lookedAt();
+
+    expect(runsOf(looksLike.id)).toEqual([
+      expect.objectContaining({
+        name: JobName.WorkflowAssetTrigger,
+        data: expect.objectContaining({ workflowId: looksLike.id, assetId }),
+      }),
+    ]);
+    expect(runsOf(extracted.id)).toHaveLength(1);
+  });
+
+  it('does not run it again when the photo is looked at again', async () => {
+    const { looksLike, runsOf, added, lookedAt } = setup();
+
+    await added();
+    await lookedAt();
+    await lookedAt(JobName.SmartSearchPostprocess);
+    await lookedAt();
+
+    expect(runsOf(looksLike.id)).toHaveLength(1);
+  });
+
+  it('gives the early and the late run of one photo the same chain, so only one of them can claim it', async () => {
+    const first = setup({ embedding: true });
+    await first.added();
+    const early = first.runsOf(first.looksLike.id);
+    expect(early).toHaveLength(1);
+
+    // the same photo, held and released after a restart lost the release: queued again, same chain
+    const second = setup();
+    second.mocks.workflow.releaseHeldForContents.mockRejectedValueOnce(new Error('restarted'));
+    await second.added();
+    await expect(second.lookedAt()).rejects.toThrow('restarted');
+    await second.lookedAt();
+    const late = second.runsOf(second.looksLike.id);
+    expect(late).toHaveLength(2);
+    const chainOf = (job: { data: { causation: string[] } }) =>
+      job.data.causation.find((entry) => entry.startsWith('chain:'));
+    expect(chainOf(late[0]!)).toBe(chainOf(late[1]!));
+    expect(chainOf(late[0]!)).toBe(`chain:${addedByContentsChainId(second.assetId)}`);
+    expect(chainOf(early[0]!)).toBe(`chain:${addedByContentsChainId(first.assetId)}`);
+  });
+
+  it('runs it at once when the photo was already looked at', async () => {
+    const { looksLike, runsOf, added, lookedAt } = setup({ embedding: true });
+
+    await added();
+    await lookedAt();
+
+    expect(runsOf(looksLike.id)).toHaveLength(1);
+  });
+
+  it('never runs or holds it while smart search is off', async () => {
+    const { mocks, looksLike, plain, runsOf, added, lookedAt } = setup({ smartSearch: false });
+
+    await added();
+    await lookedAt();
+
+    expect(runsOf(looksLike.id)).toEqual([]);
+    expect(runsOf(plain.id)).toHaveLength(1);
+    expect(mocks.workflow.holdForContents).not.toHaveBeenCalled();
+  });
+
+  it('does not run an automation without a photo-contents condition again once the photo is looked at', async () => {
+    const { plain, runsOf, added, lookedAt } = setup();
+
+    await added();
+    await lookedAt();
+    await lookedAt(JobName.SmartSearchPostprocess);
+
+    expect(runsOf(plain.id)).toHaveLength(1);
+  });
+
+  it('does not run a held automation that was turned off before the photo was looked at', async () => {
+    const { mocks, looksLike, plain, runsOf, added, lookedAt } = setup();
+
+    await added();
+    mocks.workflow.search.mockImplementation(({ trigger }) =>
+      Promise.resolve((trigger === 'AssetCreate' ? [plain] : []) as never),
+    );
+    await lookedAt();
+
+    expect(runsOf(looksLike.id)).toEqual([]);
+  });
+
+  it('never touches a photo nobody held, such as an old photo looked at again after a model change', async () => {
+    const { looksLike, runsOf, lookedAt } = setup();
+
+    await lookedAt();
+
+    expect(runsOf(looksLike.id)).toEqual([]);
+  });
+
+  it('still checks an automation that runs when a photo changes each time the photo is looked at', async () => {
+    const { changed, runsOf, lookedAt } = setup({ embedding: true });
+
+    await lookedAt();
+    await lookedAt(JobName.SmartSearchPostprocess);
+
+    expect(runsOf(changed.id)).toHaveLength(2);
   });
 });

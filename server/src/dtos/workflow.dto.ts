@@ -310,6 +310,10 @@ export class WorkflowPreviewResponseDto extends createZodDto(
       actions: z.array(z.string()),
       evaluatedAt: z.string(),
       issues: z.array(WorkflowIssueSchema),
+      /** FL-1970: for typed words, the closeness search would draw in this library; absent when nothing looks like them. */
+      suggestedMaxDistance: z.number().min(0).max(2).optional().meta({ format: 'double' }),
+      /** FL-1970: with a suggestion, how close nonsense words get to this library; a looser closeness matches anything. */
+      loosestMaxDistance: z.number().min(0).max(2).optional().meta({ format: 'double' }),
     })
     .meta({ id: 'WorkflowPreviewResponseDto' }),
 ) {}

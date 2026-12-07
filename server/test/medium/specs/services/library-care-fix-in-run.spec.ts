@@ -22,6 +22,7 @@ import { getKyselyDB, getMocks } from 'test/utils.js';
  * FL-1337 Task 11b: a fix that runs as a job of a run (an import, an administrator's Generate thumbnails) changes
  * the photo's file, so its previews must be made again. The run already holds the photo's finished thumbnail job
  * (`job_run_stage`), and would drop the request as done: Library care queues it outside the run.
+ * FL-1985: it queues the storage template move there, whose follow-ups are the previews and then a video's encode.
  */
 describe('Library care inside a run', () => {
   let db: Kysely<any>;
@@ -191,6 +192,7 @@ describe('Library care inside a run', () => {
     for (const name of [
       JobName.AssetGenerateThumbnails,
       JobName.SidecarCheck,
+      JobName.StorageTemplateMigrationSingle,
       JobName.MediaHealthFixAsset,
       JobName.MediaHealthLocateMissing,
     ]) {
@@ -229,14 +231,30 @@ describe('Library care inside a run', () => {
     expect(repository.replaceRepairedOriginal).toHaveBeenCalledWith(
       expect.objectContaining({ assetId, expectedOriginalPath: asset.originalPath }),
     );
-    // so its previews are made again from the repaired file, as work of their own outside the run
-    await expect(live(JobName.AssetGenerateThumbnails)).resolves.toEqual([
+    // so its previews are made again from the repaired file, as work of their own outside the run. FL-1985: after
+    // the storage template has moved it, so a video's encode (queued after the previews) reads the path it ends on
+    await expect(live(JobName.StorageTemplateMigrationSingle)).resolves.toEqual([
       { runId: null, data: { id: assetId, source: 'upload' } },
     ]);
+    await expect(live(JobName.AssetGenerateThumbnails)).resolves.toEqual([]);
     // while its details are read again as work of the run, so an import's metadata rules still apply to it
     await expect(live(JobName.SidecarCheck)).resolves.toEqual([
       { runId: claim.runId, data: { id: assetId, source: 'upload' } },
     ]);
+  });
+
+  it('keeps the move that owes previews when a move for another reason is already waiting (FL-1985)', async () => {
+    await jobs.queue({ name: JobName.StorageTemplateMigrationSingle, data: { id: assetId, source: 'sidecar-write' } });
+    await jobs.queue({ name: JobName.StorageTemplateMigrationSingle, data: { id: assetId, source: 'upload' } });
+
+    const moves = await live(JobName.StorageTemplateMigrationSingle);
+    expect(moves.map(({ data }) => data)).toEqual(
+      expect.arrayContaining([
+        { id: assetId, source: 'sidecar-write' },
+        { id: assetId, source: 'upload' },
+      ]),
+    );
+    expect(moves).toHaveLength(2);
   });
 
   it('gets a photo whose preview failed but whose file opens its previews made again (F1)', async () => {

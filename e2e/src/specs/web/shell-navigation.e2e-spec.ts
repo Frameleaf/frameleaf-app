@@ -67,7 +67,8 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
     const names = destinations.map(({ name }) => name);
     expect(new Set(names).size, 'no destination is listed twice').toBe(names.length);
     // FL-1806 (approved 2026-11-26): Library, Explore, Albums, Shared spaces, then Library care, Trash,
-    // Settings and Support. No Tools section: Clients is in the top bar, Workflows in Library care.
+    // Settings and Support. No Tools section: Clients is in the top bar.
+    // FL-1969: Automations (formerly Workflows) follows Library care.
     // FL-1886: Import is in Settings, not on the rail.
     expect(names).toEqual([
       'Library',
@@ -87,6 +88,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'All shared',
       'Shared links',
       'Library care',
+      'Automations',
       'Trash',
       'Settings',
       'Support Frameleaf',

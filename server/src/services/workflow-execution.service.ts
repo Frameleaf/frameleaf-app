@@ -36,6 +36,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
+import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { fetchAutomationHop, readAutomationAnswer, sendWebhook } from 'src/utils/public-fetch.js';
 import { inheritWorkflowCausation, workflowCausation, workflowOwnership } from 'src/utils/workflow-context.js';
 import { definitionFromSteps, redactRunError, workflowIssues } from 'src/utils/workflow-definition.js';
@@ -112,10 +113,31 @@ const WORKFLOW_RUN_STEP_RETENTION_DAYS = 7;
  * the run that queues the retry again queues the same job (its job id is the execution id), and a
  * duplicate that still runs skips the steps the first one completed.
  */
-export const getAutomaticRetryExecutionId = (executionId: string): string => {
-  const hex = createHash('sha256').update(`${executionId}:automatic-retry`).digest('hex');
+const uuidFromText = (text: string): string => {
+  const hex = createHash('sha256').update(text).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 };
+
+export const getAutomaticRetryExecutionId = (executionId: string): string =>
+  uuidFromText(`${executionId}:automatic-retry`);
+
+/**
+ * FL-1970: the causal chain of every run of a "when added" workflow with a photo-contents condition for
+ * one photo, the run queued when the photo was added and the one queued once it has been looked at alike.
+ * `claimCausation` admits one run per chain, workflow and photo, so the workflow runs once for the photo.
+ */
+export const addedByContentsChainId = (assetId: string): string => uuidFromText(`${assetId}:added-by-contents`);
+
+/** FL-1970: the chain under which those workflows wait for a photo that has not been looked at yet. */
+export const heldForContentsChainId = (assetId: string): string => uuidFromText(`${assetId}:held-for-contents`);
+
+/** The triggers that run when a photo is added (both fire once its metadata is read). */
+const ADDED_TRIGGERS = [WorkflowTrigger.AssetCreate, WorkflowTrigger.AssetMetadataExtraction];
+
+type SearchedWorkflow = Awaited<ReturnType<WorkflowRepository['search']>>[number];
+
+/** A photo-contents ("looks like") condition needs the photo's smart search embedding to be judged. */
+const matchesByContents = (workflow: SearchedWorkflow) => !!workflow.definition?.source?.semantic;
 
 export class WorkflowExecutionService extends BaseService {
   /** FL-1347: for the AssetService this builds by hand, as Nest gives one to its own (FL-721, see `BaseService.create`). */
@@ -170,7 +192,10 @@ export class WorkflowExecutionService extends BaseService {
           batch = (await this.workflowRepository.getBatches(batch.workflowId, batch.id))[0]!;
           let status: 'completed' | 'skipped' | 'failed' = 'completed';
           try {
-            const current = await this.workflowRepository.getForWorkflowRun(batch.workflowId);
+            // FL-1970: a one-time run on the library keeps going while the workflow is off
+            const current = await this.workflowRepository.getForWorkflowRun(batch.workflowId, {
+              includeOff: batch.reason === 'manual',
+            });
             if (!current || workflowDefinitionHash(definitionOf(current)) !== batch.definitionSha256) {
               await this.workflowRepository.cancelBatches(batch.workflowId, batch.id);
               break;
@@ -189,6 +214,7 @@ export class WorkflowExecutionService extends BaseService {
                   attempt: currentItem.attempt,
                   fromStepId: currentItem.fromStepId ?? undefined,
                   batchId: batch.id,
+                  runsWhileOff: batch.reason === 'manual',
                   definitionSha256: batch.definitionSha256,
                   source,
                   embedding: batch.embedding ?? undefined,
@@ -290,7 +316,35 @@ export class WorkflowExecutionService extends BaseService {
     )
       return;
     const data = job.data as { id?: string; causation?: string[] } | undefined;
-    if (data?.id) await this.onAssetChanged({ assetId: data.id, causation: data.causation });
+    if (!data?.id) return;
+    if (job.name === JobName.SmartSearch || job.name === JobName.SmartSearchPostprocess) {
+      await this.onAssetLookedAt(data.id);
+    }
+    await this.onAssetChanged({ assetId: data.id, causation: data.causation });
+  }
+
+  /**
+   * FL-1970: the photo has been looked at (its smart search embedding is stored). The "when added"
+   * workflows with a photo-contents condition that were held for it when it was added run now, each once:
+   * the hold is released after they are queued, and every run of one of them for this photo claims the
+   * same causal chain, so a second look, or a queue that was cut short by a restart, adds no second run.
+   * A photo nobody held (an old photo looked at again, for example after a model change) runs nothing.
+   */
+  private async onAssetLookedAt(assetId: string) {
+    const chainId = heldForContentsChainId(assetId);
+    const held = await this.workflowRepository.getHeldForContents(chainId, assetId);
+    if (held.length === 0 || !(await this.workflowRepository.hasEmbedding(assetId))) return;
+    const userId = await this.workflowRepository.getAssetOwner(assetId);
+    if (userId) {
+      const workflows: SearchedWorkflow[] = [];
+      for (const trigger of ADDED_TRIGGERS) {
+        workflows.push(...(await this.workflowRepository.search({ userId, trigger, enabled: true })));
+      }
+      // one turned off, edited away from a photo-contents condition or deleted since then is not run
+      const ready = workflows.filter((workflow) => held.includes(workflow.id) && matchesByContents(workflow));
+      await this.jobRepository.queueAll(this.contentsTriggerJobs(ready, assetId));
+    }
+    await this.workflowRepository.releaseHeldForContents(chainId, assetId, held);
   }
 
   // FL-179: the missing step table is reported once per process
@@ -643,9 +697,60 @@ export class WorkflowExecutionService extends BaseService {
       return;
     }
 
-    await this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetCreate });
-    await this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetMetadataExtraction });
+    const smartSearch = isSmartSearchEnabled(machineLearning);
+    for (const trigger of ADDED_TRIGGERS) {
+      await this.onAddedTrigger({ userId, assetId, trigger }, smartSearch);
+    }
     await this.onAssetChanged({ assetId });
+  }
+
+  /**
+   * FL-1970: a photo was added. A workflow with a photo-contents condition can only judge the photo once
+   * it has been looked at, which normally happens after this: it is held for the photo until then
+   * (`onAssetLookedAt`), or queued now when the photo was already looked at. With smart search off it
+   * can never match, so it is neither held nor run. Every other workflow is queued now, as before.
+   */
+  private async onAddedTrigger({ userId, assetId, trigger }: AssetTrigger, smartSearch: boolean) {
+    const workflows = await this.workflowRepository.search({ userId, trigger, enabled: true });
+    const byContents = workflows.filter((workflow) => matchesByContents(workflow));
+    await this.jobRepository.queueAll(
+      this.assetTriggerJobs(
+        workflows.filter((workflow) => !matchesByContents(workflow)),
+        assetId,
+      ),
+    );
+    if (byContents.length === 0 || !smartSearch) return;
+    if (await this.workflowRepository.hasEmbedding(assetId)) {
+      await this.jobRepository.queueAll(this.contentsTriggerJobs(byContents, assetId));
+      return;
+    }
+    const chainId = heldForContentsChainId(assetId);
+    const ids = byContents.map(({ id }) => id);
+    await this.workflowRepository.holdForContents(chainId, assetId, ids);
+    // looked at while it was being held: `onAssetLookedAt` may have found no hold, so run it here; the
+    // shared chain runs it once even when both do
+    if (await this.workflowRepository.hasEmbedding(assetId)) {
+      await this.jobRepository.queueAll(this.contentsTriggerJobs(byContents, assetId));
+      await this.workflowRepository.releaseHeldForContents(chainId, assetId, ids);
+    }
+  }
+
+  /** FL-1970: runs of workflows with a photo-contents condition for a photo just added, all on one chain. */
+  private contentsTriggerJobs(workflows: SearchedWorkflow[], assetId: string): JobItem[] {
+    const chain = `chain:${addedByContentsChainId(assetId)}`;
+    return workflows.map((workflow) => ({
+      name: JobName.WorkflowAssetTrigger,
+      data: {
+        workflowId: workflow.id,
+        assetId,
+        runId: crypto.randomUUID(),
+        executionId: crypto.randomUUID(),
+        causation: [chain, `${workflow.id}:${assetId}`],
+        definitionSha256: workflowDefinitionHash(
+          workflow.definition ?? definitionFromSteps(workflow.trigger, workflow.steps ?? []),
+        ),
+      },
+    }));
   }
 
   @OnEvent({ name: 'AssetTag' })
@@ -1039,7 +1144,10 @@ export class WorkflowExecutionService extends BaseService {
     known: { logging?: boolean; definition?: unknown },
   ): Promise<JobStatus | undefined> {
     const { workflowId, assetId } = job;
-    const workflow = await this.workflowRepository.getForWorkflowRun(workflowId);
+    // FL-1970: only the photos of a one-time run on the library (and a manual retry of one) run while the
+    // workflow is off, not those of a scheduled run; the run must still be active (`isBatchActive`, below)
+    const includeOff = !!job.runsWhileOff;
+    const workflow = await this.workflowRepository.getForWorkflowRun(workflowId, { includeOff });
     if (!workflow) {
       return;
     }
@@ -1049,9 +1157,6 @@ export class WorkflowExecutionService extends BaseService {
     if (isFrameleafEventTrigger(workflow.trigger) || isFrameleafEventTrigger(definitionOf(workflow).trigger)) {
       return JobStatus.Skipped;
     }
-    const chainId = job.causation?.find((entry) => entry.startsWith('chain:'))?.slice(6);
-    if (chainId && !(await this.workflowRepository.claimCausation(chainId, workflowId, assetId, job.runId)))
-      return JobStatus.Skipped;
     if (
       job.definitionSha256 &&
       !job.fromStepId &&
@@ -1059,6 +1164,11 @@ export class WorkflowExecutionService extends BaseService {
     )
       return JobStatus.Skipped;
     if (job.batchId && !(await this.workflowRepository.isBatchActive(job.batchId))) return JobStatus.Skipped;
+    // FL-1970: claimed only once the job is going ahead: a claim kept by a job skipped for an edit or a
+    // stopped run would keep the photo from ever running
+    const chainId = job.causation?.find((entry) => entry.startsWith('chain:'))?.slice(6);
+    if (chainId && !(await this.workflowRepository.claimCausation(chainId, workflowId, assetId, job.runId)))
+      return JobStatus.Skipped;
     const condition = job.source ?? definitionOf(workflow).source;
     let preparedSource:
       | { source: import('src/utils/workflow-source.js').WorkflowSource; embedding?: string; embeddingKey?: string }
@@ -1179,7 +1289,7 @@ export class WorkflowExecutionService extends BaseService {
     let replayed = false;
     const canContinue = async () => {
       await workflowOwnership.getStore()?.();
-      const live = await this.workflowRepository.getForWorkflowRun(workflowId);
+      const live = await this.workflowRepository.getForWorkflowRun(workflowId, { includeOff });
       if (
         !live ||
         workflowDefinitionHash(definitionOf(live)) !== workflowDefinitionHash(expectedDefinition) ||

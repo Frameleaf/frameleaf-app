@@ -1,5 +1,7 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { BadRequestException } from '@nestjs/common';
+import { readFileSync } from 'node:fs';
+import { PluginManifestDto } from 'src/dtos/plugin-manifest.dto.js';
 import { JobName, WorkflowIssueCode, WorkflowType } from 'src/enum.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 import { factory, newUuid } from 'test/small.factory.js';
@@ -83,6 +85,34 @@ describe(WorkflowService.name, () => {
         expect.objectContaining({ key: 'sample#scheduled', trigger: WorkflowTrigger.Schedule }),
       ]);
       expect(mocks.plugin.search).toHaveBeenCalledWith({ enabled: true });
+    });
+
+    it('discovers every core plugin template with its gallery fields, scheduled and change-driven ones included (FL-1970)', async () => {
+      // the manifest as the plugin import stores it, so discovery sees what a real server would
+      const raw = JSON.parse(
+        readFileSync(new URL('../../../packages/plugin-core/manifest.json', import.meta.url), 'utf8'),
+      ) as unknown;
+      const manifest = PluginManifestDto.schema.parse(raw);
+      mocks.plugin.search.mockResolvedValue([{ name: manifest.name, templates: manifest.templates }] as never);
+      const { templates } = await sut.discovery(auth);
+      expect(templates).toHaveLength(manifest.templates.length);
+      const byName = new Map(templates.map((template) => [template.key.split('#', 2)[1], template]));
+      for (const template of manifest.templates) {
+        const { name, icon, categories, source, schedule, blanks, suggest } = template;
+        expect(byName.get(name), name).toMatchObject(
+          JSON.parse(JSON.stringify({ icon, categories, source, schedule, blanks, suggest })) as object,
+        );
+      }
+      expect(byName.get('best')).toMatchObject({
+        trigger: WorkflowTrigger.Schedule,
+        schedule: { cron: '0 9 * * 0' },
+        source: { filter: { technicalScore: { gt: 0.85 } }, rollingDates: [{ field: 'takenAt', days: 7 }] },
+      });
+      expect(byName.get('portfolio')).toMatchObject({
+        trigger: WorkflowTrigger.AssetChanged,
+        source: { filter: { rating: { eq: 5 } } },
+        blanks: [{ key: 'camera', kind: 'text', path: 'source.filter.model.like' }],
+      });
     });
 
     it('lists Frameleaf events apart from the published triggers, to administrators only (FL-819)', async () => {
@@ -528,9 +558,32 @@ describe(WorkflowService.name, () => {
     it('refuses to retry a paused workflow', async () => {
       mocks.workflow.get.mockResolvedValue(stored({ enabled: false }) as never);
       mocks.workflow.getLatestRunAttempt.mockResolvedValue({ runId, triggerDataId: assetId, attempt: 0 } as never);
+      mocks.workflow.isManualBatchRun.mockResolvedValue(false);
 
       await expect(sut.retryRun(auth, workflowId, runId)).rejects.toThrow(/Enable this workflow/);
+      expect(mocks.workflow.isManualBatchRun).toHaveBeenCalledWith(workflowId, runId);
       expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('retries a photo of a one-time run on the library while the automation is off (FL-1970)', async () => {
+      mocks.workflow.get.mockResolvedValue(stored({ enabled: false }) as never);
+      mocks.workflow.getLatestRunAttempt.mockResolvedValue({ runId, triggerDataId: assetId, attempt: 1 } as never);
+      mocks.workflow.isManualBatchRun.mockResolvedValue(true);
+
+      await sut.retryRun(auth, workflowId, runId);
+
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.WorkflowAssetTrigger,
+        data: {
+          workflowId,
+          assetId,
+          runId,
+          attempt: 2,
+          manual: true,
+          runsWhileOff: true,
+          executionId: expect.any(String),
+        },
+      });
     });
 
     it('refuses to retry a run without the photo that started it', async () => {
@@ -545,6 +598,91 @@ describe(WorkflowService.name, () => {
 
       await expect(sut.retryRun(auth, workflowId, runId)).rejects.toBeInstanceOf(BadRequestException);
       expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a one-time run on the library (FL-1970)', () => {
+    const definition = {
+      version: 1,
+      trigger: WorkflowTrigger.AssetCreate,
+      source: { filter: {} },
+      extra: {},
+      steps: [
+        {
+          id: newUuid(),
+          method: 'immich-plugin-core#webhook',
+          config: { url: 'https://hooks.example.test' },
+          enabled: true,
+          extra: {},
+        },
+      ],
+    };
+    const batch = {
+      id: newUuid(),
+      workflowId,
+      status: 'pending',
+      reason: 'manual',
+      total: 3,
+      completed: 0,
+      skipped: 0,
+      failed: 0,
+      error: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      finishedAt: null,
+      snapshotAt: new Date(),
+    };
+
+    beforeEach(() => {
+      (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vi.fn().mockResolvedValue({
+        machineLearning: { nsfwDetection: { enabled: false }, imageDescription: { enabled: false } },
+      });
+      mocks.workflow.createBatch.mockResolvedValue(batch as never);
+    });
+
+    it('starts on an automation that is off, which stays off', async () => {
+      mocks.workflow.get.mockResolvedValue(stored({ enabled: false, definition }) as never);
+
+      await expect(sut.runBatch(auth, workflowId)).resolves.toMatchObject({ id: batch.id, reason: 'manual' });
+
+      expect(mocks.workflow.createBatch).toHaveBeenCalledWith(
+        expect.objectContaining({ workflowId, reason: 'manual', source: definition.source }),
+      );
+      expect(mocks.workflow.update).not.toHaveBeenCalled();
+    });
+
+    it('never starts a scheduled run of an automation that is off', async () => {
+      mocks.workflow.get.mockResolvedValue(stored({ enabled: false, definition }) as never);
+
+      await expect(sut.runBatch(auth, workflowId, 'schedule')).rejects.toThrow(/Enable this workflow/);
+      expect(mocks.workflow.createBatch).not.toHaveBeenCalled();
+    });
+
+    it('refuses an automation that needs attention, with the reason', async () => {
+      mocks.workflow.get.mockResolvedValue(
+        stored({
+          enabled: false,
+          definition: { ...definition, steps: [{ ...definition.steps[0], method: 'immich-plugin-core#gone' }] },
+        }) as never,
+      );
+
+      await expect(sut.runBatch(auth, workflowId)).rejects.toThrow(/Step 1: this plugin method is unavailable/);
+      expect(mocks.workflow.createBatch).not.toHaveBeenCalled();
+    });
+
+    it('still refuses an automation that runs on a Frameleaf event while it is off', async () => {
+      mocks.workflow.get.mockResolvedValue(
+        stored({
+          enabled: false,
+          trigger: WorkflowTrigger.CloudBackupFailed,
+          definition: { version: 1, trigger: WorkflowTrigger.CloudBackupFailed, steps: [], extra: {} },
+        }) as never,
+      );
+
+      await expect(sut.runBatch(auth, workflowId)).rejects.toThrow(
+        'This workflow runs each time its event happens in Frameleaf',
+      );
+      expect(mocks.workflow.createBatch).not.toHaveBeenCalled();
     });
   });
 });
@@ -946,5 +1084,145 @@ describe('Frameleaf event workflows (FL-819)', () => {
       'This workflow runs each time its event happens in Frameleaf',
     );
     expect(mocks.workflow.createBatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('the closeness suggested for typed words (FL-1970)', () => {
+  const setup = () => {
+    const { sut, mocks } = newTestService(WorkflowService);
+    mocks.plugin.getForValidation.mockResolvedValue([]);
+    mocks.workflow.previewSource.mockResolvedValue({ count: 0, exampleAssetIds: [] });
+    mocks.machineLearning.encodeText.mockImplementation((_selection, text) => Promise.resolve(`[${text}]`));
+    return { sut, mocks };
+  };
+  const owner = factory.auth();
+  const preview = (sut: WorkflowService, semantic: object) =>
+    sut.preview(owner, {
+      trigger: 'AssetCreate',
+      source: { filter: {}, semantic: { maxDistance: 0.4, ...semantic } },
+      steps: [],
+    } as never);
+
+  it('is the line search draws: from the nearest photo toward an unrelated one, never as far as nonsense', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockImplementation((embedding) =>
+      Promise.resolve(embedding === '[receipt]' ? 0.9 : embedding === '[asdf jkl]' ? 0.96 : 0.98),
+    );
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+
+    const result = await preview(sut, { query: 'receipt' });
+
+    expect(result.suggestedMaxDistance).toBeCloseTo(0.93);
+    expect(result.loosestMaxDistance).toBe(0.96);
+    expect(mocks.search.getUnrelatedSearchDistance).toHaveBeenCalledWith('[receipt]', [expect.any(String)]);
+  });
+
+  it('encodes the nonsense words once per model', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockResolvedValue(0.9);
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+
+    await preview(sut, { query: 'receipt' });
+    await preview(sut, { query: 'dog' });
+
+    const texts = mocks.machineLearning.encodeText.mock.calls.map(([, text]) => text);
+    expect(texts.filter((text) => text === 'asdf jkl')).toHaveLength(1);
+    expect(texts).toEqual(expect.arrayContaining(['receipt', 'dog']));
+  });
+
+  it('is as far as nonsense gets in a library too small to say what an unrelated photo scores', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockImplementation((embedding) =>
+      Promise.resolve(embedding === '[receipt]' ? 0.9 : 0.96),
+    );
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(null);
+
+    const result = await preview(sut, { query: 'receipt' });
+
+    expect(result.suggestedMaxDistance).toBe(0.96);
+    expect(result.loosestMaxDistance).toBe(0.96);
+  });
+
+  it('measures nonsense against the library once every few minutes, with the words’ own text settings', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockImplementation((embedding) =>
+      Promise.resolve(['[receipt]', '[dog]'].includes(embedding) ? 0.9 : 0.96),
+    );
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+    const nonsenseLookups = () =>
+      mocks.search.getNearestSearchDistance.mock.calls.filter(([embedding]) => embedding === '[asdf jkl]').length;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+
+    await preview(sut, { query: 'receipt' });
+    await preview(sut, { query: 'dog' });
+    expect(nonsenseLookups()).toBe(1);
+
+    now.mockReturnValue(1_000_000 + 6 * 60_000);
+    await preview(sut, { query: 'dog' });
+    expect(nonsenseLookups()).toBe(2);
+    now.mockRestore();
+
+    // the words and the nonsense are encoded alike: same model, default text profile, no language
+    const options = mocks.machineLearning.encodeText.mock.calls.map(([, text, options]) => ({ text, options }));
+    expect(options.find(({ text }) => text === 'receipt')?.options).toEqual(
+      options.find(({ text }) => text === 'asdf jkl')?.options,
+    );
+  });
+
+  it('is absent when nothing in the library looks closer than nonsense', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockResolvedValue(0.97);
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+
+    const result = await preview(sut, { query: 'giraffe' });
+
+    expect(result.suggestedMaxDistance).toBeUndefined();
+    expect(result.loosestMaxDistance).toBeUndefined();
+  });
+
+  it('never fails the preview: when it cannot be worked out, the count and examples still come back', async () => {
+    const { sut, mocks } = setup();
+    const example = newUuid();
+    mocks.workflow.previewSource.mockResolvedValue({ count: 3, exampleAssetIds: [example] });
+    mocks.search.getNearestSearchDistance.mockRejectedValue(new Error('distance query failed'));
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+
+    const result = await preview(sut, { query: 'receipt' });
+
+    expect(result.count).toBe(3);
+    expect(result.exampleAssetIds).toEqual([example]);
+    expect(result.suggestedMaxDistance).toBeUndefined();
+    expect(result.loosestMaxDistance).toBeUndefined();
+  });
+
+  it('is absent before any photo has been looked at', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockResolvedValue(null);
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(null);
+
+    const result = await preview(sut, { query: 'receipt' });
+
+    expect(result.suggestedMaxDistance).toBeUndefined();
+  });
+
+  it('is not asked for a similar-photo source or without one', async () => {
+    const { sut, mocks } = setup();
+    const auth = factory.auth();
+    const reference = newUuid();
+    mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([reference]));
+    mocks.workflow.getForAssetV1.mockResolvedValue({ id: reference, ownerId: auth.user.id } as never);
+    mocks.workflow.isWorkflowEligible.mockResolvedValue(true);
+    mocks.search.getEmbedding.mockResolvedValue({ assetId: reference, embedding: '[1]' } as never);
+
+    const similar = await sut.preview(auth, {
+      trigger: 'AssetCreate',
+      source: { filter: {}, semantic: { queryAssetId: reference, maxDistance: 0.4 } },
+      steps: [],
+    } as never);
+    const plain = await sut.preview(auth, { trigger: 'AssetCreate', source: { filter: {} }, steps: [] } as never);
+
+    expect(similar.suggestedMaxDistance).toBeUndefined();
+    expect(plain.suggestedMaxDistance).toBeUndefined();
+    expect(mocks.search.getNearestSearchDistance).not.toHaveBeenCalled();
   });
 });

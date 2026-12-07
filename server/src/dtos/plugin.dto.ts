@@ -2,7 +2,9 @@ import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { JsonSchemaDto } from 'src/dtos/json-schema.dto.js';
+import { type SearchFilter, SearchFilterSchema } from 'src/dtos/search.dto.js';
 import { LegacyWorkflowTriggerSchema, WorkflowTriggerSchema, WorkflowType, WorkflowTypeSchema } from 'src/enum.js';
+import { WorkflowScheduleInputSchema, type WorkflowSource, WorkflowSourceSchema } from 'src/utils/workflow-source.js';
 import { asPluginKey } from 'src/utils/workflow.js';
 
 const PluginSearchSchema = z
@@ -58,6 +60,85 @@ const PluginTemplateStepResponseSchema = z
   })
   .meta({ id: 'PluginTemplateStepResponseDto' });
 
+// FL-1970: what the automation template gallery shows and asks for. All optional, so a manifest without them stays valid.
+export const PLUGIN_TEMPLATE_CATEGORIES = [
+  'tidy',
+  'people',
+  'sharing',
+  'documents',
+  'travel',
+  'video',
+  'memories',
+  'work',
+  'safety',
+] as const;
+export type PluginTemplateCategory = (typeof PLUGIN_TEMPLATE_CATEGORIES)[number];
+
+export const PluginTemplateCategorySchema = z
+  .enum(PLUGIN_TEMPLATE_CATEGORIES)
+  .describe('Gallery category')
+  .meta({ id: 'PluginTemplateCategory' });
+
+const PluginTemplateBlankKindSchema = z
+  .enum(['person', 'album', 'tag', 'place', 'text'])
+  .describe('What the person chooses: a person, album, tag or named place (a list of ids), or text')
+  .meta({ id: 'PluginTemplateBlankKind' });
+
+/**
+ * Where a blank's answer goes: a dotted path into the template, either into the photo conditions
+ * (`source.filter.<condition>…`, for example `source.filter.personIds.any`) or into a step's settings
+ * (`steps.<index>.config.<setting>…`, for example `steps.1.config.albumIds`). Missing objects on the way are
+ * created when the answer is written. Letters and digits only, so no path can reach an object prototype.
+ */
+export const PLUGIN_TEMPLATE_BLANK_PATH = /^(source\.filter|steps\.(0|[1-9]\d{0,2})\.config)(\.[A-Za-z][A-Za-z0-9]*)+$/;
+
+export const PluginTemplateBlankSchema = z
+  .object({
+    key: z.string().min(1).max(100).describe('Blank key (unique within the template)'),
+    kind: PluginTemplateBlankKindSchema,
+    label: z.string().min(1).describe('What to ask, in plain words'),
+    path: z
+      .string()
+      .regex(PLUGIN_TEMPLATE_BLANK_PATH, 'Choose a path into source.filter or a step config')
+      .describe(
+        'Where the answer goes: a dotted path into source.filter or steps.<index>.config, for example steps.1.config.albumIds. Ids are written as a list, text as text',
+      ),
+  })
+  .meta({ id: 'PluginManifestTemplateBlankDto' });
+export type PluginTemplateBlank = z.infer<typeof PluginTemplateBlankSchema>;
+
+/**
+ * FL-1970: in responses the category and blank kind are plain text, not closed lists, so a later value
+ * does not break a client that reads them strictly; the manifest still checks them against the lists.
+ */
+const PluginTemplateBlankResponseSchema = PluginTemplateBlankSchema.extend({
+  kind: z
+    .string()
+    .describe(
+      'What the person chooses: person, album, tag or place (a list of ids), or text. Treat any other value as text',
+    ),
+}).meta({ id: 'PluginTemplateBlankDto' });
+
+export const PluginTemplateSuggestSchema = z
+  .object({
+    filter: SearchFilterSchema.describe('Photos this template would help with today'),
+    minimum: z.int().min(1).describe('Suggest the template once at least this many photos match'),
+  })
+  .meta({ id: 'PluginTemplateSuggestDto' });
+
+/** The optional gallery fields, shared by manifest templates and template responses. */
+export const pluginTemplateGalleryShape = {
+  icon: z.string().min(1).max(100).optional().describe('Icon, as an @mdi/js export name such as mdiImageAlbum'),
+  categories: z.array(PluginTemplateCategorySchema).optional().describe('Gallery categories'),
+  source: WorkflowSourceSchema.optional().describe('Which photos, as a workflow source'),
+  schedule: WorkflowScheduleInputSchema.optional().describe('When a scheduled template runs, as a workflow schedule'),
+  blanks: z
+    .array(PluginTemplateBlankSchema)
+    .optional()
+    .describe('What the person must choose before the automation can be turned on'),
+  suggest: PluginTemplateSuggestSchema.optional().describe('When to suggest this template'),
+};
+
 export const PluginTemplateResponseSchema = z
   .object({
     key: z.string().describe('Template key (unique across all templates)'),
@@ -66,6 +147,15 @@ export const PluginTemplateResponseSchema = z
     trigger: WorkflowTriggerSchema.describe('Workflow trigger'),
     steps: z.array(PluginTemplateStepResponseSchema).describe('Workflow steps'),
     uiHints: z.array(z.string()).describe('Ui hints, for example "smart-album"'),
+    ...pluginTemplateGalleryShape,
+    categories: z
+      .array(z.string())
+      .optional()
+      .describe(`Gallery categories, such as ${PLUGIN_TEMPLATE_CATEGORIES.join(', ')}; ignore any other value`),
+    blanks: z
+      .array(PluginTemplateBlankResponseSchema)
+      .optional()
+      .describe('What the person must choose before the automation can be turned on'),
   })
   .meta({ id: 'PluginTemplateResponseDto' });
 
@@ -105,6 +195,12 @@ export type PluginTemplate = {
     enabled?: boolean;
   }>;
   uiHints: string[];
+  icon?: string;
+  categories?: PluginTemplateCategory[];
+  source?: WorkflowSource;
+  schedule?: { cron: string };
+  blanks?: PluginTemplateBlank[];
+  suggest?: { filter: SearchFilter; minimum: number };
 };
 
 export const mapTemplate = (plugin: { name: string }, template: PluginTemplate): PluginTemplateResponseDto => {
@@ -119,6 +215,13 @@ export const mapTemplate = (plugin: { name: string }, template: PluginTemplate):
       enabled: step.enabled,
     })),
     uiHints: template.uiHints ?? [],
+    // FL-1970: only the gallery fields the template has, so older templates read exactly as before
+    ...(template.icon !== undefined && { icon: template.icon }),
+    ...(template.categories !== undefined && { categories: template.categories }),
+    ...(template.source !== undefined && { source: template.source }),
+    ...(template.schedule !== undefined && { schedule: template.schedule }),
+    ...(template.blanks !== undefined && { blanks: template.blanks }),
+    ...(template.suggest !== undefined && { suggest: template.suggest }),
   };
 };
 
