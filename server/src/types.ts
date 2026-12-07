@@ -934,6 +934,11 @@ export type JobItem =
         definitionSha256?: string;
         /** A manual retry is never retried automatically. */
         manual?: boolean;
+        /**
+         * FL-1970: a photo of a one-time run on the library, or a manual retry of one, which an automation
+         * that is off can start. Every other run of an automation that is off is skipped.
+         */
+        runsWhileOff?: boolean;
       };
     }
   /** FL-819: a Frameleaf event, handed to each of its owner's workflows that start on it */

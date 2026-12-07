@@ -16,7 +16,7 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
-  import { automationTriggerLabel, changesLibraryPhotos } from '$lib/frameleaf/automations';
+  import { automationTriggerLabel, libraryRunConfirmation } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import {
@@ -31,6 +31,7 @@
     type WorkflowDraft,
     type WorkflowProblem,
   } from '$lib/frameleaf/workflows';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { pluginManager } from '$lib/managers/plugin-manager.svelte';
   import { downloadJson } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
@@ -85,6 +86,9 @@
   /** The preview's "Also run on photos already in my library", and how many photos it counted. */
   let backfill = $state(false);
   let match = $state<{ count: number; partial: boolean } | null>(null);
+  /** FL-1970: the closeness the preview suggests for the draft's typed words. */
+  let suggestion = $state<{ query: string; suggested?: number; loosest?: number } | null>(null);
+  let checking = $state(false);
   let capabilities = $state<WorkflowCapabilitiesDto | null>(null);
   let capabilitiesFailed = $state(false);
   let capabilitiesLoading = $state(false);
@@ -151,22 +155,28 @@
     });
   };
 
-  /** An automation that is off, or one an event starts, has nothing to run on the library. */
-  const runsOnLibrary = $derived(backfill && draft.enabled && !isEvent);
-  // the checkbox is hidden for an event and for a draft with problems; it must not come back ticked
+  /**
+   * FL-1970: on or off, a saved automation can run once on the library; one that is off stays off. One an
+   * event starts has no photos to run on, and one with a problem that stops a save is not offered. A step
+   * that is not installed does not stop a save, but the server refuses to run it, so it is not offered either.
+   */
+  const missingMethod = $derived(draft.steps.some((step) => !findMethod(methods, step.method)));
+  const libraryRunHidden = $derived(isEvent || blocking.length > 0 || missingMethod);
+  const runsOnLibrary = $derived(backfill && !libraryRunHidden);
+  // the checkbox is hidden then; it must not come back ticked
   $effect(() => {
-    if (backfill && (isEvent || blocking.length > 0)) {
+    if (backfill && libraryRunHidden) {
       backfill = false;
     }
   });
-
-  /** The count is quoted as exact only while it is the preview of this very draft. */
-  const confirmTitle = () =>
-    !match
-      ? $t('automation_backfill_change_unknown')
-      : $t(match.partial ? 'automation_backfill_change_at_least' : 'automation_backfill_change', {
-          values: { count: match.count },
-        });
+  /** FL-1970: whether the server can match photos by what they show; unknown counts as yes, the server decides. */
+  const smartSearch = $derived.by(() => {
+    try {
+      return featureFlagsManager.value.smartSearch;
+    } catch {
+      return true;
+    }
+  });
 
   const save = async () => {
     if (blocking.length > 0 || saving) {
@@ -182,17 +192,9 @@
     saving = true;
     const run = runsOnLibrary;
     try {
-      // hiding, locking or archiving the library is confirmed before anything is saved or run
-      if (
-        run &&
-        changesLibraryPhotos(draft, methods) &&
-        !(await confirmFrameleaf({
-          title: confirmTitle(),
-          confirmText: $t('automation_backfill_confirm'),
-          cancelText: $t('cancel'),
-          danger: true,
-        }))
-      ) {
+      // a run on the library is confirmed before anything is saved or run; the count is quoted only while
+      // it is the preview of this very draft (`match`)
+      if (run && !(await confirmFrameleaf(libraryRunConfirmation(draft, methods, $t, match)))) {
         return;
       }
       // what is saved is the draft as it is now; an edit made while saving stays unsaved
@@ -380,6 +382,10 @@
             timezone={capabilities?.timezone ?? null}
             loadFailed={capabilitiesFailed}
             retrying={capabilitiesLoading}
+            {smartSearch}
+            {suggestion}
+            {checking}
+            adoptStoredWords={!workflow}
             onRetry={loadCapabilities}
             onChange={update}
           />
@@ -398,9 +404,12 @@
           {methods}
           workflowId={stored?.id}
           paused={blocking.length > 0 || isEvent}
-          backfillOff={!draft.enabled}
+          backfillHidden={libraryRunHidden}
+          oneTime={!draft.enabled}
           bind:backfill
           bind:match
+          bind:suggestion
+          bind:checking
         />
       </aside>
     </div>

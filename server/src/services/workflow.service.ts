@@ -27,6 +27,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
 import { findOrFail, isSmartSearchEnabled } from 'src/utils/misc.js';
 import { collectFilterIds } from 'src/utils/search-filter.js';
+import { NONSENSE_SEARCH_TEXTS, frameMatchLimit } from 'src/utils/search-relevance.js';
 import {
   WorkflowDefinitionInput,
   WorkflowMethodDefinition,
@@ -49,6 +50,8 @@ import { getFrameleafEventTriggers, getWorkflowTriggers, isMethodCompatible } fr
 
 /** FL-729: the preview checks built-in filters on at most this many matches. */
 const PREVIEW_FILTER_LIMIT = 10_000;
+/** FL-1970: how long how close nonsense gets to a library is reused for the suggested closeness. */
+const NONSENSE_BOUND_MS = 5 * 60_000;
 /** How many matches the preview shows, as `previewSource` does. */
 const PREVIEW_EXAMPLES = 12;
 
@@ -63,6 +66,15 @@ type StoredWorkflow = NonNullable<Awaited<ReturnType<WorkflowRepository['get']>>
  */
 @Injectable()
 export class WorkflowService extends BaseService {
+  /** FL-1970: `NONSENSE_SEARCH_TEXTS` encoded, by model and text profile. */
+  private readonly nonsenseEmbeddings = new Map<string, string[]>();
+  /**
+   * FL-1970: how close nonsense gets to each owner's library, by owner and model, for `NONSENSE_BOUND_MS`.
+   * ponytail: one entry per owner and model, replaced when stale and never evicted; bound it (an LRU) if
+   * a server ever has owners by the thousand.
+   */
+  private readonly nonsenseBounds = new Map<string, { at: number; distance: number }>();
+
   async capabilities(): Promise<WorkflowCapabilitiesDto> {
     const { server } = await this.getConfig({ withCache: true });
     return {
@@ -161,13 +173,73 @@ export class WorkflowService extends BaseService {
             remaining: null,
           })),
         };
+    const suggestion =
+      source.semantic?.query && embedding
+        ? await this.suggestCloseness(auth.user.id, embedding).catch((error: unknown) => {
+            // the suggestion is a hint: without it the preview still answers
+            this.logger.debug(`Could not suggest a closeness for the typed words: ${error}`);
+            return {};
+          })
+        : {};
     await this.validateSource(source, auth.user.id, embeddingKey);
     return {
       ...result,
+      ...suggestion,
       evaluatedAt: at.toISOString(),
       issues,
       actions: definition.steps.filter((step) => step.enabled).map((step) => step.method),
     };
+  }
+
+  /**
+   * FL-1970: the closeness for typed words, drawn the way search draws its line (`frameMatchLimit`):
+   * part of the way from the nearest photo toward an unrelated one, and never as far as nonsense
+   * words get. Nothing when no photo looks closer than nonsense, or none has been looked at.
+   */
+  private async suggestCloseness(ownerId: string, embedding: string) {
+    const [best, unrelated, nonsense] = await Promise.all([
+      this.searchRepository.getNearestSearchDistance(embedding, [ownerId]),
+      this.searchRepository.getUnrelatedSearchDistance(embedding, [ownerId]),
+      this.nonsenseDistance(ownerId),
+    ]);
+    const suggested = frameMatchLimit(best ?? undefined, unrelated, nonsense);
+    return suggested === undefined || nonsense === null
+      ? {}
+      : { suggestedMaxDistance: suggested, loosestMaxDistance: nonsense };
+  }
+
+  /**
+   * FL-1970: how close the nearest of the owner's photos gets to any nonsense words. The words are encoded
+   * once per model, as the typed words are (`prepareSource`: default text profile, no language).
+   */
+  private async nonsenseDistance(ownerId: string): Promise<number | null> {
+    const { machineLearning } = await this.getConfig({ withCache: true });
+    const modelName = machineLearning.clip.modelName;
+    const cacheKey = `${modelName}\u{0}${await this.machineLearningRepository.clipCacheKey(modelName)}`;
+    const boundKey = `${ownerId}\u{0}${cacheKey}`;
+    const bound = this.nonsenseBounds.get(boundKey);
+    if (bound && Date.now() - bound.at < NONSENSE_BOUND_MS) {
+      return bound.distance;
+    }
+    let anchors = this.nonsenseEmbeddings.get(cacheKey);
+    if (!anchors) {
+      const selection = await this.selectClipTextDestination();
+      anchors = await Promise.all(
+        NONSENSE_SEARCH_TEXTS.map((text) => this.machineLearningRepository.encodeText(selection, text, { modelName })),
+      );
+      this.nonsenseEmbeddings.set(cacheKey, anchors);
+    }
+    const distances = await Promise.all(
+      anchors.map((anchor) => this.searchRepository.getNearestSearchDistance(anchor, [ownerId])),
+    );
+    const found = distances.filter((distance): distance is number => distance !== null);
+    if (found.length === 0) {
+      // nothing looked at yet: not kept, so the first photos looked at count at once
+      return null;
+    }
+    const distance = Math.min(...found);
+    this.nonsenseBounds.set(boundKey, { at: Date.now(), distance });
+    return distance;
   }
 
   /**
@@ -208,12 +280,19 @@ export class WorkflowService extends BaseService {
   ): Promise<WorkflowBatchResponseDto> {
     await this.requireAccess({ auth, permission: Permission.WorkflowUpdate, ids: [id] });
     const workflow = await this.findOrFail(id);
-    if (!workflow.enabled) throw new BadRequestException('Enable this workflow before running it');
     const definition = this.definitionOf(workflow);
     if (isFrameleafEventTrigger(definition.trigger)) {
       throw new BadRequestException('This workflow runs each time its event happens in Frameleaf');
     }
-    this.assertCanEnable(true, definition, await this.pluginRepository.getForValidation());
+    // FL-1970: a person can run a workflow that is off once on the library; it stays off. A schedule only
+    // runs a workflow that is on.
+    if (reason === 'schedule' && !workflow.enabled)
+      throw new BadRequestException('Enable this workflow before running it');
+    // a workflow that needs attention is refused with what needs it
+    const [issue] = workflowIssues(definition, await this.pluginRepository.getForValidation());
+    if (issue) {
+      throw new BadRequestException(issue.message);
+    }
     const snapshotAt = new Date();
     const prepared = await this.prepareSource(definition.source ?? { filter: {} }, snapshotAt, auth.user.id);
     const batch = await this.workflowRepository.createBatch({
@@ -407,7 +486,7 @@ export class WorkflowService extends BaseService {
 
   /**
    * Runs a logged run again for the photo that started it, as a new attempt of the same run. Only an
-   * enabled workflow whose whole definition can run is retried; the privacy gate applies again when
+   * enabled workflow (or, FL-1970, a photo of a one-time run on the library) whose whole definition can run is retried; the privacy gate applies again when
    * the job runs.
    */
   async retryRun(auth: AuthDto, id: string, runId: string): Promise<void> {
@@ -420,7 +499,10 @@ export class WorkflowService extends BaseService {
     if (!run?.triggerDataId || isFrameleafEventTrigger(this.definitionOf(workflow).trigger)) {
       throw new BadRequestException('This run cannot be retried');
     }
-    if (!workflow.enabled) {
+    // FL-1970: a photo of a one-time run on the library is retried while the workflow is off, as the run
+    // itself could start then; any other run of a workflow that is off is not
+    const runsWhileOff = !workflow.enabled && (await this.workflowRepository.isManualBatchRun(id, runId));
+    if (!workflow.enabled && !runsWhileOff) {
       throw new BadRequestException('Enable this workflow before retrying a run');
     }
     const [issue] = workflowIssues(this.definitionOf(workflow), methods);
@@ -436,6 +518,7 @@ export class WorkflowService extends BaseService {
         runId,
         attempt: (run.attempt ?? 0) + 1,
         manual: true,
+        ...(runsWhileOff && { runsWhileOff: true }),
         executionId: crypto.randomUUID(),
       },
     });

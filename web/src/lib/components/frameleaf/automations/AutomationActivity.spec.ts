@@ -184,6 +184,7 @@ describe('AutomationActivity', () => {
       failed: 0,
     };
     sdkMock.runWorkflow.mockResolvedValue(batch as never);
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
     render(AutomationActivity, { workflow: workflow() });
     const start = await screen.findByRole('button', { name: en.automation_activity_run_now });
     await waitFor(() => expect(start).toBeEnabled());
@@ -257,16 +258,40 @@ describe('AutomationActivity', () => {
       expect(sdkMock.runWorkflow).not.toHaveBeenCalled();
     });
 
-    it('does not ask for an automation that changes nothing in the library', async () => {
+    it('asks for one that changes nothing in the library too, with the normal button (FL-1970)', async () => {
       sdkMock.getWorkflowLogs.mockResolvedValue([]);
       sdkMock.runWorkflow.mockResolvedValue({} as never);
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
       render(AutomationActivity, { workflow: workflow() });
       const button = await screen.findByRole('button', { name: en.automation_activity_run_now });
       await waitFor(() => expect(button).toBeEnabled());
       await fireEvent.click(button);
       await waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledOnce());
-      expect(confirmFrameleaf).not.toHaveBeenCalled();
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0]).toEqual(
+        expect.objectContaining({
+          title: en.automation_run_once_confirm_title,
+          prompt: en.automation_run_once_confirm_prompt_unknown,
+          danger: false,
+        }),
+      );
     });
+  });
+
+  it('runs an automation that is off once on the library, and says it stays off (FL-1970)', async () => {
+    sdkMock.getWorkflowLogs.mockResolvedValue([]);
+    sdkMock.runWorkflow.mockResolvedValue({} as never);
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+    render(AutomationActivity, { workflow: workflow({ enabled: false }) });
+
+    const button = await screen.findByRole('button', { name: en.automation_run_once });
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.getByText(en.automation_activity_run_once_help)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.automation_activity_run_now })).toBeNull();
+    await fireEvent.click(button);
+    await waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledExactlyOnceWith({ id }));
+    expect(vi.mocked(confirmFrameleaf).mock.calls[0][0].prompt).toBe(
+      `${en.automation_run_once_confirm_prompt_unknown} ${en.automation_run_once_confirm_stays_off}`,
+    );
   });
 
   it('asks to save changes before running', async () => {

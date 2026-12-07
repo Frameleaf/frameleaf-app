@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { automationParamsFromWorkflows } from '$lib/frameleaf/automations';
+import { automationParamsFromWorkflows } from '$lib/frameleaf/automation-params';
 import { Route } from '$lib/route';
 import { authenticate } from '$lib/utils/auth';
 import type { PageLoad } from './$types';

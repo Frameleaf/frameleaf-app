@@ -176,6 +176,7 @@ describe('AutomationsHome', () => {
 
   it('opens a new automation from New automation and from a template', async () => {
     sdkMock.searchWorkflows.mockResolvedValue([]);
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
     plugins.pluginManager.templates = [
       {
         key: 'core#archive-screenshots',
@@ -196,7 +197,9 @@ describe('AutomationsHome', () => {
       expect.objectContaining({ reset: false }),
     );
 
+    // a template's automation is not stored yet, so going back asks before dropping it
     await fireEvent.click(screen.getByRole('button', { name: en.automation_back }));
+    await waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
     // the heading's button; the empty list offers the same one
     await fireEvent.click((await screen.findAllByRole('button', { name: en.automation_new }))[0]);
     expect(await screen.findByLabelText(en.automation_name)).toHaveValue('');
@@ -311,7 +314,8 @@ describe('AutomationsHome', () => {
     // the editor says it saved; the list does not say it again later
     expect(screen.getByText(en.automation_saved)).toHaveAttribute('role', 'status');
     await fireEvent.click(screen.getByRole('button', { name: en.automation_back }));
-    const list = await screen.findByRole('list');
+    // the first list is the automations; the templates follow
+    const list = (await screen.findAllByRole('list'))[0];
     expect(within(list).getByRole('button', { name: /^Archive screenshots/ })).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: /^Old screenshots/ })).toBeInTheDocument();
     expect(screen.queryByText(en.automation_saved)).not.toBeInTheDocument();
@@ -327,6 +331,102 @@ describe('AutomationsHome', () => {
     await fireEvent.click(await screen.findByRole('menuitem', { name: 'Export' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(en.automation_export_failed);
+  });
+
+  describe('run once on my library (FL-1970)', () => {
+    const runOnce = async (name: string) => {
+      await fireEvent.click(await screen.findByRole('button', { name: `More for ${name}` }));
+      await fireEvent.click(await screen.findByRole('menuitem', { name: en.automation_run_once }));
+    };
+    const tidy = workflow({ id: '00000000-0000-4000-8000-000000000064', name: 'Tidy', enabled: false, steps: [] });
+
+    it('asks first, saying what will happen, then runs an automation that is off once, leaving it off', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([tidy]);
+      sdkMock.runWorkflow.mockResolvedValue({} as never);
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+      renderWithTooltips(AutomationsHome, {});
+
+      await runOnce('Tidy');
+
+      await waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledExactlyOnceWith({ id: tidy.id }));
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        en.automation_run_once_started.replace('{name}', 'Tidy'),
+      );
+      // nothing is hidden, locked or archived, so the button is the normal one
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0]).toEqual({
+        title: en.automation_run_once_confirm_title,
+        prompt: `${en.automation_run_once_confirm_prompt_unknown} ${en.automation_run_once_confirm_stays_off}`,
+        confirmText: en.automation_backfill_confirm,
+        cancelText: en.cancel,
+        danger: false,
+      });
+      expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
+      expect(within(row('Tidy')).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('asks first for one that archives photos, and runs nothing when declined', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([paused]);
+      vi.mocked(confirmFrameleaf).mockResolvedValue(false);
+      renderWithTooltips(AutomationsHome, {});
+
+      await runOnce('Old screenshots');
+
+      await waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0]).toEqual(
+        expect.objectContaining({
+          title: en.automation_backfill_change_unknown,
+          prompt: expect.stringContaining(en.automation_run_once_confirm_prompt_unknown),
+          danger: true,
+        }),
+      );
+      expect(sdkMock.runWorkflow).not.toHaveBeenCalled();
+    });
+
+    it('says what went wrong when it cannot run', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([tidy]);
+      sdkMock.runWorkflow.mockRejectedValue(new Error('down'));
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+      renderWithTooltips(AutomationsHome, {});
+
+      await runOnce('Tidy');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(en.automation_run_once_failed);
+    });
+
+    it('is not offered for an automation that needs attention', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([broken]);
+      renderWithTooltips(AutomationsHome, {});
+
+      await fireEvent.click(await screen.findByRole('button', { name: 'More for Faces' }));
+      await screen.findByRole('menuitem', { name: 'Export' });
+      expect(screen.queryByRole('menuitem', { name: en.automation_run_once })).toBeNull();
+    });
+  });
+
+  describe('a template the address names (FL-1970)', () => {
+    const hidden = {
+      key: 'core#share-everything',
+      title: 'Share everything',
+      description: 'Every photo',
+      trigger: 'AssetCreate',
+      uiHints: [],
+      steps: [{ method: 'core#assetShare', config: {}, enabled: true }],
+    };
+
+    it('does not open one the gallery leaves out, says so, and keeps saying so on the list', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([]);
+      plugins.pluginManager.templates = [hidden];
+      const { rerender } = renderWithTooltips(AutomationsHome, { automation: 'new', template: hidden.key });
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(en.automation_template_unusable);
+      expect(screen.queryByLabelText(en.automation_name)).not.toBeInTheDocument();
+      expect(goto).toHaveBeenLastCalledWith('/automations', expect.objectContaining({ replace: true, reset: false }));
+
+      // the address follows: the list is shown with the error still there
+      await rerender({ componentProps: { automation: undefined, template: undefined } } as never);
+      await screen.findByText(en.automation_empty_title);
+      expect(screen.getByRole('alert')).toHaveTextContent(en.automation_template_unusable);
+    });
   });
 
   it('says so when a file cannot be imported, and stays on the list', async () => {

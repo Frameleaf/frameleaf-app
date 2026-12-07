@@ -16,7 +16,7 @@
   import SettingsOverline from '$lib/components/frameleaf/settings/SettingsOverline.svelte';
   import UtilityHistory from '$lib/components/frameleaf/UtilityHistory.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
-  import { automationParamsFromWorkflows } from '$lib/frameleaf/automations';
+  import { automationParamsFromWorkflows } from '$lib/frameleaf/automation-params';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { isImportTool, utilityTool } from '$lib/frameleaf/utilities';
   import { loadUtility, type UtilityData } from '$lib/frameleaf/utilities-load';

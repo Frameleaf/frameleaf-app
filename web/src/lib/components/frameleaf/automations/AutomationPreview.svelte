@@ -24,9 +24,15 @@
     methods,
     workflowId,
     paused = false,
-    backfillOff = false,
+    backfillHidden = false,
+    oneTime = false,
     backfill = $bindable(false),
     match = $bindable(null),
+    // written here for the editor to read; never read in this component
+    // eslint-disable-next-line no-useless-assignment
+    suggestion = $bindable(),
+    // eslint-disable-next-line no-useless-assignment
+    checking = $bindable(),
   }: {
     draft: WorkflowDraft;
     methods: PluginMethodResponseDto[];
@@ -34,17 +40,29 @@
     workflowId?: string;
     /** Nothing to send, for a draft with problems or one with no photos to count; the sentence still shows. */
     paused?: boolean;
-    /** The automation is off, so there is nothing to run on the library yet. */
-    backfillOff?: boolean;
+    /** FL-1970: the automation cannot run on the library (it has a problem), so the choice is not offered. */
+    backfillHidden?: boolean;
+    /** FL-1970: the automation is off, so a run on the library is once, and it stays off afterwards. */
+    oneTime?: boolean;
     /** Whether to also run the saved automation on the photos already in the library. */
     backfill?: boolean;
     /** How many photos match, and whether that is only a lower bound; null unless it is for this very draft. */
     match?: { count: number; partial: boolean } | null;
+    /**
+     * FL-1970: for typed words, the closeness the server suggests from the library, and how far nonsense gets,
+     * with the words it was asked for; no `suggested` when nothing looks like them.
+     */
+    suggestion?: { query: string; suggested?: number; loosest?: number } | null;
+    /** FL-1970: a preview request is waiting or on its way; false once it answered, failed or is paused. */
+    checking?: boolean;
   } = $props();
 
   const DEBOUNCE_MS = 400;
   let result = $state<WorkflowPreviewResponseDto | null>(null);
   let loading = $state(false);
+  $effect(() => {
+    checking = loading;
+  });
   let failed = $state(false);
   let attempt = $state(0);
   let generation = 0;
@@ -71,6 +89,10 @@
         if (mine === generation) {
           result = response;
           match = { count: response.count, partial: response.partial };
+          const query = dto.source?.semantic?.query;
+          if (query) {
+            suggestion = { query, suggested: response.suggestedMaxDistance, loosest: response.loosestMaxDistance };
+          }
         }
       } catch {
         if (mine === generation) {
@@ -129,19 +151,19 @@
 
   <p class="summary">{summary}</p>
 
-  {#if !paused}
+  {#if !paused && !backfillHidden}
     <div class="backfill">
       <label>
-        <input type="checkbox" bind:checked={backfill} disabled={backfillOff} aria-describedby="{uid}-note" />
+        <input type="checkbox" bind:checked={backfill} aria-describedby="{uid}-note" />
         {$t('automation_backfill')}
       </label>
       <p id="{uid}-note" class="note">
-        {#if backfillOff}
-          {$t('automation_backfill_off')}
-        {:else if backfill && changes && match}
+        {#if backfill && changes && match}
           {$t(match.partial ? 'automation_backfill_change_at_least' : 'automation_backfill_change', {
             values: { count: match.count },
           })}
+        {:else if oneTime}
+          {$t('automation_backfill_once_off')}
         {:else}
           {$t('automation_backfill_hint')}
         {/if}

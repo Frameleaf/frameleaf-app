@@ -9,7 +9,7 @@
     {
       "name": "screenshots-smart-album",
       "title": "Archive screenshots",
-      "description": "Archive uploads with \"screenshot\" in the filename and optionally add them to an album",
+      "description": "Archives new photos and videos with “screenshot” in the file name and adds them to an album called Screenshots",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -34,12 +34,14 @@
           }
         }
       ],
-      "uiHints": ["SmartAlbum"]
+      "uiHints": ["SmartAlbum"],
+      "icon": "mdiCellphoneScreenshot",
+      "categories": ["tidy"]
     },
     {
       "name": "missing-timezone-smart-album",
-      "title": "Missing timezone",
-      "description": "Automatically create an album for assets without a time zone",
+      "title": "Missing time zone",
+      "description": "Adds photos and videos without a time zone to an album called Missing time zone",
       "trigger": "AssetMetadataExtraction",
       "steps": [
         {
@@ -54,12 +56,14 @@
           }
         }
       ],
-      "uiHints": ["SmartAlbum"]
+      "uiHints": ["SmartAlbum"],
+      "icon": "mdiMapClockOutline",
+      "categories": ["tidy", "travel"]
     },
     {
       "name": "screenshots-collection-smart-album",
-      "title": "Screenshots smart album",
-      "description": "Automatically add screenshots to a Screenshots album without changing their visibility",
+      "title": "Screenshots album",
+      "description": "Adds new photos and videos with “screenshot” in the file name to an album called Screenshots, and leaves them in your timeline",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -78,34 +82,591 @@
           }
         }
       ],
-      "uiHints": ["SmartAlbum"]
+      "uiHints": ["SmartAlbum"],
+      "icon": "mdiImageMultipleOutline",
+      "categories": ["tidy"]
     },
     {
       "name": "location-smart-album",
-      "title": "Location-based album",
-      "description": "Automatically add assets taken in a specific location to an album",
+      "title": "Album for one place",
+      "description": "Adds new photos and videos taken at a place you choose to an album you choose",
       "trigger": "AssetMetadataExtraction",
       "steps": [
         {
-          "method": "immich-plugin-core#assetLocationFilter",
-          "config": { "region": { "city": "Vancouver", "state": "British Columbia", "country": "Canada" } }
-        },
-        {
           "method": "immich-plugin-core#assetAddToAlbums",
           "config": {
-            "albumName": "Vancouver photos & videos",
             "albumIds": []
           }
         }
       ],
-      "uiHints": ["SmartAlbum"]
+      "uiHints": ["SmartAlbum"],
+      "icon": "mdiMapMarkerRadiusOutline",
+      "categories": ["travel"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "place",
+          "kind": "place",
+          "label": "Place",
+          "path": "source.filter.namedPlaceIds.any"
+        },
+        {
+          "key": "album",
+          "kind": "album",
+          "label": "Album to add them to",
+          "path": "steps.0.config.albumIds"
+        }
+      ]
+    },
+    {
+      "name": "chat-images",
+      "title": "Collect chat app images",
+      "description": "Adds new photos and videos whose file name starts with IMG-WA to an album called Chat images",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Chat images",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiMessageImageOutline",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "originalFileName": {
+            "startsWith": "IMG-WA"
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "originalFileName": {
+            "startsWith": "IMG-WA"
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "tiny-images",
+      "title": "Archive tiny images",
+      "description": "Archives new pictures smaller than 400 × 400 pixels",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiImageSizeSelectSmall",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "width": {
+            "lt": 400
+          },
+          "height": {
+            "lt": 400
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "width": {
+            "lt": 400
+          },
+          "height": {
+            "lt": 400
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "downloads",
+      "title": "Tag downloaded images",
+      "description": "Adds a tag you choose to new pictures with no camera details",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        }
+      ],
+      "icon": "mdiDownloadOutline",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "make": {
+            "eq": null
+          },
+          "model": {
+            "eq": null
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to add",
+          "path": "steps.0.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "wallpapers",
+      "title": "Wallpapers in one album",
+      "description": "Adds new pictures shaped exactly like a widescreen (16:9) or a tall phone screen, with no camera details, to an album called Wallpapers",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Wallpapers",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiWallpaper",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "make": {
+            "eq": null
+          },
+          "or": [
+            {
+              "aspectRatio": {
+                "gte": 1.7775,
+                "lte": 1.778
+              }
+            },
+            {
+              "aspectRatio": {
+                "gte": 0.4614,
+                "lte": 0.4617
+              }
+            }
+          ]
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "make": {
+            "eq": null
+          },
+          "or": [
+            {
+              "aspectRatio": {
+                "gte": 1.7775,
+                "lte": 1.778
+              }
+            },
+            {
+              "aspectRatio": {
+                "gte": 0.4614,
+                "lte": 0.4617
+              }
+            }
+          ]
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "live-photos",
+      "title": "Keep Live Photos together",
+      "description": "Adds Live Photos and other motion photos to an album called Live Photos",
+      "trigger": "AssetChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Live Photos",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiMotionPlayOutline",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "isMotion": {
+            "eq": true
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "isMotion": {
+            "eq": true
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "selfies",
+      "title": "Selfies in their own album",
+      "description": "Adds new photos and videos taken with the front camera to an album called Selfies",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Selfies",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiCameraFrontVariant",
+      "categories": ["people"],
+      "source": {
+        "filter": {
+          "mediaKinds": {
+            "any": ["selfie"]
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "mediaKinds": {
+            "any": ["selfie"]
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "panoramas",
+      "title": "Keep panoramas together",
+      "description": "Adds new panoramas to an album called Panoramas",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Panoramas",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiPanorama",
+      "categories": ["travel"],
+      "source": {
+        "filter": {
+          "isPanorama": {
+            "eq": true
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "isPanorama": {
+            "eq": true
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "home-tag",
+      "title": "Tag photos taken at home",
+      "description": "Adds a tag you choose to new photos and videos taken at a place you choose",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        }
+      ],
+      "icon": "mdiHomeOutline",
+      "categories": ["travel"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "place",
+          "kind": "place",
+          "label": "Your home place",
+          "path": "source.filter.namedPlaceIds.any"
+        },
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to add",
+          "path": "steps.0.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "slowmo",
+      "title": "Slow-motion clips",
+      "description": "Adds new slow-motion videos to an album called Slow motion",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Slow motion",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiPlaySpeed",
+      "categories": ["video"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "mediaKinds": {
+            "any": ["slow-motion"]
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "mediaKinds": {
+            "any": ["slow-motion"]
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "short-clips",
+      "title": "Archive accidental clips",
+      "description": "Archives new videos shorter than 2 seconds",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiTimerOutline",
+      "categories": ["video", "tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "durationMs": {
+            "lt": 2000
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "durationMs": {
+            "lt": 2000
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "drone",
+      "title": "Drone footage",
+      "description": "Adds new photos and videos taken with a DJI camera to an album called Drone",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Drone",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiQuadcopter",
+      "categories": ["video", "travel"],
+      "source": {
+        "filter": {
+          "make": {
+            "like": "DJI"
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "make": {
+            "like": "DJI"
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "videos-4k",
+      "title": "4K videos in one place",
+      "description": "Adds new videos 3840 pixels wide or more to an album called 4K",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "4K",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiVideo4kBox",
+      "categories": ["video"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "width": {
+            "gte": 3840
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "width": {
+            "gte": 3840
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "best",
+      "title": "Favourite the best of each week",
+      "description": "Every Sunday morning, marks your sharpest, best-exposed photos from the last 7 days as favourites",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetFavorite",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiStarOutline",
+      "categories": ["memories"],
+      "source": {
+        "filter": {
+          "technicalScore": {
+            "gt": 0.85
+          }
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 7
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 * * 0"
+      }
+    },
+    {
+      "name": "portfolio",
+      "title": "Five stars to the portfolio",
+      "description": "Adds photos rated 5 stars and taken with a camera you choose to an album called Portfolio",
+      "trigger": "AssetChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Portfolio",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiBriefcaseVariantOutline",
+      "categories": ["work"],
+      "source": {
+        "filter": {
+          "rating": {
+            "eq": 5
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "camera",
+          "kind": "text",
+          "label": "Camera model, for example X-T5",
+          "path": "source.filter.model.like"
+        }
+      ]
+    },
+    {
+      "name": "webhook-new",
+      "title": "Tell my home server about new photos",
+      "description": "Sends the details of every new photo and video to a web address you choose",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#webhook",
+          "config": {
+            "url": "",
+            "method": "POST"
+          }
+        }
+      ],
+      "icon": "mdiWebhook",
+      "categories": ["safety", "work"],
+      "blanks": [
+        {
+          "key": "url",
+          "kind": "text",
+          "label": "Web address to send to",
+          "path": "steps.0.config.url"
+        }
+      ]
     }
   ],
   "methods": [
     {
       "name": "assetFileFilter",
       "title": "Filter by filename",
-      "description": "Filter assets by filename pattern using text matching or regular expressions",
+      "description": "Keep photos and videos whose file name matches a pattern, as text or a regular expression",
       "types": ["AssetV1"],
       "schema": {
         "type": "object",
@@ -142,7 +703,7 @@
     {
       "name": "assetMissingTimeZoneFilter",
       "title": "Filter by missing time zone",
-      "description": "Filter assets that have no time zone information",
+      "description": "Keep photos and videos that have no time zone",
       "types": ["AssetV1"],
       "schema": {
         "type": "object",
@@ -150,7 +711,7 @@
           "inverse": {
             "type": "boolean",
             "title": "Inverse",
-            "description": "Missing by default, set to true to filter assets with a time zone",
+            "description": "Off keeps those without a time zone; on keeps those with one",
             "default": false
           }
         }
@@ -159,8 +720,8 @@
     },
     {
       "name": "assetLocationFilter",
-      "title": "Filter assets by geolocation",
-      "description": "Filter assets by where they were taken",
+      "title": "Filter by location",
+      "description": "Keep photos and videos by where they were taken",
       "types": ["AssetV1"],
       "schema": {
         "type": "object",
@@ -173,17 +734,17 @@
               "country": {
                 "type": "string",
                 "title": "Country",
-                "description": "Exact name of the country the asset must be taken in"
+                "description": "Exact name of the country the photo must be taken in"
               },
               "state": {
                 "type": "string",
                 "title": "State/province",
-                "description": "Exact name of the state/province the asset must be taken in"
+                "description": "Exact name of the state or province the photo must be taken in"
               },
               "city": {
                 "type": "string",
                 "title": "City",
-                "description": "Exact name of the city the asset must be taken in"
+                "description": "Exact name of the city the photo must be taken in"
               }
             }
           },
@@ -195,7 +756,7 @@
               "latitude": {
                 "type": "number",
                 "title": "Latitude",
-                "description": "GPS latitude of a coordinate which the asset must be close to",
+                "description": "Latitude of the point the photo must be taken near",
                 "minimum": -90,
                 "maximum": 90,
                 "precision": 0.000001
@@ -203,7 +764,7 @@
               "longitude": {
                 "type": "number",
                 "title": "Longitude",
-                "description": "GPS longitude of a coordinate which the asset must be close to",
+                "description": "Longitude of the point the photo must be taken near",
                 "minimum": -180,
                 "maximum": 180,
                 "precision": 0.000001
@@ -211,7 +772,7 @@
               "radius": {
                 "type": "number",
                 "title": "Maximum distance",
-                "description": "How close in kilometres the asset must be to the given point",
+                "description": "How close to the point, in kilometres, the photo must be taken",
                 "minimum": 0
               }
             }
@@ -223,7 +784,7 @@
     {
       "name": "assetDateFilter",
       "title": "Filter by date",
-      "description": "Filter assets by date taken",
+      "description": "Keep photos and videos by the date they were taken",
       "types": ["AssetV1"],
       "schema": {
         "type": "object",
@@ -231,7 +792,7 @@
           "startDate": {
             "type": "object",
             "title": "Start date",
-            "description": "Earliest date of assets to include",
+            "description": "Earliest date taken to include",
             "properties": {
               "day": {
                 "type": "number",
@@ -266,7 +827,7 @@
           "endDate": {
             "type": "object",
             "title": "End date",
-            "description": "Latest date of assets to include",
+            "description": "Latest date taken to include",
             "properties": {
               "day": {
                 "type": "number",
@@ -302,7 +863,7 @@
             "type": "boolean",
             "default": false,
             "title": "Match recurring dates",
-            "description": "Allow any assets with matching months/days regardless of the year",
+            "description": "Include photos and videos from the same months and days in any year",
             "uiHint": {
               "order": 3
             }
@@ -314,15 +875,15 @@
     },
     {
       "name": "assetTypeFilter",
-      "title": "Filter by asset type",
-      "description": "Filter assets by type",
+      "title": "Filter by photo or video",
+      "description": "Keep photos, videos or both",
       "types": ["AssetV1"],
       "schema": {
         "type": "object",
         "properties": {
           "allowedTypes": {
-            "title": "Asset types",
-            "description": "Allowed asset types",
+            "title": "Kinds",
+            "description": "Which kinds to keep",
             "type": "string",
             "array": true,
             "enum": ["IMAGE", "VIDEO", "AUDIO", "OTHER"]
@@ -335,7 +896,7 @@
     {
       "name": "assetAddTags",
       "title": "Add Tags",
-      "description": "Add tags to an asset",
+      "description": "Add tags to the photo or video",
       "types": ["AssetV1"],
       "hostFunctions": true,
       "schema": {
@@ -343,7 +904,7 @@
         "properties": {
           "tags": {
             "title": "Tags",
-            "description": "Tags to add to the asset",
+            "description": "Tags to add to the photo or video",
             "type": "string",
             "array": true,
             "uiHint": {
@@ -357,14 +918,14 @@
     {
       "name": "assetTagFilter",
       "title": "Filter by tags",
-      "description": "Filter assets by which tags they have",
+      "description": "Keep photos and videos by which tags they have",
       "types": ["AssetV1"],
       "schema": {
         "type": "object",
         "properties": {
           "tags": {
             "title": "Tags",
-            "description": "Which tags the asset must have",
+            "description": "Which tags the photo or video must have",
             "type": "string",
             "array": true,
             "uiHint": {
@@ -373,7 +934,7 @@
           },
           "matching": {
             "title": "Matching",
-            "description": "Whether assets must have all, any, or none of the listed tags",
+            "description": "Whether photos and videos must have all, any or none of the listed tags",
             "type": "string",
             "enum": ["all", "any", "none"]
           }
@@ -385,7 +946,7 @@
     {
       "name": "assetExifFilter",
       "title": "Filter by EXIF metadata",
-      "description": "Filter assets by their EXIF properties",
+      "description": "Keep photos and videos by their camera details",
       "types": ["AssetV1"],
       "schema": {
         "type": "object",
@@ -454,14 +1015,14 @@
     },
     {
       "name": "assetArchive",
-      "title": "Archive asset",
-      "description": "Change asset visibility to archive",
+      "title": "Move to the archive",
+      "description": "Move the photo or video to the archive",
       "types": ["AssetV1"],
       "schema": {
         "properties": {
           "inverse": {
             "title": "Inverse",
-            "description": "When true will unarchive any archived assets",
+            "description": "On takes archived photos and videos out of the archive instead",
             "type": "boolean"
           }
         }
@@ -476,7 +1037,7 @@
         "properties": {
           "inverse": {
             "title": "Inverse",
-            "description": "When true will move any locked assets back to the timeline",
+            "description": "On moves locked photos and videos back to the timeline instead",
             "type": "boolean"
           }
         }
@@ -491,7 +1052,7 @@
         "properties": {
           "visibility": {
             "title": "Visibility",
-            "description": "Asset visibility",
+            "description": "Where the photo or video is shown",
             "type": "string",
             "enum": ["archive", "timeline", "locked"]
           }
@@ -502,7 +1063,7 @@
     {
       "name": "assetFavorite",
       "title": "Favorite",
-      "description": "Favorite an asset",
+      "description": "Mark the photo or video as a favourite",
       "types": ["AssetV1"],
       "schema": {
         "type": "object",
@@ -519,7 +1080,7 @@
     {
       "name": "assetAddToAlbums",
       "title": "Add to Album(s)",
-      "description": "Add asset to selected albums",
+      "description": "Add the photo or video to the albums you choose",
       "types": ["AssetV1"],
       "hostFunctions": true,
       "schema": {

@@ -53,6 +53,38 @@ describe('durable workflow selections', () => {
     expect(await repository.nextBatchItem(first.id)).toBeUndefined();
     expect((await restarted.getBatches(workflow.id))[0]?.status).toBe('cancelled');
   }, 30_000);
+  it('keeps a one-time run of a workflow that is off through a save that keeps it off (FL-1970)', async () => {
+    const { ctx } = setup();
+    const repository = ctx.get(WorkflowRepository);
+    const { user } = await ctx.newUser();
+    await ctx.newAsset({ ownerId: user.id });
+    const definition = toDefinition({ trigger: 'AssetChanged', source: { filter: {} }, steps: [] });
+    const workflow = await repository.create(
+      { ownerId: user.id, trigger: WorkflowTrigger.AssetChanged, enabled: false },
+      definition,
+      [],
+    );
+    const batch = await repository.createBatch({
+      workflowId: workflow.id,
+      ownerId: user.id,
+      definition,
+      source: { filter: {} },
+      definitionSha256: workflowDefinitionHash(definition),
+      reason: 'manual',
+      snapshotAt: new Date(),
+    });
+    // the editor sends `enabled: false` and the whole definition on every save
+    await repository.update(workflow.id, { enabled: false, name: 'Renamed' }, { definition, steps: [] });
+    expect((await repository.getBatches(workflow.id)).find(({ id }) => id === batch.id)?.status).toBe('pending');
+
+    const changed = toDefinition({
+      trigger: 'AssetChanged',
+      source: { filter: { isFavorite: { eq: true } } },
+      steps: [],
+    });
+    await repository.update(workflow.id, { enabled: false }, { definition: changed, steps: [] });
+    expect((await repository.getBatches(workflow.id)).find(({ id }) => id === batch.id)?.status).toBe('cancelled');
+  });
   it('refuses a definition changed between source preparation and atomic snapshot capture', async () => {
     const { ctx } = setup();
     const repository = ctx.get(WorkflowRepository);
@@ -64,16 +96,22 @@ describe('durable workflow selections', () => {
       [],
     );
     await repository.update(workflow.id, { enabled: false });
+    const input = {
+      workflowId: workflow.id,
+      ownerId: user.id,
+      definition,
+      source: { filter: {} },
+      definitionSha256: workflowDefinitionHash(definition),
+      snapshotAt: new Date(),
+    };
+    // a schedule never runs a workflow that is off; a person can run it once on the library (FL-1970)
+    await expect(repository.createBatch({ ...input, reason: 'schedule' })).rejects.toThrow();
+    await expect(repository.createBatch({ ...input, reason: 'manual' })).resolves.toMatchObject({
+      reason: 'manual',
+      status: 'pending',
+    });
     await expect(
-      repository.createBatch({
-        workflowId: workflow.id,
-        ownerId: user.id,
-        definition,
-        source: { filter: {} },
-        definitionSha256: workflowDefinitionHash(definition),
-        reason: 'manual',
-        snapshotAt: new Date(),
-      }),
+      repository.createBatch({ ...input, reason: 'manual', definitionSha256: 'an-older-definition' }),
     ).rejects.toThrow();
   });
   it('persists a retry checkpoint and retains active steps during cleanup', async () => {

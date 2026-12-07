@@ -20,11 +20,8 @@
     draft: WorkflowDraft;
     timezone: string;
     nextRunAt?: string | null;
-    /**
-     * For the Automations editor: `filters` is only the open filter panel, `schedule` only the schedule
-     * choices and `semantic` only how close a "looks like" match must be.
-     */
-    part: 'filters' | 'schedule' | 'semantic';
+    /** For the Automations editor: `filters` is only the open filter panel, `schedule` only the schedule choices. */
+    part: 'filters' | 'schedule';
     onChange: (draft: WorkflowDraft) => void;
   } = $props();
   let options = $state.raw(emptyFilterPanelOptions());
@@ -137,35 +134,9 @@
     });
 </script>
 
-{#snippet distance()}
-  {#if draft.source?.semantic}
-    <label
-      >{$t('frameleaf_workflows.distance')}
-      <input
-        type="number"
-        min="0"
-        max="2"
-        step="0.01"
-        value={draft.source.semantic.maxDistance}
-        onchange={(event) =>
-          onChange({
-            ...draft,
-            source: {
-              ...draft.source!,
-              semantic: { ...draft.source!.semantic!, maxDistance: Number(event.currentTarget.value) },
-            },
-          })}
-      />
-    </label>
-    <p>{$t('frameleaf_workflows.distance_help')}</p>
-  {/if}
-{/snippet}
-
 {#if part === 'filters'}
   {#if loadFailed}<p role="alert">{$t('errors.something_went_wrong')}</p>{/if}
   <FilterPanel embedded section="all" {query} {options} onChange={changeFilter} />
-{:else if part === 'semantic'}
-  <div class="automation">{@render distance()}</div>
 {:else}
   <section class="automation" aria-label={$t('frameleaf_workflows.automation')}>
     {#if draft.schedule && frequency === 'custom'}
