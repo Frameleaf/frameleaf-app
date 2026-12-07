@@ -99,7 +99,17 @@ describe('CreatorPage', () => {
         items: [
           itemFixture({ position: 300 }),
           itemFixture({ assetId: 'short-1', title: 'Peg trick', section: MediaSection.Short }),
-          itemFixture({ assetId: 'listed-1', title: 'Sills', playlistId: 'PL1', playlistTitle: 'Barn build' }),
+          // FL-1980: one video saved from two playlists is on both cards
+          itemFixture({
+            assetId: 'listed-1',
+            title: 'Sills',
+            playlistId: 'PL1',
+            playlistTitle: 'Barn build',
+            lists: [
+              { id: 'PL1', title: 'Barn build', index: 2, count: 5 },
+              { id: 'PL2', title: 'Sill joints', index: 1, count: 3 },
+            ],
+          }),
         ],
         hasNextPage: true,
       }),
@@ -116,6 +126,8 @@ describe('CreatorPage', () => {
     expect(onView).toHaveBeenCalledWith({ section: 'videos' });
     await fireEvent.click(screen.getByRole('button', { name: /Barn build/ }));
     expect(onView).toHaveBeenCalledWith({ section: 'playlists', list: 'PL1' });
+    await fireEvent.click(screen.getByRole('button', { name: /Sill joints/ }));
+    expect(onView).toHaveBeenCalledWith({ section: 'playlists', list: 'PL2' });
   });
 
   it('opens a playlist as a numbered list in its own order, and carries on where it was left (FL-1966)', async () => {

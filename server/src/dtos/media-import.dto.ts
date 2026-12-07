@@ -374,7 +374,7 @@ export const MediaCreatorItemSchema = z
     savedAt: z.string(),
     duration: z.number().meta({ format: 'double' }).nullable().describe('Seconds'),
     postId: z.string().nullable().describe('Attachments of one post share it'),
-    playlistId: z.string().nullable(),
+    playlistId: z.string().nullable().describe('The list asked for, else the first list the item joined'),
     playlistTitle: z.string().nullable(),
     playlistIndex: z.number().int().nullable().describe('Place in its playlist, from 1'),
     playlistCount: z
@@ -382,6 +382,18 @@ export const MediaCreatorItemSchema = z
       .int()
       .nullable()
       .describe('How many items the playlist, board or album holds on the site'),
+    lists: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            title: z.string(),
+            index: z.number().int().nullable().describe('Place in this list, from 1'),
+            count: z.number().int().nullable().describe('How many items this list holds on the site'),
+          })
+          .meta({ id: 'MediaCreatorListResponse' }),
+      )
+      .describe('FL-1980: every playlist, board or album the item was saved from; the one asked for comes first'),
     threadId: z.string().nullable().describe("Posts of the account's own thread share it"),
     pinned: z.boolean().describe('The account pinned this post'),
     pageUrl: z.string().nullable(),

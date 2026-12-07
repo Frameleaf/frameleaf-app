@@ -362,6 +362,7 @@ export class MediaImportService {
         pinned: row.pinned,
         duration: row.duration ?? undefined,
       }),
+      lists: row.lists,
       title: row.title,
       description: row.postText ?? '',
       publishedAt: row.publishedAt?.toISOString() ?? null,

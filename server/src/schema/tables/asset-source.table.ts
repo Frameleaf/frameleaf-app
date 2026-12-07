@@ -68,7 +68,10 @@ export class AssetSourceTable {
   @Column({ type: 'jsonb', default: '[]' }) tags!: Generated<string[]>;
   @Column({ type: 'text', nullable: true }) playlistId!: string | null;
   @Column({ type: 'text', nullable: true }) playlistTitle!: string | null;
-  /** FL-1966: the item's place in its list and the list's size; the account's own thread; pinned by the account. */
+  /**
+   * FL-1966: the item's place in its list and the list's size; the account's own thread; pinned by the account.
+   * FL-1980: the four list columns record only the list a row was first published from; asset_source_list is read.
+   */
   @Column({ type: 'integer', nullable: true }) playlistIndex!: number | null;
   @Column({ type: 'integer', nullable: true }) playlistCount!: number | null;
   @Column({ type: 'text', nullable: true }) threadId!: string | null;
@@ -82,4 +85,19 @@ export class AssetSourceTable {
 
   @CreateDateColumn()
   createdAt!: Generated<Timestamp>;
+}
+
+/**
+ * FL-1980: each playlist, board or album a saved item was saved from, with its own place there. An item's
+ * lists are those of every source row of its asset and creator. Read and written with raw SQL only, so it
+ * stays out of the DB type union (TS2590).
+ */
+@Table('asset_source_list')
+export class AssetSourceListTable {
+  @ForeignKeyColumn(() => AssetSourceTable, { primary: true, onDelete: 'CASCADE', index: false }) sourceId!: string;
+  @Column({ type: 'text', primary: true }) listId!: string;
+  @Column({ type: 'text' }) title!: string;
+  @Column({ type: 'integer', nullable: true }) index!: number | null;
+  @Column({ type: 'integer', nullable: true }) count!: number | null;
+  @CreateDateColumn() createdAt!: Generated<Timestamp>;
 }

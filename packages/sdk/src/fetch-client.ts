@@ -13364,6 +13364,14 @@ export type MediaChapterResponse = {
     startMs: number;
     title: string;
 };
+export type MediaCreatorListResponse = {
+    /** How many items this list holds on the site */
+    count: number | null;
+    id: string;
+    /** Place in this list, from 1 */
+    index: number | null;
+    title: string;
+};
 export type MediaCreatorItemResponse = {
     assetId: string;
     /** FL-1900: caption tracks in order; fetch one by its index */
@@ -13377,11 +13385,14 @@ export type MediaCreatorItemResponse = {
     duration: number | null;
     hasPoster: boolean;
     kind: MediaItemKind;
+    /** FL-1980: every playlist, board or album the item was saved from; the one asked for comes first */
+    lists: MediaCreatorListResponse[];
     pageUrl: string | null;
     /** The account pinned this post */
     pinned: boolean;
     /** How many items the playlist, board or album holds on the site */
     playlistCount: number | null;
+    /** The list asked for, else the first list the item joined */
     playlistId: string | null;
     /** Place in its playlist, from 1 */
     playlistIndex: number | null;

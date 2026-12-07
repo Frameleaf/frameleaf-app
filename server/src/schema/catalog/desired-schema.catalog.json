@@ -63014,6 +63014,102 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "asset_source_list",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "sourceId",
+          "tableName": "asset_source_list",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "listId",
+          "tableName": "asset_source_list",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "title",
+          "tableName": "asset_source_list",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "index",
+          "tableName": "asset_source_list",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "count",
+          "tableName": "asset_source_list",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "asset_source_list",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "asset_source_list_pkey",
+          "definition": "PRIMARY KEY (\"sourceId\", \"listId\")",
+          "tableName": "asset_source_list",
+          "columnNames": [
+            "sourceId",
+            "listId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_source_list_sourceId_fkey",
+          "definition": "FOREIGN KEY (\"sourceId\") REFERENCES asset_source(id) ON DELETE CASCADE",
+          "tableName": "asset_source_list",
+          "columnNames": [
+            "sourceId"
+          ],
+          "referenceTableName": "asset_source",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [
