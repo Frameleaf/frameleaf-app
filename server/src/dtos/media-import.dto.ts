@@ -109,7 +109,7 @@ export const MediaEntrySchema = z
       .nullable()
       .describe('How many items the playlist, board or album holds on the site'),
     threadId: z.string().nullable().describe("Posts of the account's own thread share it"),
-    pinned: z.boolean().describe('The account pinned this post'),
+    pinned: z.boolean().describe('The account had this post pinned when it was looked at; what is saved may differ'),
     duration: z.number().meta({ format: 'double' }).nullable(),
     state: z
       .enum(['discovered', 'downloading', 'assembling', 'importing', 'saved', 'skipped', 'failed'])
@@ -342,7 +342,13 @@ export class MediaCreatorItemsQueryDto extends createZodDto(
   z.object({
     section: section.optional(),
     kind: itemKind.optional(),
-    list: z.string().trim().min(1).max(256).optional().describe('Only one playlist, board or album, in its own order'),
+    list: z
+      .string()
+      .trim()
+      .min(1)
+      .max(256)
+      .optional()
+      .describe('Only one playlist, board or album: by the place the site gave each item, then by date'),
     unwatched: stringToBool.optional().describe('Only items not watched yet'),
     q: z.string().trim().max(200).optional().describe('Words to find in the title, text or tags'),
     sort: z.enum(['newest', 'oldest', 'longest']).meta({ id: 'MediaCreatorItemSort' }).default('newest'),

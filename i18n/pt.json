@@ -8024,7 +8024,7 @@
   "frameleaf_creators_list_order": "na ordem da lista de reprodução",
   "frameleaf_creators_list_play": "Reproduzir por ordem",
   "frameleaf_creators_list_play_again": "Reproduzir de novo desde o início",
-  "frameleaf_creators_list_saved_so_far": "{saved, number} de {total} guardados até agora",
+  "frameleaf_creators_list_saved_so_far": "Guardado até agora: {saved, number} de {total}",
   "frameleaf_creators_list_watched": "Vistos: {count, number}",
   "frameleaf_creators_load_error": "Não foi possível carregar isto. Tente novamente.",
   "frameleaf_creators_look_for_new": "Procurar novas publicações",

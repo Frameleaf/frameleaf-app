@@ -104,6 +104,15 @@
     }
   };
 
+  /** FL-1966: a playlist started with its Play button plays through: the next one starts by itself. */
+  const playNext = () => {
+    const following =
+      autoplay && where.list ? items[items.findIndex(({ assetId }) => assetId === where.item) + 1] : null;
+    if (following) {
+      openItem(following, true);
+    }
+  };
+
   const changed = (updated: MediaCreatorItemResponse) => {
     items = items.map((value) => (value.assetId === updated.assetId ? updated : value));
     if (creatorsStore.opened?.assetId === updated.assetId) {
@@ -161,7 +170,19 @@
           />
         </div>
         {#if watching && item}
-          <CreatorWatch {item} {creator} {autoplay} onClose={() => view({ watch: false })} onChange={changed} />
+          {#key item.assetId}
+            <CreatorWatch
+              {item}
+              {creator}
+              {autoplay}
+              onClose={() => {
+                autoplay = false;
+                view({ watch: false });
+              }}
+              onChange={changed}
+              onEnded={playNext}
+            />
+          {/key}
         {/if}
       {:else}
         <div class="cr-notice">
@@ -184,7 +205,10 @@
       {item}
       {creator}
       onClose={() => view({ item: null })}
-      onWatch={() => view({ watch: true })}
+      onWatch={() => {
+        autoplay = false;
+        view({ watch: true });
+      }}
       onChange={changed}
       onDeleted={deleted}
     />

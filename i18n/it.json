@@ -8024,7 +8024,7 @@
   "frameleaf_creators_list_order": "nell’ordine della playlist",
   "frameleaf_creators_list_play": "Riproduci in ordine",
   "frameleaf_creators_list_play_again": "Riproduci di nuovo dall’inizio",
-  "frameleaf_creators_list_saved_so_far": "{saved, number} di {total} salvati finora",
+  "frameleaf_creators_list_saved_so_far": "Salvato finora: {saved, number} di {total}",
   "frameleaf_creators_list_watched": "Guardati: {count, number}",
   "frameleaf_creators_load_error": "Impossibile caricare. Riprova.",
   "frameleaf_creators_look_for_new": "Cerca nuovi post",

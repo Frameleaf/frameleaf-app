@@ -753,32 +753,27 @@ export class MediaImportRepository {
           .where('postId', '=', item.entry.postId)
           .where('mediaCreatorId', 'is', null)
           .execute();
-      // FL-1966: a video a channel check already saved joins the playlist it is now saved from. One already
-      // in another list gets a second row for this one, a copy that keeps when it was first saved.
+      // FL-1966: a video a channel check already saved joins the playlist it is now saved from.
+      // ponytail: one list per saved item (its first); a second membership needs its own table, not a
+      // second source row, which the caption index and the list cards would both have to learn about
       const { playlistId, playlistTitle, playlistIndex, playlistCount } = mediaEntryDetails(item.entry);
-      if (playlistId) {
-        const joined = await tx
+      if (playlistId)
+        await tx
           .updateTable('asset_source')
           .set({ playlistId, playlistTitle, playlistIndex, playlistCount })
           .where('assetId', '=', existing.id)
           .where('provider', '=', item.entry.provider)
           .where('postId', '=', item.entry.postId)
           .where((eb) => eb.or([eb('playlistId', 'is', null), eb('playlistId', '=', playlistId)]))
-          .executeTakeFirst();
-        if (joined.numUpdatedRows === 0n)
-          await sql`
-            insert into asset_source ("assetId", "captureId", "pageUrl", "mediaUrl", title, "capturedAt", note, creator,
-              "licenseUrl", "importedFrom", provider, "creatorId", "postId", "attachmentId", "publishedAt", "postText",
-              "mediaCreatorId", section, tags, "playlistId", "playlistTitle", "playlistIndex", "playlistCount",
-              "threadId", pinned, duration, "posterPath", captions, chapters, "createdAt")
-            select "assetId", gen_random_uuid(), "pageUrl", "mediaUrl", title, "capturedAt", note, creator,
-              "licenseUrl", "importedFrom", provider, "creatorId", "postId", "attachmentId", "publishedAt", "postText",
-              "mediaCreatorId", section, tags, ${playlistId}, ${playlistTitle}, ${playlistIndex}::integer,
-              ${playlistCount}::integer, "threadId", pinned, duration, "posterPath", captions, chapters, "createdAt"
-            from asset_source
-            where "assetId" = ${existing.id} and provider = ${item.entry.provider} and "postId" = ${item.entry.postId}
-            order by id desc limit 1`.execute(tx);
-      }
+          .execute();
+      if (await this.keepsPin(tx, row, item.entry))
+        await tx
+          .updateTable('asset_source')
+          .set({ pinned: true })
+          .where('assetId', '=', existing.id)
+          .where('provider', '=', item.entry.provider)
+          .where('postId', '=', item.entry.postId)
+          .execute();
       await tx
         .updateTable('media_import_item')
         .set({ assetId: existing.id, state: 'saved', error: null, updatedAt: new Date() })
@@ -786,6 +781,27 @@ export class MediaImportRepository {
         .execute();
       return true;
     });
+  }
+  /**
+   * FL-1966: whether a saved item takes the pin its inspection saw. A subscription's check knows the pin is
+   * current. A one-off save may come from an older look, so it keeps its pin only while the creator has no
+   * other pinned post; the next check settles it.
+   */
+  private async keepsPin(
+    tx: Transaction<DB>,
+    row: Pick<MediaImport, 'subscriptionId' | 'mediaCreatorId'>,
+    entry: { pinned?: boolean; postId: string },
+  ) {
+    if (entry.pinned !== true) return false;
+    if (row.subscriptionId || !row.mediaCreatorId) return true;
+    const other = await tx
+      .selectFrom('asset_source')
+      .select('id')
+      .where('mediaCreatorId', '=', row.mediaCreatorId)
+      .where('pinned', '=', true)
+      .where('postId', '!=', entry.postId)
+      .executeTakeFirst();
+    return !other;
   }
   async publish(
     tx: Transaction<DB>,
@@ -848,19 +864,7 @@ export class MediaImportRepository {
         .onConflict((oc) => oc.doNothing())
         .execute();
     const entry = item.entry;
-    // FL-1966: a subscription's check knows the pin is current. A one-off save may come from an older
-    // look, so it keeps its pin only while the creator has no other pinned post; the next check settles it.
-    const pinned =
-      entry.pinned === true &&
-      (!!row.subscriptionId ||
-        !row.mediaCreatorId ||
-        !(await tx
-          .selectFrom('asset_source')
-          .select('id')
-          .where('mediaCreatorId', '=', row.mediaCreatorId)
-          .where('pinned', '=', true)
-          .where('postId', '!=', entry.postId)
-          .executeTakeFirst()));
+    const pinned = await this.keepsPin(tx, row, entry);
     await tx
       .insertInto('asset_source')
       .values({

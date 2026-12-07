@@ -375,7 +375,7 @@ describe('durable Boards media imports', () => {
     await db.deleteFrom('asset').where('id', '=', asset.id).execute();
     expect((await repo.items(operation.id))[0].assetId).toBe(asset.id);
   });
-  it('files an already saved item under each list it is saved from later (FL-1966)', async () => {
+  it('files an already saved item under the first list it is saved from later (FL-1966)', async () => {
     const { repo, auth, dto, ctx } = await setup();
     const operation = await repo.create(auth, dto),
       item = (await repo.items(operation.id))[0];
@@ -412,18 +412,12 @@ describe('durable Boards media imports', () => {
     expect(await sources()).toEqual([
       { playlistId: 'A', playlistTitle: 'First', playlistIndex: 2, playlistCount: 5, createdAt: first.createdAt },
     ]);
-    // then from another playlist: a second row, which keeps when the item was first saved
+    // then from another playlist: it stays in the first one, and no second row appears
     await again({ playlistId: 'B', playlistTitle: 'Second', playlistIndex: 1, playlistCount: 3 });
-    expect(await sources()).toEqual([
-      { playlistId: 'A', playlistTitle: 'First', playlistIndex: 2, playlistCount: 5, createdAt: first.createdAt },
-      { playlistId: 'B', playlistTitle: 'Second', playlistIndex: 1, playlistCount: 3, createdAt: first.createdAt },
-    ]);
-    // the first playlist again, reordered: its own row moves, no third row
+    expect((await sources()).map((row) => [row.playlistId, row.playlistIndex])).toEqual([['A', 2]]);
+    // the first playlist again, reordered: its place moves
     await again({ playlistId: 'A', playlistTitle: 'First', playlistIndex: 4, playlistCount: 6 });
-    expect((await sources()).map((row) => [row.playlistId, row.playlistIndex])).toEqual([
-      ['A', 4],
-      ['B', 1],
-    ]);
+    expect((await sources()).map((row) => [row.playlistId, row.playlistIndex])).toEqual([['A', 4]]);
   });
   it('retains collection removals for the subscription and leaves other imports alone', async () => {
     const { repo, auth, dto, ctx, preview } = await setup();
@@ -599,7 +593,7 @@ describe('Boards creators', () => {
     expect((await repo.creatorItems(auth.user.id, creator.id, page()))[0].pinned).toBe(false);
     await repo.pinned(creator.id, entry.postId);
     expect((await repo.creatorItems(auth.user.id, creator.id, page()))[0].pinned).toBe(true);
-    // saved again from a second list: found in each list with its place there, and once on the page itself
+    // saved again from a second list: it stays in its first list, and shows once on the page itself
     const repeat = await repo.create(auth, { ...dto, albumId: undefined, idempotencyKey: randomUUID() });
     const [receipt] = await repo.items(repeat.id);
     const second = { playlistId: 'second', playlistTitle: 'Second', playlistIndex: 1, playlistCount: 2 };
@@ -612,9 +606,7 @@ describe('Boards creators', () => {
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ list: 'list' }))).toMatchObject([
       { assetId: asset.id, playlistId: 'list', playlistIndex: 3 },
     ]);
-    expect(await repo.creatorItems(auth.user.id, creator.id, page({ list: 'second' }))).toMatchObject([
-      { assetId: asset.id, playlistId: 'second', playlistIndex: 1 },
-    ]);
+    expect(await repo.creatorItems(auth.user.id, creator.id, page({ list: 'second' }))).toHaveLength(0);
     expect(await repo.creatorItems(auth.user.id, creator.id, page())).toHaveLength(1);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ section: 'video' }))).toHaveLength(0);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ q: 'LARCH' }))).toHaveLength(1);

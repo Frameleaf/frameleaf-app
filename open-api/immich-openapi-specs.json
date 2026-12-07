@@ -42031,7 +42031,7 @@
             "name": "list",
             "required": false,
             "in": "query",
-            "description": "Only one playlist, board or album, in its own order",
+            "description": "Only one playlist, board or album: by the place the site gave each item, then by date",
             "schema": {
               "minLength": 1,
               "maxLength": 256,
@@ -137624,7 +137624,7 @@
             "type": "string"
           },
           "pinned": {
-            "description": "The account pinned this post",
+            "description": "The account had this post pinned when it was looked at; what is saved may differ",
             "type": "boolean"
           },
           "playlistCount": {

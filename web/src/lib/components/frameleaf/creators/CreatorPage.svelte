@@ -285,11 +285,12 @@
           : $t(count, { values: { count: items.length } }),
       );
     }
-    if (layout === 'playlist') {
-      if (!hasNextPage) {
-        parts.push($t('frameleaf_creators_list_watched', { values: { count: watchedCount } }));
+    if (layout === 'playlist' && !hasNextPage) {
+      parts.push($t('frameleaf_creators_list_watched', { values: { count: watchedCount } }));
+      // an item saved before the Library kept its place sorts last, so the order is only claimed without one
+      if (items.every((item) => item.playlistIndex !== null)) {
+        parts.push($t('frameleaf_creators_list_order'));
       }
-      parts.push($t('frameleaf_creators_list_order'));
     }
     return parts.join(' · ');
   });

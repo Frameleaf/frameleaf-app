@@ -13837,7 +13837,7 @@ export type MediaImportItemResponse = {
     id: string;
     kind: MediaItemKind;
     pageUrl: string;
-    /** The account pinned this post */
+    /** The account had this post pinned when it was looked at; what is saved may differ */
     pinned: boolean;
     /** How many items the playlist, board or album holds on the site */
     playlistCount: number | null;

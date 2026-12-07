@@ -8022,7 +8022,7 @@
   "frameleaf_creators_list_order": "dans l’ordre de la liste de lecture",
   "frameleaf_creators_list_play": "Lire dans l’ordre",
   "frameleaf_creators_list_play_again": "Relire depuis le début",
-  "frameleaf_creators_list_saved_so_far": "{saved, number} sur {total} enregistrées pour l’instant",
+  "frameleaf_creators_list_saved_so_far": "Enregistré jusqu’ici : {saved, number} sur {total}",
   "frameleaf_creators_list_watched": "Vues : {count, number}",
   "frameleaf_creators_load_error": "Impossible de charger ceci. Réessayez.",
   "frameleaf_creators_look_for_new": "Rechercher de nouvelles publications",
