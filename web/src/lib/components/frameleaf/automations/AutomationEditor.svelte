@@ -3,10 +3,12 @@
    * The Simple editor for one automation (FL-1969, prototype Automations.jsx `CardBuilder`): When, Which
    * photos, Only if and Do this as cards over one draft of the stored workflow. The draft keeps everything
    * it does not show (unknown steps, extra fields) and saves it unchanged. The preview beside the cards
-   * and Activity are filled by the caller.
+   * and the Activity tab are part of the editor.
    */
   import AutomationActions from './AutomationActions.svelte';
+  import AutomationActivity from './AutomationActivity.svelte';
   import AutomationConditions from './AutomationConditions.svelte';
+  import AutomationPreview from './AutomationPreview.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -14,7 +16,7 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
-  import { automationTriggerLabel } from '$lib/frameleaf/automations';
+  import { automationTriggerLabel, changesLibraryPhotos } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import {
@@ -35,13 +37,14 @@
     createWorkflow,
     deleteWorkflow,
     getWorkflowCapabilities,
+    runWorkflow,
     updateWorkflow,
     type WorkflowCapabilitiesDto,
     type WorkflowResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiCheckCircleOutline, mdiDotsHorizontal, mdiPlayCircleOutline } from '@mdi/js';
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
   let {
@@ -50,8 +53,6 @@
     onSaved,
     onBack,
     onDeleted,
-    preview,
-    activity,
   }: {
     /** The stored automation, or none for a new one. */
     workflow?: WorkflowResponseDto;
@@ -60,10 +61,6 @@
     onBack: () => void;
     /** After a delete; without it the editor goes back. */
     onDeleted?: () => void;
-    /** Beside the cards. */
-    preview?: Snippet<[{ draft: WorkflowDraft }]>;
-    /** The Activity tab of a stored automation. */
-    activity?: Snippet;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -76,6 +73,9 @@
   let tab = $state<'build' | 'activity'>('build');
   let error = $state('');
   let saving = $state(false);
+  /** The preview's "Also run on photos already in my library", and how many photos it counted. */
+  let backfill = $state(false);
+  let matchCount = $state<number | null>(null);
   let capabilities = $state<WorkflowCapabilitiesDto | null>(null);
   let capabilitiesFailed = $state(false);
   let capabilitiesLoading = $state(false);
@@ -140,13 +140,33 @@
     });
   };
 
+  /** An automation that is off, or one an event starts, has nothing to run on the library. */
+  const runsOnLibrary = $derived(backfill && draft.enabled && !isEvent);
+
   const save = async () => {
     if (blocking.length > 0 || saving) {
+      return;
+    }
+    // hiding, locking or archiving the library is confirmed before anything is saved or run
+    if (
+      runsOnLibrary &&
+      changesLibraryPhotos(draft, methods) &&
+      !(await confirmFrameleaf({
+        title:
+          matchCount === null
+            ? $t('automation_backfill_change_unknown')
+            : $t('automation_backfill_change', { values: { count: matchCount } }),
+        confirmText: $t('automation_backfill_confirm'),
+        cancelText: $t('cancel'),
+        danger: true,
+      }))
+    ) {
       return;
     }
     saving = true;
     // what is saved is the draft as it is now; an edit made while saving stays unsaved
     const sent = JSON.stringify(draft);
+    const run = runsOnLibrary;
     try {
       const response = stored
         ? await updateWorkflow({ id: stored.id, workflowUpdateDto: draftToUpdateDto(draft) })
@@ -154,10 +174,23 @@
       saved = sent;
       stored = response;
       onSaved(response);
+      if (run) {
+        await runOnLibrary(response.id);
+      }
     } catch (error_) {
       error = getServerErrorMessage(error_) ?? $t('automation_save_failed');
     } finally {
       saving = false;
+    }
+  };
+
+  /** Once, after a save: the checkbox is for this save only, so it is unticked either way. */
+  const runOnLibrary = async (id: string) => {
+    backfill = false;
+    try {
+      await runWorkflow({ id });
+    } catch {
+      error = $t('automation_backfill_failed');
     }
   };
 
@@ -240,9 +273,9 @@
   {#each generalProblems as problem, i (i)}<p class="au-problem">{problem.message}</p>{/each}
 
   {#if tab === 'activity'}
-    {@render activity?.()}
+    {#if stored}<AutomationActivity workflow={stored} {dirty} />{/if}
   {:else}
-    <div class="layout" class:with-preview={!!preview}>
+    <div class="layout">
       <ol class="stack">
         <li>
           <section class="au-card" aria-labelledby="{uid}-when">
@@ -301,7 +334,17 @@
           </section>
         </li>
       </ol>
-      {#if preview}<aside class="preview">{@render preview({ draft })}</aside>{/if}
+      <aside class="preview">
+        <AutomationPreview
+          {draft}
+          {methods}
+          workflowId={stored?.id}
+          paused={blocking.length > 0 || isEvent}
+          backfillOff={!draft.enabled}
+          bind:backfill
+          bind:count={matchCount}
+        />
+      </aside>
     </div>
   {/if}
 </div>
@@ -349,8 +392,6 @@
     display: grid;
     gap: var(--fl-space-6);
     align-items: start;
-  }
-  .layout.with-preview {
     grid-template-columns: minmax(0, 1fr) 340px;
   }
   .stack {
@@ -384,7 +425,7 @@
     outline-offset: var(--fl-focus-offset);
   }
   @media (max-width: 900px) {
-    .layout.with-preview {
+    .layout {
       grid-template-columns: minmax(0, 1fr);
     }
   }

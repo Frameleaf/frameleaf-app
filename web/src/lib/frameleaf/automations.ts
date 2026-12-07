@@ -127,3 +127,12 @@ export function automationSummary(draft: WorkflowDraft, methods: PluginMethodRes
   }
   return `${clauses.join(', ')}.`;
 }
+
+const LIBRARY_CHANGING_ACTIONS = new Set(['assetLock', 'assetVisibility', 'assetArchive']);
+
+/** Whether a step that is on hides, locks or archives photos; running it on the library changes them. */
+export function changesLibraryPhotos(draft: WorkflowDraft, methods: PluginMethodResponseDto[]): boolean {
+  return automationParts(draft, methods).actions.some(
+    ({ step }) => step.enabled && LIBRARY_CHANGING_ACTIONS.has(findMethod(methods, step.method)?.name ?? ''),
+  );
+}

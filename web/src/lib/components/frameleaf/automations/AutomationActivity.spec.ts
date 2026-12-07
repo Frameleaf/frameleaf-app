@@ -1,0 +1,206 @@
+import {
+  WorkflowBatchStatus,
+  WorkflowResult,
+  WorkflowRunErrorCode,
+  WorkflowTrigger,
+  WorkflowType,
+  type PluginMethodResponseDto,
+  type WorkflowResponseDto,
+} from '@frameleaf/sdk';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { addMessages } from 'svelte-i18n';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import en from '../../../../../../i18n/en.json';
+import AutomationActivity from './AutomationActivity.svelte';
+
+const plugins = vi.hoisted(() => ({
+  pluginManager: { methods: [] as PluginMethodResponseDto[] },
+}));
+vi.mock('$lib/managers/plugin-manager.svelte', () => plugins);
+vi.mock('$lib/utils', async (original) => ({
+  ...(await original<typeof import('$lib/utils')>()),
+  getAssetMediaUrl: ({ id, size }: { id: string; size?: string }) => `/api/assets/${id}/thumbnail?size=${size}`,
+}));
+
+const id = '00000000-0000-4000-8000-000000000010';
+const runId = '00000000-0000-4000-8000-000000000020';
+const assetId = '00000000-0000-4000-8000-000000000030';
+
+const workflow = (overrides: Partial<WorkflowResponseDto> = {}): WorkflowResponseDto => ({
+  id,
+  name: 'Notify',
+  description: null,
+  trigger: WorkflowTrigger.AssetCreate,
+  enabled: true,
+  logging: true,
+  createdAt: '2026-09-01T00:00:00.000Z',
+  updatedAt: '2026-09-01T00:00:00.000Z',
+  extra: {},
+  issues: [],
+  steps: [],
+  ...overrides,
+});
+
+beforeEach(() => {
+  addMessages('dev', en);
+  vi.resetAllMocks();
+  plugins.pluginManager.methods = [
+    {
+      key: 'core#webhook',
+      name: 'webhook',
+      title: 'Send a web request',
+      description: '',
+      types: [WorkflowType.AssetV1],
+      frameleafEvents: false,
+      uiHints: [],
+      hostFunctions: false,
+      allowedHosts: [],
+      schema: { type: 'object', properties: {} },
+    },
+  ];
+  sdkMock.getWorkflowCapabilities.mockResolvedValue({ batchRuns: true } as never);
+  sdkMock.getWorkflowBatches.mockResolvedValue([]);
+});
+
+describe('AutomationActivity', () => {
+  it('shows a failed run with its reason, the step by title, and retries it', async () => {
+    sdkMock.getWorkflowLogs.mockResolvedValue([
+      {
+        id: '00000000-0000-4000-8000-000000000040',
+        at: '2026-09-22T10:00:00.000Z',
+        result: WorkflowResult.Error,
+        runId,
+        attempt: 1,
+        errorCode: WorkflowRunErrorCode.StepFailed,
+        error: 'Webhook answered 500',
+        triggerDataId: assetId,
+        lastStep: { index: 0, method: 'core#webhook' },
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000041',
+        at: '2026-09-22T09:00:00.000Z',
+        result: WorkflowResult.Error,
+        runId: '00000000-0000-4000-8000-000000000021',
+        attempt: 0,
+        errorCode: WorkflowRunErrorCode.Unsupported,
+        error: 'Step 2: this plugin method is unavailable. Its definition is retained.',
+      },
+    ] as never);
+    sdkMock.retryWorkflowRun.mockResolvedValue(undefined as never);
+    render(AutomationActivity, { workflow: workflow() });
+
+    expect(await screen.findByText('Webhook answered 500')).toBeInTheDocument();
+    expect(screen.getByText(en.automation_activity_attempt_retry)).toBeInTheDocument();
+    expect(screen.getByText(en.automation_activity_not_run)).toBeInTheDocument();
+    // the step is named by its title, never by a plugin#method key
+    expect(screen.getByText(/at Send a web request/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('core#webhook');
+    const photo = screen.getByRole('link', { name: en.automation_activity_open_photo });
+    expect(photo.querySelector('img')).toHaveAttribute('src', expect.stringContaining(`/assets/${assetId}/thumbnail`));
+    expect(sdkMock.getWorkflowLogs).toHaveBeenCalledWith({ id, limit: 50, before: undefined, result: undefined });
+
+    const retries = screen.getAllByRole('button', { name: en.automation_activity_retry });
+    expect(retries).toHaveLength(1);
+    await fireEvent.click(retries[0]);
+
+    expect(sdkMock.retryWorkflowRun).toHaveBeenCalledWith({ id, runId });
+    expect(await screen.findByText(en.automation_activity_retry_queued)).toBeInTheDocument();
+  });
+
+  it('names a step whose method is gone in plain words', async () => {
+    sdkMock.getWorkflowLogs.mockResolvedValue([
+      {
+        id: 'e1',
+        at: '2026-09-22T10:00:00.000Z',
+        result: WorkflowResult.Error,
+        runId,
+        attempt: 0,
+        errorCode: WorkflowRunErrorCode.StepFailed,
+        lastStep: { index: 1, method: 'gone#thing' },
+      },
+    ] as never);
+    render(AutomationActivity, { workflow: workflow() });
+
+    expect(await screen.findByText(/at This action is not available/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('gone#thing');
+  });
+
+  it('applies a history filter chosen while the first page is still loading', async () => {
+    const entry = (result: WorkflowResult, error: string) => ({
+      id: `${result}-entry`,
+      at: '2026-09-22T10:00:00.000Z',
+      result,
+      runId,
+      attempt: 0,
+      errorCode: null,
+      error,
+      triggerDataId: assetId,
+      lastStep: null,
+    });
+    let first!: (value: never) => void;
+    sdkMock.getWorkflowLogs
+      .mockReturnValueOnce(new Promise((resolve) => (first = resolve)) as never)
+      .mockResolvedValue([entry(WorkflowResult.Error, 'Only the failure')] as never);
+    render(AutomationActivity, { workflow: workflow() });
+
+    await fireEvent.change(screen.getByRole('combobox', { name: en.automation_activity_filter_all }), {
+      target: { value: WorkflowResult.Error },
+    });
+    first([entry(WorkflowResult.Completed, 'Unfiltered success')] as never);
+
+    expect(await screen.findByText('Only the failure')).toBeInTheDocument();
+    expect(screen.queryByText('Unfiltered success')).toBeNull();
+    expect(sdkMock.getWorkflowLogs).toHaveBeenLastCalledWith({
+      id,
+      limit: 50,
+      before: undefined,
+      result: WorkflowResult.Error,
+    });
+  });
+
+  it('says so when run history is off, and shows nothing to load', async () => {
+    render(AutomationActivity, { workflow: workflow({ logging: false }) });
+
+    expect(await screen.findByText(en.automation_activity_off)).toBeInTheDocument();
+    expect(sdkMock.getWorkflowLogs).not.toHaveBeenCalled();
+  });
+
+  it('runs a saved automation on the library and cancels only its active batch', async () => {
+    sdkMock.getWorkflowLogs.mockResolvedValue([]);
+    const batch = {
+      id: 'batch-id',
+      workflowId: id,
+      status: WorkflowBatchStatus.Running,
+      createdAt: '2026-10-28T00:00:00Z',
+      updatedAt: '2026-10-28T00:00:00Z',
+      snapshotAt: '2026-10-28T00:00:00Z',
+      finishedAt: null,
+      error: null,
+      total: 25_001,
+      completed: 2,
+      skipped: 1,
+      failed: 0,
+    };
+    sdkMock.runWorkflow.mockResolvedValue(batch as never);
+    render(AutomationActivity, { workflow: workflow() });
+    const start = await screen.findByRole('button', { name: en.automation_activity_run_now });
+    await waitFor(() => expect(start).toBeEnabled());
+
+    sdkMock.getWorkflowBatches.mockResolvedValue([batch] as never);
+    await fireEvent.click(start);
+    expect(await screen.findByText(/2 completed.*1 skipped/)).toBeInTheDocument();
+    expect(sdkMock.runWorkflow).toHaveBeenCalledExactlyOnceWith({ id });
+
+    sdkMock.cancelWorkflowBatch.mockResolvedValue({ ...batch, status: WorkflowBatchStatus.Cancelled } as never);
+    await fireEvent.click(screen.getByRole('button', { name: en.cancel }));
+    expect(sdkMock.cancelWorkflowBatch).toHaveBeenCalledExactlyOnceWith({ id, batchId: batch.id });
+  });
+
+  it('asks to save changes before running', async () => {
+    sdkMock.getWorkflowLogs.mockResolvedValue([]);
+    render(AutomationActivity, { workflow: workflow(), dirty: true });
+
+    expect(await screen.findByText(en.automation_activity_save_before_run)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.automation_activity_run_now })).toBeDisabled();
+  });
+});

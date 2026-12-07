@@ -2,6 +2,7 @@ import { WorkflowTrigger, WorkflowType, type PluginMethodResponseDto, type Workf
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { draftFromWorkflow, draftToUpdateDto, emptyDraft, type WorkflowDraft } from '$lib/frameleaf/workflows';
 import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
@@ -79,12 +80,12 @@ const step = (method: string, config: Record<string, unknown>, n: number) => ({
 });
 
 describe('AutomationEditor', () => {
-  it('shows the four cards in order', async () => {
+  it('shows the four cards in order, then the preview', async () => {
     setup(emptyDraft());
     // the settings have loaded and the conditions can be changed
     expect(await screen.findAllByRole('button', { name: 'Add a condition' })).toHaveLength(2);
     const headings = screen.getAllByRole('heading').map((heading) => heading.textContent?.trim());
-    expect(headings).toEqual(['When', 'Which photos', 'Only if', 'Do this']);
+    expect(headings).toEqual(['When', 'Which photos', 'Only if', 'Do this', 'Preview']);
   });
 
   it('names triggers in plain words and never shows a trigger code', () => {
@@ -274,5 +275,84 @@ describe('AutomationEditor', () => {
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
     expect(sdkMock.createWorkflow).toHaveBeenCalledTimes(1);
     expect(sdkMock.updateWorkflow).toHaveBeenCalledWith(expect.objectContaining({ id }));
+  });
+
+  it('shows the preview beside the cards', () => {
+    setup(emptyDraft());
+    expect(screen.getByRole('region', { name: 'Preview' })).toBeInTheDocument();
+  });
+
+  it('shows Activity for a stored automation', async () => {
+    sdkMock.getWorkflowLogs.mockResolvedValue([]);
+    const stored = workflow();
+    setup(draftFromWorkflow(stored), stored);
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(await screen.findByText(en.automation_activity_empty)).toBeInTheDocument();
+    expect(sdkMock.getWorkflowLogs).toHaveBeenCalledWith(expect.objectContaining({ id }));
+  });
+
+  describe('also run on photos already in my library', () => {
+    const archive = () => step('core#assetArchive', {}, 3);
+    const tick = () => screen.getByRole('checkbox', { name: 'Also run on photos already in my library' });
+
+    it('runs the saved automation once, then unticks', async () => {
+      const stored = workflow({ enabled: true });
+      sdkMock.updateWorkflow.mockResolvedValue(stored);
+      sdkMock.runWorkflow.mockResolvedValue({} as never);
+      setup(draftFromWorkflow(stored), stored);
+      await fireEvent.click(tick());
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await vi.waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledOnce());
+      expect(sdkMock.runWorkflow).toHaveBeenCalledWith({ id });
+      await vi.waitFor(() => expect(tick()).not.toBeChecked());
+      expect(confirmFrameleaf).not.toHaveBeenCalled();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(2));
+      expect(sdkMock.runWorkflow).toHaveBeenCalledOnce();
+    });
+
+    it('does not run anything for an automation that is off', async () => {
+      const stored = workflow({ enabled: false });
+      sdkMock.updateWorkflow.mockResolvedValue(stored);
+      setup(draftFromWorkflow(stored), stored);
+      expect(tick()).toBeDisabled();
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalled());
+      expect(sdkMock.runWorkflow).not.toHaveBeenCalled();
+    });
+
+    it('confirms with the match count before an archive action is saved and run', async () => {
+      const stored = workflow({ enabled: true, steps: [archive()] });
+      sdkMock.previewWorkflow.mockResolvedValue({
+        count: 214,
+        exampleAssetIds: [],
+        issues: [],
+        partial: false,
+        steps: [],
+      } as never);
+      sdkMock.updateWorkflow.mockResolvedValue(stored);
+      sdkMock.runWorkflow.mockResolvedValue({} as never);
+      vi.mocked(confirmFrameleaf).mockResolvedValue(false);
+      setup(draftFromWorkflow(stored), stored);
+      expect(await screen.findByText('214 matching photos')).toBeInTheDocument();
+      await fireEvent.click(tick());
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await vi.waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledOnce());
+      expect(vi.mocked(confirmFrameleaf).mock.calls[0][0].title).toBe(
+        'This will change 214 photos already in your library',
+      );
+      // declined: nothing is saved or run, and the box stays ticked
+      expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
+      expect(sdkMock.runWorkflow).not.toHaveBeenCalled();
+      expect(tick()).toBeChecked();
+
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(sdkMock.runWorkflow).toHaveBeenCalledWith({ id }));
+      expect(sdkMock.updateWorkflow).toHaveBeenCalledOnce();
+    });
   });
 });
