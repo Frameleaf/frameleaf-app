@@ -81,7 +81,7 @@ describe('parseWorkflowDefinition', () => {
 
   it('refuses values that are not ordinary JSON and oversized files', () => {
     expect(() => parseWorkflowDefinition({ trigger: 'AssetCreate', steps: [], at: new Date() })).toThrow(
-      /ordinary JSON/,
+      en.frameleaf_workflows.validation_definition_json,
     );
     expect(() => parseWorkflowDefinition('x'.repeat(300_000))).toThrow(/256 KB/);
     expect(() => importWorkflowFile(JSON.stringify(imported), 200_000)).toThrow(/100 KB/);
@@ -89,7 +89,7 @@ describe('parseWorkflowDefinition', () => {
       parseWorkflowDefinition(
         '{"trigger":"AssetCreate","steps":[{"method":"a#b","config":{"nested":{"__proto__":{"token":"probe"}}}}]}',
       ),
-    ).toThrow(/prototype keys/);
+    ).toThrow(en.frameleaf_workflows.validation_definition_prototype);
   });
 });
 
