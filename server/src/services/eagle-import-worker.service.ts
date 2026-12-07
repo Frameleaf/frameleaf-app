@@ -1,5 +1,6 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Selectable } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { EagleImportRecent, EagleImportTable } from 'src/schema/tables/eagle-import.table.js';
@@ -7,6 +8,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent } from 'src/decorators.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { FrameleafWorker, LibraryScope, StorageFolder } from 'src/enum.js';
+import { isLockContention } from 'src/queue/catalogue.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { EagleImportRepository } from 'src/repositories/eagle-import.repository.js';
@@ -41,6 +43,13 @@ const EAGLE_RUN_ORIGIN = { origin: 'import', label: 'Eagle' } as const;
 export const EAGLE_IMPORT_LEASE_MS = 2 * 60_000;
 /** The lease is renewed this often while an item is being copied, however long the file takes. */
 export const EAGLE_IMPORT_HEARTBEAT_MS = 30_000;
+/**
+ * How often a write that lost a lock wait is tried again before the import stops. Each try waits for the lock
+ * itself (the pool's 5 s) and then up to `EAGLE_BUSY_WAIT_MAX_MS`, so the import rides out about ten minutes
+ * of other work (an iCloud sync filing albums, a tidy-up) before it gives up.
+ */
+export const EAGLE_BUSY_ATTEMPTS = 20;
+const EAGLE_BUSY_WAIT_MAX_MS = 30_000;
 const TAG_BATCH = 100;
 const RECENT = 3;
 const NIL_UUID = /^0{8}-(?:0{4}-){3}0{12}$/;
@@ -49,6 +58,13 @@ type EagleImportRow = Selectable<EagleImportTable>;
 
 /** An item that can't come over this time; the import carries on with the next. */
 class EagleItemError extends Error {}
+
+/** The library stayed busy with other work for longer than the import waits. Carrying on picks it up. */
+class EagleBusyError extends EagleItemError {
+  constructor() {
+    super('Your library was busy with other work. Carry on to bring the rest over.');
+  }
+}
 
 /** The run lost its lease or the server is restarting: stop without ending the import. */
 class EagleRunReleased extends Error {}
@@ -223,6 +239,35 @@ export class EagleImportWorkerService {
     }
   }
 
+  /** The wait between tries of a busy write. Cut short when the run is released. */
+  protected async pause(ms: number, signal: AbortSignal) {
+    await sleep(ms, undefined, { signal });
+  }
+
+  /**
+   * FL-1987: a write that lost a lock wait or a deadlock to other work on the library (nothing of it was
+   * committed) is tried again after a growing wait, instead of ending the whole import. Only for writes
+   * that are safe to repeat.
+   */
+  private async whenFree<T>(run: EagleRun, write: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await write();
+      } catch (error) {
+        if (!isLockContention(error)) {
+          throw error;
+        }
+        if (attempt >= EAGLE_BUSY_ATTEMPTS) {
+          throw new EagleBusyError();
+        }
+        this.throwIfReleased(run);
+        this.logger.debug(`Eagle import ${run.row.id}: the library is busy, trying again (${attempt})`);
+        await this.pause(Math.min(EAGLE_BUSY_WAIT_MAX_MS, 1000 * 2 ** (attempt - 1)), run.signal);
+        this.throwIfReleased(run);
+      }
+    }
+  }
+
   /** Who the import acts for, and the library as it is now. The library must still be the same one. */
   private async prepare(row: EagleImportRow, signal: AbortSignal): Promise<EagleRun> {
     const auth = await this.authFor(row.ownerId);
@@ -307,10 +352,9 @@ export class EagleImportWorkerService {
       // a collection this import made that the person has since put away is not made again
       if (target.inside === 'new' && !run.rootAlbumId && !run.row.rootAlbumId) {
         this.throwIfReleased(run);
-        const album = await this.albums.create(auth, {
-          albumName: EAGLE_DEFAULT_COLLECTION,
-          libraryScope: LibraryScope.Design,
-        });
+        const album = await this.whenFree(run, () =>
+          this.albums.create(auth, { albumName: EAGLE_DEFAULT_COLLECTION, libraryScope: LibraryScope.Design }),
+        );
         run.rootAlbumId = album.id;
         await this.repository.save(run.row.id, this.workerId, { rootAlbumId: album.id });
       }
@@ -330,13 +374,15 @@ export class EagleImportWorkerService {
       // a parent the person deleted puts its new subfolders where the import goes
       const parentId = (folder.parent && run.albums[folder.parent]) || (run.rootAlbumId ?? undefined);
       const colour = eagleColour(folder.color);
-      const album = await this.albums.create(auth, {
-        albumName: name,
-        libraryScope: LibraryScope.Design,
-        ...(parentId && { parentId }),
-        ...(colour && { color: colour }),
-        ...(folder.description && { description: folder.description }),
-      });
+      const album = await this.whenFree(run, () =>
+        this.albums.create(auth, {
+          albumName: name,
+          libraryScope: LibraryScope.Design,
+          ...(parentId && { parentId }),
+          ...(colour && { color: colour }),
+          ...(folder.description && { description: folder.description }),
+        }),
+      );
       run.albums[folder.id] = album.id;
       await this.repository.save(run.row.id, this.workerId, { albums: run.albums });
     }
@@ -350,7 +396,7 @@ export class EagleImportWorkerService {
       }
       const batch = missing.slice(index, index + TAG_BATCH);
       const wanted = new Set(batch);
-      for (const tag of await this.tags.upsert(run.auth, { tags: batch })) {
+      for (const tag of await this.whenFree(run, () => this.tags.upsert(run.auth, { tags: batch }))) {
         if (wanted.has(tag.value)) {
           run.tagIds[tag.value] = tag.id;
         }
@@ -373,12 +419,12 @@ export class EagleImportWorkerService {
         albumIds.push(run.rootAlbumId);
       }
       if (albumIds.length > 0) {
-        await this.albums.addAssetsToAlbums(auth, { albumIds, assetIds: [assetId] });
+        await this.whenFree(run, () => this.albums.addAssetsToAlbums(auth, { albumIds, assetIds: [assetId] }));
       }
       const tagIds = item.tags.map((name) => run.tagIds[name]).filter(Boolean);
       if (tagIds.length > 0) {
         this.throwIfReleased(run);
-        await this.tags.bulkTagAssets(auth, { assetIds: [assetId], tagIds });
+        await this.whenFree(run, () => this.tags.bulkTagAssets(auth, { assetIds: [assetId], tagIds }));
       }
       this.throwIfReleased(run);
       await this.describe(run, item, assetId, created);
@@ -403,7 +449,8 @@ export class EagleImportWorkerService {
       ].slice(0, RECENT);
       await this.repository.save(row.id, this.workerId, { failed: [...run.failed], recent: run.recent });
     } catch (error) {
-      if (error instanceof EagleRunReleased || run.signal.aborted) {
+      // A library that stayed busy ends the run, to carry on later: the next items would only wait too.
+      if (error instanceof EagleRunReleased || error instanceof EagleBusyError || run.signal.aborted) {
         throw error;
       }
       this.logger.warn(`Eagle import ${row.id}: item ${item.id} could not be brought over: ${String(error)}`);

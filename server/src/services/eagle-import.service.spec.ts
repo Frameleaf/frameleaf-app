@@ -505,6 +505,30 @@ describe('FL-653 Eagle import from a server folder', () => {
       expect(repository.finish).toHaveBeenCalledWith(expect.any(String), workerId, 'finished');
     });
 
+    it('waits and tries again when the library is busy, instead of stopping the import', async () => {
+      const busy = () => Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+      vitest.spyOn(worker as never as { pause: () => Promise<void> }, 'pause').mockResolvedValue();
+      albums.create.mockRejectedValueOnce(busy());
+      tags.upsert.mockRejectedValueOnce(busy());
+      albums.addAssetsToAlbums.mockRejectedValueOnce(busy());
+      tags.bulkTagAssets.mockRejectedValueOnce(busy());
+      await worker.run(row({ fingerprint }) as never);
+      expect(repository.addOutcome).toHaveBeenCalledTimes(4);
+      expect(repository.finish).toHaveBeenCalledWith(expect.any(String), workerId, 'finished');
+    });
+
+    it('stops with a message that says the library was busy once it has waited long enough', async () => {
+      vitest.spyOn(worker as never as { pause: () => Promise<void> }, 'pause').mockResolvedValue();
+      albums.create.mockRejectedValue(Object.assign(new Error('lock timeout'), { code: '55P03' }));
+      await worker.run(row({ fingerprint }) as never);
+      expect(repository.finish).toHaveBeenCalledWith(
+        expect.any(String),
+        workerId,
+        'stopped',
+        'Your library was busy with other work. Carry on to bring the rest over.',
+      );
+    });
+
     it('removes a whole copy it can no longer hand to the upload, and nothing else', async () => {
       staging.copyToLibrary.mockImplementationOnce(async (_from: unknown, size: number) => {
         // The server starts shutting down just as the copy finishes.
