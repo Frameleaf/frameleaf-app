@@ -254,7 +254,7 @@
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: var(--fl-hover);
+    background: var(--fl-raised);
     font-size: var(--fl-font-micro);
     font-weight: 700;
   }
@@ -304,7 +304,7 @@
     background: var(--fl-canvas);
     color: var(--fl-text);
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .choices button:hover {
