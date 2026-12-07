@@ -6,11 +6,12 @@
     "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1020799,
     "/(user)/albums/cleanup": 705429,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 884837,
+    "/(user)/automations": 713549,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 889132,
     "/(user)/buy": 669668,
     "/(user)/develop-batches": 701079,
     "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 794737,
-    "/(user)/explore": 692178,
+    "/(user)/explore": 706572,
     "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 887105,
     "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 807322,
     "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 888085,
@@ -99,7 +100,7 @@
     "/studio/[id]": 476784,
     "messages/boards": 4653,
     "messages/clients": 22054,
-    "messages/core": 182405,
+    "messages/core": 189856,
     "messages/rest": 45509,
     "messages/settings": 270313,
     "messages/studio": 12391
@@ -555,6 +556,18 @@
         "/(user)/memories": 13801,
         "/(user)/tags/[[photos=photos]]/[[assetId=id]]": 13801,
         "messages/boards": 267
+      }
+    },
+    {
+      "date": "2026-12-07",
+      "reason": "FL-1969: the Automations page is a new route; its link in the sidebar and its wording load with the shell (Explore was within 2 KB of its limit); the wording moves to its own message area with the templates in FL-1970",
+      "raised": 2,
+      "bytes": 21845,
+      "added": 1,
+      "removed": 0,
+      "routes": {
+        "/(user)/explore": 14394,
+        "messages/core": 7451
       }
     }
   ]
