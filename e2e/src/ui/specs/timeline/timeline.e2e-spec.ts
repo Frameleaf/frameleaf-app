@@ -249,7 +249,8 @@ test.describe('Timeline', () => {
       await route.fulfill({ status: 204 });
     });
     await selectionBarUtils.action(page, 'Delete').click();
-    await expect(deleteRequest).resolves.toEqual({ force: false, ids: [assetId] });
+    // FL-1986: a trash asked from Photos says so, so an item that is also in Boards stays there
+    await expect(deleteRequest).resolves.toEqual({ force: false, ids: [assetId], libraryScope: 'personal' });
   };
 
   const archiveRequest = (page: Page, visibility: 'archive' | 'timeline') =>
