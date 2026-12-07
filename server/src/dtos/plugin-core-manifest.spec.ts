@@ -1,0 +1,135 @@
+import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
+import { readFileSync } from 'node:fs';
+import { PluginManifestDto } from 'src/dtos/plugin-manifest.dto.js';
+import { PLUGIN_TEMPLATE_CATEGORIES } from 'src/dtos/plugin.dto.js';
+import { SearchFilterSchema } from 'src/dtos/search.dto.js';
+import { WorkflowType } from 'src/enum.js';
+import { type WorkflowMethodDefinition, workflowIssues } from 'src/utils/workflow-definition.js';
+
+// FL-1970: the automation templates the core plugin ships must open, fill in and run with no further input.
+type Step = { method: string; config?: Record<string, unknown> | null };
+type Blank = { key: string; kind: string; label: string; path: string };
+type Template = {
+  name: string;
+  trigger: WorkflowTrigger;
+  steps: Step[];
+  categories?: string[];
+  source?: { filter: Record<string, unknown> };
+  schedule?: { cron: string };
+  blanks?: Blank[];
+};
+type Method = {
+  name: string;
+  types: WorkflowType[];
+  schema?: { properties?: Record<string, unknown>; required?: string[] };
+};
+
+const raw = JSON.parse(
+  readFileSync(new URL('../../../packages/plugin-core/manifest.json', import.meta.url), 'utf8'),
+) as {
+  name: string;
+  methods: Method[];
+  templates: Template[];
+};
+const methods = new Map(raw.methods.map((method) => [`${raw.name}#${method.name}`, method]));
+const definitions: WorkflowMethodDefinition[] = raw.methods.map((method) => ({
+  id: method.name,
+  name: method.name,
+  pluginName: raw.name,
+  types: method.types,
+  schema: (method.schema ?? null) as WorkflowMethodDefinition['schema'],
+}));
+const filterFields = new Set(Object.keys(SearchFilterSchema.shape));
+
+/** Why `path` is not a place in `template` an answer can go, or undefined when it is. */
+const blankProblem = (template: Template, path: string): string | undefined => {
+  const [root, second, third] = path.split('.');
+  if (root === 'source') {
+    if (second !== 'filter' || !template.source?.filter) return 'the template has no photo conditions';
+    return filterFields.has(third) ? undefined : `${third} is not a photo condition`;
+  }
+  const step = template.steps[Number(second)];
+  if (root !== 'steps' || !step) return 'no such step';
+  if (third !== 'config') return 'answers go in step settings';
+  const key = path.split('.')[3];
+  if (!Object.hasOwn(methods.get(step.method)?.schema?.properties ?? {}, key)) return `${key} is not a step setting`;
+  return Object.hasOwn(step.config ?? {}, key) ? undefined : `the step has no ${key} setting to fill in`;
+};
+
+const sampleAnswer = (kind: string) => (kind === 'text' ? 'https://example.com/hook' : [crypto.randomUUID()]);
+
+const fill = (template: Template): Template => {
+  const copy = structuredClone(template);
+  for (const blank of copy.blanks ?? []) {
+    const keys = blank.path.split('.');
+    let cursor = copy as unknown as Record<string, unknown>;
+    for (const key of keys.slice(0, -1)) {
+      cursor[key] ??= {};
+      cursor = cursor[key] as Record<string, unknown>;
+    }
+    cursor[keys.at(-1)!] = sampleAnswer(blank.kind);
+  }
+  return copy;
+};
+
+const isEmpty = (value: unknown) => value === '' || (Array.isArray(value) && value.length === 0);
+
+describe('core plugin manifest', () => {
+  it('is a valid manifest', () => {
+    const result = PluginManifestDto.schema.safeParse(raw);
+    expect(result.error?.issues ?? []).toEqual([]);
+  });
+
+  it('keeps the four original templates', () => {
+    expect(raw.templates.map(({ name }) => name)).toEqual(
+      expect.arrayContaining([
+        'screenshots-smart-album',
+        'missing-timezone-smart-album',
+        'screenshots-collection-smart-album',
+        'location-smart-album',
+      ]),
+    );
+  });
+
+  it('gives every template a unique name', () => {
+    const names = raw.templates.map(({ name }) => name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  describe.each(raw.templates.map((template) => [template.name, template] as const))('%s', (_name, template) => {
+    it('only uses methods this manifest has', () => {
+      for (const step of template.steps) {
+        expect(methods.has(step.method), step.method).toBe(true);
+      }
+    });
+
+    it('only uses known categories', () => {
+      for (const category of template.categories ?? []) {
+        expect(PLUGIN_TEMPLATE_CATEGORIES).toContain(category);
+      }
+    });
+
+    it('puts every blank somewhere the template has', () => {
+      for (const blank of template.blanks ?? []) {
+        expect(blankProblem(template, blank.path), blank.path).toBeUndefined();
+      }
+    });
+
+    it('asks for every setting it leaves empty', () => {
+      const asked = new Set((template.blanks ?? []).map(({ path }) => path));
+      template.steps.forEach((step, index) => {
+        const config = step.config ?? {};
+        for (const key of methods.get(step.method)?.schema?.required ?? []) {
+          const albumByName = key === 'albumIds' && typeof config.albumName === 'string' && config.albumName !== '';
+          if (isEmpty(config[key]) && !albumByName) {
+            expect(asked, `steps.${index}.config.${key}`).toContain(`steps.${index}.config.${key}`);
+          }
+        }
+      });
+    });
+
+    it('can be turned on once its blanks are answered', () => {
+      expect(workflowIssues(fill(template), definitions)).toEqual([]);
+    });
+  });
+});

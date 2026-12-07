@@ -18767,6 +18767,31 @@ export type PluginResponseDto = {
     /** Plugin version */
     version: string;
 };
+export type PluginTemplateBlankDto = {
+    /** Blank key (unique within the template) */
+    key: string;
+    kind: PluginTemplateBlankKind;
+    /** What to ask, in plain words */
+    label: string;
+    /** Where the answer goes: a dotted path into source.filter or steps.<index>.config, for example steps.1.config.albumIds. Ids are written as a list, text as text */
+    path: string;
+};
+export type WorkflowScheduleDto = {
+    cron: string;
+};
+export type WorkflowSourceDto = {
+    filter: SearchFilter;
+    imageEnrichment?: ImageEnrichmentFilter;
+    rollingDates?: {
+        days: number;
+        field: Field;
+    }[];
+    semantic?: {
+        maxDistance: number;
+        query?: string;
+        queryAssetId?: string;
+    };
+};
 export type PluginTemplateStepResponseDto = {
     /** Step configuration */
     config: {
@@ -18777,13 +18802,31 @@ export type PluginTemplateStepResponseDto = {
     /** Step plugin method */
     method: string;
 };
+export type PluginTemplateSuggestDto = {
+    /** Photos this template would help with today */
+    filter: SearchFilter;
+    /** Suggest the template once at least this many photos match */
+    minimum: number;
+};
 export type LegacyPluginTemplateResponseDto = {
+    /** What the person must choose before the automation can be turned on */
+    blanks?: PluginTemplateBlankDto[];
+    /** Gallery categories */
+    categories?: PluginTemplateCategory[];
     /** Template description */
     description: string;
+    /** Icon, as an @mdi/js export name such as mdiImageAlbum */
+    icon?: string;
     /** Template key (unique across all templates) */
     key: string;
+    /** When a scheduled template runs, as a workflow schedule */
+    schedule?: WorkflowScheduleDto;
+    /** Which photos, as a workflow source */
+    source?: WorkflowSourceDto;
     /** Workflow steps */
     steps: PluginTemplateStepResponseDto[];
+    /** When to suggest this template */
+    suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
     trigger: Trigger;
@@ -24095,22 +24138,6 @@ export type WorkflowIssueDto = {
     /** Index of the step the issue belongs to */
     step?: number;
 };
-export type WorkflowScheduleDto = {
-    cron: string;
-};
-export type WorkflowSourceDto = {
-    filter: SearchFilter;
-    imageEnrichment?: ImageEnrichmentFilter;
-    rollingDates?: {
-        days: number;
-        field: Field;
-    }[];
-    semantic?: {
-        maxDistance: number;
-        query?: string;
-        queryAssetId?: string;
-    };
-};
 export type WorkflowStepResponseDto = {
     /** Step configuration, without stored credential values */
     config: {
@@ -24212,12 +24239,24 @@ export type WorkflowEventTriggerResponseDto = {
     trigger: string;
 };
 export type PluginTemplateResponseDto = {
+    /** What the person must choose before the automation can be turned on */
+    blanks?: PluginTemplateBlankDto[];
+    /** Gallery categories */
+    categories?: PluginTemplateCategory[];
     /** Template description */
     description: string;
+    /** Icon, as an @mdi/js export name such as mdiImageAlbum */
+    icon?: string;
     /** Template key (unique across all templates) */
     key: string;
+    /** When a scheduled template runs, as a workflow schedule */
+    schedule?: WorkflowScheduleDto;
+    /** Which photos, as a workflow source */
+    source?: WorkflowSourceDto;
     /** Workflow steps */
     steps: PluginTemplateStepResponseDto[];
+    /** When to suggest this template */
+    suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
     /** Workflow trigger */
@@ -51739,6 +51778,40 @@ export enum WorkflowTrigger {
     AssetMetadataExtraction = "AssetMetadataExtraction",
     AssetTagged = "AssetTagged"
 }
+export enum PluginTemplateBlankKind {
+    Person = "person",
+    Album = "album",
+    Tag = "tag",
+    Place = "place",
+    Text = "text"
+}
+export enum PluginTemplateCategory {
+    Tidy = "tidy",
+    People = "people",
+    Sharing = "sharing",
+    Documents = "documents",
+    Travel = "travel",
+    Video = "video",
+    Memories = "memories",
+    Work = "work",
+    Safety = "safety"
+}
+export enum ImageEnrichmentFilter {
+    Nsfw = "nsfw",
+    NsfwReview = "nsfw-review",
+    NsfwReviewed = "nsfw-reviewed",
+    NsfwOverridden = "nsfw-overridden",
+    ImageDescriptionFailed = "image-description-failed",
+    NsfwDetectionFailed = "nsfw-detection-failed",
+    MissingImageDescription = "missing-image-description",
+    MissingNsfwDetection = "missing-nsfw-detection"
+}
+export enum Field {
+    TakenAt = "takenAt",
+    LocalDateTime = "localDateTime",
+    CreatedAt = "createdAt",
+    UpdatedAt = "updatedAt"
+}
 export enum Trigger {
     AssetCreate = "AssetCreate",
     AssetMetadataExtraction = "AssetMetadataExtraction",
@@ -52059,16 +52132,6 @@ export enum StudioPreviewStreamCloseReason {
 export enum StudioExportRemoteReason {
     Cancel = "cancel",
     Delete = "delete"
-}
-export enum ImageEnrichmentFilter {
-    Nsfw = "nsfw",
-    NsfwReview = "nsfw-review",
-    NsfwReviewed = "nsfw-reviewed",
-    NsfwOverridden = "nsfw-overridden",
-    ImageDescriptionFailed = "image-description-failed",
-    NsfwDetectionFailed = "nsfw-detection-failed",
-    MissingImageDescription = "missing-image-description",
-    MissingNsfwDetection = "missing-nsfw-detection"
 }
 export enum SearchOrderField {
     FileCreatedAt = "fileCreatedAt",
@@ -52916,12 +52979,6 @@ export enum WorkflowIssueCode {
     MethodUnavailable = "method_unavailable",
     MethodIncompatible = "method_incompatible",
     ConfigInvalid = "config_invalid"
-}
-export enum Field {
-    TakenAt = "takenAt",
-    LocalDateTime = "localDateTime",
-    CreatedAt = "createdAt",
-    UpdatedAt = "updatedAt"
 }
 export enum WorkflowPreviewStepResult {
     Filtered = "filtered",

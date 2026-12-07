@@ -1,7 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { JsonSchemaSchema } from 'src/dtos/json-schema.dto.js';
+import { pluginTemplateGalleryShape } from 'src/dtos/plugin.dto.js';
 import { PluginManifestWorkflowTypeSchema, WorkflowTriggerSchema } from 'src/enum.js';
+import { WorkflowScheduleSchema } from 'src/utils/workflow-source.js';
 
 const pluginNameRegex = /^[a-z0-9-]+[a-z0-9]$/;
 const semverRegex =
@@ -42,6 +44,29 @@ const PluginManifestTemplateSchema = z
     trigger: WorkflowTriggerSchema.describe('Workflow trigger'),
     steps: z.array(PluginManifestTemplateStepSchema).describe('Workflow steps'),
     uiHints: z.array(z.string()).optional().default([]).describe('Ui hints, for example "smart-album"'),
+    // FL-1970: the automation gallery fields; a manifest's schedule must already be a valid cron schedule
+    ...pluginTemplateGalleryShape,
+    schedule: WorkflowScheduleSchema.optional().describe('When a scheduled template runs, as a workflow schedule'),
+  })
+  .superRefine((template, context) => {
+    const keys = new Set<string>();
+    for (const [index, blank] of (template.blanks ?? []).entries()) {
+      if (keys.has(blank.key)) {
+        context.addIssue({ code: 'custom', path: ['blanks', index, 'key'], message: 'Blank keys must be unique' });
+      }
+      keys.add(blank.key);
+      const [root, step] = blank.path.split('.');
+      if (root === 'steps' && Number(step) >= template.steps.length) {
+        context.addIssue({ code: 'custom', path: ['blanks', index, 'path'], message: 'The template has no such step' });
+      }
+      if (root === 'source' && !template.source) {
+        context.addIssue({
+          code: 'custom',
+          path: ['blanks', index, 'path'],
+          message: 'The template has no photo conditions to fill in',
+        });
+      }
+    }
   })
   .meta({ id: 'PluginManifestTemplateDto' });
 

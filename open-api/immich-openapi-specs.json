@@ -130914,13 +130914,41 @@
       },
       "LegacyPluginTemplateResponseDto": {
         "properties": {
+          "blanks": {
+            "description": "What the person must choose before the automation can be turned on",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateBlankDto"
+            },
+            "type": "array"
+          },
+          "categories": {
+            "description": "Gallery categories",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateCategory"
+            },
+            "type": "array"
+          },
           "description": {
             "description": "Template description",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Icon, as an @mdi/js export name such as mdiImageAlbum",
+            "maxLength": 100,
+            "minLength": 1,
             "type": "string"
           },
           "key": {
             "description": "Template key (unique across all templates)",
             "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/WorkflowScheduleDto",
+            "description": "When a scheduled template runs, as a workflow schedule"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkflowSourceDto",
+            "description": "Which photos, as a workflow source"
           },
           "steps": {
             "description": "Workflow steps",
@@ -130928,6 +130956,10 @@
               "$ref": "#/components/schemas/PluginTemplateStepResponseDto"
             },
             "type": "array"
+          },
+          "suggest": {
+            "$ref": "#/components/schemas/PluginTemplateSuggestDto",
+            "description": "When to suggest this template"
           },
           "title": {
             "description": "Template title",
@@ -167074,15 +167106,99 @@
         },
         "type": "object"
       },
+      "PluginTemplateBlankDto": {
+        "properties": {
+          "key": {
+            "description": "Blank key (unique within the template)",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PluginTemplateBlankKind"
+          },
+          "label": {
+            "description": "What to ask, in plain words",
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the answer goes: a dotted path into source.filter or steps.<index>.config, for example steps.1.config.albumIds. Ids are written as a list, text as text",
+            "pattern": "^(source\\.filter|steps\\.(0|[1-9]\\d{0,2})\\.config)(\\.[A-Za-z][A-Za-z0-9]*)+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "label",
+          "path"
+        ],
+        "type": "object"
+      },
+      "PluginTemplateBlankKind": {
+        "description": "What the person chooses: a person, album, tag or named place (a list of ids), or text",
+        "enum": [
+          "person",
+          "album",
+          "tag",
+          "place",
+          "text"
+        ],
+        "type": "string"
+      },
+      "PluginTemplateCategory": {
+        "description": "Gallery category",
+        "enum": [
+          "tidy",
+          "people",
+          "sharing",
+          "documents",
+          "travel",
+          "video",
+          "memories",
+          "work",
+          "safety"
+        ],
+        "type": "string"
+      },
       "PluginTemplateResponseDto": {
         "properties": {
+          "blanks": {
+            "description": "What the person must choose before the automation can be turned on",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateBlankDto"
+            },
+            "type": "array"
+          },
+          "categories": {
+            "description": "Gallery categories",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateCategory"
+            },
+            "type": "array"
+          },
           "description": {
             "description": "Template description",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Icon, as an @mdi/js export name such as mdiImageAlbum",
+            "maxLength": 100,
+            "minLength": 1,
             "type": "string"
           },
           "key": {
             "description": "Template key (unique across all templates)",
             "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/WorkflowScheduleDto",
+            "description": "When a scheduled template runs, as a workflow schedule"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkflowSourceDto",
+            "description": "Which photos, as a workflow source"
           },
           "steps": {
             "description": "Workflow steps",
@@ -167090,6 +167206,10 @@
               "$ref": "#/components/schemas/PluginTemplateStepResponseDto"
             },
             "type": "array"
+          },
+          "suggest": {
+            "$ref": "#/components/schemas/PluginTemplateSuggestDto",
+            "description": "When to suggest this template"
           },
           "title": {
             "description": "Template title",
@@ -167137,6 +167257,25 @@
         "required": [
           "config",
           "method"
+        ],
+        "type": "object"
+      },
+      "PluginTemplateSuggestDto": {
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/SearchFilter",
+            "description": "Photos this template would help with today"
+          },
+          "minimum": {
+            "description": "Suggest the template once at least this many photos match",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filter",
+          "minimum"
         ],
         "type": "object"
       },

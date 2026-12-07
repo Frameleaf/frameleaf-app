@@ -99,6 +99,547 @@
         }
       ],
       "uiHints": ["SmartAlbum"]
+    },
+    {
+      "name": "chat-images",
+      "title": "Collect chat app images",
+      "description": "File name starts with IMG-WA",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Chat images",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiMessageImageOutline",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "originalFileName": {
+            "startsWith": "IMG-WA"
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "originalFileName": {
+            "startsWith": "IMG-WA"
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "tiny-images",
+      "title": "Archive tiny images",
+      "description": "Smaller than 400 × 400 pixels",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiImageSizeSelectSmall",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "width": {
+            "lt": 400
+          },
+          "height": {
+            "lt": 400
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "width": {
+            "lt": 400
+          },
+          "height": {
+            "lt": 400
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "downloads",
+      "title": "Tag downloaded images",
+      "description": "No camera make or model",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        }
+      ],
+      "icon": "mdiDownloadOutline",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "make": {
+            "eq": null
+          },
+          "model": {
+            "eq": null
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to add",
+          "path": "steps.0.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "wallpapers",
+      "title": "Wallpapers in one album",
+      "description": "Exactly 16:9 or 9:19.5, no camera",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Wallpapers",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiWallpaper",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "make": {
+            "eq": null
+          },
+          "or": [
+            {
+              "aspectRatio": {
+                "gte": 1.7775,
+                "lte": 1.778
+              }
+            },
+            {
+              "aspectRatio": {
+                "gte": 0.4614,
+                "lte": 0.4617
+              }
+            }
+          ]
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "make": {
+            "eq": null
+          },
+          "or": [
+            {
+              "aspectRatio": {
+                "gte": 1.7775,
+                "lte": 1.778
+              }
+            },
+            {
+              "aspectRatio": {
+                "gte": 0.4614,
+                "lte": 0.4617
+              }
+            }
+          ]
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "live-photos",
+      "title": "Keep Live Photos together",
+      "description": "Motion photos",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Live Photos",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiMotionPlayOutline",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "isMotion": {
+            "eq": true
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "isMotion": {
+            "eq": true
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "selfies",
+      "title": "Selfies in their own album",
+      "description": "Front camera",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Selfies",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiCameraFrontVariant",
+      "categories": ["people"],
+      "source": {
+        "filter": {
+          "mediaKinds": {
+            "any": ["selfie"]
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "mediaKinds": {
+            "any": ["selfie"]
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "panoramas",
+      "title": "Keep panoramas together",
+      "description": "Panoramas",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Panoramas",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiPanorama",
+      "categories": ["travel"],
+      "source": {
+        "filter": {
+          "isPanorama": {
+            "eq": true
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "isPanorama": {
+            "eq": true
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "home-tag",
+      "title": "Tag photos taken at home",
+      "description": "Within 200 m of Home",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        }
+      ],
+      "icon": "mdiHomeOutline",
+      "categories": ["travel"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "place",
+          "kind": "place",
+          "label": "Your home place",
+          "path": "source.filter.namedPlaceIds.any"
+        },
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to add",
+          "path": "steps.0.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "slowmo",
+      "title": "Slow-motion clips",
+      "description": "Video, 120 fps or more",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Slow motion",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiMotionPlayOutline",
+      "categories": ["video"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "mediaKinds": {
+            "any": ["slow-motion"]
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "mediaKinds": {
+            "any": ["slow-motion"]
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "short-clips",
+      "title": "Archive accidental clips",
+      "description": "Video shorter than 2 seconds",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiTimerOutline",
+      "categories": ["video", "tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "durationMs": {
+            "lt": 2000
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "durationMs": {
+            "lt": 2000
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "drone",
+      "title": "Drone footage",
+      "description": "Camera make DJI",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Drone",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiQuadcopter",
+      "categories": ["video", "travel"],
+      "source": {
+        "filter": {
+          "make": {
+            "like": "DJI"
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "make": {
+            "like": "DJI"
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "videos-4k",
+      "title": "4K videos in one place",
+      "description": "Video, 3840 pixels wide or more",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "4K",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiVideo4kBox",
+      "categories": ["video"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "width": {
+            "gte": 3840
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "width": {
+            "gte": 3840
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "best",
+      "title": "Favourite the best of each week",
+      "description": "Last 7 days, technical score above 85",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetFavorite",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiStarOutline",
+      "categories": ["memories"],
+      "source": {
+        "filter": {
+          "technicalScore": {
+            "gt": 0.85
+          }
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 7
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 * * 0"
+      }
+    },
+    {
+      "name": "portfolio",
+      "title": "Five stars to the portfolio",
+      "description": "Rating 5, my cameras",
+      "trigger": "AssetChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Portfolio",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiBriefcaseVariantOutline",
+      "categories": ["work"],
+      "source": {
+        "filter": {
+          "rating": {
+            "eq": 5
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "camera",
+          "kind": "text",
+          "label": "Camera model, for example X-T5",
+          "path": "source.filter.model.like"
+        }
+      ]
+    },
+    {
+      "name": "webhook-new",
+      "title": "Tell my home server about new photos",
+      "description": "Any photo",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#webhook",
+          "config": {
+            "url": "",
+            "method": "POST"
+          }
+        }
+      ],
+      "icon": "mdiWebhook",
+      "categories": ["safety", "work"],
+      "blanks": [
+        {
+          "key": "url",
+          "kind": "text",
+          "label": "Web address to send to",
+          "path": "steps.0.config.url"
+        }
+      ]
     }
   ],
   "methods": [
