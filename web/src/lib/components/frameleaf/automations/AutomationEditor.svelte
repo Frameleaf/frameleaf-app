@@ -2,9 +2,10 @@
   /**
    * The Simple editor for one automation (FL-1969, prototype Automations.jsx `CardBuilder`): When, Which
    * photos, Only if and Do this as cards over one draft of the stored workflow. The draft keeps everything
-   * it does not show (unknown steps, extra fields) and saves it unchanged. "Do this", the preview beside
-   * the cards and Activity are filled by the caller.
+   * it does not show (unknown steps, extra fields) and saves it unchanged. The preview beside the cards
+   * and Activity are filled by the caller.
    */
+  import AutomationActions from './AutomationActions.svelte';
   import AutomationConditions from './AutomationConditions.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
@@ -13,7 +14,7 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
-  import { automationParts, automationTriggerLabel } from '$lib/frameleaf/automations';
+  import { automationTriggerLabel } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import {
@@ -49,7 +50,6 @@
     onSaved,
     onBack,
     onDeleted,
-    actions,
     preview,
     activity,
   }: {
@@ -60,8 +60,6 @@
     onBack: () => void;
     /** After a delete; without it the editor goes back. */
     onDeleted?: () => void;
-    /** The inside of the "Do this" card. */
-    actions?: Snippet<[{ draft: WorkflowDraft; onChange: (draft: WorkflowDraft) => void }]>;
     /** Beside the cards. */
     preview?: Snippet<[{ draft: WorkflowDraft }]>;
     /** The Activity tab of a stored automation. */
@@ -119,11 +117,6 @@
     problem.step !== undefined && !findMethod(methods, draft.steps[problem.step]?.method ?? '');
   const blocking = $derived(problems.filter((problem) => !unavailable(problem)));
   const generalProblems = $derived(problems.filter((problem) => problem.step === undefined));
-  const actionProblems = $derived(
-    automationParts(draft, methods).actions.flatMap(({ index }) =>
-      problems.filter((problem) => problem.step === index),
-    ),
-  );
   const dirty = $derived(JSON.stringify(draft) !== saved);
   const isEvent = $derived(eventTriggers.some((item) => item.trigger === draft.trigger));
   const triggerChoices = $derived([...triggers, ...eventTriggers].map((item) => item.trigger as string));
@@ -304,10 +297,7 @@
         <li>
           <section class="au-card" aria-labelledby="{uid}-do">
             <h2 id="{uid}-do"><Icon icon={mdiCheckCircleOutline} size="18" aria-hidden />{$t('automation_do_this')}</h2>
-            {#each actionProblems as problem, i (i)}
-              <p class={unavailable(problem) ? 'au-warning' : 'au-problem'}>{problem.message}</p>
-            {/each}
-            {@render actions?.({ draft, onChange: update })}
+            <AutomationActions {draft} {methods} {problems} onChange={update} />
           </section>
         </li>
       </ol>
