@@ -15,7 +15,7 @@ describe(MediaSessionRepository.name, () => {
     vi.restoreAllMocks();
     await rm(directory, { recursive: true, force: true });
   });
-  it('shares a private persisted key across repository instances and refuses broad permissions', async () => {
+  it('shares a private persisted key across repository instances and tightens broad permissions instead of refusing them', async () => {
     const session = { domains: ['example.org'], password: 'fixture-only' };
     const [a, b] = await Promise.all([
       new MediaSessionRepository().encrypt('owner', 'a', session),
@@ -25,8 +25,12 @@ describe(MediaSessionRepository.name, () => {
     expect(await new MediaSessionRepository().decrypt('owner', 'b', b)).toEqual(session);
     const key = join(directory, '.frameleaf-media', 'session.key');
     expect((await stat(key)).mode & 0o777).toBe(0o600);
-    await chmod(key, 0o644);
-    await expect(new MediaSessionRepository().decrypt('owner', 'a', a)).rejects.toThrow('0600');
+    // FL-1961: a NAS share that loosens the folder and key must not lock the owner out of their sign-ins.
+    await chmod(join(directory, '.frameleaf-media'), 0o777);
+    await chmod(key, 0o666);
+    expect(await new MediaSessionRepository().decrypt('owner', 'a', a)).toEqual(session);
+    expect((await stat(key)).mode & 0o777).toBe(0o600);
+    expect((await stat(join(directory, '.frameleaf-media'))).mode & 0o777).toBe(0o700);
   });
   it('refuses a symlink credential directory', async () => {
     await symlink(tmpdir(), join(directory, '.frameleaf-media'));

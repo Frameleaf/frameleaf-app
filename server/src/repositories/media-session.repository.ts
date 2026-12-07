@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, mkdir, open, unlink } from 'node:fs/promises';
+import { chmod, link, lstat, mkdir, open, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MediaDownloadSession } from 'src/repositories/media-downloader.repository.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -12,9 +12,10 @@ export class MediaSessionRepository {
   private async key() {
     const directory = join(StorageCore.getMediaLocation(), '.frameleaf-media');
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    const stat = await lstat(directory);
-    if (!stat.isDirectory() || stat.mode & 0o077 || (process.getuid && stat.uid !== process.getuid()))
-      throw new Error('Media credential directory must belong to the Library user and have mode 0700');
+    // FL-1961: a NAS share (Unraid, Synology, SMB) reports its own owner and mode, so they are tightened where the
+    // share allows it but never refused, as for iCloud staging (FL-1888). A symlink is still refused.
+    if (!(await lstat(directory)).isDirectory()) throw new Error('Media credential directory must be a folder');
+    await chmod(directory, 0o700).catch(() => {});
     const path = join(directory, 'session.key');
     let handle;
     try {
@@ -40,8 +41,8 @@ export class MediaSessionRepository {
     }
     try {
       const stat = await handle.stat();
-      if (!stat.isFile() || stat.size !== 32 || stat.mode & 0o077 || (process.getuid && stat.uid !== process.getuid()))
-        throw new Error('Media session key must belong to the Library user and have mode 0600');
+      if (!stat.isFile() || stat.size !== 32) throw new Error('Media session key is damaged');
+      if (stat.mode & 0o077) await handle.chmod(0o600).catch(() => {});
       return await handle.readFile();
     } finally {
       await handle.close();
