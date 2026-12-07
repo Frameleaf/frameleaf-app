@@ -200562,6 +200562,12 @@
             },
             "type": "array"
           },
+          "loosestMaxDistance": {
+            "format": "double",
+            "maximum": 2,
+            "minimum": 0,
+            "type": "number"
+          },
           "partial": {
             "type": "boolean"
           },
@@ -200589,6 +200595,12 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "suggestedMaxDistance": {
+            "format": "double",
+            "maximum": 2,
+            "minimum": 0,
+            "type": "number"
           }
         },
         "required": [

@@ -433,6 +433,45 @@ from
   "sample"
   inner join "smart_search" on "smart_search"."assetId" = "sample"."id"
 
+-- SearchRepository.getNearestSearchDistance
+begin
+set
+  local hnsw.ef_search = 100
+set
+  local hnsw.iterative_scan = relaxed_order
+with
+  "nearest" as materialized (
+    select
+      (smart_search.embedding <=> $1) as "distance"
+    from
+      "asset"
+      inner join "smart_search" on "smart_search"."assetId" = "asset"."id"
+    where
+      "asset"."ownerId" = any ($2::uuid[])
+      and "asset"."deletedAt" is null
+      and (
+        "asset"."visibility" = 'timeline'
+        and not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+      )
+      and "asset"."libraryScope" in ($3, $4)
+    order by
+      (smart_search.embedding <=> $5)
+    limit
+      $6
+  )
+select
+  min(distance) as "nearest"
+from
+  "nearest"
+commit
+
 -- SearchRepository.getEmbedding
 select
   *

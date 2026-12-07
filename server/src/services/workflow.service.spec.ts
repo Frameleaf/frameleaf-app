@@ -1086,3 +1086,88 @@ describe('Frameleaf event workflows (FL-819)', () => {
     expect(mocks.workflow.createBatch).not.toHaveBeenCalled();
   });
 });
+
+describe('the closeness suggested for typed words (FL-1970)', () => {
+  const setup = () => {
+    const { sut, mocks } = newTestService(WorkflowService);
+    mocks.plugin.getForValidation.mockResolvedValue([]);
+    mocks.workflow.previewSource.mockResolvedValue({ count: 0, exampleAssetIds: [] });
+    mocks.machineLearning.encodeText.mockImplementation((_selection, text) => Promise.resolve(`[${text}]`));
+    return { sut, mocks };
+  };
+  const preview = (sut: WorkflowService, semantic: object) =>
+    sut.preview(factory.auth(), {
+      trigger: 'AssetCreate',
+      source: { filter: {}, semantic: { maxDistance: 0.4, ...semantic } },
+      steps: [],
+    } as never);
+
+  it('is the line search draws: from the nearest photo toward an unrelated one, never as far as nonsense', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockImplementation((embedding) =>
+      Promise.resolve(embedding === '[receipt]' ? 0.9 : embedding === '[asdf jkl]' ? 0.96 : 0.98),
+    );
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+
+    const result = await preview(sut, { query: 'receipt' });
+
+    expect(result.suggestedMaxDistance).toBeCloseTo(0.93);
+    expect(result.loosestMaxDistance).toBe(0.96);
+    expect(mocks.search.getUnrelatedSearchDistance).toHaveBeenCalledWith('[receipt]', [expect.any(String)]);
+  });
+
+  it('encodes the nonsense words once per model', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockResolvedValue(0.9);
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+
+    await preview(sut, { query: 'receipt' });
+    await preview(sut, { query: 'dog' });
+
+    const texts = mocks.machineLearning.encodeText.mock.calls.map(([, text]) => text);
+    expect(texts.filter((text) => text === 'asdf jkl')).toHaveLength(1);
+    expect(texts).toEqual(expect.arrayContaining(['receipt', 'dog']));
+  });
+
+  it('is absent when nothing in the library looks closer than nonsense', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockResolvedValue(0.97);
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+
+    const result = await preview(sut, { query: 'giraffe' });
+
+    expect(result.suggestedMaxDistance).toBeUndefined();
+    expect(result.loosestMaxDistance).toBeUndefined();
+  });
+
+  it('is absent before any photo has been looked at', async () => {
+    const { sut, mocks } = setup();
+    mocks.search.getNearestSearchDistance.mockResolvedValue(null);
+    mocks.search.getUnrelatedSearchDistance.mockResolvedValue(null);
+
+    const result = await preview(sut, { query: 'receipt' });
+
+    expect(result.suggestedMaxDistance).toBeUndefined();
+  });
+
+  it('is not asked for a similar-photo source or without one', async () => {
+    const { sut, mocks } = setup();
+    const auth = factory.auth();
+    const reference = newUuid();
+    mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([reference]));
+    mocks.workflow.getForAssetV1.mockResolvedValue({ id: reference, ownerId: auth.user.id } as never);
+    mocks.workflow.isWorkflowEligible.mockResolvedValue(true);
+    mocks.search.getEmbedding.mockResolvedValue({ assetId: reference, embedding: '[1]' } as never);
+
+    const similar = await sut.preview(auth, {
+      trigger: 'AssetCreate',
+      source: { filter: {}, semantic: { queryAssetId: reference, maxDistance: 0.4 } },
+      steps: [],
+    } as never);
+    const plain = await sut.preview(auth, { trigger: 'AssetCreate', source: { filter: {} }, steps: [] } as never);
+
+    expect(similar.suggestedMaxDistance).toBeUndefined();
+    expect(plain.suggestedMaxDistance).toBeUndefined();
+    expect(mocks.search.getNearestSearchDistance).not.toHaveBeenCalled();
+  });
+});

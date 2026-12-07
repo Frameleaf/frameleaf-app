@@ -27,6 +27,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
 import { findOrFail, isSmartSearchEnabled } from 'src/utils/misc.js';
 import { collectFilterIds } from 'src/utils/search-filter.js';
+import { NONSENSE_SEARCH_TEXTS, frameMatchLimit } from 'src/utils/search-relevance.js';
 import {
   WorkflowDefinitionInput,
   WorkflowMethodDefinition,
@@ -63,6 +64,9 @@ type StoredWorkflow = NonNullable<Awaited<ReturnType<WorkflowRepository['get']>>
  */
 @Injectable()
 export class WorkflowService extends BaseService {
+  /** FL-1970: `NONSENSE_SEARCH_TEXTS` encoded, by model and text profile. */
+  private readonly nonsenseEmbeddings = new Map<string, string[]>();
+
   async capabilities(): Promise<WorkflowCapabilitiesDto> {
     const { server } = await this.getConfig({ withCache: true });
     return {
@@ -161,13 +165,52 @@ export class WorkflowService extends BaseService {
             remaining: null,
           })),
         };
+    const suggestion = source.semantic?.query && embedding ? await this.suggestCloseness(auth.user.id, embedding) : {};
     await this.validateSource(source, auth.user.id, embeddingKey);
     return {
       ...result,
+      ...suggestion,
       evaluatedAt: at.toISOString(),
       issues,
       actions: definition.steps.filter((step) => step.enabled).map((step) => step.method),
     };
+  }
+
+  /**
+   * FL-1970: the closeness for typed words, drawn the way search draws its line (`frameMatchLimit`):
+   * part of the way from the nearest photo toward an unrelated one, and never as far as nonsense
+   * words get. Nothing when no photo looks closer than nonsense, or none has been looked at.
+   */
+  private async suggestCloseness(ownerId: string, embedding: string) {
+    const [best, unrelated, nonsense] = await Promise.all([
+      this.searchRepository.getNearestSearchDistance(embedding, [ownerId]),
+      this.searchRepository.getUnrelatedSearchDistance(embedding, [ownerId]),
+      this.nonsenseDistance(ownerId),
+    ]);
+    const suggested = frameMatchLimit(best ?? undefined, unrelated, nonsense);
+    return suggested === undefined || nonsense === null
+      ? {}
+      : { suggestedMaxDistance: suggested, loosestMaxDistance: nonsense };
+  }
+
+  /** FL-1970: how close the nearest of the owner's photos gets to any nonsense words; encoded once per model. */
+  private async nonsenseDistance(ownerId: string): Promise<number | null> {
+    const { machineLearning } = await this.getConfig({ withCache: true });
+    const modelName = machineLearning.clip.modelName;
+    const cacheKey = `${modelName}\u{0}${await this.machineLearningRepository.clipCacheKey(modelName)}`;
+    let anchors = this.nonsenseEmbeddings.get(cacheKey);
+    if (!anchors) {
+      const selection = await this.selectClipTextDestination();
+      anchors = await Promise.all(
+        NONSENSE_SEARCH_TEXTS.map((text) => this.machineLearningRepository.encodeText(selection, text, { modelName })),
+      );
+      this.nonsenseEmbeddings.set(cacheKey, anchors);
+    }
+    const distances = await Promise.all(
+      anchors.map((anchor) => this.searchRepository.getNearestSearchDistance(anchor, [ownerId])),
+    );
+    const found = distances.filter((distance): distance is number => distance !== null);
+    return found.length > 0 ? Math.min(...found) : null;
   }
 
   /**

@@ -24302,12 +24302,14 @@ export type WorkflowPreviewResponseDto = {
     evaluatedAt: string;
     exampleAssetIds: string[];
     issues: WorkflowIssueDto[];
+    loosestMaxDistance?: number;
     partial: boolean;
     steps: {
         method: string;
         remaining: number | null;
         result: WorkflowPreviewStepResult;
     }[];
+    suggestedMaxDistance?: number;
 };
 export type LegacyWorkflowTriggerResponseDto = {
     trigger: Trigger;
