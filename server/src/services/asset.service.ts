@@ -1590,7 +1590,9 @@ export class AssetService extends BaseService {
     if (!force && dto.libraryScope === LibraryScope.Personal) {
       const own = (await this.assetRepository.getByIds(ids)).filter((asset) => asset.ownerId === auth.user.id);
       // a Live Photo video follows its still: named on its own it is left where it is, never split from the still
-      const follows = (asset: (typeof own)[number]) => asset.visibility === AssetVisibility.Hidden;
+      const paired = new Set(await this.assetRepository.getLivePhotoVideoIds(ids));
+      const follows = (asset: (typeof own)[number]) =>
+        paired.has(asset.id) || asset.visibility === AssetVisibility.Hidden;
       const shared = own
         .filter((asset) => asset.libraryScope === LibraryScope.Both && !follows(asset))
         .map(({ id }) => id);
@@ -1606,8 +1608,24 @@ export class AssetService extends BaseService {
       // the trash checks again, under its own locks, that each item is still only in Photos: one that a
       // download put into Boards a moment ago is left where it is
       if (rest.length > 0) await this.deleteAll(auth, { ids: rest }, true);
+      // and that one leaves Photos as the others did, so the answer and what Photos shows agree
+      const late =
+        rest.length > 0
+          ? (await this.assetRepository.getByIds(rest))
+              .filter(
+                (asset) =>
+                  asset.ownerId === auth.user.id &&
+                  asset.libraryScope === LibraryScope.Both &&
+                  !asset.deletedAt &&
+                  !follows(asset),
+              )
+              .map(({ id }) => id)
+          : [];
+      const movedLate =
+        late.length > 0 ? await this.assetRepository.setLibraryScope(late, auth.user.id, LibraryScope.Design) : [];
+      if (movedLate.length > 0) await this.afterLibraryScopeChange(movedLate, auth.user.id);
       // only what this request took out of Photos: Undo puts these back, and must not pull a Boards-only item in
-      const taken = new Set([...shared, ...moved]);
+      const taken = new Set([...shared, ...moved, ...late, ...movedLate]);
       return { keptInBoards: ids.filter((id) => taken.has(id)) };
     }
     if (force) {

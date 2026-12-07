@@ -40,7 +40,7 @@ Boards keeps what it saves out of Photos. To see it there too, turn on **Show Bo
 
 - Every Boards album appears in the Photos album list, and the photos, videos and audio in those albums appear in the timeline, search and memories. New downloads and new Boards albums join them while the setting is on.
 - Boards keeps its own layout. Each file is still stored once, whichever side you open it from.
-- Fonts and other files that are not photos, videos or audio stay in Boards, and so does anything that is not in an album. Use **Show in Photos too** on a single item for those.
+- Fonts and other files that are not photos, videos or audio stay in Boards, and so does anything that is not in an album. An item in no album can still be shown with **Show in Photos too**, where the item offers it; fonts do not.
 - You can merge a Boards album into a Photos album, or move it into a Photos collection. Creators and subscriptions keep downloading into the album that remains.
 - Archiving an item in Photos leaves it in Boards. Moving it to the trash from Photos only takes it out of Photos; move it to the trash from Boards to remove it.
 - Turning the setting off stops sharing new downloads. What is already in Photos stays there; choose **Where it shows › Boards only** to take items back out.

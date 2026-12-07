@@ -1789,6 +1789,16 @@ export class AssetRepository {
       .execute();
     return count;
   }
+  /** FL-1986: which of these are the video part of a Live Photo, whatever their visibility. */
+  async getLivePhotoVideoIds(ids: string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('asset')
+      .select('livePhotoVideoId')
+      .where('livePhotoVideoId', '=', anyUuid(ids))
+      .execute();
+    return rows.map(({ livePhotoVideoId }) => livePhotoVideoId!);
+  }
   /** FL-967: which of these are the paired back of a print. */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   async getPrintBackIds(ids: string[]): Promise<string[]> {
