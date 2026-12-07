@@ -218,7 +218,8 @@
 
   /** The deleted automation leaves the list in place; the list is not loaded again. */
   const onDeleted = () => {
-    const id = editing?.workflow?.id;
+    // the open automation's id; one made in this visit has it from its first save
+    const id = shown;
     close();
     workflows = workflows.filter((item) => item.id !== id);
     notice = $t('automation_deleted');

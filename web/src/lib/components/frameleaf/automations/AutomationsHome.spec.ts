@@ -251,6 +251,38 @@ describe('AutomationsHome', () => {
     expect(goto).toHaveBeenLastCalledWith('/automations', expect.objectContaining({ reset: false }));
   });
 
+  it('takes an automation made and deleted in the same visit off the list', async () => {
+    const created = workflow({ id: '00000000-0000-4000-8000-000000000070', name: 'Archive screenshots' });
+    sdkMock.searchWorkflows.mockResolvedValue([paused]);
+    sdkMock.createWorkflow.mockResolvedValue(created);
+    sdkMock.deleteWorkflow.mockResolvedValue();
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+    plugins.pluginManager.templates = [
+      {
+        key: 'core#archive-screenshots',
+        title: 'Archive screenshots',
+        description: '',
+        trigger: 'AssetCreate',
+        uiHints: [],
+        steps: [{ method: 'core#assetArchive', config: {}, enabled: true }],
+      },
+    ];
+    renderWithTooltips(AutomationsHome, { automation: 'new', template: 'core#archive-screenshots' });
+    await screen.findByLabelText(en.automation_name);
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalled());
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(en.automation_deleted);
+    expect(sdkMock.deleteWorkflow).toHaveBeenCalledWith({ id: created.id });
+    // the template of the same name is still offered below; the list of automations is what matters
+    const list = screen.getAllByRole('list')[0];
+    expect(within(list).queryByRole('button', { name: /^Archive screenshots/ })).not.toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: /^Old screenshots/ })).toBeInTheDocument();
+  });
+
   it('adds a saved new automation to the list and replaces the address with its id', async () => {
     const created = workflow({ id: '00000000-0000-4000-8000-000000000069', name: 'Archive screenshots' });
     sdkMock.searchWorkflows.mockResolvedValue([paused]);

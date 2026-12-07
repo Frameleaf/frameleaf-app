@@ -108,19 +108,29 @@
   });
 
   /** Running an automation that hides, locks or archives photos on the whole library is confirmed first. */
+  let asking = false;
   const runNow = async () => {
-    if (
-      changesLibraryPhotos(draftFromWorkflow(workflow), pluginManager.methods) &&
-      !(await confirmFrameleaf({
-        title: $t('automation_backfill_change_unknown'),
-        confirmText: $t('automation_backfill_confirm'),
-        cancelText: $t('cancel'),
-        danger: true,
-      }))
-    ) {
+    // a second click while the question is open asks nothing more
+    if (asking) {
       return;
     }
-    await perform(() => runWorkflow({ id: workflow.id }));
+    asking = true;
+    try {
+      if (
+        changesLibraryPhotos(draftFromWorkflow(workflow), pluginManager.methods) &&
+        !(await confirmFrameleaf({
+          title: $t('automation_backfill_change_unknown'),
+          confirmText: $t('automation_backfill_confirm'),
+          cancelText: $t('cancel'),
+          danger: true,
+        }))
+      ) {
+        return;
+      }
+      await perform(() => runWorkflow({ id: workflow.id }));
+    } finally {
+      asking = false;
+    }
   };
 
   const retry = async (entry: WorkflowLogEntryDto) => {

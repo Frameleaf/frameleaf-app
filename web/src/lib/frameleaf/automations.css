@@ -87,6 +87,9 @@
 /* a condition step with its Edit button and on/off switch; one that is off is dimmed and its switch says "Off" */
 .au-step {
   gap: var(--fl-space-2);
+  /* the chip, Edit and the switch move to the next line together */
+  flex-wrap: nowrap;
+  max-width: 100%;
 }
 .au-off .au-step-chip {
   opacity: 0.6;

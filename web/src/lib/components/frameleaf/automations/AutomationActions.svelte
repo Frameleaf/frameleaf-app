@@ -234,13 +234,14 @@
   }
   .head {
     display: flex;
-    flex-wrap: wrap;
+    /* the title gives way; the switch and Remove stay on its line, on a phone too */
     align-items: center;
     gap: var(--fl-space-2);
     min-height: var(--fl-control-height);
   }
   .grow {
     flex: 1;
+    min-width: 0;
   }
   .title {
     min-width: 0;
