@@ -9,7 +9,7 @@
     {
       "name": "screenshots-smart-album",
       "title": "Archive screenshots",
-      "description": "Archive uploads with \"screenshot\" in the filename and optionally add them to an album",
+      "description": "Archives new photos and videos with “screenshot” in the file name and adds them to an album called Screenshots",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -34,12 +34,14 @@
           }
         }
       ],
-      "uiHints": ["SmartAlbum"]
+      "uiHints": ["SmartAlbum"],
+      "icon": "mdiCellphoneScreenshot",
+      "categories": ["tidy"]
     },
     {
       "name": "missing-timezone-smart-album",
-      "title": "Missing timezone",
-      "description": "Automatically create an album for assets without a time zone",
+      "title": "Missing time zone",
+      "description": "Adds photos and videos without a time zone to an album",
       "trigger": "AssetMetadataExtraction",
       "steps": [
         {
@@ -54,12 +56,14 @@
           }
         }
       ],
-      "uiHints": ["SmartAlbum"]
+      "uiHints": ["SmartAlbum"],
+      "icon": "mdiMapClockOutline",
+      "categories": ["tidy", "travel"]
     },
     {
       "name": "screenshots-collection-smart-album",
-      "title": "Screenshots smart album",
-      "description": "Automatically add screenshots to a Screenshots album without changing their visibility",
+      "title": "Screenshots album",
+      "description": "Adds new photos and videos with “screenshot” in the file name to an album called Screenshots, and leaves them in your timeline",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -78,27 +82,43 @@
           }
         }
       ],
-      "uiHints": ["SmartAlbum"]
+      "uiHints": ["SmartAlbum"],
+      "icon": "mdiImageMultipleOutline",
+      "categories": ["tidy"]
     },
     {
       "name": "location-smart-album",
-      "title": "Location-based album",
-      "description": "Automatically add assets taken in a specific location to an album",
+      "title": "Album for one place",
+      "description": "Adds new photos and videos taken at a place you choose to an album you choose",
       "trigger": "AssetMetadataExtraction",
       "steps": [
         {
-          "method": "immich-plugin-core#assetLocationFilter",
-          "config": { "region": { "city": "Vancouver", "state": "British Columbia", "country": "Canada" } }
-        },
-        {
           "method": "immich-plugin-core#assetAddToAlbums",
           "config": {
-            "albumName": "Vancouver photos & videos",
             "albumIds": []
           }
         }
       ],
-      "uiHints": ["SmartAlbum"]
+      "uiHints": ["SmartAlbum"],
+      "icon": "mdiMapMarkerRadiusOutline",
+      "categories": ["travel"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "place",
+          "kind": "place",
+          "label": "Place",
+          "path": "source.filter.namedPlaceIds.any"
+        },
+        {
+          "key": "album",
+          "kind": "album",
+          "label": "Album to add them to",
+          "path": "steps.0.config.albumIds"
+        }
+      ]
     },
     {
       "name": "chat-images",
@@ -135,7 +155,7 @@
     {
       "name": "tiny-images",
       "title": "Archive tiny images",
-      "description": "Smaller than 400 × 400 pixels",
+      "description": "Pictures smaller than 400 × 400 pixels",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -178,7 +198,7 @@
     {
       "name": "downloads",
       "title": "Tag downloaded images",
-      "description": "No camera make or model",
+      "description": "Pictures with no camera details",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -215,7 +235,7 @@
     {
       "name": "wallpapers",
       "title": "Wallpapers in one album",
-      "description": "Wide or tall enough for a screen, no camera",
+      "description": "Pictures shaped exactly like a widescreen (16:9) or a tall phone screen, with no camera details",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -281,7 +301,7 @@
     {
       "name": "live-photos",
       "title": "Keep Live Photos together",
-      "description": "Motion photos",
+      "description": "Live Photos and other motion photos",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -313,7 +333,7 @@
     {
       "name": "selfies",
       "title": "Selfies in their own album",
-      "description": "Front camera",
+      "description": "Taken with the front camera",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -421,7 +441,7 @@
           }
         }
       ],
-      "icon": "mdiMotionPlayOutline",
+      "icon": "mdiPlaySpeed",
       "categories": ["video"],
       "source": {
         "filter": {
@@ -485,7 +505,7 @@
     {
       "name": "drone",
       "title": "Drone footage",
-      "description": "Camera make DJI",
+      "description": "Taken with a DJI camera",
       "trigger": "AssetCreate",
       "steps": [
         {
@@ -555,7 +575,7 @@
     {
       "name": "best",
       "title": "Favourite the best of each week",
-      "description": "Last 7 days, technical score above 85",
+      "description": "Your sharpest, best-exposed photos from the last 7 days",
       "trigger": "Schedule",
       "steps": [
         {
@@ -619,7 +639,7 @@
     {
       "name": "webhook-new",
       "title": "Tell my home server about new photos",
-      "description": "Any photo",
+      "description": "Sends the details of every new photo and video to a web address you choose",
       "trigger": "AssetCreate",
       "steps": [
         {

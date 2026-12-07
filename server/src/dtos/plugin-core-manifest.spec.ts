@@ -72,6 +72,12 @@ const fill = (template: Template): Template => {
   return copy;
 };
 
+/** The issues of a template's photo conditions once its blanks are answered (none when it has no conditions). */
+const filledFilterIssues = (template: Template) => {
+  const filter = fill(template).source?.filter;
+  return filter === undefined ? [] : (SearchFilterSchema.safeParse(filter).error?.issues ?? []);
+};
+
 const isEmpty = (value: unknown) => value === '' || (Array.isArray(value) && value.length === 0);
 
 describe('core plugin manifest', () => {
@@ -91,9 +97,59 @@ describe('core plugin manifest', () => {
     );
   });
 
+  it('names only icons the web gallery can draw', () => {
+    // the gallery maps icon names through an explicit lookup; any other name falls back to the automation icon
+    const source = readFileSync(
+      new URL('../../../web/src/lib/components/frameleaf/automations/AutomationTemplates.svelte', import.meta.url),
+      'utf8',
+    );
+    const lookup = /const ICONS: Record<string, string> = \{([^}]*)\}/.exec(source)?.[1] ?? '';
+    const known = new Set(lookup.split(',').map((name) => name.trim()));
+    for (const { name, icon } of raw.templates as Array<Template & { icon?: string }>) {
+      expect(icon, name).toBeDefined();
+      expect(known, `${name}: ${icon}`).toContain(icon);
+    }
+  });
+
+  it('gives every template its own icon', () => {
+    const icons = raw.templates.map((template) => (template as Template & { icon?: string }).icon);
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+
+  it('gives every template a category', () => {
+    for (const template of raw.templates) {
+      expect(template.categories?.length, template.name).toBeGreaterThan(0);
+    }
+  });
+
   it('gives every template a unique name', () => {
     const names = raw.templates.map(({ name }) => name);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  describe('the answered photo conditions check', () => {
+    const base: Template = { name: 'check', trigger: WorkflowTrigger.AssetCreate, steps: [], source: { filter: {} } };
+    const blank = (kind: string, path: string): Template => ({
+      ...base,
+      blanks: [{ key: 'k', kind, label: 'L', path }],
+    });
+
+    it.each([
+      ['a place list at the condition itself', blank('place', 'source.filter.namedPlaceIds')],
+      ['text at the condition itself', blank('text', 'source.filter.model')],
+      ['a tag list where text belongs', blank('tag', 'source.filter.model.like')],
+      ['text where a list of ids belongs', blank('text', 'source.filter.personIds.any')],
+      ['an unknown sub-key', blank('person', 'source.filter.personIds.some')],
+    ])('fails %s', (_label, template) => {
+      expect(filledFilterIssues(template)).not.toEqual([]);
+    });
+
+    it.each([
+      ['a place list', blank('place', 'source.filter.namedPlaceIds.any')],
+      ['camera text', blank('text', 'source.filter.model.like')],
+    ])('passes %s', (_label, template) => {
+      expect(filledFilterIssues(template)).toEqual([]);
+    });
   });
 
   describe.each(raw.templates.map((template) => [template.name, template] as const))('%s', (_name, template) => {
@@ -126,6 +182,10 @@ describe('core plugin manifest', () => {
           }
         }
       });
+    });
+
+    it('has photo conditions that are a valid search filter once its blanks are answered', () => {
+      expect(filledFilterIssues(template)).toEqual([]);
     });
 
     it('can be turned on once its blanks are answered', () => {
