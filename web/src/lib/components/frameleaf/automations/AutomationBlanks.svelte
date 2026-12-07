@@ -94,17 +94,19 @@
     timers.set(
       blank.key,
       setTimeout(
-        async () => {
-          try {
-            const found = await searchWorkflowReferences(kind, query, abort.signal);
-            if (!abort.signal.aborted) {
-              matches[blank.key] = found.map((item) => ({ id: item.id, label: item.label, value: item.id }));
+        () => {
+          void (async () => {
+            try {
+              const found = await searchWorkflowReferences(kind, query, abort.signal);
+              if (!abort.signal.aborted) {
+                matches[blank.key] = found.map((item) => ({ id: item.id, label: item.label, value: item.id }));
+              }
+            } catch {
+              if (!abort.signal.aborted) {
+                error = $t('automation_template_blanks_load_failed');
+              }
             }
-          } catch {
-            if (!abort.signal.aborted) {
-              error = $t('automation_template_blanks_load_failed');
-            }
-          }
+          })();
         },
         query ? 250 : 0,
       ),

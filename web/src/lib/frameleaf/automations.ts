@@ -187,21 +187,6 @@ export function changesLibraryPhotos(draft: WorkflowDraft, methods: PluginMethod
   );
 }
 
-/**
- * The Automations page's address parameters for an old Workflows address: the automation it opened
- * (`workflowId`), or a new one copied from a search or an album, with the same values.
- */
-export function automationParamsFromWorkflows(search: Pick<URLSearchParams, 'get'>, id = search.get('workflowId')) {
-  const workflowQuery = search.get('workflowQuery') || undefined;
-  const workflowAlbum = search.get('workflowAlbum') || undefined;
-  return {
-    automation: id || (workflowQuery || workflowAlbum ? 'new' : undefined),
-    workflowQuery,
-    workflowName: search.get('workflowName') || undefined,
-    workflowAlbum,
-  };
-}
-
 // ---------------------------------------------------------------------------------------------------
 // Templates (FL-1970)
 
@@ -240,8 +225,9 @@ const translated = ($t: Translate, key: string) => {
  */
 export function templateText(
   template: Pick<PluginTemplateResponseDto, 'key' | 'title' | 'description'>,
-  $t: Translate,
+  translator: Translator,
 ): { title: string; description: string } {
+  const $t = plain(translator);
   const name = templateKeyName(template.key);
   return {
     title: translated($t, `automation_template_${name}_title`) ?? template.title,
@@ -253,8 +239,9 @@ export function templateText(
 export function templateBlankLabel(
   template: Pick<PluginTemplateResponseDto, 'key'>,
   blank: Pick<PluginTemplateBlankDto, 'key' | 'label'>,
-  $t: Translate,
+  translator: Translator,
 ): string {
+  const $t = plain(translator);
   const name = `${templateKeyName(template.key)}_${templateKeyName(blank.key)}`;
   return translated($t, `automation_template_blank_${name}`) ?? blank.label;
 }

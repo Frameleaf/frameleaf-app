@@ -733,10 +733,10 @@ describe('AutomationEditor', () => {
       expect(screen.queryByRole('checkbox', { name: 'Also run on photos already in my library' })).toBeNull();
     });
 
-    it('is offered beside a step that is not installed, which does not stop a save', () => {
+    it('is not offered beside a step that is not installed, which the server would refuse to run', () => {
       const stored = workflow({ enabled: false, steps: [step('gone#thing', { a: 1 }, 2)] });
       setup(draftFromWorkflow(stored), stored);
-      expect(tick()).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: 'Also run on photos already in my library' })).toBeNull();
     });
 
     it('confirms with the match count before an archive action is saved and run', async () => {

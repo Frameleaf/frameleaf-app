@@ -281,7 +281,7 @@
     background: var(--fl-panel);
     color: var(--fl-text);
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .card:hover {

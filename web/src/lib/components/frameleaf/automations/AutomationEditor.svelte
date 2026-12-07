@@ -158,9 +158,10 @@
   /**
    * FL-1970: on or off, a saved automation can run once on the library; one that is off stays off. One an
    * event starts has no photos to run on, and one with a problem that stops a save is not offered. A step
-   * that is not installed does not stop a save; the server then refuses the run and says why.
+   * that is not installed does not stop a save, but the server refuses to run it, so it is not offered either.
    */
-  const libraryRunHidden = $derived(isEvent || blocking.length > 0);
+  const missingMethod = $derived(draft.steps.some((step) => !findMethod(methods, step.method)));
+  const libraryRunHidden = $derived(isEvent || blocking.length > 0 || missingMethod);
   const runsOnLibrary = $derived(backfill && !libraryRunHidden);
   // the checkbox is hidden then; it must not come back ticked
   $effect(() => {

@@ -172,7 +172,14 @@
   $effect(() => {
     if (adoptFor && suggested && suggested.query === adoptFor) {
       const value = suggested.suggested;
-      untrack(() => (value === undefined ? (adoptFor = null) : setCloseness(value)));
+      untrack(() => {
+        // a suggestion that is the closeness already there changes nothing, so it does not mark the draft unsaved
+        if (value === undefined || value === draft.source?.semantic?.maxDistance) {
+          adoptFor = null;
+        } else {
+          setCloseness(value);
+        }
+      });
     }
   });
   /**
