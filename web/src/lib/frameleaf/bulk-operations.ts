@@ -56,7 +56,7 @@ import { toSdkDateAccuracy, type DateAccuracy } from '$lib/frameleaf/approximate
 import type { BulkActionId } from '$lib/frameleaf/bulk-actions';
 import type { LibraryViewState } from '$lib/frameleaf/library-session';
 import { handledLockedKeyError } from '$lib/frameleaf/locked-key-prompt';
-import { trashScope } from '$lib/frameleaf/search-context';
+import { keptInBoards, trashScope } from '$lib/frameleaf/search-context';
 import { invalidateTags } from '$lib/frameleaf/tag-store';
 
 /**
@@ -1081,12 +1081,12 @@ export const runBulkAction = async (
     case 'delete-permanently': {
       const force = action === 'delete-permanently';
       // FL-1986: from Photos, an item that also shows in Boards leaves Photos and stays in Boards
-      const libraryScope = force ? undefined : trashScope(page.url);
+      const libraryScope = force ? undefined : trashScope(page.url?.href);
       const kept: string[] = [];
       const result = finish(
         await runInChunks(runner, async (batch) => {
           const answer = await gateway.deleteAssets({ assetBulkDeleteDto: { ids: batch, force, libraryScope } });
-          kept.push(...(answer?.keptInBoards ?? []));
+          kept.push(...keptInBoards(answer));
         }),
         (succeeded) =>
           force

@@ -4538,7 +4538,7 @@ export type BestPhotosResponse = {
     sidebarWeb: boolean;
 };
 export type BoardsResponse = {
-    /** Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
+    /** Whether Boards albums, and the photos, videos and audio in them, also show in Photos. Fonts and other non-media files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
     showInPhotos: boolean;
 };
 export type CastResponse = {
@@ -4821,7 +4821,7 @@ export type BestPhotosUpdate = {
     sidebarWeb?: boolean;
 };
 export type BoardsUpdate = {
-    /** Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
+    /** Whether Boards albums, and the photos, videos and audio in them, also show in Photos. Fonts and other non-media files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are */
     showInPhotos?: boolean;
 };
 export type CastUpdate = {
@@ -7078,11 +7078,11 @@ export type AssetBulkDeleteDto = {
     force?: boolean;
     /** IDs to process */
     ids: string[];
-    /** Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash */
+    /** Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash, and one that is already only in Boards is left alone */
     libraryScope?: LibraryViewScope;
 };
 export type AssetBulkDeleteResponseDto = {
-    /** The items that were taken out of Photos and stay in Boards */
+    /** The items that stay in Boards: those taken out of Photos, and those that were already only in Boards */
     keptInBoards: string[];
 };
 export type AssetMetadataUpsertItemDto = {

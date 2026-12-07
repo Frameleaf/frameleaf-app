@@ -23,18 +23,28 @@ const boardsShownInPhotos = (ownerId: string) => sql<SqlBool>`exists (
 )`;
 
 /**
- * FL-1986, "Show Boards albums in Photos": the owner's Boards-only items that sit in one of their Boards
- * albums also show in Photos. Fonts and other non-media files stay in Boards (`setLibraryScope`), and an
- * item in no album stays Boards-only. With `assetIds` this is the new-item path and does nothing unless
- * the owner has the setting on; without it, it is the setting being turned on.
+ * FL-1986: what sits in one of the owner's Boards albums and should show in both places is marked so.
+ * - A Photos item in a Boards album is a Boards item too, always. That is what keeps a trash asked from
+ *   Photos from removing it from Boards (`AssetService.deleteAll`).
+ * - A Boards-only item also shows in Photos under "Show Boards albums in Photos". Fonts and other non-media
+ *   files stay in Boards (`setLibraryScope`), and an item in no album stays Boards-only.
+ * With `assetIds` this is the new-item path and follows the owner's setting; without, it is the setting
+ * being turned on.
  */
 export const showBoardsItemsInPhotos = async (db: Kysely<DB>, ownerId: string, assetIds?: string[]) => {
   if (assetIds?.length === 0) return;
   await sql`
     with shared as (
       update asset set "libraryScope" = ${LibraryScope.Both}
-      where "ownerId" = ${ownerId}::uuid and "libraryScope" = ${LibraryScope.Design} and type != ${AssetType.Other}
-        and ${assetIds ? sql`id = any(${assetIds}::uuid[]) and ${boardsShownInPhotos(ownerId)}` : sql`true`}
+      where "ownerId" = ${ownerId}::uuid
+        and ${assetIds ? sql`id = any(${assetIds}::uuid[])` : sql`true`}
+        and (
+          "libraryScope" = ${LibraryScope.Personal}
+          or (
+            "libraryScope" = ${LibraryScope.Design} and type != ${AssetType.Other}
+            and ${assetIds ? boardsShownInPhotos(ownerId) : sql`true`}
+          )
+        )
         and exists (
           select 1 from album_asset
           join album on album.id = album_asset."albumId"
@@ -46,8 +56,17 @@ export const showBoardsItemsInPhotos = async (db: Kysely<DB>, ownerId: string, a
       returning "livePhotoVideoId"
     )
     update asset set "libraryScope" = ${LibraryScope.Both}
-    where id in (select "livePhotoVideoId" from shared) and "libraryScope" = ${LibraryScope.Design}
+    where id in (select "livePhotoVideoId" from shared) and "libraryScope" != ${LibraryScope.Both}
   `.execute(db);
+};
+
+/**
+ * FL-1986: held (shared) by a write that reads "Show Boards albums in Photos" for a new item, so it and the
+ * preference save (`DatabaseRepository.withUserPreferencesLock`, the same key, exclusive) run one after the
+ * other and the later one sees the earlier one's rows. Take it before any row lock in the transaction.
+ */
+export const holdBoardsPreference = async (tx: Kysely<DB>, ownerId: string) => {
+  await sql`select pg_advisory_xact_lock_shared(-2, hashtext(${ownerId})::int)`.execute(tx);
 };
 
 /** FL-1986: whether this owner has "Show Boards albums in Photos" on. */
@@ -66,4 +85,10 @@ export const showBoardsAlbumsInPhotos = async (db: Kysely<DB>, ownerId: string) 
         where "albumId" = album.id and "userId" = ${ownerId}::uuid and role = ${AlbumUserRole.Owner}
       )
   `.execute(db);
+};
+
+/** FL-1986: "Show Boards albums in Photos" going from off to on, inside the preference save. */
+export const turnOnBoardsInPhotos = async (tx: Kysely<DB>, ownerId: string) => {
+  await showBoardsAlbumsInPhotos(tx, ownerId);
+  await showBoardsItemsInPhotos(tx, ownerId);
 };

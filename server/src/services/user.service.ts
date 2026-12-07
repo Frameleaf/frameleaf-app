@@ -60,7 +60,7 @@ import { moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { emptyHiddenContentFilter, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
-import { showBoardsAlbumsInPhotos, showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
+import { turnOnBoardsInPhotos } from 'src/utils/library-scope.js';
 import { isLockedAsset } from 'src/utils/locked-state.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -272,8 +272,7 @@ export class UserService extends BaseService {
       // off changes nothing that is already shared.
       // ponytail: one statement inside the save; move it to a job if a very large Boards library makes it slow.
       if (!previous.boards.showInPhotos && merged.boards.showInPhotos) {
-        await showBoardsAlbumsInPhotos(trx, auth.user.id);
-        await showBoardsItemsInPhotos(trx, auth.user.id);
+        await turnOnBoardsInPhotos(trx, auth.user.id);
       }
       return { previous, updated: merged };
     });

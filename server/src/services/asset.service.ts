@@ -1581,19 +1581,20 @@ export class AssetService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
     await this.assertNoPrintBack(ids);
     // FL-1986: nothing done in Photos removes an item from Boards. Trashed from Photos, an item that also
-    // shows in Boards goes back to Boards only; it is trashed for real from Boards.
+    // shows in Boards goes back to Boards only; it is trashed for real from Boards. An item already
+    // Boards-only is left alone, so the same request sent again (a retry, a lost answer) trashes nothing more.
     if (!force && dto.libraryScope === LibraryScope.Personal) {
-      const kept = (await this.assetRepository.getByIds(ids))
-        .filter((asset) => asset.ownerId === auth.user.id && asset.libraryScope === LibraryScope.Both)
-        .map(({ id }) => id);
-      if (kept.length > 0) {
-        const scopeIds = await this.assetRepository.setLibraryScope(kept, auth.user.id, LibraryScope.Design);
-        await this.afterLibraryScopeChange(scopeIds, auth.user.id);
-      }
-      const keep = new Set(kept);
+      const own = (await this.assetRepository.getByIds(ids)).filter((asset) => asset.ownerId === auth.user.id);
+      const shared = own.filter((asset) => asset.libraryScope === LibraryScope.Both).map(({ id }) => id);
+      const boardsOnly = own.filter((asset) => asset.libraryScope === LibraryScope.Design).map(({ id }) => id);
+      // `setLibraryScope` also answers with the Live Photo videos it moved: a still and its video stay together
+      const moved =
+        shared.length > 0 ? await this.assetRepository.setLibraryScope(shared, auth.user.id, LibraryScope.Design) : [];
+      if (moved.length > 0) await this.afterLibraryScopeChange(moved, auth.user.id);
+      const keep = new Set([...shared, ...boardsOnly, ...moved]);
       const rest = ids.filter((id) => !keep.has(id));
       if (rest.length > 0) await this.deleteAll(auth, { ids: rest });
-      return { keptInBoards: kept };
+      return { keptInBoards: ids.filter((id) => keep.has(id)) };
     }
     if (force) {
       await this.assetRepository.updateAll(ids, { deletedAt: new Date(), status: AssetStatus.Deleted });

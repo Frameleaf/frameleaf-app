@@ -591,6 +591,19 @@ describe('Show Boards albums in Photos (FL-1986)', () => {
     }
   });
 
+  it('makes a Photos item that joins a Boards album a Boards item too, whatever the setting', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: elsewhere } = await ctx.newAsset({ ownerId: user.id });
+    const { album } = await ctx.newAlbum({ ownerId: user.id, libraryScope: LibraryScope.Design });
+    const { album: photos } = await ctx.newAlbum({ ownerId: user.id });
+    await ctx.get(AlbumRepository).addAssetIds(album.id, [asset.id]);
+    await ctx.get(AlbumRepository).addAssetIds(photos.id, [elsewhere.id]);
+    expect(await scopeOf('asset', asset.id)).toBe(LibraryScope.Both);
+    expect(await scopeOf('asset', elsewhere.id)).toBe(LibraryScope.Personal);
+  });
+
   it('keeps one stored copy of a file across Boards and Photos', async () => {
     const ctx = setup();
     const { user } = await ctx.newUser();

@@ -145,14 +145,16 @@ const UpdateAssetSchema = UpdateAssetBaseSchema.extend({
 const AssetBulkDeleteSchema = BulkIdsSchema.extend({
   force: z.boolean().optional().describe('Force delete even if in use'),
   libraryScope: LibraryViewScopeSchema.optional().describe(
-    'Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash',
+    'Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash, and one that is already only in Boards is left alone',
   ),
 }).meta({ id: 'AssetBulkDeleteDto' });
 
 // FL-1986: only a delete that names `libraryScope` is answered with this; any other gets no content, as before.
 const AssetBulkDeleteResponseSchema = z
   .object({
-    keptInBoards: z.array(z.uuidv4()).describe('The items that were taken out of Photos and stay in Boards'),
+    keptInBoards: z
+      .array(z.uuidv4())
+      .describe('The items that stay in Boards: those taken out of Photos, and those that were already only in Boards'),
   })
   .meta({ id: 'AssetBulkDeleteResponseDto' });
 

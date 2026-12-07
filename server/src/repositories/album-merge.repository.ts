@@ -9,6 +9,7 @@ import {
   type AlbumChangeRow,
 } from 'src/repositories/album-change-run.repository.js';
 import { DB } from 'src/schema/index.js';
+import { showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
 
 /** The kinds of change a merge records, in the order a merge makes them. Undo walks them backwards. */
 export const AlbumChangeKind = {
@@ -284,19 +285,29 @@ export class AlbumMergeRepository {
   }
 
   /**
-   * FL-1986: a Boards album merged into a Photos album leaves the album that stays in both places, so Boards still
-   * lists it and its creators and subscriptions keep downloading into it (`MediaImportRepository.destination`).
+   * FL-1986: when a Boards album and a Photos album merge, whichever stays is in both places. Boards still lists
+   * it and its creators and subscriptions keep downloading into it (`MediaImportRepository.destination`), and
+   * Photos still lists it when the Boards album was the larger one. Its Photos items become Boards items too
+   * (`showBoardsItemsInPhotos`). Two albums of the same kind are left as they are.
    * ponytail: an undone merge leaves the album in both places; record a change kind if that ever matters.
    */
-  async keepInBoards(loserId: string, winnerId: string): Promise<void> {
-    await sql`
+  async keepInBoth(loserId: string, winnerId: string, ownerId: string): Promise<void> {
+    const { rows } = await sql`
       UPDATE album SET "libraryScope" = ${LibraryScope.Both}
-      WHERE id = ${winnerId}::uuid AND "libraryScope" = ${LibraryScope.Personal}
+      WHERE id = ${winnerId}::uuid AND "libraryScope" != ${LibraryScope.Both}
         AND EXISTS (
-          SELECT 1 FROM album loser WHERE loser.id = ${loserId}::uuid
-            AND loser."libraryScope" IN (${LibraryScope.Design}, ${LibraryScope.Both})
+          SELECT 1 FROM album loser
+          WHERE loser.id = ${loserId}::uuid AND loser."libraryScope" != album."libraryScope"
         )
+      RETURNING id
     `.execute(this.db);
+    if (rows.length === 0) return;
+    const members = await this.db.selectFrom('album_asset').select('assetId').where('albumId', '=', winnerId).execute();
+    await showBoardsItemsInPhotos(
+      this.db,
+      ownerId,
+      members.map(({ assetId }) => assetId),
+    );
   }
 
   /** FL-1840: an Eagle import's folders (and the collection it went inside) that became the loser now go to the winner. */

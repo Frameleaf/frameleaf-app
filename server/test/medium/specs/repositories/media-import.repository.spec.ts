@@ -816,7 +816,7 @@ describe('Boards creators', () => {
 
     const merge = new AlbumMergeRepository(db);
     await merge.moveImportAlbums(album.id, photos.id);
-    await merge.keepInBoards(album.id, photos.id);
+    await merge.keepInBoth(album.id, photos.id, auth.user.id);
 
     await expect(repo.destination(db, auth.user.id, photos.id)).resolves.not.toThrow();
     expect(
@@ -834,5 +834,25 @@ describe('Boards creators', () => {
     expect(await db.selectFrom('album_asset').select('assetId').where('albumId', '=', photos.id).execute()).toEqual([
       { assetId: asset.id },
     ]);
+  });
+  it('keeps the album in Photos when the Boards album is the one that stays (FL-1986)', async () => {
+    const { auth, ctx, album } = await setup();
+    const { asset } = await ctx.newAsset({ ownerId: auth.user.id });
+    const { album: photos } = await ctx.newAlbum({ ownerId: auth.user.id });
+    await db.insertInto('album_asset').values({ albumId: album.id, assetId: asset.id }).execute();
+    const scope = async (table: 'album' | 'asset', id: string) =>
+      (await db.selectFrom(table).select('libraryScope').where('id', '=', id).executeTakeFirstOrThrow()).libraryScope;
+
+    const merge = new AlbumMergeRepository(db);
+    await merge.keepInBoth(photos.id, album.id, auth.user.id);
+    expect(await scope('album', album.id)).toBe(LibraryScope.Both);
+    // a Photos item in the album that stays is a Boards item too
+    expect(await scope('asset', asset.id)).toBe(LibraryScope.Both);
+
+    // two albums of the same kind are left as they are
+    const { album: other } = await ctx.newAlbum({ ownerId: auth.user.id });
+    const { album: another } = await ctx.newAlbum({ ownerId: auth.user.id });
+    await merge.keepInBoth(other.id, another.id, auth.user.id);
+    expect(await scope('album', another.id)).toBe(LibraryScope.Personal);
   });
 });

@@ -95660,7 +95660,7 @@
           },
           "libraryScope": {
             "$ref": "#/components/schemas/LibraryViewScope",
-            "description": "Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash"
+            "description": "Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash, and one that is already only in Boards is left alone"
           }
         },
         "required": [
@@ -95671,7 +95671,7 @@
       "AssetBulkDeleteResponseDto": {
         "properties": {
           "keptInBoards": {
-            "description": "The items that were taken out of Photos and stay in Boards",
+            "description": "The items that stay in Boards: those taken out of Photos, and those that were already only in Boards",
             "items": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -103941,7 +103941,7 @@
       "BoardsResponse": {
         "properties": {
           "showInPhotos": {
-            "description": "Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are",
+            "description": "Whether Boards albums, and the photos, videos and audio in them, also show in Photos. Fonts and other non-media files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are",
             "type": "boolean"
           }
         },
@@ -103953,7 +103953,7 @@
       "BoardsUpdate": {
         "properties": {
           "showInPhotos": {
-            "description": "Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are",
+            "description": "Whether Boards albums, and the photos, videos and audio in them, also show in Photos. Fonts and other non-media files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are",
             "type": "boolean"
           }
         },

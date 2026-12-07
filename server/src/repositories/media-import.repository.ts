@@ -885,12 +885,6 @@ export class MediaImportRepository {
       .execute();
     // FL-1986: a download that matched a Photos item is a Boards item too from here on, so trashing it from
     // Photos leaves it in Boards; a new one follows "Show Boards albums in Photos".
-    await tx
-      .updateTable('asset')
-      .set({ libraryScope: LibraryScope.Both })
-      .where('id', '=', asset.id)
-      .where('libraryScope', '=', LibraryScope.Personal)
-      .execute();
     await showBoardsItemsInPhotos(tx, row.ownerId, [asset.id]);
     if (row.tagIds.length > 0)
       await tx

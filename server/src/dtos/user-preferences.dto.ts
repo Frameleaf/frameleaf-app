@@ -55,7 +55,7 @@ const BoardsUpdateSchema = z
       .boolean()
       .optional()
       .describe(
-        'Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are',
+        'Whether Boards albums, and the photos, videos and audio in them, also show in Photos. Fonts and other non-media files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are',
       ),
   })
   .optional()
@@ -528,7 +528,7 @@ const BoardsResponseSchema = z
     showInPhotos: z
       .boolean()
       .describe(
-        'Whether Boards albums, and the items in them, also show in Photos. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are',
+        'Whether Boards albums, and the photos, videos and audio in them, also show in Photos. Fonts and other non-media files stay in Boards, and so does an item in no album. Turning it on shares the ones that exist; while on, new downloads and new Boards albums are shared too. Turning it off stops sharing new ones and leaves the rest as they are',
       ),
   })
   .meta({ id: 'BoardsResponse' });

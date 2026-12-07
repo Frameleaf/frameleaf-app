@@ -10,7 +10,7 @@ import { DB } from 'src/schema/index.js';
 import { CaptureReceiptTable } from 'src/schema/tables/capture-receipt.table.js';
 import { captureActor, captureRequestHash } from 'src/utils/capture.js';
 import { hiddenFromOthers, tagIsSuppressed } from 'src/utils/database.js';
-import { showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
+import { holdBoardsPreference, showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked } from 'src/utils/locked.js';
 import { getPreferences } from 'src/utils/preferences.js';
 
@@ -256,6 +256,7 @@ export class CaptureRepository {
     dto: CaptureCommitDto,
     publish: () => Promise<PublishedCapture>,
   ): Promise<CaptureReceipt> {
+    await holdBoardsPreference(tx, auth.user.id);
     const actorId = await this.assertActor(auth, tx, Permission.CaptureCreate, !!dto.uploadResourceId);
     const tagIds = await this.targets(tx, auth, dto);
     const existing = await this.receipt(tx, auth, dto);

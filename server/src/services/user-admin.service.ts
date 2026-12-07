@@ -43,6 +43,7 @@ import { LockedEncryptionService } from 'src/services/locked-encryption.service.
 import { getCalendarHeatmap } from 'src/services/shared/user-methods.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { asDateTimeString } from 'src/utils/date.js';
+import { turnOnBoardsInPhotos } from 'src/utils/library-scope.js';
 import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
 import { findOrFail } from 'src/utils/misc.js';
 import {
@@ -580,6 +581,10 @@ export class UserAdminService extends BaseService {
         { key: UserMetadataKey.Preferences, value: getPreferencesPartial(merged) },
         trx,
       );
+      // FL-1986: the same off-to-on step as the account's own save (`UserService.updateMyPreferences`)
+      if (!previous.boards.showInPhotos && merged.boards.showInPhotos) {
+        await turnOnBoardsInPhotos(trx, id);
+      }
       return merged;
     });
 

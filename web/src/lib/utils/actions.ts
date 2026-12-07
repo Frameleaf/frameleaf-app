@@ -3,7 +3,7 @@ import { toastManager } from '@frameleaf/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { page } from '$app/state';
-import { trashScope } from '$lib/frameleaf/search-context';
+import { keptInBoards, trashScope } from '$lib/frameleaf/search-context';
 import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 import type { StackResponse } from '$lib/utils/asset-utils';
@@ -23,9 +23,9 @@ export const deleteAssets = async (
     const ids = assets.map((a) => a.id);
     // FL-1986: from Photos, an item that also shows in Boards leaves Photos and stays in Boards
     const answer = await deleteBulk({
-      assetBulkDeleteDto: { ids, force, libraryScope: force ? undefined : trashScope(page.url) },
+      assetBulkDeleteDto: { ids, force, libraryScope: force ? undefined : trashScope(page.url?.href) },
     });
-    const kept = answer?.keptInBoards ?? [];
+    const kept = keptInBoards(answer);
     onAssetDelete(ids);
 
     const trashed = ids.length - kept.length;

@@ -343,6 +343,44 @@ describe(AssetService.name, () => {
         libraryScope: LibraryScope.Design,
       });
       await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
+
+      // the same request sent again (a retry, a lost answer) must not trash the Boards item
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [asset.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [asset.id] });
+      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ deletedAt: null });
+    });
+
+    it('keeps a Live Photo still and its video together when the still stays in Boards (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset: motion } = await ctx.newAsset({
+        ownerId: user.id,
+        libraryScope: LibraryScope.Both,
+        visibility: AssetVisibility.Archive,
+      });
+      const { asset: still } = await ctx.newAsset({
+        ownerId: user.id,
+        libraryScope: LibraryScope.Both,
+        livePhotoVideoId: motion.id,
+      });
+
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [still.id, motion.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [still.id, motion.id] });
+      for (const id of [still.id, motion.id]) {
+        await expect(ctx.get(AssetRepository).getById(id)).resolves.toMatchObject({
+          deletedAt: null,
+          libraryScope: LibraryScope.Design,
+        });
+      }
     });
 
     it('should delete asset', async () => {
