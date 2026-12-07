@@ -726,13 +726,19 @@ export class WorkflowRepository {
       .where('assetId', '=', assetId)
       .executeTakeFirst());
   }
-  /** FL-1970: whether the run is a photo of a one-time run on the library (a batch item's id is its run id). */
-  async isManualBatchRun(workflowId: string, runId: string): Promise<boolean> {
-    const { rows } =
-      await sql`SELECT 1 FROM workflow_batch_item i JOIN workflow_batch b ON b.id=i."batchId" WHERE i.id=${runId}::uuid AND b."workflowId"=${workflowId}::uuid AND b.reason='manual'`.execute(
-        this.db,
-      );
-    return rows.length > 0;
+  /**
+   * FL-1970: when the run is a photo of a one-time run on the library (a batch item's id is its run id), the
+   * definition hash that run was started with; undefined for any other run.
+   */
+  async getManualBatchRunDefinition(workflowId: string, runId: string): Promise<string | undefined> {
+    const {
+      rows: [row],
+    } = await sql<{
+      definitionSha256: string;
+    }>`SELECT b."definitionSha256" FROM workflow_batch_item i JOIN workflow_batch b ON b.id=i."batchId" WHERE i.id=${runId}::uuid AND b."workflowId"=${workflowId}::uuid AND b.reason='manual'`.execute(
+      this.db,
+    );
+    return row?.definitionSha256;
   }
   async getAssetOwner(assetId: string) {
     return (await this.db.selectFrom('asset').select('ownerId').where('id', '=', assetId).executeTakeFirst())?.ownerId;

@@ -500,12 +500,20 @@ export class WorkflowService extends BaseService {
       throw new BadRequestException('This run cannot be retried');
     }
     // FL-1970: a photo of a one-time run on the library is retried while the workflow is off, as the run
-    // itself could start then; any other run of a workflow that is off is not
-    const runsWhileOff = !workflow.enabled && (await this.workflowRepository.isManualBatchRun(id, runId));
+    // itself could start then, but only with the definition that run was started with; any other run of a
+    // workflow that is off is not
+    const batchDefinition = workflow.enabled
+      ? undefined
+      : await this.workflowRepository.getManualBatchRunDefinition(id, runId);
+    const runsWhileOff = batchDefinition !== undefined;
     if (!workflow.enabled && !runsWhileOff) {
       throw new BadRequestException('Enable this workflow before retrying a run');
     }
-    const [issue] = workflowIssues(this.definitionOf(workflow), methods);
+    const definition = this.definitionOf(workflow);
+    if (runsWhileOff && workflowDefinitionHash(definition) !== batchDefinition) {
+      throw new BadRequestException('This workflow was changed after this run; run it on the library again');
+    }
+    const [issue] = workflowIssues(definition, methods);
     if (issue) {
       throw new BadRequestException(issue.message);
     }
@@ -518,7 +526,8 @@ export class WorkflowService extends BaseService {
         runId,
         attempt: (run.attempt ?? 0) + 1,
         manual: true,
-        ...(runsWhileOff && { runsWhileOff: true }),
+        // the run job checks the hash again, so an edit made before it runs stops it too
+        ...(runsWhileOff && { runsWhileOff: true, definitionSha256: batchDefinition }),
         executionId: crypto.randomUUID(),
       },
     });

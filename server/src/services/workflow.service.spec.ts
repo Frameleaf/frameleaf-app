@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { PluginManifestDto } from 'src/dtos/plugin-manifest.dto.js';
 import { JobName, WorkflowIssueCode, WorkflowType } from 'src/enum.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
+import { definitionFromSteps } from 'src/utils/workflow-definition.js';
+import { workflowDefinitionHash } from 'src/utils/workflow-source.js';
 import { factory, newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -558,17 +560,18 @@ describe(WorkflowService.name, () => {
     it('refuses to retry a paused workflow', async () => {
       mocks.workflow.get.mockResolvedValue(stored({ enabled: false }) as never);
       mocks.workflow.getLatestRunAttempt.mockResolvedValue({ runId, triggerDataId: assetId, attempt: 0 } as never);
-      mocks.workflow.isManualBatchRun.mockResolvedValue(false);
+      mocks.workflow.getManualBatchRunDefinition.mockResolvedValue(undefined);
 
       await expect(sut.retryRun(auth, workflowId, runId)).rejects.toThrow(/Enable this workflow/);
-      expect(mocks.workflow.isManualBatchRun).toHaveBeenCalledWith(workflowId, runId);
+      expect(mocks.workflow.getManualBatchRunDefinition).toHaveBeenCalledWith(workflowId, runId);
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
 
     it('retries a photo of a one-time run on the library while the automation is off (FL-1970)', async () => {
       mocks.workflow.get.mockResolvedValue(stored({ enabled: false }) as never);
       mocks.workflow.getLatestRunAttempt.mockResolvedValue({ runId, triggerDataId: assetId, attempt: 1 } as never);
-      mocks.workflow.isManualBatchRun.mockResolvedValue(true);
+      const hash = workflowDefinitionHash(definitionFromSteps(WorkflowTrigger.AssetCreate, []));
+      mocks.workflow.getManualBatchRunDefinition.mockResolvedValue(hash);
 
       await sut.retryRun(auth, workflowId, runId);
 
@@ -581,9 +584,19 @@ describe(WorkflowService.name, () => {
           attempt: 2,
           manual: true,
           runsWhileOff: true,
+          definitionSha256: hash,
           executionId: expect.any(String),
         },
       });
+    });
+
+    it('refuses to retry a one-time run while off once the automation was edited after it (FL-1970)', async () => {
+      mocks.workflow.get.mockResolvedValue(stored({ enabled: false }) as never);
+      mocks.workflow.getLatestRunAttempt.mockResolvedValue({ runId, triggerDataId: assetId, attempt: 1 } as never);
+      mocks.workflow.getManualBatchRunDefinition.mockResolvedValue('the-definition-the-run-started-with');
+
+      await expect(sut.retryRun(auth, workflowId, runId)).rejects.toThrow(/changed after this run/);
+      expect(mocks.job.queue).not.toHaveBeenCalled();
     });
 
     it('refuses to retry a run without the photo that started it', async () => {
