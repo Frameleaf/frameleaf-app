@@ -38,6 +38,7 @@ import { CronRepository } from 'src/repositories/cron.repository.js';
 import { editAuthorityReviewReason } from 'src/repositories/icloud-edit-authority.repository.js';
 import { ICloudIdentityRepository } from 'src/repositories/icloud-identity.repository.js';
 import {
+  COLLECTION_ALBUM,
   ICloudConnection,
   ICloudLibrary,
   ICloudResource,
@@ -677,7 +678,7 @@ export class ICloudSyncService {
         area: fields.area === 'shared' ? ('shared' as const) : ('private' as const),
         supported: true,
       })),
-      albums: inventory.albums,
+      albums: inventory.albums.map(({ shared, ...album }) => ({ ...album, ...(shared && { shared }) })),
       recent: receipts.filter(({ assetId }) => allowed.has(assetId)),
       review,
       complete: !!(await this.repository.checkpoint(id, 'inventory-complete').then((result) => result?.complete)),
@@ -1427,10 +1428,19 @@ export class ICloudSyncService {
             // ponytail: totals are an extra, so failing to count skips them for this run instead of failing the
             // sync; a sign-in or rate limit is the session's, and stays visible
             const code = answer.error instanceof ICloudTransportError ? answer.error.code : undefined;
-            if (kind !== 'counts' || !code || SIGN_IN_CODES.has(code) || code === 'rate_limited') {
+            const countsSkip = kind === 'counts' && !!code && !SIGN_IN_CODES.has(code) && code !== 'rate_limited';
+            // FL-1956: a Shared Album Apple or the bridge will not read (left since the listing, an odd zone) is
+            // skipped for this run the same way, so one album never stops the library; the next run asks again,
+            // and two missed listings then end it
+            const unreadable = ['icloud_transport_failed', 'invalid_request', 'resource_unavailable', 'unsupported'];
+            const collectionSkip = library?.collection === true && unreadable.includes(code ?? '');
+            if (!countsSkip && !collectionSkip) {
               throw answer.error;
             }
-            await this.repository.savePage(current.id, scope, libraryKey, [], null, true, db);
+            // A Shared Album's feed stays where it was (its album and membership keep their last complete state and
+            // the next run reads on from there); a marker that run start drops skips it for the rest of this run.
+            const skipped = collectionSkip ? `skipped:${libraryKey}` : scope;
+            await this.repository.savePage(current.id, skipped, libraryKey, [], null, true, db);
             return false;
           }
           const response = answer.response;
@@ -1537,6 +1547,10 @@ export class ICloudSyncService {
             response.complete,
             db,
           );
+          // FL-1956: only a listing that asked for Shared Albums can say one is gone
+          if (kind === 'libraries' && response.complete && response.capabilities?.sharedCollections === true) {
+            await this.repository.sweepCollections(current.id, db);
+          }
           if ((kind === 'assets' || kind === 'changes') && library) {
             // FL-1685: this page's photos go in line for download now, not after the whole library is listed
             const assets = records.filter((record) => record.recordType === 'CPLAsset' && !record.deleted);
@@ -1609,6 +1623,26 @@ export class ICloudSyncService {
               }
             }
             if (!(await this.repository.materialize(current, libraryKey, library, db))) {
+              return false;
+            }
+          }
+          // FL-1956: each iOS 27 Shared Album is read whole through its change feed (an album is small, and its zone
+          // is not assumed to have the library's rank indexes), then becomes one album of the iCloud collection.
+          for (const { id: collectionKey, fields: collection } of inventory.collections ?? []) {
+            if (
+              current.config.albums.length > 0 &&
+              !current.config.albums.includes(`${collectionKey}:${COLLECTION_ALBUM}`)
+            ) {
+              continue;
+            }
+            if ((await this.repository.checkpoint(current.id, `skipped:${collectionKey}`, db))?.complete) {
+              continue;
+            }
+            if (!(await page('changes', `changes:${collectionKey}`, collectionKey, collection))) {
+              return false;
+            }
+            await this.repository.saveCollectionAlbum(current.id, collectionKey, collection, db);
+            if (!(await this.repository.materialize(current, collectionKey, collection, db))) {
               return false;
             }
           }

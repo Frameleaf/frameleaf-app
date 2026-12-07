@@ -2233,8 +2233,14 @@ describe(AlbumService.name, () => {
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([collection.id]));
       const origin = { rootOwnerId: newUuid(), rootOwnerName: 'Jamie' };
       mocks.partnerOrigin.getOriginLabels.mockResolvedValue(new Map([[inside.id, origin]]));
+      mocks.album.getICloudSharedAlbums.mockResolvedValue(new Map([[inside.id, 'joined']]));
 
       const tree = await sut.getTree(auth);
+
+      // FL-1956: an iCloud Shared Album says so, and whose it is
+      expect(tree.collections[0].albums[0].icloudSharedAlbum).toBe('joined');
+      expect(tree.albums.find(({ id }) => id === loose.id)?.icloudSharedAlbum).toBeUndefined();
+      expect(mocks.album.getICloudSharedAlbums).toHaveBeenCalledWith(expect.arrayContaining([inside.id]), owner.id);
 
       // FL-1298: the directory has to know a partner's copy, because it can't be merged.
       expect(tree.collections[0].albums[0].origin).toEqual(origin);

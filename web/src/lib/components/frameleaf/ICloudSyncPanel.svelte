@@ -38,6 +38,7 @@
     icloudReviewReasonKey,
     icloudRunControls,
     icloudRunProgress,
+    icloudSharedKey,
     icloudStatus,
     icloudStatusKey,
     icloudStatusTone,
@@ -120,7 +121,8 @@
     (inventory?.albums ?? [])
       .filter(
         (album) =>
-          (draft.albums.includes(album.id) || isLibrarySelected(draft, album.libraryId)) &&
+          // FL-1956: a Shared Album is no library's, so a choice of libraries never hides it
+          (draft.albums.includes(album.id) || !!album.shared || isLibrarySelected(draft, album.libraryId)) &&
           album.name.toLocaleLowerCase().includes(albumSearch.trim().toLocaleLowerCase()),
       )
       .slice(0, 200),
@@ -560,13 +562,21 @@
                 checked={draft.albums.includes(album.id)}
                 disabled={busy ||
                   (!draft.albums.includes(album.id) &&
-                    !inventory?.libraries.find(({ id }) => id === album.libraryId)?.supported)}
+                    (album.shared
+                      ? album.shared === 'ended'
+                      : !inventory?.libraries.find(({ id }) => id === album.libraryId)?.supported))}
                 onchange={() => updateDraft(toggleAlbum(draft, album.id))}
               />
               <span>
                 {album.name}
                 {#if album.parentId}
                   <small>{inventory?.albums.find(({ id }) => id === album.parentId)?.name ?? ''}</small>
+                {/if}
+                {#if album.shared && album.shared !== 'ended'}
+                  <span class="ic-shared-label">{$t('frameleaf_album_icloud_shared')}</span>
+                {/if}
+                {#if icloudSharedKey(album.shared)}
+                  <small>{$t(icloudSharedKey(album.shared)!)}</small>
                 {/if}
               </span>
             </label>
@@ -1046,6 +1056,16 @@
   }
   .ic-work-grid > section > label {
     margin: var(--fl-space-4) 0;
+  }
+  .ic-shared-label {
+    margin-inline-start: var(--fl-space-2);
+    padding: 0 var(--fl-space-2);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-xs);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-micro);
+    font-weight: 500;
+    line-height: 18px;
   }
   .ic-albums {
     max-height: 16rem;
