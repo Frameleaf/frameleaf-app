@@ -45,9 +45,11 @@ const NO_CAMERA: SearchFilter = { make: { eq: null }, model: { eq: null } };
 const NO_PEOPLE: SearchFilter = { hasPeople: { eq: false } };
 
 /**
- * One preset per kind. People are never in a meme, a shop photo, a forwarded image, a slide, a note or an
- * accidental shot that someone wants gone, so those kinds leave every photo with a face alone. Receipts,
- * documents and screenshots ignore faces: a screenshot of a video call is still a screenshot.
+ * One preset per kind. People are never in a meme, a shop photo, a forwarded image, a slide, a note, a
+ * screenshot or an accidental shot that someone wants gone, so those kinds leave every photo with a face
+ * alone. Screenshots too (owner, 2026-12-07): the screenshot check also catches every camera-less PNG, such
+ * as AI-generated and advertising images, and a missed video-call screenshot costs far less than thousands
+ * of wrong suggestions. Only receipts and documents ignore faces.
  */
 export const TIDY_UP_PRESETS: Record<TidyUpKind, Preset> = {
   memes: {
@@ -63,7 +65,7 @@ export const TIDY_UP_PRESETS: Record<TidyUpKind, Preset> = {
   screenshots: {
     name: 'Screenshots',
     phrases: [],
-    filter: () => ({ isScreenshot: { eq: true } }),
+    filter: () => ({ ...NO_PEOPLE, isScreenshot: { eq: true } }),
   },
   shop: {
     name: 'Shop & product photos',
