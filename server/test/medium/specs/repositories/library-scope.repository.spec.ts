@@ -24,6 +24,7 @@ import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { searchAssetBuilder } from 'src/utils/database.js';
+import { showBoardsAlbumsInPhotos, showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getActiveForkKyselyDB } from 'test/utils.js';
 
@@ -537,5 +538,102 @@ describe('library scope persistence and personal defaults', () => {
     await expect(ctx.get(AssetJobRepository).getForGenerateThumbnailJob(asset.id)).resolves.toBeDefined();
     await ctx.get(AssetRepository).update({ id: asset.id, libraryScope: LibraryScope.Both });
     await expect(ctx.get(AssetJobRepository).getForDetectFacesJob(asset.id)).resolves.toBeDefined();
+  });
+});
+
+describe('Show Boards albums in Photos (FL-1986)', () => {
+  const turnOn = (userId: string) =>
+    db
+      .insertInto('user_metadata')
+      .values({ userId, key: UserMetadataKey.Preferences, value: { boards: { showInPhotos: true } } })
+      .execute();
+  const scopeOf = async (table: 'asset' | 'album', id: string) =>
+    (await db.selectFrom(table).select('libraryScope').where('id', '=', id).executeTakeFirstOrThrow()).libraryScope;
+
+  it('shares the Boards albums that exist and what is in them when it is turned on', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const { asset: filed } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Design });
+    const { asset: loose } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Design });
+    const { asset: font } = await ctx.newAsset({
+      ownerId: user.id,
+      libraryScope: LibraryScope.Design,
+      type: AssetType.Other,
+    });
+    const { album } = await ctx.newAlbum({ ownerId: user.id, libraryScope: LibraryScope.Design }, [filed.id, font.id]);
+    const { album: photos } = await ctx.newAlbum({ ownerId: user.id });
+
+    await showBoardsAlbumsInPhotos(db, user.id);
+    await showBoardsItemsInPhotos(db, user.id);
+
+    expect(await scopeOf('album', album.id)).toBe(LibraryScope.Both);
+    expect(await scopeOf('album', photos.id)).toBe(LibraryScope.Personal);
+    expect(await scopeOf('asset', filed.id)).toBe(LibraryScope.Both);
+    // an item in no album, and a file Photos has no place for, stay in Boards
+    expect(await scopeOf('asset', loose.id)).toBe(LibraryScope.Design);
+    expect(await scopeOf('asset', font.id)).toBe(LibraryScope.Design);
+  });
+
+  it('shares new Boards albums and what joins them only while it is on', async () => {
+    const ctx = setup();
+    const { user: off } = await ctx.newUser();
+    const { user: on } = await ctx.newUser();
+    await turnOn(on.id);
+    for (const [user, expected] of [
+      [off, LibraryScope.Design],
+      [on, LibraryScope.Both],
+    ] as const) {
+      const { asset } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Design });
+      const { album } = await ctx.newAlbum({ ownerId: user.id, libraryScope: LibraryScope.Design });
+      await ctx.get(AlbumRepository).addAssetIds(album.id, [asset.id]);
+      expect(await scopeOf('album', album.id)).toBe(expected);
+      expect(await scopeOf('asset', asset.id)).toBe(expected);
+    }
+  });
+
+  it('makes a Photos item that joins a Boards album a Boards item too, whatever the setting', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: elsewhere } = await ctx.newAsset({ ownerId: user.id });
+    const { album } = await ctx.newAlbum({ ownerId: user.id, libraryScope: LibraryScope.Design });
+    const { album: photos } = await ctx.newAlbum({ ownerId: user.id });
+    await ctx.get(AlbumRepository).addAssetIds(album.id, [asset.id]);
+    await ctx.get(AlbumRepository).addAssetIds(photos.id, [elsewhere.id]);
+    expect(await scopeOf('asset', asset.id)).toBe(LibraryScope.Both);
+    expect(await scopeOf('asset', elsewhere.id)).toBe(LibraryScope.Personal);
+  });
+
+  it('keeps one stored copy of a file across Boards and Photos', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    await expect(
+      ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Design, checksum: asset.checksum }),
+    ).rejects.toThrow();
+    expect(await ctx.get(AssetRepository).getUploadAssetIdByChecksum(user.id, asset.checksum)).toBe(asset.id);
+  });
+
+  it('tracks file moves for Boards items like any other', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    for (const libraryScope of [LibraryScope.Design, LibraryScope.Both]) {
+      const { asset } = await ctx.newAsset({ ownerId: user.id, libraryScope });
+      await ctx.newExif({ assetId: asset.id, make: 'Frameleaf' });
+      await expect(ctx.get(AssetJobRepository).getForStorageTemplateJob(asset.id)).resolves.toMatchObject({
+        id: asset.id,
+      });
+    }
+  });
+
+  it('leaves an item archived in Photos showing in Boards', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both, visibility: AssetVisibility.Archive });
+    const assets = ctx.get(AssetRepository);
+    const count = async (options: Parameters<AssetRepository['getTimeBuckets']>[0]) =>
+      (await assets.getTimeBuckets({ userIds: [user.id], ...options })).reduce((total, { count }) => total + count, 0);
+    expect(await count({ visibility: AssetVisibility.Timeline })).toBe(0);
+    expect(await count({ libraryScope: LibraryScope.Design })).toBe(1);
   });
 });

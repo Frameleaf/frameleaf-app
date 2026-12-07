@@ -1,7 +1,9 @@
-import { deleteAssets as deleteBulk, restoreAssets } from '@frameleaf/sdk';
+import { deleteAssets as deleteBulk, LibraryScope, restoreAssets, updateAssets } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
+import { page } from '$app/state';
+import { keptInBoards, trashScope } from '$lib/frameleaf/search-context';
 import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 import type { StackResponse } from '$lib/utils/asset-utils';
@@ -19,17 +21,27 @@ export const deleteAssets = async (
   const $t = get(t);
   try {
     const ids = assets.map((a) => a.id);
-    await deleteBulk({ assetBulkDeleteDto: { ids, force } });
+    // FL-1986: from Photos, an item that also shows in Boards leaves Photos and stays in Boards
+    const answer = await deleteBulk({
+      assetBulkDeleteDto: { ids, force, libraryScope: force ? undefined : trashScope(page) },
+    });
+    const kept = keptInBoards(answer);
     onAssetDelete(ids);
 
+    const trashed = ids.length - kept.length;
     toastManager.primary(
       {
         description: force
           ? $t('assets_permanently_deleted_count', { values: { count: ids.length } })
-          : $t('assets_trashed_count', { values: { count: ids.length } }),
+          : trashed === 0
+            ? $t('frameleaf_boards_removed_from_photos')
+            : [
+                $t('assets_trashed_count', { values: { count: trashed } }),
+                ...(kept.length > 0 ? [$t('frameleaf_boards_kept_count', { values: { count: kept.length } })] : []),
+              ].join('. '),
         button:
           onUndoDelete && !force
-            ? { label: $t('undo'), color: 'secondary', onclick: () => undoDeleteAssets(onUndoDelete, assets) }
+            ? { label: $t('undo'), color: 'secondary', onclick: () => undoDeleteAssets(onUndoDelete, assets, kept) }
             : undefined,
       },
       { timeout: 5000 },
@@ -39,11 +51,16 @@ export const deleteAssets = async (
   }
 };
 
-const undoDeleteAssets = async (onUndoDelete: OnUndoDelete, assets: TimelineAsset[]) => {
+const undoDeleteAssets = async (onUndoDelete: OnUndoDelete, assets: TimelineAsset[], kept: string[] = []) => {
   const $t = get(t);
   try {
-    const ids = assets.map((a) => a.id);
-    await restoreAssets({ bulkIdsDto: { ids } });
+    const ids = assets.map((a) => a.id).filter((id) => !kept.includes(id));
+    if (kept.length > 0) {
+      await updateAssets({ assetBulkUpdateDto: { ids: kept, libraryScope: LibraryScope.Both } });
+    }
+    if (ids.length > 0) {
+      await restoreAssets({ bulkIdsDto: { ids } });
+    }
     await onUndoDelete(assets);
   } catch (error) {
     handleError(error, $t('errors.unable_to_restore_assets'));

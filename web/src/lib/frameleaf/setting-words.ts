@@ -258,6 +258,8 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'search.includeArchived': { label: 'frameleaf_prefs_look_archived' },
   // FL-918: Look & playback › Search.
   'search.classic': { label: 'frameleaf_prefs_look_classic_search' },
+  // FL-1986: Look & playback › Boards.
+  'boards.showInPhotos': { label: 'frameleaf_prefs_look_boards_in_photos' },
   // FL-783: Look & playback › Appearance.
   'display.dateFormat': { label: 'frameleaf_prefs_look_date_format' },
   'display.hourCycle': { label: 'frameleaf_prefs_look_time_format' },

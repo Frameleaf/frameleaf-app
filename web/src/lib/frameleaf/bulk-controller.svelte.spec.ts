@@ -114,7 +114,9 @@ describe('the bulk controller', () => {
 
   it('offers restore as the undo for a trashed selection and runs it against the same ids', async () => {
     await controller.run('delete', ['a', 'b']);
-    expect(api.deleteAssets).toHaveBeenCalledWith({ assetBulkDeleteDto: { ids: ['a', 'b'], force: false } });
+    expect(api.deleteAssets).toHaveBeenCalledWith({
+      assetBulkDeleteDto: { ids: ['a', 'b'], force: false, libraryScope: 'personal' },
+    });
     // The trashed assets left the page, so the session drops its references to them.
     expect(dispatch).toHaveBeenCalledWith({ type: 'mutated', removedIds: ['a', 'b'] });
 

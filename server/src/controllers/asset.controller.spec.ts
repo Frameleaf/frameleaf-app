@@ -108,6 +108,25 @@ describe(AssetController.name, () => {
       expect(status).toBe(400);
       expect(body).toEqual(factory.responses.validationError([{ path: ['ids', 0], message: 'Invalid UUID' }]));
     });
+
+    it('answers 200 with what stayed in Boards for a trash asked from Photos (FL-1986)', async () => {
+      const id = factory.uuid();
+      service.deleteAll.mockResolvedValue({ keptInBoards: [id] });
+      const { status, body } = await request(ctx.getHttpServer())
+        .delete('/assets')
+        .send({ ids: [id], libraryScope: 'personal' });
+      expect(status).toBe(200);
+      expect(body).toEqual({ keptInBoards: [id] });
+    });
+
+    it('answers 204 with no content for every other delete', async () => {
+      service.deleteAll.mockResolvedValue();
+      const { status, body } = await request(ctx.getHttpServer())
+        .delete('/assets')
+        .send({ ids: [factory.uuid()] });
+      expect(status).toBe(204);
+      expect(body).toEqual({});
+    });
   });
 
   describe('GET /assets/:id', () => {

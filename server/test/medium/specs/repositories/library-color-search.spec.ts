@@ -67,7 +67,12 @@ describe('shared color and subtree search', () => {
       [4, '#609060', LibraryScope.Design, 'unrelated.png'],
     ] as const) {
       const { asset } = await ctx.newAsset({ ownerId: user.id, libraryScope, originalFileName: name });
-      await ctx.newAlbumAsset({ albumId: index === 1 ? child.id : root.id, assetId: asset.id });
+      // FL-1986: adding through the repository would make the Photos item a Boards item too; this row is here
+      // to prove the scope filter, so it goes in directly
+      await db
+        .insertInto('album_asset')
+        .values({ albumId: index === 1 ? child.id : root.id, assetId: asset.id })
+        .execute();
       await db.insertInto('tag_asset').values({ assetId: asset.id, tagId: tag.id }).execute();
       await palette(asset.id, color, true);
       if (index < 2) wanted.push(asset.id);

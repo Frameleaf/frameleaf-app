@@ -1903,6 +1903,10 @@ export type UserPreferences = {
   clients: {
     enabled: boolean;
   };
+  /** FL-1986 */
+  boards: {
+    showInPhotos: boolean;
+  };
   memories: {
     enabled: boolean;
     duration: number;

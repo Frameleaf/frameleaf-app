@@ -144,7 +144,22 @@ const UpdateAssetSchema = UpdateAssetBaseSchema.extend({
 
 const AssetBulkDeleteSchema = BulkIdsSchema.extend({
   force: z.boolean().optional().describe('Force delete even if in use'),
+  libraryScope: LibraryViewScopeSchema.optional().describe(
+    'Where the delete was asked from. With `personal` and without `force`, an item of yours that also shows in Boards is taken out of Photos and stays in Boards instead of going to the trash, and one that is already only in Boards is left alone. A Live Photo video named without its still is left where it is and is not listed',
+  ),
 }).meta({ id: 'AssetBulkDeleteDto' });
+
+// FL-1986: only a delete with `libraryScope: personal` and without `force` is answered with this; any other
+// (`force`, `libraryScope: design`, no scope) gets no content, as before.
+const AssetBulkDeleteResponseSchema = z
+  .object({
+    keptInBoards: z
+      .array(z.uuidv4())
+      .describe(
+        'The items this request took out of Photos and kept in Boards. An item that was already only in Boards is left alone and not listed',
+      ),
+  })
+  .meta({ id: 'AssetBulkDeleteResponseDto' });
 
 export const AssetIdsSchema = z
   .object({
@@ -403,6 +418,7 @@ export const mapStats = (stats: AssetStats): AssetStatsResponseDto => {
 export class AssetBulkUpdateDto extends createZodDto(AssetBulkUpdateSchema) {}
 export class UpdateAssetDto extends createZodDto(UpdateAssetSchema) {}
 export class AssetBulkDeleteDto extends createZodDto(AssetBulkDeleteSchema) {}
+export class AssetBulkDeleteResponseDto extends createZodDto(AssetBulkDeleteResponseSchema) {}
 export class AssetIdsDto extends createZodDto(AssetIdsSchema) {}
 export class AssetJobsDto extends createZodDto(AssetJobsSchema) {}
 export class AssetImageEnrichmentActionRequestDto extends createZodDto(AssetImageEnrichmentActionRequestSchema) {}

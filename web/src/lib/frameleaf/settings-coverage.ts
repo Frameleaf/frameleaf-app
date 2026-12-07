@@ -2179,6 +2179,12 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'savedSearches',
   },
   {
+    pattern: 'boards.showInPhotos',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/AppSettings.svelte',
+    evidence: "'boards.showInPhotos'",
+  },
+  {
     pattern: 'search.classic',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/AppSettings.svelte',

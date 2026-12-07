@@ -48,6 +48,7 @@ import {
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { hiddenFromOthers, tagIsSuppressed } from 'src/utils/database.js';
 import { withDatabaseCleanup } from 'src/utils/execution-database.js';
+import { holdBoardsPreference, showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
 import { isNotLocked } from 'src/utils/locked.js';
 import {
   MEDIA_RECENT_COUNT,
@@ -347,6 +348,8 @@ export class MediaImportRepository {
   }
   async create(auth: AuthDto, dto: MediaImportCreateDto) {
     return this.db.transaction().execute(async (tx) => {
+      // FL-1986: before the owner row lock, as a capture does; the creator's album reads the setting
+      await holdBoardsPreference(tx, auth.user.id);
       await this.captures.assertActor(auth, tx, Permission.MediaImportCreate, true);
       const requestHash = hash(dto);
       const existing = await tx
@@ -882,6 +885,9 @@ export class MediaImportRepository {
       .values({ albumId: row.albumId!, assetId: asset.id })
       .onConflict((oc) => oc.doNothing())
       .execute();
+    // FL-1986: a download that matched a Photos item is a Boards item too from here on, so trashing it from
+    // Photos leaves it in Boards; a new one follows "Show Boards albums in Photos".
+    await showBoardsItemsInPhotos(tx, row.ownerId, [asset.id]);
     if (row.tagIds.length > 0)
       await tx
         .insertInto('tag_asset')
@@ -1432,6 +1438,7 @@ export class MediaImportRepository {
   }
   async createSubscription(auth: AuthDto, dto: MediaSubscriptionCreateDto) {
     return this.db.transaction().execute(async (tx) => {
+      await holdBoardsPreference(tx, auth.user.id);
       await this.captures.assertActor(auth, tx, Permission.MediaSubscriptionWrite, true);
       const existing = await tx
         .selectFrom('media_subscription')

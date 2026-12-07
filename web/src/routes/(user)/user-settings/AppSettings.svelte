@@ -112,6 +112,7 @@
     'develop.importXmpEdits',
     'search.includeArchived',
     'search.classic',
+    'boards.showInPhotos',
     'trash.reuploadUntil',
     'display.dateFormat',
     'display.hourCycle',
@@ -296,6 +297,25 @@
           />
         </Row>
       {/if}
+    </Section>
+
+    <!-- FL-1986 (prototype `settings-v2/server/preferences.jsx`, "Boards"). -->
+    <Section title={$t('frameleaf_pro_title')}>
+      <Row
+        label={$t('frameleaf_prefs_look_boards_in_photos')}
+        help={$t(
+          albums.draft['boards.showInPhotos']
+            ? 'frameleaf_prefs_look_boards_in_photos_on_help'
+            : 'frameleaf_prefs_look_boards_in_photos_help',
+        )}
+      >
+        <Switch
+          label={$t('frameleaf_prefs_look_boards_in_photos')}
+          checked={albums.draft['boards.showInPhotos']}
+          held={albums.saving}
+          onChange={(value) => albums.set('boards.showInPhotos', value)}
+        />
+      </Row>
     </Section>
 
     <Section title={$t('frameleaf_prefs_look_media')}>

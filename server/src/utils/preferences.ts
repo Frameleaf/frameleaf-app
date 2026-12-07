@@ -144,6 +144,10 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     clients: {
       enabled: false,
     },
+    // FL-1986: Boards keeps its albums out of Photos until the owner asks for them there
+    boards: {
+      showInPhotos: false,
+    },
     memories: {
       enabled: true,
       duration: 5,

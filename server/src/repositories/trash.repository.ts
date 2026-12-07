@@ -7,7 +7,7 @@ import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { TrashReviewRow, TrashScopeRow } from 'src/utils/trash-review.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { TrashItemSort, UtilityActivityAction, UtilityActivityTool } from 'src/dtos/trash.dto.js';
-import { AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
+import { AssetStatus, AssetType, AssetVisibility, LibraryScope } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import {
   type DuplicateUndoClaim,
@@ -52,6 +52,8 @@ export type TrashScopeOptions = {
   lockedOwnerId?: string;
   /** Suppressed people, pets and tags, and hidden sensitive detections, for an ordinary session. */
   privacy?: HiddenContentQueryOptions;
+  /** FL-1986: only items with this scope; a trash asked from Photos never takes an item that is also in Boards. */
+  libraryScope?: LibraryScope;
 };
 export type TrashItemsOptions = TrashScopeOptions & {
   terms: string[];
@@ -112,7 +114,7 @@ export class TrashRepository {
     db: Kysely<DB>,
     userId: string,
     status: AssetStatus | 'listed',
-    { lockedOwnerId, privacy }: TrashScopeOptions,
+    { lockedOwnerId, privacy, libraryScope }: TrashScopeOptions,
   ) {
     return (
       db
@@ -126,6 +128,7 @@ export class TrashRepository {
         .$if(status === AssetStatus.Active, (qb) => qb.where('asset.deletedAt', 'is', null))
         .where('asset.visibility', '!=', AssetVisibility.Hidden)
         .$if(lockedOwnerId !== userId, (qb) => qb.where(isNotLocked('asset')))
+        .$if(!!libraryScope, (qb) => qb.where('asset.libraryScope', '=', libraryScope!))
         .$call((qb) => withHiddenContentFilter(qb, privacy))
     );
   }
@@ -421,7 +424,11 @@ export class TrashRepository {
         if (!duplicateUndo && !live) throw new ForbiddenException('trash_owner_session_required');
         const freshOptions = duplicateUndo
           ? await requireDuplicateUndoClaim(tx, userId, duplicateUndo)
-          : { lockedOwnerId: getLockedOwnerId(live!), privacy: getHiddenContentQueryOptions(live!) };
+          : {
+              lockedOwnerId: getLockedOwnerId(live!),
+              privacy: getHiddenContentQueryOptions(live!),
+              libraryScope: options.libraryScope,
+            };
         if (duplicateUndo) await requireDuplicateUndoSelection(tx, userId, duplicateUndo, ids!, freshOptions);
         const eligible = await this.scope(tx, userId, source, freshOptions)
           .$if(ids !== undefined, (qb) => qb.where('asset.id', '=', anyUuid(ids ?? [])))

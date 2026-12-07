@@ -15,6 +15,7 @@ import {
   AssetVisibility,
   JobName,
   JobStatus,
+  LibraryScope,
   PhysicalFileType,
   SharedLinkType,
   UserMetadataKey,
@@ -44,6 +45,7 @@ import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js
 import { StackRepository } from 'src/repositories/stack.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -79,6 +81,8 @@ const setup = (db?: Kysely<DB>) => {
       ConfigRepository,
       SearchRepository,
       SystemMetadataRepository,
+      // FL-1986: a trash asked from Photos checks each item's scope again under the trash locks.
+      TrashRepository,
     ],
     mock: [EventRepository, LoggingRepository, JobRepository, StorageRepository, OcrRepository, WebsocketRepository],
   });
@@ -323,6 +327,180 @@ describe(AssetService.name, () => {
   });
 
   describe('delete', () => {
+    it('takes a Boards item out of Photos instead of trashing it when asked from Photos (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both });
+      const { album } = await ctx.newAlbum({ ownerId: user.id, libraryScope: LibraryScope.Design }, [asset.id]);
+
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [asset.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [asset.id] });
+
+      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
+        deletedAt: null,
+        libraryScope: LibraryScope.Design,
+      });
+      await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
+
+      // the same request sent again (a retry, a lost answer) must not trash the Boards item, and does not list
+      // it: an Undo of that answer must not put a Boards-only item into Photos
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [asset.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [] });
+      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ deletedAt: null });
+    });
+
+    it('keeps a Live Photo still and its video together when the still stays in Boards (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset: motion } = await ctx.newAsset({
+        ownerId: user.id,
+        libraryScope: LibraryScope.Both,
+        visibility: AssetVisibility.Archive,
+      });
+      const { asset: still } = await ctx.newAsset({
+        ownerId: user.id,
+        libraryScope: LibraryScope.Both,
+        livePhotoVideoId: motion.id,
+      });
+
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [still.id, motion.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [still.id, motion.id] });
+      for (const id of [still.id, motion.id]) {
+        await expect(ctx.get(AssetRepository).getById(id)).resolves.toMatchObject({
+          deletedAt: null,
+          libraryScope: LibraryScope.Design,
+        });
+      }
+    });
+
+    it.each([AssetVisibility.Hidden, AssetVisibility.Archive])(
+      'leaves a Live Photo video named on its own with its still, when the video is %s (FL-1986)',
+      async (visibility) => {
+        const { sut, ctx } = setup();
+        ctx.getMock(JobRepository).queue.mockResolvedValue();
+        const { user } = await ctx.newUser();
+        const { asset: motion } = await ctx.newAsset({
+          ownerId: user.id,
+          libraryScope: LibraryScope.Both,
+          visibility,
+        });
+        const { asset: still } = await ctx.newAsset({
+          ownerId: user.id,
+          libraryScope: LibraryScope.Both,
+          livePhotoVideoId: motion.id,
+        });
+
+        await expect(
+          sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+            ids: [motion.id],
+            libraryScope: LibraryScope.Personal,
+          }),
+        ).resolves.toEqual({ keptInBoards: [] });
+        for (const id of [still.id, motion.id]) {
+          await expect(ctx.get(AssetRepository).getById(id)).resolves.toMatchObject({
+            deletedAt: null,
+            libraryScope: LibraryScope.Both,
+          });
+        }
+      },
+    );
+
+    it('does not trash an item that joined Boards after the request read it (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset: joined } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both });
+      const { asset: photo } = await ctx.newAsset({ ownerId: user.id });
+
+      // the trash step of a request from Photos, as it runs after the request sorted its items
+      await sut.deleteAll(factory.auth({ user: { id: user.id } }), { ids: [joined.id, photo.id] }, true);
+      await expect(ctx.get(AssetRepository).getById(joined.id)).resolves.toMatchObject({ deletedAt: null });
+      await expect(ctx.get(AssetRepository).getById(photo.id)).resolves.toMatchObject({
+        deletedAt: expect.any(Date),
+      });
+    });
+
+    it('still trashes a Photos-only archived Live Photo video named on its own (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset: motion } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Archive });
+      await ctx.newAsset({ ownerId: user.id, livePhotoVideoId: motion.id });
+
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [motion.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [] });
+      await expect(ctx.get(AssetRepository).getById(motion.id)).resolves.toMatchObject({
+        deletedAt: expect.any(Date),
+      });
+    });
+
+    it('does not list a Live Photo video that another still keeps in Photos (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset: motion } = await ctx.newAsset({
+        ownerId: user.id,
+        libraryScope: LibraryScope.Both,
+        visibility: AssetVisibility.Hidden,
+      });
+      const both = { ownerId: user.id, libraryScope: LibraryScope.Both, livePhotoVideoId: motion.id };
+      const { asset: first } = await ctx.newAsset(both);
+      const { asset: second } = await ctx.newAsset(both);
+
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [first.id, motion.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [first.id] });
+      const assets = ctx.get(AssetRepository);
+      await expect(assets.getById(motion.id)).resolves.toMatchObject({ libraryScope: LibraryScope.Both });
+      await expect(assets.getById(second.id)).resolves.toMatchObject({ libraryScope: LibraryScope.Both });
+    });
+
+    it('takes an item that joined Boards mid-request out of Photos and says so (FL-1986)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both });
+      const assets = ctx.get(AssetRepository);
+      // the request read the item while it was still only in Photos
+      const [row] = await assets.getByIds([asset.id]);
+      const read = vi
+        .spyOn(assets, 'getByIds')
+        .mockResolvedValueOnce([{ ...row, libraryScope: LibraryScope.Personal }]);
+
+      await expect(
+        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [asset.id],
+          libraryScope: LibraryScope.Personal,
+        }),
+      ).resolves.toEqual({ keptInBoards: [asset.id] });
+      read.mockRestore();
+      await expect(assets.getById(asset.id)).resolves.toMatchObject({
+        deletedAt: null,
+        libraryScope: LibraryScope.Design,
+      });
+    });
+
     it('should delete asset', async () => {
       const { sut, ctx } = setup();
       ctx.getMock(EventRepository).emit.mockResolvedValue();

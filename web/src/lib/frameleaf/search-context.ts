@@ -1,4 +1,10 @@
-import { LibraryScope, LibraryViewScope, type AlbumResponseDto, type IdsFilter } from '@frameleaf/sdk';
+import {
+  LibraryScope,
+  LibraryViewScope,
+  type AlbumResponseDto,
+  type AssetBulkDeleteResponseDto,
+  type IdsFilter,
+} from '@frameleaf/sdk';
 import { emptyDiscoveryQuery, contextDiscoveryState, type DiscoveryContext } from '$lib/components/discovery/query';
 import { writeLibraryView, createLibrarySession, readLibraryView } from '$lib/frameleaf/library-session';
 import { appPath } from '$lib/utils/base-path';
@@ -84,3 +90,17 @@ export const libraryUploadScope = (url: URL, album?: Pick<AlbumResponseDto, 'lib
   album?.libraryScope === LibraryScope.Design
     ? LibraryScope.Design
     : undefined;
+
+/**
+ * FL-1986: nothing done in Photos removes an item from Boards. A trash asked from Photos says so, and the
+ * server takes a Boards item out of Photos instead of trashing it; one asked from Boards is a real trash.
+ * A Boards album opened without the Boards view in its address is still Boards: the loaded album says so.
+ */
+export const trashScope = (page: { url?: { href: string }; data?: unknown }) =>
+  page.url && libraryUploadScope(new URL(page.url.href), (page.data as { album?: AlbumResponseDto } | undefined)?.album)
+    ? undefined
+    : LibraryViewScope.Personal;
+
+/** The answer to a trash that named where it was asked from: the items that stay in Boards. */
+export const keptInBoards = (answer: unknown): string[] =>
+  (answer as AssetBulkDeleteResponseDto | undefined)?.keptInBoards ?? [];

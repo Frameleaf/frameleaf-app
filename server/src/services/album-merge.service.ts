@@ -371,6 +371,7 @@ export class AlbumMergeService extends BaseService {
     ]) {
       await runs.recordChange(tx, runId, change);
     }
+    await merge.keepInBoth(loser.id, winner.id, auth.user.id);
     for (const change of await merge.moveChoices(loser.id, winner.id, auth.user.id)) {
       await runs.recordChange(tx, runId, change);
     }

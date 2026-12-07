@@ -1,5 +1,19 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query } from '@nestjs/common';
-import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Res,
+} from '@nestjs/common';
+import { ApiExcludeEndpoint, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { AssetFontResponseDto } from 'src/dtos/asset-font.dto.js';
@@ -8,6 +22,7 @@ import { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
 import {
   AssetAllMetadataResponseDto,
   AssetBulkDeleteDto,
+  AssetBulkDeleteResponseDto,
   AssetBulkUpdateDto,
   AssetCopyDto,
   AssetCopyToLibraryDto,
@@ -134,8 +149,20 @@ export class AssetController {
     description: 'Deletes multiple assets at the same time.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteAssets(@Auth() auth: AuthDto, @Body() dto: AssetBulkDeleteDto): Promise<void> {
-    return this.service.deleteAll(auth, dto);
+  @ApiResponse({
+    status: 200,
+    type: AssetBulkDeleteResponseDto,
+    description: 'Only for `libraryScope: personal` without `force`: what stayed in Boards',
+  })
+  @ApiResponse({ status: 204, description: 'Every other delete, `force` and `libraryScope: design` included' })
+  async deleteAssets(
+    @Auth() auth: AuthDto,
+    @Body() dto: AssetBulkDeleteDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AssetBulkDeleteResponseDto | void> {
+    const result = await this.service.deleteAll(auth, dto);
+    if (result) res.status(HttpStatus.OK);
+    return result;
   }
 
   @Post('lock')

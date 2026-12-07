@@ -22,6 +22,7 @@ import { AssetResponseDto, SanitizedAssetResponseDto, mapAsset } from 'src/dtos/
 import {
   AssetAllMetadataResponseDto,
   AssetBulkDeleteDto,
+  AssetBulkDeleteResponseDto,
   AssetBulkUpdateDto,
   AssetCopyDto,
   AssetCopyToLibraryDto,
@@ -1574,11 +1575,67 @@ export class AssetService extends BaseService {
     );
   }
 
-  async deleteAll(auth: AuthDto, dto: AssetBulkDeleteDto): Promise<void> {
+  async deleteAll(
+    auth: AuthDto,
+    dto: AssetBulkDeleteDto,
+    onlyPhotosItems = false,
+  ): Promise<AssetBulkDeleteResponseDto | void> {
     const { ids, force } = dto;
 
     await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
     await this.assertNoPrintBack(ids);
+    // FL-1986: nothing done in Photos removes an item from Boards. Trashed from Photos, an item that also
+    // shows in Boards goes back to Boards only; it is trashed for real from Boards. An item already
+    // Boards-only is left alone, so the same request sent again (a retry, a lost answer) trashes nothing more.
+    if (!force && dto.libraryScope === LibraryScope.Personal) {
+      const own = (await this.assetRepository.getByIds(ids)).filter((asset) => asset.ownerId === auth.user.id);
+      // a Live Photo video follows its still: named on its own it is left where it is, never split from the still
+      const paired = new Set(await this.assetRepository.getLivePhotoVideoIds(ids));
+      const follows = (asset: { id: string }) => paired.has(asset.id);
+      const shared = own
+        .filter((asset) => asset.libraryScope === LibraryScope.Both && !follows(asset))
+        .map(({ id }) => id);
+      const boardsOnly = own
+        .filter(
+          (asset) =>
+            asset.libraryScope === LibraryScope.Design || (asset.libraryScope === LibraryScope.Both && follows(asset)),
+        )
+        .map(({ id }) => id);
+      // `setLibraryScope` also answers with the Live Photo videos it moved: a still and its video stay together
+      const moved =
+        shared.length > 0 ? await this.assetRepository.setLibraryScope(shared, auth.user.id, LibraryScope.Design) : [];
+      if (moved.length > 0) await this.afterLibraryScopeChange(moved, auth.user.id);
+      const keep = new Set([...shared, ...boardsOnly, ...moved]);
+      const rest = ids.filter((id) => !keep.has(id));
+      // the trash checks again, under its own locks, that each item is still only in Photos: one that a
+      // download put into Boards a moment ago is left where it is
+      if (rest.length > 0) await this.deleteAll(auth, { ids: rest }, true);
+      // and that one leaves Photos as the others did, so the answer and what Photos shows agree
+      const late =
+        rest.length > 0
+          ? (await this.assetRepository.getByIds(rest))
+              .filter(
+                (asset) =>
+                  asset.ownerId === auth.user.id &&
+                  asset.libraryScope === LibraryScope.Both &&
+                  !asset.deletedAt &&
+                  !follows(asset),
+              )
+              .map(({ id }) => id)
+          : [];
+      const movedLate =
+        late.length > 0 ? await this.assetRepository.setLibraryScope(late, auth.user.id, LibraryScope.Design) : [];
+      if (movedLate.length > 0) await this.afterLibraryScopeChange(movedLate, auth.user.id);
+      // only what this request took out of Photos: Undo puts these back, and must not pull a Boards-only item in.
+      // A video that another still keeps in Photos was covered by the move but did not leave, so it is not listed.
+      const covered = [...new Set([...shared, ...moved, ...late, ...movedLate])];
+      const taken = new Set(
+        (covered.length > 0 ? await this.assetRepository.getByIds(covered) : [])
+          .filter((asset) => asset.libraryScope === LibraryScope.Design)
+          .map(({ id }) => id),
+      );
+      return { keptInBoards: ids.filter((id) => taken.has(id)) };
+    }
     if (force) {
       await this.assetRepository.updateAll(ids, { deletedAt: new Date(), status: AssetStatus.Deleted });
       await this.eventRepository.emit('AssetDeleteAll', { assetIds: ids, userId: auth.user.id });
@@ -1589,7 +1646,11 @@ export class AssetService extends BaseService {
       auth.user.id,
       TrashReviewAction.Trash,
       ids,
-      { lockedOwnerId: getLockedOwnerId(auth), privacy: getHiddenContentQueryOptions(auth) },
+      {
+        lockedOwnerId: getLockedOwnerId(auth),
+        privacy: getHiddenContentQueryOptions(auth),
+        ...(onlyPhotosItems && { libraryScope: LibraryScope.Personal }),
+      },
       () => true,
       auth,
       (value) => {
