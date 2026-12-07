@@ -261,10 +261,12 @@
       railMenu?.openHeading(section, at);
       return true;
     }
-    if (
-      !holder.dataset.albumId ||
-      !railMenu?.openFor(holder.dataset.albumId, at, railElement?.contains(holder) ?? false)
-    ) {
+    const onRow = railElement?.contains(holder) ?? false;
+    if (!holder.dataset.albumId || !railMenu?.openFor(holder.dataset.albumId, at, onRow)) {
+      if (!onRow && holder.dataset.albumId) {
+        // A card the page shows before the sidebar's list holds it: read the list so the next try opens.
+        void refreshAlbums();
+      }
       return false;
     }
     renameZone = holder.closest<HTMLElement>('[data-rail-zone]')?.dataset.railZone ?? '';

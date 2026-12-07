@@ -780,10 +780,13 @@
   };
 
   const onAlbumDelete = async ({ id }: AlbumResponseDto) => {
-    if (id !== albumId) {
+    if (id === albumId) {
+      await goto(Route.albums());
       return;
     }
-    await goto(Route.albums());
+    // Another album went (deleted from its card in the strip, or from the sidebar): the strip reads the trees.
+    await navigating.complete;
+    await refreshAlbumTrees();
   };
 
   const onAlbumAddAssets = async ({ albumIds }: { albumIds: string[] }) => {
@@ -833,6 +836,10 @@
       await goto(album.kind === AlbumKind.Space ? Route.sharing() : Route.albums());
     } else if (outcome === 'refresh') {
       await refreshEverything();
+    } else if (removal.albumId !== albumId && removal.userId === currentUserId) {
+      // Left another album (from its card in the strip): it is no longer among the albums inside.
+      await navigating.complete;
+      await refreshAlbumTrees();
     }
   };
 
