@@ -524,7 +524,7 @@ describe('LibraryRail', () => {
     await waitFor(() => expect(container.querySelector('.fl-rail-title')).toBeNull());
   });
 
-  it('keeps Library care, Trash, Settings and Support in the footer, after the list that scrolls', () => {
+  it('keeps Library care, Automations, Trash, Settings and Support in the footer, after the list that scrolls', () => {
     const { container } = render(LibraryRail);
     const list = container.querySelector<HTMLElement>('.fl-sidebar-list')!;
     const footer = container.querySelector<HTMLElement>('.fl-rail-footer')!;
@@ -533,7 +533,7 @@ describe('LibraryRail', () => {
       within(footer)
         .getAllByRole('link')
         .map((link) => link.textContent?.trim()),
-    ).toEqual(['Library care', 'Trash', 'Settings', 'Support Frameleaf']);
+    ).toEqual(['Library care', 'Automations', 'Trash', 'Settings', 'Support Frameleaf']);
     expect(list).not.toContainElement(footer);
     expect(within(list).queryByRole('link', { name: 'Settings' })).toBeNull();
     // Reading and tab order stay list first, footer last.
