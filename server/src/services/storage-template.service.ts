@@ -219,11 +219,7 @@ export class StorageTemplateService extends BaseService {
         return JobStatus.Failed;
       }
       const motionFilename = getLivePhotoMotionFilename(filename, livePhotoVideo.originalPath);
-      if (await this.moveAsset(livePhotoVideo, { storageLabel, filename: motionFilename }, asset)) {
-        // FL-1985: a motion part read before its still was moved, and its encode queued, by its own template step.
-        // Encoded again from where it is now: one that ran meanwhile read the path this move just left.
-        await this.jobRepository.queue({ name: JobName.AssetEncodeVideo, data: { id: livePhotoVideo.id } });
-      }
+      await this.moveAsset(livePhotoVideo, { storageLabel, filename: motionFilename }, asset);
     }
     return JobStatus.Success;
   }
@@ -356,12 +352,11 @@ export class StorageTemplateService extends BaseService {
     await this.moveRepository.cleanMoveHistorySingle(assetId);
   }
 
-  /** True when the original moved to a different path. */
-  async moveAsset(asset: StorageAsset, metadata: MoveAssetMetadata, stillPhoto?: StorageAsset): Promise<boolean> {
+  async moveAsset(asset: StorageAsset, metadata: MoveAssetMetadata, stillPhoto?: StorageAsset) {
     if (asset.isExternal || StorageCore.isAndroidMotionPath(asset.originalPath)) {
       // External assets are not affected by storage template
       // TODO: shouldn't this only apply to external assets?
-      return false;
+      return;
     }
 
     return this.databaseRepository.withLock(DatabaseLock.StorageTemplateMigration, async () => {
@@ -371,12 +366,11 @@ export class StorageTemplateService extends BaseService {
 
       if (!fileSizeInByte) {
         this.logger.error(`Asset ${id} missing exif info, skipping storage template migration`);
-        return false;
+        return;
       }
 
       // the sidecar follows the original, never ahead of it
       let moved = true;
-      let relocated = false;
       try {
         const isSharedNonCanonical =
           physicalOriginalFileId &&
@@ -416,13 +410,11 @@ export class StorageTemplateService extends BaseService {
           }
         }
         if (moved && !isSharedNonCanonical && oldPath !== newPath) {
-          relocated = true;
           await this.removeEmptyUploadFolders(asset.ownerId, oldPath);
         }
       } catch (error: any) {
         this.logger.error(`Problem applying storage template`, error?.stack, { id, oldPath, newPath });
       }
-      return relocated;
     });
   }
 

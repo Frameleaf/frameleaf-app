@@ -366,40 +366,6 @@ describe(StorageTemplateService.name, () => {
       expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(2);
       expect(await movedOriginals()).toContainEqual({ id: stillAsset.id, originalPath: newStillPicturePath });
       expect(await movedOriginals()).toContainEqual({ id: motionAsset.id, originalPath: newMotionPicturePath });
-      // FL-1985: the motion part is encoded again from where the still's move put it
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.AssetEncodeVideo, data: { id: motionAsset.id } });
-    });
-
-    it('does not encode a motion part again that the still left where it was (FL-1985)', async () => {
-      const motionAsset = AssetFactory.from({
-        type: AssetType.Video,
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-      const stillAsset = AssetFactory.from({
-        livePhotoVideoId: motionAsset.id,
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-      motionAsset.originalPath = `/data/library/${motionAsset.ownerId}/2022/2022-06-19/${stillAsset.originalFileName.slice(0, -4)}.mp4`;
-      const newStillPicturePath = `/data/library/${stillAsset.ownerId}/2022/2022-06-19/${stillAsset.originalFileName}`;
-      mocks.user.get.mockResolvedValue(userStub.user1);
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(stillAsset));
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(motionAsset));
-      mocks.move.create.mockResolvedValueOnce({
-        id: '123',
-        entityId: stillAsset.id,
-        pathType: AssetPathType.Original,
-        oldPath: stillAsset.originalPath,
-        newPath: newStillPicturePath,
-      });
-
-      await expect(sut.handleMigrationSingle({ id: stillAsset.id })).resolves.toBe(JobStatus.Success);
-
-      expect(await movedOriginals()).toContainEqual({ id: stillAsset.id, originalPath: newStillPicturePath });
-      expect(mocks.job.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.AssetEncodeVideo }));
     });
 
     it('should migrate live photo motion video alongside the still image using album in path', async () => {

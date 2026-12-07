@@ -1998,9 +1998,25 @@ export class MediaService extends BaseService {
         }
         return false;
       });
-    const encoded = madeOnDesktop || (await encodeHere());
+    // FL-1985: a storage template move (the still of a Live Photo moving its motion part, a Library care relink) can
+    // take the file from the path this encode read. That is not the video failing: it is tried again, from where the
+    // file is now, as a publication whose source changed is (never counted toward setting the step aside).
+    const throwIfSourceMoved = async () => {
+      const current = await this.assetJobRepository.getForVideoConversion(asset.id);
+      if (current?.originalPath !== asset.originalPath) {
+        throw new Error('Video source changed before publication');
+      }
+    };
+    let encoded: boolean;
+    try {
+      encoded = madeOnDesktop || (await encodeHere());
+    } catch (error) {
+      await throwIfSourceMoved();
+      throw error;
+    }
     if (!encoded) {
       await discardOutput();
+      await throwIfSourceMoved();
       if (cinemaRaw) {
         this.logger.log(`No playback copy for cinema RAW ${asset.id}: this server has no decoder for it`);
         return JobStatus.Skipped;
