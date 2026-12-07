@@ -834,6 +834,19 @@ export class MediaImportRepository {
         .onConflict((oc) => oc.doNothing())
         .execute();
     const entry = item.entry;
+    // FL-1966: a subscription's check knows the pin is current. A one-off save may come from an older
+    // look, so it keeps its pin only while the creator has no other pinned post; the next check settles it.
+    const pinned =
+      entry.pinned === true &&
+      (!!row.subscriptionId ||
+        !row.mediaCreatorId ||
+        !(await tx
+          .selectFrom('asset_source')
+          .select('id')
+          .where('mediaCreatorId', '=', row.mediaCreatorId)
+          .where('pinned', '=', true)
+          .where('postId', '!=', entry.postId)
+          .executeTakeFirst()));
     await tx
       .insertInto('asset_source')
       .values({
@@ -853,8 +866,7 @@ export class MediaImportRepository {
         postText: entry.description,
         mediaCreatorId: row.mediaCreatorId,
         ...mediaEntryDetails(entry),
-        // FL-1966: only a subscription's check knows the pin is current; a saved preview may be stale
-        pinned: !!row.subscriptionId && entry.pinned === true,
+        pinned,
       })
       .onConflict((oc) => oc.column('captureId').doNothing())
       .execute();

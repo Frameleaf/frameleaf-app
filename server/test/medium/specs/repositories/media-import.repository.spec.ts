@@ -486,6 +486,7 @@ describe('Boards creators', () => {
           playlistTitle: 'Joinery',
           playlistIndex: 3,
           playlistCount: 8,
+          pinned: true,
         },
       })
       .where('id', '=', item.id)
@@ -535,7 +536,8 @@ describe('Boards creators', () => {
       playlistId: 'list',
       playlistIndex: 3,
       playlistCount: 8,
-      pinned: false,
+      // a one-off save keeps the pin it saw while the creator has no other pinned post
+      pinned: true,
       postId: entry.postId,
       subscribed: false,
       watched: null,
@@ -543,10 +545,10 @@ describe('Boards creators', () => {
     // FL-1966: one list of the creator, and the post the account pins now
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ list: 'list' }))).toHaveLength(1);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ list: 'another' }))).toHaveLength(0);
-    await repo.pinned(creator.id, entry.postId);
-    expect((await repo.creatorItems(auth.user.id, creator.id, page()))[0].pinned).toBe(true);
     await repo.pinned(creator.id, null);
     expect((await repo.creatorItems(auth.user.id, creator.id, page()))[0].pinned).toBe(false);
+    await repo.pinned(creator.id, entry.postId);
+    expect((await repo.creatorItems(auth.user.id, creator.id, page()))[0].pinned).toBe(true);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ section: 'video' }))).toHaveLength(0);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ q: 'LARCH' }))).toHaveLength(1);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ q: '100%' }))).toHaveLength(0);
