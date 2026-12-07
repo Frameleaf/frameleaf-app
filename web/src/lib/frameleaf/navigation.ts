@@ -17,6 +17,7 @@ import {
   mdiMapMarkerMultipleOutline,
   mdiMovieEditOutline,
   mdiProgressClock,
+  mdiRobotOutline,
   mdiShieldCheckOutline,
   mdiShieldLockOutline,
   mdiStarOutline,
@@ -149,7 +150,7 @@ const PEOPLE_ROOT = pathOf(Route.people());
  * screens and "people"/"explore", exactly as the prototype's `.primary-nav` decides it in
  * App.jsx (`screen === value || (value === "library" && ["people", "explore"].includes(screen))`).
  * Every other screen the prototype has — Places, Map, Memories, Tags, Folders, the all-albums and
- * all-spaces indexes, a person's own page, a partner's library, Buy, Workflows, Trash, Utilities —
+ * all-spaces indexes, a person's own page, a partner's library, Buy, Automations, Trash, Utilities —
  * leaves the switcher without a current item there too, even though the rail still navigates them.
  */
 export const currentPrimaryDestination = (pathname: string, proContext = false): PrimaryDestinationId | null => {
@@ -194,13 +195,16 @@ export const currentPrimaryDestination = (pathname: string, proContext = false):
  *   Explore: Explore, People & pets, Places & map, Memories, Documents, Tags, Folders
  *   Albums (+ New album): All albums, each collection with its albums, All shared, Shared links
  *   Shared spaces (+ New shared space)
- *   Library care, Trash, Settings, Support
+ *   Library care, Automations, Trash, Settings, Support
  *
  * FL-1806 (approved 2026-11-26): the rail has no Tools section. Clients is always in the top bar
- * and RAW support opens from Clients; Workflows is part of Library care. "People & pets" opens
+ * and RAW support opens from Clients. "People & pets" opens
  * People and "Places & map" opens Places (Pets and the Map are one click from each). Library
  * care and Trash are places: they open beside this rail, not inside Settings. Import is back in
  * Settings (FL-1886), and an account can take any entry but Library and Settings out of its rail.
+ *
+ * FL-1969: Workflows became Automations, a page of its own reached from the rail beside Library care.
+ * It has no sidebar choice of its own yet, so it always shows.
  *
  * Each labelled section folds away from its heading, remembered per device
  * (`RAIL_CLOSED_SECTIONS_KEY`); the icon-only rail always shows everything.
@@ -237,6 +241,7 @@ export type RailDestinationId =
   | 'allShared'
   | 'trash'
   | 'libraryCare'
+  | 'automations'
   | 'settings'
   | 'support';
 
@@ -415,6 +420,7 @@ export const buildRailSections = (
       destinations: [
         // One entry into Library care, the page that lists every repair and tidying tool.
         destination('libraryCare', 'frameleaf_library_care', mdiShieldCheckOutline, Route.libraryCare()),
+        destination('automations', 'automation_title', mdiRobotOutline, Route.automations()),
         ...keep(capabilities.trash, destination('trash', 'trash', mdiDeleteOutline, Route.trash())),
         destination('settings', 'settings', mdiCogOutline, Route.userSettings()),
         destination('support', 'frameleaf_support_product', mdiHandHeartOutline, Route.buy()),

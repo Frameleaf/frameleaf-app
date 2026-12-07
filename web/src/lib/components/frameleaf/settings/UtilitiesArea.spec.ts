@@ -75,6 +75,16 @@ describe('Utilities area', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(state.load).toHaveBeenCalledTimes(2));
   });
+  it('sends an old Workflows link on to Automations with what it carried (FL-1969)', async () => {
+    state.url.searchParams.set('section', 'workflows');
+    state.url.searchParams.set('workflowQuery', '{}');
+    state.url.searchParams.set('workflowName', 'Dogs');
+    state.load.mockResolvedValue({ tool: 'workflows' });
+    render(UtilitiesArea);
+    expect(await screen.findByRole('heading', { name: 'Workflows are now Automations' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open Automations' }));
+    expect(state.goto).toHaveBeenLastCalledWith('/automations?automation=new&workflowQuery=%7B%7D&workflowName=Dogs');
+  });
   it('does not reload the tool when the photo viewer query changes', async () => {
     state.url.searchParams.set('section', 'duplicates');
     render(UtilitiesArea);

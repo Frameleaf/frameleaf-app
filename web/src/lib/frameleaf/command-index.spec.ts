@@ -74,10 +74,11 @@ describe('buildPageCommands', () => {
     expect(hrefOf('primary:activity')).toBe('/activity');
   });
 
-  it('still opens Pets, the Map, RAW support and Workflows, which left the rail (FL-1806)', () => {
+  it('still opens Pets, the Map and RAW support, which left the rail (FL-1806), and Automations once', () => {
     const hrefs = buildPageCommands($t, everything()).map((page) => page.href);
 
-    expect(hrefs).toEqual(expect.arrayContaining(['/pets', '/map', '/raw-support', Route.workflows()]));
+    expect(hrefs).toEqual(expect.arrayContaining(['/pets', '/map', '/raw-support']));
+    expect(hrefs.filter((href) => href === Route.automations())).toHaveLength(1);
   });
 
   it('offers Library once and no Studio rail entry', () => {

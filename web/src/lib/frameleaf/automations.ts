@@ -136,3 +136,18 @@ export function changesLibraryPhotos(draft: WorkflowDraft, methods: PluginMethod
     ({ step }) => step.enabled && LIBRARY_CHANGING_ACTIONS.has(findMethod(methods, step.method)?.name ?? ''),
   );
 }
+
+/**
+ * The Automations page's address parameters for an old Workflows address: the automation it opened
+ * (`workflowId`), or a new one copied from a search or an album, with the same values.
+ */
+export function automationParamsFromWorkflows(search: URLSearchParams, id = search.get('workflowId')) {
+  const workflowQuery = search.get('workflowQuery') || undefined;
+  const workflowAlbum = search.get('workflowAlbum') || undefined;
+  return {
+    automation: id || (workflowQuery || workflowAlbum ? 'new' : undefined),
+    workflowQuery,
+    workflowName: search.get('workflowName') || undefined,
+    workflowAlbum,
+  };
+}

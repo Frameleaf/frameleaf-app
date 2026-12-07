@@ -1,10 +1,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { gotoWithFocusAndScroll } from '$lib/utils/navigation';
   import { page } from '$app/state';
   import MobileApps from '$lib/components/frameleaf/settings/utilities/MobileApps.svelte';
   import Phones from '$lib/components/frameleaf/settings/utilities/Phones.svelte';
-  import WorkflowsPanel from '$lib/components/frameleaf/WorkflowsPanel.svelte';
   import DuplicateUtility from '$lib/components/frameleaf/DuplicateUtility.svelte';
   import LargeFilesUtility from '$lib/components/frameleaf/LargeFilesUtility.svelte';
   import LivePhotosUtility from '$lib/components/frameleaf/LivePhotosUtility.svelte';
@@ -17,10 +15,13 @@
   import LibraryCareHealth from '$lib/components/frameleaf/LibraryCareHealth.svelte';
   import SettingsOverline from '$lib/components/frameleaf/settings/SettingsOverline.svelte';
   import UtilityHistory from '$lib/components/frameleaf/UtilityHistory.svelte';
+  import Button from '$lib/components/frameleaf/Button.svelte';
+  import { automationParamsFromWorkflows } from '$lib/frameleaf/automations';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { isImportTool, utilityTool } from '$lib/frameleaf/utilities';
   import { loadUtility, type UtilityData } from '$lib/frameleaf/utilities-load';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { Route } from '$lib/route';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight } from '@mdi/js';
   import { untrack } from 'svelte';
@@ -144,22 +145,17 @@
       {:else if data.tool === 'geolocation'}<GeolocationUtility />
       {:else if data.tool === 'location-history'}<LocationHistoryUtility />
       {:else if data.tool === 'workflows'}
-        {#key page.url.searchParams.get('workflowId') ?? page.url.searchParams.get('workflowQuery') ?? page.url.searchParams.get('workflowAlbum')}
-          <WorkflowsPanel
-            workflowQuery={page.url.searchParams.get('workflowQuery') ?? undefined}
-            workflowAlbum={page.url.searchParams.get('workflowAlbum') ?? undefined}
-            workflowName={page.url.searchParams.get('workflowName') ?? undefined}
-            openId={page.url.searchParams.get('workflowId') ?? undefined}
-            onOpenClosed={() => {
-              const url = new URL(page.url.href);
-              url.searchParams.delete('workflowId');
-              url.searchParams.delete('workflowQuery');
-              url.searchParams.delete('workflowName');
-              url.searchParams.delete('workflowAlbum');
-              void gotoWithFocusAndScroll(`${url.pathname}${url.search}`, { replace: true, noScroll: true });
-            }}
-          />
-        {/key}
+        <!-- FL-1969: Workflows became Automations, a page of its own; an old link goes on with what it carried. -->
+        <section class="moved" aria-labelledby="workflows-moved">
+          <h2 id="workflows-moved">{$t('automation_moved_title')}</h2>
+          <p>{$t('automation_moved_body')}</p>
+          <Button
+            variant="primary"
+            onclick={() => goto(Route.automations(automationParamsFromWorkflows(page.url.searchParams)))}
+          >
+            {$t('automation_moved_open')}
+          </Button>
+        </section>
       {:else if data.tool === 'downloads'}<MobileApps />
       {:else if data.tool === 'phones'}<Phones />
       {:else if data.tool === 'icloud' && reviewConnection}
@@ -222,6 +218,24 @@
   }
   .tool {
     min-width: 0;
+  }
+  .moved {
+    display: grid;
+    justify-items: start;
+    gap: var(--fl-space-3);
+    max-width: 640px;
+    padding: var(--fl-space-5);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    background: var(--fl-panel);
+  }
+  .moved h2 {
+    margin: 0;
+    font-size: var(--fl-font-headline);
+  }
+  .moved p {
+    margin: 0;
+    color: var(--fl-muted);
   }
   .tool-loading {
     display: grid;

@@ -905,10 +905,7 @@
         detail={$t('library_care_tool_workflows_description')}
       >
         {#snippet action()}
-          <Button
-            label={openLabel('library_care_tool_workflows')}
-            onclick={() => goto(utilitiesUrl('workflows', { from: 'care' }))}
-          >
+          <Button label={openLabel('library_care_tool_workflows')} onclick={() => goto(Route.automations())}>
             {$t('frameleaf_carehome_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden />
           </Button>
         {/snippet}

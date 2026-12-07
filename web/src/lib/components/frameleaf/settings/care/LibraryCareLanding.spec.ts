@@ -295,10 +295,10 @@ describe('Library care landing (FL-366)', () => {
     expect(await rows('Fix')).toEqual(['File checks', 'Things to fix', 'Fix locations', 'Place names']);
     expect(await rows('Tidy')).toEqual(['Duplicates', 'Tidy up', 'Album cleanup', 'Large files']);
     expect(await rows('Check')).toEqual(['Nothing lost', 'Search and recognition progress']);
-    expect(await rows('Automate')).toEqual(['Workflows']);
+    expect(await rows('Automate')).toEqual(['Automations']);
     expect(screen.queryByRole('region', { name: 'Tools' })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Open Workflows' }));
-    expect(goto).toHaveBeenLastCalledWith(expect.stringContaining('section=workflows'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Open Automations' }));
+    expect(goto).toHaveBeenLastCalledWith('/automations');
   });
 
   it("shows a member their own library, without the administrator's pages", async () => {
