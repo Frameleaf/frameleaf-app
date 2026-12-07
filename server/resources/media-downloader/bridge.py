@@ -118,7 +118,7 @@ class Extraction:
             for key, value in (
                 ("strategy", "with_replies"), ("replies", True if self.saves.get("replies") else "self"),
                 ("retweets", bool(self.saves.get("reposts"))),
-                ("quoted", False), ("text-tweets", False), ("unavailable", True),
+                ("quoted", False), ("text-tweets", False), ("unavailable", True), ("pinned", True),
             ):
                 gallery_config.set(("extractor", "twitter"), key, value)
         if authored_only and provider == "reddit":
@@ -489,11 +489,26 @@ def entry_details(entry, fields, section):
     if tags:
         entry["tags"] = tags
     board = fields.get("board") if isinstance(fields.get("board"), dict) else {}
-    playlist = identifier(fields.get("playlist_id") or board.get("id"))
-    title = bounded_text(fields.get("playlist_title") or board.get("name"), 512)
+    # A Facebook photo names the album ("set") it is in.
+    album = fields if entry["provider"] == "facebook" else {}
+    playlist = identifier(fields.get("playlist_id") or board.get("id") or album.get("set_id"))
+    title = bounded_text(fields.get("playlist_title") or board.get("name") or album.get("title"), 512)
     if playlist and title:
         entry["playlistId"] = playlist
         entry["playlistTitle"] = title
+        # FL-1966: the item's place in its list and the list's size, when the site says.
+        for key, value in (("playlistIndex", fields.get("playlist_index")),
+                           ("playlistCount", fields.get("playlist_count") or board.get("pin_count"))):
+            if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 1_000_000:
+                entry[key] = value
+    if entry["provider"] == "twitter":
+        # FL-1966: an account's own thread shares its first post's id; a reply to someone else is not a thread.
+        author = fields.get("author") if isinstance(fields.get("author"), dict) else {}
+        thread = identifier(fields.get("conversation_id") or None)
+        if thread and (thread == entry["postId"] or (fields.get("reply_to") and fields.get("reply_to") == author.get("name"))):
+            entry["threadId"] = thread
+        if fields.get("pinned") is True and not fields.get("retweet_id"):
+            entry["pinned"] = True
     duration = fields.get("duration")
     if isinstance(duration, (int, float)) and not isinstance(duration, bool) and 0 < duration < 10_000_000:
         entry["duration"] = round(float(duration), 3)
@@ -543,7 +558,7 @@ def gallery_entry(provider, source_url, media_url, fields):
         "creator": creator,
         "publishedAt": published_date(fields.get("date"), fields.get("createdAt"), fields.get("created_utc")),
         "kind": kind,
-    }, fields, SECTIONS.get(provider))
+    }, fields, SECTIONS.get(provider) or ("photo" if provider == "facebook" and kind == "image" else None))
 
 
 def youtube_provider(metadata):
@@ -588,7 +603,8 @@ def youtube_entry(info, source_url, parent=None, context=None):
     if http_url(info.get("thumbnail")):
         entry["thumbnailUrl"] = info["thumbnail"]
     # Only the enclosing playlist is trusted: yt-dlp also labels a channel's own uploads as a playlist.
-    fields = {**info, "playlist_id": None, "playlist_title": None, **(context or {})}
+    fields = {**info, "playlist_id": None, "playlist_title": None, "playlist_index": None, "playlist_count": None,
+              **(context or {})}
     return entry_details(entry, fields, youtube_section(info, page, (context or {}).get("section")))
 
 
@@ -636,8 +652,11 @@ def youtube_candidates(ydl, metadata, source_url, parent=None, depth=0, exact_so
             parent = identifier(metadata.get("id"))
             source_url = youtube_locator(metadata, source_url, exact_source) or http_url(metadata.get("webpage_url")) or source_url
         context = playlist_context(metadata, context)
-        for item in metadata.get("entries") or ():
-            yield from youtube_candidates(ydl, item, source_url, parent, depth + 1, exact_source=False, context=context)
+        # The playlist's own order: each item's place is counted here, not taken from the item.
+        listed = result_type == "playlist" and context.get("playlist_id") == identifier(metadata.get("id"))
+        for place, item in enumerate(metadata.get("entries") or (), 1):
+            placed = {**context, "playlist_index": place, "playlist_count": metadata.get("playlist_count")} if listed else context
+            yield from youtube_candidates(ydl, item, source_url, parent, depth + 1, exact_source=False, context=placed)
     elif metadata.get("ie_key") == "YoutubeTab":
         target = http_url(metadata.get("url"))
         if not target or urlsplit(target).hostname not in ("www.youtube.com", "youtube.com", "m.youtube.com") or not re.fullmatch(

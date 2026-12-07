@@ -92,10 +92,10 @@
     }
   };
 
-  const openItem = (opened: MediaCreatorItemResponse) => {
+  const openItem = (opened: MediaCreatorItemResponse, watch = false) => {
     creatorsStore.opened = opened;
     if (opened.creatorId === where.creator) {
-      view({ item: opened.assetId, watch: false });
+      view({ item: opened.assetId, watch });
     } else {
       void go({ creator: opened.creatorId, item: opened.assetId });
     }
@@ -148,6 +148,7 @@
           <CreatorPage
             {creator}
             section={where.section}
+            list={where.list}
             kind={where.kind}
             unwatched={where.unwatched}
             settings={where.settings}

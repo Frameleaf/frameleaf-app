@@ -68,6 +68,11 @@ export class AssetSourceTable {
   @Column({ type: 'jsonb', default: '[]' }) tags!: Generated<string[]>;
   @Column({ type: 'text', nullable: true }) playlistId!: string | null;
   @Column({ type: 'text', nullable: true }) playlistTitle!: string | null;
+  /** FL-1966: the item's place in its list and the list's size; the account's own thread; pinned by the account. */
+  @Column({ type: 'integer', nullable: true }) playlistIndex!: number | null;
+  @Column({ type: 'integer', nullable: true }) playlistCount!: number | null;
+  @Column({ type: 'text', nullable: true }) threadId!: string | null;
+  @Column({ type: 'boolean', default: false }) pinned!: Generated<boolean>;
   @Column({ type: 'double precision', nullable: true }) duration!: number | null;
   /** The site's own cover for a video, kept privately beside the owner's thumbnails. */
   @Column({ type: 'text', nullable: true }) posterPath!: string | null;

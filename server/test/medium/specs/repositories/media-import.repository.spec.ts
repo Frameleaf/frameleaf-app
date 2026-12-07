@@ -484,6 +484,8 @@ describe('Boards creators', () => {
           duration: 42,
           playlistId: 'list',
           playlistTitle: 'Joinery',
+          playlistIndex: 3,
+          playlistCount: 8,
         },
       })
       .where('id', '=', item.id)
@@ -531,10 +533,20 @@ describe('Boards creators', () => {
       tags: ['larch', 'x'.repeat(64)],
       duration: 42,
       playlistId: 'list',
+      playlistIndex: 3,
+      playlistCount: 8,
+      pinned: false,
       postId: entry.postId,
       subscribed: false,
       watched: null,
     });
+    // FL-1966: one list of the creator, and the post the account pins now
+    expect(await repo.creatorItems(auth.user.id, creator.id, page({ list: 'list' }))).toHaveLength(1);
+    expect(await repo.creatorItems(auth.user.id, creator.id, page({ list: 'another' }))).toHaveLength(0);
+    await repo.pinned(creator.id, entry.postId);
+    expect((await repo.creatorItems(auth.user.id, creator.id, page()))[0].pinned).toBe(true);
+    await repo.pinned(creator.id, null);
+    expect((await repo.creatorItems(auth.user.id, creator.id, page()))[0].pinned).toBe(false);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ section: 'video' }))).toHaveLength(0);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ q: 'LARCH' }))).toHaveLength(1);
     expect(await repo.creatorItems(auth.user.id, creator.id, page({ q: '100%' }))).toHaveLength(0);

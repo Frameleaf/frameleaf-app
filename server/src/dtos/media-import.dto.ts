@@ -102,6 +102,14 @@ export const MediaEntrySchema = z
     tags: z.array(z.string()),
     playlistId: z.string().nullable(),
     playlistTitle: z.string().nullable(),
+    playlistIndex: z.number().int().nullable().describe('Place in its playlist, from 1'),
+    playlistCount: z
+      .number()
+      .int()
+      .nullable()
+      .describe('How many items the playlist, board or album holds on the site'),
+    threadId: z.string().nullable().describe("Posts of the account's own thread share it"),
+    pinned: z.boolean().describe('The account pinned this post'),
     duration: z.number().meta({ format: 'double' }).nullable(),
     state: z
       .enum(['discovered', 'downloading', 'assembling', 'importing', 'saved', 'skipped', 'failed'])
@@ -334,6 +342,7 @@ export class MediaCreatorItemsQueryDto extends createZodDto(
   z.object({
     section: section.optional(),
     kind: itemKind.optional(),
+    list: z.string().trim().min(1).max(256).optional().describe('Only one playlist, board or album, in its own order'),
     unwatched: stringToBool.optional().describe('Only items not watched yet'),
     q: z.string().trim().max(200).optional().describe('Words to find in the title, text or tags'),
     sort: z.enum(['newest', 'oldest', 'longest']).meta({ id: 'MediaCreatorItemSort' }).default('newest'),
@@ -359,6 +368,14 @@ export const MediaCreatorItemSchema = z
     postId: z.string().nullable().describe('Attachments of one post share it'),
     playlistId: z.string().nullable(),
     playlistTitle: z.string().nullable(),
+    playlistIndex: z.number().int().nullable().describe('Place in its playlist, from 1'),
+    playlistCount: z
+      .number()
+      .int()
+      .nullable()
+      .describe('How many items the playlist, board or album holds on the site'),
+    threadId: z.string().nullable().describe("Posts of the account's own thread share it"),
+    pinned: z.boolean().describe('The account pinned this post'),
     pageUrl: z.string().nullable(),
     savedBy: z.enum(['subscription', 'download']).meta({ id: 'MediaSavedBy' }),
     hasPoster: z.boolean(),

@@ -405,13 +405,39 @@ describe('subscription options', () => {
     repository.withCapacity.mockImplementation(async (_row, _provider, action) => action());
     repository.subscription.mockResolvedValue(subscription);
     repository.discovered.mockResolvedValue(undefined);
+    repository.pinned.mockResolvedValue(undefined);
     repository.transition.mockResolvedValue(undefined);
     repository.finishSubscription.mockResolvedValue(undefined);
     repository.items.mockResolvedValue([]);
     downloader.enumerate.mockResolvedValue({ ...inspection, kind: 'feed', entries: [], ...enumerated });
     expect(await service.handleImport({ id: row.id })).toBe(JobStatus.Success);
-    return { options: downloader.enumerate.mock.calls[0][1]!, found: repository.discovered.mock.calls[0][1] };
+    return {
+      options: downloader.enumerate.mock.calls[0][1]!,
+      found: repository.discovered.mock.calls[0][1],
+      repository,
+    };
   };
+
+  it('keeps only the post an X account pins now marked as pinned (FL-1966)', async () => {
+    const mediaCreatorId = randomUUID();
+    const x = (values: object = {}) => subscriptionRow({ provider: 'twitter', mediaCreatorId, ...values });
+    const post = (postId: string, pinned?: boolean) => ({
+      ...inspection.entries[0],
+      provider: 'twitter',
+      postId,
+      pinned,
+    });
+    const top = { provider: 'twitter', entries: [post('100', true), post('101')] };
+    expect((await run(x(), top)).repository.pinned).toHaveBeenCalledWith(mediaCreatorId, '100');
+    // nothing pinned at the top any more: the earlier pin is cleared
+    expect((await run(x(), { provider: 'twitter', entries: [post('101')] })).repository.pinned).toHaveBeenCalledWith(
+      mediaCreatorId,
+      null,
+    );
+    // a page further down, or another site, says nothing about the pin
+    expect((await run(x({ historyComplete: true }), top)).repository.pinned).not.toHaveBeenCalled();
+    expect((await run(subscriptionRow({ mediaCreatorId }), {})).repository.pinned).not.toHaveBeenCalled();
+  });
 
   it('takes the latest few from the top with the chosen kinds, then counts that history as complete', async () => {
     const { options, found } = await run(subscriptionRow(), {
@@ -590,6 +616,10 @@ describe('creators', () => {
         postId: 'post',
         playlistId: null,
         playlistTitle: null,
+        playlistIndex: null,
+        playlistCount: null,
+        threadId: null,
+        pinned: false,
         pageUrl: 'https://www.youtube.com/shorts/one',
         posterPath: '/private/poster.jpg',
         captions: [

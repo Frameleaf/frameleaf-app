@@ -992,6 +992,18 @@ export class MediaImportRepository {
     if (shared || links) throw new BadRequestException('Choose a private parent collection');
   }
 
+  /** FL-1966: only the post an account pins now is pinned; `null` when it pins none. */
+  async pinned(mediaCreatorId: string, postId: string | null) {
+    await this.db
+      .updateTable('asset_source')
+      .set({ pinned: postId === null ? false : sql<boolean>`"postId" = ${postId}` })
+      .where('mediaCreatorId', '=', mediaCreatorId)
+      .where((eb) =>
+        postId === null ? eb('pinned', '=', true) : eb.or([eb('pinned', '=', true), eb('postId', '=', postId)]),
+      )
+      .execute();
+  }
+
   async creator(ownerId: string, id: string, db: Kysely<DB> = this.db) {
     const row = await db
       .selectFrom('media_creator')
@@ -1105,6 +1117,10 @@ export class MediaImportRepository {
       'source.postId',
       'source.playlistId',
       'source.playlistTitle',
+      'source.playlistIndex',
+      'source.playlistCount',
+      'source.threadId',
+      'source.pinned',
       'source.pageUrl',
       'source.posterPath',
       'source.captions',
@@ -1121,23 +1137,32 @@ export class MediaImportRepository {
     await this.creator(ownerId, id);
     const words = dto.q ? `%${dto.q.replaceAll(/[\\%_]/g, String.raw`\$&`)}%` : null;
     const published = sql<Date>`coalesce(source."publishedAt", source."createdAt")`;
-    return this.itemRows(ownerId)
-      .where('creator.id', '=', id)
-      .$if(!!dto.assetId, (qb) => qb.where('asset.id', '=', dto.assetId!))
-      .$if(!!dto.section, (qb) => qb.where('source.section', '=', dto.section!))
-      .$if(!!dto.kind, (qb) => qb.where('asset.type', '=', dto.kind!.toUpperCase() as AssetType))
-      .$if(!!dto.unwatched, (qb) => qb.where(sql<boolean>`coalesce(watch.watched, false) = false`))
-      .$if(!!words, (qb) =>
-        qb.where(
-          sql<boolean>`(source.title ilike ${words} or source."postText" ilike ${words} or source.tags::text ilike ${words})`,
-        ),
-      )
-      .$if(dto.sort === 'longest', (qb) => qb.orderBy('source.duration', (ob) => ob.desc().nullsLast()))
-      .orderBy(published, dto.sort === 'oldest' ? 'asc' : 'desc')
-      .orderBy('source.id')
-      .offset((dto.page - 1) * CREATOR_ITEMS_PAGE)
-      .limit(CREATOR_ITEMS_PAGE + 1)
-      .execute();
+    return (
+      this.itemRows(ownerId)
+        .where('creator.id', '=', id)
+        .$if(!!dto.assetId, (qb) => qb.where('asset.id', '=', dto.assetId!))
+        .$if(!!dto.section, (qb) => qb.where('source.section', '=', dto.section!))
+        .$if(!!dto.kind, (qb) => qb.where('asset.type', '=', dto.kind!.toUpperCase() as AssetType))
+        .$if(!!dto.unwatched, (qb) => qb.where(sql<boolean>`coalesce(watch.watched, false) = false`))
+        .$if(!!words, (qb) =>
+          qb.where(
+            sql<boolean>`(source.title ilike ${words} or source."postText" ilike ${words} or source.tags::text ilike ${words})`,
+          ),
+        )
+        // FL-1966: a list reads in its own order; the post an account pins leads its newest-first timeline.
+        .$if(!!dto.list, (qb) =>
+          qb.where('source.playlistId', '=', dto.list!).orderBy('source.playlistIndex', (ob) => ob.asc().nullsLast()),
+        )
+        .$if(dto.section === 'post' && !dto.kind && !dto.list && dto.sort === 'newest', (qb) =>
+          qb.orderBy('source.pinned', 'desc'),
+        )
+        .$if(dto.sort === 'longest', (qb) => qb.orderBy('source.duration', (ob) => ob.desc().nullsLast()))
+        .orderBy(published, dto.sort === 'oldest' ? 'asc' : 'desc')
+        .orderBy('source.id')
+        .offset((dto.page - 1) * CREATOR_ITEMS_PAGE)
+        .limit(CREATOR_ITEMS_PAGE + 1)
+        .execute()
+    );
   }
   /** The newest items saved since their creator was last opened, across every creator. */
   newItems(ownerId: string, limit: number) {

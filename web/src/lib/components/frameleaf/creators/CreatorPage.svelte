@@ -6,6 +6,7 @@
     MediaItemKind,
     MediaQuality,
     MediaReachMode,
+    MediaSection,
     MediaSubscriptionAction,
     updateMediaCreator,
     updateMediaSubscription,
@@ -20,11 +21,13 @@
     mdiAlertCircleOutline,
     mdiCheck,
     mdiCheckCircleOutline,
+    mdiChevronRight,
     mdiDownloadOutline,
     mdiEyeOffOutline,
     mdiMagnify,
     mdiPause,
     mdiPauseCircleOutline,
+    mdiPinOutline,
     mdiPlay,
     mdiPlayCircle,
     mdiRefresh,
@@ -41,6 +44,7 @@
   import { MEDIA_INTERVALS, type MediaInterval } from '$lib/components/frameleaf/media/boards-media';
   import {
     buildReach,
+    canWatch,
     CREATOR_PLATFORMS,
     CREATOR_SECTION_LABELS,
     creatorBannerUrl,
@@ -52,14 +56,19 @@
     defaultSaves,
     groupLists,
     groupPosts,
+    groupThreads,
+    listCount,
     mediaLength,
+    mixesKinds,
     platformName,
     postedDate,
     reachDate,
     savesFor,
     sectionRequest,
     watchedPercent,
+    type CreatorGroup,
     type CreatorKind,
+    type CreatorPost,
     type CreatorSectionId,
     type CreatorsLocation,
   } from '$lib/frameleaf/creators';
@@ -76,6 +85,7 @@
   let {
     creator,
     section,
+    list,
     kind,
     unwatched,
     settings,
@@ -85,12 +95,13 @@
   }: {
     creator: MediaCreatorResponseDto;
     section: string | null;
+    list: string | null;
     kind: CreatorKind;
     unwatched: boolean;
     settings: boolean;
     items?: MediaCreatorItemResponse[];
     onView: (change: Partial<CreatorsLocation>) => void;
-    onOpenItem: (item: MediaCreatorItemResponse) => void;
+    onOpenItem: (item: MediaCreatorItemResponse, watch?: boolean) => void;
   } = $props();
 
   const creatorId = $derived(creator.id);
@@ -106,10 +117,13 @@
   );
   const current = $derived(creatorSection(platform, section));
   const request = $derived(sectionRequest(platform, current));
-  const layout = $derived(request.layout);
-  const apiSection = $derived(request.section);
-  const apiKind = $derived(
-    request.kind ?? (kind === 'video' ? MediaItemKind.Video : kind === 'image' ? MediaItemKind.Image : undefined),
+  /** FL-1966: a list opened from its card is its own page; a playlist reads as a numbered list. */
+  const layout = $derived(list ? (platform === 'youtube' ? 'playlist' : 'pins') : request.layout);
+  const plain = $derived(!!list || layout === 'home');
+  const kinds = $derived(!plain && mixesKinds(platform, current));
+  const watchable = $derived(!plain && canWatch(current));
+  const chosenKind = $derived(
+    kind === 'video' ? MediaItemKind.Video : kind === 'image' ? MediaItemKind.Image : undefined,
   );
   const STATE_ICONS = {
     on: mdiCheckCircleOutline,
@@ -128,6 +142,18 @@
   let query = $state('');
   let search = $state('');
   let sort = $state(MediaCreatorItemSort.Newest);
+  /** What the Library is asked for: a filter the page does not show is not applied. */
+  const asked = $derived(
+    list
+      ? { list }
+      : {
+          section: request.section,
+          kind: request.kind ?? (kinds ? chosenKind : undefined),
+          unwatched: (watchable && unwatched) || undefined,
+          q: (!plain && search) || undefined,
+          sort: plain || (!watchable && sort === MediaCreatorItemSort.Longest) ? MediaCreatorItemSort.Newest : sort,
+        },
+  );
   let page = $state(1);
   let hasNextPage = $state(false);
   let loading = $state(true);
@@ -148,11 +174,7 @@
     try {
       const result = await getMediaCreatorItems({
         id: creatorId,
-        section: apiSection,
-        kind: apiKind,
-        unwatched: unwatched || undefined,
-        q: search || undefined,
-        sort,
+        ...asked,
         page: next,
       });
       if (version !== generation) {
@@ -176,7 +198,7 @@
 
   $effect(() => {
     // Everything the Library's query is made of; any change starts again from the first page.
-    void [creatorId, apiSection, apiKind, unwatched, search, sort];
+    void [creatorId, asked];
     untrack(() => {
       items = [];
       void load(1);
@@ -202,10 +224,68 @@
   });
 
   const isNew = (item: MediaCreatorItemResponse) => !!seenBefore && item.savedAt > seenBefore;
-  const filtered = $derived(kind !== 'all' || unwatched || !!search);
-  const posts = $derived(layout === 'timeline' ? groupPosts(items) : []);
-  const groups = $derived(layout === 'groups' ? groupLists(items) : []);
+  const filtered = $derived(!!asked.kind !== !!request.kind || !!asked.unwatched || !!asked.q);
+  const threads = $derived(layout === 'timeline' ? groupThreads(groupPosts(items)) : []);
+  /** Playlists and boards as cards; a page's photo albums as cards above its photos. */
+  const groups = $derived(
+    layout === 'groups' || layout === 'home' || (current === 'photos' && !list && !filtered) ? groupLists(items) : [],
+  );
   const portrait = $derived(layout === 'shorts');
+  const count = $derived(listCount(platform));
+
+  /* ---- Home: what to watch next, then the newest of each kind ---- */
+  const SHELF = 8;
+  const shelves = $derived(
+    layout === 'home'
+      ? (
+          [
+            [
+              'frameleaf_creators_carry_on_watching',
+              null,
+              items.filter((item) => watchedPercent(item) > 0 && watchedPercent(item) < 100),
+            ],
+            ['frameleaf_creators_new_heading', null, items.filter((item) => isNew(item) && watchedPercent(item) === 0)],
+            ['frameleaf_creators_latest_videos', 'videos', items.filter((item) => item.section === MediaSection.Video)],
+            [
+              'frameleaf_creators_section_shorts',
+              'shorts',
+              items.filter((item) => item.section === MediaSection.Short),
+            ],
+          ] satisfies [Translations, CreatorSectionId | null, MediaCreatorItemResponse[]][]
+        ).filter((shelf) => shelf[2].length > 0)
+      : [],
+  );
+
+  /* ---- one playlist, board or album ---- */
+  const listTitle = $derived(list ? (items[0]?.playlistTitle ?? '') : '');
+  const listTotal = $derived(Math.max(0, ...items.map((item) => item.playlistCount ?? 0)));
+  const watchedCount = $derived(items.filter((item) => watchedPercent(item) >= 100).length);
+  /** The first video not watched to the end: where the playlist carries on. */
+  const upNext = $derived(layout === 'playlist' ? items.findIndex((item) => watchedPercent(item) < 100) : -1);
+  const place = (item: MediaCreatorItemResponse, index: number) => item.playlistIndex ?? index + 1;
+  const listLine = $derived.by(() => {
+    const parts: string[] = [];
+    if (hasNextPage) {
+      if (listTotal > 0) {
+        parts.push($t(count, { values: { count: listTotal } }));
+      }
+    } else {
+      parts.push(
+        listTotal > items.length
+          ? $t('frameleaf_creators_list_saved_so_far', {
+              values: { saved: items.length, total: $t(count, { values: { count: listTotal } }) },
+            })
+          : $t(count, { values: { count: items.length } }),
+      );
+    }
+    if (layout === 'playlist') {
+      if (!hasNextPage) {
+        parts.push($t('frameleaf_creators_list_watched', { values: { count: watchedCount } }));
+      }
+      parts.push($t('frameleaf_creators_list_order'));
+    }
+    return parts.join(' · ');
+  });
   const asPins = $derived(
     layout === 'pins' || layout === 'media' || (layout === 'mixed' && items[0]?.kind === MediaItemKind.Image),
   );
@@ -334,8 +414,8 @@
     }
   };
 
-  const openGroup = () =>
-    onView({ section: (platform === 'pinterest' ? 'pins' : 'videos') satisfies CreatorSectionId });
+  const openGroup = (group: CreatorGroup) =>
+    onView({ section: (layout === 'home' ? 'playlists' : current) satisfies CreatorSectionId, list: group.id });
 </script>
 
 {#snippet watched(percent: number)}
@@ -364,6 +444,76 @@
       {#if label}<strong>{label}</strong>{/if}
     </button>
   </li>
+{/snippet}
+
+{#snippet videoTile(item: MediaCreatorItemResponse, short: boolean)}
+  {@const percent = watchedPercent(item)}
+  {@const length = mediaLength(item.duration)}
+  <li class="cr-video" class:short>
+    <button
+      type="button"
+      onclick={() => onOpenItem(item)}
+      aria-label={item.title || $t(`frameleaf_creators_kind_${item.kind}`)}
+    >
+      <span class="cr-thumb">
+        <img src={creatorItemImage(item)} alt="" loading="lazy" />
+        {#if length}<span class="cr-length">{length}</span>{/if}
+        {#if isNew(item)}<span class="cr-new">{$t('frameleaf_creators_new')}</span>{/if}
+        {#if percent < 100}{@render watched(percent)}{/if}
+      </span>
+      <strong>{item.title || $t(`frameleaf_creators_kind_${item.kind}`)}</strong>
+      <small>
+        {postedDate(item.publishedAt ?? item.savedAt, $locale)}{#if percent >= 100}{@render watched(100)}{/if}
+      </small>
+    </button>
+  </li>
+{/snippet}
+
+{#snippet groupCards()}
+  <ul class="cr-boards">
+    {#each groups as group (group.id)}
+      <li class="cr-board">
+        <button type="button" onclick={() => openGroup(group)}>
+          <span class="cr-covers">
+            {#each group.items.slice(0, 4) as cover (cover.assetId)}
+              <img src={creatorItemImage(cover)} alt="" loading="lazy" />
+            {/each}
+          </span>
+          <strong>{group.title}</strong>
+          {#if !hasNextPage}
+            <small>{$t(count, { values: { count: group.items.length } })}</small>
+          {/if}
+        </button>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#snippet postBody(post: CreatorPost)}
+  <p class="cr-post-text cr-pre">{post.first.description || post.first.title}</p>
+  {#if post.first.tags.length > 0}
+    <p class="cr-tags">
+      {#each post.first.tags as tag (tag)}<span>#{tag}</span>{/each}
+    </p>
+  {/if}
+  <div class="cr-post-media" data-count={Math.min(post.media.length, 3)}>
+    {#each post.media as item (item.assetId)}
+      {@const length = mediaLength(item.duration)}
+      <button
+        type="button"
+        onclick={() => onOpenItem(item)}
+        aria-label={$t(
+          item.kind === MediaItemKind.Image ? 'frameleaf_creators_open_picture' : 'frameleaf_creators_play_video',
+        )}
+      >
+        <img src={creatorItemImage(item)} alt="" loading="lazy" />
+        {#if item.kind !== MediaItemKind.Image}
+          <Icon icon={mdiPlayCircle} size="36" aria-hidden={true} class="cr-play" />
+          {#if length}<span class="cr-length">{length}</span>{/if}
+        {/if}
+      </button>
+    {/each}
+  </div>
 {/snippet}
 
 <header class="cr-channel" class:plain={!creator.hasBanner}>
@@ -468,147 +618,190 @@
   {/if}
   <nav class="cr-tabs" aria-label={$t('frameleaf_creators_sections', { values: { name: creator.name } })}>
     {#each CREATOR_PLATFORMS[platform].sections as id (id)}
-      <button type="button" aria-current={current === id ? 'page' : undefined} onclick={() => onView({ section: id })}>
+      <button
+        type="button"
+        aria-current={current === id ? 'page' : undefined}
+        onclick={() => onView({ section: id, list: null })}
+      >
         {$t(CREATOR_SECTION_LABELS[id])}
       </button>
     {/each}
   </nav>
 </header>
 
-<div class="cr-filters" role="toolbar" aria-label={$t('frameleaf_creators_filters')}>
-  <div class="cr-chips" role="group" aria-label={$t('frameleaf_creators_kind')}>
-    {#each KINDS as [id, label] (id)}
-      <button type="button" class="cr-chip" aria-pressed={kind === id} onclick={() => onView({ kind: id })}>
-        {$t(label)}
+<!-- FL-1966: filters fit the tab; Home and an opened list have none. -->
+{#if !plain}
+  <div class="cr-filters" role="toolbar" aria-label={$t('frameleaf_creators_filters')}>
+    {#if kinds}
+      <div class="cr-chips" role="group" aria-label={$t('frameleaf_creators_kind')}>
+        {#each KINDS as [id, label] (id)}
+          <button type="button" class="cr-chip" aria-pressed={kind === id} onclick={() => onView({ kind: id })}>
+            {$t(label)}
+          </button>
+        {/each}
+      </div>
+    {/if}
+    {#if watchable}
+      <button type="button" class="cr-chip" aria-pressed={unwatched} onclick={() => onView({ unwatched: !unwatched })}>
+        <Icon icon={mdiEyeOffOutline} size="16" aria-hidden={true} />
+        {$t('frameleaf_creators_not_watched')}
       </button>
-    {/each}
+    {/if}
+    <span class="cr-spacer"></span>
+    <label class="cr-sort">
+      <span class="sr-only">{$t('frameleaf_creators_sort')}</span>
+      <select bind:value={sort}>
+        {#each SORTS.filter((value) => watchable || value !== MediaCreatorItemSort.Longest) as value (value)}
+          <option {value}>{$t(`frameleaf_creators_sort_${value}`)}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="cr-search">
+      <Icon icon={mdiMagnify} size="16" aria-hidden={true} />
+      <input
+        type="search"
+        placeholder={$t('frameleaf_creators_search', { values: { name: creator.name } })}
+        aria-label={$t('frameleaf_creators_search', { values: { name: creator.name } })}
+        bind:value={query}
+        oninput={() => applySearch(query)}
+      />
+    </label>
   </div>
-  <button type="button" class="cr-chip" aria-pressed={unwatched} onclick={() => onView({ unwatched: !unwatched })}>
-    <Icon icon={mdiEyeOffOutline} size="16" aria-hidden={true} />
-    {$t('frameleaf_creators_not_watched')}
-  </button>
-  <span class="cr-spacer"></span>
-  <label class="cr-sort">
-    <span class="sr-only">{$t('frameleaf_creators_sort')}</span>
-    <select bind:value={sort}>
-      {#each SORTS as value (value)}
-        <option {value}>{$t(`frameleaf_creators_sort_${value}`)}</option>
-      {/each}
-    </select>
-  </label>
-  <label class="cr-search">
-    <Icon icon={mdiMagnify} size="16" aria-hidden={true} />
-    <input
-      type="search"
-      placeholder={$t('frameleaf_creators_search', { values: { name: creator.name } })}
-      aria-label={$t('frameleaf_creators_search', { values: { name: creator.name } })}
-      bind:value={query}
-      oninput={() => applySearch(query)}
-    />
-  </label>
-</div>
+{/if}
 
 <div class="cr-scroll">
+  {#if list}
+    <header class="cr-list-head">
+      <div>
+        <nav class="cr-path" aria-label={$t('frameleaf_creators_path')}>
+          <button type="button" onclick={() => onView({ list: null })}>{$t(CREATOR_SECTION_LABELS[current])}</button>
+          <Icon icon={mdiChevronRight} size="16" aria-hidden={true} />
+          <span aria-current="page">{listTitle}</span>
+        </nav>
+        <h2>{listTitle}</h2>
+        {#if items.length > 0}<p>{listLine}</p>{/if}
+      </div>
+      {#if layout === 'playlist' && items.length > 0}
+        <Button variant="primary" onclick={() => onOpenItem(items[Math.max(upNext, 0)], true)}>
+          <Icon icon={mdiPlay} size="18" aria-hidden={true} />
+          {upNext > 0
+            ? $t('frameleaf_creators_list_carry_on', { values: { number: place(items[upNext], upNext) } })
+            : $t(upNext < 0 ? 'frameleaf_creators_list_play_again' : 'frameleaf_creators_list_play')}
+        </Button>
+      {/if}
+    </header>
+  {/if}
   {#if failed && items.length === 0}
     <InlineError compact message={$t('frameleaf_creators_load_error')} onRetry={() => load(1)} />
   {:else if items.length === 0 && loading}
     <GridSkeleton tiles={8} />
   {:else if items.length === 0 || (layout === 'groups' && groups.length === 0)}
     <EmptyRow title={$t(filtered ? 'frameleaf_creators_no_match' : 'frameleaf_creators_nothing_saved')} />
+  {:else if layout === 'home' && shelves.length + groups.length > 0}
+    {#each shelves as [title, to, found] (title)}
+      <section class="cr-shelf" aria-label={$t(title)}>
+        <div class="cr-section-head">
+          <h2>{$t(title)}</h2>
+          {#if to}
+            <button type="button" class="cr-see-all" onclick={() => onView({ section: to })}>
+              {$t('frameleaf_creators_see_all')}
+            </button>
+          {/if}
+        </div>
+        <ul class="cr-videos" class:shorts={to === 'shorts'}>
+          {#each found.slice(0, SHELF) as item (item.assetId)}{@render videoTile(item, to === 'shorts')}{/each}
+        </ul>
+      </section>
+    {/each}
+    {#if groups.length > 0}
+      <section class="cr-shelf" aria-label={$t('frameleaf_creators_section_playlists')}>
+        <div class="cr-section-head">
+          <h2>{$t('frameleaf_creators_section_playlists')}</h2>
+          <button type="button" class="cr-see-all" onclick={() => onView({ section: 'playlists' })}>
+            {$t('frameleaf_creators_see_all')}
+          </button>
+        </div>
+        {@render groupCards()}
+      </section>
+    {/if}
+  {:else if layout === 'playlist'}
+    <ol class="cr-playlist">
+      {#each items as item, index (item.assetId)}
+        {@const percent = watchedPercent(item)}
+        {@const length = mediaLength(item.duration)}
+        <li class:next={index === upNext}>
+          <button type="button" onclick={() => onOpenItem(item)}>
+            <span class="cr-playlist-number">{place(item, index)}</span>
+            <span class="cr-thumb">
+              <img src={creatorItemImage(item)} alt="" loading="lazy" />
+              {#if length}<span class="cr-length">{length}</span>{/if}
+              {#if percent < 100}{@render watched(percent)}{/if}
+            </span>
+            <span class="cr-playlist-name">
+              <strong>{item.title || $t(`frameleaf_creators_kind_${item.kind}`)}</strong>
+              <small>
+                {postedDate(item.publishedAt ?? item.savedAt, $locale)}
+                {#if percent >= 100}{@render watched(100)}{/if}
+                {#if index === upNext}<em>{$t('frameleaf_creators_up_next')}</em>{/if}
+              </small>
+            </span>
+          </button>
+        </li>
+      {/each}
+    </ol>
   {:else if layout === 'timeline'}
     <ul class="cr-timeline">
-      {#each posts as post (post.id)}
+      {#each threads as { head, rest } (head.id)}
         <li class="cr-post">
           <CreatorAvatar {creator} size={36} />
           <div>
+            {#if head.first.pinned}
+              <p class="cr-post-note">
+                <Icon icon={mdiPinOutline} size="16" aria-hidden={true} />
+                {$t('frameleaf_creators_pinned_by', { values: { name: creator.name } })}
+              </p>
+            {/if}
             <p class="cr-post-head">
               <strong>{creator.name}</strong>
               {#if creator.handle}<span>{creator.handle}</span>{/if}
-              <span>· {postedDate(post.first.publishedAt ?? post.first.savedAt, $locale)}</span>
+              <span>· {postedDate(head.first.publishedAt ?? head.first.savedAt, $locale)}</span>
             </p>
-            <p class="cr-post-text cr-pre">{post.first.description || post.first.title}</p>
-            {#if post.first.tags.length > 0}
-              <p class="cr-tags">
-                {#each post.first.tags as tag (tag)}<span>#{tag}</span>{/each}
-              </p>
+            {@render postBody(head)}
+            {#if rest.length > 0}
+              <ol
+                class="cr-thread"
+                aria-label={$t('frameleaf_creators_thread_label', { values: { count: rest.length + 1 } })}
+              >
+                {#each rest as post, index (post.id)}
+                  <li>
+                    <span class="cr-thread-count">
+                      {$t('frameleaf_creators_thread_place', { values: { number: index + 2, total: rest.length + 1 } })}
+                    </span>
+                    {@render postBody(post)}
+                  </li>
+                {/each}
+              </ol>
             {/if}
-            <div class="cr-post-media" data-count={Math.min(post.media.length, 3)}>
-              {#each post.media as item (item.assetId)}
-                {@const length = mediaLength(item.duration)}
-                <button
-                  type="button"
-                  onclick={() => onOpenItem(item)}
-                  aria-label={$t(
-                    item.kind === MediaItemKind.Image
-                      ? 'frameleaf_creators_open_picture'
-                      : 'frameleaf_creators_play_video',
-                  )}
-                >
-                  <img src={creatorItemImage(item)} alt="" loading="lazy" />
-                  {#if item.kind !== MediaItemKind.Image}
-                    <Icon icon={mdiPlayCircle} size="36" aria-hidden={true} class="cr-play" />
-                    {#if length}<span class="cr-length">{length}</span>{/if}
-                  {/if}
-                </button>
-              {/each}
-            </div>
           </div>
         </li>
       {/each}
     </ul>
   {:else if layout === 'groups'}
-    <ul class="cr-boards">
-      {#each groups as group (group.id)}
-        <li class="cr-board">
-          <button type="button" onclick={openGroup}>
-            <span class="cr-covers">
-              {#each group.items.slice(0, 4) as cover (cover.assetId)}
-                <img src={creatorItemImage(cover)} alt="" loading="lazy" />
-              {/each}
-            </span>
-            <strong>{group.title}</strong>
-            {#if !hasNextPage}
-              <small>
-                {$t(platform === 'pinterest' ? 'frameleaf_creators_count_pins' : 'frameleaf_creators_count_videos', {
-                  values: { count: group.items.length },
-                })}
-              </small>
-            {/if}
-          </button>
-        </li>
-      {/each}
-    </ul>
+    {@render groupCards()}
   {:else if asPins}
+    {#if groups.length > 0}
+      {@render groupCards()}
+      <div class="cr-section-head cr-shelf"><h2>{$t('frameleaf_creators_all_photos')}</h2></div>
+    {/if}
     <ul class="cr-pins">
       {#each items as item (item.assetId)}{@render pinTile(item)}{/each}
     </ul>
   {:else}
     <ul class="cr-videos" class:shorts={portrait}>
-      {#each items as item (item.assetId)}
-        {@const percent = watchedPercent(item)}
-        {@const length = mediaLength(item.duration)}
-        <li class="cr-video" class:short={portrait}>
-          <button
-            type="button"
-            onclick={() => onOpenItem(item)}
-            aria-label={item.title || $t(`frameleaf_creators_kind_${item.kind}`)}
-          >
-            <span class="cr-thumb">
-              <img src={creatorItemImage(item)} alt="" loading="lazy" />
-              {#if length}<span class="cr-length">{length}</span>{/if}
-              {#if isNew(item)}<span class="cr-new">{$t('frameleaf_creators_new')}</span>{/if}
-              {#if percent < 100}{@render watched(percent)}{/if}
-            </span>
-            <strong>{item.title || $t(`frameleaf_creators_kind_${item.kind}`)}</strong>
-            <small>
-              {postedDate(item.publishedAt ?? item.savedAt, $locale)}{#if percent >= 100}{@render watched(100)}{/if}
-            </small>
-          </button>
-        </li>
-      {/each}
+      {#each items as item (item.assetId)}{@render videoTile(item, portrait)}{/each}
     </ul>
   {/if}
-  {#if items.length > 0}
+  {#if items.length > 0 && layout !== 'home'}
     {#if failed}
       <InlineError compact message={$t('frameleaf_creators_load_error')} onRetry={() => load(page + 1)} />
     {:else if hasNextPage}

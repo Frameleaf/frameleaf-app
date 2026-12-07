@@ -196,6 +196,46 @@ class BridgeTests(unittest.TestCase):
         (uploaded,) = items(id="UCfixture", title="Fixture - Videos", channel_id="UCfixture")
         self.assertNotIn("playlistId", uploaded)
 
+    def test_a_list_keeps_its_order_and_size(self):
+        # FL-1966: a playlist's order is counted from the playlist itself, never taken from an item
+        entries = list(youtube_candidates(None, {"_type": "playlist", "id": "PLfixture", "title": "Joinery", "playlist_count": 9, "entries": [
+            {"_type": "url", "id": name, "ie_key": "Youtube", "url": f"https://www.youtube.com/watch?v={name}", "playlist_index": 77}
+            for name in ("one", "two")
+        ]}, "https://www.youtube.com/playlist?list=PLfixture"))
+        self.assertEqual([(entry["playlistIndex"], entry["playlistCount"]) for entry in entries], [(1, 9), (2, 9)])
+        (uploaded,) = youtube_candidates(None, {"_type": "playlist", "id": "UCfixture", "title": "Videos", "channel_id": "UCfixture", "entries": [
+            {"_type": "url", "id": "one", "ie_key": "Youtube", "url": "https://www.youtube.com/watch?v=one", "playlist_index": 1},
+        ]}, "https://www.youtube.com/@fixture/videos")
+        self.assertFalse({"playlistIndex", "playlistCount"} & uploaded.keys())
+        pin = gallery_entry("pinterest", "https://fixture.invalid/pin", "https://cdn.fixture.invalid/a.jpg",
+                            {"extension": "jpg", "id": 1, "board": {"id": 42, "name": "Mountain rooms", "pin_count": 84}})
+        self.assertEqual((pin["playlistCount"], "playlistIndex" in pin), (84, False))
+
+    def test_a_facebook_photo_is_filed_under_photos_in_its_album(self):
+        fields = {"extension": "jpg", "id": "10", "set_id": "a.123", "title": "The Loft"}
+        photo = gallery_entry("facebook", "https://www.facebook.com/fixture/photos", "https://cdn.fixture.invalid/a.jpg", fields)
+        self.assertEqual((photo["section"], photo["playlistId"], photo["playlistTitle"]), ("photo", "a.123", "The Loft"))
+        video = gallery_entry("facebook", "https://www.facebook.com/fixture/videos/1", "https://cdn.fixture.invalid/a.mp4", {**fields, "extension": "mp4"})
+        self.assertNotIn("section", video)
+        # another site's `set_id` is not an album
+        self.assertNotIn("playlistId", gallery_entry("fixture", "https://fixture.invalid/a", "https://cdn.fixture.invalid/a.jpg", fields))
+
+    def test_an_x_thread_and_pinned_post_are_marked(self):
+        def post(**fields):
+            return gallery_entry("twitter", "https://x.com/fixture/timeline", "https://cdn.fixture.invalid/a.jpg",
+                                 {"extension": "jpg", "author": {"id": 7, "name": "fixture"}, **fields})
+
+        first = post(tweet_id=100, conversation_id=100, pinned=True)
+        self.assertEqual((first["threadId"], first["pinned"]), ("100", True))
+        follow_up = post(tweet_id=101, conversation_id=100, reply_to="fixture")
+        self.assertEqual((follow_up["threadId"], "pinned" in follow_up), ("100", False))
+        # a reply in someone else's conversation is not this account's thread; a pinned repost is not theirs
+        self.assertNotIn("threadId", post(tweet_id=102, conversation_id=5, reply_to="someone"))
+        self.assertNotIn("pinned", post(tweet_id=103, conversation_id=103, pinned=True, retweet_id=9))
+        self.assertFalse({"threadId", "pinned"} & gallery_entry(
+            "bluesky", "https://fixture.invalid/a", "https://cdn.fixture.invalid/a.jpg",
+            {"extension": "jpg", "post_id": "1", "conversation_id": 1, "pinned": True}).keys())
+
     def test_creator_profile_reports_only_account_fields(self):
         channel = {
             "channel_id": "UCfixture", "channel": "Fixture", "uploader_id": "@fixture", "description": "About the channel",

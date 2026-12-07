@@ -1450,3 +1450,124 @@
 .fl-creators .cr-under.cr-hidden {
   display: none;
 }
+
+/* FL-1966: a creator page that reads like its platform: Home shelves, list pages, pinned posts, threads. */
+.fl-creators .cr-shelf {
+  margin-top: var(--fl-space-6);
+}
+.fl-creators .cr-shelf:first-child {
+  margin-top: 0;
+}
+.fl-creators .cr-shelf .cr-videos {
+  grid-template-columns: repeat(auto-fill, 240px);
+}
+.fl-creators .cr-shelf .cr-videos.shorts {
+  grid-template-columns: repeat(auto-fill, 150px);
+}
+.fl-creators .cr-list-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--fl-space-4);
+  margin-bottom: var(--fl-space-6);
+}
+.fl-creators .cr-list-head h2 {
+  margin: 0;
+}
+.fl-creators .cr-list-head p {
+  margin: var(--fl-space-1) 0 0;
+  color: var(--fl-muted);
+}
+.fl-creators .cr-path {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-1);
+  margin-bottom: var(--fl-space-2);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-callout);
+}
+.fl-creators .cr-see-all,
+.fl-creators .cr-path button {
+  color: var(--fl-accent);
+}
+.fl-creators :is(.cr-see-all, .cr-path button):hover {
+  text-decoration: underline;
+}
+.fl-creators :is(.cr-playlist, .cr-thread) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.fl-creators .cr-playlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-2);
+  max-width: 760px;
+}
+.fl-creators .cr-playlist button {
+  display: grid;
+  grid-template-columns: 24px 168px 1fr; /* fl-tokens-allow: the number and thumbnail columns */
+  align-items: center;
+  gap: var(--fl-space-4);
+  width: 100%;
+  padding: var(--fl-space-2) var(--fl-space-4) var(--fl-space-2) var(--fl-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--fl-radius-card);
+  text-align: start;
+}
+.fl-creators .cr-playlist button:hover,
+.fl-creators .cr-playlist .next button {
+  border-color: var(--fl-border);
+  background: var(--fl-panel);
+}
+.fl-creators .cr-playlist-number {
+  color: var(--fl-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.fl-creators .cr-playlist-name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fl-creators .cr-playlist-name strong {
+  font-weight: 500;
+}
+.fl-creators .cr-playlist-name small {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--fl-space-2);
+  color: var(--fl-muted);
+}
+.fl-creators .cr-playlist-name em {
+  color: var(--fl-accent);
+  font-style: normal;
+}
+.fl-creators .cr-post-note {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-1);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-callout);
+}
+.fl-creators .cr-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-3);
+  margin-top: var(--fl-space-1);
+  padding-inline-start: var(--fl-space-4);
+  border-inline-start: 2px solid var(--fl-border);
+}
+.fl-creators .cr-thread li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-2);
+}
+.fl-creators .cr-thread-count {
+  color: var(--fl-muted);
+  font-size: var(--fl-font-callout);
+}

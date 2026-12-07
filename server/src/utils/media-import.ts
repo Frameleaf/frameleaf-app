@@ -15,6 +15,9 @@ export function mediaEntryDetails(entry: Partial<MediaDownloadEntry>) {
     typeof value === 'string' && value.trim() ? value.trim().slice(0, limit) : null;
   const playlistId = text(entry.playlistId, 256);
   const playlistTitle = text(entry.playlistTitle, 512);
+  const listed = !!playlistId && !!playlistTitle;
+  const count = (value: unknown) =>
+    listed && typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value < 1_000_000 ? value : null;
   return {
     section: MEDIA_SECTIONS.find((section) => section === entry.section) ?? null,
     tags: Array.isArray(entry.tags)
@@ -22,6 +25,10 @@ export function mediaEntryDetails(entry: Partial<MediaDownloadEntry>) {
       : [],
     playlistId: playlistId && playlistTitle ? playlistId : null,
     playlistTitle: playlistId && playlistTitle ? playlistTitle : null,
+    playlistIndex: count(entry.playlistIndex),
+    playlistCount: count(entry.playlistCount),
+    threadId: text(entry.threadId, 256),
+    pinned: entry.pinned === true,
     duration:
       typeof entry.duration === 'number' && Number.isFinite(entry.duration) && entry.duration > 0
         ? entry.duration

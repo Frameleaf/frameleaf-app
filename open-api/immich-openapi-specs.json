@@ -42028,6 +42028,17 @@
             }
           },
           {
+            "name": "list",
+            "required": false,
+            "in": "query",
+            "description": "Only one playlist, board or album, in its own order",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
             "name": "page",
             "required": false,
             "in": "query",
@@ -136001,9 +136012,27 @@
             "nullable": true,
             "type": "string"
           },
+          "pinned": {
+            "description": "The account pinned this post",
+            "type": "boolean"
+          },
+          "playlistCount": {
+            "description": "How many items the playlist, board or album holds on the site",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
           "playlistId": {
             "nullable": true,
             "type": "string"
+          },
+          "playlistIndex": {
+            "description": "Place in its playlist, from 1",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
           },
           "playlistTitle": {
             "nullable": true,
@@ -136044,6 +136073,11 @@
             },
             "type": "array"
           },
+          "threadId": {
+            "description": "Posts of the account's own thread share it",
+            "nullable": true,
+            "type": "string"
+          },
           "title": {
             "type": "string"
           },
@@ -136061,7 +136095,10 @@
           "hasPoster",
           "kind",
           "pageUrl",
+          "pinned",
+          "playlistCount",
           "playlistId",
+          "playlistIndex",
           "playlistTitle",
           "position",
           "postId",
@@ -136070,6 +136107,7 @@
           "savedBy",
           "section",
           "tags",
+          "threadId",
           "title",
           "watched"
         ],
@@ -137585,9 +137623,27 @@
           "pageUrl": {
             "type": "string"
           },
+          "pinned": {
+            "description": "The account pinned this post",
+            "type": "boolean"
+          },
+          "playlistCount": {
+            "description": "How many items the playlist, board or album holds on the site",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
           "playlistId": {
             "nullable": true,
             "type": "string"
+          },
+          "playlistIndex": {
+            "description": "Place in its playlist, from 1",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
           },
           "playlistTitle": {
             "nullable": true,
@@ -137620,6 +137676,11 @@
             },
             "type": "array"
           },
+          "threadId": {
+            "description": "Posts of the account's own thread share it",
+            "nullable": true,
+            "type": "string"
+          },
           "title": {
             "type": "string"
           }
@@ -137636,7 +137697,10 @@
           "id",
           "kind",
           "pageUrl",
+          "pinned",
+          "playlistCount",
           "playlistId",
+          "playlistIndex",
           "playlistTitle",
           "postId",
           "provider",
@@ -137644,6 +137708,7 @@
           "section",
           "state",
           "tags",
+          "threadId",
           "title"
         ],
         "type": "object"
