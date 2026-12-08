@@ -34,6 +34,7 @@ import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
+import { StackService } from 'src/services/stack.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
@@ -396,6 +397,8 @@ export class WorkflowExecutionService extends BaseService {
 
     const albumService = BaseService.create(AlbumService, this);
     const tagService = BaseService.create(TagService, this);
+    const assetService = BaseService.create(AssetService, this);
+    const stackService = BaseService.create(StackService, this);
 
     const searchAlbums = this.wrap<[dto: GetAlbumsDto]>((authDto, ctx, args) => albumService.getAll(authDto, ...args));
     const createAlbum = this.wrap<[dto: CreateAlbumDto]>((authDto, ctx, args) => albumService.create(authDto, ...args));
@@ -493,6 +496,22 @@ export class WorkflowExecutionService extends BaseService {
       tagService.bulkTagAssets(authDto, ...args),
     );
 
+    // FL-1971: the library basics actions
+    const removeAssetsFromAlbum = this.wrap<[id: string, dto: BulkIdsDto]>((authDto, ctx, args) =>
+      albumService.removeAssets(authDto, ...args),
+    );
+    const removeTagFromAssets = this.wrap<[id: string, dto: BulkIdsDto]>((authDto, ctx, args) =>
+      tagService.removeAssets(authDto, ...args),
+    );
+    // a step only ever moves photos to the Trash: whatever it sends, it can never delete them for good
+    const trashAssets = this.wrap<[dto: BulkIdsDto]>(async (authDto, ctx, [dto]) => {
+      await assetService.deleteAll(authDto, { ids: dto.ids, force: false });
+      return {};
+    });
+    const stackSimilar = this.wrap<[dto: { assetId: string; match?: 'time' | 'name'; seconds?: number }]>(
+      (authDto, ctx, [dto]) => stackService.stackSimilar(authDto, dto),
+    );
+
     const functions = {
       searchAlbums,
       createAlbum,
@@ -501,17 +520,15 @@ export class WorkflowExecutionService extends BaseService {
       addAssetsToAlbums,
       httpRequest,
       bulkTagAssets,
+      removeAssetsFromAlbum,
+      removeTagFromAssets,
+      trashAssets,
+      stackSimilar,
     };
 
-    const stubs: typeof functions = {
-      searchAlbums: dummy,
-      createAlbum: dummy,
-      addAssetsToAlbum: dummy,
-      albumAddAssets: dummy,
-      addAssetsToAlbums: dummy,
-      httpRequest: dummy,
-      bulkTagAssets: dummy,
-    };
+    const stubs: typeof functions = Object.fromEntries(
+      Object.keys(functions).map((name) => [name, dummy]),
+    ) as typeof functions;
 
     const plugins = await this.pluginRepository.getForLoad();
     for (const { id, name, version, wasmBytes, methods } of plugins) {

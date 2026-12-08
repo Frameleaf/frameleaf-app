@@ -660,6 +660,240 @@
           "path": "steps.0.config.url"
         }
       ]
+    },
+    {
+      "name": "bursts-stack",
+      "title": "Stack bursts and near copies",
+      "description": "Stacks new photos taken within 2 seconds of each other, so a burst shows as one",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetStack",
+          "config": {
+            "match": "time",
+            "seconds": 2
+          }
+        }
+      ],
+      "icon": "mdiLayersOutline",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          }
+        }
+      }
+    },
+    {
+      "name": "raw-jpeg",
+      "title": "Stack RAW and JPEG pairs",
+      "description": "Stacks a RAW file with the JPEG of the same name taken at the same moment",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetStack",
+          "config": {
+            "match": "name",
+            "seconds": 2
+          }
+        }
+      ],
+      "icon": "mdiFileImageOutline",
+      "categories": ["tidy", "work"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          }
+        }
+      }
+    },
+    {
+      "name": "dark-shots",
+      "title": "Trash pocket shots",
+      "description": "Moves new photos that are almost all black to the Trash, where you can still restore them",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetTrash",
+          "config": {}
+        }
+      ],
+      "icon": "mdiWeatherNight",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "technicalScore": {
+            "lt": 0.1
+          }
+        }
+      }
+    },
+    {
+      "name": "keep-out",
+      "title": "Keep someone out of Memories",
+      "description": "Archives new photos of a person you choose, so they stay out of the timeline and Memories",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiAccountOffOutline",
+      "categories": ["people"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "person",
+          "kind": "person",
+          "label": "Who to keep out",
+          "path": "source.filter.personIds.any"
+        }
+      ]
+    },
+    {
+      "name": "receipts",
+      "title": "Collect receipts and documents",
+      "description": "Adds new photos whose text mentions a total, receipt or invoice to an album called Paperwork, and archives them",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Paperwork",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiTextRecognition",
+      "categories": ["documents"],
+      "source": {
+        "filter": {
+          "ocr": {
+            "matches": "total receipt invoice"
+          }
+        }
+      }
+    },
+    {
+      "name": "wedding-cull",
+      "title": "First cull for weddings",
+      "description": "Tags and archives the weakest new photos in a Weddings folder, ready for you to review",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiRing",
+      "categories": ["work"],
+      "source": {
+        "filter": {
+          "originalPath": {
+            "like": "Weddings"
+          },
+          "technicalScore": {
+            "lt": 0.4
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag for rejects",
+          "path": "steps.0.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "copyright",
+      "title": "Add copyright to my camera's photos",
+      "description": "Writes your copyright line in the description of photos from a camera you choose",
+      "trigger": "AssetMetadataExtraction",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetSetDescription",
+          "config": {
+            "description": "",
+            "mode": "replace"
+          }
+        }
+      ],
+      "icon": "mdiCopyright",
+      "categories": ["work"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "camera",
+          "kind": "text",
+          "label": "Camera model, for example X-T5",
+          "path": "source.filter.model.like"
+        },
+        {
+          "key": "copyright",
+          "kind": "text",
+          "label": "Copyright line, for example © Taylor Studio",
+          "path": "steps.0.config.description"
+        }
+      ]
+    },
+    {
+      "name": "inbox-tidy",
+      "title": "Clear the Review tag once rated",
+      "description": "Takes a tag you choose off photos as soon as they are given 4 or 5 stars",
+      "trigger": "AssetChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetRemoveTags",
+          "config": {
+            "tags": []
+          }
+        }
+      ],
+      "icon": "mdiTagRemoveOutline",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "rating": {
+            "gte": 4
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to take off",
+          "path": "steps.0.config.tags"
+        }
+      ]
     }
   ],
   "methods": [
@@ -1142,6 +1376,137 @@
           }
         },
         "required": ["url"]
+      }
+    },
+    {
+      "name": "assetRemoveFromAlbums",
+      "title": "Remove from album",
+      "description": "Take the photo or video out of albums. It stays in your library",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "albumIds": {
+            "type": "string",
+            "title": "Albums",
+            "array": true,
+            "description": "The albums to take the photo or video out of",
+            "uiHint": {
+              "type": "AlbumId"
+            }
+          }
+        },
+        "required": ["albumIds"]
+      }
+    },
+    {
+      "name": "assetRemoveTags",
+      "title": "Remove tag",
+      "description": "Take tags off the photo or video",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "title": "Tags",
+            "description": "Tags to take off the photo or video",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "TagId"
+            }
+          }
+        },
+        "required": ["tags"]
+      }
+    },
+    {
+      "name": "assetSetRating",
+      "title": "Set rating",
+      "description": "Give the photo or video a star rating",
+      "types": ["AssetV1"],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "rating": {
+            "title": "Stars",
+            "description": "From 0 (no rating) to 5 stars",
+            "type": "number",
+            "default": 4,
+            "minimum": 0,
+            "maximum": 5
+          }
+        },
+        "required": ["rating"]
+      }
+    },
+    {
+      "name": "assetSetDescription",
+      "title": "Set description",
+      "description": "Write a description on the photo or video",
+      "types": ["AssetV1"],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "description": "The text to write",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Existing description",
+            "description": "What happens to a description the photo already has",
+            "type": "string",
+            "enum": ["replace", "append"],
+            "default": "replace",
+            "enumTitles": ["Replace it", "Add the new text after it"]
+          }
+        },
+        "required": ["description"]
+      }
+    },
+    {
+      "name": "assetStack",
+      "title": "Stack with similar",
+      "description": "Stack the photo with others taken at the same moment, such as a burst or a RAW and JPEG pair",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "match": {
+            "title": "Stack with",
+            "description": "Which photos the new one is stacked with",
+            "type": "string",
+            "enum": ["time", "name"],
+            "default": "time",
+            "enumTitles": [
+              "Anything taken at the same moment",
+              "Only files with the same name, such as a RAW and its JPEG"
+            ]
+          },
+          "seconds": {
+            "title": "Seconds apart",
+            "description": "How close together they were taken, up to 60 seconds",
+            "type": "number",
+            "default": 2,
+            "minimum": 0,
+            "maximum": 60
+          }
+        }
+      }
+    },
+    {
+      "name": "assetTrash",
+      "title": "Move to trash",
+      "description": "Move the photo or video to the Trash. It is never deleted for good, and you can restore it from the Trash",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {}
       }
     }
   ]

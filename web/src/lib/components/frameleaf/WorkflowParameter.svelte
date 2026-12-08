@@ -302,8 +302,8 @@
       {#if value !== undefined && !schema.enum.includes(value)}
         <option {value}>{$t('frameleaf_workflows.current_value', { values: { value: String(value) } })}</option>
       {/if}
-      {#each schema.enum as option (String(option))}
-        <option value={option}>{String(option)}</option>
+      {#each schema.enum as option, index (String(option))}
+        <option value={option}>{schema.enumTitles?.[index] ?? String(option)}</option>
       {/each}
     </select>
     {#if schema.description}<small>{schema.description}</small>{/if}

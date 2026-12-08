@@ -8,6 +8,7 @@ import {
   automationParts,
   availableTemplates,
   blanksAnswered,
+  changesLibraryPhotos,
   draftFromTemplate,
   filterTemplates,
   templateBlankLabel,
@@ -444,5 +445,20 @@ describe('draftFromTemplate', () => {
     });
     expect(blanksAnswered(text, { x: ' '.repeat(3) })).toBe(false);
     expect(blanksAnswered(text, { x: 'X-T5' })).toBe(true);
+  });
+});
+
+describe('changesLibraryPhotos (FL-1971)', () => {
+  const withTrash = [...methods, method('assetTrash', 'Move to trash'), method('assetSetRating', 'Set rating')];
+
+  it('counts moving to the Trash as a big change', () => {
+    expect(changesLibraryPhotos(draftWith(['core#assetTrash']), withTrash)).toBe(true);
+  });
+
+  it('does not count a rating as one, nor a Trash step that is off', () => {
+    expect(changesLibraryPhotos(draftWith(['core#assetSetRating']), withTrash)).toBe(false);
+    const off = draftWith(['core#assetTrash']);
+    off.steps[0].enabled = false;
+    expect(changesLibraryPhotos(off, withTrash)).toBe(false);
   });
 });

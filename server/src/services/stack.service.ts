@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { StackCreateDto, StackResponseDto, StackSearchDto, StackUpdateDto, mapStack } from 'src/dtos/stack.dto.js';
-import { Permission } from 'src/enum.js';
+import { AssetVisibility, Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { type HiddenContentQueryOptions, getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { type LockedVisibilityOptions, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
@@ -44,6 +44,52 @@ export class StackService extends BaseService {
     else await this.eventRepository.emit('StackCreate', { stackId: stack.id, userId: auth.user.id });
 
     return mapStack(stack, { auth });
+  }
+
+  /**
+   * FL-1971: the "Stack with similar" automation action. Stacks the photo with the owner's other photos
+   * taken within `seconds` of it (a burst) or, with `match: 'name'`, only those that also share its file
+   * name without the extension (a RAW and its JPEG). The photo taken first is on top. Locked photos are
+   * never pulled in, since a stack holding one goes Locked as a whole. With nothing to stack with, or when
+   * they are already one stack, nothing changes.
+   */
+  async stackSimilar(
+    auth: AuthDto,
+    { assetId, match = 'time', seconds = 2 }: { assetId: string; match?: 'time' | 'name'; seconds?: number },
+  ): Promise<{ stacked: number }> {
+    const [asset] = await this.assetRepository.getByIds([assetId]);
+    if (!asset || asset.ownerId !== auth.user.id || asset.deletedAt || asset.visibility === AssetVisibility.Locked) {
+      return { stacked: 0 };
+    }
+    const window = Math.min(Math.max(Number(seconds) || 0, 0), 60) * 1000;
+    const taken = new Date(asset.fileCreatedAt).getTime();
+    const baseName = (name: string) => name.replace(/\.[^.]*$/, '').toLowerCase();
+    const { items } = await this.searchRepository.searchMetadata(
+      { page: 1, size: 50 },
+      {
+        userIds: [auth.user.id],
+        takenAfter: new Date(taken - window),
+        takenBefore: new Date(taken + window),
+        withStacked: true,
+      },
+    );
+    const others = items.filter(
+      (item) =>
+        item.id !== asset.id &&
+        item.ownerId === auth.user.id &&
+        item.visibility !== AssetVisibility.Locked &&
+        !item.isLocked &&
+        (match !== 'name' || baseName(item.originalFileName) === baseName(asset.originalFileName)),
+    );
+    if (others.length === 0 || (asset.stackId && others.every((item) => item.stackId === asset.stackId))) {
+      return { stacked: 0 };
+    }
+    const assetIds = [asset, ...others]
+      .map((item) => ({ id: item.id, taken: new Date(item.fileCreatedAt).getTime() }))
+      .sort((a, b) => a.taken - b.taken)
+      .map(({ id }) => id);
+    await this.create(auth, { assetIds });
+    return { stacked: assetIds.length };
   }
 
   async get(auth: AuthDto, id: string): Promise<StackResponseDto> {

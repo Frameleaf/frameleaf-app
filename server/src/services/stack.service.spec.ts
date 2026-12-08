@@ -81,6 +81,68 @@ describe(StackService.name, () => {
     });
   });
 
+  describe('stackSimilar (FL-1971)', () => {
+    const at = (iso: string, extra: Record<string, unknown> = {}) => ({
+      id: newUuid(),
+      ownerId: authStub.user1.user.id,
+      fileCreatedAt: new Date(iso),
+      originalFileName: 'IMG_1.JPG',
+      visibility: AssetVisibility.Timeline,
+      isLocked: false,
+      stackId: null,
+      deletedAt: null,
+      ...extra,
+    });
+
+    beforeEach(() => {
+      vi.spyOn(sut, 'create').mockResolvedValue({} as never);
+    });
+
+    it('stacks a burst with the photo taken first on top, and leaves out Locked photos', async () => {
+      const photo = at('2026-01-01T10:00:01Z');
+      const earlier = at('2026-01-01T10:00:00Z');
+      const locked = at('2026-01-01T10:00:02Z', { visibility: AssetVisibility.Locked });
+      mocks.asset.getByIds.mockResolvedValue([photo] as never);
+      mocks.search.searchMetadata.mockResolvedValue({ items: [photo, earlier, locked], hasNextPage: false } as never);
+
+      await expect(sut.stackSimilar(authStub.user1, { assetId: photo.id, seconds: 2 })).resolves.toEqual({
+        stacked: 2,
+      });
+      expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
+        { page: 1, size: 50 },
+        expect.objectContaining({
+          userIds: [authStub.user1.user.id],
+          takenAfter: new Date('2026-01-01T09:59:59Z'),
+          takenBefore: new Date('2026-01-01T10:00:03Z'),
+        }),
+      );
+      expect(sut.create).toHaveBeenCalledWith(authStub.user1, { assetIds: [earlier.id, photo.id] });
+    });
+
+    it('by name, stacks only files with the same name', async () => {
+      const raw = at('2026-01-01T10:00:00Z', { originalFileName: 'DSCF0001.RAF' });
+      const jpeg = at('2026-01-01T10:00:00Z', { originalFileName: 'dscf0001.jpg' });
+      const other = at('2026-01-01T10:00:00Z', { originalFileName: 'DSCF0002.JPG' });
+      mocks.asset.getByIds.mockResolvedValue([raw] as never);
+      mocks.search.searchMetadata.mockResolvedValue({ items: [raw, jpeg, other], hasNextPage: false } as never);
+
+      await sut.stackSimilar(authStub.user1, { assetId: raw.id, match: 'name' });
+      expect(sut.create).toHaveBeenCalledWith(authStub.user1, { assetIds: [raw.id, jpeg.id] });
+    });
+
+    it("changes nothing for another person's photo, or when they are already one stack", async () => {
+      const mine = at('2026-01-01T10:00:00Z', { stackId: 's1' });
+      const twin = at('2026-01-01T10:00:00Z', { stackId: 's1' });
+      mocks.asset.getByIds.mockResolvedValueOnce([{ ...mine, ownerId: newUuid() }] as never);
+      await expect(sut.stackSimilar(authStub.user1, { assetId: mine.id })).resolves.toEqual({ stacked: 0 });
+
+      mocks.asset.getByIds.mockResolvedValueOnce([mine] as never);
+      mocks.search.searchMetadata.mockResolvedValue({ items: [mine, twin], hasNextPage: false } as never);
+      await expect(sut.stackSimilar(authStub.user1, { assetId: mine.id })).resolves.toEqual({ stacked: 0 });
+      expect(sut.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe('create', () => {
     it('should require asset.update permissions', async () => {
       const auth = AuthFactory.create();

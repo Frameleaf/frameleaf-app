@@ -37,6 +37,8 @@ export type WorkflowParameterSchema = {
   description?: string;
   default?: unknown;
   enum?: unknown[];
+  /** FL-1971: the words shown for each choice, in the order of `enum`. */
+  enumTitles?: string[];
   minimum?: number;
   maximum?: number;
   precision?: number;
