@@ -32,6 +32,7 @@ import { CreateProfileImageDto, CreateProfileImageResponseDto } from 'src/dtos/u
 import {
   UnseenCountResponseDto,
   UserAdminResponseDto,
+  UserChildPasswordDto,
   UserMeResponseDto,
   UserResponseDto,
   UserSearchDto,
@@ -41,6 +42,7 @@ import {
   mapUserAdmin,
 } from 'src/dtos/user.dto.js';
 import {
+  AccountEventAction,
   CacheControl,
   JobName,
   JobStatus,
@@ -55,6 +57,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { getCalendarHeatmap } from 'src/services/shared/user-methods.js';
+import { isChildAccount } from 'src/utils/account-kind.js';
 import { CONFIG_HISTORY_LIMITS, describeObjectChanges } from 'src/utils/config-history.js';
 import { moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
@@ -179,8 +182,10 @@ export class UserService extends BaseService {
     });
     const serverRole = getServerRole(user.isAdmin, link, linked ? cloudLink?.accountId : undefined);
     const lockedEncryption = await this.lockedEncryption.isOn(user.id);
+    // FL-814: a child sees who their guardians are
+    const guardianIds = isChildAccount(user) ? await this.userRepository.getGuardianIds(user.id) : [];
     return {
-      ...mapUserAdmin({ ...user, lockedEncryption }),
+      ...mapUserAdmin({ ...user, guardianIds, lockedEncryption }),
       serverRole,
       canUpload: canUploadWith(auth.apiKey?.permissions),
     };
@@ -549,6 +554,45 @@ export class UserService extends BaseService {
   @OnJob({ name: JobName.UserSyncUsage, queue: QueueName.BackgroundTask })
   async handleUserSyncUsage(): Promise<JobStatus> {
     await this.syncUsage();
+    return JobStatus.Success;
+  }
+
+  /**
+   * FL-814: a guardian sets their child's password, as an administrator can. Every session the child had is signed
+   * out, as after any password change.
+   */
+  async setChildPassword(auth: AuthDto, id: string, dto: UserChildPasswordDto): Promise<void> {
+    const child = await this.userRepository.get(id, {});
+    if (!child || !isChildAccount(child) || !(await this.userRepository.isGuardian(auth.user.id, id))) {
+      throw new ForbiddenException("Only a child account's guardian can set its password");
+    }
+    const password = await this.cryptoRepository.hashBcrypt(dto.password, SALT_ROUNDS);
+    await this.userRepository.update(id, { password, shouldChangePassword: false, updatedAt: new Date() });
+    await this.eventRepository.emit('AuthChangePassword', { userId: id, invalidateSessions: true });
+    await this.recordAccountEvent({
+      userId: id,
+      action: AccountEventAction.PasswordChanged,
+      subject: child.name,
+      detail: 'guardian',
+    });
+  }
+
+  /**
+   * FL-814: every night, accounts whose access ended (a guest's end date) are signed out everywhere. Nothing of
+   * theirs is deleted, and sign-in stays refused until an administrator sets a later date or removes it.
+   */
+  @OnJob({ name: JobName.UserAccessEnd, queue: QueueName.BackgroundTask })
+  async handleUserAccessEnd(): Promise<JobStatus> {
+    const users = await this.userRepository.getAccessEnded(new Date());
+    for (const user of users) {
+      const deletedIds = await this.sessionRepository.invalidateAll({ userId: user.id });
+      for (const sessionId of deletedIds) {
+        await this.eventRepository.emit('SessionDelete', { sessionId });
+      }
+      if (deletedIds.length > 0) {
+        this.logger.log(`Signed out ${user.id}: their access to this server ended`);
+      }
+    }
     return JobStatus.Success;
   }
 

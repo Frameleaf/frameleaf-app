@@ -229,6 +229,79 @@ describe(PartnerService.name, () => {
     });
   });
 
+  describe('child accounts (FL-814)', () => {
+    it('refuses to share a child library with someone who is not a guardian', async () => {
+      const child = UserFactory.create({ accountKind: 'child' });
+      const other = UserFactory.create();
+      mocks.user.isGuardian.mockResolvedValue(false);
+
+      await expect(
+        sut.create(AuthFactory.create({ id: child.id, accountKind: 'child' }), { sharedWithId: other.id }),
+      ).rejects.toThrow('Child accounts can share their library only with their guardians.');
+      expect(mocks.user.isGuardian).toHaveBeenCalledWith(other.id, child.id);
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+    });
+
+    it('lets a child share with a guardian', async () => {
+      const child = UserFactory.create({ accountKind: 'child' });
+      const guardian = UserFactory.create();
+      const partner = PartnerFactory.from().sharedBy(child).sharedWith(guardian).build();
+      mocks.user.isGuardian.mockResolvedValue(true);
+      mocks.partner.get.mockResolvedValue(void 0);
+      mocks.user.get.mockResolvedValue(guardian);
+      mocks.partner.create.mockResolvedValue(getForPartner(partner));
+
+      await expect(
+        sut.create(AuthFactory.create({ id: child.id, accountKind: 'child' }), { sharedWithId: guardian.id }),
+      ).resolves.toBeDefined();
+      expect(mocks.partner.create).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardian.id });
+    });
+
+    it('does not let a child stop sharing with a guardian', async () => {
+      const child = UserFactory.create({ accountKind: 'child' });
+      const guardian = UserFactory.create();
+      mocks.partner.get.mockResolvedValue(
+        getForPartner(PartnerFactory.from().sharedBy(child).sharedWith(guardian).build()),
+      );
+      mocks.user.isGuardian.mockResolvedValue(true);
+
+      await expect(sut.remove(AuthFactory.create({ id: child.id, accountKind: 'child' }), guardian.id)).rejects.toThrow(
+        'Sharing with a guardian stays on for a child account.',
+      );
+      expect(mocks.partner.remove).not.toHaveBeenCalled();
+    });
+
+    it('does not let a child narrow what a guardian receives', async () => {
+      const child = UserFactory.create({ accountKind: 'child' });
+      const guardian = UserFactory.create();
+      mocks.partner.get.mockResolvedValue(
+        getForPartner(PartnerFactory.from().sharedBy(child).sharedWith(guardian).build()),
+      );
+      mocks.user.isGuardian.mockResolvedValue(true);
+
+      await expect(
+        sut.updateScope(AuthFactory.create({ id: child.id, accountKind: 'child' }), guardian.id, {
+          albumIds: [],
+          peopleIds: [],
+          tagIds: [],
+        } as never),
+      ).rejects.toThrow('Sharing with a guardian stays on for a child account.');
+      expect(mocks.partner.setScope).not.toHaveBeenCalled();
+    });
+
+    it('leaves an adult free to stop sharing', async () => {
+      const user1 = UserFactory.create();
+      const user2 = UserFactory.create();
+      mocks.partner.get.mockResolvedValue(
+        getForPartner(PartnerFactory.from().sharedBy(user1).sharedWith(user2).build()),
+      );
+
+      await sut.remove(AuthFactory.create({ id: user1.id }), user2.id);
+      expect(mocks.user.isGuardian).not.toHaveBeenCalled();
+      expect(mocks.partner.remove).toHaveBeenCalled();
+    });
+  });
+
   describe('remove', () => {
     it('should remove a partner', async () => {
       const user1 = UserFactory.create();

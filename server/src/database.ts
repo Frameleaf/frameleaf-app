@@ -30,6 +30,8 @@ export type AuthUser = {
   quotaSizeInBytes: number | null;
   /** FL-538: new uploads are paused for this account (absent on an auth built without it). */
   uploadsPaused?: boolean;
+  /** FL-814: `standard`, `child` or `guest` (absent on an auth built without it, which is a standard account). */
+  accountKind?: string;
 };
 
 export type AlbumUser = {
@@ -195,6 +197,12 @@ export type UserAdmin = User & {
   importClaimPending: boolean;
   /** FL-790: the account's sign-in name, when it has one. */
   username: string | null;
+  /** FL-814: `standard`, `child` or `guest`. */
+  accountKind: string;
+  /** FL-814: when this account's access ends; null for no end. */
+  accessEndsAt: Date | null;
+  /** FL-814: a child's guardians, when they were read. */
+  guardianIds?: string[];
   status: UserStatus;
   metadata: UserMetadataItem[];
   /** FL-721: whether the person has Locked encryption on (a `locked_encryption` row exists). */
@@ -488,6 +496,7 @@ export const columns = {
     'user.quotaUsageInBytes',
     'user.quotaSizeInBytes',
     'user.uploadsPaused',
+    'user.accountKind',
   ],
   authApiKey: ['api_key.id', 'api_key.permissions'],
   authSession: ['session.id', 'session.updatedAt', 'session.pinExpiresAt', 'session.appVersion'],
@@ -510,6 +519,8 @@ export const columns = {
     'uploadsPaused',
     'importClaimPending',
     'username',
+    'accountKind',
+    'accessEndsAt',
   ],
   tag: ['tag.id', 'tag.value', 'tag.createdAt', 'tag.updatedAt', 'tag.color', 'tag.parentId'],
   apiKey: ['id', 'name', 'userId', 'createdAt', 'updatedAt', 'permissions'],

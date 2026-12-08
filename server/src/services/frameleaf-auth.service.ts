@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Inject,
@@ -48,6 +49,7 @@ import {
 } from 'src/services/auth.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { SignInSecurityService } from 'src/services/sign-in-security.service.js';
+import { CHILD_CLOUD_MESSAGE, isChildAccount } from 'src/utils/account-kind.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { identityDirectory, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
@@ -104,6 +106,13 @@ const constantTimeEqual = (a: string, b: string) => {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
+};
+
+/** FL-814: a child account never signs in, or links an account, through Frameleaf Cloud. */
+const requireNotChild = (user: { accountKind?: string | null }) => {
+  if (isChildAccount(user)) {
+    throw new ForbiddenException(CHILD_CLOUD_MESSAGE);
+  }
 };
 
 const DELETED_ACCOUNT_MESSAGE =
@@ -581,6 +590,7 @@ export class FrameleafAuthService extends BaseService {
     }
     if (user) {
       requireProvedAccount(user);
+      requireNotChild(user);
     }
     if (user && link && enforce) {
       // a person's local authenticator is never skipped silently after a Basic Frameleaf sign-in
@@ -591,6 +601,7 @@ export class FrameleafAuthService extends BaseService {
       const existing = await this.userRepository.getByEmail(email);
       if (existing) {
         if (existing.importClaimPending) throw refuse('unclaimed', IMPORT_CLAIM_PENDING_MESSAGE);
+        requireNotChild(existing);
         const other = await this.frameleafAccountRepository.getLinkByUser(existing.id);
         if (other && other.sub !== profile.sub) {
           throw refuse('conflict', 'This account is already linked to another Frameleaf account');
@@ -872,6 +883,7 @@ export class FrameleafAuthService extends BaseService {
    * `POST oauth/frameleaf/link/confirm`. Demotions still apply at sign-in, never to the last administrator.
    */
   async link(auth: AuthDto, dto: FrameleafLinkDto, headers: IncomingHttpHeaders): Promise<FrameleafLinkResponseDto> {
+    requireNotChild(auth.user);
     const config = await this.requireConfig();
     const authority = dto.preview ? await this.pendingLinkAuthority(config) : null;
     const { profile } = await this.exchange(config, dto, headers);

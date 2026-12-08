@@ -32,6 +32,10 @@ describe(UserAdminService.name, () => {
     mocks.session.delete.mockResolvedValue();
     mocks.passkey.countByUser.mockResolvedValue(0);
     mocks.passkey.deleteAll.mockResolvedValue({ count: 0, sessionIds: [] });
+    // FL-814: a child's guardians are read with the account
+    mocks.user.getGuardianIds.mockResolvedValue([]);
+    mocks.user.getGuardianIdsByChild.mockResolvedValue(new Map());
+    mocks.user.setGuardians.mockResolvedValue({ added: [], removed: [] });
   });
 
   it('admin user response includes lockedEncryption', async () => {
@@ -86,6 +90,8 @@ describe(UserAdminService.name, () => {
         clusterGroupId: expect.any(String),
         quotaSizeInBytes: null,
         username: null,
+        accountKind: 'standard',
+        accessEndsAt: null,
       });
     });
 
@@ -380,6 +386,164 @@ describe(UserAdminService.name, () => {
 
       expect(mocks.user.getByStorageLabel).toHaveBeenCalledWith('label', true);
       expect(mocks.user.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('child and guest accounts (FL-814)', () => {
+    const guardianA = { ...userStub.admin, id: 'guardian-a', name: 'Parent A' };
+    const guardianB = { ...userStub.admin, id: 'guardian-b', name: 'Parent B', isAdmin: false };
+    const child = { ...userStub.user1, id: 'child-id', name: 'Kid', accountKind: 'child' };
+
+    beforeEach(() => {
+      mocks.user.getAdmin.mockResolvedValue(userStub.admin);
+      mocks.user.getByUsername.mockResolvedValue(void 0);
+      mocks.user.get.mockImplementation((id) =>
+        Promise.resolve([userStub.admin, userStub.user1, guardianA, guardianB, child].find((user) => user.id === id)),
+      );
+      mocks.partner.get.mockResolvedValue(void 0);
+      mocks.partner.create.mockResolvedValue({} as never);
+      mocks.partner.remove.mockResolvedValue();
+      mocks.partner.setScope.mockResolvedValue();
+      mocks.partnerOrigin.countOwnerAssets.mockResolvedValue(0);
+      mocks.partnerOrigin.stopBackfill.mockResolvedValue(void 0 as never);
+      mocks.partnerOrigin.stopFollowing.mockResolvedValue(void 0 as never);
+    });
+
+    it('creates a child with two guardians as two partnerships, child to each guardian', async () => {
+      mocks.user.create.mockResolvedValue(child);
+      mocks.user.setGuardians.mockResolvedValue({ added: [guardianA.id, guardianB.id], removed: [] });
+      mocks.user.getGuardianIds.mockResolvedValue([guardianA.id, guardianB.id]);
+
+      await expect(
+        sut.create(authStub.admin, {
+          username: 'kid',
+          name: 'Kid',
+          password: 'password1',
+          accountKind: 'child',
+          guardianIds: [guardianA.id, guardianB.id],
+        }),
+      ).resolves.toMatchObject({ accountKind: 'child', guardianIds: [guardianA.id, guardianB.id] });
+
+      expect(mocks.user.create).toHaveBeenCalledWith(expect.objectContaining({ accountKind: 'child' }));
+      expect(mocks.user.setGuardians).toHaveBeenCalledWith(child.id, [guardianA.id, guardianB.id]);
+      expect(mocks.partner.create).toHaveBeenCalledTimes(2);
+      expect(mocks.partner.create).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardianA.id });
+      expect(mocks.partner.create).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardianB.id });
+      // everything in scope: no scope is set on a new partnership
+      expect(mocks.partner.setScope).not.toHaveBeenCalled();
+    });
+
+    it('refuses a child without a guardian', async () => {
+      await expect(
+        sut.create(authStub.admin, { username: 'kid', name: 'Kid', password: 'password1', accountKind: 'child' }),
+      ).rejects.toThrow('A child account needs at least one adult guardian');
+      expect(mocks.user.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a child account as a guardian', async () => {
+      await expect(
+        sut.create(authStub.admin, {
+          username: 'kid2',
+          name: 'Kid 2',
+          password: 'password1',
+          accountKind: 'child',
+          guardianIds: [child.id],
+        }),
+      ).rejects.toThrow('A guardian must be an adult, not a child account');
+      expect(mocks.user.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a guardian who is not on this server', async () => {
+      await expect(
+        sut.create(authStub.admin, {
+          username: 'kid',
+          name: 'Kid',
+          password: 'password1',
+          accountKind: 'child',
+          guardianIds: ['00000000-0000-4000-8000-000000000000'],
+        }),
+      ).rejects.toThrow('A guardian must be another person on this server');
+    });
+
+    it('refuses guardians for an account that is not a child', async () => {
+      await expect(
+        sut.create(authStub.admin, {
+          email: 'adult@example.test',
+          name: 'Adult',
+          password: 'password1',
+          guardianIds: [guardianA.id],
+        }),
+      ).rejects.toThrow('Only a child account has guardians');
+    });
+
+    it('starts a guest with uploads paused and no space, with an end date', async () => {
+      const accessEndsAt = new Date('2027-02-01T00:00:00.000Z');
+      mocks.user.create.mockResolvedValue({ ...userStub.user1, accountKind: 'guest', accessEndsAt });
+
+      await sut.create(authStub.admin, {
+        email: 'guest@example.test',
+        name: 'Guest',
+        password: 'password1',
+        accountKind: 'guest',
+        accessEndsAt,
+      });
+
+      expect(mocks.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({ accountKind: 'guest', uploadsPaused: true, quotaSizeInBytes: 0, accessEndsAt }),
+      );
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+    });
+
+    it('keeps a space an administrator chose for a guest', async () => {
+      mocks.user.create.mockResolvedValue({ ...userStub.user1, accountKind: 'guest' });
+      await sut.create(authStub.admin, {
+        email: 'guest@example.test',
+        name: 'Guest',
+        password: 'password1',
+        accountKind: 'guest',
+        quotaSizeInBytes: 1000,
+      });
+      expect(mocks.user.create).toHaveBeenCalledWith(expect.objectContaining({ quotaSizeInBytes: 1000 }));
+    });
+
+    it("ends a removed guardian's partnership and starts the new one", async () => {
+      mocks.user.update.mockResolvedValue(child);
+      mocks.user.setGuardians.mockResolvedValue({ added: [guardianB.id], removed: [guardianA.id] });
+      mocks.partner.get.mockImplementation(({ sharedWithId }) =>
+        Promise.resolve(sharedWithId === guardianA.id ? ({} as never) : undefined),
+      );
+
+      await sut.update(authStub.admin, child.id, { guardianIds: [guardianB.id] });
+
+      expect(mocks.partner.remove).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardianA.id });
+      expect(mocks.partner.create).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardianB.id });
+      expect(mocks.user.update).toHaveBeenCalledWith(
+        child.id,
+        expect.not.objectContaining({ guardianIds: expect.anything() }),
+      );
+    });
+
+    it('signs a guest out at once when their end date is set in the past', async () => {
+      mocks.user.update.mockResolvedValue(userStub.user1);
+      mocks.session.invalidateAll.mockResolvedValue(['session-1']);
+
+      await sut.update(authStub.admin, userStub.user1.id, { accessEndsAt: new Date('2020-01-01T00:00:00.000Z') });
+
+      expect(mocks.session.invalidateAll).toHaveBeenCalledWith({ userId: userStub.user1.id });
+      expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'session-1' });
+    });
+
+    it('extends access without signing anyone out or deleting anything', async () => {
+      mocks.user.update.mockResolvedValue(userStub.user1);
+
+      await sut.update(authStub.admin, userStub.user1.id, { accessEndsAt: null });
+
+      expect(mocks.user.update).toHaveBeenCalledWith(
+        userStub.user1.id,
+        expect.objectContaining({ accessEndsAt: null }),
+      );
+      expect(mocks.session.invalidateAll).not.toHaveBeenCalled();
+      expect(mocks.user.delete).not.toHaveBeenCalled();
     });
   });
 

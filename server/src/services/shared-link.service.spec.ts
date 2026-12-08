@@ -283,6 +283,18 @@ describe(SharedLinkService.name, () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it.each([SharedLinkType.Album, SharedLinkType.Individual])(
+      'refuses a %s public link from a child account (FL-814)',
+      async (type) => {
+        const child = { ...authStub.user1, user: { ...authStub.user1.user, accountKind: 'child' } };
+        await expect(sut.create(child, { type, albumId: 'album-1', assetIds: ['asset-1'] })).rejects.toThrow(
+          new ForbiddenException('Child accounts cannot make public links.'),
+        );
+        expect(mocks.access.album.checkOwnerAccess).not.toHaveBeenCalled();
+        expect(mocks.sharedLink.create).not.toHaveBeenCalled();
+      },
+    );
+
     it('should require asset ownership to make an individual shared link', async () => {
       await expect(
         sut.create(authStub.admin, { type: SharedLinkType.Individual, assetIds: ['asset-1'] }),

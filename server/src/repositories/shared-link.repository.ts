@@ -301,7 +301,12 @@ export class SharedLinkRepository {
       .leftJoin('album', 'album.id', 'shared_link.albumId')
       .where('album.deletedAt', 'is', null)
       .where('shared_link.userId', 'in', (eb) =>
-        eb.selectFrom('user').select('user.id').where('user.importClaimPending', '=', false),
+        eb
+          .selectFrom('user')
+          .select('user.id')
+          .where('user.importClaimPending', '=', false)
+          // FL-814: the links of an account whose access ended stop working until it is extended
+          .where((eb) => eb.or([eb('user.accessEndsAt', 'is', null), eb('user.accessEndsAt', '>', sql<Date>`now()`)])),
       )
       .select((eb) => [
         'shared_link.id',

@@ -17,6 +17,7 @@ import { PartnerDirection, PartnerIds } from 'src/repositories/partner.repositor
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { startPartnerBackfill, stopPartnerSharing } from 'src/services/partner-copy.service.js';
+import { CHILD_GUARDIAN_PARTNER_MESSAGE, CHILD_PARTNER_MESSAGE, isChildAccount } from 'src/utils/account-kind.js';
 import {
   type PartnerScopeChoice,
   canonicalPartnerScope,
@@ -34,6 +35,10 @@ export class PartnerService extends BaseService {
     // UUIDs compare without case, as the database compares them
     if (sharedWithId.toLowerCase() === auth.user.id.toLowerCase()) {
       throw new BadRequestException('Cannot share your library with yourself');
+    }
+    // FL-814: a child's library goes to their guardians only
+    if (isChildAccount(auth.user) && !(await this.userRepository.isGuardian(sharedWithId, auth.user.id))) {
+      throw new ForbiddenException(CHILD_PARTNER_MESSAGE);
     }
     if (!auth.session?.hasElevatedPermission) {
       const credentials = await this.userRepository.getForPinCode(auth.user.id);
@@ -102,6 +107,7 @@ export class PartnerService extends BaseService {
    */
   async updateScope(auth: AuthDto, sharedWithId: string, dto: PartnerScopeUpdateDto): Promise<PartnerScopeResponseDto> {
     const partnerId = await this.requireOwnPartnership(auth, sharedWithId);
+    await this.requireNotGuardianOfChild(auth, sharedWithId);
     const scope = await this.resolveScope(auth.user.id, dto);
     await this.partnerRepository.setScope(partnerId, scope);
     // the backfill walks again under the new scope; items already copied are skipped
@@ -125,6 +131,7 @@ export class PartnerService extends BaseService {
     if (!partner) {
       throw new BadRequestException('Partner not found');
     }
+    await this.requireNotGuardianOfChild(auth, sharedWithId);
 
     await this.partnerRepository.remove(partnerId);
     // FL-326: the former partner keeps every copy received; following and new copies stop
@@ -183,6 +190,13 @@ export class PartnerService extends BaseService {
       throw new BadRequestException('Partner not found');
     }
     return this.mapPartner(partner as Partner, PartnerDirection.SharedWith);
+  }
+
+  /** FL-814: a child cannot end, or narrow, sharing everything with a guardian. */
+  private async requireNotGuardianOfChild(auth: AuthDto, sharedWithId: string) {
+    if (isChildAccount(auth.user) && (await this.userRepository.isGuardian(sharedWithId, auth.user.id))) {
+      throw new ForbiddenException(CHILD_GUARDIAN_PARTNER_MESSAGE);
+    }
   }
 
   private async requireOwnPartnership(auth: AuthDto, sharedWithId: string): Promise<PartnerIds> {

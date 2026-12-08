@@ -367,6 +367,7 @@ import {
 import { TimelineChangeTable } from 'src/schema/tables/timeline-change.table.js';
 import { TimelineSummaryTable } from 'src/schema/tables/timeline-summary.table.js';
 import { UserAuditTable } from 'src/schema/tables/user-audit.table.js';
+import { UserGuardianTable } from 'src/schema/tables/user-guardian.table.js';
 import { UserKnownDeviceTable } from 'src/schema/tables/user-known-device.table.js';
 import { UserMetadataAuditTable } from 'src/schema/tables/user-metadata-audit.table.js';
 import { UserMetadataTable } from 'src/schema/tables/user-metadata.table.js';
@@ -555,6 +556,7 @@ export class ImmichDatabase {
     DuplicateReviewSummaryTable,
     FaceSearchTable,
     FaceFolderExclusionTable,
+    UserGuardianTable,
     GeodataPlacesTable,
     GeodataPlaceNameTable,
     AssetGeonameTable,

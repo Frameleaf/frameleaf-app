@@ -40,7 +40,7 @@ export class AuthFactory {
   }
 
   build(): AuthDto {
-    const { id, isAdmin, name, email, quotaUsageInBytes, quotaSizeInBytes } = this.#user.build();
+    const { id, isAdmin, name, email, quotaUsageInBytes, quotaSizeInBytes, accountKind } = this.#user.build();
 
     return {
       user: {
@@ -50,6 +50,8 @@ export class AuthFactory {
         email,
         quotaUsageInBytes,
         quotaSizeInBytes,
+        // FL-814: only a child or guest account carries its kind, so other auths stay as they were
+        ...(accountKind === 'standard' ? {} : { accountKind }),
       },
       sharedLink: this.#sharedLink?.build(),
       apiKey: this.#apiKey?.build(),

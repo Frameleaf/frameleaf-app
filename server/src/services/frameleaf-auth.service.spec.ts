@@ -1475,6 +1475,24 @@ describe(FrameleafAuthService.name, () => {
       expect(mocks.frameleafAccount.upsertLink).not.toHaveBeenCalled();
     });
 
+    it('refuses a Frameleaf Cloud sign-in to a child account (FL-814)', async () => {
+      const child = UserFactory.create({ accountKind: 'child' });
+      mocks.frameleafAccount.getLinkBySub.mockResolvedValue({ userId: child.id, sub: 'fl-sub' } as never);
+      mocks.user.get.mockResolvedValue(child as never);
+      await expect(sut.callback(callbackDto, {}, loginDetails)).rejects.toThrow(
+        'Child accounts cannot sign in with Frameleaf Cloud.',
+      );
+      expect(mocks.session.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses to link a Frameleaf account to a child account (FL-814)', async () => {
+      const auth = AuthFactory.create({ accountKind: 'child' });
+      await expect(sut.link(auth, callbackDto, {})).rejects.toThrow(
+        'Child accounts cannot sign in with Frameleaf Cloud.',
+      );
+      expect(mocks.frameleafAccount.upsertLink).not.toHaveBeenCalled();
+    });
+
     it('does not hand over a session whose account is no longer linked', async () => {
       const auth = AuthFactory.from().session({ id: 'session-1' }).build();
       mocks.frameleafAccount.getSession.mockResolvedValue({ sessionId: 'session-1', sub: 'fl-sub' } as never);

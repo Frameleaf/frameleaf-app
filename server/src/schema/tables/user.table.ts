@@ -1,5 +1,6 @@
 import {
   AfterDeleteTrigger,
+  Check,
   Column,
   CreateDateColumn,
   DeleteDateColumn,
@@ -30,6 +31,10 @@ import { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
 @Index({ name: 'user_email_uq', columns: ['email'], unique: true, where: '(email IS NOT NULL)' })
 // FL-790: usernames are unique ignoring case
 @Index({ name: 'user_username_uq', expression: 'lower((username)::text)', unique: true })
+@Check({
+  name: 'user_accountKind_check',
+  expression: `"accountKind" = ANY (ARRAY['standard'::text, 'child'::text, 'guest'::text])`,
+})
 export class UserTable {
   @PrimaryGeneratedColumn()
   id!: Generated<string>;
@@ -121,4 +126,15 @@ export class UserTable {
   /** Retained without a journal foreign key so partial restores cannot become legacy account claims. */
   @Column({ type: 'uuid', nullable: true })
   importOperationId!: string | null;
+
+  /**
+   * FL-814: `standard`, `child` (has guardians, limited outward sharing) or `guest` (starts without uploads, can
+   * have an end date). A plain string in responses, never an enum.
+   */
+  @Column({ type: 'text', default: 'standard' })
+  accountKind!: Generated<string>;
+
+  /** FL-814: when this account's access ends: from then it cannot sign in, and its library stays. */
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  accessEndsAt!: Timestamp | null;
 }

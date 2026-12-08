@@ -31,6 +31,7 @@ import {
 import { AccountEventAction, AssetFileType, CacheControl, Permission, SharedLinkType } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { SignInSecurityService } from 'src/services/sign-in-security.service.js';
+import { CHILD_PUBLIC_LINK_MESSAGE, isChildAccount } from 'src/utils/account-kind.js';
 import { withBasePath } from 'src/utils/base-path.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { identityDirectory } from 'src/utils/frameleaf-cloud-gateway.js';
@@ -178,6 +179,10 @@ export class SharedLinkService extends BaseService {
   }
 
   async create(auth: AuthDto, dto: SharedLinkCreateDto): Promise<SharedLinkResponseDto> {
+    // FL-814: a child shares inside the household (albums, partners who are guardians), never by public link
+    if (isChildAccount(auth.user)) {
+      throw new ForbiddenException(CHILD_PUBLIC_LINK_MESSAGE);
+    }
     switch (dto.type) {
       case SharedLinkType.Album: {
         if (!dto.albumId) {

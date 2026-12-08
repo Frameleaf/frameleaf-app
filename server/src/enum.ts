@@ -2469,6 +2469,8 @@ export enum JobName {
   UserDelete = 'UserDelete',
   UserDeleteCheck = 'UserDeleteCheck',
   UserSyncUsage = 'UserSyncUsage',
+  /** FL-814: sign out accounts whose access ended (internal, not in the public job list). */
+  UserAccessEnd = 'UserAccessEnd',
 
   PersonCleanup = 'PersonCleanup',
   PersonFileMigration = 'PersonFileMigration',
@@ -2593,6 +2595,8 @@ export enum JobName {
 export const JobNameSchema = z
   .enum(JobName)
   .exclude([
+    // FL-814: the nightly end-of-access sign-out, never in the public queue contract
+    JobName.UserAccessEnd,
     // FL-953: internal automatic stacking, never in the public queue contract
     JobName.AutoStack,
     JobName.AutoStackQueueAll,

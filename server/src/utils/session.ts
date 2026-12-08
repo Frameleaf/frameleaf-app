@@ -4,6 +4,7 @@ import type { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import type { SessionRepository } from 'src/repositories/session.repository.js';
 import type { LoginDetails } from 'src/services/auth.service.js';
 import { mapLoginResponse } from 'src/dtos/auth.dto.js';
+import { ACCESS_ENDED_MESSAGE, accessHasEnded } from 'src/utils/account-kind.js';
 import { type SignInLevel, type SignInSource, levelFromMethods } from 'src/utils/sign-in-level.js';
 
 export const VERIFICATION_CAPABILITY = 'verification';
@@ -37,6 +38,8 @@ export const createSession = async (
   expectedPassword?: string,
 ) => {
   if (user.importClaimPending) throw new UnauthorizedException('This account must be claimed before signing in');
+  // FL-814: a guest (or anyone) past their end date cannot sign in until an administrator extends it
+  if (accessHasEnded(user)) throw new UnauthorizedException(ACCESS_ENDED_MESSAGE);
   const token = deps.cryptoRepository.randomBytesAsText(32);
   const hashed = deps.cryptoRepository.hashSha256(token);
 

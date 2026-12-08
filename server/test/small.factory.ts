@@ -126,6 +126,8 @@ const userAdminFactory = (user: Partial<UserAdmin> = {}) => {
     status = UserStatus.Active,
     metadata = [],
     username = null,
+    accountKind = 'standard',
+    accessEndsAt = null,
   } = user;
   return {
     id,
@@ -146,6 +148,8 @@ const userAdminFactory = (user: Partial<UserAdmin> = {}) => {
     status,
     metadata,
     username,
+    accountKind,
+    accessEndsAt,
   };
 };
 
