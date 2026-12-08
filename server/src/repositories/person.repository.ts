@@ -3021,6 +3021,16 @@ export class PersonRepository {
     );
   }
 
+  /**
+   * FL-934: face detection publications only need to exclude a folder exclusion (exclusive, `withMergeWrite`), not
+   * each other. A transaction holding this must never escalate to `withMergeWrite`: two of them would deadlock.
+   */
+  async lockOwnerFaceWritesShared(ownerId: string): Promise<void> {
+    await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`partner-person-owner:v1:${ownerId.toLowerCase()}`},0))`.execute(
+      this.db,
+    );
+  }
+
   /** FL-934: the exclusion table, which the shared `DB` interface leaves out (see `FaceFolderExclusionTables`). */
   private get exclusionDb() {
     return this.db.withTables<FaceFolderExclusionTables>();

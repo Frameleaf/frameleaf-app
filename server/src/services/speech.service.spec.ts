@@ -8,7 +8,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { MediaOperationStatus, MlDestinationKind } from 'src/enum.js';
 import { TranscriptionUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import { MediaOperation } from 'src/repositories/media-operation.repository.js';
-import { SpeechService, speechFolder } from 'src/services/speech.service.js';
+import { SPEECH_WAKE_INTERVAL_MS, SpeechService, speechFolder } from 'src/services/speech.service.js';
 import { factory } from 'test/small.factory.js';
 
 vi.mock('src/utils/ml-destination.js', () => ({
@@ -293,5 +293,72 @@ describe('AssetsChanged', () => {
     expect(repository.assetOwners).toHaveBeenCalledWith(['a1', 'a2', 'a3']);
     expect(repository.wake.mock.calls).toEqual([['owner-a'], ['owner-b']]);
     expect(websocket.clientSend).toHaveBeenCalledWith('on_speech_index_change', 'owner-a');
+  });
+});
+
+describe('AssetMetadataExtracted', () => {
+  it('wakes an owner once for a burst of photos, then once more after the last one', async () => {
+    vi.useFakeTimers();
+    try {
+      const repository = { wake: vi.fn() };
+      const websocket = { clientSend: vi.fn() };
+      const logger = { setContext: vi.fn(), warn: vi.fn() };
+      const none = {} as never;
+      const service = new SpeechService(
+        repository as never,
+        none,
+        none,
+        none,
+        none,
+        none,
+        none,
+        logger as never,
+        websocket as never,
+      );
+
+      for (let index = 0; index < 50; index++) {
+        await service.onAssetMetadataExtracted({ userId: 'owner-a' });
+      }
+      await service.onAssetMetadataExtracted({ userId: 'owner-b' });
+
+      expect(repository.wake.mock.calls).toEqual([['owner-a'], ['owner-b']]);
+      await vi.advanceTimersByTimeAsync(SPEECH_WAKE_INTERVAL_MS);
+      expect(repository.wake.mock.calls).toEqual([['owner-a'], ['owner-b'], ['owner-a']]);
+      expect(websocket.clientSend).toHaveBeenCalledTimes(3);
+      await service.onShutdown();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never holds back the notice for a trash right after a burst', async () => {
+    vi.useFakeTimers();
+    try {
+      const repository = { wake: vi.fn(), assetOwners: vi.fn().mockResolvedValue([]) };
+      const websocket = { clientSend: vi.fn() };
+      const logger = { setContext: vi.fn(), warn: vi.fn() };
+      const none = {} as never;
+      const service = new SpeechService(
+        repository as never,
+        none,
+        none,
+        none,
+        none,
+        none,
+        none,
+        logger as never,
+        websocket as never,
+      );
+
+      await service.onAssetMetadataExtracted({ userId: 'owner-a' });
+      await service.onAssetMetadataExtracted({ userId: 'owner-a' });
+      websocket.clientSend.mockClear();
+      await service.onAssetTrashAll({ userId: 'owner-a', assetIds: ['a1'] });
+
+      expect(websocket.clientSend).toHaveBeenCalledExactlyOnceWith('on_speech_index_change', 'owner-a');
+      await service.onShutdown();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

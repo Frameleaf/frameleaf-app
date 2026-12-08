@@ -139,11 +139,33 @@ type SearchedWorkflow = Awaited<ReturnType<WorkflowRepository['search']>>[number
 /** A photo-contents ("looks like") condition needs the photo's smart search embedding to be judged. */
 const matchesByContents = (workflow: SearchedWorkflow) => !!workflow.definition?.source?.semantic;
 
+/** How long one read of the enabled workflows for a trigger is reused (see `enabledWorkflows`). */
+export const ENABLED_WORKFLOWS_CACHE_MS = 5000;
+
 export class WorkflowExecutionService extends BaseService {
   /** FL-1347: for the AssetService this builds by hand, as Nest gives one to its own (FL-721, see `BaseService.create`). */
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
   private jwtSecret!: string;
+  private enabledByTrigger = new Map<string, { until: number; byOwner: Promise<Map<string, SearchedWorkflow[]>> }>();
+
+  /**
+   * Every enabled workflow of a trigger, by owner. An import fires several asset events per photo, and each read the
+   * photo's owner and then searched that owner's workflows; most owners have none. One read per trigger is reused for
+   * {@link ENABLED_WORKFLOWS_CACHE_MS}, so a workflow created, edited or turned off can miss (or still get) events for
+   * that long. A paused one still skips at run time.
+   */
+  private enabledWorkflows(trigger: WorkflowTrigger | string): Promise<Map<string, SearchedWorkflow[]>> {
+    const cached = this.enabledByTrigger.get(trigger);
+    if (cached && cached.until > Date.now()) return cached.byOwner;
+    const byOwner = this.workflowRepository
+      .search({ trigger, enabled: true })
+      .then((workflows) => Map.groupBy(workflows, ({ ownerId }) => ownerId));
+    this.enabledByTrigger.set(trigger, { until: Date.now() + ENABLED_WORKFLOWS_CACHE_MS, byOwner });
+    byOwner.catch(() => this.enabledByTrigger.delete(trigger));
+    return byOwner;
+  }
+
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onWorkflowScheduleBootstrap() {
     this.cronRepository.create({
@@ -242,6 +264,8 @@ export class WorkflowExecutionService extends BaseService {
 
   @OnEvent({ name: 'AssetChanged' })
   async onAssetChanged({ assetId, causation }: { assetId: string; causation?: string[] }) {
+    // nobody has a workflow that runs on a change: not even the photo's owner is read
+    if ((await this.enabledWorkflows(WorkflowTrigger.AssetChanged)).size === 0) return;
     const userId = await this.workflowRepository.getAssetOwner(assetId);
     if (!userId) return;
     await workflowCausation.run(causation ?? inheritWorkflowCausation({}).causation ?? [], () =>
@@ -254,17 +278,15 @@ export class WorkflowExecutionService extends BaseService {
     // one owner lookup and one workflow read per owner, then one queue write per page, instead of a
     // round trip per photo; pages keep a 10,000-photo edit from building one huge statement
     for (let start = 0; start < assetIds.length; start += 500) {
+      const enabled = await this.enabledWorkflows(WorkflowTrigger.AssetChanged);
+      if (enabled.size === 0) return;
       const owners = Map.groupBy(
         await this.workflowRepository.getAssetOwners(assetIds.slice(start, start + 500)),
         ({ ownerId }) => ownerId,
       );
       const jobs: JobItem[] = [];
       for (const [userId, assets] of owners) {
-        const workflows = await this.workflowRepository.search({
-          userId,
-          trigger: WorkflowTrigger.AssetChanged,
-          enabled: true,
-        });
+        const workflows = enabled.get(userId) ?? [];
         jobs.push(...assets.flatMap(({ id }) => this.assetTriggerJobs(workflows, id)));
       }
       await this.jobRepository.queueAll(jobs);
@@ -280,11 +302,7 @@ export class WorkflowExecutionService extends BaseService {
   async onPersonChanged({ ownerId, personGroupId }: ArgOf<'PersonChanged'>) {
     // The person's photos all belong to `ownerId`: their workflows are read once, and nothing is paged
     // through when none of them runs on a change. Each page is queued together.
-    const workflows = await this.workflowRepository.search({
-      userId: ownerId,
-      trigger: WorkflowTrigger.AssetChanged,
-      enabled: true,
-    });
+    const workflows = (await this.enabledWorkflows(WorkflowTrigger.AssetChanged)).get(ownerId) ?? [];
     if (workflows.length === 0) return;
     let after: string | undefined;
     while (true) {
@@ -338,7 +356,7 @@ export class WorkflowExecutionService extends BaseService {
     if (userId) {
       const workflows: SearchedWorkflow[] = [];
       for (const trigger of ADDED_TRIGGERS) {
-        workflows.push(...(await this.workflowRepository.search({ userId, trigger, enabled: true })));
+        workflows.push(...((await this.enabledWorkflows(trigger)).get(userId) ?? []));
       }
       // one turned off, edited away from a photo-contents condition or deleted since then is not run
       const ready = workflows.filter((workflow) => held.includes(workflow.id) && matchesByContents(workflow));
@@ -686,6 +704,12 @@ export class WorkflowExecutionService extends BaseService {
     if (source === 'sidecar-write') {
       return;
     }
+    // no workflow anyone has runs on an added or changed photo: the eligibility read below is skipped too
+    const triggers = [...ADDED_TRIGGERS, WorkflowTrigger.AssetChanged];
+    const enabled = await Promise.all(triggers.map((trigger) => this.enabledWorkflows(trigger)));
+    if (enabled.every((byOwner) => !byOwner.has(userId))) {
+      return;
+    }
 
     // Either NSFW detection OR image-description can flag an asset as NSFW
     // (description.safety.is_nsfw_likely flows through nsfwAssetIdExists). If
@@ -711,7 +735,8 @@ export class WorkflowExecutionService extends BaseService {
    * can never match, so it is neither held nor run. Every other workflow is queued now, as before.
    */
   private async onAddedTrigger({ userId, assetId, trigger }: AssetTrigger, smartSearch: boolean) {
-    const workflows = await this.workflowRepository.search({ userId, trigger, enabled: true });
+    const workflows = (await this.enabledWorkflows(trigger)).get(userId) ?? [];
+    if (workflows.length === 0) return;
     const byContents = workflows.filter((workflow) => matchesByContents(workflow));
     await this.jobRepository.queueAll(
       this.assetTriggerJobs(
@@ -761,7 +786,8 @@ export class WorkflowExecutionService extends BaseService {
 
   private async onAssetTrigger({ userId, assetId, trigger }: AssetTrigger) {
     // paused workflows get no job at all; one paused after this still skips at run time
-    const items = await this.workflowRepository.search({ userId, trigger, enabled: true });
+    const items = (await this.enabledWorkflows(trigger)).get(userId) ?? [];
+    if (items.length === 0) return;
     await this.jobRepository.queueAll(this.assetTriggerJobs(items, assetId));
   }
 

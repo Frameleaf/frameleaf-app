@@ -666,6 +666,8 @@ export class IdenticalFilesService {
         }
       }
       await this.assetRepository.upsertFile({ assetId, type: AssetFileType.Sidecar, path: target });
+      // a sidecar registered after metadata extraction never reached the develop import queued from it
+      await this.jobRepository.queue({ name: JobName.DevelopImport, data: { id: assetId } });
       return;
     }
   }

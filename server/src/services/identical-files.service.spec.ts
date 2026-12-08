@@ -229,7 +229,7 @@ describe(IdenticalFilesService.name, () => {
         writeFileSync(target, 'written meanwhile');
       });
       const upsertFile = vi.fn();
-      const { sut } = setup(null);
+      const { sut, jobs } = setup(null);
       Object.assign(sut as object, { storageRepository: storage, assetRepository: { upsertFile } });
 
       await (sut as unknown as { keepSidecar: (...args: string[]) => Promise<void> }).keepSidecar(
@@ -240,6 +240,8 @@ describe(IdenticalFilesService.name, () => {
 
       await expect(readFile(target, 'utf8')).resolves.toBe('written meanwhile');
       expect(upsertFile).toHaveBeenCalledWith({ assetId: 'asset', type: AssetFileType.Sidecar, path: target });
+      // its edits are imported, though metadata extraction ran before the sidecar was its own
+      expect(jobs.queue).toHaveBeenCalledWith({ name: JobName.DevelopImport, data: { id: 'asset' } });
     } finally {
       StorageCore.setMediaLocation('/data');
       await rm(folder, { recursive: true, force: true });

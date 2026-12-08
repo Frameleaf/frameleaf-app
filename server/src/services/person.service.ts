@@ -1750,10 +1750,12 @@ export class PersonService extends BaseService {
     const checksum = Buffer.from(detection.checksum, 'hex');
     await publishJobResult(async () => {
       await assertPublicationSource(id, checksum);
-      // FL-934: leaving a folder out holds this lock while it removes the folder's faces
+      // FL-934: leaving a folder out holds this lock while it removes the folder's faces. Shared: publications of
+      // one owner's faces only wait for that, not for each other (an import publishes thousands a minute). Nothing
+      // in this transaction may take the exclusive lock (`withMergeWrite`) after it.
       const owner = await this.assetJobRepository.getOwnerId(id);
       if (owner) {
-        await this.personRepository.lockOwnerFaceWrites(owner);
+        await this.personRepository.lockOwnerFaceWritesShared(owner);
       }
       const latest = await this.assetJobRepository.getForDetectFacesJob(id);
       // FL-934: faces found before the owner left this folder out (a Frameleaf Cloud batch, a computer's

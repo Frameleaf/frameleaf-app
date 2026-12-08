@@ -42470,111 +42470,6 @@
       "synchronize": true
     },
     {
-      "name": "asset_job_status",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "assetId",
-          "tableName": "asset_job_status",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "facesRecognizedAt",
-          "tableName": "asset_job_status",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "metadataExtractedAt",
-          "tableName": "asset_job_status",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "duplicatesDetectedAt",
-          "tableName": "asset_job_status",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "ocrAt",
-          "tableName": "asset_job_status",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "transcodeSkippedFor",
-          "tableName": "asset_job_status",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        }
-      ],
-      "indexes": [],
-      "triggers": [
-        {
-          "name": "connect_event_metadata_ready",
-          "definition": "CREATE TRIGGER connect_event_metadata_ready AFTER INSERT OR UPDATE ON public.asset_job_status FOR EACH ROW EXECUTE FUNCTION connect_event_asset_ready()",
-          "tableName": "asset_job_status",
-          "functionName": "connect_event_asset_ready",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "insert",
-            "update"
-          ],
-          "timing": "after",
-          "scope": "row"
-        }
-      ],
-      "constraints": [
-        {
-          "type": "primary-key",
-          "name": "asset_job_status_pkey",
-          "definition": "PRIMARY KEY (\"assetId\")",
-          "tableName": "asset_job_status",
-          "columnNames": [
-            "assetId"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "asset_job_status_assetId_fkey",
-          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "asset_job_status",
-          "columnNames": [
-            "assetId"
-          ],
-          "referenceTableName": "asset",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "frameleaf_rate_limit",
       "columns": [
         {
@@ -53389,19 +53284,6 @@
           "scope": "row"
         },
         {
-          "name": "connect_event_album_added",
-          "definition": "CREATE TRIGGER connect_event_album_added AFTER INSERT ON public.album_asset FOR EACH ROW EXECUTE FUNCTION connect_event_album_added()",
-          "tableName": "album_asset",
-          "functionName": "connect_event_album_added",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "insert"
-          ],
-          "timing": "after",
-          "scope": "row"
-        },
-        {
           "name": "album_asset_print_back_not_shared",
           "definition": "CREATE TRIGGER album_asset_print_back_not_shared BEFORE INSERT ON public.album_asset FOR EACH ROW EXECUTE FUNCTION asset_print_back_not_shared()",
           "tableName": "album_asset",
@@ -53425,6 +53307,20 @@
             "insert",
             "delete",
             "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        },
+        {
+          "name": "connect_event_album_added",
+          "definition": "CREATE TRIGGER connect_event_album_added AFTER INSERT ON public.album_asset REFERENCING NEW TABLE AS inserted_album_asset FOR EACH STATEMENT EXECUTE FUNCTION connect_event_album_added()",
+          "tableName": "album_asset",
+          "functionName": "connect_event_album_added",
+          "referencingNewTableAs": "inserted_album_asset",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert"
           ],
           "timing": "after",
           "scope": "statement"
@@ -63110,6 +63006,111 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "asset_job_status",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "asset_job_status",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "facesRecognizedAt",
+          "tableName": "asset_job_status",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "metadataExtractedAt",
+          "tableName": "asset_job_status",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "duplicatesDetectedAt",
+          "tableName": "asset_job_status",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "ocrAt",
+          "tableName": "asset_job_status",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "transcodeSkippedFor",
+          "tableName": "asset_job_status",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [],
+      "triggers": [
+        {
+          "name": "connect_event_metadata_ready",
+          "definition": "CREATE TRIGGER connect_event_metadata_ready AFTER INSERT OR UPDATE ON public.asset_job_status FOR EACH ROW EXECUTE FUNCTION connect_event_asset_ready()",
+          "tableName": "asset_job_status",
+          "functionName": "connect_event_asset_ready",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "row"
+        }
+      ],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "asset_job_status_pkey",
+          "definition": "PRIMARY KEY (\"assetId\")",
+          "tableName": "asset_job_status",
+          "columnNames": [
+            "assetId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_job_status_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_job_status",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [
@@ -63206,7 +63207,7 @@
     },
     {
       "name": "asset_exif_landmark_match",
-      "expression": "CREATE OR REPLACE FUNCTION public.asset_exif_landmark_match()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n      IF TG_OP = 'UPDATE' AND OLD.latitude IS NOT DISTINCT FROM NEW.latitude\n        AND OLD.longitude IS NOT DISTINCT FROM NEW.longitude THEN\n        RETURN NULL;\n      END IF;\n      DELETE FROM public.asset_landmark WHERE \"assetId\" = NEW.\"assetId\";\n      IF NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL THEN\n        INSERT INTO public.asset_landmark (\"assetId\", \"landmarkId\")\n        SELECT NEW.\"assetId\", l.id\n        FROM public.landmark l\n        WHERE public.earth_box(public.ll_to_earth_public(NEW.latitude, NEW.longitude), 200000)\n            OPERATOR(public.@>) public.ll_to_earth_public(l.latitude, l.longitude)\n          AND public.earth_distance(\n            public.ll_to_earth_public(NEW.latitude, NEW.longitude),\n            public.ll_to_earth_public(l.latitude, l.longitude)) <= l.\"radiusM\"\n          AND (NOT EXISTS (SELECT FROM public.landmark_area a WHERE a.\"landmarkId\" = l.id)\n            OR EXISTS (SELECT FROM public.landmark_area a\n              WHERE a.\"landmarkId\" = l.id AND a.area @> point(NEW.longitude, NEW.latitude)))\n        ON CONFLICT DO NOTHING;\n      END IF;\n      RETURN NULL;\n    EXCEPTION WHEN OTHERS THEN\n      RAISE WARNING 'asset_exif_landmark_match: %', SQLERRM;\n      RETURN NULL;\n    END\n  $function$\n",
+      "expression": "CREATE OR REPLACE FUNCTION public.asset_exif_landmark_match()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n      IF TG_OP = 'UPDATE' AND OLD.latitude IS NOT DISTINCT FROM NEW.latitude\n        AND OLD.longitude IS NOT DISTINCT FROM NEW.longitude THEN\n        RETURN NULL;\n      END IF;\n      IF TG_OP = 'INSERT' AND (NEW.latitude IS NULL OR NEW.longitude IS NULL) THEN\n        RETURN NULL;\n      END IF;\n      BEGIN\n        DELETE FROM public.asset_landmark WHERE \"assetId\" = NEW.\"assetId\";\n        IF NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL THEN\n          INSERT INTO public.asset_landmark (\"assetId\", \"landmarkId\")\n          SELECT NEW.\"assetId\", l.id\n          FROM public.landmark l\n          WHERE public.earth_box(public.ll_to_earth_public(NEW.latitude, NEW.longitude), 200000)\n              OPERATOR(public.@>) public.ll_to_earth_public(l.latitude, l.longitude)\n            AND public.earth_distance(\n              public.ll_to_earth_public(NEW.latitude, NEW.longitude),\n              public.ll_to_earth_public(l.latitude, l.longitude)) <= l.\"radiusM\"\n            AND (NOT EXISTS (SELECT FROM public.landmark_area a WHERE a.\"landmarkId\" = l.id)\n              OR EXISTS (SELECT FROM public.landmark_area a\n                WHERE a.\"landmarkId\" = l.id AND a.area @> point(NEW.longitude, NEW.latitude)))\n          ON CONFLICT DO NOTHING;\n        END IF;\n      EXCEPTION WHEN OTHERS THEN\n        RAISE WARNING 'asset_exif_landmark_match: %', SQLERRM;\n      END;\n      RETURN NULL;\n    END$function$\n",
       "synchronize": true
     },
     {
@@ -63391,7 +63392,7 @@
     },
     {
       "name": "connect_event_album_added",
-      "expression": "CREATE OR REPLACE FUNCTION public.connect_event_album_added()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE asset_owner uuid;\n    BEGIN\n      SELECT \"ownerId\" INTO asset_owner FROM asset WHERE id=NEW.\"assetId\";\n      PERFORM connect_event_append(asset_owner,'album.asset.added:'||NEW.\"albumId\"||':'||NEW.\"assetId\"||':'||NEW.\"updateId\",\n        'album.asset.added',NEW.\"assetId\",NEW.\"albumId\",NULL,NULL);\n      RETURN NEW;\n    END$function$\n",
+      "expression": "CREATE OR REPLACE FUNCTION public.connect_event_album_added()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE owner_id uuid;\n    BEGIN\n      FOR owner_id IN SELECT DISTINCT a.\"ownerId\" FROM inserted_album_asset n JOIN asset a ON a.id=n.\"assetId\" ORDER BY 1 LOOP\n        INSERT INTO connect_event_stream (\"ownerId\") VALUES (owner_id) ON CONFLICT DO NOTHING;\n        PERFORM 1 FROM connect_event_stream WHERE \"ownerId\"=owner_id FOR UPDATE;\n        WITH pending AS MATERIALIZED (\n          SELECT s.source,s.\"assetId\",s.\"albumId\",row_number() OVER () AS ordinal\n          FROM (SELECT 'album.asset.added:'||n.\"albumId\"||':'||n.\"assetId\"||':'||n.\"updateId\" AS source,n.\"assetId\",n.\"albumId\"\n            FROM inserted_album_asset n JOIN asset a ON a.id=n.\"assetId\" WHERE a.\"ownerId\"=owner_id) s\n          WHERE NOT EXISTS (SELECT 1 FROM connect_event e WHERE e.\"ownerId\"=owner_id AND e.\"sourceId\"=s.source)\n        ), moved AS (\n          UPDATE connect_event_stream SET position=position+(SELECT count(*) FROM pending)\n          WHERE \"ownerId\"=owner_id AND EXISTS (SELECT 1 FROM pending)\n          RETURNING position-(SELECT count(*) FROM pending) AS base\n        )\n        INSERT INTO connect_event (\"ownerId\",position,\"sourceId\",event,\"assetId\",\"albumId\",\"versionId\",format)\n          SELECT owner_id,moved.base+pending.ordinal,pending.source,'album.asset.added',pending.\"assetId\",pending.\"albumId\",NULL,NULL\n          FROM pending CROSS JOIN moved;\n      END LOOP;\n      RETURN NULL;\n    END$function$\n",
       "synchronize": true
     },
     {

@@ -31,6 +31,8 @@ import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { speechChunks, speechQuery, speechWords } from 'src/utils/speech.js';
 
 const LEASE_MS = 120_000;
+/** At most one index wake and change notice per owner in this long (see `ownerChanged`). */
+export const SPEECH_WAKE_INTERVAL_MS = 1000;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 export const speechFolder = (ownerId: string) =>
   join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), 'speech-index');
@@ -43,6 +45,7 @@ export class SpeechService {
   private abort?: AbortController;
   private stopping = false;
   private cleanupCursor?: string;
+  private wakes = new Map<string, { last: number; timer?: ReturnType<typeof setTimeout> }>();
   constructor(
     private repository: SpeechRepository,
     private operations: MediaOperationRepository,
@@ -63,31 +66,68 @@ export class SpeechService {
 
   @OnEvent({ name: 'AssetChanged' })
   async onAssetChanged({ assetId }: { assetId: string }) {
-    await this.assetsChanged([assetId]);
+    await this.assetsChanged([assetId], undefined, true);
   }
 
   @OnEvent({ name: 'AssetsChanged' })
   async onAssetsChanged({ assetIds }: { assetIds: string[] }) {
-    await this.assetsChanged(assetIds);
+    await this.assetsChanged(assetIds, undefined, true);
   }
 
   @OnEvent({ name: 'AssetLocked' })
   async onAssetLocked({ assetIds }: { assetIds: string[] }) {
-    await this.assetsChanged(assetIds);
+    await this.assetsChanged(assetIds, undefined, true);
   }
 
-  private async ownerChanged(ownerId: string) {
+  /**
+   * An import changes thousands of photos a minute, each one an event. Waking the owner's index on every one wrote
+   * the same `speech_settings` row each time, and every notice made each open Spoken words page ask for its counts
+   * again. One wake and one notice per owner at most every {@link SPEECH_WAKE_INTERVAL_MS}, with one more after the
+   * last event, so the final change is never missed (the index also looks again by itself every 30 seconds).
+   * Only those per-photo events are coalesced: anything else (a trash, restore or delete someone just did) is not
+   * held back.
+   */
+  private async ownerChanged(ownerId: string, coalesce = false) {
+    let wake = this.wakes.get(ownerId);
+    if (!wake) {
+      wake = { last: 0 };
+      this.wakes.set(ownerId, wake);
+    }
+    if (!coalesce) {
+      await this.wakeNow(ownerId, wake);
+      return;
+    }
+    if (wake.timer) {
+      return;
+    }
+    const wait = wake.last + SPEECH_WAKE_INTERVAL_MS - Date.now();
+    if (wait <= 0) {
+      await this.wakeNow(ownerId, wake);
+      return;
+    }
+    const pending = wake;
+    pending.timer = setTimeout(() => {
+      pending.timer = undefined;
+      void this.wakeNow(ownerId, pending).catch((error) =>
+        this.logger.warn(`Unable to wake the speech index of ${ownerId}: ${error}`),
+      );
+    }, wait);
+    pending.timer.unref?.();
+  }
+
+  private async wakeNow(ownerId: string, wake: { last: number }) {
+    wake.last = Date.now();
     await this.repository.wake(ownerId);
     this.changed(ownerId);
   }
 
   // Bulk events can carry an empty userId (integrity repair), so owners also come from the assets themselves.
-  private async assetsChanged(assetIds: string[], userId?: string) {
+  private async assetsChanged(assetIds: string[], userId?: string, coalesce = false) {
     const owners = new Set(await this.repository.assetOwners(assetIds));
     if (userId) {
       owners.add(userId);
     }
-    for (const ownerId of owners) await this.ownerChanged(ownerId);
+    for (const ownerId of owners) await this.ownerChanged(ownerId, coalesce);
   }
 
   @OnEvent({ name: 'AssetTrashAll' })
@@ -107,7 +147,7 @@ export class SpeechService {
 
   @OnEvent({ name: 'AssetMetadataExtracted' })
   async onAssetMetadataExtracted({ userId }: { userId: string }) {
-    await this.ownerChanged(userId);
+    await this.ownerChanged(userId, true);
   }
 
   @OnEvent({ name: 'AssetTrash' })
@@ -264,6 +304,8 @@ export class SpeechService {
     this.stopping = true;
     clearInterval(this.timer);
     this.timer = undefined;
+    for (const wake of this.wakes.values()) clearTimeout(wake.timer);
+    this.wakes.clear();
     this.abort?.abort();
     await this.active;
   }

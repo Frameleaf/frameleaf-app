@@ -87,6 +87,24 @@ export class TagRepository {
   @GenerateSql({ params: [{ userId: DummyValue.UUID, value: DummyValue.STRING, parentId: DummyValue.UUID }] })
   async upsertValue({ userId, value, parentId: _parentId }: { userId: string; value: string; parentId?: string }) {
     const parentId = _parentId ?? null;
+    // A tag that already exists under this parent is returned as it is. The upsert below rewrote it (a new row
+    // version, updatedAt and updateId) and held its row lock until the caller's job committed, so every metadata,
+    // tagging and description job applying the same keyword (and its parents) waited on the others, and two jobs
+    // taking the same tags in a different order deadlocked.
+    const existing = await this.db
+      .selectFrom('tag')
+      .selectAll('tag')
+      .where('tag.userId', '=', userId)
+      .where('tag.value', '=', value)
+      .where(sql<boolean>`"tag"."parentId" is not distinct from ${parentId}::uuid`)
+      // its closure rows are written with it; without them the upsert below adds them
+      .where(
+        sql<boolean>`exists (select 1 from tag_closure where tag_closure.id_ancestor = "tag"."id" and tag_closure.id_descendant = "tag"."id")`,
+      )
+      .executeTakeFirst();
+    if (existing) {
+      return existing;
+    }
     return this.insertTagWithClosures((db) =>
       db
         .insertInto('tag')

@@ -19,6 +19,28 @@ import { canonicalJson } from 'src/utils/object.js';
 import { getPreferences } from 'src/utils/preferences.js';
 import { MAX_XMP_BYTES } from 'src/utils/xmp-sidecar.js';
 
+type ImportSource = {
+  type: AssetType;
+  deletedAt: Date | null;
+  isOffline: boolean;
+  visibility: AssetVisibility;
+  files?: Parameters<typeof getAssetFiles>[0];
+};
+
+/** The sidecar edits may be imported from: a photo's own, while it is in the library. */
+const sidecarToImport = (asset: ImportSource | undefined) => {
+  if (
+    !asset ||
+    asset.type !== AssetType.Image ||
+    asset.deletedAt ||
+    asset.isOffline ||
+    asset.visibility === AssetVisibility.Hidden
+  ) {
+    return;
+  }
+  return getAssetFiles(asset.files ?? []).sidecarFile;
+};
+
 @Injectable()
 export class DevelopImportService {
   constructor(
@@ -29,26 +51,27 @@ export class DevelopImportService {
     private readonly jobRepository: JobRepository,
   ) {}
 
+  /**
+   * Only a photo with a sidecar can carry edits to import. Most of an import has none: they are left out here
+   * rather than each queuing a task that reads the photo only to skip it (a million tasks for a million photos).
+   * A sidecar found later reads the metadata again, which comes back here.
+   */
   @OnEvent({ name: 'AssetMetadataExtracted' })
   async queueImport({ assetId }: ArgOf<'AssetMetadataExtracted'>) {
+    const asset = await this.assetRepository.getById(assetId, { files: true });
+    // only what never changes (an image with a sidecar) is checked here: a photo trashed, offline or hidden for now
+    // is still queued, and `handleImport` decides once it runs, as a restore before then still imports
+    if (asset?.type !== AssetType.Image || !getAssetFiles(asset.files ?? []).sidecarFile) return;
     await this.jobRepository.queue({ name: JobName.DevelopImport, data: { id: assetId } });
   }
 
   @OnJob({ name: JobName.DevelopImport, queue: QueueName.Editor })
   async handleImport({ id }: JobOf<JobName.DevelopImport>): Promise<JobStatus> {
     const asset = await this.assetRepository.getById(id, { files: true });
-    if (
-      !asset ||
-      asset.type !== AssetType.Image ||
-      asset.deletedAt ||
-      asset.isOffline ||
-      asset.visibility === AssetVisibility.Hidden
-    )
-      return JobStatus.Skipped;
+    const sidecarFile = sidecarToImport(asset);
+    if (!asset || !sidecarFile) return JobStatus.Skipped;
     const preferences = getPreferences(await this.userRepository.getMetadata(asset.ownerId));
     if (preferences.develop?.importXmpEdits === false) return JobStatus.Skipped;
-    const { sidecarFile } = getAssetFiles(asset.files ?? []);
-    if (!sidecarFile) return JobStatus.Skipped;
     const data = await withPlainCopy(sidecarFile.path, async (path) => {
       const stats = await this.storageRepository.stat(path);
       if (stats.size > MAX_XMP_BYTES) return;

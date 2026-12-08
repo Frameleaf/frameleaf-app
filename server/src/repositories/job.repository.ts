@@ -768,6 +768,10 @@ export class JobRepository {
   getJobCounts(name: QueueName, ownerId?: string): Promise<JobCounts> {
     return this.store.counts(name, ownerId);
   }
+  /** `getJobCounts` for the Jobs page, which polls every queue: a costly count is shared for a while (`countsForDisplay`). */
+  getJobCountsForDisplay(name: QueueName): Promise<JobCounts> {
+    return this.store.countsForDisplay(name);
+  }
   /** Held work counts unless `includeHeld` is false. */
   hasUnfinishedWork(name: QueueName, options: { includeHeld?: boolean } = {}): Promise<boolean> {
     return this.store.hasUnfinishedWork(name, options.includeHeld ?? true);
@@ -844,7 +848,10 @@ export class JobRepository {
       return id;
     }
     // Work already queued for these intents answers with its own run.
-    return (await this.fenced(context, admit)).runId;
+    const { runId } = await this.fenced(context, admit);
+    // committed: the Jobs page's next counts include the new run
+    this.store.forgetRunReads();
+    return runId;
   }
 
   /**

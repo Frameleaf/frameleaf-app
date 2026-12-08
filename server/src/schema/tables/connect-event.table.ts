@@ -109,17 +109,36 @@ export const connect_event_asset_ready = registerFunction({
     END`,
 });
 
+/**
+ * One statement's album additions, as `connect_event_append` would add them one by one, but each owner's stream row is
+ * locked and moved once per statement (owners in order). Row by row, a folder sync adding 50,000 photos updated that
+ * row 50,000 times in one transaction, each update walking the versions the earlier ones left.
+ */
 export const connect_event_album_added = registerFunction({
   name: 'connect_event_album_added',
   returnType: 'TRIGGER',
   language: 'PLPGSQL',
   body: `
-    DECLARE asset_owner uuid;
+    DECLARE owner_id uuid;
     BEGIN
-      SELECT "ownerId" INTO asset_owner FROM asset WHERE id=NEW."assetId";
-      PERFORM connect_event_append(asset_owner,'album.asset.added:'||NEW."albumId"||':'||NEW."assetId"||':'||NEW."updateId",
-        'album.asset.added',NEW."assetId",NEW."albumId",NULL,NULL);
-      RETURN NEW;
+      FOR owner_id IN SELECT DISTINCT a."ownerId" FROM inserted_album_asset n JOIN asset a ON a.id=n."assetId" ORDER BY 1 LOOP
+        INSERT INTO connect_event_stream ("ownerId") VALUES (owner_id) ON CONFLICT DO NOTHING;
+        PERFORM 1 FROM connect_event_stream WHERE "ownerId"=owner_id FOR UPDATE;
+        WITH pending AS MATERIALIZED (
+          SELECT s.source,s."assetId",s."albumId",row_number() OVER () AS ordinal
+          FROM (SELECT 'album.asset.added:'||n."albumId"||':'||n."assetId"||':'||n."updateId" AS source,n."assetId",n."albumId"
+            FROM inserted_album_asset n JOIN asset a ON a.id=n."assetId" WHERE a."ownerId"=owner_id) s
+          WHERE NOT EXISTS (SELECT 1 FROM connect_event e WHERE e."ownerId"=owner_id AND e."sourceId"=s.source)
+        ), moved AS (
+          UPDATE connect_event_stream SET position=position+(SELECT count(*) FROM pending)
+          WHERE "ownerId"=owner_id AND EXISTS (SELECT 1 FROM pending)
+          RETURNING position-(SELECT count(*) FROM pending) AS base
+        )
+        INSERT INTO connect_event ("ownerId",position,"sourceId",event,"assetId","albumId","versionId",format)
+          SELECT owner_id,moved.base+pending.ordinal,pending.source,'album.asset.added',pending."assetId",pending."albumId",NULL,NULL
+          FROM pending CROSS JOIN moved;
+      END LOOP;
+      RETURN NULL;
     END`,
 });
 

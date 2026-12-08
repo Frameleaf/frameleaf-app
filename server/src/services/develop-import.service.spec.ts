@@ -36,6 +36,20 @@ describe(DevelopImportService.name, () => {
     await service.queueImport({ assetId: 'asset', userId: 'owner' });
     expect(jobs.queue).toHaveBeenCalledWith({ name: JobName.DevelopImport, data: { id: 'asset' } });
   });
+  it('queues nothing for a photo without a sidecar, or a video', async () => {
+    const { service, assets, jobs } = setup();
+    assets.getById.mockResolvedValueOnce({ ...(await assets.getById()), files: [] });
+    await service.queueImport({ assetId: 'asset', userId: 'owner' });
+    assets.getById.mockResolvedValueOnce({ ...(await assets.getById()), type: AssetType.Video });
+    await service.queueImport({ assetId: 'asset', userId: 'owner' });
+    expect(jobs.queue).not.toHaveBeenCalled();
+  });
+  it('still queues a photo trashed before its metadata finished, so a restore before the job runs imports it', async () => {
+    const { service, assets, jobs } = setup();
+    assets.getById.mockResolvedValueOnce({ ...(await assets.getById()), deletedAt: new Date() });
+    await service.queueImport({ assetId: 'asset', userId: 'owner' });
+    expect(jobs.queue).toHaveBeenCalledOnce();
+  });
   it('does not read the sidecar or create a version while switched off', async () => {
     const { service, users, storage, createImportedVersion } = setup();
     users.getMetadata.mockResolvedValue([

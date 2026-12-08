@@ -23,7 +23,8 @@ import { connect_event_album_added } from 'src/schema/tables/connect-event.table
   name: 'connect_event_album_added',
   timing: 'after',
   actions: ['insert'],
-  scope: 'row',
+  scope: 'statement',
+  referencingNewTableAs: 'inserted_album_asset',
   functionName: connect_event_album_added.name,
 })
 @Table({ name: 'album_asset' })

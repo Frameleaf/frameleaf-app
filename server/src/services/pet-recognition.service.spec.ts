@@ -170,6 +170,33 @@ describe(PetRecognitionService.name, () => {
     }
   });
 
+  it('publishes nothing for an owner with no pet when the photo has no detection to clear', async () => {
+    pets.getRecognitionReferences.mockResolvedValue([]);
+    const execution = {
+      claim: { id: 'fixture', name: JobName.PetRecognition },
+      signal: new AbortController().signal,
+      progress: vi.fn(),
+      progressUnits: 0,
+      adoptions: [],
+      followups: [],
+      buffering: false,
+    } as unknown as QueueExecution;
+    await expect(queueExecution.run(execution, () => sut.handleRecognize({ id: assetId }))).resolves.toBe(
+      JobStatus.Skipped,
+    );
+    expect(pets.replaceDetections).not.toHaveBeenCalled();
+  });
+
+  it('fails the no-pet skip when the CLIP index changes before the claim is adopted, so it is tried again', async () => {
+    pets.getRecognitionReferences.mockResolvedValue([]);
+    mocks.machineLearning.captureClipRead.mockResolvedValue({
+      assertCurrent: () => Promise.resolve(),
+      publish: () => Promise.reject(new Error('desktop_clip_index_changed')),
+    });
+    await expect(sut.handleRecognize({ id: assetId })).rejects.toThrow('desktop_clip_index_changed');
+    expect(pets.replaceDetections).not.toHaveBeenCalled();
+  });
+
   it('re-reads owner answers at accepted publication and never overwrites observations', async () => {
     const execution: QueueExecution = {
       claim: {
