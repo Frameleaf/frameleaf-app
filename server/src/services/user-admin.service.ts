@@ -11,6 +11,7 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { SALT_ROUNDS } from 'src/constants.js';
 import { UserAdmin } from 'src/database.js';
 import { AssetStatsDto, AssetStatsResponseDto, mapStats } from 'src/dtos/asset.dto.js';
+import { MIN_PASSWORD_LENGTH } from 'src/dtos/auth.dto.js';
 import { CalendarHeatmapDto, CalendarHeatmapResponseDto } from 'src/dtos/calendar-heatmap.dto.js';
 import { SessionResponseDto, mapSession } from 'src/dtos/session.dto.js';
 import { UserPreferencesResponseDto, UserPreferencesUpdateDto, mapPreferences } from 'src/dtos/user-preferences.dto.js';
@@ -72,6 +73,10 @@ type Preferences = ReturnType<typeof getPreferences>;
 /** The default page size of an account's history (FL-76). */
 const HISTORY_PAGE_SIZE = 50;
 
+/** FL-790: the refusal for a password link to an account without email; the administrator sets a password instead. */
+const NO_EMAIL_FOR_LINK =
+  'This person has no email address, so a link cannot be sent. Set a password for them instead.';
+
 /** FL-538: how long an emailed "choose a password" link works. */
 const PASSWORD_LINK_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -107,6 +112,15 @@ export class UserAdminService extends BaseService {
     const { notify, passwordLink, ...userDto } = dto;
     const config = await this.getConfig({ withCache: false });
     // FL-538: with a link they choose their own password, so none is set here (and none is emailed)
+    if (passwordLink && !userDto.email) {
+      throw new BadRequestException(NO_EMAIL_FOR_LINK);
+    }
+    // FL-790: someone without email signs in with the password set here, so it must be a real one
+    if (!userDto.email && (userDto.password ?? '').length < MIN_PASSWORD_LENGTH) {
+      throw new BadRequestException(
+        `An account without email needs a password of at least ${MIN_PASSWORD_LENGTH} characters`,
+      );
+    }
     const linkBase = passwordLink ? await this.requirePasswordLinkBase() : undefined;
     if (linkBase !== undefined) {
       userDto.password = '';
@@ -147,6 +161,9 @@ export class UserAdminService extends BaseService {
    */
   async sendPasswordLink(auth: AuthDto, id: string): Promise<void> {
     const user = await this.findOrFail(id, {});
+    if (!user.email) {
+      throw new BadRequestException(NO_EMAIL_FOR_LINK);
+    }
     const base = await this.requirePasswordLinkBase();
     await this.emailPasswordLink(auth, user, base, false);
     await this.recordAdminEvents([accountEvent(auth, user, AdminAuditAction.PasswordReset, 'link')]);
@@ -229,6 +246,19 @@ export class UserAdminService extends BaseService {
       }
     }
 
+    // FL-790: an account keeps an email address, a username or both
+    if (dto.username) {
+      const duplicate = await this.userRepository.getByUsername(dto.username, { withDeleted: true });
+      if (duplicate && duplicate.id !== id) {
+        throw new BadRequestException('Username is not available');
+      }
+    }
+    const email = dto.email === undefined ? user.email || null : dto.email;
+    const username = dto.username === undefined ? user.username : dto.username;
+    if (!email && !username) {
+      throw new BadRequestException('Add an email address or a username');
+    }
+
     if (dto.storageLabel) {
       const duplicate = await this.userRepository.getByStorageLabel(dto.storageLabel, true);
       if (duplicate && duplicate.id !== id) {
@@ -298,7 +328,8 @@ export class UserAdminService extends BaseService {
 
     const profileChanged =
       (dto.name !== undefined && dto.name !== before.name) ||
-      (dto.email !== undefined && dto.email !== before.email) ||
+      (dto.email !== undefined && (dto.email ?? '') !== before.email) ||
+      (dto.username !== undefined && dto.username !== before.username) ||
       (dto.avatarColor !== undefined && dto.avatarColor !== before.avatarColor) ||
       (!dto.password &&
         dto.shouldChangePassword !== undefined &&

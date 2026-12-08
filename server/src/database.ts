@@ -1,4 +1,4 @@
-import { Selectable, ShallowDehydrateObject } from 'kysely';
+import { Selectable, ShallowDehydrateObject, sql } from 'kysely';
 import type { UserMetadataItem } from 'src/types.js';
 import type { CaptureDetails } from 'src/utils/capture-details.js';
 import type { FolderAlbumOptions } from 'src/utils/folder-albums.js';
@@ -193,6 +193,8 @@ export type UserAdmin = User & {
   uploadsPaused: boolean;
   /** Private account-enrolment state; not part of public user status. */
   importClaimPending: boolean;
+  /** FL-790: the account's sign-in name, when it has one. */
+  username: string | null;
   status: UserStatus;
   metadata: UserMetadataItem[];
   /** FL-721: whether the person has Locked encryption on (a `locked_encryption` row exists). */
@@ -362,11 +364,16 @@ export type AssetFace = {
 
 export type Plugin = Selectable<PluginTable>;
 
-const userColumns = ['id', 'name', 'email', 'avatarColor', 'profileImagePath', 'profileChangedAt'] as const;
+/**
+ * FL-790: an account may have no email (it signs in with a username). Every user read sends an empty string
+ * then, because responses and the native apps treat `email` as a string that is always there.
+ */
+const userEmail = sql<string>`coalesce("email", '')`.as('email');
+const userColumns = ['id', 'name', userEmail, 'avatarColor', 'profileImagePath', 'profileChangedAt'] as const;
 const userWithPrefixColumns = [
   'user2.id',
   'user2.name',
-  'user2.email',
+  sql<string>`coalesce("user2"."email", '')`.as('email'),
   'user2.avatarColor',
   'user2.profileImagePath',
   'user2.profileChangedAt',
@@ -476,7 +483,7 @@ export const columns = {
   authUser: [
     'user.id',
     'user.name',
-    'user.email',
+    sql<string>`coalesce("user"."email", '')`.as('email'),
     'user.isAdmin',
     'user.quotaUsageInBytes',
     'user.quotaSizeInBytes',
@@ -502,6 +509,7 @@ export const columns = {
     'quotaUsageInBytes',
     'uploadsPaused',
     'importClaimPending',
+    'username',
   ],
   tag: ['tag.id', 'tag.value', 'tag.createdAt', 'tag.updatedAt', 'tag.color', 'tag.parentId'],
   apiKey: ['id', 'name', 'userId', 'createdAt', 'updatedAt', 'permissions'],
@@ -582,7 +590,7 @@ export const columns = {
   ],
   syncAlbumUser: ['album_user.albumId as albumId', 'album_user.userId as userId', 'album_user.role'],
   syncStack: ['stack.id', 'stack.createdAt', 'stack.updatedAt', 'stack.primaryAssetId', 'stack.ownerId'],
-  syncUser: ['id', 'name', 'email', 'avatarColor', 'deletedAt', 'updateId', 'profileImagePath', 'profileChangedAt'],
+  syncUser: ['id', 'name', userEmail, 'avatarColor', 'deletedAt', 'updateId', 'profileImagePath', 'profileChangedAt'],
   stack: ['stack.id', 'stack.primaryAssetId', 'ownerId'],
   syncAssetFace: [
     'asset_face.id',

@@ -13,7 +13,7 @@ import {
   UserStatusSchema,
 } from 'src/enum.js';
 import { asDateTimeString } from 'src/utils/date.js';
-import { isoDatetimeToDate, sanitizeFilename, stringToBool, toEmail } from 'src/validation.js';
+import { isoDatetimeToDate, sanitizeFilename, stringToBool, toEmail, toUsername } from 'src/validation.js';
 
 export const UserUpdateMeSchema = z
   .object({
@@ -109,7 +109,15 @@ export class UserAdminSearchDto extends createZodDto(UserAdminSearchSchema) {}
 
 export const UserAdminCreateSchema = z
   .object({
-    email: toEmail.describe('User email'),
+    email: toEmail
+      .optional()
+      .describe('User email; optional when a username is given (FL-790)')
+      .meta({ example: 'testuser@email.com' }),
+    username: toUsername
+      .optional()
+      .describe(
+        'Sign-in name, unique ignoring case and without @; needed when there is no email. An account without email needs a password of at least 8 characters',
+      ),
     password: z.string().describe('User password'),
     name: z.string().describe('User name'),
     avatarColor: UserAvatarColorSchema.nullish(),
@@ -126,13 +134,24 @@ export const UserAdminCreateSchema = z
       ),
     isAdmin: z.boolean().optional().describe('Grant admin privileges'),
   })
+  .refine((dto) => !!dto.email || !!dto.username, {
+    message: 'Add an email address or a username',
+    path: ['email'],
+  })
   .meta({ id: 'UserAdminCreateDto' });
 
 export class UserAdminCreateDto extends createZodDto(UserAdminCreateSchema) {}
 
 const UserAdminUpdateSchema = z
   .object({
-    email: toEmail.optional().describe('User email'),
+    email: toEmail
+      .nullable()
+      .optional()
+      .describe('User email; null removes it from an account that has a username (FL-790)'),
+    username: toUsername
+      .nullable()
+      .optional()
+      .describe('Sign-in name, unique ignoring case and without @; null removes it from an account that has an email'),
     password: z.string().optional().describe('User password'),
     pinCode: z.string().regex(pinCodeRegex).nullable().optional().describe('PIN code').meta({ example: '123456' }),
     name: z.string().optional().describe('User name'),
@@ -254,6 +273,13 @@ export const UserAdminResponseSchema = UserResponseSchema.extend({
   oauthId: z.string().describe('OAuth ID'),
   quotaSizeInBytes: z.int().min(0).nullable().describe('Storage quota in bytes'),
   quotaUsageInBytes: z.int().min(0).nullable().describe('Storage usage in bytes'),
+  username: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      'FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email',
+    ),
   uploadsPaused: z.boolean().describe('New uploads are paused for this person'),
   status: UserStatusSchema,
   license: UserLicenseSchema.nullable(),
@@ -318,6 +344,7 @@ export function mapUserAdmin(entity: UserAdmin): UserAdminResponseDto {
     oauthId: entity.oauthId ?? '',
     quotaSizeInBytes: entity.quotaSizeInBytes,
     quotaUsageInBytes: entity.quotaUsageInBytes,
+    username: entity.username ?? null,
     uploadsPaused: entity.uploadsPaused ?? false,
     // FL-721: whether it is on, nothing else (spec §10)
     lockedEncryption: entity.lockedEncryption ?? false,

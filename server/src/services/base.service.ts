@@ -133,6 +133,7 @@ import { getPreferences } from 'src/utils/preferences.js';
 import { replaceLockedProfileImages } from 'src/utils/profile-image.js';
 import { resolvePublicUrl } from 'src/utils/public-url.js';
 import { isServerOwner, requireServerOwner } from 'src/utils/server-owner.js';
+import { usernameProblem } from 'src/validation.js';
 
 /**
  * FL-456: an admission that says this place cannot take the job now (refused, gone, or the Frameleaf
@@ -1214,14 +1215,31 @@ export class BaseService {
     }
   }
 
-  async createUser(dto: Omit<Insertable<UserTable>, 'clusterGroupId'> & { email: string }): Promise<UserAdmin> {
-    const exists = await this.userRepository.getByEmail(dto.email, { withDeleted: true });
-    if (exists) {
-      this.logger.debug('User creation rejected: user already exists');
-      throw new BadRequestException('Email is not available');
+  async createUser(dto: Omit<Insertable<UserTable>, 'clusterGroupId'>): Promise<UserAdmin> {
+    // FL-790: an account has an email address, a username or both
+    const email = dto.email || null;
+    const username = dto.username?.trim() || null;
+    if (!email && !username) {
+      throw new BadRequestException('Add an email address or a username');
+    }
+    if (email) {
+      const exists = await this.userRepository.getByEmail(email, { withDeleted: true });
+      if (exists) {
+        this.logger.debug('User creation rejected: user already exists');
+        throw new BadRequestException('Email is not available');
+      }
+    }
+    if (username) {
+      const problem = usernameProblem(username);
+      if (problem) {
+        throw new BadRequestException(problem);
+      }
+      if (await this.userRepository.getByUsername(username, { withDeleted: true })) {
+        throw new BadRequestException('Username is not available');
+      }
     }
 
-    const payload: Omit<Insertable<UserTable>, 'clusterGroupId'> = { ...dto };
+    const payload: Omit<Insertable<UserTable>, 'clusterGroupId'> = { ...dto, email, username };
     if (payload.importClaimPending) {
       Object.assign(payload, {
         isAdmin: false,

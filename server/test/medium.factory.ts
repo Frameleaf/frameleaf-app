@@ -309,7 +309,7 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
     return this.sutDeps[index] as R;
   }
 
-  async newUser(dto: Partial<Insertable<UserTable>> = {}) {
+  async newUser(dto: UserInsertLike = {}) {
     const clusterGroup = dto.clusterGroupId ? undefined : await this.get(ClusterGroupRepository).create();
     const user = mediumFactory.userInsert({ ...dto, clusterGroupId: dto.clusterGroupId ?? clusterGroup!.id });
     const result = await this.get(UserRepository).create(user);
@@ -989,7 +989,10 @@ const userWithClusterGroup = async (db: Kysely<DB>, user: Partial<Insertable<Use
   return userInsert({ ...user, clusterGroupId: user.clusterGroupId ?? clusterGroup.id });
 };
 
-const userInsert = (user: Partial<Insertable<UserTable>> & { clusterGroupId: string }) => {
+/** FL-790: a test account always has an email here; a spec for an account without one inserts it directly. */
+type UserInsertLike = Partial<Omit<Insertable<UserTable>, 'email'>> & { email?: string };
+
+const userInsert = (user: UserInsertLike & { clusterGroupId: string }) => {
   const id = user.id || newUuid();
 
   const defaults = {

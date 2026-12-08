@@ -85,6 +85,64 @@ describe(UserAdminService.name, () => {
         password: expect.anything(),
         clusterGroupId: expect.any(String),
         quotaSizeInBytes: null,
+        username: null,
+      });
+    });
+
+    describe('with a username and no email (FL-790)', () => {
+      beforeEach(() => {
+        mocks.user.getAdmin.mockResolvedValue(userStub.admin);
+        mocks.user.getByUsername.mockResolvedValue(void 0);
+      });
+
+      it('creates the account with no email', async () => {
+        const created = { ...userStub.user1, email: '', username: 'Grandma' };
+        mocks.user.create.mockResolvedValue(created);
+
+        await expect(
+          sut.create(authStub.admin, { username: 'Grandma', name: 'Grandma', password: 'password1' }),
+        ).resolves.toMatchObject({ email: '', username: 'Grandma' });
+        expect(mocks.user.getByEmail).not.toHaveBeenCalled();
+        expect(mocks.user.getByUsername).toHaveBeenCalledWith('Grandma', { withDeleted: true });
+        expect(mocks.user.create).toHaveBeenCalledWith(
+          expect.objectContaining({ email: null, username: 'Grandma', password: expect.any(String) }),
+        );
+      });
+
+      it('refuses a username already in use, ignoring case', async () => {
+        mocks.user.getByUsername.mockResolvedValue({ ...userStub.admin, username: 'grandma' });
+
+        await expect(
+          sut.create(authStub.admin, { username: 'Grandma', name: 'Grandma', password: 'password1' }),
+        ).rejects.toThrow('Username is not available');
+        expect(mocks.user.create).not.toHaveBeenCalled();
+      });
+
+      it('needs a password of at least 8 characters', async () => {
+        await expect(
+          sut.create(authStub.admin, { username: 'Grandma', name: 'Grandma', password: 'short' }),
+        ).rejects.toThrow('An account without email needs a password of at least 8 characters');
+        expect(mocks.user.create).not.toHaveBeenCalled();
+      });
+
+      it('cannot send a link to choose a password', async () => {
+        await expect(
+          sut.create(authStub.admin, { username: 'Grandma', name: 'Grandma', password: '', passwordLink: true }),
+        ).rejects.toThrow('This person has no email address');
+        expect(mocks.user.create).not.toHaveBeenCalled();
+      });
+
+      it('refuses an account with neither email nor username', async () => {
+        await expect(sut.create(authStub.admin, { name: 'Nobody', password: 'password1' })).rejects.toThrow(
+          'Add an email address or a username',
+        );
+        expect(mocks.user.create).not.toHaveBeenCalled();
+      });
+
+      it('refuses a username with an @', async () => {
+        await expect(sut.create(authStub.admin, { username: 'a@b', name: 'A', password: 'password1' })).rejects.toThrow(
+          'A username cannot contain @',
+        );
       });
     });
 
@@ -326,6 +384,54 @@ describe(UserAdminService.name, () => {
   });
 
   describe('update', () => {
+    describe('username and email (FL-790)', () => {
+      it('refuses a username another account has', async () => {
+        mocks.user.getByUsername.mockResolvedValue({ ...userStub.admin, username: 'grandma' });
+        await expect(sut.update(authStub.admin, userStub.user1.id, { username: 'Grandma' })).rejects.toThrow(
+          'Username is not available',
+        );
+        expect(mocks.user.update).not.toHaveBeenCalled();
+      });
+
+      it('removes the email of an account that has a username', async () => {
+        mocks.user.getByUsername.mockResolvedValue(void 0);
+        mocks.user.update.mockResolvedValue({ ...userStub.user1, email: '', username: 'grandma' });
+        await expect(
+          sut.update(authStub.admin, userStub.user1.id, { username: 'grandma', email: null }),
+        ).resolves.toMatchObject({ email: '', username: 'grandma' });
+        expect(mocks.user.update).toHaveBeenCalledWith(
+          userStub.user1.id,
+          expect.objectContaining({ email: null, username: 'grandma' }),
+        );
+      });
+
+      it('keeps an email or a username on every account', async () => {
+        await expect(sut.update(authStub.admin, userStub.user1.id, { email: null })).rejects.toThrow(
+          'Add an email address or a username',
+        );
+        expect(mocks.user.update).not.toHaveBeenCalled();
+      });
+
+      it('lets an administrator set a new password for an account without email', async () => {
+        mocks.user.get.mockResolvedValue({ ...userStub.user1, email: '', username: 'grandma' });
+        mocks.user.update.mockResolvedValue({ ...userStub.user1, email: '', username: 'grandma' });
+        mocks.crypto.hashBcrypt.mockResolvedValue('hashed');
+        await sut.update(authStub.admin, userStub.user1.id, { password: 'new-password' });
+        expect(mocks.user.update).toHaveBeenCalledWith(
+          userStub.user1.id,
+          expect.objectContaining({ password: 'hashed' }),
+        );
+      });
+
+      it('cannot email a link to choose a password to an account without email', async () => {
+        mocks.user.get.mockResolvedValue({ ...userStub.user1, email: '', username: 'grandma' });
+        await expect(sut.sendPasswordLink(authStub.admin, userStub.user1.id)).rejects.toThrow(
+          'This person has no email address',
+        );
+        expect(mocks.user.setPasswordLink).not.toHaveBeenCalled();
+      });
+    });
+
     // FL-721 (spec §10, owner): clearing or changing the PIN would leave the files unopenable
     it.each([{ pinCode: null }, { pinCode: '654321' }])(
       'admin update with %j returns 409 while encryption is on',

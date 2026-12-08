@@ -8,7 +8,8 @@ import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 export class UserFactory {
   #metadata: Selectable<UserMetadataTable>[] = [];
 
-  private constructor(private value: Selectable<UserTable>) {}
+  /** FL-790: reads send an account without email as an empty string, so a built user always has one. */
+  private constructor(private value: Selectable<UserTable> & { email: string }) {}
 
   static create(dto: UserLike = {}) {
     return UserFactory.from(dto).build();
@@ -42,6 +43,7 @@ export class UserFactory {
       importOperationId: null,
       passwordLinkHash: null,
       passwordLinkExpiresAt: null,
+      username: null,
       ...dto,
     });
   }

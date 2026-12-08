@@ -168,7 +168,14 @@ export class BuddyBackupStudioRepository {
         throw new Error('Buddy Studio project ownership or editor lease changed');
       const owner = await trx
         .selectFrom('user')
-        .select(['id', 'name', 'email', 'isAdmin', 'quotaSizeInBytes', 'quotaUsageInBytes'])
+        .select([
+          'id',
+          'name',
+          sql<string>`coalesce(email, '')`.as('email'),
+          'isAdmin',
+          'quotaSizeInBytes',
+          'quotaUsageInBytes',
+        ])
         .where('id', '=', options.project.ownerId)
         .where('deletedAt', 'is', null)
         .executeTakeFirstOrThrow();

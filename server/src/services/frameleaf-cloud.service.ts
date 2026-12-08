@@ -607,13 +607,15 @@ export class FrameleafCloudService extends BaseService {
           this.frameleafAccountRepository.getLinkByUser(actorId),
           this.frameleafAccountRepository.getLinkBySub(accountId),
         ]);
-        if (!actor?.isAdmin || existing || owner) {
+        // FL-790: an administrator without email is matched by nothing; they link from their own settings
+        const linkEmail = (email ?? actor?.email ?? '').trim().toLowerCase();
+        if (!actor?.isAdmin || existing || owner || !linkEmail) {
           return;
         }
         await this.frameleafAccountRepository.upsertLink({
           userId: actor.id,
           sub: accountId,
-          email: (email ?? actor.email).trim().toLowerCase(),
+          email: linkEmail,
           emailVerified: true,
           role: 'admin',
           autoRegistered: false,
@@ -1291,6 +1293,9 @@ export class FrameleafCloudService extends BaseService {
     const links = await this.frameleafAccountRepository.listLinks();
     if (links.some((link) => link.userId === id)) {
       throw new BadRequestException('This person has already linked their Frameleaf account');
+    }
+    if (!user.email) {
+      throw new BadRequestException('This person has no email address, so a reminder cannot be sent');
     }
     const base = await this.reminderBase();
     if (!base) {

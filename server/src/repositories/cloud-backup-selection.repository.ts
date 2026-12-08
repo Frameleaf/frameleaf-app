@@ -456,7 +456,7 @@ export class CloudBackupSelectionRepository {
   async listAccounts(): Promise<Array<{ id: string; name: string; email: string; deletedAt: Date | null }>> {
     const rows = await this.db
       .selectFrom('user')
-      .select(['id', 'name', 'email', 'deletedAt'])
+      .select(['id', 'name', sql<string>`coalesce(email, '')`.as('email'), 'deletedAt'])
       .orderBy('name')
       .orderBy('id')
       .execute();

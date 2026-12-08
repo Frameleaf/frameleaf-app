@@ -116,6 +116,53 @@ export const toEmail = z
   })
   .transform((val) => val.toLowerCase());
 
+/** FL-790: the longest username; long enough for a full name typed as one. */
+export const MAX_USERNAME_LENGTH = 64;
+
+/** FL-790: why a username is refused, or null when it can be used. An `@` would make it look like an email address. */
+export const usernameProblem = (value: string): string | null => {
+  if (value.length === 0) {
+    return 'A username cannot be empty';
+  }
+  if (value.length > MAX_USERNAME_LENGTH) {
+    return `A username can have at most ${MAX_USERNAME_LENGTH} characters`;
+  }
+  if (value.includes('@')) {
+    return 'A username cannot contain @';
+  }
+  return null;
+};
+
+/** FL-790: an account's sign-in name, kept as typed; unique ignoring case. */
+export const toUsername = z
+  .string()
+  .trim()
+  .superRefine((value, ctx) => {
+    const problem = usernameProblem(value);
+    if (problem) {
+      ctx.addIssue({ code: 'custom', message: problem });
+    }
+  });
+
+/**
+ * FL-790: the sign-in field takes an email address or a username. Both are matched lower-case. A value with an
+ * `@` is an email address and must look like one; anything else is a username.
+ */
+export const toEmailOrUsername = z
+  .string()
+  .trim()
+  .min(1)
+  .max(320)
+  .superRefine((value, ctx) => {
+    if (value.includes('@') ? !unicodeEmail.test(value) : usernameProblem(value) !== null) {
+      ctx.addIssue({ code: 'custom', message: 'Enter an email address or a username' });
+    }
+  })
+  .transform((val) => val.toLowerCase());
+
+/** FL-790: whether a sign-in value is a username rather than an email address. */
+export const isUsernameSignIn = (value: string) => !value.includes('@');
+
 /**
  * Parse ISO 8601 datetime strings to Date objects
  * @docs https://zod.dev/api?id=codec

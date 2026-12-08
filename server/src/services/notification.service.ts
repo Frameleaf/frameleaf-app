@@ -599,6 +599,9 @@ export class NotificationService extends BaseService {
     if (!user) {
       throw new Error('User not found');
     }
+    if (!user.email) {
+      throw new BadRequestException('Your account has no email address, so a test email cannot be sent to you');
+    }
 
     try {
       await this.emailRepository.verifySmtp(dto.transport);
@@ -633,7 +636,8 @@ export class NotificationService extends BaseService {
   @OnJob({ name: JobName.NotifyUserSignup, queue: QueueName.Notification })
   async handleUserSignup({ id }: JobOf<JobName.NotifyUserSignup>) {
     const user = await this.userRepository.get(id, { withDeleted: false });
-    if (!user) {
+    // FL-790: no welcome email for an account without email
+    if (!user || !user.email) {
       return JobStatus.Skipped;
     }
 
@@ -832,6 +836,10 @@ export class NotificationService extends BaseService {
     }
     const mail = data.albumMailContext ? await this.prepareAlbumNotificationEmail(data.albumMailContext) : data;
     if (!mail || (mail.albumMailContext && !(await this.isAlbumEmailCurrent(mail)))) {
+      return JobStatus.Skipped;
+    }
+    // FL-790: an account without email (it signs in with a username) is sent nothing
+    if (!mail.to) {
       return JobStatus.Skipped;
     }
     // Current authority was checked immediately before transport; no transaction spans SMTP I/O.

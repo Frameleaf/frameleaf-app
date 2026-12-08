@@ -562,7 +562,7 @@ export class UserRepository {
   async getByPasswordLink(hash: Buffer) {
     const user = await this.db
       .selectFrom('user')
-      .select(['id', 'name', 'email', 'importClaimPending'])
+      .select(['id', 'name', sql<string>`coalesce(email, '')`.as('email'), 'importClaimPending'])
       .where('passwordLinkHash', '=', hash)
       .where('passwordLinkExpiresAt', '>', sql<Date>`now()`)
       .where('deletedAt', 'is', null)
@@ -592,7 +592,7 @@ export class UserRepository {
       .where('passwordLinkExpiresAt', '>', sql<Date>`now()`)
       .where('deletedAt', 'is', null)
       .where('status', '=', UserStatus.Active)
-      .returning(['id', 'email'])
+      .returning(['id', sql<string>`coalesce(email, '')`.as('email')])
       .executeTakeFirst();
   }
 
@@ -627,7 +627,7 @@ export class UserRepository {
         .where('importClaimPending', '=', true)
         .where('deletedAt', 'is', null)
         .where('status', '=', UserStatus.Active)
-        .returning(['id', 'email'])
+        .returning(['id', sql<string>`coalesce(email, '')`.as('email')])
         .executeTakeFirst();
       if (!user) return;
       await tx.deleteFrom('session').where('userId', '=', user.id).execute();
@@ -672,6 +672,29 @@ export class UserRepository {
       .$if(!options?.withDeleted, (qb) => qb.where('user.deletedAt', 'is', null))
       .executeTakeFirst();
   }
+
+  /**
+   * FL-790: the account with this username, ignoring case (the `user_username_uq` index). `withDeleted`:
+   * usernames stay unique across soft-deleted accounts too, as email does.
+   */
+  @GenerateSql({ params: [DummyValue.STRING] })
+  getByUsername(
+    username: string,
+    options?: {
+      withPassword?: boolean;
+      withDeleted?: boolean;
+    },
+  ) {
+    return this.db
+      .selectFrom('user')
+      .select(columns.userAdmin)
+      .select(withMetadata)
+      .$if(!!options?.withPassword, (eb) => eb.select('password'))
+      .where(sql<string>`lower("user"."username")`, '=', username.toLowerCase())
+      .$if(!options?.withDeleted, (qb) => qb.where('user.deletedAt', 'is', null))
+      .executeTakeFirst();
+  }
+
   @GenerateSql({ params: [DummyValue.STRING] })
   /**
    * `withDeleted` (FL-76): the unique constraint on `storageLabel` covers soft-deleted accounts too, so

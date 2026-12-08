@@ -602,7 +602,7 @@ export class CloudBackupIndexRepository {
       .select([
         'user.id',
         'user.name',
-        'user.email',
+        sql<string>`coalesce("user".email, '')`.as('email'),
         'user.isAdmin',
         'user.quotaUsageInBytes',
         'user.quotaSizeInBytes',
