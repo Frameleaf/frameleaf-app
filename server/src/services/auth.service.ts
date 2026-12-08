@@ -876,6 +876,10 @@ export class AuthService extends BaseService {
     if (!claims?.sub && !claims?.sid) {
       throw new BadRequestException('Invalid logout token: it must contain either a sub or a sid claim');
     }
+    // OIDC Back-Channel Logout 1.0 §2.4: a token with a `sid` ends that Frameleaf session only; `sub` alone
+    // ends all of the account's. Frameleaf Cloud names the account in every token, so matching on both
+    // ended every device's sessions whenever one app sign-in ended (a new device was signed out as it loaded).
+    const ended = claims.sid ? { sid: claims.sid } : { sub: claims.sub };
 
     // FL-230: an exchange token minted before this logout is refused for as long as it could be
     // accepted. Recorded first: an exchange that tags its session after the lookup below sees this
@@ -887,16 +891,13 @@ export class AuthService extends BaseService {
       2 * FRAMELEAF_EXCHANGE_CLOCK_TOLERANCE_SECONDS;
     let revocationError: unknown;
     try {
-      await this.frameleafAccountRepository.revokeSignIns(
-        { sid: claims.sid, sub: claims.sub },
-        new Date(Date.now() + seconds * 1000),
-      );
+      await this.frameleafAccountRepository.revokeSignIns(ended, new Date(Date.now() + seconds * 1000));
     } catch (error) {
       this.logger.error(`Could not record a Frameleaf back-channel logout for token exchange: ${error}`);
       revocationError = error;
     }
 
-    const tagged = await this.frameleafAccountRepository.findSessions({ sid: claims.sid, sub: claims.sub });
+    const tagged = await this.frameleafAccountRepository.findSessions(ended);
     for (const { sessionId } of tagged) {
       await this.sessionRepository.delete(sessionId);
       await this.eventRepository.emit('SessionDelete', { sessionId });

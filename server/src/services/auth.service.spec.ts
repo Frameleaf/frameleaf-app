@@ -588,7 +588,7 @@ describe(AuthService.name, () => {
         mocks.instanceIdentity.loadOrCreate.mockResolvedValue({ instanceId: 'instance-1', kid: 'kid-1' } as never);
       });
 
-      it('ends every session tagged with the sid or sub, verified against the Frameleaf client', async () => {
+      it('ends only the sessions of the named Frameleaf session, verified against the Frameleaf client', async () => {
         mocks.oauth.validateLogoutToken.mockResolvedValue({ sid: 'fl-sid', sub: 'fl-sub' });
         mocks.session.delete.mockResolvedValue();
         mocks.frameleafAccount.findSessions.mockResolvedValue([
@@ -602,7 +602,9 @@ describe(AuthService.name, () => {
           expect.objectContaining({ clientId: 'instance-1', issuerUrl: 'https://id.cloud.test' }),
           expect.any(String),
         );
-        expect(mocks.frameleafAccount.findSessions).toHaveBeenCalledWith({ sid: 'fl-sid', sub: 'fl-sub' });
+        // the account is named too, but other sign-ins of it (other devices) stay signed in
+        expect(mocks.frameleafAccount.findSessions).toHaveBeenCalledWith({ sid: 'fl-sid' });
+        expect(mocks.frameleafAccount.revokeSignIns).toHaveBeenCalledWith({ sid: 'fl-sid' }, expect.any(Date));
         expect(mocks.session.delete).toHaveBeenCalledWith('session-1');
         expect(mocks.session.delete).toHaveBeenCalledWith('session-2');
         expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'session-2' });
@@ -619,10 +621,9 @@ describe(AuthService.name, () => {
 
         await sut.backchannelLogout({ logout_token: token('instance-1') });
 
-        expect(mocks.frameleafAccount.revokeSignIns).toHaveBeenCalledWith(
-          { sid: undefined, sub: 'fl-sub' },
-          expect.any(Date),
-        );
+        // no sid: every sign-in of the account ends
+        expect(mocks.frameleafAccount.revokeSignIns).toHaveBeenCalledWith({ sub: 'fl-sub' }, expect.any(Date));
+        expect(mocks.frameleafAccount.findSessions).toHaveBeenCalledWith({ sub: 'fl-sub' });
         const [, until] = mocks.frameleafAccount.revokeSignIns.mock.calls[0];
         // as long as an exchange token minted before now could still be accepted, and as long as a pending
         // step-up (verification_required, 10 minutes) could still be completed

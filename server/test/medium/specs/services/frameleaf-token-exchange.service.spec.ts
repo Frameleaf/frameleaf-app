@@ -193,6 +193,27 @@ describe('Frameleaf token exchange sessions', () => {
     });
   });
 
+  it('ends one app sign-in’s sessions and keeps the account’s other devices signed in', async () => {
+    const { sut, ctx } = setup(FrameleafAuthService);
+    const { sut: auth } = setup(AuthService);
+    await link(ctx);
+    const { user, sub, mint } = await person(ctx);
+    const ended = `sid-${randomUUID()}`;
+    const other = `sid-${randomUUID()}`;
+    await sut.exchangeToken({ token: await mint({ sid: ended }) }, loginDetails);
+    const [endedSession] = await sessionsOf(ctx, user.id);
+    await sut.exchangeToken({ token: await mint({ sid: other }) }, loginDetails);
+    const otherSession = (await sessionsOf(ctx, user.id)).find((id) => id !== endedSession);
+    const pendingOther = await mint({ sid: other });
+
+    // Frameleaf Cloud names the account in every logout token, as well as the sign-in that ended
+    await auth.backchannelLogout({ logout_token: await logoutToken({ sid: ended, sub }) });
+
+    expect(await sessionsOf(ctx, user.id)).toEqual([otherSession]);
+    // a sign-in on the other device minted before the logout still goes through
+    await expect(sut.exchangeToken({ token: pendingOther }, loginDetails)).resolves.toMatchObject({ userId: user.id });
+  });
+
   it('ends the account’s exchanged sessions when Frameleaf Cloud removes its access, and no one else’s', async () => {
     const { sut, ctx } = setup(FrameleafAuthService);
     const { sut: auth } = setup(AuthService);
