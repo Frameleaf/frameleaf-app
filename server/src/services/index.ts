@@ -82,6 +82,7 @@ import { EagleImportWorkerService } from 'src/services/eagle-import-worker.servi
 import { EagleImportService } from 'src/services/eagle-import.service.js';
 import { EnrichmentPlanService } from 'src/services/enrichment-plan.service.js';
 import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
+import { FeedService } from 'src/services/feed.service.js';
 import { FolderAlbumService } from 'src/services/folder-album.service.js';
 import { FoundFilesService } from 'src/services/found-files.service.js';
 import { FrameleafAuthService } from 'src/services/frameleaf-auth.service.js';
@@ -283,6 +284,7 @@ export const services = [
   AlbumOrderService,
   AssetSourceService,
   BookmarkService,
+  FeedService,
   DevelopBatchService,
   DevelopStyleService,
   DevelopImportService,

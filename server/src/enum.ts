@@ -3485,6 +3485,7 @@ export enum ConfigVisibility {
 export enum ApiTag {
   Capture = 'Capture',
   Bookmarks = 'Bookmarks',
+  Feed = 'Feed',
   Activities = 'Activities',
   Albums = 'Albums',
   AlbumSources = 'Album sources',

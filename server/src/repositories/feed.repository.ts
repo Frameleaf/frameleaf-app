@@ -1,0 +1,304 @@
+import { Injectable } from '@nestjs/common';
+import { Kysely, RawBuilder, sql } from 'kysely';
+import { InjectKysely } from 'nestjs-kysely';
+import { FeedItemKind } from 'src/dtos/feed.dto.js';
+import { AlbumKind, SharedSpaceEventType } from 'src/enum.js';
+import { DB } from 'src/schema/index.js';
+import { FeedTables } from 'src/schema/tables/asset-reaction.table.js';
+import { hiddenContentOrOthersRules } from 'src/utils/database.js';
+import { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { isDefaultVisible } from 'src/utils/locked.js';
+
+/** How many item ids one grouped feed item carries; `count` still says how many there are. */
+export const FEED_ASSET_ID_LIMIT = 50;
+/** The unseen badge counts no further than this. */
+export const FEED_UNSEEN_LIMIT = 100;
+
+export type FeedCursor = { createdAt: Date; id: string };
+
+export type FeedRow = {
+  id: string;
+  kind: string;
+  actorId: string | null;
+  actorName: string | null;
+  albumId: string | null;
+  albumName: string | null;
+  albumKind: AlbumKind | null;
+  assetIds: string[];
+  count: number;
+  createdAt: Date;
+  comment: string | null;
+  emoji: string | null;
+};
+
+export type AssetReactionRow = { userId: string; userName: string; emoji: string; createdAt: Date };
+
+const SPACE = sql.lit(AlbumKind.Space);
+const NO_ALBUM = sql`'00000000-0000-0000-0000-000000000000'::uuid`;
+// every time in the feed is cut to the millisecond, so a cursor read back from JSON names the exact row
+const ms = (column: RawBuilder<unknown>) => sql`date_trunc('milliseconds', ${column})`;
+const utcDay = (column: RawBuilder<unknown>) => sql`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD')`;
+
+/**
+ * FL-861: the family feed. One query merges, for one viewer, what other people did that the viewer can
+ * see: new items in shared albums and spaces, partner arrivals, comments and likes, and emoji reactions.
+ *
+ * Privacy is decided here, per viewer, on every read: an item that is trashed, Locked
+ * (`isDefaultVisible`) or hidden by the viewer's hidden-content filter or by its owner's Locked rules
+ * (`hiddenContentOrOthersRules`) is never named, and a group or comment left with nothing visible is
+ * dropped. Feed items are ordered by (createdAt, id) and paged by that key, never by offset, so rows
+ * written while someone reads do not shift the pages they have not read yet.
+ */
+@Injectable()
+export class FeedRepository {
+  constructor(@InjectKysely() private db: Kysely<DB>) {}
+
+  private get feedDb() {
+    return this.db.withTables<FeedTables>();
+  }
+
+  async getPage(
+    viewerId: string,
+    options: HiddenContentQueryOptions,
+    { before, take }: { before?: FeedCursor; take: number },
+  ): Promise<FeedRow[]> {
+    const { rows } = await sql<FeedRow>`
+      ${this.feedSql(viewerId, options)}
+      select feed.id, feed.kind, feed."actorId", actor.name as "actorName", feed."albumId",
+        album."albumName" as "albumName", album.kind as "albumKind", feed."assetIds", feed.count, feed."createdAt",
+        feed.comment, feed.emoji
+      from feed
+      left join "user" actor on actor.id = feed."actorId"
+      left join album on album.id = feed."albumId"
+      ${before ? sql`where (feed."createdAt", feed.id) < (${before.createdAt}::timestamptz, ${before.id}::text)` : sql``}
+      order by feed."createdAt" desc, feed.id desc
+      limit ${take}
+    `.execute(this.db);
+    return rows;
+  }
+
+  async countSince(viewerId: string, options: HiddenContentQueryOptions, since: Date | undefined): Promise<number> {
+    const { rows } = await sql<{ count: number }>`
+      ${this.feedSql(viewerId, options)}
+      select count(*)::int as count from (
+        select 1 from feed ${since ? sql`where feed."createdAt" > ${since}::timestamptz` : sql``}
+        limit ${FEED_UNSEEN_LIMIT}
+      ) unseen
+    `.execute(this.db);
+    return rows[0]?.count ?? 0;
+  }
+
+  async getSeenAt(userId: string): Promise<Date | undefined> {
+    const row = await this.feedDb
+      .selectFrom('feed_seen')
+      .select('seenAt')
+      .where('userId', '=', userId)
+      .executeTakeFirst();
+    return row ? new Date(row.seenAt as unknown as Date) : undefined;
+  }
+
+  /** Moves the mark forward only: marking an older moment never makes seen items unseen again. */
+  async setSeenAt(userId: string, seenAt: Date): Promise<void> {
+    await this.feedDb
+      .insertInto('feed_seen')
+      .values({ userId, seenAt: seenAt as never })
+      .onConflict((oc) =>
+        oc.column('userId').doUpdateSet({ seenAt: sql`greatest(feed_seen."seenAt", excluded."seenAt")` as never }),
+      )
+      .execute();
+  }
+
+  async upsertReaction(dto: { userId: string; assetId: string; albumId: string | null; emoji: string }): Promise<void> {
+    await sql`
+      insert into asset_reaction ("userId", "assetId", "albumId", emoji)
+      values (${dto.userId}::uuid, ${dto.assetId}::uuid, ${dto.albumId}::uuid, ${dto.emoji})
+      on conflict ("userId", "assetId", (coalesce("albumId", ${NO_ALBUM})))
+      do update set emoji = excluded.emoji, "createdAt" = now()
+    `.execute(this.db);
+  }
+
+  async deleteReaction(dto: { userId: string; assetId: string; albumId: string | null }): Promise<void> {
+    await this.feedDb
+      .deleteFrom('asset_reaction')
+      .where('userId', '=', dto.userId)
+      .where('assetId', '=', dto.assetId)
+      .where((eb) => (dto.albumId ? eb('albumId', '=', dto.albumId) : eb('albumId', 'is', null)))
+      .execute();
+  }
+
+  /**
+   * The reactions to an item in one album or space, from people who are still its members; or, with no
+   * album, the reactions on the item itself from its owner and from people it is still shared with.
+   */
+  async getReactions(assetId: string, albumId: string | null): Promise<AssetReactionRow[]> {
+    const { rows } = await sql<AssetReactionRow>`
+      select r."userId", u.name as "userName", r.emoji, r."createdAt"
+      from asset_reaction r
+      inner join "user" u on u.id = r."userId"
+      inner join asset on asset.id = r."assetId"
+      where r."assetId" = ${assetId}::uuid
+        and ${
+          albumId
+            ? sql`r."albumId" = ${albumId}::uuid
+              and exists (select 1 from album_user au where au."albumId" = r."albumId" and au."userId" = r."userId")`
+            : sql`r."albumId" is null and ${this.directReactorStillHasAccess()}`
+        }
+      order by r."createdAt", r."userId"
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** The item is in the album or space, and the viewer may see it there. */
+  async isVisibleInAlbum(albumId: string, assetId: string, options: HiddenContentQueryOptions): Promise<boolean> {
+    const { rows } = await sql<{ id: string }>`
+      select asset.id from asset
+      inner join album_asset aa on aa."assetId" = asset.id and aa."albumId" = ${albumId}::uuid
+      where asset.id = ${assetId}::uuid and ${this.visible('asset', options)}
+    `.execute(this.db);
+    return rows.length > 0;
+  }
+
+  /** The item is the user's own, or its owner shares it with them directly (an item share). */
+  async isOwnOrSharedDirectly(userId: string, assetId: string): Promise<boolean> {
+    const { rows } = await sql<{ id: string }>`
+      select asset.id from asset
+      where asset.id = ${assetId}::uuid and asset."deletedAt" is null
+        and (asset."ownerId" = ${userId}::uuid or exists (
+          select 1 from asset_user_share share
+          where share."assetId" = asset.id and share."ownerId" = asset."ownerId" and share."sharedWithId" = ${userId}::uuid
+        ))
+    `.execute(this.db);
+    return rows.length > 0;
+  }
+
+  /** A reaction with no album still counts while its author owns the item or it is still shared with them. */
+  private directReactorStillHasAccess() {
+    return sql<boolean>`(r."userId" = asset."ownerId" or exists (
+      select 1 from asset_user_share share
+      where share."assetId" = r."assetId" and share."ownerId" = asset."ownerId" and share."sharedWithId" = r."userId"
+    ))`;
+  }
+
+  /** Not trashed, not Locked, and not hidden from this viewer by any filter or Locked rule. */
+  private visible(alias: string, options: HiddenContentQueryOptions) {
+    const hidden = hiddenContentOrOthersRules(options, alias);
+    return sql<boolean>`(${sql.ref(`${alias}.deletedAt`)} is null and ${isDefaultVisible(alias)}${
+      hidden ? sql` and not ${hidden}` : sql``
+    })`;
+  }
+
+  private feedSql(viewerId: string, options: HiddenContentQueryOptions) {
+    const viewer = sql`${viewerId}::uuid`;
+    const visible = this.visible('asset', options);
+    const assetIds = (order: RawBuilder<unknown>) =>
+      sql`(array_agg(asset.id order by ${order}))[1:${sql.lit(FEED_ASSET_ID_LIMIT)}]`;
+
+    return sql`
+      with member_album as (
+        select au."albumId", album.kind
+        from album_user au
+        inner join album on album.id = au."albumId" and album."deletedAt" is null
+        where au."userId" = ${viewer}
+      ),
+      feed as (
+        -- someone else's items added to a shared album, grouped per person, album and day
+        select ${sql.lit(FeedItemKind.AssetsAdded)}::text as kind,
+          'album:' || aa."albumId" || ':' || asset."ownerId" || ':' || ${utcDay(sql`aa."createdAt"`)} as id,
+          asset."ownerId" as "actorId", aa."albumId" as "albumId",
+          ${assetIds(sql`aa."createdAt" desc, asset.id desc`)} as "assetIds",
+          count(*)::int as count, max(${ms(sql`aa."createdAt"`)}) as "createdAt",
+          null::text as comment, null::text as emoji
+        from member_album ma
+        inner join album_asset aa on aa."albumId" = ma."albumId"
+        inner join asset on asset.id = aa."assetId"
+        where ma.kind <> ${SPACE} and asset."ownerId" <> ${viewer}
+          and exists (select 1 from album_user owner_member
+            where owner_member."albumId" = aa."albumId" and owner_member."userId" = asset."ownerId")
+          and ${visible}
+        group by aa."albumId", asset."ownerId", ${utcDay(sql`aa."createdAt"`)}
+
+        union all
+
+        -- items another member added to a shared space and still in it, grouped per person, space and day
+        select ${sql.lit(FeedItemKind.AssetsAdded)}::text,
+          'space:' || event."albumId" || ':' || event."actorId" || ':' || ${utcDay(sql`event."createdAt"`)},
+          event."actorId", event."albumId",
+          ${assetIds(sql`event."createdAt" desc, asset.id desc`)},
+          count(distinct asset.id)::int, max(${ms(sql`event."createdAt"`)}), null::text, null::text
+        from member_album ma
+        inner join shared_space_event event on event."albumId" = ma."albumId"
+        cross join lateral (select distinct added.id from unnest(event."assetIds") as added(id)) added
+        inner join asset on asset.id = added.id
+        where ma.kind = ${SPACE} and event.type = ${sql.lit(SharedSpaceEventType.AssetsAdded)}
+          and event."actorId" is not null and event."actorId" <> ${viewer}
+          and exists (select 1 from album_asset in_space
+            where in_space."albumId" = event."albumId" and in_space."assetId" = asset.id)
+          and ${visible}
+        group by event."albumId", event."actorId", ${utcDay(sql`event."createdAt"`)}
+
+        union all
+
+        -- a partner's items arriving in the viewer's library (their own copies), grouped per partner and day
+        select ${sql.lit(FeedItemKind.PartnerAssets)}::text,
+          'partner:' || origin."partnerSharedById" || ':' || ${utcDay(sql`origin."createdAt"`)},
+          origin."partnerSharedById", null::uuid,
+          ${assetIds(sql`origin."createdAt" desc, asset.id desc`)},
+          count(*)::int, max(${ms(sql`origin."createdAt"`)}), null::text, null::text
+        from asset_origin origin
+        inner join asset on asset.id = origin."assetId" and asset."ownerId" = ${viewer}
+        where origin."ownerId" = ${viewer} and origin."partnerSharedById" <> ${viewer} and ${visible}
+        group by origin."partnerSharedById", ${utcDay(sql`origin."createdAt"`)}
+
+        union all
+
+        -- comments and likes in a shared album (a space's are read from its events below)
+        select case when activity."isLiked" then ${sql.lit(FeedItemKind.Like)} else ${sql.lit(FeedItemKind.Comment)} end,
+          'activity:' || activity.id, activity."userId", activity."albumId",
+          case when activity."assetId" is null then '{}'::uuid[] else array[activity."assetId"] end,
+          case when activity."assetId" is null then 0 else 1 end,
+          ${ms(sql`activity."createdAt"`)}, activity.comment, null::text
+        from member_album ma
+        inner join activity on activity."albumId" = ma."albumId"
+        left join asset on asset.id = activity."assetId"
+        where ma.kind <> ${SPACE} and activity."userId" is not null and activity."userId" <> ${viewer}
+          and (activity."assetId" is null or ${visible})
+
+        union all
+
+        -- comments, replies and likes in a shared space, on the space or on an item still in it
+        select case when event.type = ${sql.lit(SharedSpaceEventType.Like)} then ${sql.lit(FeedItemKind.Like)} else ${sql.lit(FeedItemKind.Comment)} end,
+          'space-event:' || event.id, event."actorId", event."albumId",
+          case when activity."assetId" is null then '{}'::uuid[] else array[activity."assetId"] end,
+          case when activity."assetId" is null then 0 else 1 end,
+          ${ms(sql`event."createdAt"`)}, case when activity."isLiked" then null else activity.comment end, null::text
+        from member_album ma
+        inner join shared_space_event event on event."albumId" = ma."albumId"
+        inner join activity on activity.id = event."activityId"
+        left join asset on asset.id = activity."assetId"
+        where ma.kind = ${SPACE}
+          and event.type in (${sql.lit(SharedSpaceEventType.Comment)}, ${sql.lit(SharedSpaceEventType.Reply)}, ${sql.lit(SharedSpaceEventType.Like)})
+          and event."actorId" is not null and event."actorId" <> ${viewer}
+          and (activity."assetId" is null or (${visible} and exists (select 1 from album_asset in_space
+            where in_space."albumId" = event."albumId" and in_space."assetId" = asset.id)))
+
+        union all
+
+        -- emoji reactions: in an album or space the viewer and the reactor are both still members of, on an
+        -- item still in it; or on the viewer's own item, from someone it is still shared with
+        select ${sql.lit(FeedItemKind.Reaction)}::text, 'reaction:' || r.id, r."userId", r."albumId", array[r."assetId"], 1,
+          ${ms(sql`r."createdAt"`)}, null::text, r.emoji
+        from asset_reaction r
+        inner join asset on asset.id = r."assetId"
+        left join member_album ma on ma."albumId" = r."albumId"
+        where r."userId" <> ${viewer} and ${visible}
+          and (
+            (ma."albumId" is not null
+              and exists (select 1 from album_user au where au."albumId" = r."albumId" and au."userId" = r."userId")
+              and exists (select 1 from album_asset in_album
+                where in_album."albumId" = r."albumId" and in_album."assetId" = r."assetId"))
+            or (r."albumId" is null and asset."ownerId" = ${viewer} and ${this.directReactorStillHasAccess()})
+          )
+      )
+    `;
+  }
+}

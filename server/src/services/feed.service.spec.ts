@@ -1,0 +1,191 @@
+import { BadRequestException } from '@nestjs/common';
+import { AlbumKind } from 'src/enum.js';
+import { AccessRepository } from 'src/repositories/access.repository.js';
+import { FeedRepository, FeedRow } from 'src/repositories/feed.repository.js';
+import { FeedService, decodeFeedCursor, encodeFeedCursor } from 'src/services/feed.service.js';
+import { authStub } from 'test/fixtures/auth.stub.js';
+import { automock, getMocks } from 'test/utils.js';
+
+const row = (overrides: Partial<FeedRow> = {}): FeedRow => ({
+  id: 'album:a:b:2026-12-01',
+  kind: 'assets_added',
+  actorId: 'actor-id',
+  actorName: 'Sam',
+  albumId: 'album-id',
+  albumName: 'Holidays',
+  albumKind: AlbumKind.Album,
+  assetIds: ['asset-1', 'asset-2'],
+  count: 2,
+  createdAt: new Date('2026-12-01T10:00:00.123Z'),
+  comment: null,
+  emoji: null,
+  ...overrides,
+});
+
+describe(FeedService.name, () => {
+  const feed = automock(FeedRepository, { args: [{}] });
+  const mocks = getMocks();
+  const sut = new FeedService(feed, mocks.access as unknown as AccessRepository);
+  const auth = authStub.user1;
+
+  beforeEach(() => {
+    feed.resetAllMocks();
+    feed.getPage.mockResolvedValue([]);
+    feed.countSince.mockResolvedValue(0);
+    feed.getSeenAt.mockResolvedValue(undefined);
+    feed.setSeenAt.mockResolvedValue();
+    feed.getReactions.mockResolvedValue([]);
+    feed.upsertReaction.mockResolvedValue();
+    feed.deleteReaction.mockResolvedValue();
+    feed.isVisibleInAlbum.mockResolvedValue(true);
+    feed.isOwnOrSharedDirectly.mockResolvedValue(true);
+    mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set());
+    mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set());
+    mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+    mocks.access.asset.checkAlbumAccess.mockResolvedValue(new Set());
+    mocks.access.asset.checkItemShareAccess.mockResolvedValue(new Set());
+  });
+
+  describe('cursor', () => {
+    it('round-trips a cursor', () => {
+      const cursor = { createdAt: new Date('2026-12-01T10:00:00.123Z'), id: 'space:x:y:2026-12-01' };
+      expect(decodeFeedCursor(encodeFeedCursor(cursor))).toEqual(cursor);
+    });
+
+    it('refuses a cursor it did not make', () => {
+      expect(() => decodeFeedCursor('not-a-cursor')).toThrow(BadRequestException);
+    });
+  });
+
+  describe('getFeed', () => {
+    it('maps albums and spaces apart and names the actor without an email', async () => {
+      feed.getPage.mockResolvedValue([
+        row(),
+        row({ id: 'space-event:1', kind: 'comment', albumKind: AlbumKind.Space, albumName: 'Family', comment: 'Hi' }),
+        row({ id: 'partner:p:2026-12-01', kind: 'partner_assets', albumId: null, albumName: null, albumKind: null }),
+      ]);
+
+      const { items, nextCursor } = await sut.getFeed(auth, {});
+
+      expect(nextCursor).toBeNull();
+      expect(items[0]).toEqual({
+        id: 'album:a:b:2026-12-01',
+        kind: 'assets_added',
+        actor: { id: 'actor-id', name: 'Sam' },
+        album: { id: 'album-id', name: 'Holidays' },
+        space: null,
+        assetIds: ['asset-1', 'asset-2'],
+        count: 2,
+        createdAt: '2026-12-01T10:00:00.123Z',
+        comment: null,
+        emoji: null,
+      });
+      expect(items[1]).toMatchObject({ album: null, space: { id: 'album-id', name: 'Family' }, comment: 'Hi' });
+      expect(items[2]).toMatchObject({ kind: 'partner_assets', album: null, space: null });
+    });
+
+    it('reads one extra row to know there is a next page, and pages from the last row shown', async () => {
+      const rows = [row({ id: 'a' }), row({ id: 'b' }), row({ id: 'c' })];
+      feed.getPage.mockResolvedValue(rows);
+
+      const { items, nextCursor } = await sut.getFeed(auth, { take: 2 });
+
+      expect(feed.getPage).toHaveBeenCalledWith(auth.user.id, expect.any(Object), { before: undefined, take: 3 });
+      expect(items.map(({ id }) => id)).toEqual(['a', 'b']);
+      expect(decodeFeedCursor(nextCursor!)).toEqual({ createdAt: rows[1].createdAt, id: 'b' });
+
+      await sut.getFeed(auth, { take: 2, before: nextCursor! });
+      expect(feed.getPage).toHaveBeenLastCalledWith(auth.user.id, expect.any(Object), {
+        before: { createdAt: rows[1].createdAt, id: 'b' },
+        take: 3,
+      });
+    });
+
+    it("hides other owners' Locked-rule matches and sensitive media", async () => {
+      await sut.getFeed(auth, {});
+      expect(feed.getPage).toHaveBeenCalledWith(
+        auth.user.id,
+        { excludeNsfw: true, othersRulesViewerId: auth.user.id },
+        expect.any(Object),
+      );
+    });
+  });
+
+  describe('seen', () => {
+    it('counts from the stored mark', async () => {
+      const seenAt = new Date('2026-12-01T00:00:00Z');
+      feed.getSeenAt.mockResolvedValue(seenAt);
+      feed.countSince.mockResolvedValue(4);
+      await expect(sut.getUnseenCount(auth)).resolves.toEqual({ count: 4 });
+      expect(feed.countSince).toHaveBeenCalledWith(auth.user.id, expect.any(Object), seenAt);
+    });
+
+    it('never stores a mark in the future', async () => {
+      await sut.markSeen(auth, { seenAt: '2999-01-01T00:00:00.000Z' });
+      const [, stored] = feed.setSeenAt.mock.calls[0];
+      expect(stored.getTime()).toBeLessThanOrEqual(Date.now());
+    });
+
+    it('stores the given moment', async () => {
+      await sut.markSeen(auth, { seenAt: '2026-12-01T00:00:00.000Z' });
+      expect(feed.setSeenAt).toHaveBeenCalledWith(auth.user.id, new Date('2026-12-01T00:00:00.000Z'));
+    });
+  });
+
+  describe('reactions', () => {
+    it('needs read access to the album', async () => {
+      await expect(sut.upsertReaction(auth, 'asset-id', { emoji: '❤️', albumId: 'album-id' })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(feed.upsertReaction).not.toHaveBeenCalled();
+    });
+
+    it('needs the item to be visible in that album', async () => {
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-id']));
+      feed.isVisibleInAlbum.mockResolvedValue(false);
+      await expect(sut.upsertReaction(auth, 'asset-id', { emoji: '❤️', albumId: 'album-id' })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(feed.upsertReaction).not.toHaveBeenCalled();
+    });
+
+    it('stores a reaction in an album the caller can read', async () => {
+      mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set(['album-id']));
+      await sut.upsertReaction(auth, 'asset-id', { emoji: '🎉', albumId: 'album-id' });
+      expect(feed.upsertReaction).toHaveBeenCalledWith({
+        userId: auth.user.id,
+        assetId: 'asset-id',
+        albumId: 'album-id',
+        emoji: '🎉',
+      });
+    });
+
+    it('without an album, needs the item to be the caller’s own or shared with them directly', async () => {
+      mocks.access.asset.checkAlbumAccess.mockResolvedValue(new Set(['asset-id']));
+      feed.isOwnOrSharedDirectly.mockResolvedValue(false);
+      await expect(sut.upsertReaction(auth, 'asset-id', { emoji: '👍' })).rejects.toThrow(BadRequestException);
+
+      feed.isOwnOrSharedDirectly.mockResolvedValue(true);
+      await sut.upsertReaction(auth, 'asset-id', { emoji: '👍' });
+      expect(feed.upsertReaction).toHaveBeenCalledWith(expect.objectContaining({ albumId: null }));
+    });
+
+    it('lets anyone take back their own reaction', async () => {
+      await sut.deleteReaction(auth, 'asset-id', { albumId: 'album-id' });
+      expect(feed.deleteReaction).toHaveBeenCalledWith({
+        userId: auth.user.id,
+        assetId: 'asset-id',
+        albumId: 'album-id',
+      });
+    });
+
+    it('reads reactions with names only', async () => {
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-id']));
+      const createdAt = new Date('2026-12-01T00:00:00.000Z');
+      feed.getReactions.mockResolvedValue([{ userId: 'u', userName: 'Ana', emoji: '😂', createdAt }]);
+      await expect(sut.getReactions(auth, 'asset-id', { albumId: 'album-id' })).resolves.toEqual({
+        reactions: [{ user: { id: 'u', name: 'Ana' }, emoji: '😂', createdAt: '2026-12-01T00:00:00.000Z' }],
+      });
+    });
+  });
+});

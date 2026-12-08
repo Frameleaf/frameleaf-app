@@ -104,6 +104,7 @@ import { AssetOriginalTable } from 'src/schema/tables/asset-original.table.js';
 import { AssetPaletteSwatchTable, AssetPaletteTable } from 'src/schema/tables/asset-palette.table.js';
 import { AssetPrintBackTable } from 'src/schema/tables/asset-print-back.table.js';
 import { AssetProcessingFailureTable } from 'src/schema/tables/asset-processing-failure.table.js';
+import { AssetReactionTable, FeedSeenTable } from 'src/schema/tables/asset-reaction.table.js';
 import { AssetRestorationTable } from 'src/schema/tables/asset-restoration.table.js';
 import { AssetScanCropTable } from 'src/schema/tables/asset-scan-crop.table.js';
 import { AssetSourceListTable, AssetSourceTable } from 'src/schema/tables/asset-source.table.js';
@@ -555,6 +556,8 @@ export class ImmichDatabase {
     DuplicateReviewSummaryTable,
     FaceSearchTable,
     FaceFolderExclusionTable,
+    AssetReactionTable,
+    FeedSeenTable,
     GeodataPlacesTable,
     GeodataPlaceNameTable,
     AssetGeonameTable,
