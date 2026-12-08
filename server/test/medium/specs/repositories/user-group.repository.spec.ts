@@ -1,0 +1,128 @@
+import { Kysely } from 'kysely';
+import { AlbumKind, AlbumUserRole } from 'src/enum.js';
+import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { DB } from 'src/schema/index.js';
+import { BaseService } from 'src/services/base.service.js';
+import { newMediumService } from 'test/medium.factory.js';
+import { getKyselyDB } from 'test/utils.js';
+
+let database: Kysely<DB>;
+beforeAll(async () => {
+  database = await getKyselyDB();
+});
+afterAll(async () => {
+  await database?.destroy();
+});
+
+const setup = async (kind = AlbumKind.Album) => {
+  const { ctx } = newMediumService(BaseService, { database, real: [], mock: [LoggingRepository] });
+  const repository = ctx.get(AlbumUserRepository);
+  const { user: owner } = await ctx.newUser();
+  const members = await Promise.all([ctx.newUser(), ctx.newUser(), ctx.newUser()]).then((rows) =>
+    rows.map(({ user }) => user.id),
+  );
+  const { album } = await ctx.newAlbum({ ownerId: owner.id, kind });
+  const group = await repository.createUserGroup({ name: 'Family' });
+  await repository.addUserGroupMembers(group.id, members);
+  const roles = async () =>
+    new Map(
+      (
+        await database.selectFrom('album_user').select(['userId', 'role']).where('albumId', '=', album.id).execute()
+      ).map(({ userId, role }) => [userId, role]),
+    );
+  const invited = async () =>
+    (await database.selectFrom('shared_space_invite').select('userId').where('albumId', '=', album.id).execute()).map(
+      ({ userId }) => userId,
+    );
+  return { ctx, repository, owner, members, album, group, roles, invited };
+};
+
+describe('household groups (FL-777)', () => {
+  it('gives every member access, and a member added later on the next reconcile', async () => {
+    const { ctx, repository, owner, members, album, group, roles } = await setup();
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+
+    const first = await repository.reconcileGroupAccess(album.id, owner.id);
+    expect(first.added.map(({ userId }) => userId).toSorted()).toEqual(members.toSorted());
+    expect((await roles()).get(owner.id)).toBe(AlbumUserRole.Owner);
+    for (const userId of members) {
+      expect((await roles()).get(userId)).toBe(AlbumUserRole.Viewer);
+    }
+
+    const { user: fourth } = await ctx.newUser();
+    await repository.addUserGroupMembers(group.id, [fourth.id]);
+    const second = await repository.reconcileGroupAccess(album.id, owner.id);
+    expect(second).toEqual({ added: [{ userId: fourth.id, role: AlbumUserRole.Viewer }], removed: [] });
+    await expect(repository.reconcileGroupAccess(album.id, owner.id)).resolves.toEqual({ added: [], removed: [] });
+  });
+
+  it('keeps a direct share, and its role, when the person leaves the group', async () => {
+    const { repository, owner, members, album, group, roles } = await setup();
+    const [direct, other] = members;
+    await repository.create({ albumId: album.id, userId: direct, role: AlbumUserRole.Viewer });
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Editor });
+    await repository.reconcileGroupAccess(album.id, owner.id);
+    expect((await roles()).get(direct)).toBe(AlbumUserRole.Viewer);
+
+    await repository.removeUserGroupMembers(group.id, [direct, other]);
+    const change = await repository.reconcileGroupAccess(album.id, owner.id);
+    expect(change.removed).toEqual([other]);
+    expect((await roles()).get(direct)).toBe(AlbumUserRole.Viewer);
+    expect((await roles()).has(other)).toBe(false);
+  });
+
+  it('removes only group-given access when the group is deleted, never the owner', async () => {
+    const { repository, owner, members, album, group, roles } = await setup();
+    await repository.create({ albumId: album.id, userId: members[0], role: AlbumUserRole.Editor });
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+    await repository.reconcileGroupAccess(album.id, owner.id);
+
+    await repository.deleteUserGroup(group.id);
+    const change = await repository.reconcileGroupAccess(album.id, owner.id);
+    expect(change.removed.toSorted()).toEqual(members.slice(1).toSorted());
+    expect((await roles()).keys().toArray().toSorted()).toEqual([owner.id, members[0]].toSorted());
+  });
+
+  it('invites group members to a space instead of adding them, and does not invite again after a decline', async () => {
+    const { repository, owner, members, album, group, roles, invited } = await setup(AlbumKind.Space);
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Editor });
+    await repository.reconcileGroupAccess(album.id, owner.id);
+    expect((await invited()).toSorted()).toEqual(members.toSorted());
+    expect((await roles()).keys().toArray()).toEqual([owner.id]);
+
+    await repository.acceptInvite({ albumId: album.id, userId: members[0] });
+    await repository.deleteInvite({ albumId: album.id, userId: members[1] });
+    await expect(repository.reconcileGroupAccess(album.id, owner.id)).resolves.toEqual({ added: [], removed: [] });
+    expect((await roles()).get(members[0])).toBe(AlbumUserRole.Editor);
+
+    // the group stops covering them: the accepted member leaves, the pending invitation goes
+    await repository.deleteGroupGrant(album.id, group.id);
+    const change = await repository.reconcileGroupAccess(album.id, owner.id);
+    expect(change.removed).toEqual([members[0]]);
+    expect(await invited()).toEqual([]);
+  });
+
+  it('gives editor when any granted group offers editor, and lists who came through each group', async () => {
+    const { repository, owner, members, album, group } = await setup();
+    const editors = await repository.createUserGroup({ name: 'Editors' });
+    await repository.addUserGroupMembers(editors.id, [members[0]]);
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: editors.id, role: AlbumUserRole.Editor });
+    const change = await repository.reconcileGroupAccess(album.id, owner.id);
+    expect(change.added.find(({ userId }) => userId === members[0])?.role).toBe(AlbumUserRole.Editor);
+
+    const groups = await repository.getAlbumGroups(album.id);
+    expect(groups.map(({ name }) => name)).toEqual(['Editors', 'Family']);
+    expect(groups[1].userIds.toSorted()).toEqual(members.toSorted());
+  });
+
+  it('lists only the groups a person is in', async () => {
+    const { repository, members, group } = await setup();
+    const other = await repository.createUserGroup({ name: 'Grandparents' });
+    expect((await repository.getUserGroups(members[0])).map(({ id }) => id)).toEqual([group.id]);
+    expect((await repository.getUserGroups()).map(({ id }) => id)).toEqual(
+      expect.arrayContaining([group.id, other.id]),
+    );
+  });
+});

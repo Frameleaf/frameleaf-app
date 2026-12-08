@@ -1,0 +1,211 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuthDto } from 'src/dtos/auth.dto.js';
+import {
+  UserGroupAlbumDto,
+  UserGroupCreateDto,
+  UserGroupMembersDto,
+  UserGroupResponseDto,
+  UserGroupUpdateDto,
+} from 'src/dtos/user-group.dto.js';
+import { AlbumUserRole, Permission, SharedSpaceEventType } from 'src/enum.js';
+import { UserGroup } from 'src/repositories/album-user.repository.js';
+import { BaseService } from 'src/services/base.service.js';
+import { isSharedSpace } from 'src/utils/shared-space.js';
+
+/**
+ * FL-777: household groups. Administrators make groups of accounts; anyone who may share an album or space can share
+ * it with a group they are in, and every member gets access, including people added to the group later. Access is
+ * ordinary album membership (or a space invitation), so nothing else in the server needs to know about groups.
+ */
+@Injectable()
+export class UserGroupService extends BaseService {
+  /* administrators */
+
+  async getAllAdmin(): Promise<UserGroupResponseDto[]> {
+    return this.mapGroups(await this.albumUserRepository.getUserGroups(), { withAlbums: true });
+  }
+
+  async getAdmin(id: string): Promise<UserGroupResponseDto> {
+    const [group] = await this.mapGroups([await this.findOrFail(id)], { withAlbums: true });
+    return group;
+  }
+
+  async create(auth: AuthDto, { name, color, userIds = [] }: UserGroupCreateDto): Promise<UserGroupResponseDto> {
+    await this.requireUsers(userIds);
+    const group = await this.albumUserRepository.createUserGroup({ name, color: color ?? null });
+    await this.albumUserRepository.addUserGroupMembers(group.id, userIds);
+    return this.getAdmin(group.id);
+  }
+
+  async update(id: string, dto: UserGroupUpdateDto): Promise<UserGroupResponseDto> {
+    await this.findOrFail(id);
+    await this.albumUserRepository.updateUserGroup(id, {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.color !== undefined && { color: dto.color }),
+    });
+    return this.getAdmin(id);
+  }
+
+  /** Deleting a group takes away only the access it gave; direct shares stay. */
+  async delete(auth: AuthDto, id: string): Promise<void> {
+    await this.findOrFail(id);
+    const albumIds = await this.grantedAlbumIds(id);
+    await this.albumUserRepository.deleteUserGroup(id);
+    await this.reconcile(auth, albumIds);
+  }
+
+  async addMembers(auth: AuthDto, id: string, { userIds }: UserGroupMembersDto): Promise<UserGroupResponseDto> {
+    await this.findOrFail(id);
+    await this.requireUsers(userIds);
+    await this.albumUserRepository.addUserGroupMembers(id, userIds);
+    await this.reconcile(auth, await this.grantedAlbumIds(id));
+    return this.getAdmin(id);
+  }
+
+  async removeMembers(auth: AuthDto, id: string, { userIds }: UserGroupMembersDto): Promise<UserGroupResponseDto> {
+    await this.findOrFail(id);
+    await this.albumUserRepository.removeUserGroupMembers(id, userIds);
+    await this.reconcile(auth, await this.grantedAlbumIds(id));
+    return this.getAdmin(id);
+  }
+
+  /* members */
+
+  /** The groups I am in, for the share sheet. Members see each other by name, never by email. */
+  async getMine(auth: AuthDto): Promise<UserGroupResponseDto[]> {
+    return this.mapGroups(await this.albumUserRepository.getUserGroups(auth.user.id), { withAlbums: false });
+  }
+
+  async shareAlbum(auth: AuthDto, id: string, albumId: string, { role }: UserGroupAlbumDto): Promise<void> {
+    const grantRole = role ?? AlbumUserRole.Viewer;
+    if (grantRole === AlbumUserRole.Owner) {
+      throw new BadRequestException('A group can be given editor or viewer only');
+    }
+    await this.requireGroupShare(auth, id, albumId);
+    await this.albumUserRepository.upsertGroupGrant({
+      albumId,
+      groupId: id,
+      role: grantRole,
+      createdById: auth.user.id,
+    });
+    await this.reconcile(auth, [albumId]);
+  }
+
+  async unshareAlbum(auth: AuthDto, id: string, albumId: string): Promise<void> {
+    await this.requireGroupShare(auth, id, albumId);
+    await this.albumUserRepository.deleteGroupGrant(albumId, id);
+    await this.reconcile(auth, [albumId]);
+  }
+
+  private async findOrFail(id: string): Promise<UserGroup> {
+    const group = await this.albumUserRepository.getUserGroup(id);
+    if (!group) {
+      throw new NotFoundException('Group not found');
+    }
+    return group;
+  }
+
+  private async requireUsers(userIds: string[]) {
+    for (const userId of new Set(userIds)) {
+      if (!(await this.userRepository.get(userId, {}))) {
+        throw new BadRequestException('Invalid user');
+      }
+    }
+  }
+
+  /**
+   * Sharing with a group needs the right to share the album (its owner; for a space, the owner decides who is in it)
+   * and, unless an administrator, membership of the group.
+   */
+  private async requireGroupShare(auth: AuthDto, groupId: string, albumId: string) {
+    await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [albumId] });
+    // a group a person is not in does not exist for them
+    if (!auth.user.isAdmin && !(await this.albumUserRepository.isUserGroupMember(groupId, auth.user.id))) {
+      throw new NotFoundException('Group not found');
+    }
+    await this.findOrFail(groupId);
+  }
+
+  private async grantedAlbumIds(groupId: string): Promise<string[]> {
+    return (await this.albumUserRepository.getGroupGrants({ groupIds: [groupId] })).map(({ albumId }) => albumId);
+  }
+
+  /** Bring each album in line with its group grants, then tell the people whose access changed. */
+  private async reconcile(auth: AuthDto, albumIds: string[]) {
+    for (const albumId of albumIds) {
+      const { added, removed } = await this.albumUserRepository.reconcileGroupAccess(albumId, auth.user.id);
+      if (added.length === 0 && removed.length === 0) {
+        continue;
+      }
+      const album = await this.albumRepository.getById(albumId, { withAssets: false });
+      const space = album ? isSharedSpace(album) : false;
+      for (const { userId, role } of added) {
+        await this.eventRepository.emit('AlbumInvite', { id: albumId, userId, senderName: auth.user.name });
+        if (!space) {
+          this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, role);
+        }
+      }
+      for (const userId of removed) {
+        // FL-1767: a link a former member made stops working with their membership
+        for (const link of await this.sharedLinkRepository.getAll({ userId, albumId })) {
+          await this.sharedLinkRepository.remove(link.id);
+        }
+        this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, null);
+        await this.eventRepository.emit('AlbumUserRemove', { albumId, userId, removedById: auth.user.id });
+        if (space) {
+          await this.albumUserRepository.createSpaceEvent({
+            albumId,
+            actorId: auth.user.id,
+            type: SharedSpaceEventType.MemberRemoved,
+            targetUserId: userId,
+          });
+        }
+      }
+    }
+  }
+
+  private sendAccessChange(
+    albumId: string,
+    albumUsers: { user: { id: string } }[],
+    userId: string,
+    role: AlbumUserRole | null,
+  ) {
+    for (const recipient of new Set([userId, ...albumUsers.map(({ user }) => user.id)])) {
+      this.websocketRepository.clientSend('AlbumUserUpdateV1', recipient, { albumId, userId, role });
+    }
+  }
+
+  private async mapGroups(
+    groups: UserGroup[],
+    { withAlbums }: { withAlbums: boolean },
+  ): Promise<UserGroupResponseDto[]> {
+    const ids = groups.map(({ id }) => id);
+    const members = await this.albumUserRepository.getUserGroupMembers(ids);
+    const grants = withAlbums ? await this.albumUserRepository.getGroupGrants({ groupIds: ids }) : [];
+    const albums = new Map<string, { albumName: string; kind: string }>();
+    for (const albumId of new Set(grants.map(({ albumId }) => albumId))) {
+      const album = await this.albumRepository.getById(albumId, { withAssets: false });
+      if (album) {
+        albums.set(albumId, { albumName: album.albumName, kind: album.kind });
+      }
+    }
+    return groups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      color: group.color,
+      createdAt: new Date(group.createdAt).toISOString(),
+      updatedAt: new Date(group.updatedAt).toISOString(),
+      members: members.filter(({ groupId }) => groupId === group.id).map(({ userId, name }) => ({ id: userId, name })),
+      ...(withAlbums && {
+        albums: grants
+          .filter(({ groupId, albumId }) => groupId === group.id && albums.has(albumId))
+          .map(({ albumId, role }) => ({
+            albumId,
+            albumName: albums.get(albumId)!.albumName,
+            isSpace: isSharedSpace({ kind: albums.get(albumId)!.kind }),
+            role,
+          })),
+      }),
+    }));
+  }
+}

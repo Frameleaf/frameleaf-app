@@ -301,6 +301,8 @@ export const endpointTags: Record<ApiTag, string> = {
   [ApiTag.ClusterGroups]:
     'A cluster group is a set of users whose faces are clustered together, so that a person can be shared between them.',
   [ApiTag.ConfigUser]: 'The system configuration properties that are visible to logged in users.',
+  [ApiTag.UserGroups]:
+    'Household groups of accounts, such as "Family". Albums and spaces shared with a group reach every member.',
   [ApiTag.ConfigAdmin]: 'Endpoints to view and modify the full system configuration.',
   [ApiTag.ConfigPublic]: 'The system configuration properties that are visible to everyone.',
   [ApiTag.DatabaseBackups]: 'Manage backups of the Frameleaf database.',

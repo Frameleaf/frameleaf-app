@@ -41,6 +41,8 @@ describe(AlbumService.name, () => {
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(AlbumService));
+    mocks.albumUser.forgetGroupSource.mockResolvedValue();
+    mocks.albumUser.getAlbumGroups.mockResolvedValue([]);
     mocks.partner.getAll.mockResolvedValue([]);
     mocks.album.getPositions.mockResolvedValue(new Map());
     mocks.album.getBookmarkCounts.mockResolvedValue(new Map());

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { type Insertable, type Kysely, type Selectable, type Updateable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import type { AlbumGroupResponseDto } from 'src/dtos/user-group.dto.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumKind, AlbumUserRole, SharedSpaceEventType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
@@ -12,6 +13,12 @@ import { SharedSpaceEventTable } from 'src/schema/tables/shared-space-event.tabl
 import { SharedSpaceInviteTable } from 'src/schema/tables/shared-space-invite.table.js';
 import { SharedSpacePersonTable } from 'src/schema/tables/shared-space-person.table.js';
 import {
+  AlbumGroupGrantTable,
+  AlbumUserSourceTable,
+  UserGroupMemberTable,
+  UserGroupTable,
+} from 'src/schema/tables/user-group.table.js';
+import {
   asUuid,
   hiddenContentOrOthersRules,
   withDefaultVisibility,
@@ -19,6 +26,32 @@ import {
 } from 'src/utils/database.js';
 import { type HiddenContentQueryOptions, everyOwnersRules } from 'src/utils/hidden-content.js';
 import { isDefaultVisible } from 'src/utils/locked.js';
+
+/**
+ * FL-777: the household group tables, typed on their own. ponytail: kept out of `DB`, because more tables there take
+ * the server over TypeScript's union limit (TS2590); move them into `DB` once that ceiling is dealt with.
+ */
+type UserGroupDB = Pick<DB, 'album' | 'album_user' | 'shared_space_invite' | 'user'> & {
+  user_group: UserGroupTable;
+  user_group_member: UserGroupMemberTable;
+  album_group_grant: AlbumGroupGrantTable;
+  album_user_source: AlbumUserSourceTable;
+};
+export type UserGroup = { id: string; name: string; color: string | null; createdAt: Date; updatedAt: Date };
+export type UserGroupGrant = {
+  albumId: string;
+  groupId: string;
+  groupName: string;
+  groupColor: string | null;
+  role: AlbumUserRole;
+};
+/** What reconciling an album with its group grants changed. */
+export type GroupAccessChange = {
+  /** People given membership (an album) or an invitation (a space). */
+  added: { userId: string; role: AlbumUserRole }[];
+  /** People whose group-given membership ended. */
+  removed: string[];
+};
 
 export type AlbumPermissionId = {
   albumId: string;
@@ -1020,5 +1053,297 @@ export class AlbumUserRepository {
       .returning('activity.id')
       .execute();
     return rows.map(({ id }) => id);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Household groups (FL-777)                                           */
+  /*                                                                     */
+  /* A group grant is materialised as ordinary `album_user` rows (or     */
+  /* space invitations), so every access check, listing and sync feed    */
+  /* works unchanged. `album_user_source` remembers whom a group reached. */
+  /* ------------------------------------------------------------------ */
+  private get groups() {
+    return this.db as unknown as Kysely<UserGroupDB>;
+  }
+
+  /** Every group, or only the groups this person is in. */
+  getUserGroups(memberId?: string): Promise<UserGroup[]> {
+    return this.groups
+      .selectFrom('user_group')
+      .select(['id', 'name', 'color', 'createdAt', 'updatedAt'])
+      .$if(!!memberId, (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('user_group_member')
+              .whereRef('user_group_member.groupId', '=', 'user_group.id')
+              .where('user_group_member.userId', '=', asUuid(memberId!)),
+          ),
+        ),
+      )
+      .orderBy('name')
+      .execute() as Promise<UserGroup[]>;
+  }
+
+  getUserGroup(id: string): Promise<UserGroup | undefined> {
+    return this.groups
+      .selectFrom('user_group')
+      .select(['id', 'name', 'color', 'createdAt', 'updatedAt'])
+      .where('id', '=', asUuid(id))
+      .executeTakeFirst() as Promise<UserGroup | undefined>;
+  }
+
+  createUserGroup(group: Insertable<UserGroupTable>): Promise<UserGroup> {
+    return this.groups
+      .insertInto('user_group')
+      .values(group)
+      .returning(['id', 'name', 'color', 'createdAt', 'updatedAt'])
+      .executeTakeFirstOrThrow() as Promise<UserGroup>;
+  }
+
+  updateUserGroup(id: string, group: Updateable<UserGroupTable>): Promise<UserGroup | undefined> {
+    return this.groups
+      .updateTable('user_group')
+      .set({ ...group, updatedAt: sql`now()` })
+      .where('id', '=', asUuid(id))
+      .returning(['id', 'name', 'color', 'createdAt', 'updatedAt'])
+      .executeTakeFirst() as Promise<UserGroup | undefined>;
+  }
+
+  async deleteUserGroup(id: string): Promise<void> {
+    await this.groups.deleteFrom('user_group').where('id', '=', asUuid(id)).execute();
+  }
+
+  /** Each group's members, by name only: a group never shows anybody's email address. */
+  getUserGroupMembers(groupIds: string[]): Promise<{ groupId: string; userId: string; name: string }[]> {
+    if (groupIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.groups
+      .selectFrom('user_group_member')
+      .innerJoin('user', 'user.id', 'user_group_member.userId')
+      .select(['user_group_member.groupId', 'user_group_member.userId', 'user.name'])
+      .where('user_group_member.groupId', 'in', groupIds)
+      .where('user.deletedAt', 'is', null)
+      .orderBy('user.name')
+      .execute();
+  }
+
+  async isUserGroupMember(groupId: string, userId: string): Promise<boolean> {
+    const row = await this.groups
+      .selectFrom('user_group_member')
+      .select('userId')
+      .where('groupId', '=', asUuid(groupId))
+      .where('userId', '=', asUuid(userId))
+      .executeTakeFirst();
+    return !!row;
+  }
+
+  async addUserGroupMembers(groupId: string, userIds: string[]): Promise<void> {
+    if (userIds.length === 0) {
+      return;
+    }
+    await this.groups
+      .insertInto('user_group_member')
+      .values(userIds.map((userId) => ({ groupId, userId })))
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+  }
+
+  async removeUserGroupMembers(groupId: string, userIds: string[]): Promise<void> {
+    if (userIds.length === 0) {
+      return;
+    }
+    await this.groups
+      .deleteFrom('user_group_member')
+      .where('groupId', '=', asUuid(groupId))
+      .where('userId', 'in', userIds)
+      .execute();
+  }
+
+  /** The albums and spaces shared with these groups, with each group's name. */
+  getGroupGrants(filter: { groupIds?: string[]; albumIds?: string[] }): Promise<UserGroupGrant[]> {
+    if (filter.groupIds?.length === 0 || filter.albumIds?.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.groups
+      .selectFrom('album_group_grant')
+      .innerJoin('user_group', 'user_group.id', 'album_group_grant.groupId')
+      .select([
+        'album_group_grant.albumId',
+        'album_group_grant.groupId',
+        'user_group.name as groupName',
+        'user_group.color as groupColor',
+        'album_group_grant.role',
+      ])
+      .$if(!!filter.groupIds, (qb) => qb.where('album_group_grant.groupId', 'in', filter.groupIds!))
+      .$if(!!filter.albumIds, (qb) => qb.where('album_group_grant.albumId', 'in', filter.albumIds!))
+      .orderBy('user_group.name')
+      .execute() as Promise<UserGroupGrant[]>;
+  }
+
+  async upsertGroupGrant(grant: Insertable<AlbumGroupGrantTable>): Promise<void> {
+    await this.groups
+      .insertInto('album_group_grant')
+      .values(grant)
+      .onConflict((oc) => oc.columns(['albumId', 'groupId']).doUpdateSet({ role: grant.role }))
+      .execute();
+  }
+
+  async deleteGroupGrant(albumId: string, groupId: string): Promise<void> {
+    await this.groups
+      .deleteFrom('album_group_grant')
+      .where('albumId', '=', asUuid(albumId))
+      .where('groupId', '=', asUuid(groupId))
+      .execute();
+  }
+
+  /** The people in an album whose membership or invitation a group gave. */
+  async getGroupSourcedUserIds(albumId: string): Promise<string[]> {
+    const rows = await this.groups
+      .selectFrom('album_user_source')
+      .select('userId')
+      .where('albumId', '=', asUuid(albumId))
+      .execute();
+    return rows.map(({ userId }) => userId);
+  }
+
+  /** The groups an album or space is shared with, and whom each one brought in (FL-805 "via Family"). */
+  async getAlbumGroups(albumId: string): Promise<AlbumGroupResponseDto[]> {
+    const grants = await this.getGroupGrants({ albumIds: [albumId] });
+    if (grants.length === 0) {
+      return [];
+    }
+    const sourced = new Set(await this.getGroupSourcedUserIds(albumId));
+    const members = await this.getUserGroupMembers(grants.map(({ groupId }) => groupId));
+    return grants.map((grant) => ({
+      id: grant.groupId,
+      name: grant.groupName,
+      color: grant.groupColor,
+      role: grant.role,
+      userIds: members
+        .filter(({ groupId, userId }) => groupId === grant.groupId && sourced.has(userId))
+        .map(({ userId }) => userId),
+    }));
+  }
+
+  /** A direct share of someone a group already reached makes their access direct: groups no longer manage it. */
+  async forgetGroupSource({ albumId, userId }: AlbumPermissionId): Promise<void> {
+    await this.groups
+      .deleteFrom('album_user_source')
+      .where('albumId', '=', asUuid(albumId))
+      .where('userId', '=', asUuid(userId))
+      .execute();
+  }
+
+  /**
+   * Bring an album's group-given access in line with its group grants and the groups' members.
+   * - A member of a granted group who has no access yet gets it: an `album_user` row, or in a space an invitation.
+   *   Their role is editor when any of their granted groups offers editor, else viewer.
+   * - Someone a group reached whose groups no longer cover them loses that access (never the owner).
+   * - A direct share is never touched, and its role always wins.
+   * - Someone a group reached who declined or was removed by hand is not reached again while still covered.
+   */
+  reconcileGroupAccess(albumId: string, invitedById: string | null): Promise<GroupAccessChange> {
+    return this.groups.transaction().execute(async (tx) => {
+      const album = await tx
+        .selectFrom('album')
+        .select('kind')
+        .where('id', '=', asUuid(albumId))
+        .forUpdate()
+        .executeTakeFirst();
+      const change: GroupAccessChange = { added: [], removed: [] };
+      if (!album) {
+        return change;
+      }
+      const space = album.kind === AlbumKind.Space;
+
+      const desiredRows = await tx
+        .selectFrom('album_group_grant')
+        .innerJoin('user_group_member', 'user_group_member.groupId', 'album_group_grant.groupId')
+        .innerJoin('user', 'user.id', 'user_group_member.userId')
+        .select(['user_group_member.userId', 'album_group_grant.role'])
+        .where('album_group_grant.albumId', '=', asUuid(albumId))
+        .where('user.deletedAt', 'is', null)
+        .execute();
+      const desired = new Map<string, AlbumUserRole>();
+      for (const { userId, role } of desiredRows) {
+        if (desired.get(userId) !== AlbumUserRole.Editor) {
+          desired.set(userId, role);
+        }
+      }
+
+      const sourced = new Set(
+        (
+          await tx.selectFrom('album_user_source').select('userId').where('albumId', '=', asUuid(albumId)).execute()
+        ).map(({ userId }) => userId),
+      );
+      const members = new Map(
+        (
+          await tx.selectFrom('album_user').select(['userId', 'role']).where('albumId', '=', asUuid(albumId)).execute()
+        ).map(({ userId, role }) => [userId, role]),
+      );
+      const invited = new Set(
+        (
+          await tx.selectFrom('shared_space_invite').select('userId').where('albumId', '=', asUuid(albumId)).execute()
+        ).map(({ userId }) => userId),
+      );
+
+      for (const [userId, role] of desired) {
+        if (sourced.has(userId)) {
+          // still covered: keep a group-given role in step with the grants
+          if (members.has(userId) && members.get(userId) !== role && members.get(userId) !== AlbumUserRole.Owner) {
+            await tx
+              .updateTable('album_user')
+              .set({ role })
+              .where('albumId', '=', asUuid(albumId))
+              .where('userId', '=', asUuid(userId))
+              .execute();
+          }
+          if (invited.has(userId)) {
+            await tx
+              .updateTable('shared_space_invite')
+              .set({ role })
+              .where('albumId', '=', asUuid(albumId))
+              .where('userId', '=', asUuid(userId))
+              .execute();
+          }
+          continue;
+        }
+        if (members.has(userId) || invited.has(userId)) {
+          continue; // a direct share: groups never manage it
+        }
+        if (space) {
+          await tx.insertInto('shared_space_invite').values({ albumId, userId, role, invitedById }).execute();
+        } else {
+          await tx.insertInto('album_user').values({ albumId, userId, role }).execute();
+        }
+        await tx.insertInto('album_user_source').values({ albumId, userId }).execute();
+        change.added.push({ userId, role });
+      }
+
+      const uncovered = [...sourced].filter((userId) => !desired.has(userId));
+      if (uncovered.length > 0) {
+        await tx
+          .deleteFrom('album_user_source')
+          .where('albumId', '=', asUuid(albumId))
+          .where('userId', 'in', uncovered)
+          .execute();
+        await tx
+          .deleteFrom('shared_space_invite')
+          .where('albumId', '=', asUuid(albumId))
+          .where('userId', 'in', uncovered)
+          .execute();
+        const removed = await tx
+          .deleteFrom('album_user')
+          .where('albumId', '=', asUuid(albumId))
+          .where('userId', 'in', uncovered)
+          .where('role', '!=', AlbumUserRole.Owner)
+          .returning('userId')
+          .execute();
+        change.removed = removed.map(({ userId }) => userId);
+      }
+      return change;
+    });
   }
 }

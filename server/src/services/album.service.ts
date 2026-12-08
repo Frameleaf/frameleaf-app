@@ -720,6 +720,8 @@ export class AlbumService extends BaseService {
         ? await this.albumRepository.getContributorCounts(album.id, privacyOptions)
         : undefined,
       coverFollowsNewest: (await this.albumRepository.isCoverFollowingNewest(album.id)) === true,
+      // FL-777: shared links never learn which household groups an album reaches
+      ...(!auth.sharedLink && { groups: await this.albumUserRepository.getAlbumGroups(album.id) }),
       ...(album.isCustomOrder && {
         textCards: (await this.albumRepository.order.getTextCards(album.id)).map((card) => mapTextCard(card)),
       }),
@@ -1742,6 +1744,8 @@ export class AlbumService extends BaseService {
       if (role === AlbumUserRole.Owner) {
         throw new BadRequestException('Cannot add another owner');
       }
+      // FL-777: sharing directly with someone a group already reached makes their access direct
+      await this.albumUserRepository.forgetGroupSource({ albumId: id, userId });
       // The DTO leaves the role off for "share with edit rights", the album default.
       const invitedRole = role ?? AlbumUserRole.Editor;
       if (space) {

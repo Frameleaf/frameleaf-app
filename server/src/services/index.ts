@@ -245,6 +245,7 @@ import { TranscodingService } from 'src/services/transcoding.service.js';
 import { TrashService } from 'src/services/trash.service.js';
 import { UpgradeCheckService } from 'src/services/upgrade-check.service.js';
 import { UserAdminService } from 'src/services/user-admin.service.js';
+import { UserGroupService } from 'src/services/user-group.service.js';
 import { UserPlaceService } from 'src/services/user-place.service.js';
 import { UserService } from 'src/services/user.service.js';
 import { UtilitiesService } from 'src/services/utilities.service.js';
@@ -422,6 +423,7 @@ export const services = [
   MailConnectionService,
   OcrService,
   ClusterGroupService,
+  UserGroupService,
   PartnerLockService,
   PartnerLockedNoticeService,
   PartnerPeopleService,

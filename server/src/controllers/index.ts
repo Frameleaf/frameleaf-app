@@ -187,6 +187,7 @@ import { TimelineController } from 'src/controllers/timeline.controller.js';
 import { TrashAdminController, TrashController } from 'src/controllers/trash.controller.js';
 import { UpgradeCheckController } from 'src/controllers/upgrade-check.controller.js';
 import { UserAdminController } from 'src/controllers/user-admin.controller.js';
+import { UserGroupAdminController, UserGroupController } from 'src/controllers/user-group.controller.js';
 import { UserPlaceController } from 'src/controllers/user-place.controller.js';
 import { UserController } from 'src/controllers/user.controller.js';
 import { UtilitiesController } from 'src/controllers/utilities.controller.js';
@@ -297,6 +298,8 @@ export const controllers = [
   BestPhotosController,
   ClassificationController,
   ClusterGroupController,
+  UserGroupAdminController,
+  UserGroupController,
   ConfigUserController,
   ConfigAdminController,
   ConfigPublicController,

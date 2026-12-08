@@ -9,6 +9,7 @@ import { BulkIdErrorReasonSchema } from 'src/dtos/asset-ids.response.dto.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
 import { PartnerOriginSchema } from 'src/dtos/partner-origin.dto.js';
 import { SMART_ALBUM_BUILT_IN_KINDS } from 'src/dtos/system-config.dto.js';
+import { AlbumGroupResponseSchema } from 'src/dtos/user-group.dto.js';
 import { UserResponseSchema, mapMember } from 'src/dtos/user.dto.js';
 import {
   AlbumKind,
@@ -322,6 +323,10 @@ export const AlbumResponseSchema = z
         'Text cards between the photos, in album order. Populated by GET /albums/{id} for a custom-order album.',
       ),
     contributorCounts: z.array(ContributorCountResponseSchema).optional(),
+    groups: z
+      .array(AlbumGroupResponseSchema)
+      .optional()
+      .describe('Household groups the album or space is shared with. Populated by GET /albums/{id}.'),
     parentId: z.string().nullable().describe('Parent album or collection (null = top-level)'),
     // Deliberately tolerant on read: a value stored before validation existed
     // (or written directly to the DB) must not break album reads. Writes are
