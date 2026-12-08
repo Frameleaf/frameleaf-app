@@ -86,6 +86,7 @@ import { ImportPickController, ImportSignInController } from 'src/controllers/im
 import { IntegrityAdminController } from 'src/controllers/integrity-admin.controller.js';
 import { ItemShareController } from 'src/controllers/item-share.controller.js';
 import { JobController } from 'src/controllers/job.controller.js';
+import { LegacyContactController } from 'src/controllers/legacy-contact.controller.js';
 import { LibraryItemController } from 'src/controllers/library-item.controller.js';
 import { LibraryProgressController } from 'src/controllers/library-progress.controller.js';
 import { LibraryAdminController, LibraryController } from 'src/controllers/library.controller.js';
@@ -331,6 +332,7 @@ export const controllers = [
   MailConnectionController,
   OAuthController,
   PasskeyController,
+  LegacyContactController,
   PartnerController,
   PersonController,
   PetController,

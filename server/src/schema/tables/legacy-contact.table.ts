@@ -1,0 +1,85 @@
+import { Check, Column, ForeignKeyColumn, Index, PrimaryGeneratedColumn, Table } from '@frameleaf/sql-tools';
+import type { Generated, Timestamp } from '@frameleaf/sql-tools';
+import { UserTable } from 'src/schema/tables/user.table.js';
+
+/**
+ * FL-833: the one account an owner names as their legacy contact, and how long a claim waits. The contact
+ * accepts before they can claim; `acceptedAt` is null until then, and naming someone else starts over.
+ */
+@Table('legacy_contact')
+@Index({ name: 'legacy_contact_contactId_idx', columns: ['contactId'] })
+@Check({ name: 'legacy_contact_waitDays_check', expression: `"waitDays" = ANY (ARRAY[7, 14, 30])` })
+@Check({ name: 'legacy_contact_not_self_check', expression: `"ownerId" <> "contactId"` })
+export class LegacyContactTable {
+  @ForeignKeyColumn(() => UserTable, { primary: true, onDelete: 'CASCADE', onUpdate: 'CASCADE', index: false })
+  ownerId!: string;
+
+  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', index: false, nullable: false })
+  contactId!: string;
+
+  @Column({ type: 'integer' })
+  waitDays!: number;
+
+  @Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  invitedAt!: Generated<Timestamp>;
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  acceptedAt!: Timestamp | null;
+}
+
+/**
+ * FL-833: a contact's request for an owner's library. `outcome` is `waiting` until the owner refuses
+ * (`refused`), the wait passes (`released`), or the owner changes or removes their contact (`cancelled`).
+ * `notifiedAt` is when the owner was last told (every 3 days while it waits). `partnerStartedAt` is set
+ * once the partnership a release starts exists, so a release interrupted after its claim was marked
+ * finishes on the next run.
+ */
+@Table('legacy_claim')
+@Index({ name: 'legacy_claim_ownerId_idx', columns: ['ownerId'] })
+@Index({ name: 'legacy_claim_contactId_idx', columns: ['contactId'] })
+@Index({ name: 'legacy_claim_waiting_idx', columns: ['releaseAt'], where: `(outcome = 'waiting'::text)` })
+// one waiting claim per owner: a second request while one waits gets the same claim
+@Index({
+  name: 'legacy_claim_ownerId_waiting_key',
+  columns: ['ownerId'],
+  unique: true,
+  where: `(outcome = 'waiting'::text)`,
+})
+@Check({
+  name: 'legacy_claim_outcome_check',
+  expression: `outcome = ANY (ARRAY['waiting'::text, 'refused'::text, 'released'::text, 'cancelled'::text])`,
+})
+export class LegacyClaimTable {
+  @PrimaryGeneratedColumn()
+  id!: Generated<string>;
+
+  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', index: false, nullable: false })
+  ownerId!: string;
+
+  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', index: false, nullable: false })
+  contactId!: string;
+
+  @Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  requestedAt!: Generated<Timestamp>;
+
+  @Column({ type: 'timestamp with time zone' })
+  releaseAt!: Timestamp;
+
+  @Column({ type: 'text', default: 'waiting' })
+  outcome!: Generated<string>;
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  notifiedAt!: Timestamp | null;
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  decidedAt!: Timestamp | null;
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  partnerStartedAt!: Timestamp | null;
+}
+
+/**
+ * Kept out of the shared `DB` interface, which is at the size TypeScript can still check, and added to a
+ * query builder with `db.withTables<LegacyContactTables>()` where it is used.
+ */
+export type LegacyContactTables = { legacy_contact: LegacyContactTable; legacy_claim: LegacyClaimTable };

@@ -1,0 +1,211 @@
+import { Kysely } from 'kysely';
+import { JobName } from 'src/enum.js';
+import { AccountEventRepository } from 'src/repositories/account-event.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { EventRepository } from 'src/repositories/event.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
+import { LegacyClaimOutcome, LegacyContactRepository } from 'src/repositories/legacy-contact.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { NotificationRepository } from 'src/repositories/notification.repository.js';
+import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
+import { PartnerRepository } from 'src/repositories/partner.repository.js';
+import { UserRepository } from 'src/repositories/user.repository.js';
+import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
+import { DB } from 'src/schema/index.js';
+import { LegacyContactService } from 'src/services/legacy-contact.service.js';
+import { newMediumService } from 'test/medium.factory.js';
+import { factory } from 'test/small.factory.js';
+import { getKyselyDB } from 'test/utils.js';
+
+/** FL-833: the legacy contact tables and the daily release against a real database. */
+
+let defaultDatabase: Kysely<DB>;
+const DAY = 24 * 60 * 60 * 1000;
+
+const setup = (db?: Kysely<DB>) => {
+  const database = db || defaultDatabase;
+  const { ctx, sut } = newMediumService(LegacyContactService, {
+    database,
+    real: [AssetRepository, PartnerRepository, PartnerOriginRepository, UserRepository],
+    mock: [
+      AccountEventRepository,
+      EventRepository,
+      JobRepository,
+      LoggingRepository,
+      NotificationRepository,
+      WebsocketRepository,
+    ],
+  });
+  const legacy = new LegacyContactRepository(database);
+  Object.assign(sut, { legacyContactRepository: legacy });
+  ctx.getMock(EventRepository).emit.mockResolvedValue();
+  ctx.getMock(JobRepository).queue.mockResolvedValue();
+  ctx.getMock(AccountEventRepository).create.mockResolvedValue(void 0 as never);
+  ctx
+    .getMock(NotificationRepository)
+    .create.mockImplementation((value) =>
+      Promise.resolve({ id: factory.uuid(), createdAt: new Date(), readAt: null, ...value } as never),
+    );
+  return { ctx, sut, legacy };
+};
+
+/** An owner with an accepted contact, and that contact's claim on the library. */
+const withClaim = async (
+  { ctx, legacy }: ReturnType<typeof setup>,
+  releaseAt: Date,
+): Promise<{ ownerId: string; contactId: string; claimId: string }> => {
+  const { user: owner } = await ctx.newUser();
+  const { user: contact } = await ctx.newUser();
+  await legacy.setContact(owner.id, contact.id, 7);
+  await legacy.accept(owner.id, contact.id);
+  const claim = await legacy.createClaim({ ownerId: owner.id, contactId: contact.id, releaseAt });
+  return { ownerId: owner.id, contactId: contact.id, claimId: claim!.id };
+};
+
+beforeAll(async () => {
+  defaultDatabase = await getKyselyDB();
+});
+
+describe(LegacyContactService.name, () => {
+  describe('handleLegacyClaimRelease', () => {
+    it('after the wait with no refusal, starts a partnership owner to contact and marks the claim released', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+
+      await sut.handleLegacyClaimRelease();
+
+      const ids = { sharedById: ownerId, sharedWithId: contactId };
+      await expect(ctx.get(PartnerRepository).get(ids)).resolves.toBeDefined();
+      await expect(ctx.get(PartnerRepository).getScope(ids)).resolves.toBeUndefined();
+      await expect(ctx.get(PartnerOriginRepository).getBackfill(ownerId, contactId)).resolves.toMatchObject({
+        state: 'pending',
+      });
+      expect(ctx.getMock(JobRepository).queue).toHaveBeenCalledWith({ name: JobName.PartnerBackfill, data: ids });
+      const claim = await legacy.getClaim(claimId);
+      expect(claim).toMatchObject({ outcome: LegacyClaimOutcome.Released });
+      expect(claim!.decidedAt).not.toBeNull();
+      expect(claim!.partnerStartedAt).not.toBeNull();
+    });
+
+    it('is idempotent: running again starts nothing new', async () => {
+      const services = setup();
+      const { ctx, sut } = services;
+      const { ownerId, contactId } = await withClaim(services, new Date(Date.now() - DAY));
+
+      await sut.handleLegacyClaimRelease();
+      const queue = ctx.getMock(JobRepository).queue;
+      const backfills = () =>
+        queue.mock.calls.filter(
+          ([job]) =>
+            job.name === JobName.PartnerBackfill && (job.data as { sharedById: string }).sharedById === ownerId,
+        ).length;
+      expect(backfills()).toBe(1);
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(backfills()).toBe(1);
+      const partners = await ctx.database
+        .selectFrom('partner')
+        .selectAll()
+        .where('sharedById', '=', ownerId)
+        .where('sharedWithId', '=', contactId)
+        .execute();
+      expect(partners).toHaveLength(1);
+    });
+
+    it('finishes a release whose partnership was never recorded', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+      // a run stopped between marking the claim and starting the partnership
+      await legacy.markReleased(claimId);
+
+      await sut.handleLegacyClaimRelease();
+
+      await expect(
+        ctx.get(PartnerRepository).get({ sharedById: ownerId, sharedWithId: contactId }),
+      ).resolves.toBeDefined();
+      expect((await legacy.getClaim(claimId))!.partnerStartedAt).not.toBeNull();
+    });
+
+    it('widens an existing scoped partnership to everything', async () => {
+      const services = setup();
+      const { ctx, sut } = services;
+      const { ownerId, contactId } = await withClaim(services, new Date(Date.now() - DAY));
+      const ids = { sharedById: ownerId, sharedWithId: contactId };
+      await ctx.newPartner(ids);
+      await ctx
+        .get(PartnerRepository)
+        .setScope(ids, { sinceDate: '2020-01-01', albumIds: [], personIds: [], folders: [] });
+
+      await sut.handleLegacyClaimRelease();
+
+      await expect(ctx.get(PartnerRepository).getScope(ids)).resolves.toBeUndefined();
+    });
+
+    it('does not release a refused claim, or one still within its wait', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const refused = await withClaim(services, new Date(Date.now() - DAY));
+      await legacy.refuse(refused.claimId, refused.ownerId);
+      const waiting = await withClaim(services, new Date(Date.now() + 3 * DAY));
+
+      await sut.handleLegacyClaimRelease();
+
+      for (const { ownerId, contactId } of [refused, waiting]) {
+        await expect(
+          ctx.get(PartnerRepository).get({ sharedById: ownerId, sharedWithId: contactId }),
+        ).resolves.toBeUndefined();
+      }
+      await expect(legacy.getClaim(refused.claimId)).resolves.toMatchObject({ outcome: LegacyClaimOutcome.Refused });
+      await expect(legacy.getClaim(waiting.claimId)).resolves.toMatchObject({ outcome: LegacyClaimOutcome.Waiting });
+    });
+
+    it('a refusal after release changes nothing', async () => {
+      const services = setup();
+      const { sut, legacy } = services;
+      const { ownerId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+
+      await sut.handleLegacyClaimRelease();
+
+      await expect(legacy.refuse(claimId, ownerId)).resolves.toBeUndefined();
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({ outcome: LegacyClaimOutcome.Released });
+    });
+  });
+
+  describe('claims', () => {
+    it('keeps one waiting claim per owner', async () => {
+      const services = setup();
+      const { legacy } = services;
+      const { ownerId, contactId } = await withClaim(services, new Date(Date.now() + DAY));
+
+      await expect(legacy.createClaim({ ownerId, contactId, releaseAt: new Date() })).resolves.toBeUndefined();
+    });
+
+    it('changing the contact cancels a waiting claim, and the new contact must accept', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { ownerId, claimId } = await withClaim(services, new Date(Date.now() + DAY));
+      const { user: other } = await ctx.newUser();
+      const auth = factory.auth({ user: { id: ownerId }, session: { hasElevatedPermission: true } });
+
+      const result = await sut.set(auth, { contactId: other.id, waitDays: 30 });
+
+      expect(result).toMatchObject({ contact: { id: other.id }, waitDays: 30, acceptedAt: null, claim: null });
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({ outcome: LegacyClaimOutcome.Cancelled });
+    });
+
+    it('removing the contact cancels a waiting claim', async () => {
+      const services = setup();
+      const { sut, legacy } = services;
+      const { ownerId, claimId } = await withClaim(services, new Date(Date.now() + DAY));
+      const auth = factory.auth({ user: { id: ownerId }, session: { hasElevatedPermission: true } });
+
+      await sut.remove(auth);
+
+      await expect(legacy.getContact(ownerId)).resolves.toBeUndefined();
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({ outcome: LegacyClaimOutcome.Cancelled });
+    });
+  });
+});

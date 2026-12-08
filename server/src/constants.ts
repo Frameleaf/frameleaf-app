@@ -338,6 +338,8 @@ export const endpointTags: Record<ApiTag, string> = {
     'Maintenance mode allows you to put Frameleaf in a read-only state to perform various operations.',
   [ApiTag.Map]:
     'Map endpoints include supplemental functionality related to geolocation, such as reverse geocoding and retrieving map markers for assets with geolocation data.',
+  [ApiTag.LegacyContact]:
+    'A legacy contact is another account on this server that can ask for access to your library. If you do not refuse within the waiting period, they receive your library as a partner, Locked items included.',
   [ApiTag.MediaHealth]: 'Media health utilities identify missing and corrupt source files.',
   [ApiTag.MediaOperations]:
     'A media operation is a durable record of long-running media work, such as a render or a bulk change, with its progress, checkpoints and outcome. Operations can be cancelled or retried by the account that started them.',

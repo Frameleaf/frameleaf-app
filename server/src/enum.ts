@@ -2424,6 +2424,9 @@ export enum JobName {
   LockedRewrap = 'LockedRewrap',
   LockedSweep = 'LockedSweep',
 
+  /** FL-833: the daily legacy contact check (claim reminders, and releases whose wait has passed). */
+  LegacyClaimRelease = 'LegacyClaimRelease',
+
   LibraryDeleteCheck = 'LibraryDeleteCheck',
   LibraryDelete = 'LibraryDelete',
   LibraryRemoveAsset = 'LibraryRemoveAsset',
@@ -2623,6 +2626,8 @@ export const JobNameSchema = z
     JobName.LockedUnseal,
     JobName.LockedRewrap,
     JobName.LockedSweep,
+    // FL-833: the daily legacy contact check, observed through the claims it releases
+    JobName.LegacyClaimRelease,
     JobName.MediaHealthFixAsset,
     JobName.MediaHealthPutBackUpload,
     JobName.WorkflowEventDispatch,
@@ -3516,6 +3521,7 @@ export enum ApiTag {
   Libraries = 'Libraries',
   LivePhoto = 'Live Photo',
   LockedEncryption = 'Locked encryption',
+  LegacyContact = 'Legacy contact',
   Maintenance = 'Maintenance (admin)',
   Map = 'Map',
   MediaHealth = 'Media Health',

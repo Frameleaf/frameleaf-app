@@ -816,6 +816,7 @@ export type JobItem =
   | { name: JobName.LockedRewrap; data: { id: string } }
   /** `delay`: a later check that turning on or off has finished, kept apart from the immediate sweeps */
   | { name: JobName.LockedSweep; data: { userId?: string; delay?: number } }
+  | { name: JobName.LegacyClaimRelease; data?: IBaseJob }
 
   // Cleanup
   | { name: JobName.SessionCleanup; data?: IBaseJob }

@@ -119,6 +119,7 @@ import { IntegrityService } from 'src/services/integrity.service.js';
 import { ItemShareService } from 'src/services/item-share.service.js';
 import { JobService } from 'src/services/job.service.js';
 import { LanDiscoveryService } from 'src/services/lan-discovery.service.js';
+import { LegacyContactService } from 'src/services/legacy-contact.service.js';
 import { LibraryItemService } from 'src/services/library-item.service.js';
 import { LibraryProgressService } from 'src/services/library-progress.service.js';
 import { LibraryScanService } from 'src/services/library-scan.service.js';
@@ -425,6 +426,7 @@ export const services = [
   PartnerLockService,
   PartnerLockedNoticeService,
   PartnerPeopleService,
+  LegacyContactService,
   PartnerService,
   PasskeyService,
   PartnerCopyService,

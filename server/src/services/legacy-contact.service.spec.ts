@@ -1,0 +1,409 @@
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import type { AuthSession } from 'src/database.js';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { JobName, JobStatus, NotificationType, PushEventType } from 'src/enum.js';
+import {
+  LegacyClaim,
+  LegacyClaimOutcome,
+  LegacyContactRepository,
+  LegacyContactWithNames,
+} from 'src/repositories/legacy-contact.repository.js';
+import { LEGACY_CLAIM_REMINDER_DAYS, LegacyContactService } from 'src/services/legacy-contact.service.js';
+import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
+import { AutoMocked, ServiceMocks, automock, newTestService } from 'test/utils.js';
+
+const OWNER = '7a1b0c2d-0000-4000-8000-000000000001';
+const CONTACT = '7a1b0c2d-0000-4000-8000-000000000002';
+const OTHER = '7a1b0c2d-0000-4000-8000-000000000003';
+const ADMIN = '7a1b0c2d-0000-4000-8000-000000000004';
+const CLAIM = '7a1b0c2d-0000-4000-8000-0000000000c1';
+const DAY = 24 * 60 * 60 * 1000;
+
+const authFor = (id: string, name: string, isAdmin = false, elevated = true): AuthDto => ({
+  user: { id, name, email: `${name.toLowerCase()}@example.com`, isAdmin, quotaSizeInBytes: null, quotaUsageInBytes: 0 },
+  session: { id: `session-${id}`, hasElevatedPermission: elevated } as AuthSession,
+});
+const owner = authFor(OWNER, 'Olivia');
+const contactAuth = authFor(CONTACT, 'Cara');
+const otherAuth = authFor(OTHER, 'Oscar');
+const adminAuth = authFor(ADMIN, 'Admin', true);
+
+const contactRow = (overrides: Partial<LegacyContactWithNames> = {}): LegacyContactWithNames => ({
+  ownerId: OWNER,
+  contactId: CONTACT,
+  waitDays: 14,
+  invitedAt: new Date('2026-12-01T00:00:00Z') as never,
+  acceptedAt: new Date('2026-12-02T00:00:00Z') as never,
+  ownerName: 'Olivia',
+  contactName: 'Cara',
+  ...overrides,
+});
+
+const claimRow = (overrides: Partial<LegacyClaim> = {}): LegacyClaim => ({
+  id: CLAIM,
+  ownerId: OWNER,
+  contactId: CONTACT,
+  requestedAt: new Date('2026-12-03T00:00:00Z') as never,
+  releaseAt: new Date('2026-12-17T00:00:00Z') as never,
+  outcome: LegacyClaimOutcome.Waiting,
+  notifiedAt: new Date('2026-12-03T00:00:00Z') as never,
+  decidedAt: null,
+  partnerStartedAt: null,
+  ...overrides,
+});
+
+describe(LegacyContactService.name, () => {
+  let sut: LegacyContactService;
+  let mocks: ServiceMocks;
+  let legacy: AutoMocked<LegacyContactRepository>;
+  let lockedEncryption: LockedEncryptionService;
+
+  beforeEach(() => {
+    ({ sut, mocks } = newTestService(LegacyContactService));
+    legacy = automock(LegacyContactRepository, { args: [{} as never] });
+    Object.assign(sut, { legacyContactRepository: legacy });
+    lockedEncryption = (sut as unknown as { lockedEncryption: LockedEncryptionService }).lockedEncryption;
+    vi.spyOn(lockedEncryption, 'onPartnershipStarted').mockResolvedValue();
+
+    legacy.getContact.mockResolvedValue(undefined);
+    legacy.getNamingMe.mockResolvedValue([]);
+    legacy.getLatestClaim.mockResolvedValue(undefined);
+    legacy.cancelWaitingClaims.mockResolvedValue([]);
+    legacy.setContact.mockResolvedValue(contactRow());
+    legacy.removeContact.mockResolvedValue(contactRow());
+    legacy.accept.mockResolvedValue(contactRow());
+    legacy.markNotified.mockResolvedValue();
+    legacy.markPartnerStarted.mockResolvedValue();
+    legacy.getDueReleases.mockResolvedValue([]);
+    legacy.getDueReminders.mockResolvedValue([]);
+
+    mocks.user.get.mockImplementation((id: string) =>
+      Promise.resolve({ id, name: id === CONTACT ? 'Cara' : 'Olivia', email: `${id}@example.com` } as never),
+    );
+    mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: '' });
+    mocks.asset.getStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
+    mocks.notification.create.mockImplementation((value) =>
+      Promise.resolve({ id: 'notification', createdAt: new Date(), readAt: null, ...value } as never),
+    );
+    mocks.event.emit.mockResolvedValue();
+    mocks.job.queue.mockResolvedValue();
+    mocks.partner.get.mockResolvedValue(void 0);
+    mocks.partner.create.mockResolvedValue({} as never);
+    mocks.partner.setScope.mockResolvedValue();
+    mocks.partnerOrigin.countOwnerAssets.mockResolvedValue(3);
+    mocks.partnerOrigin.startBackfill.mockResolvedValue();
+    mocks.accountEvent.create.mockResolvedValue(void 0 as never);
+    mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: false } } });
+  });
+
+  const notifiedUsers = () => mocks.notification.create.mock.calls.map(([value]) => value.userId);
+  const mailedTo = () =>
+    mocks.job.queue.mock.calls
+      .map(([job]) => job)
+      .filter((job) => job.name === JobName.SendMail)
+      .map((job) => (job.data as { to: string }).to);
+
+  describe('set', () => {
+    it('names a contact, who is invited and must accept', async () => {
+      legacy.getContact.mockResolvedValueOnce(undefined).mockResolvedValue(contactRow({ acceptedAt: null }));
+
+      const result = await sut.set(owner, { contactId: CONTACT, waitDays: 14 });
+
+      expect(legacy.setContact).toHaveBeenCalledWith(OWNER, CONTACT, 14);
+      expect(result).toMatchObject({ contact: { id: CONTACT, name: 'Cara' }, waitDays: 14, acceptedAt: null });
+      expect(result.contact).not.toHaveProperty('email');
+      expect(notifiedUsers()).toEqual([CONTACT]);
+    });
+
+    it('refuses naming yourself', async () => {
+      await expect(sut.set(owner, { contactId: OWNER, waitDays: 7 })).rejects.toBeInstanceOf(BadRequestException);
+      expect(legacy.setContact).not.toHaveBeenCalled();
+    });
+
+    it('refuses an unknown account', async () => {
+      mocks.user.get.mockResolvedValue(void 0);
+      await expect(sut.set(owner, { contactId: OTHER, waitDays: 7 })).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('needs an unlocked session when the library has a PIN, as adding a partner does', async () => {
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hash', password: '' });
+      const locked = authFor(OWNER, 'Olivia', false, false);
+
+      await expect(sut.set(locked, { contactId: CONTACT, waitDays: 7 })).rejects.toBeInstanceOf(ForbiddenException);
+      expect(legacy.setContact).not.toHaveBeenCalled();
+    });
+
+    it('changing the contact cancels a waiting claim and tells its contact', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.cancelWaitingClaims.mockResolvedValue([claimRow({ outcome: LegacyClaimOutcome.Cancelled })]);
+
+      await sut.set(owner, { contactId: OTHER, waitDays: 14 });
+
+      expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
+      expect(legacy.setContact).toHaveBeenCalledWith(OWNER, OTHER, 14);
+      expect(notifiedUsers()).toEqual([CONTACT, OTHER]);
+    });
+
+    it('changing only the wait also cancels a waiting claim, and keeps the contact', async () => {
+      legacy.getContact.mockResolvedValue(contactRow({ waitDays: 14 }));
+
+      await sut.set(owner, { contactId: CONTACT, waitDays: 30 });
+
+      expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
+      expect(legacy.setContact).toHaveBeenCalledWith(OWNER, CONTACT, 30);
+      expect(notifiedUsers()).toEqual([]);
+    });
+
+    it('saving the same contact and wait changes nothing', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await sut.set(owner, { contactId: CONTACT, waitDays: 14 });
+
+      expect(legacy.cancelWaitingClaims).not.toHaveBeenCalled();
+      expect(legacy.setContact).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('remove', () => {
+    it('removing the contact cancels a waiting claim', async () => {
+      legacy.cancelWaitingClaims.mockResolvedValue([claimRow({ outcome: LegacyClaimOutcome.Cancelled })]);
+
+      await sut.remove(owner);
+
+      expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
+      expect(legacy.removeContact).toHaveBeenCalledWith(OWNER);
+      expect(notifiedUsers()).toEqual([CONTACT]);
+    });
+
+    it('says so when there is no contact', async () => {
+      legacy.removeContact.mockResolvedValue(undefined);
+      await expect(sut.remove(owner)).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('accept', () => {
+    it('the named contact accepts, and the owner is told', async () => {
+      legacy.getContact.mockResolvedValue(contactRow({ acceptedAt: null }));
+      legacy.getNamingMe.mockResolvedValue([contactRow()]);
+
+      const result = await sut.accept(contactAuth, OWNER);
+
+      expect(legacy.accept).toHaveBeenCalledWith(OWNER, CONTACT);
+      expect(result).toMatchObject({ owner: { id: OWNER, name: 'Olivia' } });
+      expect(notifiedUsers()).toEqual([OWNER]);
+    });
+
+    it('someone the owner did not name cannot accept', async () => {
+      legacy.getContact.mockResolvedValue(contactRow({ acceptedAt: null }));
+      await expect(sut.accept(otherAuth, OWNER)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(legacy.accept).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('claim', () => {
+    it('a contact must accept before a claim is possible', async () => {
+      legacy.getContact.mockResolvedValue(contactRow({ acceptedAt: null }));
+
+      await expect(sut.claim(contactAuth, OWNER)).rejects.toBeInstanceOf(BadRequestException);
+      expect(legacy.createClaim).not.toHaveBeenCalled();
+    });
+
+    it('starts the wait and tells the owner by email and in the app, and the administrators', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      legacy.getContact.mockResolvedValue(contactRow({ waitDays: 7 }));
+      legacy.createClaim.mockImplementation((values) => Promise.resolve(claimRow({ releaseAt: values.releaseAt })));
+      const before = Date.now();
+
+      const result = await sut.claim(contactAuth, OWNER);
+
+      const { releaseAt } = legacy.createClaim.mock.calls[0][0];
+      expect(releaseAt.getTime() - before).toBeGreaterThanOrEqual(7 * DAY - 1000);
+      expect(releaseAt.getTime() - before).toBeLessThanOrEqual(7 * DAY + 1000);
+      expect(result.outcome).toBe('waiting');
+      expect(notifiedUsers()).toEqual([OWNER]);
+      expect(mailedTo()).toEqual([`${OWNER}@example.com`]);
+      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date));
+      expect(mocks.event.emit).toHaveBeenCalledWith(
+        'AdminNotify',
+        expect.objectContaining({ type: NotificationType.SystemMessage, title: 'Legacy contact asked for access' }),
+      );
+    });
+
+    it('asking again while a claim waits returns the same claim', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.getLatestClaim.mockResolvedValue(claimRow());
+
+      await expect(sut.claim(contactAuth, OWNER)).resolves.toMatchObject({ id: CLAIM, outcome: 'waiting' });
+      expect(legacy.createClaim).not.toHaveBeenCalled();
+      expect(mocks.notification.create).not.toHaveBeenCalled();
+    });
+
+    it('a contact who already has access cannot claim again', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.getLatestClaim.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
+
+      await expect(sut.claim(contactAuth, OWNER)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('an administrator who is not the contact cannot claim (or release) an owner', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await expect(sut.claim(adminAuth, OWNER)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(legacy.createClaim).not.toHaveBeenCalled();
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+    });
+
+    it('a refused claim can be followed by a new one', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.getLatestClaim.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Refused }));
+      legacy.createClaim.mockResolvedValue(claimRow({ id: 'new' }));
+
+      await expect(sut.claim(contactAuth, OWNER)).resolves.toMatchObject({ id: 'new' });
+    });
+  });
+
+  describe('refuse', () => {
+    it('refusal within the wait stops release and tells the contact', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      legacy.getClaim.mockResolvedValue(claimRow());
+      legacy.refuse.mockResolvedValue(
+        claimRow({ outcome: LegacyClaimOutcome.Refused, decidedAt: new Date() as never }),
+      );
+
+      const result = await sut.refuse(owner, CLAIM);
+
+      expect(legacy.refuse).toHaveBeenCalledWith(CLAIM, OWNER);
+      expect(result.outcome).toBe('refused');
+      expect(notifiedUsers()).toEqual([CONTACT]);
+      expect(mailedTo()).toEqual([`${CONTACT}@example.com`]);
+    });
+
+    it('only the owner can refuse', async () => {
+      legacy.getClaim.mockResolvedValue(claimRow());
+
+      await expect(sut.refuse(contactAuth, CLAIM)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(sut.refuse(adminAuth, CLAIM)).rejects.toBeInstanceOf(NotFoundException);
+      expect(legacy.refuse).not.toHaveBeenCalled();
+    });
+
+    it('a claim already released cannot be refused', async () => {
+      legacy.getClaim.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
+      legacy.refuse.mockResolvedValue(undefined);
+
+      await expect(sut.refuse(owner, CLAIM)).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('getForMe', () => {
+    it('lists who named me by name, with my newest claim', async () => {
+      legacy.getNamingMe.mockResolvedValue([contactRow()]);
+      legacy.getLatestClaim.mockResolvedValue(claimRow());
+
+      const [row] = await sut.getForMe(contactAuth);
+
+      expect(row).toMatchObject({ owner: { id: OWNER, name: 'Olivia' }, waitDays: 14, claim: { id: CLAIM } });
+      expect(row.owner).not.toHaveProperty('email');
+    });
+  });
+
+  describe('handleLegacyClaimRelease', () => {
+    it('is queued with the overnight jobs', async () => {
+      await sut.onNightlyLegacyClaims();
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LegacyClaimRelease });
+    });
+
+    it('after the wait with no refusal starts a partnership with everything, Locked included', async () => {
+      legacy.getDueReleases.mockResolvedValue([claimRow({ releaseAt: new Date(Date.now() - DAY) as never })]);
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.markReleased.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
+
+      await expect(sut.handleLegacyClaimRelease()).resolves.toBe(JobStatus.Success);
+
+      const ids = { sharedById: OWNER, sharedWithId: CONTACT };
+      expect(legacy.markReleased).toHaveBeenCalledWith(CLAIM);
+      expect(mocks.partner.create).toHaveBeenCalledWith(ids);
+      expect(mocks.partner.setScope).not.toHaveBeenCalled();
+      expect(mocks.partnerOrigin.startBackfill).toHaveBeenCalledWith(OWNER, CONTACT, 3);
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PartnerBackfill, data: ids });
+      expect(lockedEncryption.onPartnershipStarted).toHaveBeenCalledWith(OWNER, CONTACT);
+      expect(legacy.markPartnerStarted).toHaveBeenCalledWith(CLAIM);
+      expect(mocks.event.emit).toHaveBeenCalledWith(
+        'PushNotify',
+        expect.objectContaining({ type: PushEventType.AccessChanged, userIds: [CONTACT] }),
+      );
+      expect(notifiedUsers()).toEqual([CONTACT]);
+    });
+
+    it('widens an existing partnership to everything instead of adding another', async () => {
+      legacy.getDueReleases.mockResolvedValue([claimRow()]);
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.markReleased.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
+      mocks.partner.get.mockResolvedValue({} as never);
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+      expect(mocks.partner.setScope).toHaveBeenCalledWith({ sharedById: OWNER, sharedWithId: CONTACT }, null);
+    });
+
+    it('a claim refused meanwhile is not released', async () => {
+      legacy.getDueReleases.mockResolvedValue([claimRow()]);
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.markReleased.mockResolvedValue(undefined);
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+      expect(lockedEncryption.onPartnershipStarted).not.toHaveBeenCalled();
+    });
+
+    it('a claim whose contact is no longer the current one is not released', async () => {
+      legacy.getDueReleases.mockResolvedValue([claimRow()]);
+      legacy.getContact.mockResolvedValue(contactRow({ contactId: OTHER }));
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(legacy.markReleased).not.toHaveBeenCalled();
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+    });
+
+    it('is idempotent: a released claim with its partnership recorded is not picked up, one without is finished', async () => {
+      legacy.getDueReleases.mockResolvedValue([claimRow({ outcome: LegacyClaimOutcome.Released })]);
+      mocks.partner.get.mockResolvedValue({} as never);
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(legacy.markReleased).not.toHaveBeenCalled();
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+      expect(legacy.markPartnerStarted).toHaveBeenCalledWith(CLAIM);
+    });
+
+    it('reminds the owner of a waiting claim every 3 days, by email and in the app', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      legacy.getDueReminders.mockResolvedValue([claimRow({ releaseAt: new Date(Date.now() + 5 * DAY) as never })]);
+      legacy.getContact.mockResolvedValue(contactRow());
+      const before = Date.now();
+
+      await sut.handleLegacyClaimRelease();
+
+      const [cutoff] = legacy.getDueReminders.mock.calls[0];
+      expect(before - cutoff.getTime()).toBeGreaterThan((LEGACY_CLAIM_REMINDER_DAYS - 1) * DAY);
+      expect(before - cutoff.getTime()).toBeLessThanOrEqual(LEGACY_CLAIM_REMINDER_DAYS * DAY);
+      expect(notifiedUsers()).toEqual([OWNER]);
+      expect(mailedTo()).toEqual([`${OWNER}@example.com`]);
+      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date));
+    });
+
+    it('owner sign-in during the wait does not refuse: only an explicit refusal stops release', async () => {
+      // the release reads only the claim and contact; nothing about the owner's sessions or sign-ins
+      legacy.getDueReleases.mockResolvedValue([claimRow()]);
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.markReleased.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(mocks.session.getByUserId).not.toHaveBeenCalled();
+      expect(mocks.partner.create).toHaveBeenCalled();
+    });
+  });
+});

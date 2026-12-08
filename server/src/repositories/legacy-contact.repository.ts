@@ -1,0 +1,194 @@
+import { Injectable } from '@nestjs/common';
+import { Kysely, Selectable } from 'kysely';
+import { InjectKysely } from 'nestjs-kysely';
+import { DB } from 'src/schema/index.js';
+import { LegacyClaimTable, LegacyContactTable, LegacyContactTables } from 'src/schema/tables/legacy-contact.table.js';
+
+/**
+ * FL-833: the legacy contact tables, typed on their own. ponytail: kept out of `DB`, because one more table there
+ * takes the server over TypeScript's union limit (TS2590); move them into `DB` once that ceiling is dealt with.
+ */
+type LegacyDB = Pick<DB, 'user'> & LegacyContactTables;
+
+export type LegacyContact = Selectable<LegacyContactTable>;
+export type LegacyClaim = Selectable<LegacyClaimTable>;
+export type LegacyContactWithNames = LegacyContact & { ownerName: string; contactName: string };
+
+export enum LegacyClaimOutcome {
+  Waiting = 'waiting',
+  Refused = 'refused',
+  Released = 'released',
+  Cancelled = 'cancelled',
+}
+
+@Injectable()
+export class LegacyContactRepository {
+  private db: Kysely<LegacyDB>;
+
+  constructor(@InjectKysely() db: Kysely<DB>) {
+    this.db = db as unknown as Kysely<LegacyDB>;
+  }
+
+  private contactsWithNames() {
+    return this.db
+      .selectFrom('legacy_contact')
+      .innerJoin('user as owner', 'owner.id', 'legacy_contact.ownerId')
+      .innerJoin('user as contact', 'contact.id', 'legacy_contact.contactId')
+      .where('owner.deletedAt', 'is', null)
+      .where('contact.deletedAt', 'is', null)
+      .selectAll('legacy_contact')
+      .select(['owner.name as ownerName', 'contact.name as contactName']);
+  }
+
+  /** The owner's legacy contact, when that person's account is still here. */
+  getContact(ownerId: string): Promise<LegacyContactWithNames | undefined> {
+    return this.contactsWithNames().where('legacy_contact.ownerId', '=', ownerId).executeTakeFirst();
+  }
+
+  /** Everyone who named this person as their legacy contact. */
+  getNamingMe(contactId: string): Promise<LegacyContactWithNames[]> {
+    return this.contactsWithNames()
+      .where('legacy_contact.contactId', '=', contactId)
+      .orderBy('legacy_contact.invitedAt', 'asc')
+      .execute();
+  }
+
+  /** Name a contact (or change the wait). A different contact starts over: invited now and not yet accepted. */
+  async setContact(ownerId: string, contactId: string, waitDays: number): Promise<LegacyContact> {
+    return this.db
+      .insertInto('legacy_contact')
+      .values({ ownerId, contactId, waitDays })
+      .onConflict((oc) =>
+        oc.column('ownerId').doUpdateSet((eb) => ({
+          waitDays: eb.ref('excluded.waitDays'),
+          contactId: eb.ref('excluded.contactId'),
+          invitedAt: eb
+            .case()
+            .when('legacy_contact.contactId', '=', eb.ref('excluded.contactId'))
+            .then(eb.ref('legacy_contact.invitedAt'))
+            .else(eb.ref('excluded.invitedAt'))
+            .end(),
+          acceptedAt: eb
+            .case()
+            .when('legacy_contact.contactId', '=', eb.ref('excluded.contactId'))
+            .then(eb.ref('legacy_contact.acceptedAt'))
+            .else(null)
+            .end(),
+        })),
+      )
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  }
+
+  async removeContact(ownerId: string): Promise<LegacyContact | undefined> {
+    return this.db.deleteFrom('legacy_contact').where('ownerId', '=', ownerId).returningAll().executeTakeFirst();
+  }
+
+  /** The named contact accepts; undefined when this person is not the owner's contact. */
+  async accept(ownerId: string, contactId: string): Promise<LegacyContact | undefined> {
+    return this.db
+      .updateTable('legacy_contact')
+      .set((eb) => ({ acceptedAt: eb.fn.coalesce('acceptedAt', eb.fn('now')) }))
+      .where('ownerId', '=', ownerId)
+      .where('contactId', '=', contactId)
+      .returningAll()
+      .executeTakeFirst();
+  }
+
+  /** Every waiting claim on the owner's library ends as cancelled; returns the claims it ended. */
+  cancelWaitingClaims(ownerId: string): Promise<LegacyClaim[]> {
+    return this.db
+      .updateTable('legacy_claim')
+      .set((eb) => ({ outcome: LegacyClaimOutcome.Cancelled, decidedAt: eb.fn('now') }))
+      .where('ownerId', '=', ownerId)
+      .where('outcome', '=', LegacyClaimOutcome.Waiting)
+      .returningAll()
+      .execute();
+  }
+
+  getClaim(id: string): Promise<LegacyClaim | undefined> {
+    return this.db.selectFrom('legacy_claim').selectAll().where('id', '=', id).executeTakeFirst();
+  }
+
+  /** The newest claim this contact made on this owner's library. */
+  getLatestClaim(ownerId: string, contactId: string): Promise<LegacyClaim | undefined> {
+    return this.db
+      .selectFrom('legacy_claim')
+      .selectAll()
+      .where('ownerId', '=', ownerId)
+      .where('contactId', '=', contactId)
+      .orderBy('requestedAt', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+  }
+
+  /** A new waiting claim, or undefined when the owner's library already has one waiting. */
+  createClaim(values: { ownerId: string; contactId: string; releaseAt: Date }): Promise<LegacyClaim | undefined> {
+    return this.db
+      .insertInto('legacy_claim')
+      .values({ ...values, notifiedAt: new Date() })
+      .onConflict((oc) => oc.column('ownerId').where('outcome', '=', LegacyClaimOutcome.Waiting).doNothing())
+      .returningAll()
+      .executeTakeFirst();
+  }
+
+  /** The owner refuses a waiting claim; undefined when it is not theirs or no longer waiting. */
+  refuse(id: string, ownerId: string): Promise<LegacyClaim | undefined> {
+    return this.db
+      .updateTable('legacy_claim')
+      .set((eb) => ({ outcome: LegacyClaimOutcome.Refused, decidedAt: eb.fn('now') }))
+      .where('id', '=', id)
+      .where('ownerId', '=', ownerId)
+      .where('outcome', '=', LegacyClaimOutcome.Waiting)
+      .returningAll()
+      .executeTakeFirst();
+  }
+
+  /** Waiting claims whose wait has passed, and released claims whose partnership was never recorded. */
+  getDueReleases(now: Date): Promise<LegacyClaim[]> {
+    return this.db
+      .selectFrom('legacy_claim')
+      .selectAll()
+      .where((eb) =>
+        eb.or([
+          eb.and([eb('outcome', '=', LegacyClaimOutcome.Waiting), eb('releaseAt', '<=', now)]),
+          eb.and([eb('outcome', '=', LegacyClaimOutcome.Released), eb('partnerStartedAt', 'is', null)]),
+        ]),
+      )
+      .orderBy('releaseAt', 'asc')
+      .execute();
+  }
+
+  /** Waiting claims whose owner was last told on or before `before`. */
+  getDueReminders(before: Date): Promise<LegacyClaim[]> {
+    return this.db
+      .selectFrom('legacy_claim')
+      .selectAll()
+      .where('outcome', '=', LegacyClaimOutcome.Waiting)
+      .where((eb) => eb.or([eb('notifiedAt', 'is', null), eb('notifiedAt', '<=', before)]))
+      .execute();
+  }
+
+  async markNotified(id: string, at: Date): Promise<void> {
+    await this.db.updateTable('legacy_claim').set({ notifiedAt: at }).where('id', '=', id).execute();
+  }
+
+  /** A waiting claim becomes released; undefined when it was refused or cancelled meanwhile. */
+  markReleased(id: string): Promise<LegacyClaim | undefined> {
+    return this.db
+      .updateTable('legacy_claim')
+      .set((eb) => ({ outcome: LegacyClaimOutcome.Released, decidedAt: eb.fn('now') }))
+      .where('id', '=', id)
+      .where('outcome', '=', LegacyClaimOutcome.Waiting)
+      .returningAll()
+      .executeTakeFirst();
+  }
+
+  async markPartnerStarted(id: string): Promise<void> {
+    await this.db
+      .updateTable('legacy_claim')
+      .set((eb) => ({ partnerStartedAt: eb.fn('now') }))
+      .where('id', '=', id)
+      .execute();
+  }
+}

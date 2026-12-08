@@ -94,6 +94,7 @@ import { InstanceIdentityRepository } from 'src/repositories/instance-identity.r
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { ItemShareRepository } from 'src/repositories/item-share.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
+import { LegacyContactRepository } from 'src/repositories/legacy-contact.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LivePhotoRepository } from 'src/repositories/live-photo.repository.js';
 import { LocationFillRepository } from 'src/repositories/location-fill.repository.js';
@@ -205,6 +206,7 @@ export const repositories = [
   ConnectEventRepository,
   ConnectMediaRepository,
   AssetSourceRepository,
+  LegacyContactRepository,
   BookmarkRepository,
   DevelopBatchRepository,
   DevelopStyleRepository,
