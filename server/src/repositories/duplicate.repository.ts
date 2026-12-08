@@ -26,6 +26,11 @@ interface DuplicateSearch {
   maxDistance: number;
   type: AssetType;
   userIds: string[];
+  /**
+   * Only these assets (an earlier search's results, read again under the owner's lock). Ordered by distance without
+   * the vector index's limit, so none of them can drop out of an approximate scan.
+   */
+  candidateIds?: string[];
 }
 interface DuplicateMergeOptions {
   targetId: string | null;
@@ -434,7 +439,7 @@ export class DuplicateRepository {
       },
     ],
   })
-  search({ assetId, embedding, maxDistance, type, userIds }: DuplicateSearch) {
+  search({ assetId, embedding, maxDistance, type, userIds, candidateIds }: DuplicateSearch) {
     return this.db.transaction().execute(async (trx) => {
       await sql`set local hnsw.ef_search = 100`.execute(trx);
       return await trx
@@ -453,8 +458,9 @@ export class DuplicateRepository {
             .where('asset.type', '=', type)
             .where('asset.id', '!=', asUuid(assetId))
             .where('asset.stackId', 'is', null)
+            .$if(!!candidateIds, (qb) => qb.where('asset.id', '=', anyUuid(candidateIds!)))
             .orderBy('distance')
-            .limit(DUPLICATE_SEARCH_LIMIT),
+            .$if(!candidateIds, (qb) => qb.limit(DUPLICATE_SEARCH_LIMIT)),
         )
         .selectFrom('cte')
         .selectAll()

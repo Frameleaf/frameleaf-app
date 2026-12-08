@@ -395,6 +395,7 @@ describe(JobService.name, () => {
     ])('skips disabled $disabled automatic upload ML for $type', async ({ disabled, type, jobs }) => {
       const asset = AssetFactory.create({ id: 'asset-1', type });
       const data = { id: asset.id, source: 'upload' } as const;
+      mocks.asset.getById.mockResolvedValue(asset as never);
       mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
       mocks.systemMetadata.get.mockResolvedValue({
         machineLearning: {
@@ -450,6 +451,7 @@ describe(JobService.name, () => {
     const run = async (handOff = false) => {
       const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Image });
       const data = { id: asset.id, source: 'upload' } as const;
+      mocks.asset.getById.mockResolvedValue(asset as never);
       mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
       mocks.systemMetadata.get.mockResolvedValue({
         machineLearning: {
@@ -677,6 +679,7 @@ describe(JobService.name, () => {
   describe('image enrichment job chaining', () => {
     it('should queue image descriptions after upload thumbnail generation when descriptions are enabled', async () => {
       const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Image });
+      mocks.asset.getById.mockResolvedValue(asset as never);
       mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
       mocks.systemMetadata.get.mockResolvedValue({
         machineLearning: {
@@ -703,6 +706,7 @@ describe(JobService.name, () => {
 
     it('should queue NSFW detection after upload thumbnail generation when descriptions are disabled', async () => {
       const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Image });
+      mocks.asset.getById.mockResolvedValue(asset as never);
       mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
       mocks.systemMetadata.get.mockResolvedValue({
         machineLearning: {
@@ -729,6 +733,7 @@ describe(JobService.name, () => {
 
     it('should not queue image enrichment for videos after thumbnail generation', async () => {
       const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Video });
+      mocks.asset.getById.mockResolvedValue(asset as never);
       mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
       mocks.systemMetadata.get.mockResolvedValue({
         machineLearning: {
@@ -755,6 +760,7 @@ describe(JobService.name, () => {
 
     it('announces a finished upload as a new timeline item', async () => {
       const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Image });
+      mocks.asset.getById.mockResolvedValue(asset as never);
       mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
       mocks.job.run.mockResolvedValue(JobStatus.Success);
 
@@ -768,6 +774,7 @@ describe(JobService.name, () => {
 
     it('never announces an upload trashed before its thumbnails were ready (FL-169)', async () => {
       const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Image, deletedAt: new Date() });
+      mocks.asset.getById.mockResolvedValue(asset as never);
       mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
       mocks.job.run.mockResolvedValue(JobStatus.Success);
 

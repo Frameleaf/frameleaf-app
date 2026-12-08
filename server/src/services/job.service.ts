@@ -464,7 +464,8 @@ export class JobService extends BaseService {
           break;
         }
 
-        const [asset] = await this.assetRepository.getByIdsWithAllRelationsButStacks([item.data.id]);
+        // only its type and library are read here; the full item is read for the announcement after commit
+        const asset = await this.assetRepository.getById(item.data.id);
         if (!asset) {
           this.logger.warn(`Could not find asset ${item.data.id} after generating thumbnails`);
           break;

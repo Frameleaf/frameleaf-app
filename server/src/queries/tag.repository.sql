@@ -28,6 +28,23 @@ where
   and "value" = $2
 
 -- TagRepository.upsertValue
+select
+  "tag".*
+from
+  "tag"
+where
+  "tag"."userId" = $1
+  and "tag"."value" = $2
+  and "tag"."parentId" is not distinct from $3::uuid
+  and exists (
+    select
+      1
+    from
+      tag_closure
+    where
+      tag_closure.id_ancestor = "tag"."id"
+      and tag_closure.id_descendant = "tag"."id"
+  )
 with
   "created_tag" as (
     insert into

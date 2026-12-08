@@ -1168,7 +1168,10 @@ describe(WorkflowExecutionService.name, () => {
 
       it('queues every new run with its own run and execution ids', async () => {
         const userId = newUuid();
-        mocks.workflow.search.mockResolvedValue([{ id: workflowId }, { id: newUuid() }] as never);
+        mocks.workflow.search.mockResolvedValue([
+          { id: workflowId, ownerId: userId },
+          { id: newUuid(), ownerId: userId },
+        ] as never);
 
         await sut.onAssetTagged({ userId, assetId });
 
@@ -1213,7 +1216,7 @@ describe(WorkflowExecutionService.name, () => {
 
     await sut.onAssetTagged({ userId, assetId } as never);
 
-    expect(mocks.workflow.search).toHaveBeenCalledWith({ userId, trigger: WorkflowTrigger.AssetTagged, enabled: true });
+    expect(mocks.workflow.search).toHaveBeenCalledWith({ trigger: WorkflowTrigger.AssetTagged, enabled: true });
   });
 });
 
@@ -1227,6 +1230,7 @@ describe('workflow change causation', () => {
     mocks.workflow.search.mockResolvedValue([
       {
         id: workflowId,
+        ownerId,
         definition: { version: 1, trigger: 'AssetChanged', source: { filter: {} }, extra: {}, steps: [] },
       },
     ] as never);
@@ -1234,11 +1238,7 @@ describe('workflow change causation', () => {
     await sut.onPersonChanged({ ownerId, personGroupId });
     // The owner's workflows are read once and each page is queued together, not one query per photo.
     expect(mocks.workflow.search).toHaveBeenCalledOnce();
-    expect(mocks.workflow.search).toHaveBeenCalledWith({
-      userId: ownerId,
-      trigger: WorkflowTrigger.AssetChanged,
-      enabled: true,
-    });
+    expect(mocks.workflow.search).toHaveBeenCalledWith({ trigger: WorkflowTrigger.AssetChanged, enabled: true });
     expect(mocks.workflow.getAssetOwner).not.toHaveBeenCalled();
     expect(mocks.job.queueAll).toHaveBeenCalledTimes(2);
     const queued = mocks.job.queueAll.mock.calls.flatMap(([jobs]) => jobs as { data: { assetId: string } }[]);
@@ -1272,6 +1272,7 @@ describe('workflow change causation', () => {
     mocks.workflow.search.mockResolvedValue([
       {
         id: workflowId,
+        ownerId: userId,
         definition: { version: 1, trigger: 'AssetChanged', source: { filter: {} }, extra: {}, steps: [] },
       },
     ] as never);
@@ -1290,21 +1291,17 @@ describe('workflow change causation', () => {
       { id: second, ownerId: owner },
       { id: other, ownerId: otherOwner },
     ]);
-    mocks.workflow.search.mockImplementation(({ userId }) =>
-      Promise.resolve(
-        userId === owner
-          ? ([
-              {
-                id: newUuid(),
-                definition: { version: 1, trigger: 'AssetChanged', source: { filter: {} }, extra: {}, steps: [] },
-              },
-            ] as never)
-          : [],
-      ),
-    );
+    mocks.workflow.search.mockResolvedValue([
+      {
+        id: newUuid(),
+        ownerId: owner,
+        definition: { version: 1, trigger: 'AssetChanged', source: { filter: {} }, extra: {}, steps: [] },
+      },
+    ] as never);
     await sut.onAssetsChanged({ assetIds: [first, second, other] });
     expect(mocks.workflow.getAssetOwners).toHaveBeenCalledOnce();
-    expect(mocks.workflow.search).toHaveBeenCalledTimes(2);
+    // one read of everyone's change workflows, not one per owner
+    expect(mocks.workflow.search).toHaveBeenCalledOnce();
     expect(mocks.job.queueAll).toHaveBeenCalledOnce();
     expect(mocks.job.queueAll.mock.calls[0][0].map((job) => (job.data as { assetId: string }).assetId)).toEqual([
       first,
@@ -1652,6 +1649,7 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
     const assetId = newUuid();
     const workflow = (trigger: string, source: Record<string, unknown> | null) => ({
       id: newUuid(),
+      ownerId: userId,
       trigger,
       definition: { version: 1, trigger, ...(source && { source }), extra: {}, steps: [] },
     });
@@ -1817,12 +1815,14 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
   });
 
   it('does not run a held automation that was turned off before the photo was looked at', async () => {
-    const { mocks, looksLike, plain, runsOf, added, lookedAt } = setup();
+    const { sut, mocks, looksLike, plain, runsOf, added, lookedAt } = setup();
 
     await added();
     mocks.workflow.search.mockImplementation(({ trigger }) =>
       Promise.resolve((trigger === 'AssetCreate' ? [plain] : []) as never),
     );
+    // the turn-off is seen once the cached read of enabled workflows expires
+    (sut as unknown as { enabledByTrigger: Map<string, unknown> }).enabledByTrigger.clear();
     await lookedAt();
 
     expect(runsOf(looksLike.id)).toEqual([]);

@@ -10,6 +10,7 @@ import { connect_event_asset_ready } from 'src/schema/tables/connect-event.table
   scope: 'row',
   functionName: connect_event_asset_ready.name,
 })
+// fillfactor 80 (migration 1796070000000-AssetJobStatusFillfactor): rows are rewritten several times each, in place
 @Table('asset_job_status')
 export class AssetJobStatusTable {
   @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', primary: true })

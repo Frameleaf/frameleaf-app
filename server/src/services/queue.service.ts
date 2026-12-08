@@ -279,7 +279,7 @@ export class QueueService extends BaseService {
         names.slice(offset, offset + 4).map(async (name) => ({
           name,
           isPaused: paused.has(name),
-          statistics: await this.jobRepository.getJobCounts(name),
+          statistics: await this.jobRepository.getJobCountsForDisplay(name),
           hasUnfinishedWork: unfinished.has(name),
         })),
       );

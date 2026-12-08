@@ -170,6 +170,24 @@ describe(PetRecognitionService.name, () => {
     }
   });
 
+  it('publishes nothing for an owner with no pet when the photo has no detection to clear', async () => {
+    pets.getRecognitionReferences.mockResolvedValue([]);
+    const execution = {
+      claim: { id: 'fixture', name: JobName.PetRecognition },
+      signal: new AbortController().signal,
+      progress: vi.fn(),
+      progressUnits: 0,
+      adoptions: [],
+      followups: [],
+      buffering: false,
+    } as unknown as QueueExecution;
+    await expect(queueExecution.run(execution, () => sut.handleRecognize({ id: assetId }))).resolves.toBe(
+      JobStatus.Skipped,
+    );
+    expect(execution.adoptions).toHaveLength(0);
+    expect(pets.replaceDetections).not.toHaveBeenCalled();
+  });
+
   it('re-reads owner answers at accepted publication and never overwrites observations', async () => {
     const execution: QueueExecution = {
       claim: {

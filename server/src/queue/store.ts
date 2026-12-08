@@ -1066,6 +1066,17 @@ export class SqlQueueStore {
   }
 
   /**
+   * `counts` for a page that polls every queue (the Jobs page): each count reads the queue's whole retained history
+   * (an import's millions of finished jobs stay until its run ends), so a read over 250 ms is reused for ten times as
+   * long as it took. Callers that decide something from the counts use `counts`.
+   */
+  private readonly displayedCountReads = costReusedRead((name: string) => this.counts(name), { minCostMs: 250 });
+
+  countsForDisplay(name: string) {
+    return this.displayedCountReads(name);
+  }
+
+  /**
    * FL-1480: whether a job the overnight run queued on this queue is not finished: one carrying that night's mark,
    * or one of a run the night opened. Held jobs wait for someone else and are left out.
    */
@@ -1162,6 +1173,7 @@ export class SqlQueueStore {
     this.runReads.clear();
     this.singleRunReads.clear();
     this.queueRunReads.clear();
+    this.displayedCountReads.clear();
   }
 
   listRunItems(runId: string, take: number, skip: number) {

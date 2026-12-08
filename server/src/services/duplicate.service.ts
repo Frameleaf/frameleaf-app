@@ -648,6 +648,25 @@ export class DuplicateService extends BaseService {
     }
 
     const read = await this.machineLearningRepository.captureClipRead();
+    // The nearest-neighbour search is the slow part. It runs before the owner's lock, so an import's checks do not
+    // queue behind each other's searches; under the lock the same search is repeated over just these candidates,
+    // which reads their groups and whether they can still be compared as before (`search` with `candidateIds`).
+    const early = await this.assetJobRepository.getForSearchDuplicatesJob(id);
+    const nearest =
+      early?.embedding && !early.stackId && !early.deletedAt && early.visibility !== AssetVisibility.Hidden
+        ? {
+            embedding: early.embedding,
+            type: early.type,
+            ownerId: early.ownerId,
+            candidates: await this.duplicateRepository.search({
+              assetId: early.id,
+              embedding: early.embedding,
+              maxDistance: machineLearning.duplicateDetection.maxDistance,
+              type: early.type,
+              userIds: [early.ownerId],
+            }),
+          }
+        : undefined;
     const publish = (): Promise<JobStatus> =>
       read.publish(async () => {
         const tx = publicationTransaction.getStore();
@@ -689,13 +708,21 @@ export class DuplicateService extends BaseService {
           return JobStatus.Failed;
         }
 
-        let duplicateAssets = await this.duplicateRepository.search({
-          assetId: asset.id,
-          embedding: asset.embedding,
-          maxDistance: machineLearning.duplicateDetection.maxDistance,
-          type: asset.type,
-          userIds: [asset.ownerId],
-        });
+        const searched =
+          nearest?.embedding === asset.embedding && nearest.type === asset.type && nearest.ownerId === asset.ownerId
+            ? nearest.candidates
+            : undefined;
+        let duplicateAssets =
+          searched?.length === 0
+            ? []
+            : await this.duplicateRepository.search({
+                assetId: asset.id,
+                embedding: asset.embedding,
+                maxDistance: machineLearning.duplicateDetection.maxDistance,
+                type: asset.type,
+                userIds: [asset.ownerId],
+                ...(searched && { candidateIds: searched.map(({ assetId }) => assetId) }),
+              });
 
         if (asset.type === AssetType.Video) {
           const videoDuplicates = await this.findVideoDuplicates(

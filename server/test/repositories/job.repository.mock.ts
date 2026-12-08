@@ -62,6 +62,7 @@ export const newJobRepositoryMock = (): Mocked<RepositoryInterface<JobRepository
     isPaused: vitest.fn(),
     nightHasLiveWork: vitest.fn(),
     getJobCounts: vitest.fn(),
+    getJobCountsForDisplay: vitest.fn(),
     hasUnfinishedWork: vitest.fn().mockResolvedValue(false),
     getPausedQueues: vitest.fn().mockResolvedValue(new Set()),
     getQueuesWithUnfinishedWork: vitest.fn().mockResolvedValue(new Set()),

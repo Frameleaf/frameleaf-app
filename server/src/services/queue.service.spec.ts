@@ -252,7 +252,7 @@ describe(QueueService.name, () => {
 
     it('reads paused and unfinished state once for every queue, not once per queue', async () => {
       const statistics = factory.queueStatistics();
-      mocks.job.getJobCounts.mockResolvedValue(statistics);
+      mocks.job.getJobCountsForDisplay.mockResolvedValue(statistics);
       mocks.job.getPausedQueues.mockResolvedValue(new Set([QueueName.Library]));
       mocks.job.getQueuesWithUnfinishedWork.mockResolvedValue(new Set([QueueName.SmartSearch]));
 
@@ -280,7 +280,7 @@ describe(QueueService.name, () => {
       const releases: (() => void)[] = [];
       let active = 0;
       let maximum = 0;
-      mocks.job.getJobCounts.mockImplementation(async () => {
+      mocks.job.getJobCountsForDisplay.mockImplementation(async () => {
         maximum = Math.max(maximum, ++active);
         await new Promise<void>((resolve) => {
           releases.push(resolve);
@@ -305,7 +305,7 @@ describe(QueueService.name, () => {
     it('settles its admitted snapshot batch before propagating an error and starts no later batch', async () => {
       const error = new Error('database unavailable');
       const releases: (() => void)[] = [];
-      mocks.job.getJobCounts.mockImplementation(async (name) => {
+      mocks.job.getJobCountsForDisplay.mockImplementation(async (name) => {
         if (name === Object.values(QueueName)[0]) {
           throw error;
         }
@@ -328,14 +328,14 @@ describe(QueueService.name, () => {
         release();
       }
       await rejected;
-      expect(mocks.job.getJobCounts).toHaveBeenCalledTimes(4);
+      expect(mocks.job.getJobCountsForDisplay).toHaveBeenCalledTimes(4);
     });
 
     it('should get all job statuses', async () => {
       const stats = factory.queueStatistics({ active: 1 });
       const expected = { jobCounts: stats, queueStatus: { isActive: true, isPaused: true } };
 
-      mocks.job.getJobCounts.mockResolvedValue(stats);
+      mocks.job.getJobCountsForDisplay.mockResolvedValue(stats);
       mocks.job.getPausedQueues.mockResolvedValue(new Set(Object.values(QueueName)));
 
       await expect(sut.getAllLegacy(factory.auth())).resolves.toEqual({

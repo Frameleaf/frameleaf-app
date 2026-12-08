@@ -893,6 +893,7 @@ describe(DuplicateService.name, () => {
         assertCurrent: () => Promise.resolve(),
         publish: () => Promise.reject(new Error('desktop_clip_index_changed')),
       });
+      mocks.assetJob.getForSearchDuplicatesJob.mockResolvedValue(void 0);
       await expect(sut.handleSearchDuplicates({ id: 'asset' })).rejects.toThrow('desktop_clip_index_changed');
       expect(mocks.asset.update).not.toHaveBeenCalled();
     });
@@ -988,13 +989,18 @@ describe(DuplicateService.name, () => {
       const result = await sut.handleSearchDuplicates({ id: hasEmbedding.id });
 
       expect(result).toBe(JobStatus.Success);
-      expect(mocks.duplicateRepository.search).toHaveBeenCalledWith({
+      // the nearest-neighbour search before the owner's lock, then the same search over its candidates under it
+      const search = {
         assetId: hasEmbedding.id,
         embedding: hasEmbedding.embedding,
         maxDistance: 0.01,
         type: hasEmbedding.type,
         userIds: [hasEmbedding.ownerId],
-      });
+      };
+      expect(mocks.duplicateRepository.search.mock.calls).toEqual([
+        [search],
+        [{ ...search, candidateIds: [asset.id] }],
+      ]);
       expect(mocks.duplicateRepository.merge).toHaveBeenCalledWith({
         assetIds: expectedAssetIds,
         targetId: expect.any(String),
@@ -1003,6 +1009,24 @@ describe(DuplicateService.name, () => {
       expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith(
         ...expectedAssetIds.map((assetId) => ({ assetId, duplicatesDetectedAt: expect.any(Date) })),
       );
+    });
+
+    it('searches again under the lock when the embedding changed after the first search', async () => {
+      mocks.assetJob.getForSearchDuplicatesJob
+        .mockResolvedValueOnce({ ...hasEmbedding, embedding: '[9]' })
+        .mockResolvedValue(hasEmbedding);
+      mocks.duplicateRepository.search.mockResolvedValue([]);
+
+      await expect(sut.handleSearchDuplicates({ id: hasEmbedding.id })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.duplicateRepository.search).toHaveBeenCalledTimes(2);
+      expect(mocks.duplicateRepository.search).toHaveBeenLastCalledWith({
+        assetId: hasEmbedding.id,
+        embedding: hasEmbedding.embedding,
+        maxDistance: 0.01,
+        type: hasEmbedding.type,
+        userIds: [hasEmbedding.ownerId],
+      });
     });
 
     it('should use existing duplicate ID among matched duplicates', async () => {
