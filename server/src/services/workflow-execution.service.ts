@@ -528,7 +528,7 @@ export class WorkflowExecutionService extends BaseService {
 
     const stubs: typeof functions = Object.fromEntries(
       Object.keys(functions).map((name) => [name, dummy]),
-    ) as typeof functions;
+    ) as unknown as typeof functions;
 
     const plugins = await this.pluginRepository.getForLoad();
     for (const { id, name, version, wasmBytes, methods } of plugins) {
