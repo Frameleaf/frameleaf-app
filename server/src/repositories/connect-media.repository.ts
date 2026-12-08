@@ -56,7 +56,7 @@ export class ConnectMediaRepository {
       .executeTakeFirst();
     if (!user) throw new NotFoundException('Connect operation unavailable');
     if (uploading && user.uploadsPaused) throw new ForbiddenException('New uploads are paused for this account');
-    return refreshConnectAuth(tx, { ...auth, user: { ...auth.user, ...user } }, lock);
+    return refreshConnectAuth(tx, { ...auth, user: { ...auth.user, ...user, email: user.email ?? '' } }, lock);
   }
 
   private async destination(

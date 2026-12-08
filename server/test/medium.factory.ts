@@ -984,7 +984,7 @@ const sessionInsert = ({
   };
 };
 
-const userWithClusterGroup = async (db: Kysely<DB>, user: Partial<Insertable<UserTable>> = {}) => {
+const userWithClusterGroup = async (db: Kysely<DB>, user: UserInsertLike = {}) => {
   const clusterGroup = await db.insertInto('cluster_group').defaultValues().returningAll().executeTakeFirstOrThrow();
   return userInsert({ ...user, clusterGroupId: user.clusterGroupId ?? clusterGroup.id });
 };
