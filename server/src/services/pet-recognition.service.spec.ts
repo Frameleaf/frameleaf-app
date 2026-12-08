@@ -184,7 +184,16 @@ describe(PetRecognitionService.name, () => {
     await expect(queueExecution.run(execution, () => sut.handleRecognize({ id: assetId }))).resolves.toBe(
       JobStatus.Skipped,
     );
-    expect(execution.adoptions).toHaveLength(0);
+    expect(pets.replaceDetections).not.toHaveBeenCalled();
+  });
+
+  it('fails the no-pet skip when the CLIP index changes before the claim is adopted, so it is tried again', async () => {
+    pets.getRecognitionReferences.mockResolvedValue([]);
+    mocks.machineLearning.captureClipRead.mockResolvedValue({
+      assertCurrent: () => Promise.resolve(),
+      publish: () => Promise.reject(new Error('desktop_clip_index_changed')),
+    });
+    await expect(sut.handleRecognize({ id: assetId })).rejects.toThrow('desktop_clip_index_changed');
     expect(pets.replaceDetections).not.toHaveBeenCalled();
   });
 

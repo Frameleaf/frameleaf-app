@@ -345,8 +345,9 @@ export class PetRecognitionService {
       // An owner with no pet yet is most photos of an import: with no detection to clear there is nothing to
       // publish, so the photo's rows are not locked and its embedding not read a second time.
       if (detectionsToReplace(await this.petRepository.getDetectionsForAsset(asset.id), run).allIds.length === 0) {
-        // a CLIP index that changed since the references were read still fails the job, so it is tried again
-        await read.assertCurrent();
+        // published with no write, so a CLIP index that changed since the references were read, up to the claim's
+        // adoption, still fails the job and it is tried again; no detection row is locked
+        await publishJobResult(() => read.publish(() => Promise.resolve()));
         return done(JobStatus.Skipped);
       }
       return publish(async (allIds) => {
