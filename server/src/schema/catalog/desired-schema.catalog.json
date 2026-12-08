@@ -63111,6 +63111,397 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "user_group",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "user_group",
+          "nullable": false,
+          "isArray": false,
+          "default": "gen_random_uuid()",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "name",
+          "tableName": "user_group",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "color",
+          "tableName": "user_group",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "user_group",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "updatedAt",
+          "tableName": "user_group",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "user_group_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "user_group",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "user_group_member",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "groupId",
+          "tableName": "user_group_member",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "userId",
+          "tableName": "user_group_member",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "addedAt",
+          "tableName": "user_group_member",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "user_group_member_userId_idx",
+          "definition": "CREATE INDEX \"user_group_member_userId_idx\" ON public.user_group_member USING btree (\"userId\")",
+          "tableName": "user_group_member",
+          "columnNames": [
+            "userId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "user_group_member_pkey",
+          "definition": "PRIMARY KEY (\"groupId\", \"userId\")",
+          "tableName": "user_group_member",
+          "columnNames": [
+            "groupId",
+            "userId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "user_group_member_groupId_fkey",
+          "definition": "FOREIGN KEY (\"groupId\") REFERENCES user_group(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "user_group_member",
+          "columnNames": [
+            "groupId"
+          ],
+          "referenceTableName": "user_group",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "user_group_member_userId_fkey",
+          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "user_group_member",
+          "columnNames": [
+            "userId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "album_group_grant",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "albumId",
+          "tableName": "album_group_grant",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "groupId",
+          "tableName": "album_group_grant",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "enum",
+          "primary": false,
+          "name": "role",
+          "tableName": "album_group_grant",
+          "nullable": false,
+          "isArray": false,
+          "default": "'viewer'::album_user_role_enum",
+          "synchronize": true,
+          "enumName": "album_user_role_enum"
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "createdById",
+          "tableName": "album_group_grant",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "album_group_grant",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "album_group_grant_groupId_idx",
+          "definition": "CREATE INDEX \"album_group_grant_groupId_idx\" ON public.album_group_grant USING btree (\"groupId\")",
+          "tableName": "album_group_grant",
+          "columnNames": [
+            "groupId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "album_group_grant_role_check",
+          "definition": "CHECK ((role <> 'owner'::album_user_role_enum))",
+          "tableName": "album_group_grant",
+          "expression": "((role <> 'owner'::album_user_role_enum))",
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "album_group_grant_pkey",
+          "definition": "PRIMARY KEY (\"albumId\", \"groupId\")",
+          "tableName": "album_group_grant",
+          "columnNames": [
+            "albumId",
+            "groupId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "album_group_grant_albumId_fkey",
+          "definition": "FOREIGN KEY (\"albumId\") REFERENCES album(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "album_group_grant",
+          "columnNames": [
+            "albumId"
+          ],
+          "referenceTableName": "album",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "album_group_grant_groupId_fkey",
+          "definition": "FOREIGN KEY (\"groupId\") REFERENCES user_group(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "album_group_grant",
+          "columnNames": [
+            "groupId"
+          ],
+          "referenceTableName": "user_group",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "album_group_grant_createdById_fkey",
+          "definition": "FOREIGN KEY (\"createdById\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE SET NULL",
+          "tableName": "album_group_grant",
+          "columnNames": [
+            "createdById"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "SET NULL",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "album_user_source",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "albumId",
+          "tableName": "album_user_source",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "userId",
+          "tableName": "album_user_source",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "album_user_source",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "album_user_source_userId_idx",
+          "definition": "CREATE INDEX \"album_user_source_userId_idx\" ON public.album_user_source USING btree (\"userId\")",
+          "tableName": "album_user_source",
+          "columnNames": [
+            "userId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "album_user_source_pkey",
+          "definition": "PRIMARY KEY (\"albumId\", \"userId\")",
+          "tableName": "album_user_source",
+          "columnNames": [
+            "albumId",
+            "userId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "album_user_source_albumId_fkey",
+          "definition": "FOREIGN KEY (\"albumId\") REFERENCES album(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "album_user_source",
+          "columnNames": [
+            "albumId"
+          ],
+          "referenceTableName": "album",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "album_user_source_userId_fkey",
+          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "album_user_source",
+          "columnNames": [
+            "userId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [

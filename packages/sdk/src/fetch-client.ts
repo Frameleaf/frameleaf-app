@@ -4354,6 +4354,44 @@ export type UpgradeCheckResponseDto = {
     /** The version the upgrade installed */
     toVersion: string | null;
 };
+export type UserGroupAlbumResponseDto = {
+    albumId: string;
+    albumName: string;
+    /** A shared space rather than an album */
+    isSpace: boolean;
+    role: AlbumUserRole;
+};
+export type UserGroupMemberResponseDto = {
+    id: string;
+    name: string;
+};
+export type UserGroupResponseDto = {
+    /** Albums and spaces shared with the group. Returned to administrators only. */
+    albums?: UserGroupAlbumResponseDto[];
+    color: string | null;
+    createdAt: string;
+    id: string;
+    members: UserGroupMemberResponseDto[];
+    name: string;
+    updatedAt: string;
+};
+export type UserGroupCreateDto = {
+    /** Colour name or hex value for the group chip */
+    color?: string | null;
+    /** Group name, for example "Family" */
+    name: string;
+    /** Accounts to add as members */
+    userIds?: string[];
+};
+export type UserGroupUpdateDto = {
+    /** Colour name or hex value for the group chip */
+    color?: string | null;
+    /** Group name, for example "Family" */
+    name?: string;
+};
+export type UserGroupMembersDto = {
+    userIds: string[];
+};
 export type UserLicense = {
     /** Activation date */
     activatedAt: string;
@@ -5328,6 +5366,14 @@ export type AlbumFolderSourceDto = {
     /** External library ID */
     libraryId: string;
 };
+export type AlbumGroupResponseDto = {
+    color: string | null;
+    id: string;
+    name: string;
+    role: AlbumUserRole;
+    /** Members and invited people whose access came through this group */
+    userIds: string[];
+};
 export type PartnerOriginDto = {
     /** The account that originally uploaded or created it */
     rootOwnerId: string;
@@ -5380,6 +5426,8 @@ export type AlbumResponseDto = {
     folderAlbum?: AlbumFolderSourceDto;
     /** True when the album was made from a folder and shows its folders as chosen (GET /albums/{id}/folders), told to everyone signed in who can open the album (not to a share link's visitor, who gets every photo together); which folder is told only to the library's owner (folderAlbum). Populated by GET /albums/{id}. */
     fromFolder?: boolean;
+    /** Household groups the album or space is shared with. Populated by GET /albums/{id}. */
+    groups?: AlbumGroupResponseDto[];
     /** Has shared link */
     hasSharedLink: boolean;
     /** Uploads into this album are checked for several photos on one scan */
@@ -23453,6 +23501,10 @@ export type TrashSummaryResponseDto = {
     /** Items already permanently deleted whose files are still being removed from storage */
     pendingDeletion: number;
 };
+export type UserGroupAlbumDto = {
+    /** The role every member gets: editor or viewer */
+    role?: AlbumUserRole;
+};
 export type UserMeResponseDto = {
     avatarColor: UserAvatarColor;
     /** Whether you may upload to this server, so an app shows backup ("this phone backs up here") only where it is true: false only for an API key without asset.upload */
@@ -26756,6 +26808,10 @@ export type UserAdminSearchDto = {
     /** Include deleted users */
     withDeleted?: boolean;
 };
+export type UserGroupAlbumParamDto = {
+    albumId: string;
+    id: string;
+};
 export type UserSearchDto = {
     /** Find the one account with this full email address; the result keeps the address the caller typed */
     email?: string;
@@ -29756,6 +29812,104 @@ export function getUpgradeCheck(opts?: Oazapfts.RequestOpts) {
     }>("/admin/upgrade-check", {
         ...opts
     }));
+}
+/**
+ * List all groups
+ */
+export function getAllUserGroupsAdmin(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: UserGroupResponseDto[];
+    }>("/admin/user-groups", {
+        ...opts
+    }));
+}
+/**
+ * Create a group
+ */
+export function createUserGroup({ userGroupCreateDto }: {
+    userGroupCreateDto: UserGroupCreateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: UserGroupResponseDto;
+    }>("/admin/user-groups", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: userGroupCreateDto
+    })));
+}
+/**
+ * Delete a group
+ */
+export function deleteUserGroup({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/admin/user-groups/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Retrieve a group
+ */
+export function getUserGroupAdmin({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: UserGroupResponseDto;
+    }>(`/admin/user-groups/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
+ * Rename or recolour a group
+ */
+export function updateUserGroup({ id, userGroupUpdateDto }: {
+    id: string;
+    userGroupUpdateDto: UserGroupUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: UserGroupResponseDto;
+    }>(`/admin/user-groups/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: userGroupUpdateDto
+    })));
+}
+/**
+ * Remove group members
+ */
+export function removeUserGroupMembers({ id, userGroupMembersDto }: {
+    id: string;
+    userGroupMembersDto: UserGroupMembersDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: UserGroupResponseDto;
+    }>(`/admin/user-groups/${encodeURIComponent(id)}/members`, oazapfts.json({
+        ...opts,
+        method: "DELETE",
+        body: userGroupMembersDto
+    })));
+}
+/**
+ * Add group members
+ */
+export function addUserGroupMembers({ id, userGroupMembersDto }: {
+    id: string;
+    userGroupMembersDto: UserGroupMembersDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: UserGroupResponseDto;
+    }>(`/admin/user-groups/${encodeURIComponent(id)}/members`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: userGroupMembersDto
+    })));
 }
 /**
  * Search users
@@ -46395,6 +46549,43 @@ export function getTrashSummary(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * List my groups
+ */
+export function getMyUserGroups(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: UserGroupResponseDto[];
+    }>("/user-groups", {
+        ...opts
+    }));
+}
+/**
+ * Stop sharing an album or space with a group
+ */
+export function unshareAlbumWithUserGroup({ albumId, id }: {
+    albumId: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/user-groups/${encodeURIComponent(id)}/albums/${encodeURIComponent(albumId)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Share an album or space with a group
+ */
+export function shareAlbumWithUserGroup({ albumId, id, userGroupAlbumDto }: {
+    albumId: string;
+    id: string;
+    userGroupAlbumDto: UserGroupAlbumDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/user-groups/${encodeURIComponent(id)}/albums/${encodeURIComponent(albumId)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: userGroupAlbumDto
+    })));
+}
+/**
  * Get all users
  */
 export function searchUsers({ email }: {
@@ -48857,6 +49048,11 @@ export enum UpgradeCheckFindingReason {
     NewestEarlier = "newest-earlier",
     FolderEmpty = "folder-empty"
 }
+export enum AlbumUserRole {
+    Editor = "editor",
+    Owner = "owner",
+    Viewer = "viewer"
+}
 export enum Kind2 {
     Individual = "individual"
 }
@@ -49006,11 +49202,6 @@ export enum BulkIdErrorReason {
     NotFound = "not_found",
     Unknown = "unknown",
     Validation = "validation"
-}
-export enum AlbumUserRole {
-    Editor = "editor",
-    Owner = "owner",
-    Viewer = "viewer"
 }
 export enum AlbumKind {
     Album = "album",
