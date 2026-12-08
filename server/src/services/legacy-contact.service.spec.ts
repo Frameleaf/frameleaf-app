@@ -81,7 +81,7 @@ describe(LegacyContactService.name, () => {
       Promise.resolve({ id, name: id === CONTACT ? 'Cara' : 'Olivia', email: `${id}@example.com` } as never),
     );
     mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: '' });
-    mocks.asset.getStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
+    mocks.asset.getStatistics.mockResolvedValue({ IMAGE: 0, VIDEO: 0, AUDIO: 0, OTHER: 0 } as never);
     mocks.notification.create.mockImplementation((value) =>
       Promise.resolve({ id: 'notification', createdAt: new Date(), readAt: null, ...value } as never),
     );

@@ -63111,6 +63111,325 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "legacy_contact",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "legacy_contact",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "contactId",
+          "tableName": "legacy_contact",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "waitDays",
+          "tableName": "legacy_contact",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "invitedAt",
+          "tableName": "legacy_contact",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "acceptedAt",
+          "tableName": "legacy_contact",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "legacy_contact_contactId_idx",
+          "definition": "CREATE INDEX \"legacy_contact_contactId_idx\" ON public.legacy_contact USING btree (\"contactId\")",
+          "tableName": "legacy_contact",
+          "columnNames": [
+            "contactId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "legacy_contact_waitDays_check",
+          "definition": "CHECK ((\"waitDays\" = ANY (ARRAY[7, 14, 30])))",
+          "tableName": "legacy_contact",
+          "expression": "((\"waitDays\" = ANY (ARRAY[7, 14, 30])))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "legacy_contact_not_self_check",
+          "definition": "CHECK ((\"ownerId\" <> \"contactId\"))",
+          "tableName": "legacy_contact",
+          "expression": "((\"ownerId\" <> \"contactId\"))",
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "legacy_contact_pkey",
+          "definition": "PRIMARY KEY (\"ownerId\")",
+          "tableName": "legacy_contact",
+          "columnNames": [
+            "ownerId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "legacy_contact_ownerId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "legacy_contact",
+          "columnNames": [
+            "ownerId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "legacy_contact_contactId_fkey",
+          "definition": "FOREIGN KEY (\"contactId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "legacy_contact",
+          "columnNames": [
+            "contactId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "legacy_claim",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "legacy_claim",
+          "nullable": false,
+          "isArray": false,
+          "default": "gen_random_uuid()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "legacy_claim",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "contactId",
+          "tableName": "legacy_claim",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "requestedAt",
+          "tableName": "legacy_claim",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "releaseAt",
+          "tableName": "legacy_claim",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "outcome",
+          "tableName": "legacy_claim",
+          "nullable": false,
+          "isArray": false,
+          "default": "'waiting'::text",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "notifiedAt",
+          "tableName": "legacy_claim",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "decidedAt",
+          "tableName": "legacy_claim",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "partnerStartedAt",
+          "tableName": "legacy_claim",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "legacy_claim_contactId_idx",
+          "definition": "CREATE INDEX \"legacy_claim_contactId_idx\" ON public.legacy_claim USING btree (\"contactId\")",
+          "tableName": "legacy_claim",
+          "columnNames": [
+            "contactId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "legacy_claim_waiting_idx",
+          "definition": "CREATE INDEX legacy_claim_waiting_idx ON public.legacy_claim USING btree (\"releaseAt\") WHERE (outcome = 'waiting'::text)",
+          "tableName": "legacy_claim",
+          "columnNames": [
+            "releaseAt"
+          ],
+          "using": "btree",
+          "where": "(outcome = 'waiting'::text)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "legacy_claim_ownerId_idx",
+          "definition": "CREATE INDEX \"legacy_claim_ownerId_idx\" ON public.legacy_claim USING btree (\"ownerId\")",
+          "tableName": "legacy_claim",
+          "columnNames": [
+            "ownerId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "legacy_claim_ownerId_waiting_key",
+          "definition": "CREATE UNIQUE INDEX \"legacy_claim_ownerId_waiting_key\" ON public.legacy_claim USING btree (\"ownerId\") WHERE (outcome = 'waiting'::text)",
+          "tableName": "legacy_claim",
+          "columnNames": [
+            "ownerId"
+          ],
+          "using": "btree",
+          "where": "(outcome = 'waiting'::text)",
+          "unique": true,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "legacy_claim_outcome_check",
+          "definition": "CHECK ((outcome = ANY (ARRAY['waiting'::text, 'refused'::text, 'released'::text, 'cancelled'::text])))",
+          "tableName": "legacy_claim",
+          "expression": "((outcome = ANY (ARRAY['waiting'::text, 'refused'::text, 'released'::text, 'cancelled'::text])))",
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "legacy_claim_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "legacy_claim",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "legacy_claim_ownerId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "legacy_claim",
+          "columnNames": [
+            "ownerId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "legacy_claim_contactId_fkey",
+          "definition": "FOREIGN KEY (\"contactId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "legacy_claim",
+          "columnNames": [
+            "contactId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [

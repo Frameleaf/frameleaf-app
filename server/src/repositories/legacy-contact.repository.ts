@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, Selectable } from 'kysely';
+import { Kysely, Selectable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { DB } from 'src/schema/index.js';
 import { LegacyClaimTable, LegacyContactTable, LegacyContactTables } from 'src/schema/tables/legacy-contact.table.js';
@@ -88,7 +88,7 @@ export class LegacyContactRepository {
   async accept(ownerId: string, contactId: string): Promise<LegacyContact | undefined> {
     return this.db
       .updateTable('legacy_contact')
-      .set((eb) => ({ acceptedAt: eb.fn.coalesce('acceptedAt', eb.fn('now')) }))
+      .set({ acceptedAt: sql<Date>`coalesce("acceptedAt", now())` })
       .where('ownerId', '=', ownerId)
       .where('contactId', '=', contactId)
       .returningAll()
