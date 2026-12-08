@@ -59,7 +59,9 @@ export class DevelopImportService {
   @OnEvent({ name: 'AssetMetadataExtracted' })
   async queueImport({ assetId }: ArgOf<'AssetMetadataExtracted'>) {
     const asset = await this.assetRepository.getById(assetId, { files: true });
-    if (!sidecarToImport(asset)) return;
+    // only what never changes (an image with a sidecar) is checked here: a photo trashed, offline or hidden for now
+    // is still queued, and `handleImport` decides once it runs, as a restore before then still imports
+    if (asset?.type !== AssetType.Image || !getAssetFiles(asset.files ?? []).sidecarFile) return;
     await this.jobRepository.queue({ name: JobName.DevelopImport, data: { id: assetId } });
   }
 

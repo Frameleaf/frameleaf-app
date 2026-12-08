@@ -97,9 +97,11 @@ export const ll_to_earth_public = registerFunction({
  * Keeps `asset_landmark` in step with an asset's coordinates, whichever code path wrote them (FL-352).
  * 200000 is LANDMARK_MAX_RADIUS_M. A failure here must never fail the exif write itself. The change test
  * lives in the body because the schema reader cannot print a WHEN clause that names both OLD and NEW.
- * Writes with nothing to change (coordinates unchanged, or a new row without coordinates or landmarks) return
- * before the exception block: each entry into it opens a subtransaction, and an import writing many exif rows in
- * one transaction overflowed the per-transaction subtransaction cache, which slows every session's queries.
+ * Writes with nothing to change return before the exception block, reading nothing: coordinates unchanged, or a
+ * new row without coordinates (exif rows are only removed with their asset, which takes its GPS matches with it,
+ * and an inferred match stays valid for a photo without coordinates). Each entry into the block opens a
+ * subtransaction, and an import writing many exif rows in one transaction overflowed the per-transaction
+ * subtransaction cache, which slows every session's queries.
  */
 export const asset_exif_landmark_match = registerFunction({
   name: 'asset_exif_landmark_match',
@@ -111,8 +113,7 @@ export const asset_exif_landmark_match = registerFunction({
         AND OLD.longitude IS NOT DISTINCT FROM NEW.longitude THEN
         RETURN NULL;
       END IF;
-      IF TG_OP = 'INSERT' AND (NEW.latitude IS NULL OR NEW.longitude IS NULL)
-        AND NOT EXISTS (SELECT FROM public.asset_landmark WHERE "assetId" = NEW."assetId") THEN
+      IF TG_OP = 'INSERT' AND (NEW.latitude IS NULL OR NEW.longitude IS NULL) THEN
         RETURN NULL;
       END IF;
       BEGIN

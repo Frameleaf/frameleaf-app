@@ -848,7 +848,10 @@ export class JobRepository {
       return id;
     }
     // Work already queued for these intents answers with its own run.
-    return (await this.fenced(context, admit)).runId;
+    const { runId } = await this.fenced(context, admit);
+    // committed: the Jobs page's next counts include the new run
+    this.store.forgetRunReads();
+    return runId;
   }
 
   /**

@@ -708,8 +708,13 @@ export class DuplicateService extends BaseService {
           return JobStatus.Failed;
         }
 
+        // A photo already in a group is searched again in full: a photo that became comparable after the early
+        // search may have grouped it meanwhile, and the early (perhaps empty) result would undo that group.
         const searched =
-          nearest?.embedding === asset.embedding && nearest.type === asset.type && nearest.ownerId === asset.ownerId
+          !asset.duplicateId &&
+          nearest?.embedding === asset.embedding &&
+          nearest.type === asset.type &&
+          nearest.ownerId === asset.ownerId
             ? nearest.candidates
             : undefined;
         let duplicateAssets =

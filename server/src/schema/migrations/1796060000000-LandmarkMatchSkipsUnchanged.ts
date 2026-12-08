@@ -28,8 +28,7 @@ const UP_BODY = `
         AND OLD.longitude IS NOT DISTINCT FROM NEW.longitude THEN
         RETURN NULL;
       END IF;
-      IF TG_OP = 'INSERT' AND (NEW.latitude IS NULL OR NEW.longitude IS NULL)
-        AND NOT EXISTS (SELECT FROM public.asset_landmark WHERE "assetId" = NEW."assetId") THEN
+      IF TG_OP = 'INSERT' AND (NEW.latitude IS NULL OR NEW.longitude IS NULL) THEN
         RETURN NULL;
       END IF;
       BEGIN
