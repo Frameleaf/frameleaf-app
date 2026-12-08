@@ -330,4 +330,35 @@ describe('AssetMetadataExtracted', () => {
       vi.useRealTimers();
     }
   });
+
+  it('never holds back the notice for a trash right after a burst', async () => {
+    vi.useFakeTimers();
+    try {
+      const repository = { wake: vi.fn(), assetOwners: vi.fn().mockResolvedValue([]) };
+      const websocket = { clientSend: vi.fn() };
+      const logger = { setContext: vi.fn(), warn: vi.fn() };
+      const none = {} as never;
+      const service = new SpeechService(
+        repository as never,
+        none,
+        none,
+        none,
+        none,
+        none,
+        none,
+        logger as never,
+        websocket as never,
+      );
+
+      await service.onAssetMetadataExtracted({ userId: 'owner-a' });
+      await service.onAssetMetadataExtracted({ userId: 'owner-a' });
+      websocket.clientSend.mockClear();
+      await service.onAssetTrashAll({ userId: 'owner-a', assetIds: ['a1'] });
+
+      expect(websocket.clientSend).toHaveBeenCalledExactlyOnceWith('on_speech_index_change', 'owner-a');
+      await service.onShutdown();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
