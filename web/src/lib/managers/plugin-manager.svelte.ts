@@ -115,6 +115,7 @@ class PluginManager {
           triggers: triggers.map((entry) => ({ ...entry, trigger: WorkflowTrigger[entry.trigger] })),
           templates: templates.map((entry) => ({ ...entry, trigger: WorkflowTrigger[entry.trigger] })),
           eventTriggers: [],
+          otherTemplates: [],
         };
       }),
     ]);
@@ -128,7 +129,12 @@ class PluginManager {
     }
 
     this.#triggers = discovery.triggers;
-    this.#templates = discovery.templates;
+    // FL-1972: templates on a Frameleaf event or a newer trigger come apart, their trigger as text; the
+    // gallery only reads it back into the automation it makes, which takes any trigger as text
+    this.#templates = [
+      ...discovery.templates,
+      ...((discovery.otherTemplates ?? []) as unknown as PluginTemplateResponseDto[]),
+    ];
     // a server from before FL-819 does not list events
     this.#eventTriggers = discovery.eventTriggers ?? [];
   }

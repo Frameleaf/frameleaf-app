@@ -5,6 +5,7 @@ import React, { createElement } from 'react';
 import type { EmailImageAttachment } from 'src/types.js';
 import { AlbumInviteEmail } from 'src/emails/album-invite.email.js';
 import { AlbumUpdateEmail } from 'src/emails/album-update.email.js';
+import { AutomationMessageEmail } from 'src/emails/automation-message.email.js';
 import { EmailLocaleContext, emailLocale } from 'src/emails/components/email-locale.js';
 import { GalleryInviteEmail } from 'src/emails/gallery-invite.email.js';
 import { ItemShareEmail } from 'src/emails/item-share.email.js';
@@ -89,6 +90,9 @@ export enum EmailTemplate {
   ALBUM_INVITE = 'album-invite',
   ALBUM_UPDATE = 'album-update',
   ITEM_SHARE = 'item-share',
+
+  // AUTOMATIONS
+  AUTOMATION_MESSAGE = 'automation-message',
 
   // CLIENTS
   STUDIO_INQUIRY = 'studio-inquiry',
@@ -188,6 +192,12 @@ export interface AlbumUpdateEmailProps extends BaseEmailProps {
   cid?: string;
 }
 
+/** FL-1972: an automation's "Email me" step, to its owner. Title and message are the owner's own words. */
+export interface AutomationMessageEmailProps extends BaseEmailProps {
+  title: string;
+  message: string;
+}
+
 export type NewSignInEmailProps = BaseEmailProps &
   ({ kind: 'attempts' } | { kind: 'new-device'; device: string; place: string; time: string });
 
@@ -208,6 +218,7 @@ export type RestoreReportEmailProps = BaseEmailProps & {
 
 export type EmailRenderRequest =
   | { template: EmailTemplate.NEW_SIGN_IN; data: NewSignInEmailProps; customTemplate?: string }
+  | { template: EmailTemplate.AUTOMATION_MESSAGE; data: AutomationMessageEmailProps; customTemplate?: string }
   | { template: EmailTemplate.RESTORE_REPORT; data: RestoreReportEmailProps; customTemplate?: string }
   | {
       template: EmailTemplate.TEST_EMAIL;
@@ -426,6 +437,9 @@ export class EmailRepository {
 
       case EmailTemplate.NEW_SIGN_IN: {
         return createElement(NewSignInEmail, data);
+      }
+      case EmailTemplate.AUTOMATION_MESSAGE: {
+        return createElement(AutomationMessageEmail, data);
       }
       case EmailTemplate.RESTORE_REPORT: {
         return createElement(RestoreReportEmail, data);

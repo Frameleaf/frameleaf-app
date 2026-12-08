@@ -154,7 +154,10 @@
     "booking_confirmed_body": "{studio} a confirmé votre séance « {session} » et vous contactera pour les détails. Répondez à cet e-mail pour toute question.",
     "booking_declined_subject": "{studio} ne peut pas accepter votre réservation « {session} »",
     "booking_declined_heading": "Votre réservation n’a pas été confirmée",
-    "booking_declined_body": "{studio} ne peut pas accepter votre réservation « {session} » aux dates demandées. Répondez à cet e-mail pour trouver une autre date."
+    "booking_declined_body": "{studio} ne peut pas accepter votre réservation « {session} » aux dates demandées. Répondez à cet e-mail pour trouver une autre date.",
+    "automation_message_why": "Une de vos automatisations vous a envoyé ce courriel. Ouvrez Automatisations pour la modifier ou la désactiver.",
+    "open_automations": "Ouvrir Automatisations",
+    "no_link_automation": "Ouvrez Frameleaf sur votre serveur et allez dans Automatisations pour la modifier."
   },
   "es": {
     "greeting": "¡Hola, {name}!",
@@ -311,7 +314,10 @@
     "booking_confirmed_body": "{studio} ha confirmado tu sesión «{session}» y se pondrá en contacto contigo con los detalles. Responde a este correo si tienes alguna pregunta.",
     "booking_declined_subject": "{studio} no puede aceptar tu reserva de «{session}»",
     "booking_declined_heading": "Tu reserva no se ha confirmado",
-    "booking_declined_body": "{studio} no puede aceptar tu reserva de «{session}» en las fechas que pediste. Responde a este correo para buscar otra fecha."
+    "booking_declined_body": "{studio} no puede aceptar tu reserva de «{session}» en las fechas que pediste. Responde a este correo para buscar otra fecha.",
+    "automation_message_why": "Una de tus automatizaciones te envió este correo. Abre Automatizaciones para cambiarla o desactivarla.",
+    "open_automations": "Abrir Automatizaciones",
+    "no_link_automation": "Abre Frameleaf en tu servidor y ve a Automatizaciones para cambiarla."
   },
   "de": {
     "greeting": "Hey {name}!",
@@ -468,7 +474,10 @@
     "booking_confirmed_body": "{studio} hat deinen Termin „{session}“ bestätigt und meldet sich mit den Details. Antworte auf diese E-Mail, wenn du Fragen hast.",
     "booking_declined_subject": "{studio} kann deine Buchung „{session}“ nicht annehmen",
     "booking_declined_heading": "Deine Buchung wurde nicht bestätigt",
-    "booking_declined_body": "{studio} kann deine Buchung „{session}“ zu den gewünschten Terminen nicht annehmen. Antworte auf diese E-Mail, um einen anderen Termin zu finden."
+    "booking_declined_body": "{studio} kann deine Buchung „{session}“ zu den gewünschten Terminen nicht annehmen. Antworte auf diese E-Mail, um einen anderen Termin zu finden.",
+    "automation_message_why": "Eine deiner Automatisierungen hat dir diese E-Mail geschickt. Öffne Automatisierungen, um sie zu ändern oder auszuschalten.",
+    "open_automations": "Automatisierungen öffnen",
+    "no_link_automation": "Öffne Frameleaf auf deinem Server und gehe zu Automatisierungen, um sie zu ändern."
   },
   "it": {
     "greeting": "Ciao {name}!",
@@ -625,7 +634,10 @@
     "booking_confirmed_body": "{studio} ha confermato la tua sessione «{session}» e ti contatterà con i dettagli. Rispondi a questa email per qualsiasi domanda.",
     "booking_declined_subject": "{studio} non può accettare la tua prenotazione «{session}»",
     "booking_declined_heading": "La tua prenotazione non è stata confermata",
-    "booking_declined_body": "{studio} non può accettare la tua prenotazione «{session}» nelle date richieste. Rispondi a questa email per trovare un’altra data."
+    "booking_declined_body": "{studio} non può accettare la tua prenotazione «{session}» nelle date richieste. Rispondi a questa email per trovare un’altra data.",
+    "automation_message_why": "Una delle tue automazioni ti ha inviato questa email. Apri Automazioni per modificarla o disattivarla.",
+    "open_automations": "Apri Automazioni",
+    "no_link_automation": "Apri Frameleaf sul tuo server e vai su Automazioni per modificarla."
   },
   "pt": {
     "greeting": "Olá, {name}!",
@@ -782,7 +794,10 @@
     "booking_confirmed_body": "{studio} confirmou a sua sessão «{session}» e entrará em contacto com os detalhes. Responda a este e-mail se tiver alguma dúvida.",
     "booking_declined_subject": "{studio} não pode aceitar a sua marcação «{session}»",
     "booking_declined_heading": "A sua marcação não foi confirmada",
-    "booking_declined_body": "{studio} não pode aceitar a sua marcação «{session}» nas datas pedidas. Responda a este e-mail para encontrar outra data."
+    "booking_declined_body": "{studio} não pode aceitar a sua marcação «{session}» nas datas pedidas. Responda a este e-mail para encontrar outra data.",
+    "automation_message_why": "Uma das suas automações enviou-lhe este e-mail. Abra Automações para a alterar ou desativar.",
+    "open_automations": "Abrir Automações",
+    "no_link_automation": "Abra o Frameleaf no seu servidor e vá a Automações para a alterar."
   },
   "nl": {
     "greeting": "Hoi {name}!",
@@ -939,7 +954,10 @@
     "booking_confirmed_body": "{studio} heeft je sessie ‘{session}’ bevestigd en neemt contact met je op over de details. Beantwoord deze e-mail als je vragen hebt.",
     "booking_declined_subject": "{studio} kan je boeking ‘{session}’ niet aannemen",
     "booking_declined_heading": "Je boeking is niet bevestigd",
-    "booking_declined_body": "{studio} kan je boeking ‘{session}’ op de gevraagde data niet aannemen. Beantwoord deze e-mail om een ander moment te vinden."
+    "booking_declined_body": "{studio} kan je boeking ‘{session}’ op de gevraagde data niet aannemen. Beantwoord deze e-mail om een ander moment te vinden.",
+    "automation_message_why": "Een van je automatiseringen heeft je deze e-mail gestuurd. Open Automatiseringen om hem te wijzigen of uit te zetten.",
+    "open_automations": "Automatiseringen openen",
+    "no_link_automation": "Open Frameleaf op je server en ga naar Automatiseringen om hem te wijzigen."
   },
   "pl": {
     "greeting": "Cześć, {name}!",
@@ -1096,7 +1114,10 @@
     "booking_confirmed_body": "{studio} potwierdza Twoją sesję „{session}” i skontaktuje się w sprawie szczegółów. Odpowiedz na tego e-maila, jeśli masz pytania.",
     "booking_declined_subject": "{studio} nie może przyjąć Twojej rezerwacji „{session}”",
     "booking_declined_heading": "Twoja rezerwacja nie została potwierdzona",
-    "booking_declined_body": "{studio} nie może przyjąć Twojej rezerwacji „{session}” w wybranych terminach. Odpowiedz na tego e-maila, aby znaleźć inny termin."
+    "booking_declined_body": "{studio} nie może przyjąć Twojej rezerwacji „{session}” w wybranych terminach. Odpowiedz na tego e-maila, aby znaleźć inny termin.",
+    "automation_message_why": "Jedna z Twoich automatyzacji wysłała Ci tę wiadomość. Otwórz Automatyzacje, aby ją zmienić lub wyłączyć.",
+    "open_automations": "Otwórz Automatyzacje",
+    "no_link_automation": "Otwórz Frameleaf na swoim serwerze i przejdź do Automatyzacji, aby ją zmienić."
   },
   "sv": {
     "greeting": "Hej {name}!",
@@ -1253,7 +1274,10 @@
     "booking_confirmed_body": "{studio} har bekräftat din session ”{session}” och hör av sig med detaljerna. Svara på det här mejlet om du har frågor.",
     "booking_declined_subject": "{studio} kan inte ta emot din bokning ”{session}”",
     "booking_declined_heading": "Din bokning bekräftades inte",
-    "booking_declined_body": "{studio} kan inte ta emot din bokning ”{session}” på de datum du bad om. Svara på det här mejlet för att hitta en annan tid."
+    "booking_declined_body": "{studio} kan inte ta emot din bokning ”{session}” på de datum du bad om. Svara på det här mejlet för att hitta en annan tid.",
+    "automation_message_why": "En av dina automatiseringar skickade det här mejlet. Öppna Automatiseringar för att ändra eller stänga av den.",
+    "open_automations": "Öppna Automatiseringar",
+    "no_link_automation": "Öppna Frameleaf på din server och gå till Automatiseringar för att ändra den."
   },
   "da": {
     "greeting": "Hej {name}!",
@@ -1410,7 +1434,10 @@
     "booking_confirmed_body": "{studio} har bekræftet din session “{session}” og kontakter dig med detaljerne. Svar på denne e-mail, hvis du har spørgsmål.",
     "booking_declined_subject": "{studio} kan ikke tage imod din booking “{session}”",
     "booking_declined_heading": "Din booking blev ikke bekræftet",
-    "booking_declined_body": "{studio} kan ikke tage imod din booking “{session}” på de ønskede datoer. Svar på denne e-mail for at finde et andet tidspunkt."
+    "booking_declined_body": "{studio} kan ikke tage imod din booking “{session}” på de ønskede datoer. Svar på denne e-mail for at finde et andet tidspunkt.",
+    "automation_message_why": "En af dine automatiseringer sendte dig denne e-mail. Åbn Automatiseringer for at ændre eller slå den fra.",
+    "open_automations": "Åbn Automatiseringer",
+    "no_link_automation": "Åbn Frameleaf på din server, og gå til Automatiseringer for at ændre den."
   },
   "nb-NO": {
     "greeting": "Hei {name}!",
@@ -1567,6 +1594,9 @@
     "booking_confirmed_body": "{studio} har bekreftet økten din «{session}» og tar kontakt med detaljene. Svar på denne e-posten hvis du har spørsmål.",
     "booking_declined_subject": "{studio} kan ikke ta imot bestillingen din «{session}»",
     "booking_declined_heading": "Bestillingen din ble ikke bekreftet",
-    "booking_declined_body": "{studio} kan ikke ta imot bestillingen din «{session}» på datoene du ba om. Svar på denne e-posten for å finne et annet tidspunkt."
+    "booking_declined_body": "{studio} kan ikke ta imot bestillingen din «{session}» på datoene du ba om. Svar på denne e-posten for å finne et annet tidspunkt.",
+    "automation_message_why": "En av automatiseringene dine sendte deg denne e-posten. Åpne Automatiseringer for å endre eller slå den av.",
+    "open_automations": "Åpne Automatiseringer",
+    "no_link_automation": "Åpne Frameleaf på serveren din og gå til Automatiseringer for å endre den."
   }
 }

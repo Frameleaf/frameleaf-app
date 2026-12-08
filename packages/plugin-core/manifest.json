@@ -894,6 +894,279 @@
           "path": "steps.0.config.tags"
         }
       ]
+    },
+    {
+      "name": "kids-share",
+      "title": "Share new photos of the kids",
+      "description": "Adds new photos of the people you choose to an album called Kids and shares them with someone here",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Kids",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetShare",
+          "config": {
+            "userIds": []
+          }
+        }
+      ],
+      "icon": "mdiAccountMultipleOutline",
+      "categories": ["people", "sharing"],
+      "source": {
+        "filter": {
+          "isScreenshot": { "eq": false }
+        }
+      },
+      "blanks": [
+        {
+          "key": "kids",
+          "kind": "person",
+          "label": "Who are the kids?",
+          "path": "source.filter.personIds.any"
+        },
+        {
+          "key": "with",
+          "kind": "user",
+          "label": "Who to share with",
+          "path": "steps.1.config.userIds"
+        }
+      ]
+    },
+    {
+      "name": "family-space",
+      "title": "Family space gets the good ones",
+      "description": "Adds new photos of your family rated 4 stars or more to a shared space you choose",
+      "trigger": "AssetChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToSpaces",
+          "config": {
+            "spaceIds": []
+          }
+        }
+      ],
+      "icon": "mdiHomeHeart",
+      "categories": ["sharing"],
+      "source": {
+        "filter": {
+          "rating": {
+            "gte": 4
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "family",
+          "kind": "person",
+          "label": "Who is family?",
+          "path": "source.filter.personIds.any"
+        },
+        {
+          "key": "space",
+          "kind": "space",
+          "label": "Which shared space",
+          "path": "steps.0.config.spaceIds"
+        }
+      ]
+    },
+    {
+      "name": "team-share",
+      "title": "Work photos to the team space",
+      "description": "Adds photos you tag for work to a shared space you choose",
+      "trigger": "AssetTagged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToSpaces",
+          "config": {
+            "spaceIds": []
+          }
+        }
+      ],
+      "icon": "mdiBriefcaseOutline",
+      "categories": ["sharing", "work"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag means work",
+          "path": "source.filter.tagIds.any"
+        },
+        {
+          "key": "space",
+          "kind": "space",
+          "label": "Which shared space",
+          "path": "steps.0.config.spaceIds"
+        }
+      ]
+    },
+    {
+      "name": "unrated-review",
+      "title": "Weekly rating reminder",
+      "description": "Every Sunday, tells you when photos from the last 7 days still have no rating",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Photos to rate",
+            "message": "Some of this week’s photos have no rating yet."
+          }
+        }
+      ],
+      "icon": "mdiStarHalfFull",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "rating": {
+            "eq": null
+          }
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 7
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 * * 0"
+      }
+    },
+    {
+      "name": "no-gps",
+      "title": "Find photos missing a location",
+      "description": "Every month, tells you when new photos have no location",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Photos without a location",
+            "message": "Some photos from the last month have no location. Add one from the photo’s details."
+          }
+        }
+      ],
+      "icon": "mdiMapMarkerQuestionOutline",
+      "categories": ["travel"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "city": {
+            "eq": null
+          }
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 31
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 1 * *"
+      }
+    },
+    {
+      "name": "long-videos",
+      "title": "Watch for very large videos",
+      "description": "Tags new videos over 2 GB and tells you about them",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "A very large video was added",
+            "message": "A video over 2 GB was added to your library."
+          }
+        }
+      ],
+      "icon": "mdiPlayBoxOutline",
+      "categories": ["video", "safety"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "fileSizeInBytes": {
+            "gt": 2000000000
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to add",
+          "path": "steps.0.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "backup-failed",
+      "title": "Tell me when Cloud Backup fails",
+      "description": "Notifies and emails you when a Cloud Backup run fails",
+      "trigger": "CloudBackupFailed",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Cloud Backup failed",
+            "message": "A Cloud Backup run did not finish. Open Backup to see why."
+          }
+        },
+        {
+          "method": "immich-plugin-core#emailMe",
+          "config": {
+            "subject": "Cloud Backup failed",
+            "message": "A Cloud Backup run did not finish. Open Backup in Frameleaf to see why."
+          }
+        }
+      ],
+      "icon": "mdiCloudAlertOutline",
+      "categories": ["safety"]
+    },
+    {
+      "name": "client-delivered",
+      "title": "Tell me when a delivery is done",
+      "description": "Notifies and emails you when a job on Frameleaf Cloud finishes",
+      "trigger": "CloudJobCompleted",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Your Cloud job is done",
+            "message": ""
+          }
+        },
+        {
+          "method": "immich-plugin-core#emailMe",
+          "config": {
+            "subject": "Your Cloud job is done",
+            "message": ""
+          }
+        }
+      ],
+      "icon": "mdiTruckDeliveryOutline",
+      "categories": ["work"]
     }
   ],
   "methods": [
@@ -1507,6 +1780,96 @@
       "schema": {
         "type": "object",
         "properties": {}
+      }
+    },
+    {
+      "name": "assetShare",
+      "title": "Share with",
+      "description": "Share the photo or video with people who have an account here. Locked and hidden items are never shared",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "userIds": {
+            "title": "People",
+            "description": "Who to share it with",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "UserId"
+            }
+          }
+        },
+        "required": ["userIds"]
+      }
+    },
+    {
+      "name": "assetAddToSpaces",
+      "title": "Add to shared space",
+      "description": "Add the photo or video to shared spaces you are in",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "spaceIds": {
+            "title": "Shared spaces",
+            "description": "The spaces to add it to",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "SpaceId"
+            }
+          }
+        },
+        "required": ["spaceIds"]
+      }
+    },
+    {
+      "name": "notifyMe",
+      "title": "Notify me",
+      "description": "Send yourself a notification in Frameleaf. At most one an hour for each automation",
+      "types": ["AssetV1", "EventV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "description": "What the notification says",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "description": "More detail, if you want it",
+            "type": "string"
+          }
+        },
+        "required": ["title"]
+      }
+    },
+    {
+      "name": "emailMe",
+      "title": "Email me",
+      "description": "Send yourself an email. Needs email set up on this server. At most one an hour for each automation",
+      "types": ["AssetV1", "EventV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "title": "Subject",
+            "description": "The subject line of the email",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "description": "What the email says",
+            "type": "string"
+          }
+        },
+        "required": ["subject"]
       }
     }
   ]

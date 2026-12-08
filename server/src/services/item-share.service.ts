@@ -70,7 +70,12 @@ export class ItemShareService extends BaseService {
     }
   }
 
-  async share(auth: AuthDto, dto: ItemShareChangeDto, requestOrigin?: string): Promise<ItemShareChangeResponseDto> {
+  async share(
+    auth: AuthDto,
+    dto: ItemShareChangeDto,
+    requestOrigin?: string,
+    { fromAutomation = false }: { fromAutomation?: boolean } = {},
+  ): Promise<ItemShareChangeResponseDto> {
     const assetIds = [...new Set(dto.assetIds)];
     const recipients = await this.requireRecipients(auth, dto.userIds);
 
@@ -110,6 +115,7 @@ export class ItemShareService extends BaseService {
           senderName: auth.user.name,
           count,
           link: link ?? null,
+          ...(fromAutomation && { fromAutomation }),
         });
       } catch (error) {
         this.logger.warn(`Could not notify item-share recipient ${userId} after sharing: ${error}`);

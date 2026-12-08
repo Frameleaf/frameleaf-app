@@ -22,7 +22,14 @@ import {
   mapWorkflow,
   mapWorkflowShare,
 } from 'src/dtos/workflow.dto.js';
-import { FrameleafWorker, JobName, LegacyWorkflowTriggerSchema, Permission, WorkflowRunErrorCode } from 'src/enum.js';
+import {
+  FrameleafWorker,
+  JobName,
+  LegacyWorkflowTriggerSchema,
+  Permission,
+  WorkflowRunErrorCode,
+  WorkflowTriggerSchema,
+} from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
 import { findOrFail, isSmartSearchEnabled } from 'src/utils/misc.js';
@@ -349,9 +356,15 @@ export class WorkflowService extends BaseService {
 
   async discovery(auth: AuthDto): Promise<WorkflowDiscoveryResponseDto> {
     const plugins = await this.pluginRepository.search({ enabled: true });
+    const all = plugins.flatMap((plugin) => plugin.templates.map((template) => mapTemplate(plugin, template)));
+    const published = (template: (typeof all)[number]) => WorkflowTriggerSchema.safeParse(template.trigger).success;
     return {
       triggers: getWorkflowTriggers(),
-      templates: plugins.flatMap((plugin) => plugin.templates.map((template) => mapTemplate(plugin, template))),
+      templates: all.filter((template) => published(template)),
+      // FL-1972: the rest, with the trigger as text; event templates only for administrators, who alone use events
+      otherTemplates: all.filter(
+        (template) => !published(template) && (auth.user.isAdmin || !isFrameleafEventTrigger(template.trigger)),
+      ),
       // FL-819: administrators decide what leaves the server, so only they start workflows on events
       eventTriggers: auth.user.isAdmin ? getFrameleafEventTriggers() : [],
     };

@@ -50,6 +50,8 @@
   const REFERENCE_KINDS: Partial<Record<BlankInputKind, WorkflowReferenceKind>> = {
     tag: 'TagId',
     album: 'AlbumId',
+    user: 'UserId',
+    space: 'SpaceId',
   };
 
   const labelOf = (blank: PluginTemplateBlankDto) => templateBlankLabel(template, blank, $t);

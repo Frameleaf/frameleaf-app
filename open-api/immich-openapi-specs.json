@@ -167074,6 +167074,81 @@
         },
         "type": "object"
       },
+      "PluginOtherTemplateResponseDto": {
+        "properties": {
+          "blanks": {
+            "description": "What the person must choose before the automation can be turned on",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateBlankDto"
+            },
+            "type": "array"
+          },
+          "categories": {
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "description": "Template description",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Icon, as an @mdi/js export name such as mdiImageAlbum",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "description": "Template key (unique across all templates)",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/WorkflowScheduleDto",
+            "description": "When a scheduled template runs, as a workflow schedule"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkflowSourceDto",
+            "description": "Which photos, as a workflow source"
+          },
+          "steps": {
+            "description": "Workflow steps",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateStepResponseDto"
+            },
+            "type": "array"
+          },
+          "suggest": {
+            "$ref": "#/components/schemas/PluginTemplateSuggestDto",
+            "description": "When to suggest this template"
+          },
+          "title": {
+            "description": "Template title",
+            "type": "string"
+          },
+          "trigger": {
+            "description": "Trigger to store on a workflow, for example CloudBackupFailed",
+            "type": "string"
+          },
+          "uiHints": {
+            "description": "Ui hints, for example \"smart-album\"",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "description",
+          "key",
+          "steps",
+          "title",
+          "trigger",
+          "uiHints"
+        ],
+        "type": "object"
+      },
       "PluginResponseDto": {
         "properties": {
           "author": {
@@ -200356,6 +200431,13 @@
             },
             "type": "array"
           },
+          "otherTemplates": {
+            "description": "FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know",
+            "items": {
+              "$ref": "#/components/schemas/PluginOtherTemplateResponseDto"
+            },
+            "type": "array"
+          },
           "templates": {
             "items": {
               "$ref": "#/components/schemas/PluginTemplateResponseDto"
@@ -200371,6 +200453,7 @@
         },
         "required": [
           "eventTriggers",
+          "otherTemplates",
           "templates",
           "triggers"
         ],

@@ -52,6 +52,10 @@ import { serverTimeZone } from 'src/utils/server-time-zone.js';
 /** The notice, and its dedupe key, for a library data snapshot that didn't finish (FL-657). */
 const LIBRARY_SNAPSHOT_FAILED = 'library-snapshot-failed';
 
+const HOUR_MS = 60 * 60 * 1000;
+/** FL-1972: when each automation last emailed its owner, by `<userId>:<workflowId>`. */
+const automationEmailSentAt = new Map<string, number>();
+
 @Injectable()
 export class NotificationService extends BaseService {
   private static albumUpdateEmailDelayMs = 300_000;
@@ -326,6 +330,67 @@ export class NotificationService extends BaseService {
     }
   }
 
+  /**
+   * FL-1972: "Notify me" and "Email me" from an automation. They only ever reach the automation's owner
+   * (the caller), never anyone else. An automation runs once per photo, so each automation sends at most
+   * one notification and one email an hour; later ones in that hour are left out.
+   */
+  async sendAutomationMessage(
+    auth: AuthDto,
+    {
+      channel,
+      workflowId,
+      title,
+      message,
+    }: { channel: 'notify' | 'email'; workflowId: string; title: string; message?: string },
+  ): Promise<{ sent: boolean }> {
+    const subject = title.trim().slice(0, 200) || 'Automation';
+    const body = (message ?? '').trim().slice(0, 2000);
+    const since = new Date(Date.now() - HOUR_MS);
+    if (channel === 'notify') {
+      const dedupeKey = `automation:${workflowId}`;
+      if (await this.notificationRepository.findRecentByDedupeKey(auth.user.id, dedupeKey, since)) {
+        return { sent: false };
+      }
+      const item = await this.notificationRepository.create({
+        userId: auth.user.id,
+        type: NotificationType.Custom,
+        level: NotificationLevel.Info,
+        title: subject,
+        description: body || undefined,
+        data: { kind: 'automation', workflowId, dedupeKey },
+      });
+      this.websocketRepository.clientSend('on_notification', auth.user.id, mapNotification(item));
+      return { sent: true };
+    }
+
+    // ponytail: the hourly email limit is kept in this process; one worker runs automations today
+    const key = `${auth.user.id}:${workflowId}`;
+    const last = automationEmailSentAt.get(key);
+    if (last && last > since.getTime()) {
+      return { sent: false };
+    }
+    const { notifications, server, templates } = await this.getConfig({ withCache: true });
+    const user = await this.userRepository.get(auth.user.id, { withDeleted: false });
+    if (!notifications.smtp.enabled || !user?.email) {
+      throw new Error('Email is not set up on this server. An administrator can set it up in Settings.');
+    }
+    automationEmailSentAt.set(key, Date.now());
+    const locale = localeOf(user.metadata);
+    const { html, text } = await this.emailRepository.renderEmail({
+      template: EmailTemplate.AUTOMATION_MESSAGE,
+      data: {
+        locale,
+        baseUrl: await this.getPublicUrl(server),
+        showBranding: templates.email.showBranding,
+        title: subject,
+        message: body,
+      },
+    });
+    await this.jobRepository.queue({ name: JobName.SendMail, data: { to: user.email, subject, html, text } });
+    return { sent: true };
+  }
+
   @OnEvent({ name: 'AlbumInvite' })
   async onAlbumInvite({ id, userId, senderName }: ArgOf<'AlbumInvite'>) {
     await this.jobRepository.queue({ name: JobName.NotifyAlbumInvite, data: { id, recipientId: userId, senderName } });
@@ -338,9 +403,17 @@ export class NotificationService extends BaseService {
    * items reaches the recipient outside the access checks.
    */
   @OnEvent({ name: 'ItemShare' })
-  async onItemShare({ ownerId, userId, senderName, count, link }: ArgOf<'ItemShare'>) {
+  async onItemShare({ ownerId, userId, senderName, count, link, fromAutomation }: ArgOf<'ItemShare'>) {
     const recipient = await this.userRepository.get(userId, { withDeleted: false });
     if (!recipient) {
+      return;
+    }
+    // FL-1972: an automation shares one photo at a time; the recipient hears about it at most once an hour
+    const dedupeKey = fromAutomation ? `item-share-automation:${ownerId}` : undefined;
+    if (
+      dedupeKey &&
+      (await this.notificationRepository.findRecentByDedupeKey(userId, dedupeKey, new Date(Date.now() - HOUR_MS)))
+    ) {
       return;
     }
 
@@ -358,7 +431,7 @@ export class NotificationService extends BaseService {
           body: count === 1 ? `${senderName} shared an item with you` : `${senderName} shared ${count} items with you`,
         },
       )),
-      data: JSON.stringify({ ownerId, count, link }),
+      data: JSON.stringify({ ownerId, count, link, ...(dedupeKey && { dedupeKey }) }),
     });
     this.websocketRepository.clientSend('on_notification', userId, mapNotification(item));
 

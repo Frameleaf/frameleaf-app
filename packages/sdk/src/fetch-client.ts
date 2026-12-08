@@ -24255,6 +24255,32 @@ export type WorkflowEventTriggerResponseDto = {
     /** Trigger to store on a workflow, for example CloudBackupFailed */
     trigger: string;
 };
+export type PluginOtherTemplateResponseDto = {
+    /** What the person must choose before the automation can be turned on */
+    blanks?: PluginTemplateBlankDto[];
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    categories?: string[];
+    /** Template description */
+    description: string;
+    /** Icon, as an @mdi/js export name such as mdiImageAlbum */
+    icon?: string;
+    /** Template key (unique across all templates) */
+    key: string;
+    /** When a scheduled template runs, as a workflow schedule */
+    schedule?: WorkflowScheduleDto;
+    /** Which photos, as a workflow source */
+    source?: WorkflowSourceDto;
+    /** Workflow steps */
+    steps: PluginTemplateStepResponseDto[];
+    /** When to suggest this template */
+    suggest?: PluginTemplateSuggestDto;
+    /** Template title */
+    title: string;
+    /** Trigger to store on a workflow, for example CloudBackupFailed */
+    trigger: string;
+    /** Ui hints, for example "smart-album" */
+    uiHints: string[];
+};
 export type PluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
@@ -24290,6 +24316,8 @@ export type WorkflowTriggerResponseDto = {
 export type WorkflowDiscoveryResponseDto = {
     /** Frameleaf events a workflow can start on (FL-819); they feed only the webhook step. Listed to administrators only */
     eventTriggers: WorkflowEventTriggerResponseDto[];
+    /** FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know */
+    otherTemplates: PluginOtherTemplateResponseDto[];
     templates: PluginTemplateResponseDto[];
     triggers: WorkflowTriggerResponseDto[];
 };

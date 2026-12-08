@@ -401,6 +401,32 @@ const methods = wrapper<Manifest>({
     return {};
   },
 
+  // FL-1972: sharing and messages
+  assetShare: ({ config, data, functions }) => {
+    if (config.userIds.length > 0) {
+      functions.shareAssets([data.asset.id], config.userIds);
+    }
+    return {};
+  },
+
+  assetAddToSpaces: ({ config, data, functions }) => {
+    // a shared space is an album of the kind "space"
+    if (config.spaceIds.length > 0) {
+      functions.addAssetsToAlbums({ albumIds: config.spaceIds, assetIds: [data.asset.id] });
+    }
+    return {};
+  },
+
+  notifyMe: ({ config, functions, workflow }) => {
+    functions.notifyOwner({ workflowId: workflow.id, title: config.title, message: config.message });
+    return {};
+  },
+
+  emailMe: ({ config, functions, workflow }) => {
+    functions.emailOwner({ workflowId: workflow.id, title: config.subject, message: config.message });
+    return {};
+  },
+
   webhook: ({ config, data, functions, type, trigger }) => {
     const headers: Record<string, string> = {};
 
@@ -447,6 +473,10 @@ const {
   assetSetDescription,
   assetStack,
   assetTrash,
+  assetShare,
+  assetAddToSpaces,
+  notifyMe,
+  emailMe,
 
   // should be empty. ensures that every field is destructured
   ...rest
@@ -473,6 +503,10 @@ export {
   assetSetDescription,
   assetStack,
   assetTrash,
+  assetShare,
+  assetAddToSpaces,
+  notifyMe,
+  emailMe,
 };
 
 'All methods must be destructured and exported' satisfies string & typeof rest;
