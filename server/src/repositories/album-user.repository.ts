@@ -51,6 +51,8 @@ export type GroupAccessChange = {
   added: { userId: string; role: AlbumUserRole }[];
   /** People whose group-given membership ended. */
   removed: string[];
+  /** Members whose group-given role changed. */
+  changed: { userId: string; role: AlbumUserRole }[];
 };
 
 export type AlbumPermissionId = {
@@ -1198,12 +1200,31 @@ export class AlbumUserRepository {
       .execute();
   }
 
-  /** The people in an album whose membership or invitation a group gave. */
+  /**
+   * The people in an album whose membership or invitation a group gave and who still hold it. Someone who declined or
+   * was removed by hand keeps a source row (so the group does not reach them again) but is not listed.
+   */
   async getGroupSourcedUserIds(albumId: string): Promise<string[]> {
     const rows = await this.groups
       .selectFrom('album_user_source')
-      .select('userId')
-      .where('albumId', '=', asUuid(albumId))
+      .select('album_user_source.userId')
+      .where('album_user_source.albumId', '=', asUuid(albumId))
+      .where((eb) =>
+        eb.or([
+          eb.exists(
+            eb
+              .selectFrom('album_user')
+              .whereRef('album_user.albumId', '=', 'album_user_source.albumId')
+              .whereRef('album_user.userId', '=', 'album_user_source.userId'),
+          ),
+          eb.exists(
+            eb
+              .selectFrom('shared_space_invite')
+              .whereRef('shared_space_invite.albumId', '=', 'album_user_source.albumId')
+              .whereRef('shared_space_invite.userId', '=', 'album_user_source.userId'),
+          ),
+        ]),
+      )
       .execute();
     return rows.map(({ userId }) => userId);
   }
@@ -1252,7 +1273,7 @@ export class AlbumUserRepository {
         .where('id', '=', asUuid(albumId))
         .forUpdate()
         .executeTakeFirst();
-      const change: GroupAccessChange = { added: [], removed: [] };
+      const change: GroupAccessChange = { added: [], removed: [], changed: [] };
       if (!album) {
         return change;
       }
@@ -1299,6 +1320,7 @@ export class AlbumUserRepository {
               .where('albumId', '=', asUuid(albumId))
               .where('userId', '=', asUuid(userId))
               .execute();
+            change.changed.push({ userId, role });
           }
           if (invited.has(userId)) {
             await tx
@@ -1324,24 +1346,30 @@ export class AlbumUserRepository {
 
       const uncovered = [...sourced].filter((userId) => !desired.has(userId));
       if (uncovered.length > 0) {
-        await tx
-          .deleteFrom('album_user_source')
-          .where('albumId', '=', asUuid(albumId))
-          .where('userId', 'in', uncovered)
-          .execute();
-        await tx
-          .deleteFrom('shared_space_invite')
-          .where('albumId', '=', asUuid(albumId))
-          .where('userId', 'in', uncovered)
-          .execute();
-        const removed = await tx
-          .deleteFrom('album_user')
-          .where('albumId', '=', asUuid(albumId))
-          .where('userId', 'in', uncovered)
-          .where('role', '!=', AlbumUserRole.Owner)
-          .returning('userId')
-          .execute();
-        change.removed = removed.map(({ userId }) => userId);
+        // only people still group-sourced now: a direct share that cleared its source meanwhile is kept
+        const stillSourced = (
+          await tx
+            .deleteFrom('album_user_source')
+            .where('albumId', '=', asUuid(albumId))
+            .where('userId', 'in', uncovered)
+            .returning('userId')
+            .execute()
+        ).map(({ userId }) => userId);
+        if (stillSourced.length > 0) {
+          await tx
+            .deleteFrom('shared_space_invite')
+            .where('albumId', '=', asUuid(albumId))
+            .where('userId', 'in', stillSourced)
+            .execute();
+          const removed = await tx
+            .deleteFrom('album_user')
+            .where('albumId', '=', asUuid(albumId))
+            .where('userId', 'in', stillSourced)
+            .where('role', '!=', AlbumUserRole.Owner)
+            .returning('userId')
+            .execute();
+          change.removed = removed.map(({ userId }) => userId);
+        }
       }
       return change;
     });

@@ -1744,8 +1744,6 @@ export class AlbumService extends BaseService {
       if (role === AlbumUserRole.Owner) {
         throw new BadRequestException('Cannot add another owner');
       }
-      // FL-777: sharing directly with someone a group already reached makes their access direct
-      await this.albumUserRepository.forgetGroupSource({ albumId: id, userId });
       // The DTO leaves the role off for "share with edit rights", the album default.
       const invitedRole = role ?? AlbumUserRole.Editor;
       if (space) {
@@ -1754,6 +1752,8 @@ export class AlbumService extends BaseService {
 
       const exists = album.albumUsers.some(({ user: { id } }) => id === userId);
       if (exists) {
+        // FL-777: sharing directly with someone a group already reached makes their access direct
+        await this.albumUserRepository.forgetGroupSource({ albumId: id, userId });
         continue;
       }
 
@@ -1773,6 +1773,8 @@ export class AlbumService extends BaseService {
       } else {
         await this.albumUserRepository.create({ userId, albumId: id, role });
       }
+      // FL-777: only once the direct share is written, so a failed request leaves group-given access as it was
+      await this.albumUserRepository.forgetGroupSource({ albumId: id, userId });
       await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
     }
 

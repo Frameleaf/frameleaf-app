@@ -25,7 +25,7 @@ describe(UserGroupService.name, () => {
     mocks.albumUser.deleteGroupGrant.mockResolvedValue();
     mocks.albumUser.deleteUserGroup.mockResolvedValue();
     mocks.albumUser.createSpaceEvent.mockResolvedValue();
-    mocks.albumUser.reconcileGroupAccess.mockResolvedValue({ added: [], removed: [] });
+    mocks.albumUser.reconcileGroupAccess.mockResolvedValue({ added: [], removed: [], changed: [] });
     mocks.sharedLink.getAll.mockResolvedValue([]);
   });
 
@@ -55,7 +55,7 @@ describe(UserGroupService.name, () => {
     mocks.albumUser.getGroupGrants.mockResolvedValue([
       { albumId: album.id, groupId: group.id, groupName: group.name, groupColor: null, role: AlbumUserRole.Viewer },
     ]);
-    mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({ added: [], removed: [removed] });
+    mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({ added: [], removed: [removed], changed: [] });
     mocks.album.getById.mockResolvedValue(getForAlbum(album));
 
     await sut.removeMembers(auth, group.id, { userIds: [removed] });
@@ -69,13 +69,40 @@ describe(UserGroupService.name, () => {
     });
   });
 
-  it('reconciles the albums a deleted group was shared with', async () => {
+  it('tells a member whose group-given role changed, without inviting them again', async () => {
+    const auth = AuthFactory.create();
+    const album = AlbumFactory.from().owner(auth.user).build();
+    const member = newUuid();
+    mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
+    mocks.albumUser.isUserGroupMember.mockResolvedValue(true);
+    mocks.album.getById.mockResolvedValue(getForAlbum(album));
+    mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({
+      added: [],
+      removed: [],
+      changed: [{ userId: member, role: AlbumUserRole.Editor }],
+    });
+
+    await sut.shareAlbum(auth, group.id, album.id, { role: AlbumUserRole.Editor });
+
+    expect(mocks.websocket.clientSend).toHaveBeenCalledWith('AlbumUserUpdateV1', member, {
+      albumId: album.id,
+      userId: member,
+      role: AlbumUserRole.Editor,
+    });
+    expect(mocks.event.emit).not.toHaveBeenCalledWith('AlbumInvite', expect.anything());
+  });
+
+  it('takes each grant away before deleting the group', async () => {
     const auth = AuthFactory.create({ isAdmin: true });
     const albumId = newUuid();
     mocks.albumUser.getGroupGrants.mockResolvedValue([
       { albumId, groupId: group.id, groupName: group.name, groupColor: null, role: AlbumUserRole.Viewer },
     ]);
     await sut.delete(auth, group.id);
+    expect(mocks.albumUser.deleteGroupGrant).toHaveBeenCalledWith(albumId, group.id);
+    expect(mocks.albumUser.deleteGroupGrant.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.albumUser.deleteUserGroup.mock.invocationCallOrder[0],
+    );
     expect(mocks.albumUser.deleteUserGroup).toHaveBeenCalledWith(group.id);
     expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(albumId, auth.user.id);
   });
@@ -115,6 +142,7 @@ describe(UserGroupService.name, () => {
       mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({
         added: [{ userId: member, role: AlbumUserRole.Viewer }],
         removed: [],
+        changed: [],
       });
 
       await sut.shareAlbum(auth, group.id, album.id, {});
@@ -139,7 +167,7 @@ describe(UserGroupService.name, () => {
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([space.id]));
       mocks.albumUser.isUserGroupMember.mockResolvedValue(true);
       mocks.album.getById.mockResolvedValue(getForAlbum(space));
-      mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({ added: [], removed: [removed] });
+      mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({ added: [], removed: [removed], changed: [] });
 
       await sut.unshareAlbum(auth, group.id, space.id);
 

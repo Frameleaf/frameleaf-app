@@ -49,9 +49,12 @@ export class UserGroupService extends BaseService {
   /** Deleting a group takes away only the access it gave; direct shares stay. */
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.findOrFail(id);
-    const albumIds = await this.grantedAlbumIds(id);
+    // take each grant away first: if this stops part way, the group is still there and deleting it again finishes
+    for (const albumId of await this.grantedAlbumIds(id)) {
+      await this.albumUserRepository.deleteGroupGrant(albumId, id);
+      await this.reconcile(auth, [albumId]);
+    }
     await this.albumUserRepository.deleteUserGroup(id);
-    await this.reconcile(auth, albumIds);
   }
 
   async addMembers(auth: AuthDto, id: string, { userIds }: UserGroupMembersDto): Promise<UserGroupResponseDto> {
@@ -133,8 +136,8 @@ export class UserGroupService extends BaseService {
   /** Bring each album in line with its group grants, then tell the people whose access changed. */
   private async reconcile(auth: AuthDto, albumIds: string[]) {
     for (const albumId of albumIds) {
-      const { added, removed } = await this.albumUserRepository.reconcileGroupAccess(albumId, auth.user.id);
-      if (added.length === 0 && removed.length === 0) {
+      const { added, removed, changed } = await this.albumUserRepository.reconcileGroupAccess(albumId, auth.user.id);
+      if (added.length === 0 && removed.length === 0 && changed.length === 0) {
         continue;
       }
       const album = await this.albumRepository.getById(albumId, { withAssets: false });
@@ -144,6 +147,9 @@ export class UserGroupService extends BaseService {
         if (!space) {
           this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, role);
         }
+      }
+      for (const { userId, role } of changed) {
+        this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, role);
       }
       for (const userId of removed) {
         // FL-1767: a link a former member made stops working with their membership

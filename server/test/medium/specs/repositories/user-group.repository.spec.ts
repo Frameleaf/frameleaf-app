@@ -53,8 +53,12 @@ describe('household groups (FL-777)', () => {
     const { user: fourth } = await ctx.newUser();
     await repository.addUserGroupMembers(group.id, [fourth.id]);
     const second = await repository.reconcileGroupAccess(album.id, owner.id);
-    expect(second).toEqual({ added: [{ userId: fourth.id, role: AlbumUserRole.Viewer }], removed: [] });
-    await expect(repository.reconcileGroupAccess(album.id, owner.id)).resolves.toEqual({ added: [], removed: [] });
+    expect(second).toEqual({ added: [{ userId: fourth.id, role: AlbumUserRole.Viewer }], removed: [], changed: [] });
+    await expect(repository.reconcileGroupAccess(album.id, owner.id)).resolves.toEqual({
+      added: [],
+      removed: [],
+      changed: [],
+    });
   });
 
   it('keeps a direct share, and its role, when the person leaves the group', async () => {
@@ -93,8 +97,20 @@ describe('household groups (FL-777)', () => {
 
     await repository.acceptInvite({ albumId: album.id, userId: members[0] });
     await repository.deleteInvite({ albumId: album.id, userId: members[1] });
-    await expect(repository.reconcileGroupAccess(album.id, owner.id)).resolves.toEqual({ added: [], removed: [] });
+    await expect(repository.reconcileGroupAccess(album.id, owner.id)).resolves.toEqual({
+      added: [],
+      removed: [],
+      changed: [],
+    });
     expect((await roles()).get(members[0])).toBe(AlbumUserRole.Editor);
+    // the person who declined is not listed as having come through the group
+    const [listed] = await repository.getAlbumGroups(album.id);
+    expect(listed.userIds.toSorted()).toEqual([members[0], members[2]].toSorted());
+
+    // a viewer grant now: the accepted member's group-given role follows it
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+    const downgrade = await repository.reconcileGroupAccess(album.id, owner.id);
+    expect(downgrade.changed).toEqual([{ userId: members[0], role: AlbumUserRole.Viewer }]);
 
     // the group stops covering them: the accepted member leaves, the pending invitation goes
     await repository.deleteGroupGrant(album.id, group.id);
