@@ -63111,6 +63111,229 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "asset_reaction",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "asset_reaction",
+          "nullable": false,
+          "isArray": false,
+          "default": "gen_random_uuid()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "userId",
+          "tableName": "asset_reaction",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "asset_reaction",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "albumId",
+          "tableName": "asset_reaction",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "emoji",
+          "tableName": "asset_reaction",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "asset_reaction",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "asset_reaction_assetId_idx",
+          "definition": "CREATE INDEX \"asset_reaction_assetId_idx\" ON public.asset_reaction USING btree (\"assetId\")",
+          "tableName": "asset_reaction",
+          "columnNames": [
+            "assetId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_reaction_user_asset_album_uq",
+          "definition": "CREATE UNIQUE INDEX asset_reaction_user_asset_album_uq ON public.asset_reaction USING btree (\"userId\", \"assetId\", COALESCE(\"albumId\", '00000000-0000-0000-0000-000000000000'::uuid))",
+          "tableName": "asset_reaction",
+          "columnNames": [
+            "userId",
+            "assetId"
+          ],
+          "expression": "COALESCE(\"albumId\", '00000000-0000-0000-0000-000000000000'::uuid)",
+          "using": "btree",
+          "unique": true,
+          "synchronize": true
+        },
+        {
+          "name": "asset_reaction_albumId_createdAt_idx",
+          "definition": "CREATE INDEX \"asset_reaction_albumId_createdAt_idx\" ON public.asset_reaction USING btree (\"albumId\", \"createdAt\")",
+          "tableName": "asset_reaction",
+          "columnNames": [
+            "albumId",
+            "createdAt"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "asset_reaction_emoji_check",
+          "definition": "CHECK ((emoji = ANY (ARRAY['❤️'::text, '😂'::text, '😮'::text, '😢'::text, '👍'::text, '🎉'::text])))",
+          "tableName": "asset_reaction",
+          "expression": "((emoji = ANY (ARRAY['❤️'::text, '😂'::text, '😮'::text, '😢'::text, '👍'::text, '🎉'::text])))",
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "asset_reaction_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "asset_reaction",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_reaction_userId_fkey",
+          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_reaction",
+          "columnNames": [
+            "userId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_reaction_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_reaction",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_reaction_albumId_fkey",
+          "definition": "FOREIGN KEY (\"albumId\") REFERENCES album(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_reaction",
+          "columnNames": [
+            "albumId"
+          ],
+          "referenceTableName": "album",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "feed_seen",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "userId",
+          "tableName": "feed_seen",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "seenAt",
+          "tableName": "feed_seen",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "feed_seen_pkey",
+          "definition": "PRIMARY KEY (\"userId\")",
+          "tableName": "feed_seen",
+          "columnNames": [
+            "userId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "feed_seen_userId_fkey",
+          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "feed_seen",
+          "columnNames": [
+            "userId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [

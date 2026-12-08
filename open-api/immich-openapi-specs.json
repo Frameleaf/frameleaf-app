@@ -23525,6 +23525,175 @@
         "x-immich-permission": "asset.update"
       }
     },
+    "/assets/{id}/reactions": {
+      "delete": {
+        "description": "Removes your emoji reaction to this item in that album or space, or on the item itself.",
+        "operationId": "deleteAssetReaction",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetReactionContextDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove your reaction to an item",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.delete"
+      },
+      "get": {
+        "description": "The emoji reactions to this item in one album or space (`albumId`), from people who are still members; or, without `albumId`, the reactions on your own item or one shared with you directly.",
+        "operationId": "getAssetReactions",
+        "parameters": [
+          {
+            "name": "albumId",
+            "required": false,
+            "in": "query",
+            "description": "The album or space; leave out for reactions on the item itself",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetReactionsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read the reactions to an item",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.read"
+      },
+      "put": {
+        "description": "Sets your emoji reaction to this item in the album or space you saw it in, replacing any earlier one there. You must be able to see the item in that album or space.",
+        "operationId": "upsertAssetReaction",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetReactionUpsertDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "React to an item",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.create"
+      }
+    },
     "/assets/{id}/restorations": {
       "get": {
         "description": "Every restoration of the asset, newest first, with its lifecycle state, the destination it was bound to and which result the owner chose as the playback version.",
@@ -36274,6 +36443,154 @@
         ],
         "x-immich-permission": "face.update",
         "x-immich-state": "Stable"
+      }
+    },
+    "/feed": {
+      "get": {
+        "description": "What other people did that you can see, newest first: new items in shared albums and spaces, partner arrivals, comments, likes and reactions. Your own actions are left out. Items are paged by a cursor, so new activity never shifts later pages. `kind` is an open set: skip kinds you do not know.",
+        "operationId": "getFeed",
+        "parameters": [
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` from the previous page",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "Page size, 30 by default",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPageResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read the family feed",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.read"
+      }
+    },
+    "/feed/seen": {
+      "post": {
+        "description": "Moves your seen mark forward to `seenAt`, or to now. The mark never moves back.",
+        "operationId": "markFeedSeen",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedSeenDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Mark the family feed as seen",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.read"
+      }
+    },
+    "/feed/unseen-count": {
+      "get": {
+        "description": "How many feed items are newer than your last seen mark, at most 100, for a badge.",
+        "operationId": "getFeedUnseenCount",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedUnseenCountResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Count unseen feed items",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.read"
       }
     },
     "/help/articles/{section}/{slug}": {
@@ -85247,6 +85564,10 @@
       "description": "Saved web references organized using existing albums and tags."
     },
     {
+      "name": "Feed",
+      "description": "The family feed: new items, comments, likes and emoji reactions from the people you share with, and reactions to items."
+    },
+    {
       "name": "Activities",
       "description": "An activity is a like or a comment made by a user on an asset or album."
     },
@@ -99804,6 +100125,78 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "AssetReactionContextDto": {
+        "properties": {
+          "albumId": {
+            "description": "The album or space; leave out for reactions on the item itself",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AssetReactionResponseDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "emoji": {
+            "description": "The emoji",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/FeedPersonDto"
+          }
+        },
+        "required": [
+          "createdAt",
+          "emoji",
+          "user"
+        ],
+        "type": "object"
+      },
+      "AssetReactionUpsertDto": {
+        "properties": {
+          "albumId": {
+            "description": "The album or space the item was seen in. Leave out for your own item or one shared with you directly.",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "emoji": {
+            "description": "One of the six reaction emoji",
+            "enum": [
+              "❤️",
+              "😂",
+              "😮",
+              "😢",
+              "👍",
+              "🎉"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "emoji"
+        ],
+        "type": "object"
+      },
+      "AssetReactionsResponseDto": {
+        "properties": {
+          "reactions": {
+            "items": {
+              "$ref": "#/components/schemas/AssetReactionResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "reactions"
+        ],
         "type": "object"
       },
       "AssetRejectReason": {
@@ -119810,6 +120203,171 @@
         },
         "required": [
           "id"
+        ],
+        "type": "object"
+      },
+      "FeedAlbumDto": {
+        "properties": {
+          "id": {
+            "description": "Album or space ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Album or space name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FeedItemDto": {
+        "properties": {
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeedPersonDto"
+              }
+            ],
+            "description": "Who did it; null once their account is gone",
+            "nullable": true
+          },
+          "album": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeedAlbumDto"
+              }
+            ],
+            "description": "The shared album it happened in, if any",
+            "nullable": true
+          },
+          "assetIds": {
+            "description": "Items it is about, newest first; at most 50 even when count is higher",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "comment": {
+            "description": "The comment text, for comment items",
+            "nullable": true,
+            "type": "string"
+          },
+          "count": {
+            "description": "How many items it is about",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdAt": {
+            "description": "When it happened (the latest change in a group)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "emoji": {
+            "description": "The emoji, for reaction items",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "description": "Stable ID of this feed item",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What happened. Known kinds: assets_added, partner_assets, comment, like, reaction. More kinds may be added at any time; clients must skip kinds they do not know.",
+            "type": "string"
+          },
+          "space": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeedAlbumDto"
+              }
+            ],
+            "description": "The shared space it happened in, if any",
+            "nullable": true
+          }
+        },
+        "required": [
+          "actor",
+          "album",
+          "assetIds",
+          "comment",
+          "count",
+          "createdAt",
+          "emoji",
+          "id",
+          "kind",
+          "space"
+        ],
+        "type": "object"
+      },
+      "FeedPageResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedItemDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `before` to read the next page; null on the last page",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "FeedPersonDto": {
+        "description": "Who did it. Only the name, never an email address.",
+        "properties": {
+          "id": {
+            "description": "User ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FeedSeenDto": {
+        "properties": {
+          "seenAt": {
+            "description": "Mark everything up to this moment as seen (usually the newest item shown); now by default",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FeedUnseenCountResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Feed items newer than the last seen mark, at most 100",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
         ],
         "type": "object"
       },

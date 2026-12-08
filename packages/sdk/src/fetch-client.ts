@@ -8439,6 +8439,31 @@ export type PrintBackUpdateDto = {
     /** The scan of the back of this print, or null to remove the back */
     backAssetId: string | null;
 };
+export type AssetReactionContextDto = {
+    /** The album or space; leave out for reactions on the item itself */
+    albumId?: string;
+};
+export type FeedPersonDto = {
+    /** User ID */
+    id: string;
+    /** Display name */
+    name: string;
+};
+export type AssetReactionResponseDto = {
+    createdAt: string;
+    /** The emoji */
+    emoji: string;
+    user: FeedPersonDto;
+};
+export type AssetReactionsResponseDto = {
+    reactions: AssetReactionResponseDto[];
+};
+export type AssetReactionUpsertDto = {
+    /** The album or space the item was seen in. Leave out for your own item or one shared with you directly. */
+    albumId?: string;
+    /** One of the six reaction emoji */
+    emoji: Emoji;
+};
 export type AssetRestorationEstimateDto = {
     /** Measured upload throughput for this destination and workload, or null with no samples */
     bytesPerSecond: number | null;
@@ -11604,6 +11629,47 @@ export type AssetFaceCorrectionDto = {
 export type FaceDto = {
     /** Face ID */
     id: string;
+};
+export type FeedAlbumDto = {
+    /** Album or space ID */
+    id: string;
+    /** Album or space name */
+    name: string;
+};
+export type FeedItemDto = {
+    /** Who did it; null once their account is gone */
+    actor: (FeedPersonDto) | null;
+    /** The shared album it happened in, if any */
+    album: (FeedAlbumDto) | null;
+    /** Items it is about, newest first; at most 50 even when count is higher */
+    assetIds: string[];
+    /** The comment text, for comment items */
+    comment: string | null;
+    /** How many items it is about */
+    count: number;
+    /** When it happened (the latest change in a group) */
+    createdAt: string;
+    /** The emoji, for reaction items */
+    emoji: string | null;
+    /** Stable ID of this feed item */
+    id: string;
+    /** What happened. Known kinds: assets_added, partner_assets, comment, like, reaction. More kinds may be added at any time; clients must skip kinds they do not know. */
+    kind: string;
+    /** The shared space it happened in, if any */
+    space: (FeedAlbumDto) | null;
+};
+export type FeedPageResponseDto = {
+    items: FeedItemDto[];
+    /** Pass as `before` to read the next page; null on the last page */
+    nextCursor: string | null;
+};
+export type FeedSeenDto = {
+    /** Mark everything up to this moment as seen (usually the newest item shown); now by default */
+    seenAt?: string;
+};
+export type FeedUnseenCountResponseDto = {
+    /** Feed items newer than the last seen mark, at most 100 */
+    count: number;
 };
 export type HelpArticleResponseDto = {
     id: string;
@@ -32469,6 +32535,48 @@ export function updatePrintBack({ id, printBackUpdateDto }: {
     })));
 }
 /**
+ * Remove your reaction to an item
+ */
+export function deleteAssetReaction({ id, assetReactionContextDto }: {
+    id: string;
+    assetReactionContextDto: AssetReactionContextDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/reactions`, oazapfts.json({
+        ...opts,
+        method: "DELETE",
+        body: assetReactionContextDto
+    })));
+}
+/**
+ * Read the reactions to an item
+ */
+export function getAssetReactions({ albumId, id }: {
+    albumId?: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetReactionsResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/reactions${QS.query(QS.explode({
+        albumId
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * React to an item
+ */
+export function upsertAssetReaction({ id, assetReactionUpsertDto }: {
+    id: string;
+    assetReactionUpsertDto: AssetReactionUpsertDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/reactions`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: assetReactionUpsertDto
+    })));
+}
+/**
  * List restorations of an asset
  */
 export function getAssetRestorations({ id }: {
@@ -35707,6 +35815,46 @@ export function reassignFacesById({ id, faceDto }: {
         method: "PUT",
         body: faceDto
     })));
+}
+/**
+ * Read the family feed
+ */
+export function getFeed({ before, take }: {
+    before?: string;
+    take?: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FeedPageResponseDto;
+    }>(`/feed${QS.query(QS.explode({
+        before,
+        take
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Mark the family feed as seen
+ */
+export function markFeedSeen({ feedSeenDto }: {
+    feedSeenDto: FeedSeenDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/feed/seen", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: feedSeenDto
+    })));
+}
+/**
+ * Count unseen feed items
+ */
+export function getFeedUnseenCount(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FeedUnseenCountResponseDto;
+    }>("/feed/unseen-count", {
+        ...opts
+    }));
 }
 /**
  * Get a help article
@@ -49921,6 +50069,14 @@ export enum PaletteStatus {
 }
 export enum PaletteAlgorithmVersion {
     $1 = 1
+}
+export enum Emoji {
+    $❤️ = "\u2764\uFE0F",
+    $😂 = "\uD83D\uDE02",
+    $😮 = "\uD83D\uDE2E",
+    $😢 = "\uD83D\uDE22",
+    $👍 = "\uD83D\uDC4D",
+    $🎉 = "\uD83C\uDF89"
 }
 export enum AssetRestorationMode {
     Faithful = "faithful",
