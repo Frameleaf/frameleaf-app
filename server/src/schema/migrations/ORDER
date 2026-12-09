@@ -112,5 +112,6 @@
 1796050000000-ConnectAlbumAddedPerStatement
 1796060000000-LandmarkMatchSkipsUnchanged
 1796070000000-AssetJobStatusFillfactor
-1796086000000-LegacyContact
 1796090000000-PersonLinkedUser
+1796100000000-FamilyFeed
+1796120000000-LegacyContact

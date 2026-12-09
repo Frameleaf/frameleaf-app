@@ -283,6 +283,8 @@ export const ORIENTATION_TO_SHARP_ROTATION: Record<ExifOrientation, SharpRotatio
 export const endpointTags: Record<ApiTag, string> = {
   [ApiTag.Capture]: 'Save design assets and web references with narrow, revocable capture access.',
   [ApiTag.Bookmarks]: 'Saved web references organized using existing albums and tags.',
+  [ApiTag.Feed]:
+    'The family feed: new items, comments, likes and emoji reactions from the people you share with, and reactions to items.',
   [ApiTag.Activities]: 'An activity is a like or a comment made by a user on an asset or album.',
   [ApiTag.Albums]: 'An album is a collection of assets that can be shared with other users or via shared links.',
   [ApiTag.AlbumSources]:
