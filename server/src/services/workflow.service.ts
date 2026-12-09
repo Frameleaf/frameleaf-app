@@ -53,7 +53,7 @@ import {
   resolveWorkflowSource,
   workflowDefinitionHash,
 } from 'src/utils/workflow-source.js';
-import { getFrameleafEventTriggers, getWorkflowTriggers, isMethodCompatible } from 'src/utils/workflow.js';
+import { asPluginKey, getFrameleafEventTriggers, getWorkflowTriggers, isMethodCompatible } from 'src/utils/workflow.js';
 
 /** FL-729: the preview checks built-in filters on at most this many matches. */
 const PREVIEW_FILTER_LIMIT = 10_000;
@@ -356,7 +356,17 @@ export class WorkflowService extends BaseService {
 
   async discovery(auth: AuthDto): Promise<WorkflowDiscoveryResponseDto> {
     const plugins = await this.pluginRepository.search({ enabled: true });
-    const all = plugins.flatMap((plugin) => plugin.templates.map((template) => mapTemplate(plugin, template)));
+    // FL-1973: an action for a product this account does not have is left out, with every template using it
+    const { frameleafCloud } = await this.getConfig({ withCache: true });
+    const hasCloudBackup = auth.user.isAdmin && frameleafCloud.cloudBackup.enabled;
+    const unavailableMethods = plugins.flatMap((plugin) =>
+      plugin.methods
+        .filter((method) => !hasCloudBackup && method.uiHints?.includes('NeedsCloudBackup'))
+        .map((method) => asPluginKey({ pluginName: plugin.name, name: method.name })),
+    );
+    const all = plugins
+      .flatMap((plugin) => plugin.templates.map((template) => mapTemplate(plugin, template)))
+      .filter((template) => template.steps.every((step) => !unavailableMethods.includes(step.method)));
     const published = (template: (typeof all)[number]) => WorkflowTriggerSchema.safeParse(template.trigger).success;
     return {
       triggers: getWorkflowTriggers(),
@@ -365,6 +375,7 @@ export class WorkflowService extends BaseService {
       otherTemplates: all.filter(
         (template) => !published(template) && (auth.user.isAdmin || !isFrameleafEventTrigger(template.trigger)),
       ),
+      unavailableMethods,
       // FL-819: administrators decide what leaves the server, so only they start workflows on events
       eventTriggers: auth.user.isAdmin ? getFrameleafEventTriggers() : [],
     };

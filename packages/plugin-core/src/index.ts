@@ -427,6 +427,52 @@ const methods = wrapper<Manifest>({
     return {};
   },
 
+  assetSetLocation: ({ config, data, functions }) => {
+    const { asset } = data;
+    if (config.place === 'none') {
+      if (asset.exifInfo?.latitude != null || asset.exifInfo?.longitude != null) {
+        functions.setAssetLocation([asset.id], null);
+      }
+      return {};
+    }
+    const [placeId] = config.placeIds ?? [];
+    if (placeId) {
+      functions.setAssetLocation([asset.id], placeId);
+    }
+    return {};
+  },
+
+  assetShiftTime: ({ config, data, functions }) => {
+    const minutes = Math.round((config.hours ?? 0) * 60 + (config.minutes ?? 0));
+    const from = data.asset.exifInfo?.dateTimeOriginal ?? data.asset.fileCreatedAt;
+    if (minutes !== 0 && from) {
+      functions.shiftAssetTime([{ id: data.asset.id, from: String(from) }], minutes);
+    }
+    return {};
+  },
+
+  assetApplyPreset: ({ config, data, functions }) => {
+    // presets develop photos; a video is left as it is
+    const [presetId] = config.presetIds ?? [];
+    if (presetId && data.asset.type === 'IMAGE') {
+      functions.applyPreset(data.asset.id, presetId);
+    }
+    return {};
+  },
+
+  assetAddToBoards: ({ config, data, functions }) => {
+    // a Board is an album kept in Boards
+    if (config.boardIds.length > 0) {
+      functions.addAssetsToAlbums({ albumIds: config.boardIds, assetIds: [data.asset.id] });
+    }
+    return {};
+  },
+
+  backUpToCloud: ({ functions }) => {
+    functions.backUpToCloud();
+    return {};
+  },
+
   webhook: ({ config, data, functions, type, trigger }) => {
     const headers: Record<string, string> = {};
 
@@ -477,6 +523,11 @@ const {
   assetAddToSpaces,
   notifyMe,
   emailMe,
+  assetSetLocation,
+  assetShiftTime,
+  assetApplyPreset,
+  assetAddToBoards,
+  backUpToCloud,
 
   // should be empty. ensures that every field is destructured
   ...rest
@@ -507,6 +558,11 @@ export {
   assetAddToSpaces,
   notifyMe,
   emailMe,
+  assetSetLocation,
+  assetShiftTime,
+  assetApplyPreset,
+  assetAddToBoards,
+  backUpToCloud,
 };
 
 'All methods must be destructured and exported' satisfies string & typeof rest;

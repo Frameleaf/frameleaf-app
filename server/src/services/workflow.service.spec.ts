@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { PluginManifestDto } from 'src/dtos/plugin-manifest.dto.js';
 import { JobName, WorkflowIssueCode, WorkflowType } from 'src/enum.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
+import { clearConfigCache } from 'src/utils/config.js';
 import { factory, newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -72,6 +73,7 @@ describe(WorkflowService.name, () => {
       mocks.plugin.search.mockResolvedValue([
         {
           name: 'sample',
+          methods: [],
           templates: [
             { name: 'scheduled', title: 'Scheduled', description: '', trigger: WorkflowTrigger.Schedule, steps: [] },
           ],
@@ -93,7 +95,9 @@ describe(WorkflowService.name, () => {
         readFileSync(new URL('../../../packages/plugin-core/manifest.json', import.meta.url), 'utf8'),
       ) as unknown;
       const manifest = PluginManifestDto.schema.parse(raw);
-      mocks.plugin.search.mockResolvedValue([{ name: manifest.name, templates: manifest.templates }] as never);
+      mocks.plugin.search.mockResolvedValue([
+        { name: manifest.name, templates: manifest.templates, methods: manifest.methods },
+      ] as never);
       const admin = await sut.discovery(factory.auth({ user: { isAdmin: true } }));
       const templates = [...admin.templates, ...admin.otherTemplates];
       expect(templates).toHaveLength(manifest.templates.length);
@@ -119,6 +123,30 @@ describe(WorkflowService.name, () => {
         source: { filter: { rating: { eq: 5 } } },
         blanks: [{ key: 'camera', kind: 'text', path: 'source.filter.model.like' }],
       });
+    });
+
+    it('leaves out Back up to Cloud now, and templates using it, unless an administrator has Cloud Backup (FL-1973)', async () => {
+      const method = { name: 'backUpToCloud', uiHints: ['NeedsCloudBackup'] };
+      const template = {
+        name: 'backup',
+        title: 'Backup',
+        description: '',
+        trigger: WorkflowTrigger.AssetCreate,
+        steps: [{ method: 'sample#backUpToCloud', config: {} }],
+      };
+      mocks.plugin.search.mockResolvedValue([{ name: 'sample', methods: [method], templates: [template] }] as never);
+
+      const off = await sut.discovery(factory.auth({ user: { isAdmin: true } }));
+      expect(off.unavailableMethods).toEqual(['sample#backUpToCloud']);
+      expect(off.templates).toEqual([]);
+
+      mocks.systemMetadata.get.mockResolvedValue({ frameleafCloud: { cloudBackup: { enabled: true } } });
+      clearConfigCache();
+      const admin = await sut.discovery(factory.auth({ user: { isAdmin: true } }));
+      expect(admin.unavailableMethods).toEqual([]);
+      expect(admin.templates).toHaveLength(1);
+      const member = await sut.discovery(factory.auth({ user: { isAdmin: false } }));
+      expect(member.unavailableMethods).toEqual(['sample#backUpToCloud']);
     });
 
     it('lists Frameleaf events apart from the published triggers, to administrators only (FL-819)', async () => {
