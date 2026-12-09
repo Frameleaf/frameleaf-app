@@ -201413,6 +201413,9 @@
             "description": "Additional fields of an imported definition, kept and exported unchanged",
             "type": "object"
           },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
+          },
           "logging": {
             "description": "Workflow logs run results",
             "type": "boolean"
@@ -201444,6 +201447,16 @@
               "$ref": "#/components/schemas/WorkflowStepDto"
             },
             "maxItems": 100,
+            "type": "array"
+          },
+          "tree": {
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "nullable": true,
             "type": "array"
           },
           "trigger": {
@@ -201608,6 +201621,13 @@
             ],
             "type": "object"
           },
+          "path": {
+            "description": "FL-1975: the path the photo took at each block it reached",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRunPathDto"
+            },
+            "type": "array"
+          },
           "result": {
             "$ref": "#/components/schemas/WorkflowResult"
           },
@@ -201670,6 +201690,9 @@
             "description": "Additional fields of an imported definition, kept and exported unchanged",
             "type": "object"
           },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
+          },
           "logging": {
             "description": "Workflow logs run results",
             "type": "boolean"
@@ -201701,6 +201724,16 @@
               "$ref": "#/components/schemas/WorkflowStepDto"
             },
             "maxItems": 100,
+            "type": "array"
+          },
+          "tree": {
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "nullable": true,
             "type": "array"
           },
           "trigger": {
@@ -201844,6 +201877,9 @@
             },
             "type": "array"
           },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
+          },
           "logging": {
             "description": "Workflow logs run results",
             "type": "boolean"
@@ -201852,6 +201888,10 @@
             "description": "Workflow name",
             "nullable": true,
             "type": "string"
+          },
+          "needsAdvanced": {
+            "description": "FL-1975: the definition has a block, so only the Advanced view can edit it",
+            "type": "boolean"
           },
           "nextRunAt": {
             "nullable": true,
@@ -201874,9 +201914,17 @@
             "nullable": true
           },
           "steps": {
-            "description": "Workflow steps",
+            "description": "Every action, in order, including those inside blocks",
             "items": {
               "$ref": "#/components/schemas/WorkflowStepResponseDto"
+            },
+            "type": "array"
+          },
+          "tree": {
+            "description": "FL-1975: the actions and blocks, when the definition has a block; credentials left out",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
             },
             "type": "array"
           },
@@ -201898,6 +201946,7 @@
           "issues",
           "logging",
           "name",
+          "needsAdvanced",
           "steps",
           "trigger",
           "updatedAt"
@@ -201920,6 +201969,23 @@
           "step_failed"
         ],
         "type": "string"
+      },
+      "WorkflowRunPathDto": {
+        "properties": {
+          "blockId": {
+            "type": "string"
+          },
+          "pathId": {
+            "description": "The path taken; null when no path took the photo",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "blockId",
+          "pathId"
+        ],
+        "type": "object"
       },
       "WorkflowScheduleDto": {
         "additionalProperties": false,
@@ -201977,6 +202043,9 @@
             "description": "Additional fields of an imported definition, kept and exported unchanged",
             "type": "object"
           },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
+          },
           "name": {
             "description": "Workflow name",
             "nullable": true,
@@ -202003,9 +202072,17 @@
             "nullable": true
           },
           "steps": {
-            "description": "Workflow steps",
+            "description": "Every action, in order, including those inside blocks",
             "items": {
               "$ref": "#/components/schemas/WorkflowShareStepDto"
+            },
+            "type": "array"
+          },
+          "tree": {
+            "description": "FL-1975: the actions and blocks, when the definition has a block",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
             },
             "type": "array"
           },
@@ -202261,6 +202338,9 @@
             "description": "Additional fields of an imported definition, kept and exported unchanged",
             "type": "object"
           },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
+          },
           "logging": {
             "description": "Workflow logs run results",
             "type": "boolean"
@@ -202292,6 +202372,16 @@
               "$ref": "#/components/schemas/WorkflowStepDto"
             },
             "maxItems": 100,
+            "type": "array"
+          },
+          "tree": {
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "nullable": true,
             "type": "array"
           },
           "trigger": {
