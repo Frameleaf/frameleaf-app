@@ -548,6 +548,54 @@ describe('TrashManager (FL-47)', () => {
       expect(screen.getByRole('button', { name: 'Restore selected (0)' })).toBeDisabled();
     });
   });
+
+  describe('grid virtualization', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('mounts only visible rows plus overscan for large trash lists and keeps select-all intact', async () => {
+      const computed = getComputedStyle;
+      vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((element, pseudo) => {
+        const style = computed(element, pseudo);
+        if (element instanceof HTMLElement && element.classList.contains('tm-grid')) {
+          const grid: Record<string, string> = { gridTemplateColumns: '200px 200px 200px 200px', rowGap: '16px' };
+          return new Proxy(style, { get: (target, key: string) => grid[key] ?? Reflect.get(target, key) });
+        }
+        return style;
+      });
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const height = this.tagName === 'ARTICLE' ? 240 : 0;
+        return { top: -scrollY, left: 0, right: 0, bottom: 0, x: 0, y: 0, width: 200, height } as DOMRect;
+      });
+      vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(768);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(848);
+
+      const rows = Array.from({ length: 400 }, (_, index) => item(`item-${index}`));
+      serve(rows);
+      const { container } = render(TrashManager);
+
+      // 768px viewport / 256px row pitch = 3 visible rows + 3 overscan below = 6 rows * 4 cols = 24 articles.
+      await waitFor(() => expect(container.querySelectorAll('article[data-row-id]')).toHaveLength(24));
+      const grid = container.querySelector<HTMLElement>('.tm-grid')!;
+      expect(grid.style.minHeight).toBe(`${100 * 256 - 16}px`);
+
+      // Select all still selects all 400 items even though only 24 articles are mounted.
+      await fireEvent.click(screen.getByLabelText('Select all'));
+      expect(screen.getByRole('button', { name: 'Restore selected (400)' })).toBeEnabled();
+
+      // Scrolling down shifts the mounted window while keeping the DOM count bounded.
+      vi.spyOn(globalThis, 'scrollY', 'get').mockReturnValue(50 * 256);
+      dispatchEvent(new Event('scroll'));
+      await waitFor(() =>
+        expect(container.querySelector<HTMLElement>('article[data-row-id]')?.dataset.rowId).toBe(
+          `item-${(50 - 3) * 4}`,
+        ),
+      );
+      expect(container.querySelectorAll('article[data-row-id]')).toHaveLength((3 + 3 + 3) * 4);
+      expect(grid.style.paddingTop).toBe(`${(50 - 3) * 256}px`);
+    });
+  });
 });
 
 const deferred = <T>() => {

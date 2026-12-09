@@ -429,3 +429,40 @@ it.each([false, true])('shows local capture time in duplicate review (contact sh
     locale.set(previousLocale);
   }
 });
+
+it('debounces search-triggered loadAll and cancels it when search is cleared before the pause elapses', async () => {
+  const many = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      group(`dup-${String(from + index).padStart(4, '0')}`, [`a${from + index}`, `b${from + index}`]),
+    );
+  const total = DUPLICATE_REVIEW_PAGE + 4;
+  const getPage = vi.fn().mockResolvedValue(many(DUPLICATE_REVIEW_PAGE, 4));
+  render(DuplicateReview, {
+    groups: many(0, DUPLICATE_REVIEW_PAGE),
+    figures: {
+      same: { groups: total, editable: total },
+      alike: { groups: 0, editable: 0 },
+      bestGroups: total,
+      bestCopies: total,
+      bestBytes: 0,
+    },
+    history: { recent: [], active: [] },
+    gateway: { getPage, getFigures: vi.fn(), getHistory: vi.fn(), submit: vi.fn(), getOperation: vi.fn() },
+    trashEnabled: true,
+    onOpen: vi.fn(),
+    onOpenTrash: vi.fn(),
+  });
+
+  const search = screen.getByRole('searchbox');
+  // Rapid typing followed by clearing never fetches extra pages.
+  await userEvent.type(search, 'abc');
+  expect(getPage).not.toHaveBeenCalled();
+  await userEvent.clear(search);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  expect(getPage).not.toHaveBeenCalled();
+
+  // Typing and pausing triggers loadAll once after the debounce window.
+  await userEvent.type(search, 'a200');
+  expect(getPage).not.toHaveBeenCalled();
+  await waitFor(() => expect(getPage).toHaveBeenCalledOnce(), { timeout: 1500 });
+});

@@ -199,4 +199,40 @@ describe('PlacesPanel (FL-51)', () => {
       expect(screen.queryByRole('button', { name: 'Delete Home' })).toBeNull();
     });
   });
+
+  describe('grid virtualization', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('mounts a bounded window of place cards for large ungrouped lists', async () => {
+      placesViewSettings.set({ groupBy: PlacesGroupBy.None, collapsedGroups: {} });
+      const computed = getComputedStyle;
+      vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((element, pseudo) => {
+        const style = computed(element, pseudo);
+        if (element instanceof HTMLElement && element.classList.contains('dv-place-grid')) {
+          const grid: Record<string, string> = { gridTemplateColumns: '200px 200px 200px 200px', rowGap: '16px' };
+          return new Proxy(style, { get: (target, key: string) => grid[key] ?? Reflect.get(target, key) });
+        }
+        return style;
+      });
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const height = this.classList.contains('dv-place') ? 180 : 0;
+        return { top: -scrollY, left: 0, right: 0, bottom: 0, x: 0, y: 0, width: 200, height } as DOMRect;
+      });
+      vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(784);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(848);
+
+      const manyPlaces = Array.from({ length: 240 }, (_, index) =>
+        place(`p-${index}`, `City ${String(index).padStart(3, '0')}`, 'State', 'Country'),
+      );
+      const manyCounts = new Map(manyPlaces.map((entry, index) => [entry.exifInfo!.city!, 500 - index]));
+      const { container } = render(PlacesPanel, { places: manyPlaces, counts: manyCounts, unplaced: null });
+
+      // 784px / 196px row pitch = 4 visible rows + 3 overscan below = 7 rows * 4 cols = 28 cards.
+      await vi.waitFor(() => expect(container.querySelectorAll('.dv-place')).toHaveLength(28));
+      const grid = container.querySelector<HTMLElement>('.dv-place-grid.wide')!;
+      expect(grid.style.minHeight).toBe(`${60 * 196 - 16}px`);
+    });
+  });
 });

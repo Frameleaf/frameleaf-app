@@ -105,4 +105,58 @@ describe('BoardsGrid', () => {
     expect(onEndReached).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();
   });
+
+  it('virtualizes large tile lists in grid layout and mounts all tiles in board layout', async () => {
+    const computed = getComputedStyle;
+    vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = computed(element, pseudo);
+      if (element instanceof HTMLElement && element.classList.contains('bg-grid')) {
+        const grid: Record<string, string> = { gridTemplateColumns: '200px 200px 200px 200px', rowGap: '12px' };
+        return new Proxy(style, { get: (target, key: string) => grid[key] ?? Reflect.get(target, key) });
+      }
+      return style;
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const height = this.classList.contains('bg-tile') ? 200 : 0;
+      return { top: -scrollY, left: 0, right: 0, bottom: 0, x: 0, y: 0, width: 200, height } as DOMRect;
+    });
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(636);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(836);
+
+    try {
+      const assets = timelineAssetFactory.buildList(200);
+      const items = assets.map(
+        (asset) => ({ kind: LibraryAssetItemKind.Asset, asset: { id: asset.id } }) as unknown as LibraryItemDto,
+      );
+      const { container, rerender } = render(BoardsGrid, {
+        items,
+        assets,
+        session,
+        layout: 'grid',
+        tileSize: 180,
+        showNames: false,
+        onOpen: vi.fn(),
+      });
+
+      // 636px / 212px pitch = 3 visible rows + 3 overscan below = 6 rows * 4 cols = 24 mounted tiles.
+      await vi.waitFor(() => expect(container.querySelectorAll('.bg-tile')).toHaveLength(24));
+      const grid = container.querySelector<HTMLElement>('.bg-grid')!;
+      expect(grid.style.minHeight).toBe(`${50 * 212 - 12}px`);
+
+      // Switching to board (multi-column masonry) disables row windowing.
+      await rerender({
+        items,
+        assets,
+        session,
+        layout: 'board',
+        tileSize: 180,
+        showNames: false,
+        onOpen: vi.fn(),
+      });
+      await tick();
+      expect(container.querySelectorAll('.bg-tile')).toHaveLength(200);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });

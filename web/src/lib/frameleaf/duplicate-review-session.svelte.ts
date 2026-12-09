@@ -232,10 +232,13 @@ export class DuplicateReviewSession {
   }
 
   /** FL-1907: read every page still to come, for a search and for "Keep best copy in all". */
-  async loadAll(): Promise<void> {
-    while (!this.complete && !this.#destroyed) {
+  async loadAll(signal?: AbortSignal): Promise<void> {
+    while (!this.complete && !this.#destroyed && !signal?.aborted) {
       const pages = this.#pages;
       await this.loadMore();
+      if (signal?.aborted) {
+        return;
+      }
       if (this.#pages === pages && !this.complete) {
         // a fresh read replaced the pages meanwhile; whoever needs the rest asks again
         return;
@@ -248,10 +251,17 @@ export class DuplicateReviewSession {
     return undoableBatches(this.history.recent);
   }
 
-  /** The server's groups, then the ones decided in this visit that it no longer lists. */
-  get allGroups(): ReviewGroup[] {
+  readonly #allGroups = $derived.by((): ReviewGroup[] => {
+    if (this.reviewed.size === 0) {
+      return this.groups;
+    }
     const present = new Set(this.groups.map((group) => group.duplicateId));
     return [...this.groups, ...[...this.reviewed.values()].filter((group) => !present.has(group.duplicateId))];
+  });
+
+  /** The server's groups, then the ones decided in this visit that it no longer lists. */
+  get allGroups(): ReviewGroup[] {
+    return this.#allGroups;
   }
 
   /** How many jobs this page is following. */
