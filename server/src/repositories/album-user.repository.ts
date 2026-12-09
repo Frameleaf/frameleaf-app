@@ -1309,8 +1309,14 @@ export class AlbumUserRepository {
    * - Someone a group reached whose groups no longer cover them loses that access (never the owner).
    * - A direct share is never touched, and its role always wins.
    * - Someone a group reached who declined or was removed by hand is not reached again while still covered.
+   * `removeGroupId` takes that group's grant away in the same transaction, so a grant is never gone while the
+   * access it gave remains.
    */
-  reconcileGroupAccess(albumId: string, invitedById: string | null): Promise<GroupAccessChange> {
+  reconcileGroupAccess(
+    albumId: string,
+    invitedById: string | null,
+    removeGroupId?: string,
+  ): Promise<GroupAccessChange> {
     return this.groups.transaction().execute(async (tx) => {
       const album = await tx
         .selectFrom('album')
@@ -1323,6 +1329,13 @@ export class AlbumUserRepository {
         return change;
       }
       const space = album.kind === AlbumKind.Space;
+      if (removeGroupId) {
+        await tx
+          .deleteFrom('album_group_grant')
+          .where('albumId', '=', asUuid(albumId))
+          .where('groupId', '=', asUuid(removeGroupId))
+          .execute();
+      }
 
       const desiredRows = await tx
         .selectFrom('album_group_grant')

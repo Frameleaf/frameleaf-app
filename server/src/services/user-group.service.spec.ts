@@ -22,7 +22,6 @@ describe(UserGroupService.name, () => {
     mocks.albumUser.addUserGroupMembers.mockResolvedValue();
     mocks.albumUser.removeUserGroupMembers.mockResolvedValue();
     mocks.albumUser.upsertGroupGrant.mockResolvedValue();
-    mocks.albumUser.deleteGroupGrant.mockResolvedValue();
     mocks.albumUser.deleteUserGroup.mockResolvedValue();
     mocks.albumUser.createSpaceEvent.mockResolvedValue();
     mocks.albumUser.reconcileGroupAccess.mockResolvedValue({ added: [], removed: [], changed: [] });
@@ -61,7 +60,7 @@ describe(UserGroupService.name, () => {
     await sut.removeMembers(auth, group.id, { userIds: [removed] });
 
     expect(mocks.albumUser.removeUserGroupMembers).toHaveBeenCalledWith(group.id, [removed]);
-    expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(album.id, auth.user.id);
+    expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(album.id, auth.user.id, undefined);
     expect(mocks.event.emit).toHaveBeenCalledWith('AlbumUserRemove', {
       albumId: album.id,
       userId: removed,
@@ -99,12 +98,13 @@ describe(UserGroupService.name, () => {
       { albumId, groupId: group.id, groupName: group.name, groupColor: null, role: AlbumUserRole.Viewer },
     ]);
     await sut.delete(auth, group.id);
-    expect(mocks.albumUser.deleteGroupGrant).toHaveBeenCalledWith(albumId, group.id);
-    expect(mocks.albumUser.deleteGroupGrant.mock.invocationCallOrder[0]).toBeLessThan(
+    // the grant goes in the same transaction as the access it gave, before the group itself
+    expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(albumId, auth.user.id, group.id);
+    expect(mocks.albumUser.reconcileGroupAccess.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.albumUser.deleteUserGroup.mock.invocationCallOrder[0],
     );
     expect(mocks.albumUser.deleteUserGroup).toHaveBeenCalledWith(group.id);
-    expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(albumId, auth.user.id);
+    expect(mocks.albumUser.deleteGroupGrant).not.toHaveBeenCalled();
   });
 
   describe('sharing with a group', () => {
@@ -171,7 +171,7 @@ describe(UserGroupService.name, () => {
 
       await sut.unshareAlbum(auth, group.id, space.id);
 
-      expect(mocks.albumUser.deleteGroupGrant).toHaveBeenCalledWith(space.id, group.id);
+      expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(space.id, auth.user.id, group.id);
       expect(mocks.albumUser.createSpaceEvent).toHaveBeenCalledWith({
         albumId: space.id,
         actorId: auth.user.id,

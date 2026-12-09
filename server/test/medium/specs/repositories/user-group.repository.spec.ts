@@ -162,4 +162,25 @@ describe('household groups (FL-777)', () => {
     expect(change.removed).not.toContain(members[0]);
     expect((await roles()).get(members[0])).toBe(AlbumUserRole.Editor);
   });
+
+  it('re-creates a direct share when the group took its access away first', async () => {
+    const { repository, owner, album, group, members, roles } = await setup();
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+    await repository.reconcileGroupAccess(album.id, owner.id);
+
+    // the grant goes (with its access) before the direct share's transaction runs
+    const change = await repository.reconcileGroupAccess(album.id, owner.id, group.id);
+    expect(change.removed).toContain(members[0]);
+    const added = await repository.shareDirectly({
+      albumId: album.id,
+      userId: members[0],
+      role: AlbumUserRole.Editor,
+      invitedById: owner.id,
+      space: false,
+    });
+    expect(added).toBe(true);
+    expect((await roles()).get(members[0])).toBe(AlbumUserRole.Editor);
+    await expect(repository.getGroupGrants({ albumIds: [album.id] })).resolves.toEqual([]);
+    expect((await roles()).get(owner.id)).toBe(AlbumUserRole.Owner);
+  });
 });

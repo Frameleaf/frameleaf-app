@@ -49,11 +49,9 @@ export class UserGroupService extends BaseService {
   /** Deleting a group takes away only the access it gave; direct shares stay. */
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.findOrFail(id);
-    // take each grant away first: if this stops part way, the group is still there and deleting it again finishes
-    for (const albumId of await this.grantedAlbumIds(id)) {
-      await this.albumUserRepository.deleteGroupGrant(albumId, id);
-      await this.reconcile(auth, [albumId]);
-    }
+    // each grant goes with the access it gave, in one transaction per album: if this stops part way, the group is
+    // still there with its remaining grants, and deleting it again finishes
+    await this.reconcile(auth, await this.grantedAlbumIds(id), id);
     await this.albumUserRepository.deleteUserGroup(id);
   }
 
@@ -96,8 +94,7 @@ export class UserGroupService extends BaseService {
 
   async unshareAlbum(auth: AuthDto, id: string, albumId: string): Promise<void> {
     await this.requireGroupShare(auth, id, albumId);
-    await this.albumUserRepository.deleteGroupGrant(albumId, id);
-    await this.reconcile(auth, [albumId]);
+    await this.reconcile(auth, [albumId], id);
   }
 
   private async findOrFail(id: string): Promise<UserGroup> {
@@ -134,9 +131,13 @@ export class UserGroupService extends BaseService {
   }
 
   /** Bring each album in line with its group grants, then tell the people whose access changed. */
-  private async reconcile(auth: AuthDto, albumIds: string[]) {
+  private async reconcile(auth: AuthDto, albumIds: string[], removeGroupId?: string) {
     for (const albumId of albumIds) {
-      const { added, removed, changed } = await this.albumUserRepository.reconcileGroupAccess(albumId, auth.user.id);
+      const { added, removed, changed } = await this.albumUserRepository.reconcileGroupAccess(
+        albumId,
+        auth.user.id,
+        removeGroupId,
+      );
       if (added.length === 0 && removed.length === 0 && changed.length === 0) {
         continue;
       }
