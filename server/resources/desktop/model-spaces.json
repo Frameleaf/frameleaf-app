@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "epoch": 15,
+  "epoch": 14,
   "spaces": [
     {
       "spaceKey": "clip-space:fcbf57323b51dfc38ff89ceb12ceeb2b33e1c80d84a5afeb0717df54855e708d",
@@ -256,30 +256,6 @@
       "textModelKeys": [
         "clip:f70eb98380b53b9e98a732adbe4b759cced84d1a48d5854e4a44af8fc2f747e0",
         "clip:fcd148197e9e3509de2d12a80fd3c1143d895ca6074e631bede4c3eaebec622c"
-      ]
-    },
-    {
-      "spaceKey": "clip-space:a4e199cced7d23c885619f6b460d26151f2f4c173f9d71c93520761d520ba854",
-      "visualModelKey": "clip:5be3deafbca72f7b3292a463a7257ac7cb0752f4d55a989d269b044578c3e84e",
-      "textModelKeys": [
-        "clip:bc8363cad123d7b23d9f10d2882bbc906cfa8c30c1d13307a76fa37a549b6f7f",
-        "clip:bfa7fa335d389127968ac70ecfa357cd98f23b240bff19c0ee49b4de3b44cfe1"
-      ]
-    },
-    {
-      "spaceKey": "clip-space:76573ae7f5e6c3db9e94ef81fb4442011e794e365167e58ef0dc3a2f60c8c249",
-      "visualModelKey": "clip:a01da7af2442f2d95196907f64f4a33c1422c232ce2451e18a54a0c5072bf53f",
-      "textModelKeys": [
-        "clip:25d2caa1d01587b9c5d9b451e3d1d9f103a0a047d59f3cc6169326dd19bd0088",
-        "clip:4c94d7bcbec838bc1a37a4f0817597dc22fb94c61cf50274a1c762d81afd13a0"
-      ]
-    },
-    {
-      "spaceKey": "clip-space:a9049595abff6af5ed5631880767efe57d376335ef4016a356d547adc405af24",
-      "visualModelKey": "clip:dabee4b53ee1ceb35b6473a566abd75ebf92b305233994355225727421fed427",
-      "textModelKeys": [
-        "clip:70e2ae4aa6fd491774080be330411dee366cbfb40a79e0ab3604bd820574e8fc",
-        "clip:c1d8c7152b14edb7ddab0b944cb71b550e4f8c8deb12175a7cf35317ac69bdca"
       ]
     }
   ]

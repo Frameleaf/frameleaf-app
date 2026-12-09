@@ -11,7 +11,7 @@ from collections import OrderedDict
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, NamedTuple
 
 import orjson
 from PIL import Image as PillowImage
@@ -22,9 +22,12 @@ from .config import log, settings
 from .inference_executor import InferenceBusy
 from .models.base import InferenceModel, ModelUnavailableError
 from .models.transforms import decode_pil
-from .native_qualification import ModelBindingSpec, preprocessing_identity, verify_models
+from .native_qualification import ModelBindingSpec, decisive_files, preprocessing_identity, verify_models
 from .schemas import ModelTask, ModelType
 from .sessions import private_runtime_cache
+
+_LOCK_TIMEOUT_SECONDS = 300.0
+_ArtifactSnapshot = dict[Path, tuple[int, int, int, int, int]]
 
 
 class _RWLock:
@@ -88,16 +91,60 @@ class _RWLock:
             self._cond.notify_all()
 
 
-def _same_sizes(sizes: dict[Path, int]) -> bool:
-    """Every file a bound model was verified with is still a plain file of the size it had."""
-    for path, size in sizes.items():
+def _stat_snapshot(models: list[InferenceModel], spec: ModelBindingSpec) -> _ArtifactSnapshot:
+    """Record regular-file stat metadata for every decisive artifact listed by the binding."""
+    snapshot: _ArtifactSnapshot = {}
+    for model, item in zip(models, spec.models, strict=True):
+        for name in decisive_files(item.artifacts):
+            path = model.cache_dir / name
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("producer_artifacts_changed")
+            snapshot[path] = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return snapshot
+
+
+def _same_snapshot(snapshot: _ArtifactSnapshot) -> bool:
+    """Every decisive file a bound model was verified with still has the same regular-file stat metadata."""
+    for path, expected in snapshot.items():
         try:
             info = path.lstat()
         except OSError:
             return False
-        if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+        if not stat.S_ISREG(info.st_mode):
+            return False
+        if (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns) != expected:
             return False
     return True
+
+
+def _scrub_exception(error: BaseException) -> None:
+    """Clear tracebacks and exception chains so frame locals do not retain sessions."""
+    pending: list[BaseException] = [error]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        pending.extend(cause for cause in (current.__cause__, current.__context__) if cause is not None)
+        current.__traceback__ = current.__cause__ = current.__context__ = None
+
+
+class _BoundEntryFailure(Exception):
+    """Failure tied to a specific cached entry generation, without retaining session references."""
+
+    def __init__(self, key: tuple[str, str], generation: int) -> None:
+        super().__init__("bound_entry_failed")
+        self.key = key
+        self.generation = generation
+
+
+class _BoundEntry(NamedTuple):
+    model: InferenceModel
+    directory: TemporaryDirectory[str]
+    snapshot: _ArtifactSnapshot
+    generation: int
 
 
 def _bound_models(spec: ModelBindingSpec) -> list[InferenceModel]:
@@ -117,22 +164,28 @@ class BoundPredictor:
     def __init__(self) -> None:
         self._rwlock = _RWLock()
         self._lru_lock = threading.Lock()
-        self._models: OrderedDict[tuple[str, str], tuple[InferenceModel, TemporaryDirectory[str]]] = OrderedDict()
-        # The size of each file of a bound model when its files were hashed (`_verified_models`). Sizes only:
-        # holding the models here would keep their sessions alive after `_clear`.
-        self._verified: dict[tuple[str, str], dict[Path, int]] = {}
+        self._lock_timeout: float = _LOCK_TIMEOUT_SECONDS
+        self._generation = 0
+        self._models: OrderedDict[tuple[str, str], _BoundEntry] = OrderedDict()
+        # Stat metadata of each decisive file when its files were hashed (`_verified_models`). Metadata only:
+        # holding the models here would keep their sessions alive after eviction.
+        self._verified: dict[tuple[str, str], _ArtifactSnapshot] = {}
+
+    def _next_generation(self) -> int:
+        self._generation += 1
+        return self._generation
 
     def _verified_models(self, spec: ModelBindingSpec, cache: Path) -> list[InferenceModel]:
-        """The bound model, its files hashed against the binding the first time and then checked by name and size.
+        """The bound model, its files hashed against the binding the first time and then checked by stat metadata.
 
         Hashing a large model's files at every request made each one read gigabytes (owner, 2026-11-23: hash once,
-        then check presence and size). Files a binding needs and this cache lacks are staged from the model
+        then check presence and metadata). Files a binding needs and this cache lacks are staged from the model
         source first, when model downloads are allowed: a server whose computers do its search work has never
         downloaded the model it now needs for search text.
         """
         key = (spec.model_key, str(cache.resolve()))
-        sizes = self._verified.get(key)
-        if sizes is not None and _same_sizes(sizes):
+        snapshot = self._verified.get(key)
+        if snapshot is not None and _same_snapshot(snapshot):
             return _bound_models(spec)
         self._verified.pop(key, None)
         try:
@@ -141,21 +194,17 @@ class BoundPredictor:
             if not (settings.model_downloads and self._stage_missing(spec)):
                 raise
             _, models = verify_models(spec, cache, require_staged=False)
-        self._verified[key] = {
-            model.cache_dir / name: (model.cache_dir / name).lstat().st_size
-            for model, item in zip(models, spec.models, strict=True)
-            for name in item.artifacts
-        }
+        self._verified[key] = _stat_snapshot(models, spec)
         return models
 
     @staticmethod
     def _stage_missing(spec: ModelBindingSpec) -> bool:
-        """Stage each bound model whose cache lacks a file it lists; whether any was staged."""
+        """Stage each bound model whose cache lacks a decisive file it lists; whether any was staged."""
         from .staging import stage_model
 
         staged = False
         for model, item in zip(_bound_models(spec), spec.models, strict=True):
-            if all((model.cache_dir / name).exists() for name in item.artifacts):
+            if all((model.cache_dir / name).exists() for name in decisive_files(item.artifacts)):
                 continue
             # ponytail: staged under the write lock, so other bound requests wait for this download.
             log.info(f"Downloading {item.name} for bound {item.type.value} requests: its files are not in the cache")
@@ -163,8 +212,26 @@ class BoundPredictor:
             staged = True
         return staged
 
+    def _evict_model_key(self, key: tuple[str, str]) -> None:
+        self._verified.pop(key, None)
+        evicted = self._models.pop(key, None)
+        if evicted is not None:
+            directory = evicted.directory
+            del evicted
+            directory.cleanup()
+
+    def _invalidate_entry(self, key: tuple[str, str], generation: int) -> None:
+        self._rwlock.acquire_write()
+        try:
+            current = self._models.get(key)
+            if current is not None and current.generation == generation:
+                del current
+                self._evict_model_key(key)
+        finally:
+            self._rwlock.release_write()
+
     def _clear(self) -> None:
-        directories = [directory for _, directory in self._models.values()]
+        directories = [entry.directory for entry in self._models.values()]
         self._models.clear()  # Release sessions before removing their compiled runtime files.
         self._verified.clear()
         for directory in directories:
@@ -186,64 +253,90 @@ class BoundPredictor:
         except UnidentifiedImageError:
             # Refused from its header, before any model was touched: one bad file keeps the warm models.
             raise ValueError("producer_input_invalid") from None
+        except _BoundEntryFailure as failure:
+            # Invalidate only the exact cached entry generation that failed; never clear healthy models
+            # loaded concurrently or after the failure.
+            self._invalidate_entry(failure.key, failure.generation)
         except Exception as error:
-            # Retained exception chains must release sessions before derived files are removed.
-            pending: list[BaseException] = [error]
-            seen: set[int] = set()
-            while pending:
-                current = pending.pop()
-                if id(current) in seen:
-                    continue
-                seen.add(id(current))
-                pending.extend(cause for cause in (current.__cause__, current.__context__) if cause is not None)
-                current.__traceback__ = current.__cause__ = current.__context__ = None
-            self._rwlock.acquire_write()
-            try:
-                self._clear()
-            finally:
-                self._rwlock.release_write()
+            # Failures before acquiring a cached model never clear other healthy warm models.
+            _scrub_exception(error)
         if result is None:
             raise ValueError("producer_identity_unavailable")
         return result
 
-    def _acquire_model(
-        self, spec: ModelBindingSpec, cache: Path
-    ) -> tuple[InferenceModel, TemporaryDirectory[str], dict[Path, int]]:
+    def _acquire_model(self, spec: ModelBindingSpec, cache: Path) -> _BoundEntry:
         """Acquire a shared read lock and return the warm verified model; populate under write lock on miss."""
         key = (spec.model_key, str(cache.resolve()))
-        if not self._rwlock.acquire_read(timeout=300):
+        deadline = time.monotonic() + self._lock_timeout
+        if not self._rwlock.acquire_read(timeout=self._lock_timeout):
             raise InferenceBusy("ml_worker_busy")
-        sizes = self._verified.get(key)
         entry = self._models.get(key)
-        if entry is not None and sizes is not None and _same_sizes(sizes):
+        if entry is not None and _same_snapshot(entry.snapshot):
             with self._lru_lock:
                 self._models.move_to_end(key)
-            return entry[0], entry[1], sizes
+            return entry
+        entry = None
         self._rwlock.release_read()
 
-        if not self._rwlock.acquire_write(timeout=300):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not self._rwlock.acquire_write(timeout=remaining):
             raise InferenceBusy("ml_worker_busy")
         try:
-            sizes = self._verified.get(key)
             entry = self._models.get(key)
-            if entry is None or sizes is None or not _same_sizes(sizes):
+            if entry is not None and not _same_snapshot(entry.snapshot):
+                del entry
+                self._evict_model_key(key)
+                entry = None
+            if entry is None:
                 verified = self._verified_models(spec, cache)
-                sizes = self._verified[key]
-                if key not in self._models:
-                    # Keep the usual visual/textual pair warm, with a fixed memory bound.
-                    if len(self._models) >= 2:
-                        evicted, evicted_dir = self._models.popitem(last=False)[1]
-                        del evicted
-                        evicted_dir.cleanup()
-                    directory = TemporaryDirectory(prefix="frameleaf-bound-")
-                    self._models[key] = (verified[0], directory)
-                entry = self._models[key]
+                snapshot = self._verified[key]
+                # Keep the usual visual/textual pair warm, with a fixed memory bound.
+                if len(self._models) >= 2:
+                    evicted_key, evicted = self._models.popitem(last=False)
+                    self._verified.pop(evicted_key, None)
+                    evicted_dir = evicted.directory
+                    del evicted
+                    evicted_dir.cleanup()
+                directory = TemporaryDirectory(prefix="frameleaf-bound-")
+                entry = _BoundEntry(verified[0], directory, snapshot, self._next_generation())
+                self._models[key] = entry
             self._models.move_to_end(key)
             self._rwlock.downgrade_write_to_read()
         except BaseException:
             self._rwlock.release_write()
             raise
-        return entry[0], entry[1], sizes
+        return entry
+
+    @staticmethod
+    def _run_model(
+        entry: _BoundEntry,
+        spec: ModelBindingSpec,
+        image: bytes | None,
+        text: str | None,
+        options: dict[str, Any],
+    ) -> dict[str, Any]:
+        with private_runtime_cache(Path(entry.directory.name)):
+            entry.model.load(allow_download=False)
+            payload: Image | str = decode_pil(image) if image is not None else text or ""
+            result: dict[str, Any] = {"clip": entry.model.predict(payload, **options)}
+        vector = orjson.loads(result["clip"])
+        if (
+            not isinstance(vector, list)
+            or not 1 <= len(vector) <= 65_536
+            or any(type(value) not in (float, int) or not math.isfinite(value) for value in vector)
+        ):
+            raise ValueError("producer_output_invalid")
+        if isinstance(payload, Image):
+            result.update(imageWidth=payload.width, imageHeight=payload.height)
+        # Loaded models never borrow trust from the legacy cache or a client-supplied label: a file that changed
+        # during inference withholds the output, and the next request hashes the files again.
+        if not _same_snapshot(entry.snapshot):
+            raise ValueError("producer_artifacts_changed")
+        if preprocessing_identity() != spec.preprocessing_sha256:
+            raise ValueError("producer_preprocessing_changed")
+        if len(orjson.dumps(result)) > 4 * 1024 * 1024:
+            raise ValueError("producer_output_too_large")
+        return result
 
     def _predict(self, raw: str, image: bytes | None, text: str | None) -> dict[str, Any]:
         if len(raw.encode()) > 4 * 1024 * 1024:
@@ -261,14 +354,14 @@ class BoundPredictor:
             or set(spec.entries["clip"]) != {type_.value}
         ):
             raise ValueError("producer_binding_invalid")
-        entry = spec.entries["clip"][type_.value]
+        entry_spec = spec.entries["clip"][type_.value]
         if (
-            not isinstance(entry, dict)
-            or set(entry) - {"modelName", "options"}
-            or entry.get("modelName") != selected.name
+            not isinstance(entry_spec, dict)
+            or set(entry_spec) - {"modelName", "options"}
+            or entry_spec.get("modelName") != selected.name
         ):
             raise ValueError("producer_binding_invalid")
-        options = entry.get("options", {})
+        options = entry_spec.get("options", {})
         if not isinstance(options, dict) or set(options) - {"language"}:
             raise ValueError("producer_binding_invalid")
         if "language" in options and (
@@ -295,31 +388,31 @@ class BoundPredictor:
         cache = Path(settings.cache_folder)
         if cache.is_symlink():
             raise ValueError("producer_cache_invalid")
-        model, directory, sizes = self._acquire_model(spec, cache)
+        key = (spec.model_key, str(cache.resolve()))
+        entry = self._acquire_model(spec, cache)
+        generation = entry.generation
+        result: dict[str, Any] | None = None
+        failure: _BoundEntryFailure | None = None
+        unidentified = False
         try:
-            with private_runtime_cache(Path(directory.name)):
-                model.load(allow_download=False)
-                payload: Image | str = decode_pil(image) if image is not None else text or ""
-                result: dict[str, Any] = {"clip": model.predict(payload, **options)}
-            vector = orjson.loads(result["clip"])
-            if (
-                not isinstance(vector, list)
-                or not 1 <= len(vector) <= 65_536
-                or any(type(value) not in (float, int) or not math.isfinite(value) for value in vector)
-            ):
-                raise ValueError("producer_output_invalid")
-            if isinstance(payload, Image):
-                result.update(imageWidth=payload.width, imageHeight=payload.height)
-            # Loaded models never borrow trust from the legacy cache or a client-supplied label: a file that changed
-            # size during inference withholds the output, and the next request hashes the files again.
-            if not _same_sizes(sizes):
-                raise ValueError("producer_artifacts_changed")
-            if preprocessing_identity() != spec.preprocessing_sha256:
-                raise ValueError("producer_preprocessing_changed")
-            if len(orjson.dumps(result)) > 4 * 1024 * 1024:
-                raise ValueError("producer_output_too_large")
+            try:
+                result = self._run_model(entry, spec, image, text, options)
+            except UnidentifiedImageError as error:
+                _scrub_exception(error)
+                unidentified = True
+            except Exception as error:
+                _scrub_exception(error)
+                failure = _BoundEntryFailure(key, generation)
         finally:
+            # Drop all request-owned references to the cached session before releasing the read lock,
+            # so a waiting writer cannot clean up its runtime directory while this thread retains them.
+            del entry
             self._rwlock.release_read()
+        if unidentified:
+            raise UnidentifiedImageError("producer_input_invalid")
+        if failure is not None:
+            raise failure
+        assert result is not None
         return {
             "protocolVersion": 1,
             "modelKey": spec.model_key,
