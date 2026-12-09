@@ -6109,6 +6109,17 @@ export type AssetNamedPlaceDto = {
     /** The name you gave the place */
     name: string;
 };
+export type PersonLinkedUserDto = {
+    avatarColor: UserAvatarColor;
+    /** User ID */
+    id: string;
+    /** User name */
+    name: string;
+    /** Profile change date */
+    profileChangedAt: string;
+    /** Profile image path */
+    profileImagePath: string;
+};
 export type PersonRelativeDto = {
     /** Person date of birth */
     birthDate: string | null;
@@ -6161,6 +6172,8 @@ export type PersonResponseDto = {
     isFavorite?: boolean;
     /** Is hidden */
     isHidden: boolean;
+    /** FL-856: the account this person is linked to; null when none. Returned only to the person's owner, by GET and PUT /people/:id */
+    linkedUser?: (PersonLinkedUserDto) | null;
     /** Person name */
     name: string;
     /** The owner's private notes about the person (FL-941); null when there are none. Only ever returned to the person's owner */
@@ -15066,6 +15079,8 @@ export type PeopleListItemDto = {
     isHidden: boolean;
     /** Capture date of the most recent timeline asset showing this person */
     lastSeenAt: string | null;
+    /** FL-856: the account this person is linked to; null when none. Returned only to the person's owner, by GET and PUT /people/:id */
+    linkedUser?: (PersonLinkedUserDto) | null;
     /** Person name */
     name: string;
     /** The owner's private notes about the person (FL-941); null when there are none. Only ever returned to the person's owner */
@@ -15342,6 +15357,10 @@ export type PersonUpdateDto = {
     isFavorite?: boolean;
     /** Person visibility (hidden) */
     isHidden?: boolean;
+    /** FL-856: when unlinking (or linking someone else) while the person's photos are shared with the linked account: true keeps the shared album as it is and stops it updating, false stops sharing it. Required in that case */
+    keepSharedAlbum?: boolean;
+    /** FL-856: the account on this server this person is (the caller, or someone the caller can see in the list of people on this server). Null unlinks. Only the person's owner can set it, and an account is linked to at most one of their people */
+    linkedUserId?: string | null;
     /** Person name */
     name?: string;
     /** Private plain-text notes about the person (FL-941), at most 2000 characters. An empty string or null clears them */
@@ -15375,6 +15394,14 @@ export type PersonRelationshipCreateDto = {
     /** The other person; one of the caller's own people */
     relatedPersonId: string;
     relation: PersonRelationshipRelation;
+};
+export type PersonShareResponseDto = {
+    /** Whether the person's photos are shared with the linked account now */
+    active: boolean;
+    /** The shared album that holds them, when there is one */
+    albumId: string | null;
+    /** How many photos and videos of the person are shared, or would be: never Locked items or ones the owner hides with Locked rules */
+    count: number;
 };
 export type PersonStatisticsResponseDto = {
     /** Number of assets */
@@ -39321,6 +39348,44 @@ export function deletePersonRelationship({ id, relatedPersonId }: {
     return oazapfts.ok(oazapfts.fetchText(`/people/${encodeURIComponent(id)}/relationships/${encodeURIComponent(relatedPersonId)}`, {
         ...opts,
         method: "DELETE"
+    }));
+}
+/**
+ * Stop sharing photos of a person
+ */
+export function deletePersonShare({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/people/${encodeURIComponent(id)}/share`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Get sharing of a person's photos
+ */
+export function getPersonShare({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PersonShareResponseDto;
+    }>(`/people/${encodeURIComponent(id)}/share`, {
+        ...opts
+    }));
+}
+/**
+ * Share photos of a person with them
+ */
+export function createPersonShare({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PersonShareResponseDto;
+    }>(`/people/${encodeURIComponent(id)}/share`, {
+        ...opts,
+        method: "POST"
     }));
 }
 /**
