@@ -23,6 +23,8 @@ select
   "uploadsPaused",
   "importClaimPending",
   "username",
+  "accountKind",
+  "accessEndsAt",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -66,6 +68,8 @@ select
   "uploadsPaused",
   "importClaimPending",
   "username",
+  "accountKind",
+  "accessEndsAt",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -109,6 +113,8 @@ select
   "uploadsPaused",
   "importClaimPending",
   "username",
+  "accountKind",
+  "accessEndsAt",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -322,6 +328,8 @@ select
   "uploadsPaused",
   "importClaimPending",
   "username",
+  "accountKind",
+  "accessEndsAt",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -365,6 +373,8 @@ select
   "uploadsPaused",
   "importClaimPending",
   "username",
+  "accountKind",
+  "accessEndsAt",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -407,7 +417,9 @@ select
   "quotaUsageInBytes",
   "uploadsPaused",
   "importClaimPending",
-  "username"
+  "username",
+  "accountKind",
+  "accessEndsAt"
 from
   "user"
 where
@@ -437,6 +449,8 @@ select
   "uploadsPaused",
   "importClaimPending",
   "username",
+  "accountKind",
+  "accessEndsAt",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -456,6 +470,48 @@ from
 where
   "user"."oauthId" = $1
   and "user"."deletedAt" is null
+
+-- UserRepository.getGuardianIds
+select
+  "guardianId"
+from
+  "user_guardian"
+where
+  "childId" = $1
+order by
+  "createdAt",
+  "guardianId"
+
+-- UserRepository.getGuardianIdsByChild
+select
+  "childId",
+  "guardianId"
+from
+  "user_guardian"
+where
+  "childId" in ($1)
+order by
+  "createdAt",
+  "guardianId"
+
+-- UserRepository.isGuardian
+select
+  "childId"
+from
+  "user_guardian"
+where
+  "childId" = $1
+  and "guardianId" = $2
+
+-- UserRepository.getAccessEnded
+select
+  "id",
+  "name"
+from
+  "user"
+where
+  "accessEndsAt" <= $1
+  and "deletedAt" is null
 
 -- UserRepository.getDeletedAfter
 select
@@ -488,6 +544,8 @@ select
   "uploadsPaused",
   "importClaimPending",
   "username",
+  "accountKind",
+  "accessEndsAt",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -530,6 +588,8 @@ select
   "uploadsPaused",
   "importClaimPending",
   "username",
+  "accountKind",
+  "accessEndsAt",
   (
     select
       coalesce(json_agg(agg), '[]')

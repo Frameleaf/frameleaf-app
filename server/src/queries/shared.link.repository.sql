@@ -660,7 +660,8 @@ select
           "user"."isAdmin",
           "user"."quotaUsageInBytes",
           "user"."quotaSizeInBytes",
-          "user"."uploadsPaused"
+          "user"."uploadsPaused",
+          "user"."accountKind"
         from
           "user"
         where
@@ -680,6 +681,10 @@ where
       "user"
     where
       "user"."importClaimPending" = $1
+      and (
+        "user"."accessEndsAt" is null
+        or "user"."accessEndsAt" > now()
+      )
   )
   and (
     "shared_link"."type" = $2
@@ -723,7 +728,8 @@ select
           "user"."isAdmin",
           "user"."quotaUsageInBytes",
           "user"."quotaSizeInBytes",
-          "user"."uploadsPaused"
+          "user"."uploadsPaused",
+          "user"."accountKind"
         from
           "user"
         where
@@ -743,6 +749,10 @@ where
       "user"
     where
       "user"."importClaimPending" = $1
+      and (
+        "user"."accessEndsAt" is null
+        or "user"."accessEndsAt" > now()
+      )
   )
   and (
     "shared_link"."type" = $2

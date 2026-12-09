@@ -41,7 +41,9 @@ import { UserFindOptions } from 'src/repositories/user.repository.js';
 import { AuthService, type LoginDetails } from 'src/services/auth.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
+import { startPartnerBackfill, stopPartnerSharing } from 'src/services/partner-copy.service.js';
 import { getCalendarHeatmap } from 'src/services/shared/user-methods.js';
+import { AccountKind, accessHasEnded, isChildAccount } from 'src/utils/account-kind.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { turnOnBoardsInPhotos } from 'src/utils/library-scope.js';
@@ -73,6 +75,9 @@ type Preferences = ReturnType<typeof getPreferences>;
 /** The default page size of an account's history (FL-76). */
 const HISTORY_PAGE_SIZE = 50;
 
+/** FL-814: guardians are only for child accounts. */
+const ONLY_CHILD_GUARDIANS = 'Only a child account has guardians';
+
 /** FL-790: the refusal for a password link to an account without email; the administrator sets a password instead. */
 const NO_EMAIL_FOR_LINK =
   'This person has no email address, so a link cannot be sent. Set a password for them instead.';
@@ -96,7 +101,9 @@ export class UserAdminService extends BaseService {
 
   /** FL-721 (spec §10): the admin user response shows whether Locked encryption is on, nothing else. */
   private async mapAdmin(user: UserAdmin): Promise<UserAdminResponseDto> {
-    return mapUserAdmin({ ...user, lockedEncryption: await this.lockedEncryption.isOn(user.id) });
+    // FL-814: a child's guardians are part of the account
+    const guardianIds = isChildAccount(user) ? await this.userRepository.getGuardianIds(user.id) : [];
+    return mapUserAdmin({ ...user, guardianIds, lockedEncryption: await this.lockedEncryption.isOn(user.id) });
   }
 
   async search(auth: AuthDto, dto: UserAdminSearchDto): Promise<UserAdminResponseDto[]> {
@@ -105,11 +112,22 @@ export class UserAdminService extends BaseService {
       withDeleted: dto.withDeleted,
     });
     const encrypted = await this.lockedEncryption.usersWithEncryption(users.map(({ id }) => id));
-    return users.map((user) => mapUserAdmin({ ...user, lockedEncryption: encrypted.has(user.id) }));
+    const guardians = await this.userRepository.getGuardianIdsByChild(
+      users.filter((user) => isChildAccount(user)).map(({ id }) => id),
+    );
+    return users.map((user) =>
+      mapUserAdmin({ ...user, guardianIds: guardians.get(user.id) ?? [], lockedEncryption: encrypted.has(user.id) }),
+    );
   }
 
   async create(auth: AuthDto, dto: UserAdminCreateDto): Promise<UserAdminResponseDto> {
-    const { notify, passwordLink, ...userDto } = dto;
+    const { notify, passwordLink, guardianIds, accountKind = AccountKind.Standard, accessEndsAt, ...userDto } = dto;
+    // FL-814: a child needs adult guardians, and only a child has them
+    const guardians =
+      accountKind === AccountKind.Child ? await this.requireAdultGuardians(guardianIds ?? []) : guardianIds;
+    if (accountKind !== AccountKind.Child && guardians?.length) {
+      throw new BadRequestException(ONLY_CHILD_GUARDIANS);
+    }
     const config = await this.getConfig({ withCache: false });
     // FL-538: with a link they choose their own password, so none is set here (and none is emailed)
     if (passwordLink && !userDto.email) {
@@ -131,15 +149,25 @@ export class UserAdminService extends BaseService {
 
     // FL-516: an account added without a space of its own starts with "Space for new people"
     const newUserStorageQuota = config.user.newUserStorageQuota ?? null;
+    const isGuest = accountKind === AccountKind.Guest;
     const user = await this.createUser({
       ...userDto,
+      accountKind,
+      accessEndsAt: accessEndsAt ?? null,
+      // FL-814: a guest starts with uploads paused and no space, until an administrator gives them some
+      ...(isGuest ? { uploadsPaused: true } : {}),
       quotaSizeInBytes:
         userDto.quotaSizeInBytes === undefined
-          ? newUserStorageQuota === null
-            ? null
-            : newUserStorageQuota * DecimalSize.GB
+          ? isGuest
+            ? 0
+            : newUserStorageQuota === null
+              ? null
+              : newUserStorageQuota * DecimalSize.GB
           : userDto.quotaSizeInBytes,
     });
+    if (accountKind === AccountKind.Child) {
+      await this.changeGuardians(user, guardians ?? []);
+    }
 
     const events = [accountEvent(auth, user, AdminAuditAction.AccountCreated)];
     if (linkBase === undefined) {
@@ -227,8 +255,20 @@ export class UserAdminService extends BaseService {
     return this.mapAdmin(user);
   }
 
-  async update(auth: AuthDto, id: string, dto: UserAdminUpdateDto): Promise<UserAdminResponseDto> {
+  async update(auth: AuthDto, id: string, updateDto: UserAdminUpdateDto): Promise<UserAdminResponseDto> {
+    const { guardianIds, ...dto } = updateDto;
     const user = await this.findOrFail(id, {});
+
+    // FL-814: a child keeps at least one adult guardian; only a child has guardians
+    const accountKind = dto.accountKind ?? user.accountKind;
+    let guardians: string[] | undefined;
+    if (accountKind === AccountKind.Child) {
+      if (guardianIds !== undefined || user.accountKind !== AccountKind.Child) {
+        guardians = await this.requireAdultGuardians(guardianIds ?? (await this.userRepository.getGuardianIds(id)), id);
+      }
+    } else if (guardianIds?.length) {
+      throw new BadRequestException(ONLY_CHILD_GUARDIANS);
+    }
 
     if (dto.isAdmin !== undefined && dto.isAdmin !== auth.user.isAdmin && auth.user.id === id) {
       throw new BadRequestException('Admin status can only be changed by another admin');
@@ -294,6 +334,18 @@ export class UserAdminService extends BaseService {
 
     const updatedUser = await this.userRepository.update(id, { ...dto, updatedAt: new Date() });
 
+    if (guardians) {
+      await this.changeGuardians(updatedUser, guardians);
+    } else if (user.accountKind === AccountKind.Child && accountKind !== AccountKind.Child) {
+      // no longer a child: guardians are gone, and sharing with them is an ordinary partnership they can end
+      await this.userRepository.setGuardians(id, []);
+    }
+
+    // FL-814: an end date already passed signs the account out now, not at the next nightly check
+    if (dto.accessEndsAt && accessHasEnded({ accessEndsAt: dto.accessEndsAt })) {
+      await this.endSessions(id);
+    }
+
     /*
      * FL-76: setting, changing or clearing a PIN has to drop the elevated state of that
      * account's existing sessions, the same way `AuthService.resetPinCode` does for the
@@ -313,6 +365,71 @@ export class UserAdminService extends BaseService {
     await this.recordAdminEvents(this.getUpdateEvents(auth, user, updatedUser, dto));
 
     return this.mapAdmin(updatedUser);
+  }
+
+  /**
+   * FL-814: the guardians a child account is given: at least one, each an adult (not a child account) other than
+   * the child, existing and not removed.
+   */
+  private async requireAdultGuardians(guardianIds: string[], childId?: string): Promise<string[]> {
+    const ids = [...new Set(guardianIds)];
+    if (ids.length === 0) {
+      throw new BadRequestException('A child account needs at least one adult guardian');
+    }
+    for (const guardianId of ids) {
+      const guardian = guardianId === childId ? undefined : await this.userRepository.get(guardianId, {});
+      if (!guardian || guardian.deletedAt) {
+        throw new BadRequestException('A guardian must be another person on this server');
+      }
+      if (isChildAccount(guardian)) {
+        throw new BadRequestException('A guardian must be an adult, not a child account');
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * FL-814: make these the child's guardians. A new guardian becomes the child's partner (child → guardian, all of
+   * the child's library), through the same path as partner sharing, so they receive copies of the child's photos;
+   * a removed guardian's sharing stops and they keep the copies they have.
+   */
+  private async changeGuardians(child: { id: string; name: string }, guardianIds: string[]) {
+    const { added, removed } = await this.userRepository.setGuardians(child.id, guardianIds);
+    for (const sharedWithId of added) {
+      const partnerId = { sharedById: child.id, sharedWithId };
+      if (await this.partnerRepository.get(partnerId)) {
+        // an existing partnership now sends everything
+        await this.partnerRepository.setScope(partnerId, null);
+      } else {
+        await this.partnerRepository.create(partnerId);
+      }
+      await startPartnerBackfill(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        child.id,
+        sharedWithId,
+      );
+      await this.lockedEncryption.onPartnershipStarted(child.id, sharedWithId);
+    }
+    for (const sharedWithId of removed) {
+      const partnerId = { sharedById: child.id, sharedWithId };
+      if (!(await this.partnerRepository.get(partnerId))) {
+        continue;
+      }
+      await this.partnerRepository.remove(partnerId);
+      await stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, child.id, sharedWithId);
+      await this.lockedEncryption.onPartnershipEnded(child.id, sharedWithId);
+      for (const userId of [sharedWithId, child.id]) {
+        this.websocketRepository.clientSend('PartnerRevokeV1', userId, partnerId);
+      }
+    }
+  }
+
+  /** FL-814: sign an account out everywhere (its access ended). */
+  private async endSessions(userId: string) {
+    const deletedIds = await this.sessionRepository.invalidateAll({ userId });
+    for (const sessionId of deletedIds) {
+      await this.eventRepository.emit('SessionDelete', { sessionId });
+    }
   }
 
   /**
@@ -344,6 +461,17 @@ export class UserAdminService extends BaseService {
 
     if (dto.quotaSizeInBytes !== undefined && after.quotaSizeInBytes !== before.quotaSizeInBytes) {
       add(AdminAuditAction.QuotaChanged, after.quotaSizeInBytes === null ? null : String(after.quotaSizeInBytes));
+    }
+
+    // FL-814: recorded as account changes, so the API gains no new action values
+    if (dto.accountKind !== undefined && after.accountKind !== before.accountKind) {
+      add(AdminAuditAction.AccountUpdated, `account-kind-${after.accountKind}`);
+    }
+    if (
+      dto.accessEndsAt !== undefined &&
+      (after.accessEndsAt?.valueOf() ?? null) !== (before.accessEndsAt?.valueOf() ?? null)
+    ) {
+      add(AdminAuditAction.AccountUpdated, after.accessEndsAt ? 'access-end-set' : 'access-end-removed');
     }
 
     if (dto.uploadsPaused !== undefined && after.uploadsPaused !== before.uploadsPaused) {

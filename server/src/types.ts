@@ -706,6 +706,7 @@ export type JobItem =
 
   // User
   | { name: JobName.UserDeleteCheck; data?: IBaseJob }
+  | { name: JobName.UserAccessEnd; data?: IBaseJob }
   | { name: JobName.UserDelete; data: IEntityJob }
   | { name: JobName.UserSyncUsage; data?: IBaseJob }
 

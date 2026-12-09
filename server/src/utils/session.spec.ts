@@ -30,6 +30,20 @@ describe('shared session issuance for imported accounts', () => {
     expect(crypto.randomBytesAsText).not.toHaveBeenCalled();
     expect(session.create).not.toHaveBeenCalled();
   });
+  it('refuses an account whose access ended before creating any session (FL-814)', async () => {
+    const { deps, session } = setup();
+    const user = UserFactory.create({ accountKind: 'guest', accessEndsAt: new Date(Date.now() - 1000) });
+    await expect(createSession(deps, user, details, { methods: [], source: 'local' })).rejects.toThrow(
+      'Your access to this server has ended. Ask an administrator to extend it.',
+    );
+    expect(session.create).not.toHaveBeenCalled();
+  });
+  it('signs in an account whose end date is still ahead (FL-814)', async () => {
+    const { deps, session } = setup();
+    const user = UserFactory.create({ accountKind: 'guest', accessEndsAt: new Date(Date.now() + 60_000) });
+    await createSession(deps, user, details, { methods: [], source: 'local' });
+    expect(session.create).toHaveBeenCalled();
+  });
   it('preserves ordinary password-bound session issuance', async () => {
     const { deps, session } = setup();
     const user = UserFactory.create();

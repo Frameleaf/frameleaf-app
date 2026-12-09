@@ -49,13 +49,18 @@ select
           "user"."isAdmin",
           "user"."quotaUsageInBytes",
           "user"."quotaSizeInBytes",
-          "user"."uploadsPaused"
+          "user"."uploadsPaused",
+          "user"."accountKind"
         from
           "user"
         where
           "user"."id" = "session"."userId"
           and "user"."deletedAt" is null
           and "user"."importClaimPending" = $1
+          and (
+            "user"."accessEndsAt" is null
+            or "user"."accessEndsAt" > now()
+          )
       ) as obj
   ) as "user",
   (

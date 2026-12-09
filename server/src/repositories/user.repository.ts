@@ -12,6 +12,7 @@ import { canRedeemImportedAccountClaim } from 'src/library-import/account-claim-
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { UTILITY_ACTIVITY_RETENTION_DAYS } from 'src/repositories/trash.repository.js';
 import { DB } from 'src/schema/index.js';
+import { UserGuardianTables } from 'src/schema/tables/user-guardian.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 import { cloudProcessingOptOuts } from 'src/utils/cloud-processing-choice.js';
 import { bestPhotoRank, getBestPhotoScoreTable } from 'src/utils/cover-references.js';
@@ -718,6 +719,94 @@ export class UserRepository {
       .where('user.deletedAt', 'is', null)
       .executeTakeFirst();
   }
+  /** FL-814: the guardian table, kept out of the shared `DB` type (TS2590). */
+  private guardianDb() {
+    return this.db.withTables<UserGuardianTables>();
+  }
+
+  /** FL-814: a child's guardians, oldest first. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getGuardianIds(childId: string): Promise<string[]> {
+    const rows = await this.guardianDb()
+      .selectFrom('user_guardian')
+      .select('guardianId')
+      .where('childId', '=', childId)
+      .orderBy('createdAt')
+      .orderBy('guardianId')
+      .execute();
+    return rows.map(({ guardianId }) => guardianId);
+  }
+
+  /** FL-814: the guardians of several children at once, for a list of accounts. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  async getGuardianIdsByChild(childIds: string[]): Promise<Map<string, string[]>> {
+    const map = new Map<string, string[]>();
+    if (childIds.length === 0) {
+      return map;
+    }
+    const rows = await this.guardianDb()
+      .selectFrom('user_guardian')
+      .select(['childId', 'guardianId'])
+      .where('childId', 'in', childIds)
+      .orderBy('createdAt')
+      .orderBy('guardianId')
+      .execute();
+    for (const { childId, guardianId } of rows) {
+      map.set(childId, [...(map.get(childId) ?? []), guardianId]);
+    }
+    return map;
+  }
+
+  /** FL-814: whether `guardianId` is one of the child's guardians. */
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
+  async isGuardian(guardianId: string, childId: string): Promise<boolean> {
+    const row = await this.guardianDb()
+      .selectFrom('user_guardian')
+      .select('childId')
+      .where('childId', '=', childId)
+      .where('guardianId', '=', guardianId)
+      .executeTakeFirst();
+    return !!row;
+  }
+
+  /** FL-814: make these the child's guardians; returns who was added and who was removed. */
+  async setGuardians(childId: string, guardianIds: string[]): Promise<{ added: string[]; removed: string[] }> {
+    const wanted = [...new Set(guardianIds)];
+    return this.db.transaction().execute(async (trx) => {
+      const db = trx.withTables<UserGuardianTables>();
+      const current = (
+        await db.selectFrom('user_guardian').select('guardianId').where('childId', '=', childId).forUpdate().execute()
+      ).map(({ guardianId }) => guardianId);
+      const added = wanted.filter((id) => !current.includes(id));
+      const removed = current.filter((id) => !wanted.includes(id));
+      if (removed.length > 0) {
+        await db
+          .deleteFrom('user_guardian')
+          .where('childId', '=', childId)
+          .where('guardianId', 'in', removed)
+          .execute();
+      }
+      if (added.length > 0) {
+        await db
+          .insertInto('user_guardian')
+          .values(added.map((guardianId) => ({ childId, guardianId })))
+          .execute();
+      }
+      return { added, removed };
+    });
+  }
+
+  /** FL-814: accounts whose access ended by `now`, not removed. */
+  @GenerateSql({ params: [new Date('2027-01-01')] })
+  getAccessEnded(now: Date) {
+    return this.db
+      .selectFrom('user')
+      .select(['id', 'name'])
+      .where('accessEndsAt', '<=', now)
+      .where('deletedAt', 'is', null)
+      .execute();
+  }
+
   @GenerateSql({ params: [DateTime.now().minus({ years: 1 })] })
   getDeletedAfter(target: DateTime) {
     return this.db.selectFrom('user').select(['id']).where('user.deletedAt', '<', target.toJSDate()).execute();

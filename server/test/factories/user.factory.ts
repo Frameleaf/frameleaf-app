@@ -44,6 +44,8 @@ export class UserFactory {
       passwordLinkHash: null,
       passwordLinkExpiresAt: null,
       username: null,
+      accountKind: 'standard',
+      accessEndsAt: null,
       ...dto,
     });
   }
