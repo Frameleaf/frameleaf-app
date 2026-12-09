@@ -81,7 +81,13 @@ const FeedUnseenCountSchema = z
   })
   .meta({ id: 'FeedUnseenCountResponseDto' });
 
-const ReactionEmojiSchema = z.enum(REACTION_EMOJI).describe('One of the six reaction emoji');
+// a plain string in the API (an enum of emoji makes no valid SDK member names), checked against the six here
+const ReactionEmojiSchema = z
+  .string()
+  .refine((value) => (REACTION_EMOJI as readonly string[]).includes(value), {
+    error: `Expected one of ${REACTION_EMOJI.join(' ')}`,
+  })
+  .describe(`One of the six reaction emoji: ${REACTION_EMOJI.join(' ')}`);
 
 const AssetReactionUpsertSchema = z
   .object({

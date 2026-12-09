@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { AssetReactionUpsertDto } from 'src/dtos/feed.dto.js';
 import { AlbumKind } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { FeedRepository, FeedRow } from 'src/repositories/feed.repository.js';
@@ -22,6 +23,9 @@ const row = (overrides: Partial<FeedRow> = {}): FeedRow => ({
   ...overrides,
 });
 
+const snapshot = new Date('2026-12-02T00:00:00.000Z');
+const cursorOf = (text: string) => Buffer.from(text).toString('base64url');
+
 describe(FeedService.name, () => {
   const feed = automock(FeedRepository, { args: [{}] });
   const mocks = getMocks();
@@ -31,6 +35,7 @@ describe(FeedService.name, () => {
   beforeEach(() => {
     feed.resetAllMocks();
     feed.getPage.mockResolvedValue([]);
+    feed.now.mockResolvedValue(snapshot);
     feed.countSince.mockResolvedValue(0);
     feed.getSeenAt.mockResolvedValue(undefined);
     feed.setSeenAt.mockResolvedValue();
@@ -48,12 +53,25 @@ describe(FeedService.name, () => {
 
   describe('cursor', () => {
     it('round-trips a cursor', () => {
-      const cursor = { createdAt: new Date('2026-12-01T10:00:00.123Z'), id: 'space:x:y:2026-12-01' };
+      const cursor = { createdAt: new Date('2026-12-01T10:00:00.123Z'), snapshot, id: 'space:x:y:2026-12-01' };
       expect(decodeFeedCursor(encodeFeedCursor(cursor))).toEqual(cursor);
     });
 
     it('refuses a cursor it did not make', () => {
       expect(() => decodeFeedCursor('not-a-cursor')).toThrow(BadRequestException);
+    });
+
+    it('refuses times the database cannot store and ids with a NUL byte', () => {
+      const ok = '2026-12-01T10:00:00.000Z';
+      const tooOld = '-271821-04-20T00:00:00.000Z';
+      expect(() => decodeFeedCursor(cursorOf(`${tooOld}|${ok}|a`))).toThrow(BadRequestException);
+      expect(() => decodeFeedCursor(cursorOf(`${ok}|${tooOld}|a`))).toThrow(BadRequestException);
+      expect(() => decodeFeedCursor(cursorOf(`${ok}|${ok}|a\0b`))).toThrow(BadRequestException);
+      expect(decodeFeedCursor(cursorOf(`${ok}|${ok}|a`))).toEqual({
+        createdAt: new Date(ok),
+        snapshot: new Date(ok),
+        id: 'a',
+      });
     });
   });
 
@@ -90,13 +108,20 @@ describe(FeedService.name, () => {
 
       const { items, nextCursor } = await sut.getFeed(auth, { take: 2 });
 
-      expect(feed.getPage).toHaveBeenCalledWith(auth.user.id, expect.any(Object), { before: undefined, take: 3 });
+      expect(feed.getPage).toHaveBeenCalledWith(auth.user.id, expect.any(Object), {
+        before: undefined,
+        snapshot,
+        take: 3,
+      });
       expect(items.map(({ id }) => id)).toEqual(['a', 'b']);
-      expect(decodeFeedCursor(nextCursor!)).toEqual({ createdAt: rows[1].createdAt, id: 'b' });
+      expect(decodeFeedCursor(nextCursor!)).toEqual({ createdAt: rows[1].createdAt, id: 'b', snapshot });
 
+      // a later page keeps the first page's snapshot, whatever the clock says now
+      feed.now.mockResolvedValue(new Date('2027-01-01T00:00:00.000Z'));
       await sut.getFeed(auth, { take: 2, before: nextCursor! });
       expect(feed.getPage).toHaveBeenLastCalledWith(auth.user.id, expect.any(Object), {
-        before: { createdAt: rows[1].createdAt, id: 'b' },
+        before: { createdAt: rows[1].createdAt, id: 'b', snapshot },
+        snapshot,
         take: 3,
       });
     });
@@ -126,6 +151,11 @@ describe(FeedService.name, () => {
       expect(stored.getTime()).toBeLessThanOrEqual(Date.now());
     });
 
+    it('refuses a moment the database cannot store', async () => {
+      await expect(sut.markSeen(auth, { seenAt: '-271821-04-20T00:00:00.000Z' })).rejects.toThrow(BadRequestException);
+      expect(feed.setSeenAt).not.toHaveBeenCalled();
+    });
+
     it('stores the given moment', async () => {
       await sut.markSeen(auth, { seenAt: '2026-12-01T00:00:00.000Z' });
       expect(feed.setSeenAt).toHaveBeenCalledWith(auth.user.id, new Date('2026-12-01T00:00:00.000Z'));
@@ -133,6 +163,11 @@ describe(FeedService.name, () => {
   });
 
   describe('reactions', () => {
+    it('takes the emoji as a plain string, checked against the six', () => {
+      expect(AssetReactionUpsertDto.schema.safeParse({ emoji: '🎉' }).success).toBe(true);
+      expect(AssetReactionUpsertDto.schema.safeParse({ emoji: '💩' }).success).toBe(false);
+    });
+
     it('needs read access to the album', async () => {
       await expect(sut.upsertReaction(auth, 'asset-id', { emoji: '❤️', albumId: 'album-id' })).rejects.toThrow(
         BadRequestException,

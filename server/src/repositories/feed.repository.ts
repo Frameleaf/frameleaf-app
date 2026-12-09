@@ -14,7 +14,8 @@ export const FEED_ASSET_ID_LIMIT = 50;
 /** The unseen badge counts no further than this. */
 export const FEED_UNSEEN_LIMIT = 100;
 
-export type FeedCursor = { createdAt: Date; id: string };
+/** The last item shown, and when the traversal's first page was read (`snapshot`). */
+export type FeedCursor = { createdAt: Date; id: string; snapshot: Date };
 
 export type FeedRow = {
   id: string;
@@ -60,10 +61,10 @@ export class FeedRepository {
   async getPage(
     viewerId: string,
     options: HiddenContentQueryOptions,
-    { before, take }: { before?: FeedCursor; take: number },
+    { before, snapshot, take }: { before?: Pick<FeedCursor, 'createdAt' | 'id'>; snapshot: Date; take: number },
   ): Promise<FeedRow[]> {
     const { rows } = await sql<FeedRow>`
-      ${this.feedSql(viewerId, options)}
+      ${this.feedSql(viewerId, options, snapshot)}
       select feed.id, feed.kind, feed."actorId", actor.name as "actorName", feed."albumId",
         album."albumName" as "albumName", album.kind as "albumKind", feed."assetIds", feed.count, feed."createdAt",
         feed.comment, feed.emoji
@@ -86,6 +87,12 @@ export class FeedRepository {
       ) unseen
     `.execute(this.db);
     return rows[0]?.count ?? 0;
+  }
+
+  /** The database's own clock, to the millisecond, for a first page's snapshot. */
+  async now(): Promise<Date> {
+    const { rows } = await sql<{ now: Date }>`select date_trunc('milliseconds', now()) as now`.execute(this.db);
+    return rows[0].now;
   }
 
   async getSeenAt(userId: string): Promise<Date | undefined> {
@@ -187,8 +194,15 @@ export class FeedRepository {
     })`;
   }
 
-  private feedSql(viewerId: string, options: HiddenContentQueryOptions) {
+  /**
+   * `snapshot` is when the first page was read: every page of one traversal counts only source rows from
+   * before it, so activity arriving meanwhile cannot move a group the caller has not reached yet past the
+   * cursor. It shows on the next first page instead.
+   */
+  private feedSql(viewerId: string, options: HiddenContentQueryOptions, snapshot?: Date) {
     const viewer = sql`${viewerId}::uuid`;
+    const upTo = (column: RawBuilder<unknown>) =>
+      snapshot ? sql`and ${ms(column)} <= ${snapshot}::timestamptz` : sql``;
     const visible = this.visible('asset', options);
     const assetIds = (order: RawBuilder<unknown>) =>
       sql`(array_agg(asset.id order by ${order}))[1:${sql.lit(FEED_ASSET_ID_LIMIT)}]`;
@@ -214,27 +228,33 @@ export class FeedRepository {
         where ma.kind <> ${SPACE} and asset."ownerId" <> ${viewer}
           and exists (select 1 from album_user owner_member
             where owner_member."albumId" = aa."albumId" and owner_member."userId" = asset."ownerId")
-          and ${visible}
+          and ${visible} ${upTo(sql`aa."createdAt"`)}
         group by aa."albumId", asset."ownerId", ${utcDay(sql`aa."createdAt"`)}
 
         union all
 
-        -- items another member added to a shared space and still in it, grouped per person, space and day
+        -- items another member added to a shared space and still in it, grouped per person, space and day; an
+        -- item added more than once that day counts once, at its latest addition
         select ${sql.lit(FeedItemKind.AssetsAdded)}::text,
-          'space:' || event."albumId" || ':' || event."actorId" || ':' || ${utcDay(sql`event."createdAt"`)},
-          event."actorId", event."albumId",
-          ${assetIds(sql`event."createdAt" desc, asset.id desc`)},
-          count(distinct asset.id)::int, max(${ms(sql`event."createdAt"`)}), null::text, null::text
-        from member_album ma
-        inner join shared_space_event event on event."albumId" = ma."albumId"
-        cross join lateral (select distinct added.id from unnest(event."assetIds") as added(id)) added
-        inner join asset on asset.id = added.id
-        where ma.kind = ${SPACE} and event.type = ${sql.lit(SharedSpaceEventType.AssetsAdded)}
-          and event."actorId" is not null and event."actorId" <> ${viewer}
-          and exists (select 1 from album_asset in_space
-            where in_space."albumId" = event."albumId" and in_space."assetId" = asset.id)
+          'space:' || added."albumId" || ':' || added."actorId" || ':' || added.day,
+          added."actorId", added."albumId",
+          ${assetIds(sql`added."addedAt" desc, asset.id desc`)},
+          count(*)::int, max(added."addedAt"), null::text, null::text
+        from (
+          select event."albumId", event."actorId", ${utcDay(sql`event."createdAt"`)} as day, item.id as "assetId",
+            max(${ms(sql`event."createdAt"`)}) as "addedAt"
+          from member_album ma
+          inner join shared_space_event event on event."albumId" = ma."albumId"
+          cross join lateral unnest(event."assetIds") as item(id)
+          where ma.kind = ${SPACE} and event.type = ${sql.lit(SharedSpaceEventType.AssetsAdded)}
+            and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo(sql`event."createdAt"`)}
+          group by event."albumId", event."actorId", ${utcDay(sql`event."createdAt"`)}, item.id
+        ) added
+        inner join asset on asset.id = added."assetId"
+        where exists (select 1 from album_asset in_space
+            where in_space."albumId" = added."albumId" and in_space."assetId" = asset.id)
           and ${visible}
-        group by event."albumId", event."actorId", ${utcDay(sql`event."createdAt"`)}
+        group by added."albumId", added."actorId", added.day
 
         union all
 
@@ -247,6 +267,7 @@ export class FeedRepository {
         from asset_origin origin
         inner join asset on asset.id = origin."assetId" and asset."ownerId" = ${viewer}
         where origin."ownerId" = ${viewer} and origin."partnerSharedById" <> ${viewer} and ${visible}
+          ${upTo(sql`origin."createdAt"`)}
         group by origin."partnerSharedById", ${utcDay(sql`origin."createdAt"`)}
 
         union all
@@ -261,7 +282,7 @@ export class FeedRepository {
         inner join activity on activity."albumId" = ma."albumId"
         left join asset on asset.id = activity."assetId"
         where ma.kind <> ${SPACE} and activity."userId" is not null and activity."userId" <> ${viewer}
-          and (activity."assetId" is null or ${visible})
+          and (activity."assetId" is null or ${visible}) ${upTo(sql`activity."createdAt"`)}
 
         union all
 
@@ -277,7 +298,7 @@ export class FeedRepository {
         left join asset on asset.id = activity."assetId"
         where ma.kind = ${SPACE}
           and event.type in (${sql.lit(SharedSpaceEventType.Comment)}, ${sql.lit(SharedSpaceEventType.Reply)}, ${sql.lit(SharedSpaceEventType.Like)})
-          and event."actorId" is not null and event."actorId" <> ${viewer}
+          and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo(sql`event."createdAt"`)}
           and (activity."assetId" is null or (${visible} and exists (select 1 from album_asset in_space
             where in_space."albumId" = event."albumId" and in_space."assetId" = asset.id)))
 
@@ -290,7 +311,7 @@ export class FeedRepository {
         from asset_reaction r
         inner join asset on asset.id = r."assetId"
         left join member_album ma on ma."albumId" = r."albumId"
-        where r."userId" <> ${viewer} and ${visible}
+        where r."userId" <> ${viewer} and ${visible} ${upTo(sql`r."createdAt"`)}
           and (
             (ma."albumId" is not null
               and exists (select 1 from album_user au where au."albumId" = r."albumId" and au."userId" = r."userId")

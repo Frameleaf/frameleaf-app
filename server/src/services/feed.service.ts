@@ -29,18 +29,28 @@ export const feedViewerOptions = (auth: AuthDto): HiddenContentQueryOptions =>
     ? { hiddenContent: { ...auth.hiddenContent, includeNsfw: true }, ...getOthersRulesQueryOptions(auth) }
     : { excludeNsfw: true, ...getOthersRulesQueryOptions(auth) };
 
-export const encodeFeedCursor = ({ createdAt, id }: FeedCursor) =>
-  Buffer.from(`${createdAt.toISOString()}|${id}`).toString('base64url');
+/** The earliest instant Postgres `timestamptz` stores (4713 BC); JS dates end before its upper limit. */
+const MIN_STORABLE_TIME = Date.UTC(-4712, 10, 24);
+
+/** A client-supplied time the database can store, or undefined. */
+const storableTime = (value: string): Date | undefined => {
+  const date = new Date(value);
+  const time = date.getTime();
+  return Number.isNaN(time) || time < MIN_STORABLE_TIME ? undefined : date;
+};
+
+export const encodeFeedCursor = ({ createdAt, snapshot, id }: FeedCursor) =>
+  Buffer.from(`${createdAt.toISOString()}|${snapshot.toISOString()}|${id}`).toString('base64url');
 
 export const decodeFeedCursor = (cursor: string): FeedCursor => {
-  const decoded = Buffer.from(cursor, 'base64url').toString();
-  const separator = decoded.indexOf('|');
-  const createdAt = new Date(decoded.slice(0, separator));
-  const id = decoded.slice(separator + 1);
-  if (separator === -1 || Number.isNaN(createdAt.getTime()) || !id) {
+  const [createdAtText, snapshotText, ...rest] = Buffer.from(cursor, 'base64url').toString().split('|');
+  const id = rest.join('|');
+  const createdAt = storableTime(createdAtText ?? '');
+  const snapshot = storableTime(snapshotText ?? '');
+  if (!createdAt || !snapshot || !id || id.includes('\0')) {
     throw new BadRequestException('Invalid feed cursor');
   }
-  return { createdAt, id };
+  return { createdAt, snapshot, id };
 };
 
 /**
@@ -58,12 +68,15 @@ export class FeedService {
   async getFeed(auth: AuthDto, dto: FeedSearchDto): Promise<FeedPageResponseDto> {
     const take = dto.take ?? DEFAULT_TAKE;
     const before = dto.before ? decodeFeedCursor(dto.before) : undefined;
-    const rows = await this.feed.getPage(auth.user.id, feedViewerOptions(auth), { before, take: take + 1 });
+    // every page of one traversal reads the feed as it was when the first page was read
+    const snapshot = before?.snapshot ?? (await this.feed.now());
+    const rows = await this.feed.getPage(auth.user.id, feedViewerOptions(auth), { before, snapshot, take: take + 1 });
     const page = rows.slice(0, take);
     const last = page.at(-1);
     return {
       items: page.map((row) => this.map(row)),
-      nextCursor: rows.length > take && last ? encodeFeedCursor(last) : null,
+      nextCursor:
+        rows.length > take && last ? encodeFeedCursor({ createdAt: last.createdAt, id: last.id, snapshot }) : null,
     };
   }
 
@@ -74,8 +87,8 @@ export class FeedService {
 
   async markSeen(auth: AuthDto, dto: FeedSeenDto): Promise<void> {
     const now = new Date();
-    const seenAt = dto.seenAt ? new Date(dto.seenAt) : now;
-    if (Number.isNaN(seenAt.getTime())) {
+    const seenAt = dto.seenAt ? storableTime(dto.seenAt) : now;
+    if (!seenAt) {
       throw new BadRequestException('Invalid seenAt');
     }
     // a clock ahead of the server's never hides items still to come

@@ -300,4 +300,73 @@ describe('FeedService (medium)', () => {
     await sut.markSeen(auth, { seenAt: new Date(base - 3_600_000).toISOString() });
     await expect(sut.getUnseenCount(auth)).resolves.toEqual({ count: 4 });
   });
+
+  it('keeps an unread group on later pages when it grows during the traversal', async () => {
+    const { ctx, sut, me, sam } = await setup();
+    const now = Date.now();
+    const { asset: first } = await ctx.newAsset({ ownerId: sam.id });
+    const { album } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Trip' });
+    await ctx.newAlbumUser({ albumId: album.id, userId: me.id, role: AlbumUserRole.Viewer });
+    await ctx.newAlbumAsset({ albumId: album.id, assetId: first.id });
+    await database
+      .updateTable('album_asset')
+      .set({ createdAt: new Date(now - 600_000) })
+      .where('albumId', '=', album.id)
+      .execute();
+    await database
+      .insertInto('activity')
+      .values([
+        { albumId: album.id, userId: sam.id, comment: 'older', createdAt: new Date(now - 300_000) },
+        { albumId: album.id, userId: sam.id, comment: 'newer', createdAt: new Date(now - 60_000) },
+      ])
+      .execute();
+
+    const auth = authOf(me.id);
+    const firstPage = await sut.getFeed(auth, { take: 1 });
+    expect(firstPage.items.map(({ comment }) => comment)).toEqual(['newer']);
+
+    // Sam adds to the same album now: the group's latest change moves past the cursor
+    const { asset: late } = await ctx.newAsset({ ownerId: sam.id });
+    await ctx.newAlbumAsset({ albumId: album.id, assetId: late.id });
+
+    const rest = await sut.getFeed(auth, { take: 10, before: firstPage.nextCursor! });
+    expect(rest.items.map(({ kind }) => kind)).toEqual(['comment', 'assets_added']);
+    expect(rest.items[1]).toMatchObject({ assetIds: [first.id], count: 1 });
+
+    // a new first page shows it
+    const fresh = await sut.getFeed(auth, {});
+    expect(fresh.items[0]).toMatchObject({ kind: 'assets_added' });
+    expect(fresh.items[0].assetIds).toContain(late.id);
+  });
+
+  it('counts an item added to a space twice in one day once', async () => {
+    const { ctx, sut, me, sam } = await setup();
+    const { album: space } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Family', kind: AlbumKind.Space });
+    await ctx.newAlbumUser({ albumId: space.id, userId: me.id, role: AlbumUserRole.Editor });
+    const { asset: a } = await ctx.newAsset({ ownerId: sam.id });
+    const { asset: b } = await ctx.newAsset({ ownerId: sam.id });
+    await ctx.newAlbumAsset({ albumId: space.id, assetId: a.id });
+    await ctx.newAlbumAsset({ albumId: space.id, assetId: b.id });
+    const day = Date.parse('2026-12-01T08:00:00.000Z');
+    await spaceEvent({
+      albumId: space.id,
+      actorId: sam.id,
+      type: SharedSpaceEventType.AssetsAdded,
+      assetIds: [a.id],
+      createdAt: new Date(day),
+    });
+    await spaceEvent({
+      albumId: space.id,
+      actorId: sam.id,
+      type: SharedSpaceEventType.AssetsAdded,
+      assetIds: [a.id, b.id],
+      createdAt: new Date(day + 3_600_000),
+    });
+
+    const { items } = await sut.getFeed(authOf(me.id), {});
+    expect(items).toHaveLength(1);
+    expect(items[0].count).toBe(2);
+    expect(items[0].assetIds.toSorted()).toEqual([a.id, b.id].toSorted());
+    expect(items[0].createdAt).toBe(new Date(day + 3_600_000).toISOString());
+  });
 });
