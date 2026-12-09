@@ -175,13 +175,16 @@ export class LegacyContactService extends BaseService {
         return;
       }
       const cancelled = await locked.cancelWaitingClaims(ownerId);
+      // the previous contact is no longer named: their unfinished releases end (owner decision 2026-12-09)
+      const revoked = await locked.revokeUnfinishedReleases(ownerId, contactId);
       await locked.setContact(ownerId, contactId, waitDays);
-      return { previous, cancelled };
+      return { previous, cancelled, revoked };
     });
     if (!change) {
       return this.get(auth);
     }
-    const { previous, cancelled } = change;
+    const { previous, cancelled, revoked } = change;
+    await this.lockedEncryption.onLegacyReleasesRevoked(ownerId, revoked);
     await this.notifyCancelled(cancelled, ownerId, auth.user.name);
 
     if (!previous || !sameId(previous.contactId, contactId)) {
@@ -193,10 +196,16 @@ export class LegacyContactService extends BaseService {
   /** Remove the legacy contact; a waiting claim is cancelled. */
   async remove(auth: AuthDto): Promise<void> {
     const ownerId = auth.user.id;
-    const { removed, cancelled } = await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => ({
-      cancelled: await locked.cancelWaitingClaims(ownerId),
-      removed: await locked.removeContact(ownerId),
-    }));
+    const { removed, cancelled, revoked } = await this.legacyContactRepository.withOwnerLock(
+      ownerId,
+      async (locked) => ({
+        cancelled: await locked.cancelWaitingClaims(ownerId),
+        // dropping the designation ends releases whose partnership was never recorded (owner decision 2026-12-09)
+        revoked: await locked.revokeUnfinishedReleases(ownerId),
+        removed: await locked.removeContact(ownerId),
+      }),
+    );
+    await this.lockedEncryption.onLegacyReleasesRevoked(ownerId, revoked);
     await this.notifyCancelled(cancelled, ownerId, auth.user.name);
     if (!removed) {
       throw new BadRequestException('You have no legacy contact');

@@ -85,6 +85,7 @@ describe(LegacyContactService.name, () => {
     legacy.markNotified.mockResolvedValue();
     legacy.markPartnerStarted.mockResolvedValue();
     legacy.reconcileClaimWrap.mockResolvedValue();
+    legacy.revokeUnfinishedReleases.mockResolvedValue([]);
     // the release re-reads its claim under the owner lock, by then released
     legacy.getClaim.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
     legacy.getDueReleases.mockResolvedValue([]);
@@ -186,6 +187,46 @@ describe(LegacyContactService.name, () => {
       expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
       expect(legacy.removeContact).toHaveBeenCalledWith(OWNER);
       expect(notifiedUsers()).toEqual([CONTACT]);
+    });
+
+    it('dropping the designation mid-release revokes it under the owner lock: the retry starts no partnership', async () => {
+      // a release stopped before its partnership was recorded
+      const claim = claimRow({ outcome: LegacyClaimOutcome.Released });
+      legacy.getDueReleases.mockResolvedValue([claim]);
+      legacy.getClaim.mockImplementation(() => Promise.resolve({ ...claim }));
+      legacy.revokeUnfinishedReleases.mockImplementation(() => {
+        claim.revokedAt = new Date() as never;
+        return Promise.resolve([CONTACT]);
+      });
+      const revoked = vi.spyOn(lockedEncryption, 'onLegacyReleasesRevoked');
+
+      await sut.remove(owner);
+      expect(legacy.withOwnerLock).toHaveBeenCalledWith(OWNER, expect.any(Function));
+      expect(legacy.revokeUnfinishedReleases).toHaveBeenCalledWith(OWNER);
+      expect(revoked).toHaveBeenCalledWith(OWNER, [CONTACT]);
+
+      await sut.handleLegacyClaimRelease();
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+      expect(mocks.partner.setScope).not.toHaveBeenCalled();
+      expect(legacy.markPartnerStarted).not.toHaveBeenCalled();
+    });
+
+    it('dropping the designation after a completed handover leaves it: no partner removed, no grant ended', async () => {
+      // the repository revokes only releases with no recorded partnership, so a completed one returns nothing
+      const revoked = vi.spyOn(lockedEncryption, 'onLegacyReleasesRevoked');
+
+      await sut.remove(owner);
+
+      expect(revoked).toHaveBeenCalledWith(OWNER, []);
+      expect(mocks.partner.remove).not.toHaveBeenCalled();
+    });
+
+    it('naming someone else revokes the previous contact’s unfinished releases, never the new one’s', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await sut.set(owner, { contactId: OTHER, waitDays: 14 });
+
+      expect(legacy.revokeUnfinishedReleases).toHaveBeenCalledWith(OWNER, OTHER);
     });
 
     it('says so when there is no contact', async () => {

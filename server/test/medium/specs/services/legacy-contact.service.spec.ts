@@ -338,6 +338,47 @@ describe(LegacyContactService.name, () => {
       });
     });
 
+    it('dropping the designation mid-release revokes it: the retry creates no partnership', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+      const auth = factory.auth({ user: { id: ownerId }, session: { hasElevatedPermission: true } });
+      await legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
+      // a run stopped after committing the release, before its partnership was recorded
+      await legacy.markReleased(claimId);
+
+      await sut.remove(auth);
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({
+        revokedAt: expect.any(Date),
+        lockedKeyWrap: null,
+        lockedKeyWrapOwnerKey: null,
+      });
+
+      await sut.handleLegacyClaimRelease();
+      await expect(
+        ctx.get(PartnerRepository).get({ sharedById: ownerId, sharedWithId: contactId }),
+      ).resolves.toBeUndefined();
+      expect((await legacy.getClaim(claimId))!.partnerStartedAt).toBeNull();
+    });
+
+    it('dropping the designation after a completed release leaves the partnership and its handover', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+      const auth = factory.auth({ user: { id: ownerId }, session: { hasElevatedPermission: true } });
+      await legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
+      await sut.handleLegacyClaimRelease();
+      expect((await legacy.getClaim(claimId))!.partnerStartedAt).not.toBeNull();
+
+      await sut.remove(auth);
+
+      await expect(
+        ctx.get(PartnerRepository).get({ sharedById: ownerId, sharedWithId: contactId }),
+      ).resolves.toBeDefined();
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({ revokedAt: null, lockedKeyWrap: wrap });
+      await expect(legacy.getReleasedWrapOwners(contactId)).resolves.toEqual([ownerId]);
+    });
+
     it('an owner unlock during a release waits for it, so the wrap reaches the claim', async () => {
       const services = setup();
       const { ctx, sut, legacy } = services;

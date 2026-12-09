@@ -221,6 +221,27 @@ export class LegacyContactRepository {
   }
 
   /**
+   * The owner dropped the designation (removed or replaced the contact): releases whose partnership was never
+   * recorded are revoked for good, with their wraps deleted, except those of `keepContactId` (still named).
+   * A completed handover (`partnerStartedAt` set) stays; only removing the partner ends it. Returns the
+   * contacts revoked. Run under the owner lock.
+   */
+  async revokeUnfinishedReleases(ownerId: string, keepContactId?: string): Promise<string[]> {
+    let query = this.db
+      .updateTable('legacy_claim')
+      .set((eb) => ({ revokedAt: eb.fn('now'), lockedKeyWrap: null, lockedKeyWrapOwnerKey: null }))
+      .where('ownerId', '=', ownerId)
+      .where('outcome', '=', LegacyClaimOutcome.Released)
+      .where('partnerStartedAt', 'is', null)
+      .where('revokedAt', 'is', null);
+    if (keepContactId) {
+      query = query.where('contactId', '!=', keepContactId);
+    }
+    const rows = await query.returning('contactId').execute();
+    return [...new Set(rows.map(({ contactId }) => contactId))];
+  }
+
+  /**
    * A wrap made after `markReleased` (the owner unlocked before the release's partnership existed) reaches the
    * claim: copied from the contact row while it is still this contact's and differs. Never for a revoked claim.
    */

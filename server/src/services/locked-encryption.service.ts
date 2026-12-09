@@ -686,6 +686,34 @@ export class LockedEncryptionService {
   }
 
   /**
+   * FL-833: releases to these contacts were revoked without the partnership ending (the owner dropped the
+   * designation before the release was recorded): any legacy grant one of them holds for the owner's key ends.
+   */
+  async onLegacyReleasesRevoked(ownerId: string, contactIds: string[]): Promise<void> {
+    if (contactIds.length === 0) {
+      return;
+    }
+    const ended = new Set(contactIds.map((id) => boundGrant(id)));
+    const drop = () => {
+      const grants = lockedKeys.grantsOf(ownerId);
+      if (grants.some((id) => ended.has(id))) {
+        lockedKeys.setGrants(
+          ownerId,
+          grants.filter((id) => !ended.has(id)),
+        );
+        this.publishHeld(ownerId);
+      }
+    };
+    drop();
+    try {
+      // again under the lock the handover grants under
+      await this.withKeyFileLock(ownerId, () => Promise.resolve(drop()));
+    } catch (error) {
+      this.logger.error(`Could not re-check the Locked grants of user ${ownerId}: ${(error as Error).name}`);
+    }
+  }
+
+  /**
    * FL-833: whether a release would also open the owner's encrypted Locked items for the contact: they
    * accepted, and either Locked encryption is off or the stored wrap is for both people's current key pairs.
    */

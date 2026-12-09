@@ -1413,6 +1413,21 @@ describe(LockedEncryptionService.name, () => {
           expect(lockedKeys.canRead(userId, userId)).toBe(true);
         }, 60_000);
 
+        it('a revoked unfinished release ends the legacy grant; a completed one (nothing revoked) keeps it', async () => {
+          await wrapAndRelease();
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(true);
+
+          // the designation is dropped after the handover completed: nothing revoked, the grant survives
+          await sut.onLegacyReleasesRevoked(userId, []);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(true);
+
+          // dropped mid-release: that contact's grant ends, the owner's key stays
+          await sut.onLegacyReleasesRevoked(userId, [partnerId]);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(false);
+          expect(lockedKeys.has(userId)).toBe(true);
+        }, 60_000);
+
         it("one contact's unreadable key file doesn't stop the wraps of the others", async () => {
           await wrapAndRelease();
           // the released claim needs a fresh wrap; the current contact's key file can't be read

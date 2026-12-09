@@ -540,6 +540,7 @@ export const getMocks = () => {
   mocks.legacyContact.getReleasedClaims.mockResolvedValue([]);
   mocks.legacyContact.withOwnerLock.mockImplementation((_ownerId, work) => work(mocks.legacyContact as never));
   mocks.legacyContact.revokeReleases.mockResolvedValue();
+  mocks.legacyContact.revokeUnfinishedReleases.mockResolvedValue([]);
   mocks.album.getICloudSharedAlbums.mockResolvedValue(new Map());
   mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
   mocks.smartAlbum.getHiddenAlbumIds.mockResolvedValue(new Set());
