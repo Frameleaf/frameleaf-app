@@ -318,6 +318,25 @@ describe(LegacyContactService.name, () => {
       await expect(sut.claim(contactAuth, OWNER)).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('a revoked release does not block a new claim: a fresh waiting claim starts with the current wait', async () => {
+      legacy.getContact.mockResolvedValue(contactRow({ waitDays: 21 }));
+      const revoked = claimRow({ outcome: LegacyClaimOutcome.Released, revokedAt: new Date() as never });
+      legacy.getLatestClaim.mockResolvedValue(revoked);
+      legacy.createClaim.mockImplementation((values) =>
+        Promise.resolve(claimRow({ id: 'new', releaseAt: values.releaseAt })),
+      );
+      const before = Date.now();
+
+      await expect(sut.claim(contactAuth, OWNER)).resolves.toMatchObject({ id: 'new' });
+
+      const { releaseAt } = legacy.createClaim.mock.calls[0][0];
+      expect(releaseAt.getTime() - before).toBeGreaterThanOrEqual(21 * DAY);
+      expect(releaseAt.getTime() - before).toBeLessThan(21 * DAY + 60_000);
+      // the old release is left as it is: still released, still revoked
+      expect(legacy.markReleased).not.toHaveBeenCalled();
+      expect(revoked.revokedAt).not.toBeNull();
+    });
+
     it('an administrator who is not the contact cannot claim (or release) an owner', async () => {
       legacy.getContact.mockResolvedValue(contactRow());
 

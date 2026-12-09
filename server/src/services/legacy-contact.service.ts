@@ -262,7 +262,8 @@ export class LegacyContactService extends BaseService {
         throw new BadRequestException('Accept being their legacy contact first');
       }
       const latest = await locked.getLatestClaim(ownerId, contactId);
-      if (latest?.outcome === LegacyClaimOutcome.Released) {
+      // a revoked release grants nothing: a fresh claim starts with the current wait, the old one stays revoked
+      if (latest?.outcome === LegacyClaimOutcome.Released && !latest.revokedAt) {
         throw new BadRequestException('You already have access to this library');
       }
       if (latest?.outcome === LegacyClaimOutcome.Waiting) {

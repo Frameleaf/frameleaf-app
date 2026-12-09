@@ -119,6 +119,14 @@ const unreadableKeyFile = () =>
   );
 
 /**
+ * FL-833: owner keys a legacy handover opened, with the contacts it opened them for. Owner decision 2026-12-09:
+ * such a key closes when its last contact locks (or their grant ends), unless the owner has opened their key
+ * themselves since (any other load clears the entry); a key the owner opened stays as it is. Module-level, like
+ * the holder it shadows.
+ */
+const handoverOpened = new Map<string, Set<string>>();
+
+/**
  * FL-721: the person's Locked encryption settings (spec §7, §10) and the PIN hooks `AuthService`,
  * `UserAdminService` and `SessionService` call.
  *
@@ -665,6 +673,7 @@ export class LockedEncryptionService {
     };
     // at once, then again under the lock `unlockPartner` grants under (I4)
     dropGrant();
+    this.endHandover(ownerId, partnerId);
     try {
       await this.withKeyFileLock(ownerId, () => Promise.resolve(dropGrant()));
     } catch (error) {
@@ -705,6 +714,9 @@ export class LockedEncryptionService {
       }
     };
     drop();
+    for (const contactId of contactIds) {
+      this.endHandover(ownerId, contactId);
+    }
     try {
       // again under the lock the handover grants under
       await this.withKeyFileLock(ownerId, () => Promise.resolve(drop()));
@@ -848,6 +860,7 @@ export class LockedEncryptionService {
           }
           // the grant lasts only while the contact's own key is held (they lock, or it expires: it ends)
           if (this.held(ownerId)?.publicKey.toString('base64') === handover.ownerKey) {
+            handoverOpened.get(ownerId)?.add(contactId);
             lockedKeys.grantWhileHeld(contactId, ownerId);
             this.publishHeld(ownerId);
             return true;
@@ -857,6 +870,7 @@ export class LockedEncryptionService {
             this.logger.warn(`The legacy Locked key wrap of user ${ownerId} is for a key pair they no longer have`);
             return false;
           }
+          const ownerRow = await this.lockedEncryptionRepository.get(ownerId);
           // the contact's key, taken again after the reads (Lock now zeroes the holder's buffer)
           const contactKey = this.held(contactId);
           if (!contactKey) {
@@ -867,7 +881,11 @@ export class LockedEncryptionService {
             handover.lockedKeyWrap,
             legacyWrapContext(ownerId, contactId),
           );
-          this.load(ownerId, ownerFile, privateKey, contactKey.expiresAt);
+          // open no longer than the contact's key and the owner's own ask-again window, never unbounded
+          const askAgain = this.askAgainExpiry(ownerRow?.askAgainHours ?? LOCKED_ASK_AGAIN_DEFAULT)!;
+          const expiresAt = contactKey.expiresAt && contactKey.expiresAt < askAgain ? contactKey.expiresAt : askAgain;
+          this.load(ownerId, ownerFile, privateKey, expiresAt);
+          handoverOpened.set(ownerId, new Set([contactId]));
           lockedKeys.grantWhileHeld(contactId, ownerId);
           this.publishHeld(ownerId);
           return true;
@@ -1469,11 +1487,15 @@ export class LockedEncryptionService {
       lockedKeys.load(userId, held.publicKey, held.privateKey, until);
       this.publishLoad(userId, file.publicKey, held.privateKey, until);
     }
+    // the owner's own PIN unlock: a key a handover opened is theirs now (see `handoverOpened`)
+    handoverOpened.delete(userId);
     return true;
   }
 
   /** Hands the key to this process's holder (which then owns the buffer) and to the job workers. */
   private load(userId: string, file: LockedKeyFile, privateKey: Buffer, expiresAt: Date | null, pinned = false) {
+    // the owner opening their key themselves: it is theirs now, whoever opened it before (see `handoverOpened`)
+    handoverOpened.delete(userId);
     try {
       lockedKeys.load(userId, Buffer.from(file.publicKey, 'base64'), privateKey, expiresAt);
     } catch (error) {
@@ -1532,6 +1554,20 @@ export class LockedEncryptionService {
   private drop(userId: string) {
     lockedKeys.drop(userId);
     publishLockedKey({ type: 'locked-key', action: 'drop', userId });
+    handoverOpened.delete(userId);
+    // the contact locked: owner keys a handover opened only for them close too
+    for (const ownerId of handoverOpened.keys()) {
+      this.endHandover(ownerId, userId);
+    }
+  }
+
+  /** `contactId` no longer uses the owner's key; it closes if a handover opened it and no other contact remains. */
+  private endHandover(ownerId: string, contactId: string) {
+    const contacts = handoverOpened.get(ownerId);
+    if (contacts?.delete(contactId) && contacts.size === 0) {
+      handoverOpened.delete(ownerId);
+      this.drop(ownerId);
+    }
   }
 
   private async queueFor(userId: string, name: JobName.LockedUnseal | JobName.LockedRewrap) {

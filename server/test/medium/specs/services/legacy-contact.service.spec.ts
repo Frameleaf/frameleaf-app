@@ -401,14 +401,19 @@ describe(LegacyContactService.name, () => {
       const releasing = sut.handleLegacyClaimRelease();
       let wrapping: Promise<void> | undefined;
       try {
-        await reached;
+        // a release that ends (or fails) before the pause point fails the test here, and cleanup still runs
+        const first = await Promise.race([
+          reached.then(() => 'paused' as const),
+          releasing.catch(() => {}).then(() => 'finished' as const),
+        ]);
+        expect(first, 'the release finished before reconciling the wrap').toBe('paused');
         // the owner unlocks now: the wrap write waits on the owner lock instead of missing the claim
         wrapping = legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
         await vi.waitFor(async () => expect(await blockedOnAdvisoryLock(ctx.database)).toBeGreaterThan(0));
       } finally {
+        spy.mockRestore();
         resume();
         await Promise.allSettled([releasing, wrapping]);
-        spy.mockRestore();
       }
 
       await expect(legacy.getClaim(claimId)).resolves.toMatchObject({

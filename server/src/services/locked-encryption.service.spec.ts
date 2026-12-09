@@ -25,7 +25,7 @@ import { JobName, JobStatus } from 'src/enum.js';
 import { type LockedSealState } from 'src/repositories/locked-file.repository.js';
 import { LockedPepperFileError } from 'src/repositories/locked-key.repository.js';
 import { LockedEncryptionService, LockedKeyUnavailableException } from 'src/services/locked-encryption.service.js';
-import { lockedKeys } from 'src/utils/locked-key-holder.js';
+import { lockedHourMs, lockedKeys } from 'src/utils/locked-key-holder.js';
 import { publishLockedKey } from 'src/utils/locked-key-ipc.js';
 import { LockedKeyUnavailableError, lockedKeyHttpException, openLockedRead } from 'src/utils/locked-read.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -1413,6 +1413,52 @@ describe(LockedEncryptionService.name, () => {
           expect(lockedKeys.canRead(userId, userId)).toBe(true);
         }, 60_000);
 
+        /** The contact's PIN unlock ends (their Locked key is dropped), as when they lock their sessions. */
+        const contactLocks = async () => {
+          mocks.session.getPinUnlockedUntil.mockResolvedValueOnce(null);
+          await sut.onSessionsLocked(partnerId);
+          expect(lockedKeys.has(partnerId)).toBe(false);
+        };
+
+        it('the contact locking closes an owner key the handover opened; one the owner opened themselves stays', async () => {
+          await wrapAndRelease();
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.has(userId)).toBe(true);
+          await contactLocks();
+          expect(lockedKeys.has(userId)).toBe(false);
+
+          // the owner opens their key themselves (taking over a handover-opened one too): the contact locking
+          // ends only the grant
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.has(userId)).toBe(true);
+          await sut.onPinVerified(userId, PIN);
+          await contactLocks();
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(false);
+          expect(lockedKeys.has(userId)).toBe(true);
+        }, 60_000);
+
+        it("an owner key the handover opens lasts no longer than the owner's ask-again window, and never unbounded", async () => {
+          await wrapAndRelease();
+          const hour = lockedHourMs();
+
+          // the contact's key lasts 72 hours, the owner asks again after 2: the owner's key closes at 2
+          rows.set(userId, { ...rows.get(userId)!, askAgainHours: 2 });
+          mocks.session.getPinUnlockedUntil.mockResolvedValue(new Date(Date.now() + 72 * hour));
+          const before = Date.now();
+          await sut.onPinVerified(partnerId, PIN);
+          const capped = lockedKeys.expiresAt(userId)!.getTime() - before;
+          expect(capped).toBeGreaterThan(hour * 2 - 60_000);
+          expect(capped).toBeLessThanOrEqual(hour * 2 + 1000);
+
+          // the owner never asks again and the contact's key lasts far longer: the default window still bounds it
+          await contactLocks();
+          rows.set(userId, { ...rows.get(userId)!, askAgainHours: null });
+          mocks.session.getPinUnlockedUntil.mockResolvedValue(new Date(Date.now() + 1000 * hour));
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.expiresAt(userId)).not.toBeNull();
+          expect(lockedKeys.expiresAt(userId)!.getTime() - Date.now()).toBeLessThanOrEqual(hour * 72 + 1000);
+        }, 60_000);
+
         it('a revoked unfinished release ends the legacy grant; a completed one (nothing revoked) keeps it', async () => {
           await wrapAndRelease();
           await sut.onPinVerified(partnerId, PIN);
@@ -1422,10 +1468,10 @@ describe(LockedEncryptionService.name, () => {
           await sut.onLegacyReleasesRevoked(userId, []);
           expect(lockedKeys.canRead(partnerId, userId)).toBe(true);
 
-          // dropped mid-release: that contact's grant ends, the owner's key stays
+          // dropped mid-release: that contact's grant ends, and the owner key the handover opened closes with it
           await sut.onLegacyReleasesRevoked(userId, [partnerId]);
           expect(lockedKeys.canRead(partnerId, userId)).toBe(false);
-          expect(lockedKeys.has(userId)).toBe(true);
+          expect(lockedKeys.has(userId)).toBe(false);
         }, 60_000);
 
         it("one contact's unreadable key file doesn't stop the wraps of the others", async () => {
