@@ -620,6 +620,9 @@ export const utils = {
                 phase = 'pause queues';
                 await query(context, 'BEGIN');
                 try {
+                  // Wait for startup geodata import (`DatabaseLock.GeodataImport = 100`) to finish and resume
+                  // `metadataExtraction` before snapshotting `job_queue.paused`, so restore never replays its startup pause.
+                  await query(context, 'SELECT pg_advisory_xact_lock_shared(100)');
                   const { rows } = await query(context, 'SELECT name, paused FROM job_queue ORDER BY name FOR UPDATE');
                   await query(context, 'UPDATE job_queue SET paused = true');
                   await query(context, 'COMMIT');
@@ -665,8 +668,10 @@ export const utils = {
                     }
                     await query(
                       cleanup,
-                      `UPDATE job_queue q SET paused = original.paused
-              FROM jsonb_to_recordset($1::jsonb) AS original(name text, paused boolean) WHERE q.name = original.name`,
+                      `UPDATE job_queue q SET paused = COALESCE((
+                SELECT original.paused FROM jsonb_to_recordset($1::jsonb) AS original(name text, paused boolean)
+                WHERE original.name = q.name
+              ), false)`,
                       [JSON.stringify(snapshot)],
                     );
                     await query(cleanup, 'COMMIT');
