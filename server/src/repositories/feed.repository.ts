@@ -21,14 +21,8 @@ const FEED_SNAPSHOT_XID_AGE = 100_000_000;
 export const FEED_UNSEEN_LIMIT = 100;
 
 /**
- * How far a time cutoff trails the first page's clock, for writes still committing when it was read. Used
- * only when the first page's database snapshot is too long to carry in a cursor.
- */
-export const FEED_SNAPSHOT_LAG = '5 seconds';
-
-/**
  * The last item shown, and what the traversal's first page saw: its database snapshot (`pg_snapshot` text)
- * when that fits in a cursor, or else a time cutoff (`cutoff`, `FEED_SNAPSHOT_LAG` before it was read).
+ * when that fits in a cursor, or else a time cutoff (`cutoff`, the first page's own `now()`, to the millisecond).
  */
 export type FeedCursor = { createdAt: Date; id: string; snapshot?: string; cutoff?: Date };
 
@@ -47,7 +41,7 @@ export type FeedRow = {
   emoji: string | null;
   /** The snapshot this page was read in, for the next page's cursor. */
   snapshot: string;
-  /** This page's clock less `FEED_SNAPSHOT_LAG`, the cursor's cutoff when the snapshot is too long to carry. */
+  /** This page's `now()` to the millisecond, the cursor's cutoff when the snapshot is too long to carry. */
   cutoff: Date;
 };
 
@@ -87,7 +81,7 @@ export class FeedRepository {
       select feed.id, feed.kind, feed."actorId", actor.name as "actorName", feed."albumId",
         album."albumName" as "albumName", album.kind as "albumKind", feed."assetIds", feed.count, feed."createdAt",
         feed.comment, feed.emoji, pg_current_snapshot()::text as snapshot,
-        date_trunc('milliseconds', now() - ${FEED_SNAPSHOT_LAG}::interval) as cutoff
+        date_trunc('milliseconds', now()) as cutoff
       from feed
       left join "user" actor on actor.id = feed."actorId"
       left join album on album.id = feed."albumId"
@@ -227,8 +221,10 @@ export class FeedRepository {
     const current = sql`pg_snapshot_xmax(pg_current_snapshot())::text::bigint`;
     const upTo = (alias: string) => {
       if (!snapshot) {
-        // without a snapshot, a time cutoff: only rows stamped before the first page was read, less the lag
-        return cutoff ? sql`and ${ms(sql.ref(`${alias}.createdAt`))} < ${cutoff}::timestamptz` : sql``;
+        // without a snapshot, a time cutoff: rows stamped no later than the first page's own time, so every row
+        // that page could see stays on later pages. ponytail: a write stamped before the first page but committed
+        // after it still slips in; only the snapshot catches that.
+        return cutoff ? sql`and ${ms(sql.ref(`${alias}.createdAt`))} <= ${cutoff}::timestamptz` : sql``;
       }
       const xmin = sql`${sql.ref(`${alias}.xmin`)}::text::bigint`;
       // the row's 32-bit xmin in the 64-bit form a snapshot holds: the current epoch, or the one before

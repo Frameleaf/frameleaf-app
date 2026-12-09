@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
+import { vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { AlbumKind, AlbumUserRole, AssetLockReason, SharedSpaceEventType, UserMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
@@ -15,7 +16,7 @@ import { TagRepository } from 'src/repositories/tag.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
-import { FeedService, decodeFeedCursor, encodeFeedCursor } from 'src/services/feed.service.js';
+import { FeedService, decodeFeedCursor } from 'src/services/feed.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getActiveForkKyselyDB } from 'test/utils.js';
@@ -54,7 +55,7 @@ describe('FeedService (medium)', () => {
     const sut = new FeedService(repository, ctx.get(AccessRepository));
     const { user: me } = await ctx.newUser({ name: 'Me' });
     const { user: sam } = await ctx.newUser({ name: 'Sam' });
-    return { ctx, sut, me, sam };
+    return { ctx, sut, repository, me, sam };
   };
 
   const spaceEvent = (values: {
@@ -340,40 +341,32 @@ describe('FeedService (medium)', () => {
     expect(fresh.items[0].assetIds).toContain(late.id);
   });
 
-  it('keeps an unread group on later pages with a time cutoff cursor', async () => {
-    const { ctx, sut, me, sam } = await setup();
-    const now = Date.now();
-    const { asset: first } = await ctx.newAsset({ ownerId: sam.id });
+  it('keeps a group page 1 could see on page 2 when the cursor carries a time cutoff', async () => {
+    const { ctx, sut, repository, me, sam } = await setup();
     const { album } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Trip' });
     await ctx.newAlbumUser({ albumId: album.id, userId: me.id, role: AlbumUserRole.Viewer });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: first.id });
-    await database
-      .updateTable('album_asset')
-      .set({ createdAt: new Date(now - 600_000) })
-      .where('albumId', '=', album.id)
-      .execute();
-    await database
-      .insertInto('activity')
-      .values([
-        { albumId: album.id, userId: sam.id, comment: 'older', createdAt: new Date(now - 300_000) },
-        { albumId: album.id, userId: sam.id, comment: 'newer', createdAt: new Date(now - 60_000) },
-      ])
-      .execute();
+    // both written just now, well inside any lag a cutoff could trail page 1 by
+    const { asset } = await ctx.newAsset({ ownerId: sam.id });
+    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+    await database.insertInto('activity').values({ albumId: album.id, userId: sam.id, comment: 'hi' }).execute();
+
+    // a snapshot too long to carry: the cursor falls back to a time cutoff
+    const huge = `1:99999999:${Array.from({ length: 600 }, (_, i) => 10_000_000 + i).join(',')}`;
+    const getPage = repository.getPage.bind(repository);
+    vi.spyOn(repository, 'getPage').mockImplementation(async (...args) =>
+      (await getPage(...args)).map((row) => ({ ...row, snapshot: huge })),
+    );
 
     const auth = authOf(me.id);
     const firstPage = await sut.getFeed(auth, { take: 1 });
-    // the cursor a snapshot too long to carry gives way to
-    const { createdAt, id } = decodeFeedCursor(firstPage.nextCursor!);
-    const cutoff = new Date(now - 30_000);
-    const before = encodeFeedCursor({ createdAt, id, cutoff });
-    expect(decodeFeedCursor(before)).toEqual({ createdAt, id, cutoff });
+    expect(firstPage.items.map(({ kind }) => kind)).toEqual(['comment']);
+    const cursor = decodeFeedCursor(firstPage.nextCursor!);
+    expect(cursor.snapshot).toBeUndefined();
+    expect(cursor.cutoff).toBeInstanceOf(Date);
 
-    const { asset: late } = await ctx.newAsset({ ownerId: sam.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: late.id });
-
-    const rest = await sut.getFeed(auth, { take: 10, before });
-    expect(rest.items.map(({ kind }) => kind)).toEqual(['comment', 'assets_added']);
-    expect(rest.items[1]).toMatchObject({ assetIds: [first.id], count: 1 });
+    const rest = await sut.getFeed(auth, { take: 10, before: firstPage.nextCursor! });
+    expect(rest.items).toHaveLength(1);
+    expect(rest.items[0]).toMatchObject({ kind: 'assets_added', assetIds: [asset.id] });
   });
 
   it('counts an item added to a space twice in one day once', async () => {
