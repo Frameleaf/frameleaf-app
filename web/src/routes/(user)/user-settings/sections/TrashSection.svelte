@@ -23,7 +23,7 @@
    * permanently deleted, and the viewer then moves to the next item in the order the trash shows them.
    */
 
-  let items = $state<TrashItemResponseDto[]>([]);
+  let items = $state.raw<TrashItemResponseDto[]>([]);
   let neighbours = $state<{ nextAsset?: AssetResponseDto; previousAsset?: AssetResponseDto }>({});
 
   // The open item comes from the address, as for the utilities (FL-69).
@@ -77,7 +77,9 @@
 
   // V-17: the trash viewer's filmstrip is the page's own list, in the order the trash shows it.
   const filmstripAssets = $derived(
-    authManager.authenticated ? items.map((item) => trashFilmstripAsset(item, authManager.user.id)) : [],
+    assetViewerManager.isViewing && authManager.authenticated
+      ? items.map((item) => trashFilmstripAsset(item, authManager.user.id))
+      : [],
   );
 
   const closeViewer = () => {

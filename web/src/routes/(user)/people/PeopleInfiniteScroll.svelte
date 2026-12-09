@@ -126,17 +126,15 @@
     mounted.start === 0 && mounted.end === people.length ? people : people.slice(mounted.start, mounted.end),
   );
 
-  // The last card is what the next page loads behind; it is read from the grid, so every card
-  // keeps the same wrapper and can slide when the list is sorted or filtered. With a window that
-  // stops short of the end, the last mounted card is not the last person: nothing is observed.
-  const lastPersonContainer = $derived(
-    people.length > 0 && mounted.end === people.length ? (grid?.lastElementChild ?? undefined) : undefined,
-  );
+  // The last card is what the next page loads behind; it is read from the grid inside `$effect`
+  // (after DOM updates), so every card keeps the same wrapper and the observer always tracks the
+  // newly appended last card. With a window that stops short of the end, nothing is observed.
+  let observedLastCard: Element | undefined;
   const motion = $derived({ count: people.length });
 
   let retired = false;
   const intersectionObserver = new IntersectionObserver((entries) => {
-    const entry = entries.find((entry) => entry.target === lastPersonContainer);
+    const entry = entries.find((entry) => entry.target === observedLastCard);
     if (!retired && hasNextPage && entry?.isIntersecting) {
       loadNextPage();
     }
@@ -149,11 +147,15 @@
 
   $effect(() => {
     intersectionObserver.disconnect();
-    if (!lastPersonContainer || !hasNextPage) {
+    observedLastCard = undefined;
+    const atEnd = people.length > 0 && mounted.end === people.length;
+    const target = atEnd ? (grid?.lastElementChild ?? undefined) : undefined;
+    if (!target || !hasNextPage) {
       return;
     }
 
-    intersectionObserver.observe(lastPersonContainer);
+    observedLastCard = target;
+    intersectionObserver.observe(target);
   });
 </script>
 

@@ -29,11 +29,11 @@
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import TypedConfirmation from '$lib/components/frameleaf/settings/TypedConfirmation.svelte';
   import { matchesTyped } from '$lib/components/frameleaf/settings/typed-confirmation';
-  import { animateFlip, canAnimate, dock, leave } from '$lib/frameleaf/motion';
+  import { animateFlip, canAnimate, dock, FLIP_TILE_LIMIT, leave } from '$lib/frameleaf/motion';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
+  import { VirtualGridWindow } from '$lib/frameleaf/virtual-grid.svelte';
   import {
-    allSelected,
     deleteConfirmationPhrase,
     isStaleReview,
     mergeTrashPage,
@@ -108,7 +108,7 @@
   // FL-519: what goes first leads, so nothing is lost by surprise.
   let sort = $state<TrashItemSort>(TrashItemSort.Soonest);
 
-  let selected = $state<string[]>([]);
+  let selected = $state.raw<string[]>([]);
   let notice = $state('');
   /** What the last restore put back, so it can be undone while its notice is shown. */
   let undoIds = $state<string[] | null>(null);
@@ -158,7 +158,7 @@
   );
   const selectedSet = $derived(new Set(selected));
   const chosen = $derived(selectable.filter((row) => selectedSet.has(row.id)));
-  const everythingChosen = $derived(allSelected(selected, selectable) && nextPage === null);
+  const everythingChosen = $derived(selectable.length > 0 && chosen.length === selectable.length && nextPage === null);
   /**
    * Two tiers of confirmation (design review finding 74). A bounded set of the account's own
    * selected items is confirmed with a clear summary and a danger button. Emptying the trash, or a
@@ -177,6 +177,12 @@
       (!typedConfirmation || matchesTyped(deleteConfirmationPhrase(review.count), confirmation)),
   );
   let gridElement = $state<HTMLElement>();
+  const gridWindow = new VirtualGridWindow(() => items.length, {
+    threshold: FLIP_TILE_LIMIT,
+    overscanRows: 3,
+  });
+  const shownItems = $derived(gridWindow.slice(items));
+  $effect(() => gridWindow.observe(gridElement));
   /** Above this many rows at once, they are simply removed: a move that large is noise. */
   const MOVING_ROWS_LIMIT = 24;
   /**
@@ -193,7 +199,12 @@
         animateFlip(gridElement, apply, { selector: 'article[data-row-id]' });
         resolve();
       };
-      if (leaving.length === 0 || leaving.length > MOVING_ROWS_LIMIT || !canAnimate(leaving[0])) {
+      if (
+        ids.length > MOVING_ROWS_LIMIT ||
+        leaving.length === 0 ||
+        leaving.length > MOVING_ROWS_LIMIT ||
+        !canAnimate(leaving[0])
+      ) {
         close();
         return;
       }
@@ -785,8 +796,15 @@
 {/snippet}
 
 {#snippet grid()}
-  <div class="tm-grid" aria-busy={loading} bind:this={gridElement}>
-    {#each items as row (row.id)}
+  <div
+    class="tm-grid"
+    class:windowed={gridWindow.height > 0}
+    style:padding-top={gridWindow.before > 0 ? `${gridWindow.before}px` : undefined}
+    style:min-height={gridWindow.height > 0 ? `${gridWindow.height}px` : undefined}
+    aria-busy={loading}
+    bind:this={gridElement}
+  >
+    {#each shownItems as row (row.id)}
       {@const isSelected = selectedSet.has(row.id)}
       <article class:selected={isSelected} class:offline={row.isOffline} data-row-id={row.id}>
         <div class="tm-photo">
@@ -812,7 +830,7 @@
                 onchange={() => (selected = toggleSelection(selected, row.id))}
               />
               <span aria-hidden="true">
-                {#if selected.includes(row.id)}<Icon icon={mdiCheck} size="0.875rem" aria-hidden={true} />{/if}
+                {#if isSelected}<Icon icon={mdiCheck} size="0.875rem" aria-hidden={true} />{/if}
               </span>
             </label>
           {/if}
@@ -1052,6 +1070,10 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
     gap: var(--fl-space-4);
+  }
+  .tm-grid.windowed {
+    box-sizing: border-box;
+    align-content: start;
   }
   .tm-grid article {
     min-width: 0;

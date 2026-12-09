@@ -309,18 +309,35 @@
     }
   });
 
-  // FL-1907: the next page as the queue's end, or the group in front, comes near; a search reads every page
+  /** Wait for typing to pause before reading every remaining duplicate page for a search. */
+  const SEARCH_LOAD_ALL_DEBOUNCE_MS = 300;
+
+  // FL-1907: the next page as the queue's end, or the group in front, comes near.
   $effect(() => {
-    if (session.complete) {
+    if (session.complete || searching) {
       return;
     }
-    if (searching) {
-      void readAll();
-    } else if (visibleEnd >= groups.length - 5 || currentIndex >= groups.length - 5) {
+    if (visibleEnd >= groups.length - 5 || currentIndex >= groups.length - 5) {
       void session.loadMore().catch((error_: unknown) => {
         error = error_ instanceof Error ? error_.message : String(error_);
       });
     }
+  });
+
+  // A search reads remaining pages after typing pauses, and stops immediately if cleared or edited.
+  $effect(() => {
+    const term = query.trim();
+    if (session.complete || !term) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void readAll(controller.signal);
+    }, SEARCH_LOAD_ALL_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   });
 
   $effect(() => {
@@ -526,11 +543,13 @@
   };
 
   /** Whether every page of the review is read now. */
-  const readAll = async () => {
+  const readAll = async (signal?: AbortSignal) => {
     try {
-      await session.loadAll();
+      await session.loadAll(signal);
     } catch (error_) {
-      error = error_ instanceof Error ? error_.message : String(error_);
+      if (!signal?.aborted) {
+        error = error_ instanceof Error ? error_.message : String(error_);
+      }
       return false;
     }
     return session.complete;

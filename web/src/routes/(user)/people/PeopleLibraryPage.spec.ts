@@ -1,4 +1,4 @@
-import { PersonMergeVerdict, PersonSplitVerdict, QueueName, type DurableQueueRun } from '@frameleaf/sdk';
+import { PeopleSort, PersonMergeVerdict, PersonSplitVerdict, QueueName, type DurableQueueRun } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import type { ComponentProps } from 'svelte';
 import { vi } from 'vitest';
@@ -30,19 +30,46 @@ const data = (people: ReturnType<typeof peopleListItemFactory.build>[], hasNextP
 const page = (size: number, prefix: string) =>
   Array.from({ length: size }, (_, index) => peopleListItemFactory.build({ id: `${prefix}${index}`, isHidden: false }));
 
-// FL-37: the People grid reads every page up front for its sorts, in the largest pages the API
-// allows, and never keeps reading after the page is gone. FL-1801: there is no cap on how many.
+// FL-37 / large-library pagination: the People grid loads page 1 up front, fetches subsequent pages
+// incrementally as the user scrolls, bounds re-reads to loaded pages (1 page while scanning), and
+// queries the server for sort/search when additional pages exist.
 describe('People library page loading', () => {
+  let observers: { callback: IntersectionObserverCallback; observed: Element[] }[];
+  const triggerEndVisible = () => {
+    const active = observers.findLast((observer) => observer.observed.length > 0);
+    const target = active?.observed.at(-1);
+    if (active && target) {
+      active.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], {} as IntersectionObserver);
+    }
+  };
+
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubGlobal('IntersectionObserver', getIntersectionObserverMock());
+    observers = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      vi.fn(function (callback: IntersectionObserverCallback) {
+        const record = { callback, observed: [] as Element[] };
+        observers.push(record);
+        return {
+          disconnect: vi.fn(() => {
+            record.observed = [];
+          }),
+          observe: vi.fn((element: Element) => {
+            record.observed.push(element);
+          }),
+          takeRecords: vi.fn(() => []),
+          unobserve: vi.fn(),
+        };
+      }),
+    );
     sdkMock.getSplitSuggestions.mockResolvedValue({ suggestions: [] });
     sdkMock.getMergeSuggestions.mockResolvedValue({ suggestions: [] });
     sdkMock.getAssetStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
   });
 
-  it('reads every remaining page in the largest page size, with no cap', async () => {
-    const pages = 5;
+  it('does not eagerly fetch remaining pages on mount, and loads pages incrementally on scroll', async () => {
+    const pages = 4;
     sdkMock.getAllPeople.mockImplementation((options) => {
       const number = options?.page ?? 1;
       return Promise.resolve({
@@ -54,28 +81,46 @@ describe('People library page loading', () => {
     });
     const { container } = render(PeoplePage, { data: data(page(PEOPLE_PAGE_SIZE, 'p1-'), true) });
 
-    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(pages * PEOPLE_PAGE_SIZE), {
-      timeout: 3000,
-    });
-    const calls = sdkMock.getAllPeople.mock.calls.map(([options]) => options);
-    expect(calls).toEqual([2, 3, 4, 5].map((number) => ({ withHidden: true, page: number, size: PEOPLE_PAGE_SIZE })));
-    expect(container.textContent).not.toContain('frameleaf_people_truncated');
+    // No eager waterfall on mount: only page 1 is shown until the grid reaches its end.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sdkMock.getAllPeople).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('.pl-card')).toHaveLength(PEOPLE_PAGE_SIZE);
+
+    // Reaching the end loads only page 2 (not pages 3 and 4).
+    triggerEndVisible();
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(2 * PEOPLE_PAGE_SIZE));
+    expect(sdkMock.getAllPeople).toHaveBeenCalledExactlyOnceWith(
+      { withHidden: true, page: 2, size: PEOPLE_PAGE_SIZE, sort: PeopleSort.Name },
+      { signal: expect.any(AbortSignal) },
+    );
+
+    // Reaching the new last card loads page 3.
+    triggerEndVisible();
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(3 * PEOPLE_PAGE_SIZE));
+    expect(sdkMock.getAllPeople).toHaveBeenCalledTimes(2);
+    expect(sdkMock.getAllPeople).toHaveBeenLastCalledWith(
+      { withHidden: true, page: 3, size: PEOPLE_PAGE_SIZE, sort: PeopleSort.Name },
+      { signal: expect.any(AbortSignal) },
+    );
   });
 
-  // FL-1801: a re-read used to show its first page and add the rest back, which destroyed and rebuilt
-  // every card past that page. It now gathers the pages and replaces the list once.
-  it('keeps every card mounted through a re-read that finds the same people', async () => {
-    const everyone = [...page(PEOPLE_PAGE_SIZE, 'a'), ...page(PEOPLE_PAGE_SIZE, 'b'), ...page(1, 'c')];
+  // FL-1801: a re-read gathers the loaded pages and replaces the list once, keeping every mounted card
+  // intact and never pulling unloaded pages beyond what the user has loaded.
+  it('keeps every card mounted through a bounded re-read of the loaded pages', async () => {
+    const everyone = [...page(PEOPLE_PAGE_SIZE, 'a'), ...page(PEOPLE_PAGE_SIZE, 'b'), ...page(2, 'c')];
     const pageOf = (number: number) => everyone.slice((number - 1) * PEOPLE_PAGE_SIZE, number * PEOPLE_PAGE_SIZE);
     sdkMock.getAllPeople.mockImplementation((options) => {
       const number = options?.page ?? 1;
-      return Promise.resolve({ people: pageOf(number), total: 5, hidden: 0, hasNextPage: number < 3 });
+      return Promise.resolve({ people: pageOf(number), total: 6, hidden: 0, hasNextPage: number < 3 });
     });
     sdkMock.getMergeSuggestions.mockResolvedValue({
-      suggestions: [{ person: everyone[0], suggestion: everyone[4], distance: 0.3 }] as never,
+      suggestions: [{ person: everyone[0], suggestion: everyone[3], distance: 0.3 }] as never,
     });
     const { container } = render(PeoplePage, { data: data(pageOf(1), true) });
-    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(5));
+
+    // Load page 2 via scroll; page 3 remains unloaded.
+    triggerEndVisible();
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(4));
     const before = [...container.querySelectorAll('.pl-card')];
     const reads = sdkMock.getAllPeople.mock.calls.length;
     const seen: number[] = [];
@@ -84,7 +129,7 @@ describe('People library page loading', () => {
     });
     observer.observe(container, { childList: true, subtree: true });
 
-    // a merge the server answers makes the page read People again
+    // A merge makes the page re-read only the 2 loaded pages (never page 3).
     sdkMock.setMergeVerdict.mockResolvedValue({
       personId: everyone[0].id,
       suggestionId: 'someone-else',
@@ -92,34 +137,35 @@ describe('People library page loading', () => {
       createdAt: '2026-11-26T00:00:00.000Z',
     });
     await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_people_merge_suggestion_accept' }));
-    await waitFor(() => expect(sdkMock.getAllPeople.mock.calls.length).toBe(reads + 3));
+    await waitFor(() => expect(sdkMock.getAllPeople.mock.calls.length).toBe(reads + 2));
     await new Promise((resolve) => setTimeout(resolve, 0));
     observer.disconnect();
 
     const after = [...container.querySelectorAll('.pl-card')];
-    expect(after).toHaveLength(5);
+    expect(after).toHaveLength(4);
     // the very same elements: none was destroyed and built again
     for (const [index, card] of after.entries()) {
       expect(card).toBe(before[index]);
     }
     // and the grid never dropped to the first page on the way
-    expect(seen.every((count) => count === 5)).toBe(true);
+    expect(seen.every((count) => count === 4)).toBe(true);
     expect(sdkMock.getAllPeople.mock.calls.slice(reads).map(([options]) => options)).toEqual([
-      { withHidden: true, size: PEOPLE_PAGE_SIZE },
-      { withHidden: true, page: 2, size: PEOPLE_PAGE_SIZE },
-      { withHidden: true, page: 3, size: PEOPLE_PAGE_SIZE },
+      { withHidden: true, size: PEOPLE_PAGE_SIZE, sort: PeopleSort.Name },
+      { withHidden: true, page: 2, size: PEOPLE_PAGE_SIZE, sort: PeopleSort.Name },
     ]);
   });
 
   // a page read before a change must not put the old value back when the re-read finishes
-  it('keeps a change made while a re-read is still reading its later pages', async () => {
+  it('keeps a change made while a re-read is still reading its later loaded page', async () => {
     const [first, second, third] = page(3, 'a');
     let resolveSecondPage: (value: never) => void = () => {};
-    sdkMock.getAllPeople.mockImplementation((options) =>
-      options?.page === 2
-        ? new Promise((resolve) => (resolveSecondPage = resolve))
-        : Promise.resolve({ people: [first, second], total: 3, hidden: 0, hasNextPage: true }),
-    );
+    sdkMock.getAllPeople
+      .mockResolvedValueOnce({ people: [third], total: 3, hidden: 0, hasNextPage: false })
+      .mockImplementation((options) =>
+        options?.page === 2
+          ? new Promise((resolve) => (resolveSecondPage = resolve))
+          : Promise.resolve({ people: [first, second], total: 3, hidden: 0, hasNextPage: true }),
+      );
     sdkMock.getMergeSuggestions.mockResolvedValue({
       suggestions: [{ person: first, suggestion: second, distance: 0.3 }] as never,
     });
@@ -130,11 +176,15 @@ describe('People library page loading', () => {
       createdAt: '2026-11-26T00:00:00.000Z',
     });
     sdkMock.updatePerson.mockResolvedValue({ ...first, isFavorite: true });
-    const { container } = render(PeoplePage, { data: data([first, second], false) });
+    const { container } = render(PeoplePage, { data: data([first, second], true) });
+
+    // Load page 2 so loadedPages = 2.
+    triggerEndVisible();
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(3));
 
     // the merge starts a re-read; its first page answers and its second is still on the way
     await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_people_merge_suggestion_accept' }));
-    await waitFor(() => expect(sdkMock.getAllPeople).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sdkMock.getAllPeople).toHaveBeenCalledTimes(3));
     await fireEvent.click(container.querySelector(':scope .pl-menu button')!);
     await fireEvent.click(await screen.findByRole('menuitem', { name: 'favorite' }));
     await waitFor(() => expect(container.querySelectorAll('.pl-badge.favorite')).toHaveLength(1));
@@ -145,14 +195,14 @@ describe('People library page loading', () => {
     expect(container.querySelectorAll('.pl-badge.favorite')).toHaveLength(1);
   });
 
-  it('gives every page of a quiet re-read a time limit', async () => {
+  it('bounds scanning polls to page 1 with a timeout instead of cascading through every page', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout');
-    sdkMock.getAllPeople.mockImplementation((options) =>
+    sdkMock.getAllPeople.mockImplementation(() =>
       Promise.resolve({
-        people: page(1, options?.page === 2 ? 'b' : 'a'),
-        total: 2,
+        people: page(PEOPLE_PAGE_SIZE, 'a'),
+        total: 100,
         hidden: 0,
-        hasNextPage: options?.page !== 2,
+        hasNextPage: true,
         scanning: true,
       }),
     );
@@ -160,22 +210,77 @@ describe('People library page loading', () => {
       data: { ...data([], false), people: { people: [], total: 0, hidden: 0, hasNextPage: false, scanning: true } },
     });
 
-    // the waiting page re-reads on its own; that re-read has two pages
-    await waitFor(() => expect(sdkMock.getAllPeople.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 2000 });
-    const reads = sdkMock.getAllPeople.mock.calls.length;
+    await waitFor(() => expect(sdkMock.getAllPeople).toHaveBeenCalled(), { timeout: 2000 });
+    await new Promise((resolve) => setTimeout(resolve, 60));
 
-    expect(sdkMock.getAllPeople.mock.calls[1][0]).toMatchObject({ page: 2 });
-    // one limit per page read, the second page included
-    expect(timeout.mock.calls.length).toBeGreaterThanOrEqual(reads);
+    // Every poll tick only requests page 1 (never page 2+) and carries an AbortSignal.timeout.
+    for (const [options] of sdkMock.getAllPeople.mock.calls) {
+      expect(options?.page).toBeUndefined();
+    }
+    expect(timeout.mock.calls.length).toBeGreaterThanOrEqual(sdkMock.getAllPeople.mock.calls.length);
     timeout.mockRestore();
   });
 
-  it('stops reading pages once the page is destroyed', async () => {
+  it('queries the server for sort and search when more pages remain, and keeps toolbar visible on empty search', async () => {
+    const [ada, bob] = [
+      peopleListItemFactory.build({ id: 'ada', name: 'Ada', isHidden: false, assetCount: 2 }),
+      peopleListItemFactory.build({ id: 'bob', name: 'Bob', isHidden: false, assetCount: 10 }),
+    ];
+    const zoe = peopleListItemFactory.build({ id: 'zoe', name: 'Zoe', isHidden: false, assetCount: 5 });
+    sdkMock.getAllPeople.mockImplementation((options) => {
+      if (options?.name === 'zoe') {
+        return Promise.resolve({ people: [zoe], total: 1, hidden: 0, hasNextPage: false });
+      }
+      if (options?.name === 'nobody') {
+        return Promise.resolve({ people: [], total: 0, hidden: 0, hasNextPage: false });
+      }
+      return Promise.resolve({ people: [bob, ada], total: 50, hidden: 0, hasNextPage: true });
+    });
+
+    const { container } = render(PeoplePage, { data: data([ada, bob], true) });
+
+    // Changing sort re-queries page 1 with the chosen server sort.
+    await fireEvent.change(screen.getByRole('combobox', { name: 'frameleaf_people_sort' }), {
+      target: { value: 'count' },
+    });
+    await waitFor(() =>
+      expect(sdkMock.getAllPeople).toHaveBeenCalledWith(
+        { withHidden: true, size: PEOPLE_PAGE_SIZE, sort: PeopleSort.Count },
+        { signal: expect.any(AbortSignal) },
+      ),
+    );
+
+    // Searching debounces and queries the server with `name`.
+    const searchInput = screen.getByRole('searchbox', { name: 'frameleaf_people_find_a_person' });
+    await fireEvent.input(searchInput, { target: { value: 'zoe' } });
+    await waitFor(() =>
+      expect(sdkMock.getAllPeople).toHaveBeenCalledWith(
+        { withHidden: true, size: PEOPLE_PAGE_SIZE, sort: PeopleSort.Count, name: 'zoe' },
+        { signal: expect.any(AbortSignal) },
+      ),
+    );
+    expect(container.querySelectorAll('.pl-card')).toHaveLength(1);
+
+    // An empty server search shows "no match" without hiding the toolbar.
+    await fireEvent.input(searchInput, { target: { value: 'nobody' } });
+    await waitFor(() => expect(screen.getByText('frameleaf_people_no_match')).toBeInTheDocument());
+    expect(screen.getByRole('searchbox', { name: 'frameleaf_people_find_a_person' })).toBeInTheDocument();
+  });
+
+  it('aborts an in-flight page load once the page is destroyed', async () => {
+    let signal: AbortSignal | null | undefined;
     let resolveSecond: (value: never) => void = () => {};
-    sdkMock.getAllPeople.mockImplementationOnce(() => new Promise((resolve) => (resolveSecond = resolve)));
-    const { unmount } = render(PeoplePage, { data: data(page(3, 'a'), true) });
+    sdkMock.getAllPeople.mockImplementationOnce((_, opts) => {
+      signal = opts?.signal;
+      return new Promise((resolve) => (resolveSecond = resolve));
+    });
+    const { unmount } = render(PeoplePage, { data: data(page(PEOPLE_PAGE_SIZE, 'a'), true) });
+    triggerEndVisible();
+    await waitFor(() => expect(sdkMock.getAllPeople).toHaveBeenCalledOnce());
+
     unmount();
-    resolveSecond({ people: page(3, 'b'), total: 9, hidden: 0, hasNextPage: true } as never);
+    expect(signal?.aborted).toBe(true);
+    resolveSecond({ people: page(PEOPLE_PAGE_SIZE, 'b'), total: 9, hidden: 0, hasNextPage: true } as never);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(sdkMock.getAllPeople).toHaveBeenCalledOnce();

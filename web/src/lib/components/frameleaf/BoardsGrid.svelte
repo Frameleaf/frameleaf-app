@@ -15,6 +15,7 @@
   import { libraryReferenceUrl } from '$lib/frameleaf/library-reference';
   import type { LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
   import { formatDuration } from '$lib/frameleaf/viewer-headline';
+  import { VirtualGridWindow } from '$lib/frameleaf/virtual-grid.svelte';
   import type { BoardsLayout } from '$lib/frameleaf/boards-view.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -135,8 +136,18 @@
     }),
   );
   const orderedIds = $derived(tiles.map(({ key }) => key));
-  const selected = $derived(new Set(session.selection));
+  const selected = $derived(session.selectionSet ?? new Set(session.selection));
   const selecting = $derived(session.selection.length > 0);
+
+  let gridElement = $state<HTMLUListElement>();
+  const gridWindow = new VirtualGridWindow(() => tiles.length, {
+    threshold: 60,
+    overscanRows: 3,
+    enabled: () => layout === 'grid',
+    measureKey: () => `${layout}:${tileSize}:${showNames}`,
+  });
+  const shownTiles = $derived(gridWindow.slice(tiles));
+  $effect(() => gridWindow.observe(gridElement));
 
   const toggle = (key: string, event: MouseEvent | KeyboardEvent) => {
     session.select(key, { range: event.shiftKey, orderedIds });
@@ -182,11 +193,15 @@
   <ul
     class="bg-grid {layout}"
     class:is-selecting={selecting}
+    class:windowed={gridWindow.height > 0}
     style:--bg-tile="{tileSize}px"
+    style:padding-top={gridWindow.before > 0 ? `${gridWindow.before}px` : undefined}
+    style:min-height={gridWindow.height > 0 ? `${gridWindow.height}px` : undefined}
     data-testid="boards-grid"
     aria-label={$t('frameleaf_boards_items')}
+    bind:this={gridElement}
   >
-    {#each tiles as tile (tile.key)}
+    {#each shownTiles as tile (tile.key)}
       {@const isSelected = selected.has(tile.key)}
       <li
         class="bg-tile {tile.kind}"
@@ -314,6 +329,10 @@
     grid-template-columns: repeat(auto-fill, minmax(calc(var(--bg-tile) * 1.2), 1fr));
     gap: var(--fl-space-3);
   }
+  .bg-grid.windowed {
+    box-sizing: border-box;
+    align-content: start;
+  }
   .bg-tile {
     position: relative;
     break-inside: avoid;
@@ -322,6 +341,10 @@
     border: 1px solid transparent;
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
+  }
+  .bg-grid.board .bg-tile {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 220px;
   }
   .bg-grid.grid .bg-tile {
     margin: 0;
