@@ -316,6 +316,14 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
     return { user, result };
   }
 
+  /** Inserts a user without reading the row back, for specs that run on a schema migrated only part way. */
+  async newUserRow(dto: UserInsertLike = {}) {
+    const clusterGroup = dto.clusterGroupId ? undefined : await this.get(ClusterGroupRepository).create();
+    const user = mediumFactory.userInsert({ ...dto, clusterGroupId: dto.clusterGroupId ?? clusterGroup!.id });
+    await this.database.insertInto('user').values(user).execute();
+    return { user };
+  }
+
   async newPartner(dto: { sharedById: string; sharedWithId: string; inTimeline?: boolean; shareLocation?: boolean }) {
     // explicit, so a spec states the location sharing it relies on (a new partnership defaults to off)
     const partner = { inTimeline: true, shareLocation: true, ...dto };

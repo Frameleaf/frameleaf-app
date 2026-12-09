@@ -66483,6 +66483,61 @@
         "x-immich-state": "Stable"
       }
     },
+    "/shared-links/{id}/uploads": {
+      "get": {
+        "description": "FL-887: the items visitors added through the owner's link, newest first, with the name each visitor gave. Items in the Trash or in the Locked folder are left out.",
+        "operationId": "getSharedLinkUploads",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SharedLinkUploadResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List what visitors added through a shared link",
+        "tags": [
+          "Shared links"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "sharedLink.read"
+      }
+    },
     "/shared-spaces/invitations": {
       "get": {
         "description": "Shared spaces the authenticated user has been invited to and has not answered. Each entry is the same safe preview as GET /shared-spaces/{id}/preview: up to 12 preview item ids, and counts that exclude media marked sensitive and Locked media.",
@@ -99909,6 +99964,11 @@
           "sidecarData": {
             "description": "Sidecar file data",
             "format": "binary",
+            "type": "string"
+          },
+          "uploaderName": {
+            "description": "FL-887: through a shared link that asks for it, the visitor's name, shown to the link's owner beside what they added. Ignored otherwise",
+            "maxLength": 100,
             "type": "string"
           },
           "visibility": {
@@ -167975,6 +168035,81 @@
         },
         "type": "object"
       },
+      "PluginOtherTemplateResponseDto": {
+        "properties": {
+          "blanks": {
+            "description": "What the person must choose before the automation can be turned on",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateBlankDto"
+            },
+            "type": "array"
+          },
+          "categories": {
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "description": "Template description",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Icon, as an @mdi/js export name such as mdiImageAlbum",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "description": "Template key (unique across all templates)",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/WorkflowScheduleDto",
+            "description": "When a scheduled template runs, as a workflow schedule"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkflowSourceDto",
+            "description": "Which photos, as a workflow source"
+          },
+          "steps": {
+            "description": "Workflow steps",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateStepResponseDto"
+            },
+            "type": "array"
+          },
+          "suggest": {
+            "$ref": "#/components/schemas/PluginTemplateSuggestDto",
+            "description": "When to suggest this template"
+          },
+          "title": {
+            "description": "Template title",
+            "type": "string"
+          },
+          "trigger": {
+            "description": "Trigger to store on a workflow, for example CloudBackupFailed",
+            "type": "string"
+          },
+          "uiHints": {
+            "description": "Ui hints, for example \"smart-album\"",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "description",
+          "key",
+          "steps",
+          "title",
+          "trigger",
+          "uiHints"
+        ],
+        "type": "object"
+      },
       "PluginResponseDto": {
         "properties": {
           "author": {
@@ -179828,6 +179963,16 @@
             "description": "Allow uploads",
             "type": "boolean"
           },
+          "askUploaderName": {
+            "description": "FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: off",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "assetIds": {
             "description": "Asset IDs (for individual assets)",
             "items": {
@@ -179867,6 +180012,29 @@
           },
           "type": {
             "$ref": "#/components/schemas/SharedLinkType"
+          },
+          "uploadLimit": {
+            "description": "FL-887: how many items the link takes across every visitor; null for no limit. Left out: no limit",
+            "maximum": 100000,
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "uploadOnly": {
+            "description": "FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: off",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "useDefaultExpiry": {
             "description": "Without expiresAt, expire after the default number of days: the creator's preference, else the server's (none: never)",
@@ -179914,6 +180082,16 @@
             "description": "Allow uploads",
             "type": "boolean"
           },
+          "askUploaderName": {
+            "description": "FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: unchanged",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "description": {
             "description": "Link description",
             "nullable": true,
@@ -179940,6 +180118,29 @@
             "description": "Custom URL slug",
             "nullable": true,
             "type": "string"
+          },
+          "uploadLimit": {
+            "description": "FL-887: how many items the link takes across every visitor; null for no limit. Left out: unchanged",
+            "maximum": 100000,
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "uploadOnly": {
+            "description": "FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: unchanged",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "webSizeOnly": {
             "description": "FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: unchanged",
@@ -180038,6 +180239,16 @@
           "album": {
             "$ref": "#/components/schemas/AlbumResponseDto"
           },
+          "albumName": {
+            "description": "FL-887: the album's name, sent in place of the album to visitors of an upload-only link",
+            "type": "string",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "allowDownload": {
             "description": "Allow downloads",
             "type": "boolean"
@@ -180045,6 +180256,16 @@
           "allowUpload": {
             "description": "Allow uploads",
             "type": "boolean"
+          },
+          "askUploaderName": {
+            "description": "FL-887: the upload page asks visitors for their name. Always sent",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "assetCount": {
             "description": "Number of assets the link shares: its own for an individual link, the album's for an album link",
@@ -180129,6 +180350,41 @@
           "type": {
             "$ref": "#/components/schemas/SharedLinkType"
           },
+          "uploadCount": {
+            "description": "FL-887: how many items have come in through the link",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "uploadLimit": {
+            "description": "FL-887: how many items the link takes across every visitor; null for no limit. Always sent",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "uploadOnly": {
+            "description": "FL-887: the link only takes uploads; visitors are sent the album name and owner name and nothing else. Always sent",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "url": {
             "description": "The link's public address: the server's external domain, then /s/<slug> (URL-encoded) or /share/<key>. Null when no external domain is set; a client then puts the same path after the address it uses.",
             "nullable": true,
@@ -180202,6 +180458,39 @@
           "INDIVIDUAL"
         ],
         "type": "string"
+      },
+      "SharedLinkUploadResponseDto": {
+        "description": "An item a visitor added through a shared link",
+        "properties": {
+          "assetId": {
+            "description": "The item added",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When it was added",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/AssetTypeEnum"
+          },
+          "uploaderName": {
+            "description": "The name the visitor gave; null when none was asked for or given",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "createdAt",
+          "type",
+          "uploaderName"
+        ],
+        "type": "object"
       },
       "SharedLinksResponse": {
         "properties": {
@@ -201387,6 +201676,13 @@
             },
             "type": "array"
           },
+          "otherTemplates": {
+            "description": "FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know",
+            "items": {
+              "$ref": "#/components/schemas/PluginOtherTemplateResponseDto"
+            },
+            "type": "array"
+          },
           "templates": {
             "items": {
               "$ref": "#/components/schemas/PluginTemplateResponseDto"
@@ -201398,12 +201694,21 @@
               "$ref": "#/components/schemas/WorkflowTriggerResponseDto"
             },
             "type": "array"
+          },
+          "unavailableMethods": {
+            "description": "FL-1973: method keys this account cannot use, for a product it does not have (such as Cloud Backup); leave them out of the editor",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "eventTriggers",
+          "otherTemplates",
           "templates",
-          "triggers"
+          "triggers",
+          "unavailableMethods"
         ],
         "type": "object"
       },

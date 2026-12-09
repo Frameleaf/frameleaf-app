@@ -14,6 +14,7 @@ import {
   UserMetadataKey,
 } from 'src/enum.js';
 import { NotificationService } from 'src/services/notification.service.js';
+import { clearConfigCache } from 'src/utils/config.js';
 import { NOTIFICATION_CATALOGS, type NotificationCatalogs } from 'src/utils/notification-locale.js';
 import { tryPromise } from 'src/utils/promise.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
@@ -238,6 +239,61 @@ describe(NotificationService.name, () => {
       mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: false } } });
       await sut.onRestoreDrillFinished({ ...drill, result: 'passed', failedStep: null, failure: null });
       expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('sendAutomationMessage (FL-1972)', () => {
+    it('notifies the owner at most once an hour per automation', async () => {
+      const auth = AuthFactory.create();
+      const workflowId = newUuid();
+      mocks.notification.findRecentByDedupeKey.mockResolvedValueOnce(null);
+      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent as never);
+
+      await expect(
+        sut.sendAutomationMessage(auth, { channel: 'notify', workflowId, title: 'New photos', message: 'Three' }),
+      ).resolves.toEqual({ sent: true });
+      expect(mocks.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: auth.user.id,
+          type: NotificationType.Custom,
+          title: 'New photos',
+          data: { kind: 'automation', workflowId, dedupeKey: `automation:${workflowId}` },
+        }),
+      );
+
+      mocks.notification.findRecentByDedupeKey.mockResolvedValueOnce(notificationStub.albumEvent as never);
+      await expect(sut.sendAutomationMessage(auth, { channel: 'notify', workflowId, title: 'Again' })).resolves.toEqual(
+        {
+          sent: false,
+        },
+      );
+      expect(mocks.notification.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('emails the owner once an hour, and says so when email is not set up', async () => {
+      const user = UserFactory.create({ email: 'owner@example.test' });
+      const auth = AuthFactory.create(user);
+      const workflowId = newUuid();
+      mocks.user.get.mockResolvedValue(user as never);
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: false } } });
+      await expect(sut.sendAutomationMessage(auth, { channel: 'email', workflowId, title: 'Hi' })).rejects.toThrow(
+        'Email is not set up',
+      );
+
+      clearConfigCache();
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      mocks.email.renderEmail.mockResolvedValue({ html: '<p/>', text: 'text' });
+      await expect(sut.sendAutomationMessage(auth, { channel: 'email', workflowId, title: 'Hi' })).resolves.toEqual({
+        sent: true,
+      });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.SendMail,
+        data: { to: 'owner@example.test', subject: 'Hi', html: '<p/>', text: 'text' },
+      });
+      await expect(sut.sendAutomationMessage(auth, { channel: 'email', workflowId, title: 'Hi' })).resolves.toEqual({
+        sent: false,
+      });
+      expect(mocks.job.queue).toHaveBeenCalledTimes(1);
     });
   });
 

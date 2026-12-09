@@ -108,6 +108,9 @@ export const requireUploadAccess = (auth: AuthDto | null): AuthDto => {
   return auth;
 };
 
+/** FL-887: the refusal an upload through a link gets once the link has taken as many items as its owner set. */
+export const SHARED_LINK_FULL_MESSAGE = 'This link can’t take any more photos';
+
 /** The refusal every upload path gives while an administrator has paused new uploads (FL-538). */
 export const UPLOADS_PAUSED_MESSAGE = 'New uploads are paused for this account';
 
@@ -169,6 +172,11 @@ const checkSharedLinkAccess = async (
 ): Promise<Set<string>> => {
   const { sharedLink, hideNsfwAssets, permission, ids } = request;
   const sharedLinkId = sharedLink.id;
+
+  // FL-887: an upload-only link may add items to its album and nothing else: no read of any kind is granted
+  if (sharedLink.uploadOnly && permission !== Permission.AssetUpload && permission !== Permission.AlbumAssetCreate) {
+    return new Set();
+  }
 
   switch (permission) {
     case Permission.AssetRead: {

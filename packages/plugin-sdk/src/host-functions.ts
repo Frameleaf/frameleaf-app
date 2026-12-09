@@ -45,6 +45,8 @@ type StackSimilarOptions = {
   match?: 'time' | 'name';
   seconds?: number;
 };
+/** FL-1972: a message an automation sends its owner. At most one an hour per automation and channel. */
+type OwnerMessage = { workflowId: string; title: string; message?: string };
 type HttpResponse = {
   ok: boolean;
   status: number;
@@ -62,6 +64,13 @@ export const availableFunctions = [
   'removeTagFromAssets',
   'trashAssets',
   'stackSimilar',
+  'shareAssets',
+  'notifyOwner',
+  'emailOwner',
+  'setAssetLocation',
+  'shiftAssetTime',
+  'applyPreset',
+  'backUpToCloud',
 ] as const;
 
 export const hostFunctions = (authToken: string) => {
@@ -131,5 +140,32 @@ export const hostFunctions = (authToken: string) => {
       call<[StackSimilarOptions], { stacked: number }>('stackSimilar', [
         options,
       ]),
+    // FL-1972
+    /** Shares the items with people who have an account here. Locked and hidden items are refused. */
+    shareAssets: (assetIds: string[], userIds: string[]) =>
+      call<[{ assetIds: string[]; userIds: string[] }], unknown>(
+        'shareAssets',
+        [{ assetIds, userIds }],
+      ),
+    /** An in-app notification to the automation's owner. */
+    notifyOwner: (message: OwnerMessage) =>
+      call<[OwnerMessage], { sent: boolean }>('notifyOwner', [message]),
+    /** An email to the automation's owner. */
+    emailOwner: (message: OwnerMessage) =>
+      call<[OwnerMessage], { sent: boolean }>('emailOwner', [message]),
+    // FL-1973
+    /** Sets the items to a place the owner named, or takes their location off with `null`. */
+    setAssetLocation: (assetIds: string[], placeId: string | null) =>
+      call<[{ assetIds: string[]; placeId: string | null }], unknown>('setAssetLocation', [{ assetIds, placeId }]),
+    /** Moves each item's date and time by `minutes`, from the time it was read at. */
+    shiftAssetTime: (items: { id: string; from: string }[], minutes: number) =>
+      call<[{ items: { id: string; from: string }[]; minutes: number }], unknown>('shiftAssetTime', [
+        { items, minutes },
+      ]),
+    /** Applies one of the owner's editing presets on top of the photo's current edit. */
+    applyPreset: (assetId: string, presetId: string) =>
+      call<[{ assetId: string; presetId: string }], unknown>('applyPreset', [{ assetId, presetId }]),
+    /** Starts a Cloud Backup run now; administrators only. */
+    backUpToCloud: () => call<[], unknown>('backUpToCloud', []),
   } satisfies Record<(typeof availableFunctions)[number], unknown>;
 };

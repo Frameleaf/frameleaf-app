@@ -7151,6 +7151,8 @@ export type AssetMediaCreateDto = {
     metadata?: AssetMetadataUpsertItemDto[];
     /** Sidecar file data */
     sidecarData?: Blob;
+    /** FL-887: through a shared link that asks for it, the visitor's name, shown to the link's owner beside what they added. Ignored otherwise */
+    uploaderName?: string;
     visibility?: AssetVisibility;
 };
 export type AssetMediaResponseDto = {
@@ -20949,10 +20951,14 @@ export type SharedLinkOwnerResponseDto = {
 };
 export type SharedLinkResponseDto = {
     album?: AlbumResponseDto;
+    /** FL-887: the album's name, sent in place of the album to visitors of an upload-only link */
+    albumName?: string;
     /** Allow downloads */
     allowDownload: boolean;
     /** Allow uploads */
     allowUpload: boolean;
+    /** FL-887: the upload page asks visitors for their name. Always sent */
+    askUploaderName?: boolean;
     /** Number of assets the link shares: its own for an individual link, the album's for an album link */
     assetCount: number;
     assets: AssetResponseDto[];
@@ -20979,6 +20985,12 @@ export type SharedLinkResponseDto = {
     /** Custom URL slug */
     slug: string | null;
     "type": SharedLinkType;
+    /** FL-887: how many items have come in through the link */
+    uploadCount?: number;
+    /** FL-887: how many items the link takes across every visitor; null for no limit. Always sent */
+    uploadLimit?: number | null;
+    /** FL-887: the link only takes uploads; visitors are sent the album name and owner name and nothing else. Always sent */
+    uploadOnly?: boolean;
     /** The link's public address: the server's external domain, then /s/<slug> (URL-encoded) or /share/<key>. Null when no external domain is set; a client then puts the same path after the address it uses. */
     url: string | null;
     /** Owner user ID */
@@ -20993,6 +21005,8 @@ export type SharedLinkCreateDto = {
     allowDownload?: boolean;
     /** Allow uploads */
     allowUpload?: boolean;
+    /** FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: off */
+    askUploaderName?: boolean;
     /** Asset IDs (for individual assets) */
     assetIds?: string[];
     /** Link description */
@@ -21006,6 +21020,10 @@ export type SharedLinkCreateDto = {
     /** Custom URL slug */
     slug?: string | null;
     "type": SharedLinkType;
+    /** FL-887: how many items the link takes across every visitor; null for no limit. Left out: no limit */
+    uploadLimit?: number | null;
+    /** FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: off */
+    uploadOnly?: boolean;
     /** Without expiresAt, expire after the default number of days: the creator's preference, else the server's (none: never) */
     useDefaultExpiry?: boolean;
     /** FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: off */
@@ -21030,6 +21048,8 @@ export type SharedLinkEditDto = {
     allowDownload?: boolean;
     /** Allow uploads */
     allowUpload?: boolean;
+    /** FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: unchanged */
+    askUploaderName?: boolean;
     /** Link description */
     description?: string | null;
     /** Expiration date */
@@ -21040,6 +21060,10 @@ export type SharedLinkEditDto = {
     showMetadata?: boolean;
     /** Custom URL slug */
     slug?: string | null;
+    /** FL-887: how many items the link takes across every visitor; null for no limit. Left out: unchanged */
+    uploadLimit?: number | null;
+    /** FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: unchanged */
+    uploadOnly?: boolean;
     /** FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: unchanged */
     webSizeOnly?: boolean;
 };
@@ -21053,6 +21077,15 @@ export type AssetIdsResponseDto = {
     error?: AssetIdErrorReason;
     /** Whether operation succeeded */
     success: boolean;
+};
+export type SharedLinkUploadResponseDto = {
+    /** The item added */
+    assetId: string;
+    /** When it was added */
+    createdAt: string;
+    "type": AssetTypeEnum;
+    /** The name the visitor gave; null when none was asked for or given */
+    uploaderName: string | null;
 };
 export type SharedSpacePreviewResponseDto = {
     /** True once the recipient has joined the space */
@@ -24392,6 +24425,32 @@ export type WorkflowEventTriggerResponseDto = {
     /** Trigger to store on a workflow, for example CloudBackupFailed */
     trigger: string;
 };
+export type PluginOtherTemplateResponseDto = {
+    /** What the person must choose before the automation can be turned on */
+    blanks?: PluginTemplateBlankDto[];
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    categories?: string[];
+    /** Template description */
+    description: string;
+    /** Icon, as an @mdi/js export name such as mdiImageAlbum */
+    icon?: string;
+    /** Template key (unique across all templates) */
+    key: string;
+    /** When a scheduled template runs, as a workflow schedule */
+    schedule?: WorkflowScheduleDto;
+    /** Which photos, as a workflow source */
+    source?: WorkflowSourceDto;
+    /** Workflow steps */
+    steps: PluginTemplateStepResponseDto[];
+    /** When to suggest this template */
+    suggest?: PluginTemplateSuggestDto;
+    /** Template title */
+    title: string;
+    /** Trigger to store on a workflow, for example CloudBackupFailed */
+    trigger: string;
+    /** Ui hints, for example "smart-album" */
+    uiHints: string[];
+};
 export type PluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
@@ -24427,8 +24486,12 @@ export type WorkflowTriggerResponseDto = {
 export type WorkflowDiscoveryResponseDto = {
     /** Frameleaf events a workflow can start on (FL-819); they feed only the webhook step. Listed to administrators only */
     eventTriggers: WorkflowEventTriggerResponseDto[];
+    /** FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know */
+    otherTemplates: PluginOtherTemplateResponseDto[];
     templates: PluginTemplateResponseDto[];
     triggers: WorkflowTriggerResponseDto[];
+    /** FL-1973: method keys this account cannot use, for a product it does not have (such as Cloud Backup); leave them out of the editor */
+    unavailableMethods: string[];
 };
 export type WorkflowPreviewDto = {
     /** Workflow description */
@@ -43388,6 +43451,19 @@ export function addSharedLinkAssets({ id, assetIdsDto }: {
         method: "PUT",
         body: assetIdsDto
     })));
+}
+/**
+ * List what visitors added through a shared link
+ */
+export function getSharedLinkUploads({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SharedLinkUploadResponseDto[];
+    }>(`/shared-links/${encodeURIComponent(id)}/uploads`, {
+        ...opts
+    }));
 }
 /**
  * List shared space invitations

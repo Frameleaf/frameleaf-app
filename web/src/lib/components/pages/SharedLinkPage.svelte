@@ -5,6 +5,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import PublicShellFrame from '$lib/components/frameleaf/PublicShellFrame.svelte';
+  import UploadLinkVisitor from '$lib/components/frameleaf/UploadLinkVisitor.svelte';
   import IndividualSharedViewer from '$lib/components/share-page/IndividualSharedViewer.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -104,7 +105,7 @@
       sharedLink = result;
       setSharedLink(sharedLink);
       passwordRequired = false;
-      title = (sharedLink.album ? sharedLink.album.albumName : $t('public_share')) + ' - Frameleaf';
+      title = (sharedLink.album?.albumName ?? sharedLink.albumName ?? $t('public_share')) + ' - Frameleaf';
       description =
         sharedLink.description ||
         $t('shared_photos_and_videos_count', { values: { assetCount: sharedLink.assets.length } });
@@ -210,7 +211,10 @@
 {/if}
 
 {#key key ?? slug ?? sharedLink?.id}
-  {#if !passwordRequired && sharedLink?.type === SharedLinkType.Album}
+  {#if !passwordRequired && sharedLink?.uploadOnly}
+    <!-- FL-887: an upload-only link shows its upload page and nothing of the album -->
+    <UploadLinkVisitor {sharedLink} {key} {slug} />
+  {:else if !passwordRequired && sharedLink?.type === SharedLinkType.Album}
     <AlbumViewer {sharedLink} />
   {/if}
   {#if !passwordRequired && sharedLink?.type === SharedLinkType.Individual}
