@@ -244,7 +244,13 @@
     event.stopPropagation();
     action?.();
   };
+  /** The List view (S-15, template asset-tile.css `[data-layout="list"]`): a 96px 3:2 thumbnail and columns. */
+  const listed = $derived(layout === 'list');
+  const needsDate = $derived(listed || (withCaption && showTime));
   const displayDateTime = $derived.by(() => {
+    if (!needsDate) {
+      return null;
+    }
     try {
       return dateType === TimeBucketDateType.Added
         ? DateTime.fromObject(asset.createdAt, { zone: 'UTC' }).toLocal()
@@ -260,35 +266,41 @@
    */
   /** FL-936: "1975" or "circa 1970s" where the time would be; an Added-date view still shows the upload time. */
   const approximateDate = $derived(
-    asset.dateAccuracy && dateType !== TimeBucketDateType.Added
+    needsDate && asset.dateAccuracy && dateType !== TimeBucketDateType.Added
       ? formatApproximateDate(asset.localDateTime, asset.dateAccuracy, $locale ?? undefined, { $t })
       : null,
   );
   const captureTime = $derived(
-    approximateDate ||
-      (displayDateTime &&
-        formatLuxon(
-          displayDateTime,
-          dateType === TimeBucketDateType.Added
-            ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }
-            : DateTime.TIME_SIMPLE,
-          $locale ?? undefined,
-        )) ||
-      null,
+    !withCaption || !showTime
+      ? null
+      : approximateDate ||
+          (displayDateTime &&
+            formatLuxon(
+              displayDateTime,
+              dateType === TimeBucketDateType.Added
+                ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }
+                : DateTime.TIME_SIMPLE,
+              $locale ?? undefined,
+            )) ||
+          null,
   );
-  /** The List view (S-15, template asset-tile.css `[data-layout="list"]`): a 96px 3:2 thumbnail and columns. */
-  const listed = $derived(layout === 'list');
   const LIST_THUMB_WIDTH = 96;
   const LIST_THUMB_HEIGHT = 64;
   const imageWidth = $derived(listed ? LIST_THUMB_WIDTH : width);
   const imageHeight = $derived(listed ? LIST_THUMB_HEIGHT : withCaption ? Math.max(1, height - captionHeight) : height);
   /** The list's name column: the file name without its extension, never a Locked item's. */
-  const listName = $derived(isLocked ? $t('frameleaf_library_list_locked_item') : (fileName ?? title));
+  const listName = $derived(!listed ? '' : isLocked ? $t('frameleaf_library_list_locked_item') : (fileName ?? title));
   const listDate = $derived(
-    approximateDate ?? (displayDateTime ? formatLuxon(displayDateTime, DateTime.DATE_MED, $locale ?? undefined) : ''),
+    !listed
+      ? ''
+      : (approximateDate ??
+          (displayDateTime ? formatLuxon(displayDateTime, DateTime.DATE_MED, $locale ?? undefined) : '')),
   );
   /** Template: a video's duration, else the pixel size, else the file size. */
   const listDetail = $derived.by(() => {
+    if (!listed) {
+      return '';
+    }
     if (asset.isVideo && durationSeconds > 0) {
       return durationLabel(durationSeconds);
     }

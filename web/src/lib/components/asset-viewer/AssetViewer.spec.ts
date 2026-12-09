@@ -367,7 +367,7 @@ describe('AssetViewer', () => {
     const onAssetChange = vi.fn();
     const props = { cursor: { current: original }, showNavigation: false, onAssetChange };
     const view = renderWithTooltips(AssetViewer, props);
-    await fireEvent.click(view.getByRole('button', { name: 'Save video edits' }));
+    await fireEvent.click(await view.findByRole('button', { name: 'Save video edits' }));
     await waitFor(() => expect(getAssetInfo).toHaveBeenCalledWith({ id: original.id }));
     if (change === 'replace') {
       await view.rerender({ componentProps: { ...props, cursor: { current: replacement } } });
@@ -392,7 +392,7 @@ describe('AssetViewer', () => {
     const onAssetChange = vi.fn();
     const props = { cursor: { current: original }, showNavigation: false, onAssetChange };
     const view = renderWithTooltips(AssetViewer, props);
-    await fireEvent.click(view.getByRole('button', { name: 'Save face tags' }));
+    await fireEvent.click(await view.findByRole('button', { name: 'Save face tags' }));
     await waitFor(() => expect(getAssetInfo).toHaveBeenCalledWith({ id: original.id }));
     await view.rerender({ componentProps: { ...props, cursor: { current: replacement } } });
     pending.resolve(original);
@@ -731,7 +731,7 @@ describe('AssetViewer', () => {
       revisions: [],
     });
     vi.mocked(getAssetInfo).mockReturnValueOnce(late.promise);
-    await fireEvent.click(view.getByRole('button', { name: 'Publish photo render' }));
+    await fireEvent.click(await view.findByRole('button', { name: 'Publish photo render' }));
     await waitFor(() => expect(getAssetInfo).toHaveBeenCalledWith({ id: first.id }));
 
     await view.rerender({ componentProps: { cursor: { current: second }, showNavigation: false, onAssetChange } });
@@ -761,9 +761,9 @@ describe('AssetViewer', () => {
       .mockResolvedValueOnce({ assetId: asset.id, currentRevisionId: 'new-render', revisions: [] });
     vi.mocked(getAssetInfo).mockResolvedValueOnce(published);
 
-    await fireEvent.click(view.getByRole('button', { name: 'Publish photo render' }));
+    await fireEvent.click(await view.findByRole('button', { name: 'Publish photo render' }));
     await waitFor(() => expect(getAssetDevelop).toHaveBeenCalledTimes(2));
-    await fireEvent.click(view.getByRole('button', { name: 'Publish photo render' }));
+    await fireEvent.click(await view.findByRole('button', { name: 'Publish photo render' }));
     await waitFor(() => expect(onAssetChange).toHaveBeenCalledExactlyOnceWith(published));
     old.reject(new Error('offline'));
     await Promise.resolve();
@@ -1260,13 +1260,13 @@ describe('AssetViewer', () => {
     assetViewerManager.isShowEditor = true;
     vi.mocked(getAssetInfo).mockResolvedValue(updated);
     const onAssetChange = vi.fn();
-    const { getByRole } = renderWithTooltips(AssetViewer, {
+    const { findByRole } = renderWithTooltips(AssetViewer, {
       cursor: { current: asset },
       showNavigation: false,
       onAssetChange,
     });
 
-    await fireEvent.click(getByRole('button', { name: 'Save video edits' }));
+    await fireEvent.click(await findByRole('button', { name: 'Save video edits' }));
 
     await waitFor(() => expect(onAssetChange).toHaveBeenCalledWith(updated));
     expect(assetViewerManager.asset).toEqual(updated);
@@ -1292,7 +1292,7 @@ describe('AssetViewer', () => {
       });
 
       // Queue acceptance closes the editor before media publication changes metadata.
-      await fireEvent.click(view.getByRole('button', { name: 'Save video edits' }));
+      await fireEvent.click(await view.findByRole('button', { name: 'Save video edits' }));
       await waitFor(() => expect(view.queryByRole('button', { name: 'Save video edits' })).not.toBeInTheDocument());
       expect(assetViewerManager.isShowEditor).toBe(false);
       vi.mocked(getAssetInfo).mockResolvedValue(published);

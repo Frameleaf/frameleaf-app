@@ -5,7 +5,6 @@ import {
   type TimeBucketsResponseDto,
 } from '@frameleaf/sdk';
 import { t } from 'svelte-i18n';
-import { SvelteSet } from 'svelte/reactivity';
 import { get } from 'svelte/store';
 import { dateAccuracyOf, formatApproximateDate, groupDayAccuracy } from '$lib/frameleaf/approximate-date';
 import {
@@ -180,15 +179,15 @@ export class TimelineMonth {
     if (ids.size === 0) {
       return {
         moveAssets: [] as MoveAsset[],
-        processedIds: new SvelteSet<string>(),
+        processedIds: new Set<string>(),
         unprocessedIds: ids,
         changedGeometry: false,
       };
     }
     const { timelineDays } = this;
     let combinedChangedGeometry = false;
-    const idsToProcess = new SvelteSet(ids);
-    const idsProcessed = new SvelteSet<string>();
+    const idsToProcess = new Set(ids);
+    const idsProcessed = new Set<string>();
     const combinedMoveAssets: MoveAsset[][] = [];
     let index = timelineDays.length;
     while (index--) {
@@ -313,6 +312,14 @@ export class TimelineMonth {
     }
   }
 
+  /** Sync cached index and cumulative top in a single O(M) pass after batched height updates. */
+  syncPosition(index: number, top: number) {
+    this.#indexHint = index;
+    if (this.#top !== top) {
+      this.#top = top;
+    }
+  }
+
   set height(height: number) {
     if (this.#height === height) {
       return;
@@ -323,6 +330,10 @@ export class TimelineMonth {
     this.#height = height;
     // A month a refresh replaced is no longer laid out: moving the current months by it would shift them.
     if (index === -1 || this.#initializingGeometry) {
+      return;
+    }
+    if (timelineManager.isHeightBatched) {
+      timelineManager.markHeightBatchDirty();
       return;
     }
     const previousTimelineMonth = timelineManager.months[index - 1];

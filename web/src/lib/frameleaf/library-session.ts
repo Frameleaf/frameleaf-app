@@ -304,14 +304,28 @@ export const selectGroup = (current: string[], groupIds: string[], checked: bool
 
 export type GroupSelectionState = 'none' | 'some' | 'all';
 
-export const groupSelectionState = (groupIds: string[], current: string[]): GroupSelectionState => {
+export const groupSelectionState = (
+  groupIds: string[],
+  current: string[] | ReadonlySet<string>,
+): GroupSelectionState => {
   const group = Array.isArray(groupIds) ? groupIds : [];
   if (group.length === 0) {
     return 'none';
   }
-  const selected = new Set(ids(current));
-  const count = group.filter((id) => selected.has(id)).length;
-  return count === 0 ? 'none' : count === group.length ? 'all' : 'some';
+  const selected: ReadonlySet<string> = current instanceof Set ? current : new Set(ids(current));
+  let hasSelected = false;
+  let hasUnselected = false;
+  for (const id of group) {
+    if (selected.has(id)) {
+      hasSelected = true;
+    } else {
+      hasUnselected = true;
+    }
+    if (hasSelected && hasUnselected) {
+      return 'some';
+    }
+  }
+  return hasSelected ? 'all' : 'none';
 };
 
 /** The anchor for the next shift-click after `id` was toggled. */

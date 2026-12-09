@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import {
+  groupSelectionState,
   libraryPreferenceKey,
   libraryTransientKey,
   writeLibraryView,
@@ -674,5 +675,18 @@ describe('LibrarySessionStore', () => {
     expect(store.isSelected('asset-8')).toBe(true);
     store.clearSelection();
     expect(store.isSelected('asset-8')).toBe(false);
+  });
+
+  it('reuses one cached selectionSet across readers and groupSelectionState', () => {
+    store.selectAll(['a', 'b']);
+    const first = store.selectionSet;
+    expect(store.selectionSet).toBe(first);
+    expect(groupSelectionState(['a', 'b'], first)).toBe('all');
+    expect(groupSelectionState(['a', 'c'], first)).toBe('some');
+    expect(groupSelectionState(['c', 'd'], first)).toBe('none');
+
+    store.select('c');
+    expect(store.selectionSet).not.toBe(first);
+    expect(store.selectionSet.has('c')).toBe(true);
   });
 });

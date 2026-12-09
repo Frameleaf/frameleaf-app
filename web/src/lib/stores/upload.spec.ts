@@ -138,6 +138,19 @@ describe('upload store contracts', () => {
     uploads.updateProgress('a', 300, 900);
     expect(get(uploads)[0]).toMatchObject({ progress: 33, speed: 100, eta: 6 });
   });
+
+  it('keeps indexed lookups accurate across large batches, removals and progress updates', () => {
+    for (let i = 0; i < 300; i++) {
+      uploads.addItem(row(`item-${i}`));
+    }
+    uploads.updateItem('item-100', { state: UploadState.DONE });
+    uploads.removeItem('item-100');
+    uploads.updateProgress('item-250', 50, 100);
+    const items = get(uploads);
+    expect(items).toHaveLength(299);
+    expect(items.find((item) => item.id === 'item-250')?.progress).toBe(50);
+    expect(items.find((item) => item.id === 'item-100')).toBeUndefined();
+  });
 });
 
 describe('upload progress bounds', () => {

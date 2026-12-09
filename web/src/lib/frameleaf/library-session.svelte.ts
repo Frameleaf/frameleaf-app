@@ -426,13 +426,17 @@ export class LibrarySessionStore {
   #selectedIds = new Set<string>();
   #selectedIdsOf: string[] | undefined;
 
-  isSelected(id: string) {
+  get selectionSet(): ReadonlySet<string> {
     const selection = this.#session.selection;
     if (selection !== this.#selectedIdsOf) {
       this.#selectedIdsOf = selection;
       this.#selectedIds = new Set(selection);
     }
-    return this.#selectedIds.has(id);
+    return this.#selectedIds;
+  }
+
+  isSelected(id: string) {
+    return this.selectionSet.has(id);
   }
 
   select(id: string, options: { additive?: boolean; range?: boolean; orderedIds?: string[] } = {}) {

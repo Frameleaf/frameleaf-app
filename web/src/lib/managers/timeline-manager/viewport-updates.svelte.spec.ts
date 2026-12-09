@@ -43,3 +43,42 @@ it('keeps an unchanged viewport intersection and replaces it when its ratios cha
     monthBottomViewportRatio: 0.8,
   });
 });
+
+it('batches height updates into one O(M) position sync and transitions scrolled-past months back to far', () => {
+  const manager = new TimelineManager();
+  vi.spyOn(manager, 'loadTimelineMonth').mockResolvedValue(undefined);
+  manager.isInitialized = true;
+  manager.visibleWindow = { top: 0, bottom: 500 };
+
+  const months = Array.from({ length: 40 }, (_, index) => {
+    const year = 2026 - Math.floor(index / 12);
+    const monthNumber = 12 - (index % 12);
+    const month = new TimelineMonth(manager, { year, month: monthNumber }, 10, false);
+    month.initializeGeometry(index, index * 100);
+    month.height = 100;
+    return month;
+  });
+  manager.months = months;
+
+  manager.batchHeights(() => {
+    for (const [index, month] of months.entries()) {
+      month.height = 200 + (index % 5) * 10;
+    }
+  });
+
+  let expectedTop = 0;
+  for (const month of months) {
+    expect(month.top).toBe(expectedTop);
+    expectedTop += month.height;
+  }
+
+  manager.updateViewportProximities();
+  expect(months[0].isInViewport).toBe(true);
+  expect(months[39].isInOrNearViewport).toBe(false);
+
+  // Scroll to the bottom so month 0 leaves the expanded viewport and month 39 enters it.
+  manager.visibleWindow = { top: expectedTop - 500, bottom: expectedTop };
+  manager.updateViewportProximities();
+  expect(months[0].isInOrNearViewport).toBe(false);
+  expect(months[39].isInViewport).toBe(true);
+});
