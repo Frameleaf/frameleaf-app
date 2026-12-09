@@ -4,10 +4,12 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { UserVisibility, effectiveUserVisibility } from 'src/dtos/config.dto.js';
 import { PersonLinkedUserDto, PersonShareResponseDto } from 'src/dtos/person.dto.js';
 import { mapUser } from 'src/dtos/user.dto.js';
+import { emailText } from 'src/emails/components/email-locale.js';
 import { AlbumUserRole, Permission } from 'src/enum.js';
 import { personAlbumKind } from 'src/repositories/smart-album.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { localeOf } from 'src/utils/preferences.js';
 
 type LinkEdit = { linkedUserId?: string | null; keepSharedAlbum?: boolean };
 
@@ -83,9 +85,13 @@ export class PersonLinkService extends BaseService {
     }
     let album = await this.smartAlbumRepository.getPersonAlbum(person.ownerId, personGroupId);
     if (!album) {
-      await this.smartAlbumRepository.ensureForUser(person.ownerId, [
-        { kind: personAlbumKind(personGroupId), name: person.name ? `Photos of ${person.name}` : 'Shared photos' },
-      ]);
+      // Named in the owner's language, as their emails and notifications are; English when it has no catalogue.
+      const owner = await this.userRepository.get(person.ownerId, {});
+      const locale = localeOf(owner?.metadata);
+      const name = person.name
+        ? emailText(locale, 'person_share_album_name', { name: person.name })
+        : emailText(locale, 'person_share_album_name_unnamed');
+      await this.smartAlbumRepository.ensureForUser(person.ownerId, [{ kind: personAlbumKind(personGroupId), name }]);
       album = await this.smartAlbumRepository.getPersonAlbum(person.ownerId, personGroupId);
       if (!album) {
         throw new Error('The shared album was not created');

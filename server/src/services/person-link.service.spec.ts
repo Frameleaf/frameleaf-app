@@ -1,6 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { vi } from 'vitest';
-import { AlbumUserRole } from 'src/enum.js';
+import { AlbumUserRole, UserMetadataKey } from 'src/enum.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { PersonLinkService } from 'src/services/person-link.service.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -97,6 +97,24 @@ describe(PersonLinkService.name, () => {
         albumUsers: [{ userId: alexId, role: AlbumUserRole.Viewer }],
       });
       expect(result).toMatchObject({ active: true, albumId: album.albumId });
+    });
+
+    it("names the album in the owner's saved language (FL-856)", async () => {
+      const person = linked();
+      vi.spyOn(AlbumService.prototype, 'addUsers').mockResolvedValue({} as never);
+      mocks.user.get.mockResolvedValue({
+        metadata: [{ key: UserMetadataKey.Preferences, value: { notifications: { locale: 'fr' } } }],
+      } as never);
+      mocks.smartAlbum.getPersonAlbum.mockResolvedValueOnce(undefined).mockResolvedValue(album);
+      mocks.smartAlbum.ensureForUser.mockResolvedValue();
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+      mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set([album.albumId]));
+
+      await sut.createShare(auth, person.personGroupId);
+
+      expect(mocks.smartAlbum.ensureForUser).toHaveBeenCalledWith(auth.user.id, [
+        { kind: `person:${person.personGroupId}`, name: 'Photos de Alex' },
+      ]);
     });
 
     it('shares the same album again rather than making a second one', async () => {

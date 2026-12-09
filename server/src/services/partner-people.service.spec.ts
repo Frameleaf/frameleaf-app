@@ -344,7 +344,7 @@ describe(PartnerPeopleService.name, () => {
 
     it('merges into the person both owners linked to the same account, before comparing faces (FL-856)', async () => {
       const alexId = newUuid();
-      people.set(`${A}/${PG_A}`, { ...person(A, PG_A, { name: 'Emma' }), linkedUserId: alexId });
+      people.set(`${A}/${PG_A}`, person(A, PG_A, { name: 'Emma', linkedUserId: alexId }));
       people.set(`${B}/${PG_B}`, person(B, PG_B, { name: 'Em' }));
       mocks.person.getLinkedPersonGroupId.mockImplementation((ownerId, userId) =>
         Promise.resolve(ownerId === B && userId === alexId ? PG_B : undefined),
