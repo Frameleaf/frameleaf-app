@@ -1,8 +1,9 @@
+import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { JsonSchemaSchema } from 'src/dtos/json-schema.dto.js';
 import { pluginTemplateGalleryShape } from 'src/dtos/plugin.dto.js';
-import { PluginManifestWorkflowTypeSchema, WorkflowTriggerSchema } from 'src/enum.js';
+import { PluginManifestWorkflowTypeSchema } from 'src/enum.js';
 import { WorkflowScheduleSchema } from 'src/utils/workflow-source.js';
 
 const pluginNameRegex = /^[a-z0-9-]+[a-z0-9]$/;
@@ -41,7 +42,8 @@ const PluginManifestTemplateSchema = z
     name: z.string().min(1).describe('Template name (must be unique within the manifest)'),
     title: z.string().min(1).describe('Template title'),
     description: z.string().min(1).describe('Template description'),
-    trigger: WorkflowTriggerSchema.describe('Workflow trigger'),
+    // FL-1972: any trigger, Frameleaf events included; discovery lists those outside the published enum apart
+    trigger: z.enum(WorkflowTrigger).describe('Workflow trigger'),
     steps: z.array(PluginManifestTemplateStepSchema).describe('Workflow steps'),
     uiHints: z.array(z.string()).optional().default([]).describe('Ui hints, for example "smart-album"'),
     // FL-1970: the automation gallery fields; a manifest's schedule must already be a valid cron schedule

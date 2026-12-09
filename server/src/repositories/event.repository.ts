@@ -53,7 +53,17 @@ type EventMap = {
   AlbumUpdate: [{ id: string; userIds: string[]; recipientIds: string[] }];
   AlbumInvite: [{ id: string; userId: string; senderName: string }];
   /** FL-83 (AL-30b): `count` more of `ownerId`'s items were shared with `userId`. */
-  ItemShare: [{ ownerId: string; userId: string; senderName: string; count: number; link: string | null }];
+  ItemShare: [
+    {
+      ownerId: string;
+      userId: string;
+      senderName: string;
+      count: number;
+      link: string | null;
+      /** FL-1972: shared by an automation, one photo at a time; the recipient hears at most once an hour. */
+      fromAutomation?: boolean;
+    },
+  ];
   /** FL-90: a member left, or was taken out of, an album or shared space; their access ended. */
   /** `removedById` is `userId` when the member left by themselves. */
   AlbumUserRemove: [{ albumId: string; userId: string; removedById: string }];

@@ -33,7 +33,9 @@ import {
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { ItemShareService } from 'src/services/item-share.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
+import { NotificationService } from 'src/services/notification.service.js';
 import { StackService } from 'src/services/stack.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
@@ -399,6 +401,8 @@ export class WorkflowExecutionService extends BaseService {
     const tagService = BaseService.create(TagService, this);
     const assetService = BaseService.create(AssetService, this);
     const stackService = BaseService.create(StackService, this);
+    const itemShareService = BaseService.create(ItemShareService, this);
+    const notificationService = BaseService.create(NotificationService, this);
 
     const searchAlbums = this.wrap<[dto: GetAlbumsDto]>((authDto, ctx, args) => albumService.getAll(authDto, ...args));
     const createAlbum = this.wrap<[dto: CreateAlbumDto]>((authDto, ctx, args) => albumService.create(authDto, ...args));
@@ -512,6 +516,21 @@ export class WorkflowExecutionService extends BaseService {
       (authDto, ctx, [dto]) => stackService.stackSimilar(authDto, dto),
     );
 
+    // FL-1972: sharing and messages. Sharing keeps every rule a person sharing by hand meets (Locked and
+    // hidden items are refused); notify and email only ever reach the automation's owner.
+    const shareAssets = this.wrap<[dto: { assetIds: string[]; userIds: string[] }]>((authDto, ctx, [dto]) =>
+      itemShareService.share(authDto, { assetIds: dto.assetIds, userIds: dto.userIds }, undefined, {
+        fromAutomation: true,
+      }),
+    );
+    type MessageArgs = { workflowId: string; title: string; message?: string };
+    const notifyOwner = this.wrap<[dto: MessageArgs]>((authDto, ctx, [dto]) =>
+      notificationService.sendAutomationMessage(authDto, { ...dto, channel: 'notify' }),
+    );
+    const emailOwner = this.wrap<[dto: MessageArgs]>((authDto, ctx, [dto]) =>
+      notificationService.sendAutomationMessage(authDto, { ...dto, channel: 'email' }),
+    );
+
     const functions = {
       searchAlbums,
       createAlbum,
@@ -524,6 +543,9 @@ export class WorkflowExecutionService extends BaseService {
       removeTagFromAssets,
       trashAssets,
       stackSimilar,
+      shareAssets,
+      notifyOwner,
+      emailOwner,
     };
 
     const stubs: typeof functions = Object.fromEntries(
