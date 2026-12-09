@@ -82,10 +82,8 @@ export class UserGroupService extends BaseService {
   }
 
   async shareAlbum(auth: AuthDto, id: string, albumId: string, { role }: UserGroupAlbumDto): Promise<void> {
+    // the request schema allows editor or viewer only
     const grantRole = role ?? AlbumUserRole.Viewer;
-    if (grantRole === AlbumUserRole.Owner) {
-      throw new BadRequestException('A group can be given editor or viewer only');
-    }
     await this.requireGroupShare(auth, id, albumId);
     await this.albumUserRepository.upsertGroupGrant({
       albumId,

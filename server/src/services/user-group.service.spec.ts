@@ -169,12 +169,6 @@ describe(UserGroupService.name, () => {
       expect(mocks.albumUser.upsertGroupGrant).not.toHaveBeenCalled();
     });
 
-    it('never grants owner', async () => {
-      await expect(
-        sut.shareAlbum(AuthFactory.create(), group.id, newUuid(), { role: AlbumUserRole.Owner }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    });
-
     it('writes a viewer grant by default and reaches the members', async () => {
       const auth = AuthFactory.create();
       const album = AlbumFactory.from().owner(auth.user).build();

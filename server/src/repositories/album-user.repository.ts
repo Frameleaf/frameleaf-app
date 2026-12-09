@@ -31,7 +31,10 @@ import { isDefaultVisible } from 'src/utils/locked.js';
  * FL-777: the household group tables, typed on their own. ponytail: kept out of `DB`, because more tables there take
  * the server over TypeScript's union limit (TS2590); move them into `DB` once that ceiling is dealt with.
  */
-type UserGroupDB = Pick<DB, 'album' | 'album_user' | 'shared_space_invite' | 'user'> & {
+type UserGroupDB = Pick<
+  DB,
+  'album' | 'album_user' | 'shared_link' | 'shared_space_event' | 'shared_space_invite' | 'user'
+> & {
   user_group: UserGroupTable;
   user_group_member: UserGroupMemberTable;
   album_group_grant: AlbumGroupGrantTable;
