@@ -51027,6 +51027,166 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/people/{id}/share": {
+      "delete": {
+        "description": "Stop sharing the photos of one of the caller's people with the account they are linked to. The shared album is removed; the photos stay in the library.",
+        "operationId": "deletePersonShare",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Stop sharing photos of a person",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.update",
+        "x-immich-state": "Alpha"
+      },
+      "get": {
+        "description": "Whether one of the caller's own people has their photos shared with the account they are linked to, the album that holds them, and how many photos and videos are shared or would be. Locked items and items the caller's Locked rules hide are never counted or shared.",
+        "operationId": "getPersonShare",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonShareResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get sharing of a person's photos",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.read",
+        "x-immich-state": "Alpha"
+      },
+      "post": {
+        "description": "Share the photos and videos of one of the caller's people with the account the person is linked to, as a viewer, in an album the caller owns. New photos of the person are added as they are recognised. Locked items and items the caller's Locked rules hide never are. Answers 400 when the person is not linked, or is the caller.",
+        "operationId": "createPersonShare",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonShareResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Share photos of a person with them",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.update",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/people/{id}/statistics": {
       "get": {
         "description": "Retrieve statistics about a specific person.",
@@ -145178,6 +145338,26 @@
             "nullable": true,
             "type": "string"
           },
+          "linkedUser": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonLinkedUserDto"
+              }
+            ],
+            "description": "FL-856: the account this person is linked to; null when none. Returned only to the person's owner, by GET and PUT /people/:id",
+            "nullable": true,
+            "x-immich-history": [
+              {
+                "version": "v3.2.1",
+                "state": "Added"
+              },
+              {
+                "version": "v3.2.1",
+                "state": "Alpha"
+              }
+            ],
+            "x-immich-state": "Alpha"
+          },
           "name": {
             "description": "Person name",
             "type": "string"
@@ -146047,6 +146227,40 @@
         },
         "type": "object"
       },
+      "PersonLinkedUserDto": {
+        "properties": {
+          "avatarColor": {
+            "$ref": "#/components/schemas/UserAvatarColor"
+          },
+          "id": {
+            "description": "User ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "User name",
+            "type": "string"
+          },
+          "profileChangedAt": {
+            "description": "Profile change date",
+            "format": "date-time",
+            "type": "string"
+          },
+          "profileImagePath": {
+            "description": "Profile image path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "avatarColor",
+          "id",
+          "name",
+          "profileChangedAt",
+          "profileImagePath"
+        ],
+        "type": "object"
+      },
       "PersonMergeSuggestionDto": {
         "properties": {
           "distance": {
@@ -146466,6 +146680,26 @@
             "description": "Is hidden",
             "type": "boolean"
           },
+          "linkedUser": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonLinkedUserDto"
+              }
+            ],
+            "description": "FL-856: the account this person is linked to; null when none. Returned only to the person's owner, by GET and PUT /people/:id",
+            "nullable": true,
+            "x-immich-history": [
+              {
+                "version": "v3.2.1",
+                "state": "Added"
+              },
+              {
+                "version": "v3.2.1",
+                "state": "Alpha"
+              }
+            ],
+            "x-immich-state": "Alpha"
+          },
           "name": {
             "description": "Person name",
             "type": "string"
@@ -146561,6 +146795,33 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "PersonShareResponseDto": {
+        "properties": {
+          "active": {
+            "description": "Whether the person's photos are shared with the linked account now",
+            "type": "boolean"
+          },
+          "albumId": {
+            "description": "The shared album that holds them, when there is one",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "count": {
+            "description": "How many photos and videos of the person are shared, or would be: never Locked items or ones the owner hides with Locked rules",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "albumId",
+          "count"
+        ],
         "type": "object"
       },
       "PersonSplitSuggestionDto": {
@@ -146778,6 +147039,17 @@
           "isHidden": {
             "description": "Person visibility (hidden)",
             "type": "boolean"
+          },
+          "keepSharedAlbum": {
+            "description": "FL-856: when unlinking (or linking someone else) while the person's photos are shared with the linked account: true keeps the shared album as it is and stops it updating, false stops sharing it. Required in that case",
+            "type": "boolean"
+          },
+          "linkedUserId": {
+            "description": "FL-856: the account on this server this person is (the caller, or someone the caller can see in the list of people on this server). Null unlinks. Only the person's owner can set it, and an account is linked to at most one of their people",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
           },
           "name": {
             "description": "Person name",

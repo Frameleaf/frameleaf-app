@@ -153,5 +153,7 @@
   "booking_confirmed_body": "{studio} confirmed your {session} and will be in touch with the details. Reply to this email with any questions.",
   "booking_declined_subject": "{studio} can’t take your {session} booking",
   "booking_declined_heading": "Your booking wasn’t confirmed",
-  "booking_declined_body": "{studio} can’t take your {session} booking on the dates you asked for. Reply to this email to find another time."
+  "booking_declined_body": "{studio} can’t take your {session} booking on the dates you asked for. Reply to this email to find another time.",
+  "person_share_album_name": "Photos of {name}",
+  "person_share_album_name_unnamed": "Shared photos"
 }

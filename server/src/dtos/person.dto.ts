@@ -5,7 +5,7 @@ import { AssetFace, Person } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetEditActionItem } from 'src/dtos/editing.dto.js';
-import { SourceTypeSchema } from 'src/enum.js';
+import { SourceTypeSchema, UserAvatarColorSchema } from 'src/enum.js';
 import { LIFE_DATE_PRECISIONS, asDateString, asDateTimeString } from 'src/utils/date.js';
 import { PERSON_RELATIONS } from 'src/utils/person-relationship.js';
 import { transformFaceBoundingBox } from 'src/utils/transform.js';
@@ -62,11 +62,26 @@ const PersonUpdateSchema = PersonCreateSchema.extend({
     .describe(
       `Private plain-text notes about the person (FL-941), at most ${PERSON_NOTES_MAX_LENGTH} characters. An empty string or null clears them`,
     ),
+  linkedUserId: z
+    .uuidv4()
+    .nullable()
+    .optional()
+    .describe(
+      "FL-856: the account on this server this person is (the caller, or someone the caller can see in the list of people on this server). Null unlinks. Only the person's owner can set it, and an account is linked to at most one of their people",
+    ),
+  keepSharedAlbum: z
+    .boolean()
+    .optional()
+    .describe(
+      "FL-856: when unlinking (or linking someone else) while the person's photos are shared with the linked account: true keeps the shared album as it is and stops it updating, false stops sharing it. Required in that case",
+    ),
 }).meta({ id: 'PersonUpdateDto' });
 
-const PeopleUpdateItemSchema = PersonUpdateSchema.extend({
-  id: z.uuidv4().describe('Person ID'),
-}).meta({ id: 'PeopleUpdateItem' });
+const PeopleUpdateItemSchema = PersonUpdateSchema.omit({ linkedUserId: true, keepSharedAlbum: true })
+  .extend({
+    id: z.uuidv4().describe('Person ID'),
+  })
+  .meta({ id: 'PeopleUpdateItem' });
 
 const PeopleUpdateSchema = z
   .object({
@@ -158,6 +173,18 @@ const PersonRelationshipParamSchema = z.object({
   relatedPersonId: z.uuidv4().describe('The other person in the relationship'),
 });
 
+/** FL-856: the account a person is linked to, as its owner sees it: name and picture, never an email address. */
+const PersonLinkedUserSchema = z
+  .object({
+    id: z.uuidv4().describe('User ID'),
+    name: z.string().describe('User name'),
+    profileImagePath: z.string().describe('Profile image path'),
+    avatarColor: UserAvatarColorSchema,
+    profileChangedAt: z.string().meta({ format: 'date-time' }).describe('Profile change date'),
+  })
+  .meta({ id: 'PersonLinkedUserDto' });
+export class PersonLinkedUserDto extends createZodDto(PersonLinkedUserSchema) {}
+
 export const PersonResponseSchema = z
   .object({
     id: z.uuidv4().describe('Person ID'),
@@ -228,8 +255,28 @@ export const PersonResponseSchema = z
         "The person's family (FL-842). Returned only to the person's owner, and only by GET /people/:id; never in a list",
       )
       .meta(new HistoryBuilder().added('v3.2.1').alpha('v3.2.1').getExtensions()),
+    linkedUser: PersonLinkedUserSchema.nullable()
+      .optional()
+      .describe(
+        "FL-856: the account this person is linked to; null when none. Returned only to the person's owner, by GET and PUT /people/:id",
+      )
+      .meta(new HistoryBuilder().added('v3.2.1').alpha('v3.2.1').getExtensions()),
   })
   .meta({ id: 'PersonResponseDto' });
+
+const PersonShareResponseSchema = z
+  .object({
+    active: z.boolean().describe("Whether the person's photos are shared with the linked account now"),
+    albumId: z.uuidv4().nullable().describe('The shared album that holds them, when there is one'),
+    count: z
+      .int()
+      .min(0)
+      .describe(
+        'How many photos and videos of the person are shared, or would be: never Locked items or ones the owner hides with Locked rules',
+      ),
+  })
+  .meta({ id: 'PersonShareResponseDto' });
+export class PersonShareResponseDto extends createZodDto(PersonShareResponseSchema) {}
 
 export class PersonCreateDto extends createZodDto(PersonCreateSchema) {}
 
