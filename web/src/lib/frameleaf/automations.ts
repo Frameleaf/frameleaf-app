@@ -332,7 +332,7 @@ export function availableTemplates(
 }
 
 /** The blank kinds answered with a list of ids. */
-const ID_BLANK_KINDS = ['person', 'album', 'tag', 'place', 'user', 'space'] as const;
+const ID_BLANK_KINDS = ['person', 'album', 'tag', 'place', 'user', 'space', 'preset', 'board'] as const;
 const ID_KINDS = new Set<string>(ID_BLANK_KINDS);
 export type BlankInputKind = (typeof ID_BLANK_KINDS)[number] | 'text';
 
