@@ -19,6 +19,8 @@ const broker = {
   countCancel: vi.fn(),
   clearFailures: vi.fn(),
   withdrawnModels: vi.fn(),
+  heldUntil: vi.fn(),
+  clearWithdrawal: vi.fn(),
 };
 const warn = vi.spyOn(LoggingRepository.prototype, 'warn').mockImplementation(() => {});
 const warnings = () => warn.mock.calls.map(([message]) => message);
@@ -423,7 +425,44 @@ it('registers ready models directly without qualification challenges', async () 
   const result = await service.registerReady('token', 'proof', payload);
   expect(auth.authenticate).toHaveBeenCalledWith('token', 'proof', 'ready', payload);
   expect(sessions.registerReadyModels).toHaveBeenCalledWith(grant, ['face:buffalo', 'clip:visual']);
+  expect(broker.clearWithdrawal).toHaveBeenCalledWith('device', 'clip:visual');
+  expect(broker.clearWithdrawal).toHaveBeenCalledWith('device', 'face:buffalo');
   expect(result).toEqual({ accepted: true, modelKeys: ['clip:visual', 'face:buffalo'] });
+});
+
+it('skips held models and admits clip vector indexes during ready registration', async () => {
+  const clipIndex = {
+    spaceForModelKey: vi.fn((key: string) =>
+      key === 'clip:admitted'
+        ? { spaceKey: 'space:admitted' }
+        : key === 'clip:failing'
+          ? { spaceKey: 'space:failing' }
+          : undefined,
+    ),
+    admit: vi.fn((spaceKey: string) =>
+      spaceKey === 'space:failing' ? Promise.reject(new Error('index_init_failed')) : Promise.resolve(),
+    ),
+  };
+  const guarded = new DesktopWorkerService(
+    auth as never,
+    broker as never,
+    sessions as never,
+    broker as never,
+    clipIndex as never,
+  );
+  broker.heldUntil.mockImplementation((_deviceId: string, keys: string[]) =>
+    Promise.resolve(keys.includes('face:held') ? new Date('2026-10-15T22:00:00Z') : undefined),
+  );
+  sessions.registerReadyModels.mockResolvedValue(['face:ready', 'clip:admitted']);
+  const payload = '{"modelKeys":["face:held","face:ready","clip:admitted","clip:failing","clip:unknown"]}';
+  const result = await guarded.registerReady('token', 'proof', payload);
+  expect(clipIndex.admit).toHaveBeenCalledWith('space:admitted');
+  expect(clipIndex.admit).toHaveBeenCalledWith('space:failing');
+  expect(sessions.registerReadyModels).toHaveBeenCalledWith(grant, ['face:ready', 'clip:admitted']);
+  expect(broker.clearWithdrawal).toHaveBeenCalledWith('device', 'face:ready');
+  expect(broker.clearWithdrawal).toHaveBeenCalledWith('device', 'clip:admitted');
+  expect(broker.clearWithdrawal).not.toHaveBeenCalledWith('device', 'face:held');
+  expect(result).toEqual({ accepted: true, modelKeys: ['face:ready', 'clip:admitted'] });
 });
 
 it('claims batches with inline inputs and nullable qualification fields', async () => {

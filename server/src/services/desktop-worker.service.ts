@@ -3,6 +3,7 @@ import {
   ConflictException,
   HttpException,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { setTimeout } from 'node:timers/promises';
@@ -20,11 +21,13 @@ import {
   DesktopWorkerReadyDto,
 } from 'src/dtos/desktop-worker-job.dto.js';
 import { DesktopSessionDto } from 'src/dtos/desktop-worker.dto.js';
+import { DesktopClipIndexRepository } from 'src/repositories/desktop-clip-index.repository.js';
 import { DesktopMlRepository } from 'src/repositories/desktop-ml.repository.js';
 import { type DesktopWorkerGrant, DesktopWorkerRepository } from 'src/repositories/desktop-worker.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
 import { DesktopWorkerAuthService, proofSessionId } from 'src/services/desktop-worker-auth.service.js';
+import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { assertDesktopResult } from 'src/utils/desktop-result.js';
 import { DESKTOP_CANCELS_BEFORE_FAILURE, DESKTOP_FAILURES_BEFORE_WITHDRAWAL } from 'src/utils/desktop-worker-timing.js';
@@ -65,6 +68,7 @@ export class DesktopWorkerService {
     private broker: DesktopMlRepository,
     private sessions: DesktopWorkerRepository,
     private authority: DesktopMlService,
+    @Optional() private clipIndex?: DesktopClipIndexRepository,
   ) {}
 
   /** Runs one endpoint; every refusal it gives is logged with the device and, when known, the model key. */
@@ -110,8 +114,42 @@ export class DesktopWorkerService {
     return this.logged('ready', authorization, proof, 'ready', payload, async (grant, note) => {
       const request = parse(DesktopReadyModelsSchema, payload);
       note(`models ${request.modelKeys.slice(0, 8).join(', ')}`);
-      const granted = await this.sessions.registerReadyModels(grant, request.modelKeys);
+      const uniqueKeys = [...new Set(request.modelKeys)];
+      const allowedKeys: string[] = [];
+      const admittedSpaces = new Set<string>();
+      for (const modelKey of uniqueKeys) {
+        // Enforce active withdrawal cooldowns without blocking non-held models.
+        if (
+          typeof this.broker.heldUntil === 'function' &&
+          (await this.broker.heldUntil(grant.deviceId, equivalentDesktopModelKeys(modelKey)))
+        ) {
+          continue;
+        }
+        // Admit the CLIP vector index before reporting a CLIP model ready; non-CLIP models are independent.
+        if (modelKey.startsWith('clip:') && this.clipIndex && typeof this.clipIndex.admit === 'function') {
+          const space = this.clipIndex.spaceForModelKey(modelKey);
+          if (!space) continue;
+          if (!admittedSpaces.has(space.spaceKey)) {
+            try {
+              await this.clipIndex.admit(space.spaceKey);
+              admittedSpaces.add(space.spaceKey);
+            } catch {
+              continue;
+            }
+          }
+        }
+        allowedKeys.push(modelKey);
+      }
+      const granted = await this.sessions.registerReadyModels(grant, allowedKeys);
       if (!granted) throw new UnauthorizedException('desktop_worker_credential_invalid');
+      // Clear expired withdrawal markers for models that were re-accepted; active holds stay intact.
+      if (typeof this.broker.clearWithdrawal === 'function') {
+        for (const modelKey of granted) {
+          if (allowedKeys.includes(modelKey)) {
+            await this.broker.clearWithdrawal(grant.deviceId, modelKey);
+          }
+        }
+      }
       return { accepted: true, modelKeys: granted };
     });
   }

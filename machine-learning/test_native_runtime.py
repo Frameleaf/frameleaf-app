@@ -94,6 +94,13 @@ def test_native_settings_require_auth_and_only_use_private_verified_models(tmp_p
         ]
         == "8"
     )
+    dml_options = NativeRuntimeOptions(cache_dir=tmp_path, port=34219, provider="DmlExecutionProvider")
+    assert (
+        configure_runtime(dml_options, {"FRAMELEAF_ML_AUTH_TOKEN": "x" * 48, "MACHINE_LEARNING_REQUEST_THREADS": "8"})[
+            "MACHINE_LEARNING_REQUEST_THREADS"
+        ]
+        == "1"
+    )
     assert configured["MACHINE_LEARNING_CACHE_FOLDER"] == str(tmp_path.resolve())
     assert configured["FRAMELEAF_HOST"] == "127.0.0.1"
     with pytest.raises(ValueError, match="auth_token_required"):

@@ -44,6 +44,11 @@ export class DesktopClipIndexRepository {
     return [LEGACY, ...new Set(compatibleClipSpaces(this.spaces, this.models, space).flatMap((item) => keys(item)))];
   }
 
+  /** The CLIP space that includes `modelKey` (visual or text), if any. */
+  spaceForModelKey(modelKey: string): DesktopClipSpace | undefined {
+    return this.spaces.spaces.find((space) => [space.visualModelKey, ...space.textModelKeys].includes(modelKey));
+  }
+
   /** The model name the admitted index holds vectors of; undefined while no desktop has been granted smart search. */
   async modelName(): Promise<string | undefined> {
     const row = await this.db

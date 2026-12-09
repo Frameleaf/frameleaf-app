@@ -38,12 +38,16 @@ def configure_runtime(options: NativeRuntimeOptions, environment: Mapping[str, s
         raise ValueError("auth_token_required: provide a random alphanumeric token of at least 48 characters")
     if not 1024 <= options.port <= 65535:
         raise ValueError("invalid_native_port")
-    raw_threads = environment.get("MACHINE_LEARNING_REQUEST_THREADS", "")
-    try:
-        parsed_threads = int(raw_threads)
-        request_threads = str(max(1, min(16, parsed_threads)))
-    except ValueError:
-        request_threads = "4"
+    if options.provider == "DmlExecutionProvider":
+        # DirectML sessions are not thread-safe for concurrent Run() calls on the same session.
+        request_threads = "1"
+    else:
+        raw_threads = environment.get("MACHINE_LEARNING_REQUEST_THREADS", "")
+        try:
+            parsed_threads = int(raw_threads)
+            request_threads = str(max(1, min(16, parsed_threads)))
+        except ValueError:
+            request_threads = "4"
     # Keep admitted models resident until their supervisor stops this process.
     enforced = {
         "MACHINE_LEARNING_MODEL_DOWNLOADS": "false",

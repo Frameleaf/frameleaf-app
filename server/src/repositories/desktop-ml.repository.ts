@@ -368,6 +368,7 @@ export class DesktopMlRepository {
         if (task.ownerId !== worker.ownerId && !household) return [];
         const matchedKey = readyKeys.find((key) => sameModel(task.modelKey, key));
         if (!matchedKey) return [];
+        const inputBase64 = await this.readInlineInput(db, task, inlineInputMaxBytes, authorizeInput);
         return [
           {
             task,
@@ -376,132 +377,153 @@ export class DesktopMlRepository {
             workerModelKey: matchedKey,
             qualificationExpiresAt: null,
             resumed: true,
+            ...(inputBase64 !== undefined && { inputBase64 }),
           },
         ];
       }
 
-      const eligibleTaskModelKeys = [...new Set(openKeys.flatMap((key) => [...equivalentDesktopModelKeys(key)]))];
       const maxBatch = multiLease ? Math.min(requestedMax, slots ?? requestedMax, MAX_DESKTOP_LEASES - totalHeld) : 1;
       if (maxBatch <= 0) return [];
 
-      const candidates = await db
-        .selectFrom('desktop_ml_task')
-        .select(taskColumns)
-        .$if(!household, (query) => query.where('ownerId', '=', worker.ownerId))
-        // FL-1484: another account's Locked photos stay on that account's own computers
-        .$if(household, (query) =>
-          query.where((eb) =>
+      const claims: DesktopMlClaim[] = [];
+      const claimedTaskIds: string[] = [];
+      while (claims.length < maxBatch && openKeys.length > 0) {
+        const eligibleTaskModelKeys = [...new Set(openKeys.flatMap((key) => [...equivalentDesktopModelKeys(key)]))];
+        const remainingBatch = maxBatch - claims.length;
+        const candidates = await db
+          .selectFrom('desktop_ml_task')
+          .select(taskColumns)
+          .$if(!household, (query) => query.where('ownerId', '=', worker.ownerId))
+          // FL-1484: another account's Locked photos stay on that account's own computers
+          .$if(household, (query) =>
+            query.where((eb) =>
+              eb.or([
+                eb('ownerId', '=', worker.ownerId),
+                eb.and([
+                  eb.not(lockedAssetIdExists(sql`(desktop_ml_task.disclosure -> 'source' ->> 'assetId')::uuid`)),
+                  // FL-1058: a gallery guest's selfie stays on the photographer's own computers
+                  sql<boolean>`desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face'`,
+                ]),
+              ]),
+            ),
+          )
+          .where('modelKey', 'in', eligibleTaskModelKeys)
+          .$if(claimedTaskIds.length > 0, (query) => query.where('id', 'not in', claimedTaskIds))
+          .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
+          .where((eb) =>
             eb.or([
-              eb('ownerId', '=', worker.ownerId),
+              eb('state', '=', 'pending'),
               eb.and([
-                eb.not(lockedAssetIdExists(sql`(desktop_ml_task.disclosure -> 'source' ->> 'assetId')::uuid`)),
-                // FL-1058: a gallery guest's selfie stays on the photographer's own computers
-                sql<boolean>`desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face'`,
+                eb('state', '=', 'running'),
+                eb.exists(
+                  eb
+                    .selectFrom('desktop_ml_attempt')
+                    .select('id')
+                    .whereRef('desktop_ml_attempt.id', '=', 'desktop_ml_task.attemptId')
+                    .where('expiresAt', '<=', sql<Date>`clock_timestamp()`),
+                ),
               ]),
             ]),
-          ),
-        )
-        .where('modelKey', 'in', eligibleTaskModelKeys)
-        .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
-        .where((eb) =>
-          eb.or([
-            eb('state', '=', 'pending'),
-            eb.and([
-              eb('state', '=', 'running'),
-              eb.exists(
-                eb
-                  .selectFrom('desktop_ml_attempt')
-                  .select('id')
-                  .whereRef('desktop_ml_attempt.id', '=', 'desktop_ml_task.attemptId')
-                  .where('expiresAt', '<=', sql<Date>`clock_timestamp()`),
-              ),
-            ]),
-          ]),
-        )
-        .orderBy('createdAt', 'asc')
-        .limit(maxBatch)
-        .forUpdate()
-        .skipLocked()
-        .execute();
-
-      const claims: DesktopMlClaim[] = [];
-      for (const task of candidates) {
-        const workerModelKey = openKeys.find((key) => sameModel(task.modelKey, key));
-        if (!workerModelKey) continue;
-        if (multiLease) {
-          const workload = workloadOf(workerModelKey);
-          const heldCount = heldByWorkload.get(workload) ?? 0;
-          if (heldCount >= (limits[workload] ?? 1) || totalHeld >= MAX_DESKTOP_LEASES) continue;
-          heldByWorkload.set(workload, heldCount + 1);
-          totalHeld += 1;
-        }
-        if (task.attemptId)
-          await db
-            .updateTable('desktop_ml_attempt')
-            .set({ outcome: 'expired' })
-            .where('id', '=', task.attemptId)
-            .execute();
-        const attempt = await db
-          .insertInto('desktop_ml_attempt')
-          .values({
-            taskId: task.id,
-            deviceId: grant.deviceId,
-            workerSessionId: grant.sessionId,
-            qualificationId: null,
-            authorizationEpoch: grant.authorizationEpoch,
-            generation: task.generation + 1,
-            // when the lease was made, not when this transaction began: failures are grouped by it
-            createdAt: sql<Date>`clock_timestamp()`,
-            expiresAt: leaseEnd(new Date(task.deadlineAt), new Date(worker.expiresAt)),
-            outcome: null,
-          })
-          .returningAll()
-          .executeTakeFirstOrThrow();
-        await db
-          .updateTable('desktop_ml_task')
-          .set({ state: 'running', generation: attempt.generation, attemptId: attempt.id })
-          .where('id', '=', task.id)
+          )
+          .orderBy('createdAt', 'asc')
+          .limit(remainingBatch)
+          .forUpdate()
+          .skipLocked()
           .execute();
-        const updatedTask: TaskMetadata = {
-          ...task,
-          state: 'running',
-          generation: attempt.generation,
-          attemptId: attempt.id,
-        };
-        let inputBase64: string | undefined;
-        if (inlineInputMaxBytes > 0) {
-          const inlineRow = await db
-            .selectFrom('desktop_ml_task')
-            .select('input')
-            .where('id', '=', task.id)
-            .where(sql<boolean>`input IS NOT NULL AND octet_length(input) <= ${inlineInputMaxBytes}`)
-            .executeTakeFirst();
-          if (inlineRow?.input) {
-            let authorized = true;
-            if (authorizeInput) {
-              try {
-                await authorizeInput(updatedTask, db);
-              } catch {
-                authorized = false;
-              }
+        if (candidates.length === 0) break;
+
+        let saturatedAnyWorkload = false;
+        for (const task of candidates) {
+          const workerModelKey = openKeys.find((key) => sameModel(task.modelKey, key));
+          if (!workerModelKey) continue;
+          if (multiLease) {
+            const workload = workloadOf(workerModelKey);
+            const heldCount = heldByWorkload.get(workload) ?? 0;
+            if (heldCount >= (limits[workload] ?? 1) || totalHeld >= MAX_DESKTOP_LEASES) {
+              saturatedAnyWorkload = true;
+              continue;
             }
-            if (authorized) {
-              inputBase64 = inlineRow.input.toString('base64');
-            }
+            heldByWorkload.set(workload, heldCount + 1);
+            totalHeld += 1;
+            if (heldCount + 1 >= (limits[workload] ?? 1)) saturatedAnyWorkload = true;
           }
+          if (task.attemptId)
+            await db
+              .updateTable('desktop_ml_attempt')
+              .set({ outcome: 'expired' })
+              .where('id', '=', task.attemptId)
+              .execute();
+          const attempt = await db
+            .insertInto('desktop_ml_attempt')
+            .values({
+              taskId: task.id,
+              deviceId: grant.deviceId,
+              workerSessionId: grant.sessionId,
+              qualificationId: null,
+              authorizationEpoch: grant.authorizationEpoch,
+              generation: task.generation + 1,
+              // when the lease was made, not when this transaction began: failures are grouped by it
+              createdAt: sql<Date>`clock_timestamp()`,
+              expiresAt: leaseEnd(new Date(task.deadlineAt), new Date(worker.expiresAt)),
+              outcome: null,
+            })
+            .returningAll()
+            .executeTakeFirstOrThrow();
+          await db
+            .updateTable('desktop_ml_task')
+            .set({ state: 'running', generation: attempt.generation, attemptId: attempt.id })
+            .where('id', '=', task.id)
+            .execute();
+          claimedTaskIds.push(task.id);
+          const updatedTask: TaskMetadata = {
+            ...task,
+            state: 'running',
+            generation: attempt.generation,
+            attemptId: attempt.id,
+          };
+          const inputBase64 = await this.readInlineInput(db, updatedTask, inlineInputMaxBytes, authorizeInput);
+          claims.push({
+            task: updatedTask,
+            attempt,
+            qualificationId: null,
+            workerModelKey,
+            qualificationExpiresAt: null,
+            resumed: false,
+            ...(inputBase64 !== undefined && { inputBase64 }),
+          });
         }
-        claims.push({
-          task: updatedTask,
-          attempt,
-          qualificationId: null,
-          workerModelKey,
-          qualificationExpiresAt: null,
-          resumed: false,
-          ...(inputBase64 !== undefined && { inputBase64 }),
+        if (!multiLease || !saturatedAnyWorkload) break;
+        openKeys = openKeys.filter((key) => {
+          const workload = workloadOf(key);
+          return (heldByWorkload.get(workload) ?? 0) < (limits[workload] ?? 1);
         });
       }
       return claims;
     });
+  }
+
+  private async readInlineInput(
+    db: Transaction<DesktopMlDatabase>,
+    task: TaskMetadata,
+    inlineInputMaxBytes: number,
+    authorizeInput?: (task: TaskMetadata, tx: Transaction<DB>) => Promise<void>,
+  ): Promise<string | undefined> {
+    if (inlineInputMaxBytes <= 0) return;
+    const inlineRow = await db
+      .selectFrom('desktop_ml_task')
+      .select('input')
+      .where('id', '=', task.id)
+      .where(sql<boolean>`input IS NOT NULL AND octet_length(input) <= ${inlineInputMaxBytes}`)
+      .executeTakeFirst();
+    if (!inlineRow?.input) return;
+    if (authorizeInput) {
+      try {
+        await authorizeInput(task, db);
+      } catch {
+        return;
+      }
+    }
+    return inlineRow.input.toString('base64');
   }
 
   /** The model key of each task this desktop holds a live lease for. */
@@ -559,12 +581,13 @@ export class DesktopMlRepository {
         .where('task.deadlineAt', '>', sql<Date>`clock_timestamp()`)
         .executeTakeFirst();
       if (!pending) return;
-      // Match activation/publication lock order before taking any worker row, then return bytes within the same transaction.
+      // Match activation/publication lock order before taking any worker row, then recheck after locking the task.
       await authorize(pending, db);
       return this.withAttempt(
         grant,
         attemptId,
         async (tx, task) => {
+          await authorize(task, tx);
           const row = await tx
             .selectFrom('desktop_ml_task')
             .select('input')

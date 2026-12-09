@@ -23,6 +23,7 @@ export type DesktopWorkerGrant = {
   authorizationEpoch: number;
   sessionId: string;
   credentialHash: Buffer;
+  sequence?: number;
 };
 type WorkerDatabase = DB & DesktopWorkerTables;
 export type DesktopWorkerSession = Selectable<DesktopWorkerSessionTable>;
@@ -114,6 +115,7 @@ export function lockDesktopWorkerForAdoption(
 @Injectable()
 export class DesktopWorkerRepository {
   private db: Kysely<WorkerDatabase>;
+  private lastReadySequence = new Map<string, number>();
   constructor(@InjectKysely() db: Kysely<DB>) {
     this.db = db.withTables<DesktopWorkerTables>();
   }
@@ -351,7 +353,8 @@ export class DesktopWorkerRepository {
 
   /**
    * Registers the models this authenticated desktop worker is ready to execute directly, without running
-   * qualification challenges or hourly re-verification.
+   * qualification challenges or hourly re-verification. Rejects out-of-order older readiness snapshots
+   * using a readiness-specific sequence per session (independent of unrelated heartbeat sequences).
    */
   async registerReadyModels(grant: DesktopWorkerGrant, modelKeys: readonly string[]): Promise<string[] | undefined> {
     const parsed = models.parse(modelKeys);
@@ -360,6 +363,15 @@ export class DesktopWorkerRepository {
     return this.db.transaction().execute(async (db) => {
       const worker = await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true });
       if (!worker) return;
+      if (grant.sequence !== undefined) {
+        const previous = this.lastReadySequence.get(grant.sessionId) ?? 0;
+        if (grant.sequence < previous) return worker.modelKeys;
+        if (this.lastReadySequence.size >= 1024 && !this.lastReadySequence.has(grant.sessionId)) {
+          const oldest = this.lastReadySequence.keys().next().value;
+          if (oldest !== undefined) this.lastReadySequence.delete(oldest);
+        }
+        this.lastReadySequence.set(grant.sessionId, grant.sequence);
+      }
       await db
         .updateTable('desktop_worker_session')
         .set({ modelKeys: sql<string[]>`${keys}::jsonb`, lastSeenAt: sql<Date>`clock_timestamp()` })

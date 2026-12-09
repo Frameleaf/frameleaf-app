@@ -145,7 +145,7 @@ export class DesktopWorkerAuthService {
         : undefined;
     const grant = await this.repository.consume(proof.sessionId, tokenHash, proof.sequence, knownGrant);
     if (!grant) throw invalid();
-    return grant;
+    return { ...grant, sequence: proof.sequence };
   }
 
   async renew(
