@@ -132,6 +132,7 @@ select
   "workflow_log_detail"."attempt",
   "workflow_log_detail"."errorCode",
   "workflow_log_detail"."error",
+  "workflow_log_detail"."path",
   (
     select
       to_json(obj)

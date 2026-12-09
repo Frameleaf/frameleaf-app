@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "3fd1c559eecba6f09a70930306e15b887aec052b",
+  "sourceCommit": "66f085ae75f5c71212c80a7413dfe5091a3d8b2b",
   "sourceHashes": {
     "src/enum.ts": "d688464487c6d11c1fce528fb58880c1db745eb7f1fdcb1072a3f883b6a2f20b",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -214,8 +214,8 @@
     "src/schema/tables/video-moment.table.ts": "bb202390870bb23b50a161d0637d713335cf413e1d9e40d2df87a1a2d665a1cd",
     "src/schema/tables/video-stream.table.ts": "9b737a5664583eac3d8c657111c7e9a2bbc9f9fd7691e8f70aac841eaa59f254",
     "src/schema/tables/workflow-batch.table.ts": "fe571a460b05e70ed664229e8a14e62395ea27c1effd3639fcdb88bd99d10129",
-    "src/schema/tables/workflow-definition.table.ts": "ba3022de8c42c4a6116efa08fde1230f72fbbd4dec7284821f8eb5122c372125",
-    "src/schema/tables/workflow-log-detail.table.ts": "afb7b1a8dbb79d5ac66f93a74d67a83e2835ef8cd89f91bf470c5406e4989a76",
+    "src/schema/tables/workflow-definition.table.ts": "4947424b8ebac605de52951e9acd75ce332c9aa5b0697f0f868733521c502468",
+    "src/schema/tables/workflow-log-detail.table.ts": "3165dbbfe68394df67b50bec8d70c0523cec87dbef850f029eff2517fba230f4",
     "src/schema/tables/workflow-log.table.ts": "9e81736a0ed01cc809058d3a08dd13042a84ac09b187a698fd4460925cfc1b8a",
     "src/schema/tables/workflow-run-step.table.ts": "6162a631775861a8625761127f3938f067b85b580c140b86ceadf4c257658ffb",
     "src/schema/tables/workflow-step.table.ts": "d237f273faa1c32dd3662c0b5b36c2dfb6e7070e79bbb367e88b32f4717f8dee",
@@ -223,6 +223,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "e2c0afae5db4accd5b1e186bff3928fa23efef08f88d7e44b9b540ee3a470dd7",
+  "dumpSha256": "16fb3749de5848dfa44b35f1b1d84afe3f22f82d77f9a0bb41c141f1cae2c7c2",
   "rawMetadataSha256": "56e21d4a85aa6bf4b46c13542b0c57dd39a7121fc145cfb572e5bf226c9e0193"
 }
