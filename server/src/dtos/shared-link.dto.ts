@@ -4,7 +4,7 @@ import { SharedLink } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AlbumResponseSchema, mapAlbum } from 'src/dtos/album.dto.js';
 import { AssetResponseSchema, mapAsset } from 'src/dtos/asset-response.dto.js';
-import { AssetType, SharedLinkType, SharedLinkTypeSchema } from 'src/enum.js';
+import { AssetType, AssetTypeSchema, SharedLinkType, SharedLinkTypeSchema } from 'src/enum.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
 const SharedLinkSearchSchema = z
@@ -44,8 +44,31 @@ const SharedLinkCreateSchema = z
         'FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: off',
       )
       .meta(new HistoryBuilder().added('v3').getExtensions()),
+    uploadOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        'FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: off',
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    askUploaderName: z
+      .boolean()
+      .optional()
+      .describe('FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: off')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    uploadLimit: z
+      .int()
+      .min(1)
+      .max(100_000)
+      .nullable()
+      .optional()
+      .describe('FL-887: how many items the link takes across every visitor; null for no limit. Left out: no limit')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
-  .superRefine(({ type, albumId, assetIds }, ctx) => {
+  .superRefine(({ type, albumId, assetIds, uploadOnly }, ctx) => {
+    if (uploadOnly && type !== SharedLinkType.Album) {
+      ctx.addIssue(`uploadOnly can only be used with type ${SharedLinkType.Album}`);
+    }
     switch (type) {
       case SharedLinkType.Album: {
         if (!albumId) {
@@ -85,6 +108,26 @@ const SharedLinkEditSchema = z
       .describe(
         'FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: unchanged',
       )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    uploadOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        'FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: unchanged',
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    askUploaderName: z
+      .boolean()
+      .optional()
+      .describe('FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: unchanged')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    uploadLimit: z
+      .int()
+      .min(1)
+      .max(100_000)
+      .nullable()
+      .optional()
+      .describe('FL-887: how many items the link takes across every visitor; null for no limit. Left out: unchanged')
       .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'SharedLinkEditDto' });
@@ -152,6 +195,35 @@ const SharedLinkResponseSchema = z
         'FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Always sent',
       )
       .meta(new HistoryBuilder().added('v3').getExtensions()),
+    uploadOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        'FL-887: the link only takes uploads; visitors are sent the album name and owner name and nothing else. Always sent',
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    askUploaderName: z
+      .boolean()
+      .optional()
+      .describe('FL-887: the upload page asks visitors for their name. Always sent')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    uploadLimit: z
+      .int()
+      .nullable()
+      .optional()
+      .describe('FL-887: how many items the link takes across every visitor; null for no limit. Always sent')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    albumName: z
+      .string()
+      .optional()
+      .describe("FL-887: the album's name, sent in place of the album to visitors of an upload-only link")
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    uploadCount: z
+      .int()
+      .min(0)
+      .optional()
+      .describe('FL-887: how many items have come in through the link')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
     slug: z.string().nullable().describe('Custom URL slug'),
     url: z
       .string()
@@ -196,6 +268,19 @@ const SharedLinkPageResponseSchema = z
     individualCount: z.int().min(0).describe('All your links to chosen items, on every page'),
   })
   .meta({ id: 'SharedLinkPageResponseDto' });
+
+// FL-887
+const SharedLinkUploadResponseSchema = z
+  .object({
+    assetId: z.uuidv4().describe('The item added'),
+    uploaderName: z.string().nullable().describe('The name the visitor gave; null when none was asked for or given'),
+    createdAt: isoDatetimeToDate.describe('When it was added'),
+    type: AssetTypeSchema,
+  })
+  .describe('An item a visitor added through a shared link')
+  .meta({ id: 'SharedLinkUploadResponseDto' });
+
+export class SharedLinkUploadResponseDto extends createZodDto(SharedLinkUploadResponseSchema) {}
 
 export class SharedLinkPageDto extends createZodDto(SharedLinkPageSchema) {}
 export class SharedLinkPageResponseDto extends createZodDto(SharedLinkPageResponseSchema) {}
@@ -278,6 +363,18 @@ export function mapSharedLink(
   sharedLink: SharedLink,
   options: { stripAssetMetadata: boolean; externalDomain?: string; visitor?: boolean },
 ): SharedLinkResponseDto {
+  // FL-887: a visitor of an upload-only link learns the album's name and the owner's name, and nothing of what is in it
+  if (options.visitor && sharedLink.uploadOnly) {
+    return {
+      ...mapSharedLink(
+        { ...sharedLink, uploadOnly: false, album: null, assets: [], assetCount: 0, coverAssets: [] },
+        options,
+      ),
+      uploadOnly: true,
+      albumName: sharedLink.album?.albumName,
+    };
+  }
+
   const assets = sharedLink.assets || [];
   const isAlbum = sharedLink.type === SharedLinkType.Album;
   // The list of links loads the count and an album's cover on their own; one link read alone carries everything.
@@ -305,6 +402,10 @@ export function mapSharedLink(
     allowDownload: sharedLink.allowDownload,
     showMetadata: sharedLink.showExif,
     webSizeOnly: sharedLink.webSizeOnly ?? false,
+    uploadOnly: sharedLink.uploadOnly ?? false,
+    askUploaderName: sharedLink.askUploaderName ?? false,
+    uploadLimit: sharedLink.uploadLimit ?? null,
+    uploadCount: sharedLink.uploadCount ?? 0,
     slug: sharedLink.slug,
     url: sharedLinkUrl(sharedLink, options.externalDomain),
     directUrl: sharedLinkDirectUrl(sharedLink, options.externalDomain),

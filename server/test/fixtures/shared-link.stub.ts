@@ -33,6 +33,10 @@ export const sharedLinkStub = {
     password: 'password',
     slug: null,
     webSizeOnly: false,
+    uploadOnly: false,
+    askUploaderName: false,
+    uploadLimit: null,
+    uploadCount: 0,
   }),
   valid: Object.freeze({
     id: '123',
@@ -53,6 +57,10 @@ export const sharedLinkStub = {
     owner: null,
     slug: null,
     webSizeOnly: false,
+    uploadOnly: false,
+    askUploaderName: false,
+    uploadLimit: null,
+    uploadCount: 0,
   }),
   expired: Object.freeze({
     id: '123',
@@ -73,6 +81,10 @@ export const sharedLinkStub = {
     owner: null,
     slug: null,
     webSizeOnly: false,
+    uploadOnly: false,
+    askUploaderName: false,
+    uploadLimit: null,
+    uploadCount: 0,
   }),
   passwordRequired: Object.freeze({
     id: '123',
@@ -92,5 +104,9 @@ export const sharedLinkStub = {
     album: null,
     owner: null,
     webSizeOnly: false,
+    uploadOnly: false,
+    askUploaderName: false,
+    uploadLimit: null,
+    uploadCount: 0,
   }),
 };

@@ -1,14 +1,14 @@
 {
-  "sourceCommit": "9ccea990e3d147a73b890798d1e3274462581622",
+  "sourceCommit": "6893978856c6cfc19f9c3ae52de919298c694645",
   "sourceHashes": {
-    "src/enum.ts": "647876fa8e4960cf14693e5456a08d379ea23d555a319f3791f67c8baedd6ea4",
+    "src/enum.ts": "21ed86e86386fabae97a9b99450b79b33166e3b91bd2a629c57d82d99626ba7c",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
     "src/library-import/state-schema.ts": "b4d13d8e68b85c68a14257f56062df1f4efdd7a929918f21af225fa6b4998408",
     "src/queue/schema.ts": "a7562b1877064164778469c46c67f4f16c284d7d2e91d27df0e137ff4f587401",
     "src/schema/enums.ts": "3c355b0611a7ee3413946504318563801b71f71de2e006e53d9603a6045f0e6c",
     "src/schema/frameleaf-feature-schema.ts": "d8888fe0393b61dc28656321af3016363f5e74b731c4954420685922c96d47ff",
     "src/schema/functions.ts": "e4d3ca8ce24135770707f9744952bc53f9ec92de1542360f2d1d06c62afd6497",
-    "src/schema/index.ts": "404db652efc2bd71feed24cfdc9d0b433e687551ea497fc67ac7fe5012364177",
+    "src/schema/index.ts": "a7c78415f828c7de4868af9dd44cc6df8bb70e947699263c3f8910ea2493f38b",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/activity.table.ts": "c64bbf2ac009cea099c9954ecb8109948ecd20d8b2810c3996689da8e1cf936c",
@@ -170,7 +170,8 @@
     "src/schema/tables/session.table.ts": "0c24659924204115116b5878f13f7228a2dbc37f6065477b2e89fb82852fda0b",
     "src/schema/tables/shared-link-asset.table.ts": "d396330b931efabf7cba676035bfc1f79b590c718f07c6a4b96575a9601c41b8",
     "src/schema/tables/shared-link-option.table.ts": "63f97b319ed4fba630fdf3c6710e5b0366db66d20e561027875d7f5f12dbbb44",
-    "src/schema/tables/shared-link.table.ts": "5c2538c537316a31f86006dfe5ff253141b22888a99c54f4bf6ff58ac9dc5455",
+    "src/schema/tables/shared-link-upload.table.ts": "fbbe1c5efac4fef91d318b6895c1943dad42812b61048bdb5f2c332b64cb663f",
+    "src/schema/tables/shared-link.table.ts": "d7d693325f58883c341417aa6a74249b6174c4454fea82d8327427d441a2b046",
     "src/schema/tables/shared-space-album.table.ts": "14f881d53d6060ac70027e24bb19015cb246ee8a5302ecf6b4371b465a68ce33",
     "src/schema/tables/shared-space-change.table.ts": "d0a00ec7c547f6f4655263d8d2c7b059de976e1bcd9bfc53daaddd40a2c13b29",
     "src/schema/tables/shared-space-comment-thread.table.ts": "3052f63f4432818d97397fdd6b16ee22511cea7e692ff740d7a9e2f2490f8659",
@@ -215,8 +216,8 @@
     "src/schema/tables/video-moment.table.ts": "bb202390870bb23b50a161d0637d713335cf413e1d9e40d2df87a1a2d665a1cd",
     "src/schema/tables/video-stream.table.ts": "9b737a5664583eac3d8c657111c7e9a2bbc9f9fd7691e8f70aac841eaa59f254",
     "src/schema/tables/workflow-batch.table.ts": "fe571a460b05e70ed664229e8a14e62395ea27c1effd3639fcdb88bd99d10129",
-    "src/schema/tables/workflow-definition.table.ts": "7e44e7806456de20c7e9dd7c3683315a83b4ce4a033b1772c367a193253fca20",
-    "src/schema/tables/workflow-log-detail.table.ts": "3165dbbfe68394df67b50bec8d70c0523cec87dbef850f029eff2517fba230f4",
+    "src/schema/tables/workflow-definition.table.ts": "ba3022de8c42c4a6116efa08fde1230f72fbbd4dec7284821f8eb5122c372125",
+    "src/schema/tables/workflow-log-detail.table.ts": "afb7b1a8dbb79d5ac66f93a74d67a83e2835ef8cd89f91bf470c5406e4989a76",
     "src/schema/tables/workflow-log.table.ts": "9e81736a0ed01cc809058d3a08dd13042a84ac09b187a698fd4460925cfc1b8a",
     "src/schema/tables/workflow-run-step.table.ts": "6162a631775861a8625761127f3938f067b85b580c140b86ceadf4c257658ffb",
     "src/schema/tables/workflow-step.table.ts": "d237f273faa1c32dd3662c0b5b36c2dfb6e7070e79bbb367e88b32f4717f8dee",
@@ -224,6 +225,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "794d9579b13e460115ec6f26ff6f878c89b597859db98f1050825d3043ee0b8d",
-  "rawMetadataSha256": "9da9aabd75f7d0ad26fe4d6287ef8cd91901bf96f58e662cab73edec0eb8e2c8"
+  "dumpSha256": "da9cc2bc7b2f4d654d59e609349ebcefda31e1750499afd8bc69a46fa77f5333",
+  "rawMetadataSha256": "e57f11b373f00c42cd8eb92c67c089388fde44b3d8a1501e46507b8a9e9d362f"
 }
