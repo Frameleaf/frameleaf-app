@@ -3537,6 +3537,7 @@ export enum ApiTag {
   Notifications = 'Notifications',
   NotificationsAdmin = 'Notifications (admin)',
   ClusterGroups = 'Cluster groups',
+  UserGroups = 'User groups',
   Partners = 'Partners',
   People = 'People',
   Pets = 'Pets',

@@ -147,6 +147,7 @@ describe('/albums', () => {
         endDate: expect.any(String),
         shared: true,
         albumUsers: expect.any(Array),
+        groups: [],
       });
     });
 
@@ -418,6 +419,7 @@ describe('/albums', () => {
         startDate: expect.any(String),
         endDate: expect.any(String),
         albumUsers: expect.any(Array),
+        groups: [],
         shared: true,
       });
     });
@@ -458,6 +460,7 @@ describe('/albums', () => {
         endDate: expect.any(String),
         startDate: expect.any(String),
         albumUsers: expect.any(Array),
+        groups: [],
         shared: true,
       });
     });
