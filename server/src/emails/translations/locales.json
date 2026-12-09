@@ -157,7 +157,9 @@
     "booking_declined_body": "{studio} ne peut pas accepter votre réservation « {session} » aux dates demandées. Répondez à cet e-mail pour trouver une autre date.",
     "automation_message_why": "Une de vos automatisations vous a envoyé ce courriel. Ouvrez Automatisations pour la modifier ou la désactiver.",
     "open_automations": "Ouvrir Automatisations",
-    "no_link_automation": "Ouvrez Frameleaf sur votre serveur et allez dans Automatisations pour la modifier."
+    "no_link_automation": "Ouvrez Frameleaf sur votre serveur et allez dans Automatisations pour la modifier.",
+    "person_share_album_name": "Photos de {name}",
+    "person_share_album_name_unnamed": "Photos partagées"
   },
   "es": {
     "greeting": "¡Hola, {name}!",
@@ -317,7 +319,9 @@
     "booking_declined_body": "{studio} no puede aceptar tu reserva de «{session}» en las fechas que pediste. Responde a este correo para buscar otra fecha.",
     "automation_message_why": "Una de tus automatizaciones te envió este correo. Abre Automatizaciones para cambiarla o desactivarla.",
     "open_automations": "Abrir Automatizaciones",
-    "no_link_automation": "Abre Frameleaf en tu servidor y ve a Automatizaciones para cambiarla."
+    "no_link_automation": "Abre Frameleaf en tu servidor y ve a Automatizaciones para cambiarla.",
+    "person_share_album_name": "Fotos de {name}",
+    "person_share_album_name_unnamed": "Fotos compartidas"
   },
   "de": {
     "greeting": "Hey {name}!",
@@ -477,7 +481,9 @@
     "booking_declined_body": "{studio} kann deine Buchung „{session}“ zu den gewünschten Terminen nicht annehmen. Antworte auf diese E-Mail, um einen anderen Termin zu finden.",
     "automation_message_why": "Eine deiner Automatisierungen hat dir diese E-Mail geschickt. Öffne Automatisierungen, um sie zu ändern oder auszuschalten.",
     "open_automations": "Automatisierungen öffnen",
-    "no_link_automation": "Öffne Frameleaf auf deinem Server und gehe zu Automatisierungen, um sie zu ändern."
+    "no_link_automation": "Öffne Frameleaf auf deinem Server und gehe zu Automatisierungen, um sie zu ändern.",
+    "person_share_album_name": "Fotos von {name}",
+    "person_share_album_name_unnamed": "Geteilte Fotos"
   },
   "it": {
     "greeting": "Ciao {name}!",
@@ -637,7 +643,9 @@
     "booking_declined_body": "{studio} non può accettare la tua prenotazione «{session}» nelle date richieste. Rispondi a questa email per trovare un’altra data.",
     "automation_message_why": "Una delle tue automazioni ti ha inviato questa email. Apri Automazioni per modificarla o disattivarla.",
     "open_automations": "Apri Automazioni",
-    "no_link_automation": "Apri Frameleaf sul tuo server e vai su Automazioni per modificarla."
+    "no_link_automation": "Apri Frameleaf sul tuo server e vai su Automazioni per modificarla.",
+    "person_share_album_name": "Foto di {name}",
+    "person_share_album_name_unnamed": "Foto condivise"
   },
   "pt": {
     "greeting": "Olá, {name}!",
@@ -797,7 +805,9 @@
     "booking_declined_body": "{studio} não pode aceitar a sua marcação «{session}» nas datas pedidas. Responda a este e-mail para encontrar outra data.",
     "automation_message_why": "Uma das suas automações enviou-lhe este e-mail. Abra Automações para a alterar ou desativar.",
     "open_automations": "Abrir Automações",
-    "no_link_automation": "Abra o Frameleaf no seu servidor e vá a Automações para a alterar."
+    "no_link_automation": "Abra o Frameleaf no seu servidor e vá a Automações para a alterar.",
+    "person_share_album_name": "Fotos de {name}",
+    "person_share_album_name_unnamed": "Fotos partilhadas"
   },
   "nl": {
     "greeting": "Hoi {name}!",
@@ -957,7 +967,9 @@
     "booking_declined_body": "{studio} kan je boeking ‘{session}’ op de gevraagde data niet aannemen. Beantwoord deze e-mail om een ander moment te vinden.",
     "automation_message_why": "Een van je automatiseringen heeft je deze e-mail gestuurd. Open Automatiseringen om hem te wijzigen of uit te zetten.",
     "open_automations": "Automatiseringen openen",
-    "no_link_automation": "Open Frameleaf op je server en ga naar Automatiseringen om hem te wijzigen."
+    "no_link_automation": "Open Frameleaf op je server en ga naar Automatiseringen om hem te wijzigen.",
+    "person_share_album_name": "Foto’s van {name}",
+    "person_share_album_name_unnamed": "Gedeelde foto’s"
   },
   "pl": {
     "greeting": "Cześć, {name}!",
@@ -1117,7 +1129,9 @@
     "booking_declined_body": "{studio} nie może przyjąć Twojej rezerwacji „{session}” w wybranych terminach. Odpowiedz na tego e-maila, aby znaleźć inny termin.",
     "automation_message_why": "Jedna z Twoich automatyzacji wysłała Ci tę wiadomość. Otwórz Automatyzacje, aby ją zmienić lub wyłączyć.",
     "open_automations": "Otwórz Automatyzacje",
-    "no_link_automation": "Otwórz Frameleaf na swoim serwerze i przejdź do Automatyzacji, aby ją zmienić."
+    "no_link_automation": "Otwórz Frameleaf na swoim serwerze i przejdź do Automatyzacji, aby ją zmienić.",
+    "person_share_album_name": "Zdjęcia: {name}",
+    "person_share_album_name_unnamed": "Udostępnione zdjęcia"
   },
   "sv": {
     "greeting": "Hej {name}!",
@@ -1277,7 +1291,9 @@
     "booking_declined_body": "{studio} kan inte ta emot din bokning ”{session}” på de datum du bad om. Svara på det här mejlet för att hitta en annan tid.",
     "automation_message_why": "En av dina automatiseringar skickade det här mejlet. Öppna Automatiseringar för att ändra eller stänga av den.",
     "open_automations": "Öppna Automatiseringar",
-    "no_link_automation": "Öppna Frameleaf på din server och gå till Automatiseringar för att ändra den."
+    "no_link_automation": "Öppna Frameleaf på din server och gå till Automatiseringar för att ändra den.",
+    "person_share_album_name": "Bilder av {name}",
+    "person_share_album_name_unnamed": "Delade bilder"
   },
   "da": {
     "greeting": "Hej {name}!",
@@ -1437,7 +1453,9 @@
     "booking_declined_body": "{studio} kan ikke tage imod din booking “{session}” på de ønskede datoer. Svar på denne e-mail for at finde et andet tidspunkt.",
     "automation_message_why": "En af dine automatiseringer sendte dig denne e-mail. Åbn Automatiseringer for at ændre eller slå den fra.",
     "open_automations": "Åbn Automatiseringer",
-    "no_link_automation": "Åbn Frameleaf på din server, og gå til Automatiseringer for at ændre den."
+    "no_link_automation": "Åbn Frameleaf på din server, og gå til Automatiseringer for at ændre den.",
+    "person_share_album_name": "Billeder af {name}",
+    "person_share_album_name_unnamed": "Delte billeder"
   },
   "nb-NO": {
     "greeting": "Hei {name}!",
@@ -1597,6 +1615,8 @@
     "booking_declined_body": "{studio} kan ikke ta imot bestillingen din «{session}» på datoene du ba om. Svar på denne e-posten for å finne et annet tidspunkt.",
     "automation_message_why": "En av automatiseringene dine sendte deg denne e-posten. Åpne Automatiseringer for å endre eller slå den av.",
     "open_automations": "Åpne Automatiseringer",
-    "no_link_automation": "Åpne Frameleaf på serveren din og gå til Automatiseringer for å endre den."
+    "no_link_automation": "Åpne Frameleaf på serveren din og gå til Automatiseringer for å endre den.",
+    "person_share_album_name": "Bilder av {name}",
+    "person_share_album_name_unnamed": "Delte bilder"
   }
 }
