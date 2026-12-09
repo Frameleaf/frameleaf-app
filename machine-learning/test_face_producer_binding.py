@@ -40,11 +40,21 @@ def test_face_binding_uses_fresh_verified_models_without_mutating_batch_axes(mon
     from frameleaf_ml import face_producer_binding as module
     from frameleaf_ml.schemas import ModelType
 
-    detector = Mock(model_type=ModelType.DETECTION)
-    recognizer = Mock(model_type=ModelType.RECOGNITION)
+    (tmp_path / "model.onnx").write_bytes(b"weights")
+    detector = Mock(model_type=ModelType.DETECTION, cache_dir=tmp_path)
+    recognizer = Mock(model_type=ModelType.RECOGNITION, cache_dir=tmp_path)
     detector.predict.return_value = {"boxes": np.array([[1, 2, 50, 60]], dtype=np.float32)}
     faces = [
-        {"boundingBox": {"x1": 1, "y1": 2, "x2": 50, "y2": 60}, "embedding": json.dumps([0.25] * 512), "score": 0.9}
+        {
+            "boundingBox": {
+                "x1": np.float32(1),
+                "y1": np.float32(2),
+                "x2": np.float32(50),
+                "y2": np.float32(60),
+            },
+            "embedding": json.dumps([0.25] * 512),
+            "score": np.float32(0.9),
+        }
     ]
     recognizer.predict.return_value = faces
     verify = Mock(return_value=(None, [detector, recognizer]))
@@ -59,12 +69,22 @@ def test_face_binding_uses_fresh_verified_models_without_mutating_batch_axes(mon
         "protocolVersion": 1,
         "modelKey": spec["modelKey"],
         "preprocessingSha256": "b" * 64,
-        "result": {"facial-recognition": faces, "imageWidth": 600, "imageHeight": 800},
+        "result": {
+            "facial-recognition": [
+                {
+                    "boundingBox": {"x1": 1.0, "y1": 2.0, "x2": 50.0, "y2": 60.0},
+                    "embedding": json.dumps([0.25] * 512),
+                    "score": float(np.float32(0.9)),
+                }
+            ],
+            "imageWidth": 600,
+            "imageHeight": 800,
+        },
     }
     assert recognizer.batch_size == 1
     detector.load.assert_called_once_with(allow_download=False)
     recognizer.load.assert_called_once_with(allow_download=False)
-    assert verify.call_count == 2
+    assert verify.call_count == 1
     assert all(call.kwargs == {"require_staged": False} for call in verify.call_args_list)
 
 
@@ -73,9 +93,11 @@ def test_face_binding_reuses_verified_models_inside_private_runtime_cache(monkey
     from frameleaf_ml.schemas import ModelType
     from frameleaf_ml.sessions import _private_cache
 
+    (tmp_path / "model.onnx").write_bytes(b"weights")
+
     def models():
-        detector = Mock(model_type=ModelType.DETECTION)
-        recognizer = Mock(model_type=ModelType.RECOGNITION)
+        detector = Mock(model_type=ModelType.DETECTION, cache_dir=tmp_path)
+        recognizer = Mock(model_type=ModelType.RECOGNITION, cache_dir=tmp_path)
         detector.predict.return_value = {}
         recognizer.predict.return_value = []
         for model in (detector, recognizer):
@@ -84,7 +106,7 @@ def test_face_binding_reuses_verified_models_inside_private_runtime_cache(monkey
 
     roots: list = []
     first, second = models(), models()
-    verify = Mock(side_effect=[first, first, second, second])
+    verify = Mock(side_effect=[first, second])
     monkeypatch.setattr(module, "verify_models", verify)
     monkeypatch.setattr(module, "preprocessing_identity", lambda: "b" * 64)
     monkeypatch.setattr(module.settings, "cache_folder", tmp_path)
@@ -93,12 +115,60 @@ def test_face_binding_reuses_verified_models_inside_private_runtime_cache(monkey
     predictor = module.FaceBoundPredictor()
     for _ in range(2):
         predictor.predict(json.dumps(specification()), image.getvalue(), None)
-    assert verify.call_count == 4
+    assert verify.call_count == 1
     assert all(model.load.call_count == 2 for model in first[1])
     assert all(not model.load.called for model in second[1])
     assert len(roots) == 4 and None not in roots and len(set(roots)) == 1
     predictor.close()
     assert not roots[0].exists()
+
+
+def test_face_binding_warm_requests_run_in_parallel_and_detect_artifact_changes(monkeypatch, pil_image, tmp_path):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from frameleaf_ml import face_producer_binding as module
+    from frameleaf_ml.schemas import ModelType
+
+    weights = tmp_path / "model.onnx"
+    weights.write_bytes(b"weights")
+    detector = Mock(model_type=ModelType.DETECTION, cache_dir=tmp_path)
+    recognizer = Mock(model_type=ModelType.RECOGNITION, cache_dir=tmp_path)
+    detector.predict.return_value = {}
+    recognizer.predict.return_value = []
+    verify = Mock(return_value=(None, [detector, recognizer]))
+    monkeypatch.setattr(module, "verify_models", verify)
+    monkeypatch.setattr(module, "preprocessing_identity", lambda: "b" * 64)
+    monkeypatch.setattr(module.settings, "cache_folder", tmp_path)
+    image = BytesIO()
+    pil_image.save(image, format="PNG")
+    raw = json.dumps(specification())
+    predictor = module.FaceBoundPredictor()
+    try:
+        predictor.predict(raw, image.getvalue(), None)
+        barrier = threading.Barrier(2)
+
+        def concurrent_recognize(*args, **kwargs):
+            barrier.wait(timeout=3)
+            return []
+
+        recognizer.predict.side_effect = concurrent_recognize
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            a = pool.submit(predictor.predict, raw, image.getvalue(), None)
+            b = pool.submit(predictor.predict, raw, image.getvalue(), None)
+            assert a.result(timeout=5)["result"]["facial-recognition"] == []
+            assert b.result(timeout=5)["result"]["facial-recognition"] == []
+        assert verify.call_count == 1
+
+        # Changing a weight file size forces re-verification and withholds output on failure.
+        recognizer.predict.side_effect = None
+        weights.write_bytes(b"weights-mutated")
+        verify.side_effect = ValueError("native_staged_hash_mismatch")
+        with pytest.raises(ValueError, match="producer_identity_unavailable"):
+            predictor.predict(raw, image.getvalue(), None)
+        assert verify.call_count == 2
+    finally:
+        predictor.close()
 
 
 @pytest.mark.parametrize("change", ["key", "engine", "option", "workload", "empty-image", "preprocessing"])
@@ -158,6 +228,7 @@ def test_face_output_validation_rejects_malformed_results(change):
 
 def test_batch_derivative_preserves_approved_source_model_identity(monkeypatch, tmp_path):
     from types import SimpleNamespace
+
     from frameleaf_ml.models.facial_recognition import recognition as module
 
     class Session:

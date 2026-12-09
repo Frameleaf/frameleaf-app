@@ -2,6 +2,7 @@ import asyncio
 import time
 from asyncio import Lock
 from collections import OrderedDict
+from collections.abc import Callable
 from typing import Any
 
 from aiocache.backends.memory import SimpleMemoryCache
@@ -56,7 +57,13 @@ class ModelCache:
         self.cache = SimpleMemoryCache(timeout=timeout, namespace=None)
 
     async def get(
-        self, model_name: str, model_type: ModelType, model_task: ModelTask, **model_kwargs: Any
+        self,
+        model_name: str,
+        model_type: ModelType,
+        model_task: ModelTask,
+        *,
+        factory: Callable[[], InferenceModel] | None = None,
+        **model_kwargs: Any,
     ) -> InferenceModel:
         key: ModelCacheKey = (
             model_name,
@@ -79,7 +86,12 @@ class ModelCache:
                 model = await self.cache.get(key)
                 if model is None:
                     # Constructors can import torch or a native runtime, which would stall the event loop.
-                    model = await asyncio.to_thread(from_model_type, model_name, model_type, model_task, **model_kwargs)
+                    if factory is not None:
+                        model = await asyncio.to_thread(factory)
+                    else:
+                        model = await asyncio.to_thread(
+                            from_model_type, model_name, model_type, model_task, **model_kwargs
+                        )
                     await self.cache.set(key, model, ttl=ttl)
                     self._touch(key)
                     await self._evict_surplus()

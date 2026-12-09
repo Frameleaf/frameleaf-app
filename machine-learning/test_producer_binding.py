@@ -314,15 +314,9 @@ def test_overlapping_bound_requests_wait_instead_of_refusing(monkeypatch):
     from frameleaf_ml.producer_binding import BoundPredictor
 
     predictor = BoundPredictor()
-    active = 0
-    overlapped = False
 
     def slow(raw, image, text):
-        nonlocal active, overlapped
-        active += 1
-        overlapped |= active > 1
         time.sleep(0.05)
-        active -= 1
         return {"ok": raw}
 
     monkeypatch.setattr(predictor, "_predict", slow)
@@ -335,7 +329,34 @@ def test_overlapping_bound_requests_wait_instead_of_refusing(monkeypatch):
     for thread in threads:
         thread.join()
     assert sorted(r["ok"] for r in results) == ["0", "1", "2"]
-    assert not overlapped
+
+
+def test_bound_warm_requests_run_in_parallel(binding, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from frameleaf_ml.producer_binding import BoundPredictor
+
+    predictor = BoundPredictor()
+    raw = json.dumps(binding)
+    try:
+        # Warm the verified session once before measuring concurrent inference.
+        assert predictor.predict(raw, None, "frameleaf fixture")["result"] == {"clip": "[5.0,5.0]"}
+        barrier = threading.Barrier(2)
+        original = OpenClipTextualEncoder.predict
+
+        def concurrent_predict(self, *args, **kwargs):
+            barrier.wait(timeout=3)
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(OpenClipTextualEncoder, "predict", concurrent_predict)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(predictor.predict, raw, None, "frameleaf fixture")
+            second = pool.submit(predictor.predict, raw, None, "frameleaf fixture")
+            assert first.result(timeout=5)["result"] == {"clip": "[5.0,5.0]"}
+            assert second.result(timeout=5)["result"] == {"clip": "[5.0,5.0]"}
+    finally:
+        predictor.close()
 
 
 def test_bound_warm_requests_reuse_one_verified_session(binding, monkeypatch):

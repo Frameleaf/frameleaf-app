@@ -664,3 +664,30 @@ def test_decisive_files_leave_out_refs_dotfiles_and_cards_only() -> None:
         "textual/tokenizer.json": "7" * 64,
         "models--frameleaf--m/blobs/abc": "8" * 64,
     }
+
+
+def test_preprocessing_identity_caches_unchanged_sources_and_invalidates_on_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from frameleaf_ml import native_qualification
+
+    fake_root = tmp_path / "pkg"
+    (fake_root / "models").mkdir(parents=True)
+    for name in ("main.py", "schemas.py", "config.py", "producer_binding.py"):
+        (fake_root / name).write_text(f"# {name}\n")
+    model_file = fake_root / "models" / "sample.py"
+    model_file.write_text("value = 1\n")
+
+    monkeypatch.setattr(native_qualification, "__file__", str(fake_root / "native_qualification.py"))
+    monkeypatch.setattr(native_qualification, "_preprocessing_cache", {})
+
+    first = native_qualification.preprocessing_identity()
+    with patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected disk read on warm cache")):
+        assert native_qualification.preprocessing_identity() == first
+
+    model_file.write_text("value = 222\n")
+    second = native_qualification.preprocessing_identity()
+    assert second != first
+
+    with patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected disk read after edit cache")):
+        assert native_qualification.preprocessing_identity() == second

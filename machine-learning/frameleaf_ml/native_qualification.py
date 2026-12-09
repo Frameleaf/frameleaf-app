@@ -118,6 +118,28 @@ class QualificationSpec(ModelBindingSpec):
         return safe_relative(value)
 
 
+_PreprocessingSignature = tuple[tuple[str, int, int, int, int, int], ...]
+_preprocessing_cache: dict[tuple[str, str], tuple[_PreprocessingSignature, str]] = {}
+_preprocessing_cache_lock = Lock()
+
+
+def _preprocessing_signature(root: Path, files: list[Path]) -> _PreprocessingSignature:
+    entries: list[tuple[str, int, int, int, int, int]] = []
+    for path in files:
+        info = path.stat()
+        entries.append(
+            (
+                path.relative_to(root).as_posix(),
+                info.st_dev,
+                info.st_ino,
+                info.st_size,
+                info.st_mtime_ns,
+                info.st_ctime_ns,
+            )
+        )
+    return tuple(entries)
+
+
 def preprocessing_identity(engine: str = "onnx") -> str:
     root = Path(__file__).parent
     files = sorted((root / "models").rglob("*.py")) + [
@@ -128,10 +150,21 @@ def preprocessing_identity(engine: str = "onnx") -> str:
             root / name
             for name in ("native_qwen.py", "native_qwen_windows.py", "native_binding.py", "native_runtime.py")
         )
+    cache_key = (engine, str(root))
+    signature = _preprocessing_signature(root, files)
+    with _preprocessing_cache_lock:
+        cached = _preprocessing_cache.get(cache_key)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
     digest = hashlib.sha256()
     for path in files:
         digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
-    return digest.hexdigest()
+    result = digest.hexdigest()
+    # Cache only if every file kept its stat metadata across the read (avoids caching a torn edit).
+    if _preprocessing_signature(root, files) == signature:
+        with _preprocessing_cache_lock:
+            _preprocessing_cache[cache_key] = (signature, result)
+    return result
 
 
 def validate_external_weights(model_path: Path, root: Path, artifacts: dict[str, str]) -> None:
