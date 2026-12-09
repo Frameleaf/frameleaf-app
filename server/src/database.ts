@@ -334,6 +334,8 @@ export type Person = {
   isFeaturedFaceManual: boolean;
   isHidden: boolean;
   thumbnailPath: string;
+  /** FL-856: the account this person is linked to, if any */
+  linkedUserId?: string | null;
 };
 
 export type AssetFace = {
