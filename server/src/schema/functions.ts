@@ -41,11 +41,9 @@ export const updated_at = registerFunction({
   returnType: 'TRIGGER',
   language: 'PLPGSQL',
   body: `
-    DECLARE
-        clock_timestamp TIMESTAMP := clock_timestamp();
     BEGIN
-        new."updatedAt" = clock_timestamp;
-        new."updateId" = immich_uuid_v7(clock_timestamp);
+        new."updatedAt" = clock_timestamp();
+        new."updateId" = uuidv7();
         return new;
     END;`,
 });
@@ -491,7 +489,9 @@ export const desktop_clip_producer_guard = registerFunction({
       ELSE RAISE EXCEPTION 'unsupported_clip_store';
       END IF;
       NEW."producerAdmissionKey" := CASE WHEN NEW."producerModelKey" IS NULL THEN 'legacy' ELSE role || ':' || NEW."producerModelKey" END;
-      INSERT INTO public.desktop_clip_producer (key) VALUES (NEW."producerAdmissionKey") ON CONFLICT DO NOTHING;
+      IF NOT EXISTS (SELECT 1 FROM public.desktop_clip_producer WHERE key = NEW."producerAdmissionKey") THEN
+        INSERT INTO public.desktop_clip_producer (key) VALUES (NEW."producerAdmissionKey") ON CONFLICT DO NOTHING;
+      END IF;
       RETURN NEW;
     END`,
 });

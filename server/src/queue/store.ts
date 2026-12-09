@@ -230,20 +230,21 @@ export class SqlQueueStore {
     }
     const setAside = await this.setAsideIntents(intents, db);
     let inserted = 0;
-    // Runs of jobs with no key go in as one statement; a keyed job flushes them first, so the order stays the same.
-    let unkeyed: QueueIntent[] = [];
-    const flushUnkeyed = async () => {
-      inserted += await this.insertUnkeyed(unkeyed, db);
-      unkeyed = [];
+    // Runs of direct inserts (unkeyed, or keyed without keepLastIfActive/run-stage rearm) go in as one statement;
+    // a keyed job needing inspection flushes them first, so the order stays the same.
+    let direct: Array<{ intent: QueueIntent; key: string | null }> = [];
+    const flushDirect = async () => {
+      inserted += await this.insertDirect(direct, db);
+      direct = [];
     };
     for (const intent of intents) {
       if (setAside.has(intent)) continue;
       const key = intent.options?.deduplication?.id ?? intent.options?.jobId ?? null;
-      if (!key) {
-        unkeyed.push(intent);
+      if (!key || (!intent.options?.deduplication?.keepLastIfActive && !(intent.runId && intent.itemKey))) {
+        direct.push({ intent, key });
         continue;
       }
-      await flushUnkeyed();
+      await flushDirect();
       const {
         rows: [existing],
       } = await sql<{
@@ -294,22 +295,23 @@ export class SqlQueueStore {
         inserted++;
       }
     }
-    await flushUnkeyed();
+    await flushDirect();
     // Notifications only reduce latency; the independent five-second scan remains authoritative.
     this.wake();
     return inserted;
   }
 
   /**
-   * Jobs without a dedup key, in one INSERT. A row its run already holds (`job_run_stage`), also from earlier in
-   * this statement, is skipped by the conflict clause and then re-armed one by one, as a single insert was.
+   * Jobs that need no pre-insert inspection (`unkeyed`, or keyed without `keepLastIfActive`/run-stage re-arm),
+   * inserted in one statement. Unkeyed rows whose run already holds a `job_run_stage` entry are skipped by
+   * `on conflict do nothing` and re-armed one by one, matching single-row insertion.
    */
-  private async insertUnkeyed(intents: QueueIntent[], db: Executor) {
-    if (intents.length === 0) return 0;
-    const ids = intents.map(() => randomUUID());
-    const rows = intents.map(
-      (intent, index) => sql`(${ids[index]}::uuid, ${intent.queue}, ${intent.name},
-        ${JSON.stringify(intent.data)}::text::jsonb, null, null, ${intent.safeToRetry}, ${intent.sensitive},
+  private async insertDirect(entries: Array<{ intent: QueueIntent; key: string | null }>, db: Executor) {
+    if (entries.length === 0) return 0;
+    const ids = entries.map(() => randomUUID());
+    const rows = entries.map(
+      ({ intent, key }, index) => sql`(${ids[index]}::uuid, ${intent.queue}, ${intent.name},
+        ${JSON.stringify(intent.data)}::text::jsonb, ${key}, ${intent.options?.jobId ?? null}, ${intent.safeToRetry}, ${intent.sensitive},
         ${intent.deadlineMs}, ${intentAvailability(intent)}, ${intent.runId ?? null}::uuid, ${intent.itemKey ?? null},
         ${intent.rootItemKey ?? null}, ${intent.parentId ?? null}::uuid)`,
     );
@@ -318,8 +320,14 @@ export class SqlQueueStore {
       values ${sql.join(rows)} on conflict do nothing returning id`.execute(db);
     const accepted = new Set(added.map(({ id }) => id));
     let inserted = accepted.size;
-    for (const [index, intent] of intents.entries()) {
-      if (!accepted.has(ids[index]) && intent.runId && intent.itemKey && (await this.rearmRunStage(intent, null, db))) {
+    for (const [index, { intent, key }] of entries.entries()) {
+      if (
+        !accepted.has(ids[index]) &&
+        !key &&
+        intent.runId &&
+        intent.itemKey &&
+        (await this.rearmRunStage(intent, null, db))
+      ) {
         inserted++;
       }
     }
@@ -588,6 +596,8 @@ export class SqlQueueStore {
 
   async heartbeat(workerId: string, claims: Array<{ id: string; token: string }>) {
     await this.db.transaction().execute(async (tx) => {
+      // Ephemeral lease renewals recover automatically on restart; skip WAL fsync stall per heartbeat.
+      await sql`set local synchronous_commit = off`.execute(tx);
       await sql`update job_worker set "heartbeatAt" = now() where id = ${workerId}::uuid`.execute(tx);
       // A publication fence must not delay other leases; retry its locked claim on the next heartbeat.
       await sql`with renewable as materialized (

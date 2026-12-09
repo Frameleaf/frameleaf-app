@@ -148,6 +148,20 @@ export class DesktopMlRepository {
     this.db = db.withTables<DesktopMlTables & DesktopWorkerTables & DesktopQualificationTables>();
   }
 
+  private lastExpiredSweepAt = 0;
+
+  /** Lock-free check before taking worker/device locks during long-poll retries. */
+  async hasPendingWork(modelKeys: readonly string[]): Promise<boolean> {
+    if (modelKeys.length === 0) return false;
+    const keys = [...new Set(modelKeys.flatMap((key) => equivalentDesktopModelKeys(key)))];
+    const { rows } = await sql<{ found: boolean }>`SELECT EXISTS (
+      SELECT 1 FROM desktop_ml_task
+      WHERE state IN ('pending', 'running') AND "deadlineAt" > clock_timestamp()
+        AND "modelKey" = ANY(${keys}::text[])
+    ) AS found`.execute(this.db);
+    return !!rows[0]?.found;
+  }
+
   async create(request: DesktopMlRequest, maxOpenBytes = MAX_OPEN_TASK_BYTES): Promise<TaskMetadata> {
     if (request.input.length === 0 || request.input.length > 16 * 1024 * 1024)
       throw new Error('desktop_input_size_invalid');
@@ -161,23 +175,38 @@ export class DesktopMlRepository {
     return this.db.transaction().execute(async (db) => {
       // Bound durable transient inputs across API processes, including expired rows awaiting cleanup.
       await sql`select pg_advisory_xact_lock(912740, 1)`.execute(db);
-      await db
-        .deleteFrom('desktop_ml_task')
-        .where('deadlineAt', '<=', sql<Date>`clock_timestamp()`)
-        .execute();
-      const count = await db
-        .selectFrom('desktop_ml_task')
-        .select(db.fn.countAll<string>().as('count'))
-        .select(sql<string>`coalesce(sum(octet_length(input)), 0)`.as('bytes'))
-        .where('state', '!=', 'consumed')
-        .executeTakeFirstOrThrow();
+      const countOpen = () =>
+        db
+          .selectFrom('desktop_ml_task')
+          .select(db.fn.countAll<string>().as('count'))
+          .select(sql<string>`coalesce(sum(octet_length(input)), 0)`.as('bytes'))
+          .where('state', '!=', 'consumed')
+          .executeTakeFirstOrThrow();
+      const now = performance.now();
+      let swept = false;
+      if (now - this.lastExpiredSweepAt >= 15_000) {
+        await db
+          .deleteFrom('desktop_ml_task')
+          .where('deadlineAt', '<=', sql<Date>`clock_timestamp()`)
+          .execute();
+        this.lastExpiredSweepAt = now;
+        swept = true;
+      }
+      let count = await countOpen();
+      const overCapacity = () =>
+        Number(count.count) >= MAX_OPEN_TASKS ||
+        (Number(count.count) > 0 && Number(count.bytes) + request.input.length > maxOpenBytes);
+      if (!swept && overCapacity()) {
+        await db
+          .deleteFrom('desktop_ml_task')
+          .where('deadlineAt', '<=', sql<Date>`clock_timestamp()`)
+          .execute();
+        this.lastExpiredSweepAt = performance.now();
+        count = await countOpen();
+      }
       // Bounded by how many and by how much: an input is usually a preview of a few hundred kilobytes, but
       // may be 16 MB, and the count alone would let 256 of those hold 4 GB in the database.
-      if (
-        Number(count.count) >= MAX_OPEN_TASKS ||
-        (Number(count.count) > 0 && Number(count.bytes) + request.input.length > maxOpenBytes)
-      )
-        throw new Error('desktop_broker_busy');
+      if (overCapacity()) throw new Error('desktop_broker_busy');
       const row = await db
         .insertInto('desktop_ml_task')
         .values({
@@ -208,12 +237,12 @@ export class DesktopMlRepository {
     if (modelKeys.length === 0 || modelKeys.length > 64) return;
     if (slots !== undefined && (!Number.isSafeInteger(slots) || slots < 1)) return;
     return this.db.transaction().execute(async (db) => {
-      const worker = await this.device(db, grant);
+      const worker = await this.device(db, grant, true);
       if (!worker) return;
       modelKeys = modelKeys.filter((key) => worker.modelKeys.includes(key));
       if (modelKeys.length === 0) return;
       // FL-1484: a computer that works on everyone's photos at home
-      const household = (await desktopHouseholdDevices(db)).includes(grant.deviceId);
+      const household = worker.household;
       const qualifications = await db
         .selectFrom('desktop_worker_qualification')
         .selectAll()
@@ -921,8 +950,7 @@ export class DesktopMlRepository {
         .executeTakeFirst();
       if (!attempt?.workerSessionId) throw new Error('desktop_result_authority_lost');
       const worker = await lockDesktopWorkerForAdoption(db, { ...attempt, sessionId: attempt.workerSessionId });
-      const household = (await desktopHouseholdDevices(db)).includes(attempt.deviceId);
-      if (!worker || (worker.ownerId !== expected.ownerId && !household))
+      if (!worker || (worker.ownerId !== expected.ownerId && !worker.household))
         throw new Error('desktop_result_authority_lost');
       const task = await db
         .selectFrom('desktop_ml_task')
@@ -999,8 +1027,8 @@ export class DesktopMlRepository {
       .executeTakeFirst();
   }
 
-  private device(db: Transaction<DesktopMlDatabase>, grant: DesktopWorkerGrant) {
-    return lockDesktopWorker(db, grant);
+  private device(db: Transaction<DesktopMlDatabase>, grant: DesktopWorkerGrant, exclusiveDevice = true) {
+    return lockDesktopWorker(db, grant, { exclusiveDevice });
   }
 
   private withAttempt<T>(
@@ -1011,7 +1039,7 @@ export class DesktopMlRepository {
     transaction?: Transaction<DesktopMlDatabase>,
   ): Promise<T | undefined> {
     const execute = async (db: Transaction<DesktopMlDatabase>) => {
-      const worker = await this.device(db, grant);
+      const worker = await this.device(db, grant, false);
       if (!worker) return;
       const attempt = await db
         .selectFrom('desktop_ml_attempt')
@@ -1033,7 +1061,7 @@ export class DesktopMlRepository {
         .forUpdate()
         .executeTakeFirst();
       if (!task) return;
-      if (task.ownerId !== worker.ownerId && !(await desktopHouseholdDevices(db)).includes(grant.deviceId)) return;
+      if (task.ownerId !== worker.ownerId && !worker.household) return;
       const qualification = await this.qualification(db, grant, task);
       if (!qualification || !worker.modelKeys.includes(qualification.modelKey)) return;
       const live = await db

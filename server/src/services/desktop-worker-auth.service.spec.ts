@@ -201,3 +201,21 @@ it('matches the native UTF-8 request-signing protocol fixture', () => {
     'frameleaf-desktop/request/v1\nserver\nsession\n3\n2\n100\nclaim\n8c30d66008a6ca268ddecf90c9bd57efe675508f1121bfe0fa49d6a22b8f0f14\n3c469e9d6c5875d37a43f353d4f88e61fcf812c66eee3457465a40b0da4153e0',
   );
 });
+
+it('forwards the loaded worker grant to consume so it does not repeat the session join', async () => {
+  const credentialHash = createHash('sha256').update(token).digest();
+  repository.session.mockResolvedValueOnce({
+    id: sessionId,
+    deviceId,
+    publicKey,
+    authorizationEpoch: 7,
+    tokenHash: credentialHash,
+  });
+  await service.authenticate('Bearer ' + token, proof(), 'claim', '{}');
+  expect(repository.consume).toHaveBeenCalledWith(sessionId, credentialHash, 1, {
+    deviceId,
+    sessionId,
+    authorizationEpoch: 7,
+    credentialHash,
+  });
+});

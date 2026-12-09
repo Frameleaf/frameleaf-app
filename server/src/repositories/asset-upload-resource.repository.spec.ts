@@ -50,5 +50,19 @@ describe('native upload schema and ownership read boundary', () => {
     const insert = queries.find((query) => query.sql.startsWith('insert into "asset_upload_resource"'))!;
     expect(insert.parameters).toContain('pair-receiving');
     expect(insert.parameters.filter((value) => value === 10)).toHaveLength(2);
+    const ownerLock = queries.find((query) => query.sql.includes('from "user"'))!;
+    expect(ownerLock.sql).toContain('for key share');
+    expect(ownerLock.sql).not.toContain('for update');
+    expect(queries.some((query) => query.sql.includes('pg_advisory_xact_lock'))).toBe(true);
+  });
+
+  it('caches the schema readiness check once verified', async () => {
+    const { db, queries } = scriptedKysely((query) =>
+      query.sql.includes('to_regclass') ? { rows: [{ ready: true }] } : { rows: [] },
+    );
+    const repo = new AssetUploadResourceRepository(db);
+    await expect(repo.get('first', 'owner')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(repo.get('second', 'owner')).rejects.toBeInstanceOf(NotFoundException);
+    expect(queries.filter((query) => query.sql.includes('to_regclass'))).toHaveLength(1);
   });
 });

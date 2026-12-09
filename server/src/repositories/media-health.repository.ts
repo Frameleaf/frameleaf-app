@@ -298,12 +298,15 @@ export class MediaHealthRepository {
     };
     return this.db.transaction().execute(async (trx) => {
       if (ownerId && minimumIntervalMs > 0) {
-        // Serialize admission across API processes before checking the owner's cooldown.
+        // Serialize admission across API processes before checking the owner's cooldown without blocking quota/ML readers.
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset-health-run:${ownerId}:${category}`}, 0))`.execute(
+          trx,
+        );
         await trx
           .selectFrom('user')
           .select('id')
           .where('id', '=', asUuid(ownerId))
-          .forUpdate()
+          .forKeyShare()
           .executeTakeFirstOrThrow();
         const recent = await trx
           .withSchema('public')

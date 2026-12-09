@@ -121,9 +121,16 @@ export class DesktopWorkerService {
         }
       }
       const deadline = performance.now() + request.waitMs;
+      let firstPass = true;
       do {
         signal.throwIfAborted();
-        const claim = await this.broker.claim(grant, request.modelKeys, request.slots);
+        // On subsequent long-poll iterations, skip taking worker/device locks while no task is waiting.
+        const maybeWork =
+          firstPass ||
+          typeof this.broker.hasPendingWork !== 'function' ||
+          (await this.broker.hasPendingWork(request.modelKeys));
+        firstPass = false;
+        const claim = maybeWork ? await this.broker.claim(grant, request.modelKeys, request.slots) : undefined;
         // The desktop hung up while this lease was being made: it will never hear of it. Hand the task
         // straight back, so another desktop takes it now instead of when the lease runs out.
         if (claim && !claim.resumed && signal.aborted) {

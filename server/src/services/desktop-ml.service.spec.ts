@@ -267,3 +267,15 @@ it('defers a claimed task when its authenticated helper is no longer live, fenci
     controller.abort();
   }
 });
+
+it('throttles hasLiveAttempt polling while a task remains running within the check interval', async () => {
+  const execution = queued();
+  repository.result
+    .mockResolvedValueOnce({ state: 'running', generation: 1 })
+    .mockResolvedValueOnce({ state: 'running', generation: 1 })
+    .mockResolvedValueOnce({ state: 'completed', result: { ok: true }, authorityKey: 'authority', modelKey: 'model' });
+  const result = await context.queueExecution.run(execution, () => service.dispatch(options()));
+  expect(result).toEqual({ ok: true });
+  expect(repository.result).toHaveBeenCalledTimes(3);
+  expect(repository.hasLiveAttempt).toHaveBeenCalledTimes(1);
+});

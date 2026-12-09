@@ -107,9 +107,15 @@ export function postgresTuning(bytes: number): { shm_size: string; command: stri
     work_mem: mb(workMem),
     max_wal_size: ram >= 16 * 1024 ? '4GB' : '2GB',
     random_page_cost: '1.1',
+    effective_io_concurrency: '200',
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
+    checkpoint_completion_target: '0.9',
     wal_buffers: mb(clamp(sharedBuffers / 8, 1, 64)),
+    autovacuum_naptime: '15s',
+    autovacuum_vacuum_cost_limit: '1000',
+    autovacuum_vacuum_cost_delay: '2ms',
+    log_lock_waits: 'on',
     // The server's own pools can ask for more than the default 100.
     max_connections: '200',
   };

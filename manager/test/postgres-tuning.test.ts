@@ -25,9 +25,15 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     work_mem: '16MB',
     max_wal_size: '2GB',
     random_page_cost: '1.1',
+    effective_io_concurrency: '200',
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
+    checkpoint_completion_target: '0.9',
     wal_buffers: '32MB',
+    autovacuum_naptime: '15s',
+    autovacuum_vacuum_cost_limit: '1000',
+    autovacuum_vacuum_cost_delay: '2ms',
+    log_lock_waits: 'on',
     max_connections: '200',
   });
   // A "16 GB" host reports a little less; rounding keeps it in the 16 GB tier
@@ -39,9 +45,15 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     work_mem: '32MB',
     max_wal_size: '4GB',
     random_page_cost: '1.1',
+    effective_io_concurrency: '200',
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
+    checkpoint_completion_target: '0.9',
     wal_buffers: '64MB',
+    autovacuum_naptime: '15s',
+    autovacuum_vacuum_cost_limit: '1000',
+    autovacuum_vacuum_cost_delay: '2ms',
+    log_lock_waits: 'on',
     max_connections: '200',
   });
   assert.deepEqual(settings(128 * GiB), {
@@ -52,9 +64,15 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     work_mem: '64MB',
     max_wal_size: '4GB',
     random_page_cost: '1.1',
+    effective_io_concurrency: '200',
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
+    checkpoint_completion_target: '0.9',
     wal_buffers: '64MB',
+    autovacuum_naptime: '15s',
+    autovacuum_vacuum_cost_limit: '1000',
+    autovacuum_vacuum_cost_delay: '2ms',
+    log_lock_waits: 'on',
     max_connections: '200',
   });
   assert.equal(settings(1024 * GiB).shared_buffers, '8192MB');
@@ -68,9 +86,15 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     work_mem: '1MB',
     max_wal_size: '2GB',
     random_page_cost: '1.1',
+    effective_io_concurrency: '200',
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
+    checkpoint_completion_target: '0.9',
     wal_buffers: '4MB',
+    autovacuum_naptime: '15s',
+    autovacuum_vacuum_cost_limit: '1000',
+    autovacuum_vacuum_cost_delay: '2ms',
+    log_lock_waits: 'on',
     max_connections: '200',
   });
   assert.equal(settings(512 * 2 ** 20).shared_buffers, '128MB');

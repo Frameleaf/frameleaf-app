@@ -119,3 +119,5 @@
 1796112000000-UsernameSignIn
 1796115000000-ChildGuestAccounts
 1796117000000-UserGroups
+1796120000000-HotTableStorageParameters
+1796121000000-PostgresPerformanceIndexesAndTriggers

@@ -23,11 +23,13 @@ import { canonicalJson } from 'src/utils/object.js';
 export type AssetUploadResource = Selectable<AssetUploadResourceTable>;
 @Injectable()
 export class AssetUploadResourceRepository {
+  private schemaReady = false;
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
   ) {}
   private async ready(db: Kysely<DB>) {
+    if (this.schemaReady) return;
     const result = await sql<{
       ready: boolean;
     }>`SELECT to_regclass('public.asset_upload_resource') IS NOT NULL AND to_regclass('public.asset_upload_part') IS NOT NULL AS ready`.execute(
@@ -36,6 +38,7 @@ export class AssetUploadResourceRepository {
     if (!result.rows[0]?.ready) {
       throw new ServiceUnavailableException('Resumable uploads require the upload-resource migration');
     }
+    this.schemaReady = true;
   }
   /** Post-commit wake only; the durable owner stream is recovered again at bootstrap. */
   async enqueueLocalEffects() {
@@ -54,12 +57,15 @@ export class AssetUploadResourceRepository {
   ) {
     const create = async (tx: Kysely<DB>) => {
       await this.ready(tx);
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset-upload-create:${ownerId}:${id}`}, 0))`.execute(
+        tx,
+      );
       const owner = await tx
         .selectFrom('user')
         .select('id')
         .where('id', '=', ownerId)
         .where('deletedAt', 'is', null)
-        .forUpdate()
+        .forKeyShare()
         .executeTakeFirst();
       if (!owner) {
         throw new NotFoundException('Owner unavailable');
@@ -219,8 +225,8 @@ export class AssetUploadResourceRepository {
           .select('id')
           .where('id', '=', ownerId)
           .where('deletedAt', 'is', null)
-          .$if(exclusive, (qb) => qb.forUpdate())
-          .$if(!exclusive, (qb) => qb.forShare())
+          .$if(exclusive, (qb) => qb.forNoKeyUpdate())
+          .$if(!exclusive, (qb) => qb.forKeyShare())
           .executeTakeFirst();
         if (!owner) {
           throw new NotFoundException('Upload owner unavailable');
@@ -775,7 +781,7 @@ export class AssetUploadResourceRepository {
             .select('id')
             .where('id', '=', row.ownerId)
             .where('deletedAt', 'is', null)
-            .forShare()
+            .forKeyShare()
             .executeTakeFirst()
         : undefined;
       if (owner && row.state === 'published' && !row.ingested) {
