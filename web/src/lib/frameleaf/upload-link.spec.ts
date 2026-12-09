@@ -23,7 +23,9 @@ describe('uploadThroughLink (FL-887)', () => {
     const result = await uploadThroughLink([file('a.jpg'), file('b.jpg')], {
       key: 'the-key',
       uploaderName: 'Ruth',
-      onSent: (count) => sent.push(count),
+      onSent: (count) => {
+        sent.push(count);
+      },
     });
 
     expect(result).toEqual({ sent: 2, failed: [], full: false, expired: false });

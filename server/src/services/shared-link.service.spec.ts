@@ -1363,7 +1363,7 @@ describe(SharedLinkService.name, () => {
             options:
               new Reflector().get(
                 MetadataKey.AuthRoute,
-                (controller.prototype as Record<string, () => void>)[method],
+                (controller.prototype as unknown as Record<string, () => void>)[method],
               ) ?? {},
           })),
       );

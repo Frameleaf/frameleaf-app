@@ -25,8 +25,13 @@ const link = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   });
 
-const fill = (text: string, values: Record<string, string | number>) =>
-  Object.entries(values).reduce((result, [key, value]) => result.replaceAll(`{${key}}`, String(value)), text);
+const fill = (text: string, values: Record<string, string | number>) => {
+  let result = text;
+  for (const [key, value] of Object.entries(values)) {
+    result = result.replaceAll(`{${key}}`, () => String(value));
+  }
+  return result;
+};
 
 const pick = async (files: File[]) => {
   const input = document.querySelector('input[type=file]') as HTMLInputElement;

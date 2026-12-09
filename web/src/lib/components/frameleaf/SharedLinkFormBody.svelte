@@ -210,11 +210,18 @@
   let uploadEndDate = $state('');
   let askUploaderName = $state(true);
   let uploadLimit = $state('200');
-  const uploadLimitChoices = $derived(
-    link?.uploadLimit && !UPLOAD_LIMITS.includes(link.uploadLimit)
-      ? [...UPLOAD_LIMITS, link.uploadLimit].toSorted((a, b) => a - b)
-      : UPLOAD_LIMITS,
-  );
+  // A limit set some other way keeps its place among the choices, in order.
+  const uploadLimitChoices = $derived.by(() => {
+    const saved = link?.uploadLimit;
+    if (!saved || UPLOAD_LIMITS.includes(saved)) {
+      return UPLOAD_LIMITS;
+    }
+    return [
+      ...UPLOAD_LIMITS.filter((count) => count < saved),
+      saved,
+      ...UPLOAD_LIMITS.filter((count) => count > saved),
+    ];
+  });
   let error = $state('');
   let showQr = $state(false);
   let copyStatus = $state('');

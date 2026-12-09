@@ -62,7 +62,7 @@ describe('UploadLinkActivity (FL-887)', () => {
       { assetId: 'a2', uploaderName: 'Ruth', createdAt: minutesAgo(2), type: AssetTypeEnum.Image },
       { assetId: 'a3', uploaderName: 'Dev', createdAt: minutesAgo(3), type: AssetTypeEnum.Image },
     ]);
-    sdkMock.deleteAssets.mockResolvedValue();
+    sdkMock.deleteAssets.mockResolvedValue(undefined as never);
     render(UploadLinkActivity, { props: { open: true, link: link() } });
     const [ruth] = await screen.findAllByRole('button', { name: copy.remove });
 
