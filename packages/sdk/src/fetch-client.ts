@@ -23596,7 +23596,7 @@ export type TrashSummaryResponseDto = {
 };
 export type UserGroupAlbumDto = {
     /** The role every member gets: editor or viewer */
-    role?: AlbumUserRole;
+    role?: UserGroupRole;
 };
 export type UserMeResponseDto = {
     avatarColor: UserAvatarColor;
@@ -53288,6 +53288,10 @@ export enum TrashItemSort {
     Recent = "recent",
     Size = "size",
     Name = "name"
+}
+export enum UserGroupRole {
+    Editor = "editor",
+    Viewer = "viewer"
 }
 export enum ServerRole {
     Owner = "owner",

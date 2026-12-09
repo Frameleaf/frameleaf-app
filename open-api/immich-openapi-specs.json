@@ -199236,7 +199236,7 @@
       "UserGroupAlbumDto": {
         "properties": {
           "role": {
-            "$ref": "#/components/schemas/AlbumUserRole",
+            "$ref": "#/components/schemas/UserGroupRole",
             "default": "viewer",
             "description": "The role every member gets: editor or viewer"
           }
@@ -199399,6 +199399,13 @@
           "updatedAt"
         ],
         "type": "object"
+      },
+      "UserGroupRole": {
+        "enum": [
+          "editor",
+          "viewer"
+        ],
+        "type": "string"
       },
       "UserGroupUpdateDto": {
         "properties": {
