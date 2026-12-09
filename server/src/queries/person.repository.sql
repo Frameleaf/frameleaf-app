@@ -3288,6 +3288,24 @@ where
     )
   )
 
+-- PersonRepository.getSelfPersonId
+select
+  "person"."personGroupId"
+from
+  "person"
+where
+  "person"."ownerId" = $1
+  and "person"."linkedUserId" = $2
+
+-- PersonRepository.getLinkedPersonGroupId
+select
+  "person"."personGroupId"
+from
+  "person"
+where
+  "person"."ownerId" = $1
+  and "person"."linkedUserId" = $2
+
 -- PersonRepository.getOwnPeople
 select
   "person".*

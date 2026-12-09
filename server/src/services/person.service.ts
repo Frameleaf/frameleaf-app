@@ -84,6 +84,7 @@ import { AssetOriginField } from 'src/repositories/partner-origin.repository.js'
 import { BaseService } from 'src/services/base.service.js';
 import { queueScopedCopies } from 'src/services/partner-copy.service.js';
 import { PartnerPeopleService } from 'src/services/partner-people.service.js';
+import { PersonLinkService } from 'src/services/person-link.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
 import { requireEntityAccess } from 'src/utils/access.js';
 import { getDimensions } from 'src/utils/asset.util.js';
@@ -1085,6 +1086,8 @@ export class PersonService extends BaseService {
       // FL-874: categories are the owner's alone; every person read here is the caller's own, and this keeps it so
       isOwner ? this.personRepository.getPersonCategoryIds(person) : undefined,
     ]);
+    // FL-856: only the person's owner sees who they are linked to
+    const linkedUser = isOwner ? await BaseService.create(PersonLinkService, this).getLinkedUser(person) : undefined;
     return {
       ...mapPerson(person),
       featuredAssetId,
@@ -1093,7 +1096,7 @@ export class PersonService extends BaseService {
       birthDatePrecision: details?.birthDatePrecision ?? null,
       deathDatePrecision: details?.deathDatePrecision ?? null,
       // FL-941: notes are the owner's alone; every person read here is the caller's own, and this keeps it so
-      ...(isOwner && { notes: details?.notes ?? null, categoryIds }),
+      ...(isOwner && { notes: details?.notes ?? null, categoryIds, linkedUser }),
     };
   }
 
@@ -1215,6 +1218,10 @@ export class PersonService extends BaseService {
       faceId = face.id;
     }
 
+    // FL-856: a new link is checked, and a share with the previous account settled, before anything is saved
+    const { linkedUserId } = dto;
+    await BaseService.create(PersonLinkService, this).prepareLinkChange(auth, current, dto);
+
     const partnerPeople = BaseService.create(PartnerPeopleService, this);
     let profile = currentProfile;
     const person = await this.partnerOriginRepository.withPersonOrigin(ownerId, personGroupId, async () => {
@@ -1229,6 +1236,7 @@ export class PersonService extends BaseService {
         isHidden,
         isFavorite,
         color,
+        linkedUserId,
       });
       if (
         deathDate !== undefined ||
