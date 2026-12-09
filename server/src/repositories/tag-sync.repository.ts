@@ -16,6 +16,7 @@ import { PetRepository } from 'src/repositories/pet.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { DB } from 'src/schema/index.js';
 import {
+  anyUuid,
   getHiddenContentFilter,
   memoryHasNoHiddenItem,
   tagHasVisibleAssetOrNoAssets,
@@ -76,7 +77,7 @@ export type SharedAssetReader = (
   db: Kysely<DB>,
   auth: AuthDto,
   kind: 'albumAsset' | 'partnerAsset',
-  key?: string,
+  key?: string | string[],
 ) => Promise<Visible[]>;
 type Visible = {
   key: string;
@@ -121,9 +122,14 @@ export class TagSync {
     db: Kysely<DB>,
     kind: Kind,
     auth: AuthDto,
-    key?: string,
+    key?: string | string[],
     readPins?: ReadPins,
   ): Promise<Visible[]> {
+    if (Array.isArray(key) && key.length === 0) {
+      if (kind === 'pin' && auth.sharedLink) throw new ForbiddenException('Pinned collections require a user session');
+      return [];
+    }
+    const keySet = Array.isArray(key) ? new Set(key) : key ? new Set([key]) : undefined;
     const options = getHiddenContentQueryOptions(auth);
     if (kind === 'memory' || kind === 'memoryAsset') {
       if (auth.sharedLink) return [];
@@ -141,7 +147,9 @@ export class TagSync {
       if (kind === 'memory') {
         const rows = await memories
           .selectAll('memory')
-          .$if(!!key, (qb) => qb.where('memory.id', '=', key!))
+          .$if(!!key, (qb) =>
+            Array.isArray(key) ? qb.where('memory.id', '=', anyUuid(key)) : qb.where('memory.id', '=', key!),
+          )
           .execute();
         // `occasion` is not part of SyncMemoryV1
         return rows.map(({ updateId, occasion: _occasion, ...data }) => ({
@@ -157,9 +165,17 @@ export class TagSync {
         .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
         .where(libraryScopePredicate(LibraryScope.Personal))
         .select(['memory.id as memoryId', 'memory_asset.assetId', 'memory_asset.updateId'])
-        .$if(!!key, (qb) =>
-          qb.where('memory.id', '=', key!.split(':', 2)[0]).where('memory_asset.assetId', '=', key!.split(':', 2)[1]),
-        )
+        .$if(!!key, (qb) => {
+          if (Array.isArray(key)) {
+            const pairs = key.map((item) => item.split(':', 2));
+            return qb.where(
+              sql<boolean>`(memory.id, memory_asset."assetId") in (select a, b from unnest(${pairs.map(([memoryId]) => memoryId)}::uuid[], ${pairs.map(([, assetId]) => assetId)}::uuid[]) as t(a, b))`,
+            );
+          }
+          return qb
+            .where('memory.id', '=', key!.split(':', 2)[0])
+            .where('memory_asset.assetId', '=', key!.split(':', 2)[1]);
+        })
         .execute();
       return rows.map(({ memoryId, assetId, updateId }) => ({
         key: `${memoryId}:${assetId}`,
@@ -186,7 +202,7 @@ export class TagSync {
       if (!readPins) throw new Error('Pin sync requires current authorized hydration');
       const { pins } = await readPins();
       return pins.flatMap((pin, position) => {
-        if (pin.unavailable || pin.targetId === null || (key && pin.id !== key)) return [];
+        if (pin.unavailable || pin.targetId === null || (keySet && !keySet.has(pin.id))) return [];
         const { id, kind, targetId, title, count, countCapped, coverAssetId } = pin;
         const data = { id, kind, targetId, title, count, countCapped, coverAssetId, unavailable: false, position };
         const digest = createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0, 32);
@@ -244,7 +260,7 @@ export class TagSync {
         for (const { id: spaceId } of eligible) {
           if (kind === 'spaceAlbum') {
             const rows = (await links.getLinkedAlbums(spaceId, true)).filter(
-              (row) => !key || `${spaceId}:${row.linkedAlbumId}` === key,
+              (row) => !keySet || keySet.has(`${spaceId}:${row.linkedAlbumId}`),
             );
             const initialIds = new Set(rows.map((row) => row.linkedAlbumId));
             const current = (await links.getLinkedAlbums(spaceId, true)).filter((row) =>
@@ -276,7 +292,7 @@ export class TagSync {
               result.push({ key: `${spaceId}:${row.linkedAlbumId}`, entityId: spaceId, assetId: null, sourceId, data });
             }
           } else {
-            const rows = (await links.getLinkedPeople(spaceId, true)).filter((row) => !key || row.id === key);
+            const rows = (await links.getLinkedPeople(spaceId, true)).filter((row) => !keySet || keySet.has(row.id));
             const counts = new Map(
               (
                 await links.getLinkedPersonCounts(
@@ -310,7 +326,9 @@ export class TagSync {
       }
       if (kind === 'space') {
         return spaces
-          .$if(!!key, (qb) => qb.where('album.id', '=', key!))
+          .$if(!!key, (qb) =>
+            Array.isArray(key) ? qb.where('album.id', '=', anyUuid(key)) : qb.where('album.id', '=', key!),
+          )
           .select(['album.id as key', 'album.id as entityId', 'album.updateId as sourceId'])
           .select([
             sql<null>`null`.as('assetId'),
@@ -326,9 +344,15 @@ export class TagSync {
         .innerJoin('album_user as member', 'member.albumId', 'album.id')
         .innerJoin('user as accepted', 'accepted.id', 'member.userId')
         .where('accepted.deletedAt', 'is', null)
-        .$if(!!key, (qb) =>
-          qb.where('album.id', '=', key!.split(':', 1)[0]).where('member.userId', '=', key!.split(':', 2)[1]),
-        )
+        .$if(!!key, (qb) => {
+          if (Array.isArray(key)) {
+            const pairs = key.map((item) => item.split(':', 2));
+            return qb.where(
+              sql<boolean>`(album.id, member."userId") in (select a, b from unnest(${pairs.map(([spaceId]) => spaceId)}::uuid[], ${pairs.map(([, userId]) => userId)}::uuid[]) as t(a, b))`,
+            );
+          }
+          return qb.where('album.id', '=', key!.split(':', 1)[0]).where('member.userId', '=', key!.split(':', 2)[1]);
+        })
         .select(['album.id as entityId', 'member.updateId as sourceId'])
         .select([
           sql<string>`album.id::text || ':' || member."userId"::text`.as('key'),
@@ -346,7 +370,7 @@ export class TagSync {
       if (auth.sharedLink) return [];
       const links = await new AlbumSourceRepository(db).getAll(db, auth.user.id);
       return links
-        .filter((link) => !key || link.id === key)
+        .filter((link) => !keySet || keySet.has(link.id))
         .map((link) => {
           const { albumName: _albumName, ...data } = mapAlbumSourceLink(link);
           const digest = createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0, 32);
@@ -395,7 +419,9 @@ export class TagSync {
       return db
         .selectFrom('tag')
         .where('tag.userId', '=', auth.user.id)
-        .$if(!!key, (qb) => qb.where('tag.id', '=', key!))
+        .$if(!!key, (qb) =>
+          Array.isArray(key) ? qb.where('tag.id', '=', anyUuid(key)) : qb.where('tag.id', '=', key!),
+        )
         .where(tagVisible)
         .select(['tag.id as key', 'tag.id as entityId', 'tag.updateId as sourceId'])
         .select([
@@ -413,9 +439,17 @@ export class TagSync {
       .innerJoin('tag', 'tag.id', 'tag_asset.tagId')
       .innerJoin('asset', 'asset.id', 'tag_asset.assetId')
       .where('tag.userId', '=', auth.user.id)
-      .$if(!!key, (qb) =>
-        qb.where('tag_asset.tagId', '=', key!.split(':', 1)[0]).where('tag_asset.assetId', '=', key!.split(':', 2)[1]),
-      )
+      .$if(!!key, (qb) => {
+        if (Array.isArray(key)) {
+          const pairs = key.map((item) => item.split(':', 2));
+          return qb.where(
+            sql<boolean>`(tag_asset."tagId", tag_asset."assetId") in (select a, b from unnest(${pairs.map(([tagId]) => tagId)}::uuid[], ${pairs.map(([, assetId]) => assetId)}::uuid[]) as t(a, b))`,
+          );
+        }
+        return qb
+          .where('tag_asset.tagId', '=', key!.split(':', 1)[0])
+          .where('tag_asset.assetId', '=', key!.split(':', 2)[1]);
+      })
       .where('asset.ownerId', '=', auth.user.id)
       .where('asset.deletedAt', 'is', null)
       .where(tagVisible)
@@ -442,6 +476,9 @@ export class TagSync {
         .where('sessionId', '=', sessionId)
         .where('kind', '=', kind)
         .execute();
+      const toUpsert: Visible[] = [];
+      const toDeleteKeys: string[] = [];
+      const toRemoveKeys: string[] = [];
       for (const state of stored) {
         const current = visible.get(state.key);
         visible.delete(state.key);
@@ -452,43 +489,56 @@ export class TagSync {
             current.entityId !== state.entityId ||
             current.assetId !== state.assetId
           ) {
-            await tx
-              .updateTable('session_tag_sync_state')
-              .set({
-                entityId: current.entityId,
-                assetId: current.assetId,
-                sourceId: current.sourceId,
-                action: 'upsert',
-                eventId: sql`immich_uuid_v7()`,
-                delivered: false,
-                acknowledged: false,
-              })
-              .$if(orderedKinds.has(kind), (qb) => qb.set({ deliveryOrder: null }))
-              .where('sessionId', '=', sessionId)
-              .where('kind', '=', kind)
-              .where('key', '=', state.key)
-              .execute();
+            toUpsert.push(current);
           }
         } else if (state.potentiallyVisible || state.confirmedVisible) {
           if (state.action !== 'delete') {
-            await tx
-              .updateTable('session_tag_sync_state')
-              .set({ action: 'delete', eventId: sql`immich_uuid_v7()`, delivered: false, acknowledged: false })
-              .$if(orderedKinds.has(kind), (qb) => qb.set({ deliveryOrder: null }))
-              .where('sessionId', '=', sessionId)
-              .where('kind', '=', kind)
-              .where('key', '=', state.key)
-              .execute();
+            toDeleteKeys.push(state.key);
           }
         } else {
           // Queued rows never sent must not disclose their identifiers when they become hidden.
-          await tx
-            .deleteFrom('session_tag_sync_state')
-            .where('sessionId', '=', sessionId)
-            .where('kind', '=', kind)
-            .where('key', '=', state.key)
-            .execute();
+          toRemoveKeys.push(state.key);
         }
+      }
+      for (const rows of chunk(toUpsert, 1000)) {
+        const payload = JSON.stringify(
+          rows.map((current) => ({
+            key: current.key,
+            entityId: current.entityId,
+            assetId: current.assetId,
+            sourceId: current.sourceId,
+          })),
+        );
+        await sql`update session_tag_sync_state s
+          set "entityId" = v."entityId"::uuid,
+              "assetId" = v."assetId"::uuid,
+              "sourceId" = v."sourceId"::uuid,
+              action = 'upsert',
+              "eventId" = immich_uuid_v7(),
+              delivered = false,
+              acknowledged = false
+              ${orderedKinds.has(kind) ? sql`, "deliveryOrder" = null` : sql``}
+          from jsonb_to_recordset(${payload}::text::jsonb)
+            as v(key text, "entityId" text, "assetId" text, "sourceId" text)
+          where s."sessionId" = ${sessionId}::uuid and s.kind = ${kind} and s.key = v.key`.execute(tx);
+      }
+      for (const keys of chunk(toDeleteKeys, 1000)) {
+        await tx
+          .updateTable('session_tag_sync_state')
+          .set({ action: 'delete', eventId: sql`immich_uuid_v7()`, delivered: false, acknowledged: false })
+          .$if(orderedKinds.has(kind), (qb) => qb.set({ deliveryOrder: null }))
+          .where('sessionId', '=', sessionId)
+          .where('kind', '=', kind)
+          .where('key', '=', sql<string>`any(${keys}::text[])`)
+          .execute();
+      }
+      for (const keys of chunk(toRemoveKeys, 1000)) {
+        await tx
+          .deleteFrom('session_tag_sync_state')
+          .where('sessionId', '=', sessionId)
+          .where('kind', '=', kind)
+          .where('key', '=', sql<string>`any(${keys}::text[])`)
+          .execute();
       }
       for (const rows of chunk(visible.values().toArray(), 1000)) {
         await tx
@@ -548,85 +598,240 @@ export class TagSync {
       return pending;
     });
   }
-  async prepare(auth: AuthDto, kind: Kind, eventId: string, readPins?: ReadPins) {
+  private buildPreparedPayload(
+    kind: Kind,
+    state: {
+      eventId: string;
+      key: string;
+      entityId: string;
+      assetId: string | null;
+      action: 'upsert' | 'delete';
+    },
+    current: Visible | undefined,
+  ) {
+    return {
+      eventId: state.eventId,
+      type: types[kind][state.action],
+      data:
+        state.action === 'upsert'
+          ? current!.data
+          : kind === 'memory'
+            ? { memoryId: state.entityId }
+            : kind === 'memoryAsset'
+              ? { memoryId: state.entityId, assetId: state.assetId! }
+              : kind === 'albumAsset'
+                ? { albumId: state.entityId, assetId: state.assetId! }
+                : kind === 'partnerAsset'
+                  ? { sharedById: state.entityId, assetId: state.assetId! }
+                  : kind === 'pin'
+                    ? { pinId: state.entityId }
+                    : kind === 'trash'
+                      ? { assetId: state.entityId }
+                      : kind === 'duplicate'
+                        ? { groupId: state.entityId }
+                        : kind === 'spaceAlbum'
+                          ? { spaceId: state.entityId, albumId: state.key.split(':', 2)[1] }
+                          : kind === 'spacePerson'
+                            ? { spaceId: state.entityId, id: state.key }
+                            : kind === 'space'
+                              ? { spaceId: state.entityId }
+                              : kind === 'spaceMember'
+                                ? { spaceId: state.entityId, userId: state.key.split(':', 2)[1] }
+                                : kind === 'tag'
+                                  ? { tagId: state.entityId }
+                                  : kind === 'assetTag'
+                                    ? { tagId: state.entityId, assetId: state.assetId! }
+                                    : kind === 'pet'
+                                      ? { petId: state.entityId }
+                                      : kind === 'albumSourceLink'
+                                        ? { linkId: state.entityId }
+                                        : {
+                                            observationId: state.key,
+                                            petId: state.entityId,
+                                            assetId: state.assetId!,
+                                          },
+    };
+  }
+  async prepareBatch(auth: AuthDto, kind: Kind, eventIds: string[], readPins?: ReadPins) {
+    if (eventIds.length === 0) return [];
     const sessionId = auth.session!.id;
     return this.locked(sessionId, async (tx) => {
-      const state = await tx
+      const states = await tx
         .selectFrom('session_tag_sync_state')
         .selectAll()
         .where('sessionId', '=', sessionId)
         .where('kind', '=', kind)
-        .where('eventId', '=', eventId)
+        .where('eventId', '=', anyUuid(eventIds))
         .where('acknowledged', '=', false)
-        .executeTakeFirst();
-      if (!state) return;
-      const current = (await this.visible(tx, kind, auth, state.key, readPins)).find((row) => row.key === state.key);
-      if ((state.action === 'upsert' && !current) || (state.action === 'delete' && current)) return;
-      // A source changing after reconciliation needs a new generation before any payload is sent.
-      if (
-        state.action === 'upsert' &&
-        (current!.sourceId !== state.sourceId ||
-          current!.entityId !== state.entityId ||
-          current!.assetId !== state.assetId)
-      )
-        return;
-      await tx
-        .updateTable('session_tag_sync_state')
-        .set({ delivered: true, potentiallyVisible: true })
-        .$if(orderedKinds.has(kind) && state.deliveryOrder === null, (qb) =>
-          qb.set({
-            deliveryOrder: sql<number>`(select coalesce(max("deliveryOrder"), 0) + 1 from session_tag_sync_state where "sessionId" = ${sessionId} and kind = ${kind})`,
-          }),
-        )
-        .where('sessionId', '=', sessionId)
-        .where('kind', '=', kind)
-        .where('key', '=', state.key)
-        .where('eventId', '=', eventId)
-        .where('action', '=', state.action)
         .execute();
-      return {
-        eventId,
-        type: types[kind][state.action],
-        data:
-          state.action === 'upsert'
-            ? current!.data
-            : kind === 'memory'
-              ? { memoryId: state.entityId }
-              : kind === 'memoryAsset'
-                ? { memoryId: state.entityId, assetId: state.assetId! }
-                : kind === 'albumAsset'
-                  ? { albumId: state.entityId, assetId: state.assetId! }
-                  : kind === 'partnerAsset'
-                    ? { sharedById: state.entityId, assetId: state.assetId! }
-                    : kind === 'pin'
-                      ? { pinId: state.entityId }
-                      : kind === 'trash'
-                        ? { assetId: state.entityId }
-                        : kind === 'duplicate'
-                          ? { groupId: state.entityId }
-                          : kind === 'spaceAlbum'
-                            ? { spaceId: state.entityId, albumId: state.key.split(':', 2)[1] }
-                            : kind === 'spacePerson'
-                              ? { spaceId: state.entityId, id: state.key }
-                              : kind === 'space'
-                                ? { spaceId: state.entityId }
-                                : kind === 'spaceMember'
-                                  ? { spaceId: state.entityId, userId: state.key.split(':', 2)[1] }
-                                  : kind === 'tag'
-                                    ? { tagId: state.entityId }
-                                    : kind === 'assetTag'
-                                      ? { tagId: state.entityId, assetId: state.assetId! }
-                                      : kind === 'pet'
-                                        ? { petId: state.entityId }
-                                        : kind === 'albumSourceLink'
-                                          ? { linkId: state.entityId }
-                                          : {
-                                              observationId: state.key,
-                                              petId: state.entityId,
-                                              assetId: state.assetId!,
-                                            },
-      };
+      if (states.length === 0) return [];
+      const byEventId = new Map(states.map((state) => [state.eventId, state]));
+      const orderedStates = eventIds
+        .map((id) => byEventId.get(id))
+        .filter((state): state is (typeof states)[number] => state !== undefined);
+      if (orderedStates.length === 0) return [];
+      const uniqueKeys = [...new Set(orderedStates.map((state) => state.key))];
+      const visibleRows = await this.visible(
+        tx,
+        kind,
+        auth,
+        uniqueKeys.length === 1 ? uniqueKeys[0] : uniqueKeys,
+        readPins,
+      );
+      const visibleByKey = new Map(visibleRows.map((row) => [row.key, row]));
+      const ready: Array<{ state: (typeof orderedStates)[number]; current: Visible | undefined }> = [];
+      for (const state of orderedStates) {
+        const current = visibleByKey.get(state.key);
+        if ((state.action === 'upsert' && !current) || (state.action === 'delete' && current)) continue;
+        // A source changing after reconciliation needs a new generation before any payload is sent.
+        if (
+          state.action === 'upsert' &&
+          (current!.sourceId !== state.sourceId ||
+            current!.entityId !== state.entityId ||
+            current!.assetId !== state.assetId)
+        )
+          continue;
+        ready.push({ state, current });
+      }
+      if (ready.length === 0) return [];
+      let nextOrder = 0n;
+      const needsOrder = orderedKinds.has(kind) && ready.some(({ state }) => state.deliveryOrder === null);
+      if (needsOrder) {
+        const { rows } = await sql<{ next: string }>`
+          select coalesce(max("deliveryOrder"), 0)::text as next
+          from session_tag_sync_state
+          where "sessionId" = ${sessionId}::uuid and kind = ${kind}
+        `.execute(tx);
+        nextOrder = BigInt(rows[0]?.next ?? '0');
+      }
+      const updates = ready.map(({ state }) => ({
+        key: state.key,
+        eventId: state.eventId,
+        action: state.action,
+        deliveryOrder: orderedKinds.has(kind) && state.deliveryOrder === null ? (++nextOrder).toString() : null,
+      }));
+      await sql`update session_tag_sync_state s
+        set delivered = true,
+            "potentiallyVisible" = true,
+            "deliveryOrder" = coalesce(s."deliveryOrder", v."deliveryOrder")
+        from jsonb_to_recordset(${JSON.stringify(updates)}::text::jsonb)
+          as v(key text, "eventId" uuid, action text, "deliveryOrder" bigint)
+        where s."sessionId" = ${sessionId}::uuid
+          and s.kind = ${kind}
+          and s.key = v.key
+          and s."eventId" = v."eventId"
+          and s.action = v.action`.execute(tx);
+      return ready.map(({ state, current }) => this.buildPreparedPayload(kind, state, current));
     });
+  }
+  async prepare(auth: AuthDto, kind: Kind, eventId: string, readPins?: ReadPins) {
+    const items = await this.prepareBatch(auth, kind, [eventId], readPins);
+    return items[0];
+  }
+  async acknowledgeAll(sessionId: string, acks: SyncAck[]): Promise<boolean[]> {
+    const handled = acks.map(() => false);
+    const actionable: Array<{ kind: Kind; action: 'upsert' | 'delete'; ack: SyncAck }> = [];
+    for (const [index, ack] of acks.entries()) {
+      const kind = Object.keys(types).find((k) =>
+        (Object.values(types[k as Kind]) as SyncEntityType[]).includes(ack.type),
+      ) as Kind | undefined;
+      if (!kind) continue;
+      handled[index] = true;
+      // Old in-flight cursors cannot re-establish a legacy memory checkpoint after reset.
+      if (MEMORY_SYNC_TYPES.includes(ack.type) && ack.extraId !== MEMORY_SYNC_ACK_VERSION) continue;
+      const action = ack.type === types[kind].upsert ? 'upsert' : 'delete';
+      actionable.push({ kind, action, ack });
+    }
+    if (actionable.length === 0) return handled;
+    await this.locked(sessionId, async (tx) => {
+      const lookupPayload = JSON.stringify(
+        actionable.map(({ kind, action, ack }) => ({ kind, action, eventId: ack.updateId })),
+      );
+      const { rows: matches } = await sql<{
+        kind: Kind;
+        action: 'upsert' | 'delete';
+        eventId: string;
+        deliveryOrder: string | number | null;
+      }>`select distinct s.kind, s.action, s."eventId"::text as "eventId", s."deliveryOrder"
+        from session_tag_sync_state s
+        join jsonb_to_recordset(${lookupPayload}::text::jsonb)
+          as req(kind text, action text, "eventId" uuid)
+          on s.kind = req.kind and s.action = req.action and s."eventId" = req."eventId"
+        where s."sessionId" = ${sessionId}::uuid and s.delivered = true`.execute(tx);
+      const matched = new Map(matches.map((row) => [`${row.kind}\0${row.action}\0${row.eventId}`, row]));
+      const groups = new Map<
+        string,
+        {
+          kind: Kind;
+          action: 'upsert' | 'delete';
+          maxOrder?: bigint;
+          maxEventId?: string;
+          checkpointAck: SyncAck;
+        }
+      >();
+      for (const { kind, action, ack } of actionable) {
+        const exact = matched.get(`${kind}\0${action}\0${ack.updateId}`);
+        if (!exact || (orderedKinds.has(kind) && exact.deliveryOrder === null)) continue;
+        const groupKey = `${kind}\0${action}`;
+        const existing = groups.get(groupKey);
+        if (orderedKinds.has(kind)) {
+          const order = BigInt(exact.deliveryOrder!);
+          // A prior delete ACK in this batch would have already removed lower-ordered rows.
+          if (action === 'delete' && existing?.maxOrder !== undefined && order <= existing.maxOrder) continue;
+          groups.set(groupKey, {
+            kind,
+            action,
+            maxOrder: existing?.maxOrder !== undefined && existing.maxOrder > order ? existing.maxOrder : order,
+            checkpointAck: ack,
+          });
+        } else {
+          if (action === 'delete' && existing?.maxEventId !== undefined && ack.updateId <= existing.maxEventId)
+            continue;
+          groups.set(groupKey, {
+            kind,
+            action,
+            maxEventId:
+              existing?.maxEventId !== undefined && existing.maxEventId > ack.updateId
+                ? existing.maxEventId
+                : ack.updateId,
+            checkpointAck: ack,
+          });
+        }
+      }
+      if (groups.size === 0) return;
+      const checkpoints: Array<{ sessionId: string; type: SyncEntityType; ack: string }> = [];
+      for (const { kind, action, maxOrder, maxEventId, checkpointAck } of groups.values()) {
+        if (action === 'delete') {
+          await tx
+            .deleteFrom('session_tag_sync_state')
+            .where('sessionId', '=', sessionId)
+            .where('kind', '=', kind)
+            .$if(orderedKinds.has(kind), (qb) => qb.where('deliveryOrder', '<=', maxOrder!.toString() as never))
+            .$if(!orderedKinds.has(kind), (qb) => qb.where('eventId', '<=', maxEventId!))
+            .where('action', '=', action)
+            .where('delivered', '=', true)
+            .execute();
+        } else {
+          await tx
+            .updateTable('session_tag_sync_state')
+            .set({ acknowledged: true, confirmedVisible: true })
+            .where('sessionId', '=', sessionId)
+            .where('kind', '=', kind)
+            .$if(orderedKinds.has(kind), (qb) => qb.where('deliveryOrder', '<=', maxOrder!.toString() as never))
+            .$if(!orderedKinds.has(kind), (qb) => qb.where('eventId', '<=', maxEventId!))
+            .where('action', '=', action)
+            .where('delivered', '=', true)
+            .execute();
+        }
+        checkpoints.push({ sessionId, type: checkpointAck.type, ack: toAck(checkpointAck) });
+      }
+      await tx
+        .insertInto('session_sync_checkpoint')
+        .values(checkpoints)
+        .onConflict((oc) => oc.columns(['sessionId', 'type']).doUpdateSet((eb) => ({ ack: eb.ref('excluded.ack') })))
+        .execute();
+    });
+    return handled;
   }
   async acknowledge(sessionId: string, ack: SyncAck): Promise<boolean> {
     const kind = Object.keys(types).find((k) =>

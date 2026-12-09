@@ -452,7 +452,7 @@ class AlbumSync extends BaseSync {
   }
 }
 class AlbumAssetSync extends BaseSync {
-  getCurrent(auth: AuthDto, key?: string) {
+  getCurrent(auth: AuthDto, key?: string | string[]) {
     const options = { ...getHiddenContentQueryOptions(auth), ...getOthersRulesQueryOptions(auth) };
     return this.db
       .selectFrom('album_asset')
@@ -467,9 +467,17 @@ class AlbumAssetSync extends BaseSync {
       .where('asset.deletedAt', 'is', null)
       .where(notLockedOrOwnedBy(getLockedOwnerId(auth)))
       .$call((qb) => withHiddenContentFilter(qb, options))
-      .$if(!!key, (qb) =>
-        qb.where('album.id', '=', key!.split(':', 1)[0]).where('asset.id', '=', key!.split(':', 2)[1]),
-      )
+      .$if(!!key, (qb) => {
+        if (Array.isArray(key)) {
+          const pairs = key.map((item) => item.split(':', 2));
+          const albumIds = pairs.map(([albumId]) => albumId);
+          const assetIds = pairs.map(([, assetId]) => assetId);
+          return qb.where(
+            sql<boolean>`(album.id, asset.id) in (select a, b from unnest(${albumIds}::uuid[], ${assetIds}::uuid[]) as t(a, b))`,
+          );
+        }
+        return qb.where('album.id', '=', key!.split(':', 1)[0]).where('asset.id', '=', key!.split(':', 2)[1]);
+      })
       .select(syncAlbumAsset(options))
       .select(['album.id as scopeId', 'asset.updateId'])
       .select((eb) =>

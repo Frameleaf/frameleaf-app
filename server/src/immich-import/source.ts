@@ -9,7 +9,14 @@ import {
   withForkContent,
 } from 'src/immich-import/adapters.js';
 import { GALLERY_READS, withGalleryContent } from 'src/immich-import/gallery.js';
-import { assertMediaPolicy, lostOriginalReason, mapInOrder, verifyMediaFile } from 'src/immich-import/media.js';
+import {
+  VerifiedMediaRoots,
+  assertMediaPolicy,
+  lostOriginalReason,
+  mapInOrder,
+  prepareVerifiedMediaRoots,
+  verifyMediaFile,
+} from 'src/immich-import/media.js';
 import { readSourceStructure, verifyReadableStructure, verifySourceStructure } from 'src/immich-import/schema.js';
 import {
   FrozenSource,
@@ -137,6 +144,14 @@ export class ImmichSource {
     const hash = createHash('sha256').update(
       digest({ structure, identity, migrations, sourceId: this.config.sourceId }),
     );
+    let verifiedRootsRead: Promise<VerifiedMediaRoots> | undefined;
+    const getVerifiedRoots = () => {
+      verifiedRootsRead ??= prepareVerifiedMediaRoots(this.config.mediaRoots, this.config.media).catch((error) => {
+        verifiedRootsRead = undefined;
+        throw error;
+      });
+      return verifiedRootsRead;
+    };
     for (const table of [...CONTENT_TABLES, ...GALLERY_READS]) {
       if (!this.fixture.tables[table]) {
         continue;
@@ -144,7 +159,7 @@ export class ImmichSource {
       hash.update(table);
       for await (const batch of this.batches(table)) {
         // Files are checked concurrently; their fingerprint parts are applied in row order.
-        for (const parts of await mapInOrder(batch, ({ row }) => this.rowFingerprint(table, row))) {
+        for (const parts of await mapInOrder(batch, ({ row }) => this.rowFingerprint(table, row, getVerifiedRoots))) {
           for (const part of parts) hash.update(part);
         }
       }
@@ -224,7 +239,11 @@ export class ImmichSource {
     return String(rows.count);
   }
 
-  private async rowFingerprint(table: string, row: ImportRow): Promise<string[]> {
+  private async rowFingerprint(
+    table: string,
+    row: ImportRow,
+    getVerifiedRoots: () => Promise<VerifiedMediaRoots>,
+  ): Promise<string[]> {
     const parts = [canonicalJson(row), '\n'];
     if (this.config.media?.mode !== 'manager-in-place') return parts;
     for (const column of PATH_COLUMNS[table] ?? []) {
@@ -232,9 +251,17 @@ export class ImmichSource {
       if (typeof path !== 'string' || !path) continue;
       parts.push(canonicalJson({ column, path }));
       try {
-        await verifyMediaFile(path, this.config.mediaRoots, undefined, undefined, this.config.media, (identity) => {
-          parts.push(identity);
-        });
+        await verifyMediaFile(
+          path,
+          this.config.mediaRoots,
+          undefined,
+          undefined,
+          this.config.media,
+          (identity) => {
+            parts.push(identity);
+          },
+          getVerifiedRoots,
+        );
       } catch (error) {
         const lost =
           table === 'asset' ? await lostOriginalReason(error, path, this.config.mediaRoots, this.config.media) : null;

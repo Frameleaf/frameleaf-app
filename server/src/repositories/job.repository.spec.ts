@@ -1165,5 +1165,13 @@ describe(JobRepository.name, () => {
         expect(attemptEvidence.recordStoppedAttempt).toHaveBeenCalledWith(sut['store'].db, '3', 'token-3');
       },
     );
+
+    it('checks queue activity with an EXISTS probe instead of scanning full counts', async () => {
+      const hasActiveWork = vi.spyOn(sut['store'], 'hasActiveWork').mockResolvedValue(true);
+      const counts = vi.spyOn(sut['store'], 'counts');
+      await expect(sut.isActive(QueueName.ThumbnailGeneration)).resolves.toBe(true);
+      expect(hasActiveWork).toHaveBeenCalledWith(QueueName.ThumbnailGeneration);
+      expect(counts).not.toHaveBeenCalled();
+    });
   });
 });

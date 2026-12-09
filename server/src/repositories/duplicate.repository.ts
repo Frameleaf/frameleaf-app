@@ -214,7 +214,7 @@ export class DuplicateRepository {
   }
   /** Read-only owner projection using the same eligibility predicates as getAll. */
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
-  getSyncGroups(userId: string, options: DuplicatePrivacyOptions = {}, groupId?: string) {
+  getSyncGroups(userId: string, options: DuplicatePrivacyOptions = {}, groupId?: string | string[]) {
     return (
       this.db
         .selectFrom('asset')
@@ -225,7 +225,9 @@ export class DuplicateRepository {
         .$narrowType<{
           duplicateId: NotNull;
         }>()
-        .$if(!!groupId, (qb) => qb.where('asset.duplicateId', '=', asUuid(groupId!)))
+        .$if(!!groupId, (qb) =>
+          qb.where('asset.duplicateId', '=', Array.isArray(groupId) ? anyUuid(groupId) : asUuid(groupId!)),
+        )
         .where('asset.deletedAt', 'is', null)
         .where('asset.stackId', 'is', null)
         .$call((qb) => withHiddenContentFilter(qb, options))

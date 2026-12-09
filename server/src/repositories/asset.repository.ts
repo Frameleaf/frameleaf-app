@@ -1198,7 +1198,16 @@ export class AssetRepository {
           .where('asset.ownerId', '=', ownerId)
           .where(isOnTimelineWhateverLock('asset'))
           .where('asset.deletedAt', 'is', null)
-          .where(sql`date_part('year', (asset."localDateTime" at time zone 'UTC')::date)::int`, '=', year)
+          .where(
+            sql`(date_trunc('MONTH', asset."localDateTime" at time zone 'UTC') at time zone 'UTC')`,
+            '>=',
+            sql`make_timestamptz(${year}::int, 1, 1, 0, 0, 0, 'UTC')`,
+          )
+          .where(
+            sql`(date_trunc('MONTH', asset."localDateTime" at time zone 'UTC') at time zone 'UTC')`,
+            '<',
+            sql`make_timestamptz(${year + 1}::int, 1, 1, 0, 0, 0, 'UTC')`,
+          )
           .where((eb) =>
             eb.exists((qb) =>
               qb
@@ -1694,81 +1703,122 @@ export class AssetRepository {
       isOffline: boolean;
     }[]
   > {
-    return this.db.transaction().execute(async (tx) => {
-      // FL-179: the stacks first, then the assets, the order the single-asset removal and the stack
-      // writers use, so neither can wait on the other in a cycle
+    const DELETE_ALL_BATCH_SIZE = 2000;
+    const removed: {
+      id: string;
+      originalPath: string;
+      originalFileName: string;
+      checksum: Buffer;
+      sizeInBytes: number;
+      reservationTemporaryPath: string | null;
+      libraryId: string | null;
+      isOffline: boolean;
+    }[] = [];
+
+    for (;;) {
+      const batchCount = await this.db.transaction().execute(async (tx) => {
+        const candidates = await sql<{ id: string }>`
+          SELECT asset.id
+          FROM public.asset asset
+          WHERE asset."ownerId" = ${ownerId}::uuid
+          ORDER BY asset.id
+          LIMIT ${DELETE_ALL_BATCH_SIZE}
+        `.execute(tx);
+        const candidateIds = candidates.rows.map(({ id }) => id);
+        if (candidateIds.length === 0) {
+          return 0;
+        }
+        // FL-179: the stacks first, then the assets, the order the single-asset removal and the stack
+        // writers use, so neither can wait on the other in a cycle
+        await sql`
+          SELECT stack.id
+          FROM public.stack stack
+          WHERE stack."primaryAssetId" = ANY(${candidateIds}::uuid[])
+          ORDER BY stack.id
+          FOR UPDATE OF stack
+        `.execute(tx);
+        const locked = await sql<{
+          id: string;
+          originalPath: string;
+          originalFileName: string;
+          checksum: Buffer;
+          sizeInBytes: number;
+          reservationTemporaryPath: string | null;
+          libraryId: string | null;
+          isOffline: boolean;
+        }>`
+          SELECT
+            asset.id,
+            asset."originalPath" AS "originalPath",
+            asset."originalFileName",
+            asset.checksum,
+            coalesce(exif."fileSizeInByte", 0)::float8 AS "sizeInBytes",
+            NULL::text AS "reservationTemporaryPath",
+            asset."libraryId",
+            asset."isOffline"
+          FROM public.asset asset
+          LEFT JOIN public.asset_exif exif ON exif."assetId" = asset.id
+          WHERE asset.id = ANY(${candidateIds}::uuid[]) AND asset."ownerId" = ${ownerId}::uuid
+          ORDER BY asset.id
+          FOR UPDATE OF asset
+        `.execute(tx);
+        const assets = locked.rows;
+        if (assets.length > 0) {
+          const ids = assets.map(({ id }) => id);
+          await this.retainPreservationLocks(ids, tx);
+          await this.smartAlbums.deleteAssets(ids, tx);
+          await this.deleteForkDerivedResults(ids, tx);
+          // FL-97: the files live in the owner's encoded-video folder, which the user deletion removes
+          await this.deleteStudioHdrIntermediates(ids, tx);
+          // `stack.primaryAssetId` has no ON DELETE action. This transaction collects
+          // original paths and removes derived results before deleting assets in their
+          // own statement, so referencing stacks must be removed first. Include stacks
+          // owned by someone else that point at one of these assets.
+          await tx.deleteFrom('stack').where('primaryAssetId', '=', anyUuid(ids)).execute();
+          await tx.deleteFrom('asset').where('id', '=', anyUuid(ids)).execute();
+          for (const {
+            id,
+            originalPath,
+            originalFileName,
+            checksum,
+            sizeInBytes,
+            reservationTemporaryPath,
+            libraryId,
+            isOffline,
+          } of assets) {
+            removed.push({
+              id,
+              originalPath,
+              originalFileName,
+              checksum,
+              sizeInBytes,
+              reservationTemporaryPath,
+              libraryId,
+              isOffline,
+            });
+          }
+        }
+        return candidateIds.length;
+      });
+      if (batchCount === 0) {
+        break;
+      }
+    }
+
+    await this.db.transaction().execute(async (tx) => {
       await sql`
         SELECT stack.id
         FROM public.stack stack
-        LEFT JOIN public.asset primary_asset ON primary_asset.id = stack."primaryAssetId"
-        WHERE stack."ownerId" = ${ownerId}::uuid OR primary_asset."ownerId" = ${ownerId}::uuid
+        WHERE stack."ownerId" = ${ownerId}::uuid
         ORDER BY stack.id
         FOR UPDATE OF stack
       `.execute(tx);
-      const locked = await sql<{
-        id: string;
-        originalPath: string;
-        originalFileName: string;
-        checksum: Buffer;
-        sizeInBytes: number;
-        reservationTemporaryPath: string | null;
-        libraryId: string | null;
-        isOffline: boolean;
-      }>`
-        SELECT
-          asset.id,
-          asset."originalPath" AS "originalPath",
-          asset."originalFileName",
-          asset.checksum,
-          coalesce(exif."fileSizeInByte", 0)::float8 AS "sizeInBytes",
-          NULL::text AS "reservationTemporaryPath",
-          asset."libraryId",
-          asset."isOffline"
-        FROM public.asset asset
-        LEFT JOIN public.asset_exif exif ON exif."assetId" = asset.id
-        WHERE asset."ownerId" = ${ownerId}::uuid
-        FOR UPDATE OF asset
-      `.execute(tx);
-      const assets = locked.rows;
-      const ids = assets.map(({ id }) => id);
-      await this.retainPreservationLocks(ids, tx);
-      await this.smartAlbums.deleteAssets(ids, tx);
-      await this.deleteForkDerivedResults(ids, tx);
-      // FL-97: the files live in the owner's encoded-video folder, which the user deletion removes
-      await this.deleteStudioHdrIntermediates(ids, tx);
-      // `stack.primaryAssetId` has no ON DELETE action. This transaction collects
-      // original paths and removes derived results before deleting assets in their
-      // own statement, so referencing stacks must be removed first. Include stacks
-      // owned by someone else that point at one of these assets.
-      await tx
-        .deleteFrom('stack')
-        .where((eb) => eb.or([eb('ownerId', '=', asUuid(ownerId)), eb('primaryAssetId', '=', anyUuid(ids))]))
-        .execute();
-      await tx.deleteFrom('asset').where('ownerId', '=', ownerId).execute();
+      await tx.deleteFrom('stack').where('ownerId', '=', asUuid(ownerId)).execute();
       // FL-921: one statement for the whole account
       await recordLedgerAccountRemoved(tx, ownerId);
-      return assets.map(
-        ({
-          id,
-          originalPath,
-          originalFileName,
-          checksum,
-          sizeInBytes,
-          reservationTemporaryPath,
-          libraryId,
-          isOffline,
-        }) => ({
-          id,
-          originalPath,
-          originalFileName,
-          checksum,
-          sizeInBytes,
-          reservationTemporaryPath,
-          libraryId,
-          isOffline,
-        }),
-      );
     });
+
+    return removed;
   }
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   getByLibraryIdAndOriginalPath(libraryId: string, originalPath: string) {
@@ -3330,7 +3380,7 @@ export class AssetRepository {
         custom: customOrderKey,
       };
       const ascending = pages.sort === 'filename' || pages.sort === 'custom';
-      const selection = this.timelineAssets(options, auth, this.timelineBucketDate(options))
+      const base = this.timelineAssets(options, auth, this.timelineBucketDate(options))
         .$if(!options.bbox && !options.filter, (qb) => qb.innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId'))
         .$if(pages.sort === 'quality', (qb) =>
           qb.leftJoin('asset_best_photo_score as best_photo_score', (join) =>
@@ -3340,20 +3390,33 @@ export class AssetRepository {
           ),
         )
         .$if(pages.sort === 'custom', (qb) => joinCustomOrder(qb, options.albumId))
-        .select([
-          'asset.id',
-          sql<number>`row_number() over (order by ${sortKeys[pages.sort]} ${sql.raw(ascending ? 'asc' : 'desc')}, asset."fileCreatedAt" desc, asset.id asc)`.as(
-            'position',
-          ),
-          sql<number>`count(*) over ()`.as('total'),
-        ]);
+        .select(['asset.id', 'asset.fileCreatedAt', sql`${sortKeys[pages.sort]}`.as('sortKey')]);
+      const target = base.where('asset.id', '=', asUuid(pages.locateAssetId));
+      const sortKeyBefore =
+        pages.sort === 'filename'
+          ? sql`s."sortKey" collate "und-x-icu" < t."sortKey" collate "und-x-icu"`
+          : ascending
+            ? sql`s."sortKey" < t."sortKey"`
+            : sql`s."sortKey" > t."sortKey"`;
+      const sortKeyEqual =
+        pages.sort === 'filename'
+          ? sql`s."sortKey" collate "und-x-icu" = t."sortKey" collate "und-x-icu"`
+          : sql`s."sortKey" = t."sortKey"`;
+      const precedes = sql`(${sortKeyBefore}) or (${sortKeyEqual} and (s."fileCreatedAt" > t."fileCreatedAt" or (s."fileCreatedAt" = t."fileCreatedAt" and s.id < t.id)))`;
       const { rows } = await sql<TimeBucketItem>`
-        with ranked as (${selection}), located as (
-          select *, ((position - 1) / ${pages.pageSize})::integer as page
-          from ranked where id = ${pages.locateAssetId}::uuid
+        with target as materialized (${target}),
+        counts as (
+          select
+            count(*) filter (where ${precedes})::bigint as before,
+            count(*)::bigint as total
+          from target t
+          join (${base}) s on true
+          group by t.id
         )
-        select '1970-01-01' as "timeBucket", page,
-          least(${pages.pageSize}, total - page * ${pages.pageSize})::integer as count from located
+        select '1970-01-01' as "timeBucket",
+          (before / ${pages.pageSize})::integer as page,
+          least(${pages.pageSize}, total - (before / ${pages.pageSize}) * ${pages.pageSize})::integer as count
+        from counts
       `.execute(this.db);
       return rows;
     }

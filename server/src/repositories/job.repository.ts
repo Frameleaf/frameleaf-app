@@ -665,8 +665,8 @@ export class JobRepository {
       .setConcurrency(name, concurrency)
       .catch(() => this.logger.error(`Unable to configure queue ${name}`));
   }
-  async isActive(name: QueueName) {
-    return (await this.store.counts(name)).active > 0;
+  isActive(name: QueueName) {
+    return this.store.hasActiveWork(name);
   }
   isPaused(name: QueueName) {
     return this.store.isPaused(name);

@@ -134,9 +134,9 @@ export class TrashRepository {
   }
   /** Narrow mirror state over precisely the same owner/Locked/privacy scope as the trash counts. */
   @GenerateSql({ params: [DummyValue.UUID] })
-  getSyncStates(userId: string, options: TrashScopeOptions = {}, assetId?: string) {
+  getSyncStates(userId: string, options: TrashScopeOptions = {}, assetId?: string | string[]) {
     return this.scope(this.db, userId, 'listed', options)
-      .$if(!!assetId, (qb) => qb.where('asset.id', '=', asUuid(assetId!)))
+      .$if(!!assetId, (qb) => qb.where('asset.id', '=', Array.isArray(assetId) ? anyUuid(assetId) : asUuid(assetId!)))
       .select('asset.id as assetId')
       .select(
         sql<{

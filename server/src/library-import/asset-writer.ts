@@ -36,6 +36,7 @@ export class CanonicalAssetWriter {
   private readonly plannedFiles: Map<string, DestinationImportPlan['files'][number]>;
   private readonly plan: DestinationImportPlan;
   private readonly livePhotos: Map<string, string>;
+  private readonly validTimeZones = new Set<string>();
   constructor(
     private readonly db: ImportDatabase,
     context: {
@@ -202,11 +203,11 @@ export class CanonicalAssetWriter {
               return refuse('ASSET_LIVE_PHOTO_MOTION_INVALID');
             livePhotoVideoId = rows[0].id;
           }
-          if (
-            metadata.timeZone !== undefined &&
-            (await tx.query('SELECT 1 FROM pg_timezone_names WHERE name=$1', [metadata.timeZone])).length !== 1
-          )
-            return refuse('ASSET_TIME_ZONE_UNSUPPORTED');
+          if (metadata.timeZone !== undefined && !this.validTimeZones.has(metadata.timeZone)) {
+            if ((await tx.query('SELECT 1 FROM pg_timezone_names WHERE name=$1', [metadata.timeZone])).length !== 1)
+              return refuse('ASSET_TIME_ZONE_UNSUPPORTED');
+            this.validTimeZones.add(metadata.timeZone);
+          }
           await tx.query('SELECT pg_advisory_xact_lock_shared($1::bigint)', [BUDDY_CAPTURE_LOCK]);
           for (const path of files.map((file) => file.absolutePath).sort())
             await tx.query('SELECT pg_advisory_xact_lock($1::bigint)', [filePathLockKey(path)]);

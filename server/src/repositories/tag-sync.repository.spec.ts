@@ -109,3 +109,91 @@ it.each(['memory', 'memoryAsset'] as const)(
     expect(projection.sql).toContain('asset_lock');
   },
 );
+
+describe('batched tag sync operations', () => {
+  it('prepares a batch in one advisory-locked transaction with sequential deliveryOrder assignment', async () => {
+    const event1 = '00000000-0000-7000-8000-000000000001';
+    const event2 = '00000000-0000-7000-8000-000000000002';
+    const tag1 = '00000000-0000-4000-8000-000000000011';
+    const tag2 = '00000000-0000-4000-8000-000000000012';
+    const src1 = '00000000-0000-7000-8000-000000000101';
+    const src2 = '00000000-0000-7000-8000-000000000102';
+    const { db, queries } = scriptedKysely((query) => {
+      if (query.sql.startsWith('select * from "session_tag_sync_state"')) {
+        return {
+          rows: [
+            {
+              key: tag2,
+              entityId: tag2,
+              assetId: null,
+              sourceId: src2,
+              eventId: event2,
+              deliveryOrder: null,
+              action: 'upsert',
+            },
+            {
+              key: tag1,
+              entityId: tag1,
+              assetId: null,
+              sourceId: src1,
+              eventId: event1,
+              deliveryOrder: null,
+              action: 'upsert',
+            },
+          ],
+        };
+      }
+      if (query.sql.includes('from "tag"')) {
+        return {
+          rows: [
+            { key: tag1, entityId: tag1, assetId: null, sourceId: src1, data: { id: tag1, value: 'a' } },
+            { key: tag2, entityId: tag2, assetId: null, sourceId: src2, data: { id: tag2, value: 'b' } },
+          ],
+        };
+      }
+      if (query.sql.includes('max("deliveryOrder")')) {
+        return { rows: [{ next: '10' }] };
+      }
+      return {};
+    });
+    const prepared = await new TagSync(db).prepareBatch(authStub.user1, 'tag', [event1, event2]);
+    expect(prepared.map((item) => item.eventId)).toEqual([event1, event2]);
+    expect(queries.filter(({ sql }) => sql.includes('pg_advisory_xact_lock'))).toHaveLength(1);
+    expect(queries.filter(({ sql }) => sql.includes('max("deliveryOrder")'))).toHaveLength(1);
+    const update = queries.find(({ sql }) => sql.startsWith('update session_tag_sync_state'))!;
+    expect(update.sql).toContain('jsonb_to_recordset');
+    const updates = JSON.parse(String(update.parameters[0])) as Array<{ eventId: string; deliveryOrder: string }>;
+    expect(updates.map((u) => [u.eventId, u.deliveryOrder])).toEqual([
+      [event1, '11'],
+      [event2, '12'],
+    ]);
+  });
+
+  it('acknowledges multiple ACKs in one locked transaction with a single lookup and grouped state updates', async () => {
+    const event1 = '00000000-0000-7000-8000-000000000001';
+    const event2 = '00000000-0000-7000-8000-000000000002';
+    const { db, queries } = scriptedKysely((query) => {
+      if (query.sql.includes('jsonb_to_recordset')) {
+        return {
+          rows: [
+            { kind: 'tag', action: 'upsert', eventId: event1, deliveryOrder: '4' },
+            { kind: 'tag', action: 'upsert', eventId: event2, deliveryOrder: '9' },
+          ],
+        };
+      }
+      return {};
+    });
+    const handled = await new TagSync(db).acknowledgeAll(authStub.user1.session!.id, [
+      { type: SyncEntityType.TagV1, updateId: event1 },
+      { type: SyncEntityType.TagV1, updateId: event2 },
+      { type: SyncEntityType.AssetV2, updateId: event1 },
+    ]);
+    expect(handled).toEqual([true, true, false]);
+    expect(queries.filter(({ sql }) => sql.includes('pg_advisory_xact_lock'))).toHaveLength(1);
+    const updates = queries.filter(({ sql }) => sql.startsWith('update "session_tag_sync_state"'));
+    expect(updates).toHaveLength(1);
+    expect(updates[0].parameters).toContain('9');
+    const checkpoints = queries.filter(({ sql }) => sql.startsWith('insert into "session_sync_checkpoint"'));
+    expect(checkpoints).toHaveLength(1);
+  });
+});
