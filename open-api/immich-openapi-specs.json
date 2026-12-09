@@ -134433,8 +134433,6 @@
           "email": {
             "description": "User email, or the account username (FL-790: a value without @ is a username)",
             "example": "testuser@email.com",
-            "maxLength": 320,
-            "minLength": 1,
             "type": "string"
           },
           "password": {
