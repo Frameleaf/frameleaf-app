@@ -309,11 +309,19 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
     return this.sutDeps[index] as R;
   }
 
-  async newUser(dto: Partial<Insertable<UserTable>> = {}) {
+  async newUser(dto: UserInsertLike = {}) {
     const clusterGroup = dto.clusterGroupId ? undefined : await this.get(ClusterGroupRepository).create();
     const user = mediumFactory.userInsert({ ...dto, clusterGroupId: dto.clusterGroupId ?? clusterGroup!.id });
     const result = await this.get(UserRepository).create(user);
     return { user, result };
+  }
+
+  /** Inserts a user without reading the row back, for specs that run on a schema migrated only part way. */
+  async newUserRow(dto: UserInsertLike = {}) {
+    const clusterGroup = dto.clusterGroupId ? undefined : await this.get(ClusterGroupRepository).create();
+    const user = mediumFactory.userInsert({ ...dto, clusterGroupId: dto.clusterGroupId ?? clusterGroup!.id });
+    await this.database.insertInto('user').values(user).execute();
+    return { user };
   }
 
   async newPartner(dto: { sharedById: string; sharedWithId: string; inTimeline?: boolean; shareLocation?: boolean }) {
@@ -984,12 +992,15 @@ const sessionInsert = ({
   };
 };
 
-const userWithClusterGroup = async (db: Kysely<DB>, user: Partial<Insertable<UserTable>> = {}) => {
+const userWithClusterGroup = async (db: Kysely<DB>, user: UserInsertLike = {}) => {
   const clusterGroup = await db.insertInto('cluster_group').defaultValues().returningAll().executeTakeFirstOrThrow();
   return userInsert({ ...user, clusterGroupId: user.clusterGroupId ?? clusterGroup.id });
 };
 
-const userInsert = (user: Partial<Insertable<UserTable>> & { clusterGroupId: string }) => {
+/** FL-790: a test account always has an email here; a spec for an account without one inserts it directly. */
+type UserInsertLike = Partial<Omit<Insertable<UserTable>, 'email'>> & { email?: string };
+
+const userInsert = (user: UserInsertLike & { clusterGroupId: string }) => {
   const id = user.id || newUuid();
 
   const defaults = {

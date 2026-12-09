@@ -276,7 +276,7 @@ LIMIT
 select
   "id",
   "name",
-  "email",
+  coalesce(email, '') as "email",
   "deletedAt"
 from
   "user"

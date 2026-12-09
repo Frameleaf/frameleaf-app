@@ -117,6 +117,8 @@ export class SessionRepository {
       .where('session.userId', '=', userId)
       .where('user.deletedAt', 'is', null)
       .where('user.importClaimPending', '=', false)
+      // FL-814: an account whose access ended is signed out everywhere
+      .where((eb) => eb.or([eb('user.accessEndsAt', 'is', null), eb('user.accessEndsAt', '>', sql<Date>`now()`)]))
       .where((eb) =>
         eb.or([eb('session.expiresAt', 'is', null), eb('session.expiresAt', '>', DateTime.now().toJSDate())]),
       )
@@ -145,7 +147,11 @@ export class SessionRepository {
             .select(columns.authUser)
             .whereRef('user.id', '=', 'session.userId')
             .where('user.deletedAt', 'is', null)
-            .where('user.importClaimPending', '=', false),
+            .where('user.importClaimPending', '=', false)
+            // FL-814: an account whose access ended is signed out everywhere
+            .where((eb) =>
+              eb.or([eb('user.accessEndsAt', 'is', null), eb('user.accessEndsAt', '>', sql<Date>`now()`)]),
+            ),
         ).as('user'),
         jsonObjectFrom(
           eb
@@ -171,18 +177,22 @@ export class SessionRepository {
 
   /** Resolve a narrow native album grant without reading its browser session credential. */
   getOfflineAlbumOwner(sessionId: string, ownerId: string) {
-    return this.db
-      .selectFrom('session')
-      .innerJoin('user', 'user.id', 'session.userId')
-      .select(columns.authUser)
-      .where('session.id', '=', sessionId)
-      .where('session.userId', '=', ownerId)
-      .where('user.deletedAt', 'is', null)
-      .where('user.importClaimPending', '=', false)
-      .where((eb) =>
-        eb.or([eb('session.expiresAt', 'is', null), eb('session.expiresAt', '>', sql<Date>`clock_timestamp()`)]),
-      )
-      .executeTakeFirst();
+    return (
+      this.db
+        .selectFrom('session')
+        .innerJoin('user', 'user.id', 'session.userId')
+        .select(columns.authUser)
+        .where('session.id', '=', sessionId)
+        .where('session.userId', '=', ownerId)
+        .where('user.deletedAt', 'is', null)
+        .where('user.importClaimPending', '=', false)
+        // FL-814: an account whose access ended is signed out everywhere
+        .where((eb) => eb.or([eb('user.accessEndsAt', 'is', null), eb('user.accessEndsAt', '>', sql<Date>`now()`)]))
+        .where((eb) =>
+          eb.or([eb('session.expiresAt', 'is', null), eb('session.expiresAt', '>', sql<Date>`clock_timestamp()`)]),
+        )
+        .executeTakeFirst()
+    );
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -218,6 +228,7 @@ export class SessionRepository {
           .where('user.password', '=', expectedPassword)
           .where('user.deletedAt', 'is', null)
           .where('user.importClaimPending', '=', false)
+          .where((eb) => eb.or([eb('user.accessEndsAt', 'is', null), eb('user.accessEndsAt', '>', sql<Date>`now()`)]))
           .forShare()
           .executeTakeFirst();
         if (!user) {

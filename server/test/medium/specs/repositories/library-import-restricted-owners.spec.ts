@@ -162,7 +162,7 @@ async function claimLink(id: string) {
   const user = await db.selectFrom('user').select(['email']).where('id', '=', id).executeTakeFirstOrThrow();
   const repository = new UserRepository(db);
   const token = createHash('sha256').update(randomUUID()).digest();
-  await repository.setPasswordLink(id, user.email, token, new Date(Date.now() + 60_000));
+  await repository.setPasswordLink(id, user.email ?? '', token, new Date(Date.now() + 60_000));
   return { repository, token };
 }
 it.each(restrictions.flatMap((restriction) => [false, true].map((preserve) => ({ ...restriction, preserve }))))(

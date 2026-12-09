@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import z from 'zod';
-import { IsNotSiblingOf, toEmail } from 'src/validation.js';
+import { IsNotSiblingOf, toEmail, toEmailOrUsername, toUsername } from 'src/validation.js';
 
 describe('Validation', () => {
   describe('IsNotSiblingOf', () => {
@@ -68,6 +68,30 @@ describe('Validation', () => {
 
     it('should convert the email to lower case', () => {
       expect(toEmail.parse('tÉst@Example.Com')).toBe('tést@example.com');
+    });
+  });
+
+  describe('toUsername (FL-790)', () => {
+    it('keeps a username as typed, trimmed', () => {
+      expect(toUsername.parse('  Grandma ')).toBe('Grandma');
+    });
+
+    it.each(['', ' '.repeat(3), 'a@b', 'x'.repeat(65)])('refuses %j', (value) => {
+      expect(toUsername.safeParse(value).success).toBe(false);
+    });
+  });
+
+  describe('toEmailOrUsername (FL-790)', () => {
+    it('takes a username and matches it lower-case', () => {
+      expect(toEmailOrUsername.parse('Grandma')).toBe('grandma');
+    });
+
+    it('takes an email address and matches it lower-case', () => {
+      expect(toEmailOrUsername.parse('Test@Example.com')).toBe('test@example.com');
+    });
+
+    it.each(['', 'not@an email', '@'])('refuses %j', (value) => {
+      expect(toEmailOrUsername.safeParse(value).success).toBe(false);
     });
   });
 });

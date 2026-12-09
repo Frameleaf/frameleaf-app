@@ -192,6 +192,7 @@ describe(QueueService.name, () => {
         { name: JobName.AutoStackQueueAll },
         { name: JobName.AnalyticsCollect },
         { name: JobName.PushBackupStaleCheck },
+        { name: JobName.UserAccessEnd },
       ]);
     });
 
@@ -230,6 +231,7 @@ describe(QueueService.name, () => {
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
         { name: JobName.AnalyticsCollect },
         { name: JobName.PushBackupStaleCheck },
+        { name: JobName.UserAccessEnd },
       ]);
     });
   });

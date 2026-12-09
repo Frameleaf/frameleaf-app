@@ -1,5 +1,6 @@
 import {
   AfterDeleteTrigger,
+  Check,
   Column,
   CreateDateColumn,
   DeleteDateColumn,
@@ -26,12 +27,25 @@ import { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
   when: 'pg_trigger_depth() = 0',
 })
 @Index({ columns: ['updatedAt', 'id'] })
+// FL-790: email is optional; it stays unique among the accounts that have one
+@Index({ name: 'user_email_uq', columns: ['email'], unique: true, where: '(email IS NOT NULL)' })
+// FL-790: usernames are unique ignoring case
+@Index({ name: 'user_username_uq', expression: 'lower((username)::text)', unique: true })
+@Check({
+  name: 'user_accountKind_check',
+  expression: `"accountKind" = ANY (ARRAY['standard'::text, 'child'::text, 'guest'::text])`,
+})
 export class UserTable {
   @PrimaryGeneratedColumn()
   id!: Generated<string>;
 
-  @Column({ unique: true })
-  email!: string;
+  /** FL-790: null for an account that signs in with a username only. Responses send an empty string then. */
+  @Column({ nullable: true })
+  email!: string | null;
+
+  /** FL-790: an optional sign-in name, unique ignoring case, never containing `@`. */
+  @Column({ nullable: true, default: null })
+  username!: string | null;
 
   @Column({ nullable: true, default: null })
   password!: string | null;
@@ -112,4 +126,15 @@ export class UserTable {
   /** Retained without a journal foreign key so partial restores cannot become legacy account claims. */
   @Column({ type: 'uuid', nullable: true })
   importOperationId!: string | null;
+
+  /**
+   * FL-814: `standard`, `child` (has guardians, limited outward sharing) or `guest` (starts without uploads, can
+   * have an end date). A plain string in responses, never an enum.
+   */
+  @Column({ type: 'text', default: 'standard' })
+  accountKind!: Generated<string>;
+
+  /** FL-814: when this account's access ends: from then it cannot sign in, and its library stays. */
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  accessEndsAt!: Timestamp | null;
 }

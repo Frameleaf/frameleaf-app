@@ -375,6 +375,7 @@ import {
   UserGroupMemberTable,
   UserGroupTable,
 } from 'src/schema/tables/user-group.table.js';
+import { UserGuardianTable } from 'src/schema/tables/user-guardian.table.js';
 import { UserKnownDeviceTable } from 'src/schema/tables/user-known-device.table.js';
 import { UserMetadataAuditTable } from 'src/schema/tables/user-metadata-audit.table.js';
 import { UserMetadataTable } from 'src/schema/tables/user-metadata.table.js';
@@ -568,6 +569,7 @@ export class ImmichDatabase {
     AlbumGroupGrantTable,
     AlbumUserSourceTable,
     FaceFolderExclusionTable,
+    UserGuardianTable,
     AssetReactionTable,
     FeedSeenTable,
     GeodataPlacesTable,

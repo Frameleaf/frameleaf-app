@@ -3,7 +3,7 @@ import z from 'zod';
 import type { MaybeDehydrated, UserMetadataItem } from 'src/types.js';
 import { User, UserAdmin } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
-import { confirmationField, pinCodeRegex } from 'src/dtos/auth.dto.js';
+import { MIN_PASSWORD_LENGTH, confirmationField, pinCodeRegex } from 'src/dtos/auth.dto.js';
 import {
   AdminAuditActionSchema,
   ServerRole,
@@ -12,8 +12,9 @@ import {
   UserMetadataKey,
   UserStatusSchema,
 } from 'src/enum.js';
+import { ACCOUNT_KINDS } from 'src/utils/account-kind.js';
 import { asDateTimeString } from 'src/utils/date.js';
-import { isoDatetimeToDate, sanitizeFilename, stringToBool, toEmail } from 'src/validation.js';
+import { isoDatetimeToDate, sanitizeFilename, stringToBool, toEmail, toUsername } from 'src/validation.js';
 
 export const UserUpdateMeSchema = z
   .object({
@@ -107,9 +108,31 @@ const UserAdminSearchSchema = z
 
 export class UserAdminSearchDto extends createZodDto(UserAdminSearchSchema) {}
 
+/** FL-814: the account kinds an administrator can choose; responses send the kind as a plain string. */
+const AccountKindRequestSchema = z
+  .enum(ACCOUNT_KINDS)
+  .describe(
+    'standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date)',
+  );
+const guardianIdsField = z
+  .array(z.uuidv4())
+  .max(20)
+  .describe("A child account's guardians: adults (not child accounts) who receive the child's photos as partners");
+const accessEndsAtField = isoDatetimeToDate.describe(
+  'When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it',
+);
+
 export const UserAdminCreateSchema = z
   .object({
-    email: toEmail.describe('User email'),
+    email: toEmail
+      .optional()
+      .describe('User email; optional when a username is given (FL-790)')
+      .meta({ example: 'testuser@email.com' }),
+    username: toUsername
+      .optional()
+      .describe(
+        'Sign-in name, unique ignoring case and without @; needed when there is no email. An account without email needs a password of at least 8 characters',
+      ),
     password: z.string().describe('User password'),
     name: z.string().describe('User name'),
     avatarColor: UserAvatarColorSchema.nullish(),
@@ -125,6 +148,13 @@ export const UserAdminCreateSchema = z
         'Email the person a single-use link to choose their own password instead of setting one (needs email to be set up and a public address)',
       ),
     isAdmin: z.boolean().optional().describe('Grant admin privileges'),
+    accountKind: AccountKindRequestSchema.optional(),
+    guardianIds: guardianIdsField.optional(),
+    accessEndsAt: accessEndsAtField.nullable().optional(),
+  })
+  .refine((dto) => !!dto.email || !!dto.username, {
+    message: 'Add an email address or a username',
+    path: ['email'],
   })
   .meta({ id: 'UserAdminCreateDto' });
 
@@ -132,7 +162,14 @@ export class UserAdminCreateDto extends createZodDto(UserAdminCreateSchema) {}
 
 const UserAdminUpdateSchema = z
   .object({
-    email: toEmail.optional().describe('User email'),
+    email: toEmail
+      .nullable()
+      .optional()
+      .describe('User email; null removes it from an account that has a username (FL-790)'),
+    username: toUsername
+      .nullable()
+      .optional()
+      .describe('Sign-in name, unique ignoring case and without @; null removes it from an account that has an email'),
     password: z.string().optional().describe('User password'),
     pinCode: z.string().regex(pinCodeRegex).nullable().optional().describe('PIN code').meta({ example: '123456' }),
     name: z.string().optional().describe('User name'),
@@ -145,10 +182,26 @@ const UserAdminUpdateSchema = z
       .boolean()
       .optional()
       .describe('Pause new uploads: what the person has stays, and nothing new can be added until this is turned off'),
+    accountKind: AccountKindRequestSchema.optional(),
+    guardianIds: guardianIdsField.optional(),
+    accessEndsAt: accessEndsAtField.nullable().optional(),
   })
   .meta({ id: 'UserAdminUpdateDto' });
 
 export class UserAdminUpdateDto extends createZodDto(UserAdminUpdateSchema) {}
+
+/** FL-814: a guardian sets their child's password. */
+const UserChildPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`)
+      .max(1000)
+      .describe(`The child's new password (min ${MIN_PASSWORD_LENGTH} characters)`),
+  })
+  .meta({ id: 'UserChildPasswordDto' });
+
+export class UserChildPasswordDto extends createZodDto(UserChildPasswordSchema) {}
 
 const UserAdminDeleteSchema = z
   .object({
@@ -254,7 +307,23 @@ export const UserAdminResponseSchema = UserResponseSchema.extend({
   oauthId: z.string().describe('OAuth ID'),
   quotaSizeInBytes: z.int().min(0).nullable().describe('Storage quota in bytes'),
   quotaUsageInBytes: z.int().min(0).nullable().describe('Storage usage in bytes'),
+  username: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      'FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email',
+    ),
   uploadsPaused: z.boolean().describe('New uploads are paused for this person'),
+  accountKind: z
+    .string()
+    .optional()
+    .describe('FL-814: standard, child or guest. A plain string: treat a value you do not know as standard'),
+  accessEndsAt: isoDatetimeToDate
+    .nullable()
+    .optional()
+    .describe('FL-814: when access ends; after it the account cannot sign in. Null for no end'),
+  guardianIds: z.array(z.uuidv4()).optional().describe("FL-814: a child account's guardians; empty for other accounts"),
   status: UserStatusSchema,
   license: UserLicenseSchema.nullable(),
   lockedEncryption: z
@@ -318,7 +387,11 @@ export function mapUserAdmin(entity: UserAdmin): UserAdminResponseDto {
     oauthId: entity.oauthId ?? '',
     quotaSizeInBytes: entity.quotaSizeInBytes,
     quotaUsageInBytes: entity.quotaUsageInBytes,
+    username: entity.username ?? null,
     uploadsPaused: entity.uploadsPaused ?? false,
+    accountKind: entity.accountKind ?? 'standard',
+    accessEndsAt: entity.accessEndsAt ?? null,
+    guardianIds: entity.guardianIds ?? [],
     // FL-721: whether it is on, nothing else (spec §10)
     lockedEncryption: entity.lockedEncryption ?? false,
     status: entity.status,
