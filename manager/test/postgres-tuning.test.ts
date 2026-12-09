@@ -19,9 +19,10 @@ const settings = (bytes: number) => {
 test('Postgres memory follows host RAM within NAS-friendly caps', () => {
   assert.deepEqual(settings(4 * GiB), {
     shm_size: '512mb',
-    shared_buffers: '256MB',
-    effective_cache_size: '1024MB',
+    shared_buffers: '512MB',
+    effective_cache_size: '2048MB',
     maintenance_work_mem: '128MB',
+    autovacuum_work_mem: '64MB',
     work_mem: '16MB',
     max_wal_size: '2GB',
     random_page_cost: '1.1',
@@ -29,7 +30,7 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
     checkpoint_completion_target: '0.9',
-    wal_buffers: '32MB',
+    wal_buffers: '64MB',
     autovacuum_naptime: '15s',
     autovacuum_vacuum_cost_limit: '1000',
     autovacuum_vacuum_cost_delay: '2ms',
@@ -39,9 +40,10 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
   // A "16 GB" host reports a little less; rounding keeps it in the 16 GB tier
   assert.deepEqual(settings(15.6 * GiB), {
     shm_size: '1024mb',
-    shared_buffers: '1024MB',
-    effective_cache_size: '4096MB',
-    maintenance_work_mem: '256MB',
+    shared_buffers: '2048MB',
+    effective_cache_size: '8192MB',
+    maintenance_work_mem: '512MB',
+    autovacuum_work_mem: '256MB',
     work_mem: '32MB',
     max_wal_size: '4GB',
     random_page_cost: '1.1',
@@ -58,11 +60,12 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
   });
   assert.deepEqual(settings(128 * GiB), {
     shm_size: '2048mb',
-    shared_buffers: '8192MB',
-    effective_cache_size: '32768MB',
+    shared_buffers: '16384MB',
+    effective_cache_size: '65536MB',
     maintenance_work_mem: '2048MB',
+    autovacuum_work_mem: '512MB',
     work_mem: '64MB',
-    max_wal_size: '4GB',
+    max_wal_size: '8GB',
     random_page_cost: '1.1',
     effective_io_concurrency: '200',
     wal_compression: 'zstd',
@@ -75,14 +78,15 @@ test('Postgres memory follows host RAM within NAS-friendly caps', () => {
     log_lock_waits: 'on',
     max_connections: '200',
   });
-  assert.equal(settings(1024 * GiB).shared_buffers, '8192MB');
-  assert.equal(settings(1024 * GiB).effective_cache_size, '32768MB');
+  assert.equal(settings(1024 * GiB).shared_buffers, '16384MB');
+  assert.equal(settings(1024 * GiB).effective_cache_size, '65536MB');
   // An administrator limit under 1 GB shrinks everything to fit inside it
   assert.deepEqual(settings(128 * 2 ** 20), {
     shm_size: '32mb',
     shared_buffers: '32MB',
-    effective_cache_size: '32MB',
+    effective_cache_size: '64MB',
     maintenance_work_mem: '16MB',
+    autovacuum_work_mem: '8MB',
     work_mem: '1MB',
     max_wal_size: '2GB',
     random_page_cost: '1.1',
@@ -149,7 +153,7 @@ test('the database service carries the tuning at install and is re-tuned on Star
     await renderCompose(release, installation, 'pw', stack, undefined, 'cpu', 128 * GiB);
     const database = (await read()).services.database;
     assert.deepEqual({ shm_size: database.shm_size, command: database.command }, postgresTuning(128 * GiB));
-    assert.ok(database.command.includes('shared_buffers=8192MB'));
+    assert.ok(database.command.includes('shared_buffers=16384MB'));
 
     // A database memory limit set by the administrator caps the sizing
     await renderCompose(release, installation, 'pw', stack, {
