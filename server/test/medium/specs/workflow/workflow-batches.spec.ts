@@ -6,7 +6,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
-import { toDefinition } from 'src/utils/workflow-definition.js';
+import { toDefinition, workflowActions } from 'src/utils/workflow-definition.js';
 import { workflowDefinitionHash } from 'src/utils/workflow-source.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -178,7 +178,9 @@ it('accepts plugin-owned state into the active snapshot without accepting an int
     { count: 1 },
     { batchId: batch.id, expectedHash: hash },
   );
-  expect((await repository.getBatches(workflow.id))[0]?.definition.steps[0]?.config).toEqual({ count: 1 });
+  expect(workflowActions((await repository.getBatches(workflow.id))[0]!.definition.steps)[0]?.config).toEqual({
+    count: 1,
+  });
   await repository.update(workflow.id, { enabled: false });
   await expect(
     repository.updateStepConfig(
