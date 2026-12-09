@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { AlbumKind, AlbumUserRole, SharedSpaceEventType } from 'src/enum.js';
+import { AlbumUserRole } from 'src/enum.js';
 import { UserGroupService } from 'src/services/user-group.service.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -23,9 +23,7 @@ describe(UserGroupService.name, () => {
     mocks.albumUser.removeUserGroupMembers.mockResolvedValue();
     mocks.albumUser.upsertGroupGrant.mockResolvedValue();
     mocks.albumUser.deleteUserGroup.mockResolvedValue(true);
-    mocks.albumUser.createSpaceEvent.mockResolvedValue();
     mocks.albumUser.reconcileGroupAccess.mockResolvedValue({ added: [], removed: [], changed: [] });
-    mocks.sharedLink.getAll.mockResolvedValue([]);
   });
 
   it('shows members by name only', async () => {
@@ -205,24 +203,37 @@ describe(UserGroupService.name, () => {
       });
     });
 
-    it('records a removal from a space in its feed', async () => {
+    it('says nothing of a removal a direct share has since undone', async () => {
       const auth = AuthFactory.create();
-      const space = AlbumFactory.from({ kind: AlbumKind.Space }).owner(auth.user).build();
-      const removed = newUuid();
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([space.id]));
+      const album = AlbumFactory.from().owner(auth.user).build();
+      const kept = UserFactory.create();
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
       mocks.albumUser.isUserGroupMember.mockResolvedValue(true);
-      mocks.album.getById.mockResolvedValue(getForAlbum(space));
-      mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({ added: [], removed: [removed], changed: [] });
+      mocks.album.getById.mockResolvedValue(
+        getForAlbum({
+          ...album,
+          albumUsers: [...album.albumUsers, { user: kept, role: AlbumUserRole.Editor, createdAt: new Date() }],
+        } as never),
+      );
+      mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({ added: [], removed: [kept.id], changed: [] });
 
-      await sut.unshareAlbum(auth, group.id, space.id);
+      await sut.unshareAlbum(auth, group.id, album.id);
 
-      expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(space.id, auth.user.id, group.id);
-      expect(mocks.albumUser.createSpaceEvent).toHaveBeenCalledWith({
-        albumId: space.id,
-        actorId: auth.user.id,
-        type: SharedSpaceEventType.MemberRemoved,
-        targetUserId: removed,
-      });
+      expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(album.id, auth.user.id, group.id);
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AlbumUserRemove', expect.anything());
+      expect(mocks.websocket.clientSend).not.toHaveBeenCalled();
+    });
+
+    it('creates a group with its first members in one write', async () => {
+      const auth = AuthFactory.create({ isAdmin: true });
+      const member = UserFactory.create();
+      mocks.user.get.mockResolvedValue(member as never);
+      mocks.albumUser.createUserGroup.mockResolvedValue(group);
+
+      await sut.create(auth, { name: 'Family', userIds: [member.id] });
+
+      expect(mocks.albumUser.createUserGroup).toHaveBeenCalledWith({ name: 'Family', color: null }, [member.id]);
+      expect(mocks.albumUser.addUserGroupMembers).not.toHaveBeenCalled();
     });
   });
 });

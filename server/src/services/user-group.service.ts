@@ -7,7 +7,7 @@ import {
   UserGroupResponseDto,
   UserGroupUpdateDto,
 } from 'src/dtos/user-group.dto.js';
-import { AlbumUserRole, Permission, SharedSpaceEventType } from 'src/enum.js';
+import { AlbumUserRole, Permission } from 'src/enum.js';
 import { UserGroup } from 'src/repositories/album-user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isSharedSpace } from 'src/utils/shared-space.js';
@@ -32,8 +32,7 @@ export class UserGroupService extends BaseService {
 
   async create(auth: AuthDto, { name, color, userIds = [] }: UserGroupCreateDto): Promise<UserGroupResponseDto> {
     await this.requireUsers(userIds);
-    const group = await this.albumUserRepository.createUserGroup({ name, color: color ?? null });
-    await this.albumUserRepository.addUserGroupMembers(group.id, userIds);
+    const group = await this.albumUserRepository.createUserGroup({ name, color: color ?? null }, userIds);
     return this.getAdmin(group.id);
   }
 
@@ -69,6 +68,8 @@ export class UserGroupService extends BaseService {
   async removeMembers(auth: AuthDto, id: string, { userIds }: UserGroupMembersDto): Promise<UserGroupResponseDto> {
     await this.findOrFail(id);
     await this.albumUserRepository.removeUserGroupMembers(id, userIds);
+    // reconciling works from the roster as it now stands, so if this stops part way, removing the same people again
+    // finishes taking their access away
     await this.reconcile(auth, await this.grantedAlbumIds(id));
     return this.getAdmin(id);
   }
@@ -156,20 +157,12 @@ export class UserGroupService extends BaseService {
         this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, role);
       }
       for (const userId of removed) {
-        // FL-1767: a link a former member made stops working with their membership
-        for (const link of await this.sharedLinkRepository.getAll({ userId, albumId })) {
-          await this.sharedLinkRepository.remove(link.id);
+        // their shared links and the space's feed entry went with the removal; a direct share made since keeps them in
+        if (album?.albumUsers.some(({ user }) => user.id === userId)) {
+          continue;
         }
         this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, null);
         await this.eventRepository.emit('AlbumUserRemove', { albumId, userId, removedById: auth.user.id });
-        if (space) {
-          await this.albumUserRepository.createSpaceEvent({
-            albumId,
-            actorId: auth.user.id,
-            type: SharedSpaceEventType.MemberRemoved,
-            targetUserId: userId,
-          });
-        }
       }
     }
   }

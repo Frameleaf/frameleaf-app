@@ -377,6 +377,8 @@ export class AlbumUserRepository {
   }
   async acceptInvite({ albumId, userId }: AlbumPermissionId): Promise<boolean> {
     return this.db.transaction().execute(async (tx) => {
+      // FL-777: the album lock group reconciliation takes, so the two never wait on each other
+      await tx.selectFrom('album').select('id').where('id', '=', albumId).forUpdate().execute();
       const invite = await tx
         .deleteFrom('shared_space_invite')
         .where('albumId', '=', albumId)
@@ -1095,12 +1097,22 @@ export class AlbumUserRepository {
       .executeTakeFirst() as Promise<UserGroup | undefined>;
   }
 
-  createUserGroup(group: Insertable<UserGroupTable>): Promise<UserGroup> {
-    return this.groups
-      .insertInto('user_group')
-      .values(group)
-      .returning(['id', 'name', 'color', 'createdAt', 'updatedAt'])
-      .executeTakeFirstOrThrow() as Promise<UserGroup>;
+  /** A group and its first members, together: a failed member insert never leaves an empty group behind. */
+  createUserGroup(group: Insertable<UserGroupTable>, userIds: string[] = []): Promise<UserGroup> {
+    return this.groups.transaction().execute(async (tx) => {
+      const created = (await tx
+        .insertInto('user_group')
+        .values(group)
+        .returning(['id', 'name', 'color', 'createdAt', 'updatedAt'])
+        .executeTakeFirstOrThrow()) as UserGroup;
+      if (userIds.length > 0) {
+        await tx
+          .insertInto('user_group_member')
+          .values([...new Set(userIds)].map((userId) => ({ groupId: created.id, userId })))
+          .execute();
+      }
+      return created;
+    });
   }
 
   updateUserGroup(id: string, group: Updateable<UserGroupTable>): Promise<UserGroup | undefined> {
@@ -1279,7 +1291,7 @@ export class AlbumUserRepository {
    * A direct share, written under the album lock group reconciliation takes, so the two never interleave. It makes
    * any group-given access direct (groups no longer manage it). Someone already in the album keeps their role unless
    * a group gave it, in which case they take the role asked for. Otherwise a space gets an invitation and a plain
-   * album a membership. Returns false when the person was already in the album.
+   * album a membership. Says whether the person was added, had a group-given role changed, or was left as they were.
    */
   async shareDirectly({
     albumId,
@@ -1287,7 +1299,11 @@ export class AlbumUserRepository {
     role,
     invitedById,
     space,
-  }: AlbumPermissionId & { role: AlbumUserRole; invitedById: string; space: boolean }): Promise<boolean> {
+  }: AlbumPermissionId & {
+    role: AlbumUserRole;
+    invitedById: string;
+    space: boolean;
+  }): Promise<'added' | 'changed' | 'unchanged'> {
     return this.groups.transaction().execute(async (tx) => {
       await tx.selectFrom('album').select('kind').where('id', '=', asUuid(albumId)).forUpdate().execute();
       const wasSourced = await tx
@@ -1310,8 +1326,9 @@ export class AlbumUserRepository {
             .where('albumId', '=', asUuid(albumId))
             .where('userId', '=', asUuid(userId))
             .execute();
+          return 'changed';
         }
-        return false;
+        return 'unchanged';
       }
       if (space) {
         await tx
@@ -1325,7 +1342,7 @@ export class AlbumUserRepository {
           .values({ albumId: asUuid(albumId), userId: asUuid(userId), role })
           .execute();
       }
-      return true;
+      return 'added';
     });
   }
 
@@ -1454,6 +1471,28 @@ export class AlbumUserRepository {
             .returning('userId')
             .execute();
           change.removed = removed.map(({ userId }) => userId);
+        }
+        if (change.removed.length > 0) {
+          // FL-1767: a link a former member made stops working with their membership; written with the removal so a
+          // failure part way never leaves a link or a missing feed entry behind
+          await tx
+            .deleteFrom('shared_link')
+            .where('albumId', '=', asUuid(albumId))
+            .where('userId', 'in', change.removed)
+            .execute();
+          if (space) {
+            await tx
+              .insertInto('shared_space_event')
+              .values(
+                change.removed.map((targetUserId) => ({
+                  albumId,
+                  actorId: invitedById,
+                  type: SharedSpaceEventType.MemberRemoved,
+                  targetUserId,
+                })),
+              )
+              .execute();
+          }
         }
       }
       return change;

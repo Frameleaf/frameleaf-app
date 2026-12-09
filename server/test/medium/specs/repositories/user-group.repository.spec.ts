@@ -1,5 +1,5 @@
 import { Kysely, sql } from 'kysely';
-import { AlbumKind, AlbumUserRole } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, SharedLinkType, SharedSpaceEventType } from 'src/enum.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -45,14 +45,15 @@ const setup = async (kind = AlbumKind.Album) => {
 const holdLock = async (lock: (tx: Kysely<DB>) => Promise<unknown>) => {
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
-  let acquired!: (pid: number) => void;
-  const pid = new Promise<number>((resolve) => (acquired = resolve));
+  const { promise: pid, resolve: acquired, reject: failed } = Promise.withResolvers<number>();
   const done = database.transaction().execute(async (tx) => {
     await lock(tx);
     const { rows } = await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx);
     acquired(rows[0].pid);
     await released;
   });
+  // a lock that fails to take rejects the wait for its pid instead of leaving the test hanging
+  done.catch(failed);
   return { pid: await pid, release, done };
 };
 
@@ -155,6 +156,40 @@ describe('household groups (FL-777)', () => {
     const change = await repository.reconcileGroupAccess(album.id, owner.id);
     expect(change.removed).toEqual([members[0]]);
     expect(await invited()).toEqual([]);
+  });
+
+  it("takes away a former member's shared links and records the removal in the space's feed with it", async () => {
+    const { repository, owner, members, album, group } = await setup(AlbumKind.Space);
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Editor });
+    await repository.reconcileGroupAccess(album.id, owner.id);
+    await repository.acceptInvite({ albumId: album.id, userId: members[0] });
+    await database
+      .insertInto('shared_link')
+      .values({
+        userId: members[0],
+        albumId: album.id,
+        key: Buffer.from(members[0]),
+        type: SharedLinkType.Album,
+        description: null,
+        expiresAt: null,
+        allowUpload: false,
+        password: null,
+        slug: null,
+      })
+      .execute();
+
+    const change = await repository.reconcileGroupAccess(album.id, owner.id, group.id);
+
+    expect(change.removed).toEqual([members[0]]);
+    const links = await database.selectFrom('shared_link').select('id').where('albumId', '=', album.id).execute();
+    expect(links).toEqual([]);
+    const events = await database
+      .selectFrom('shared_space_event')
+      .select(['actorId', 'targetUserId'])
+      .where('albumId', '=', album.id)
+      .where('type', '=', SharedSpaceEventType.MemberRemoved)
+      .execute();
+    expect(events).toEqual([{ actorId: owner.id, targetUserId: members[0] }]);
   });
 
   it('gives editor when any granted group offers editor, and lists who came through each group', async () => {

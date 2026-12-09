@@ -26,7 +26,9 @@ export class UserGroupMembersDto extends createZodDto(
 export class UserGroupAlbumDto extends createZodDto(
   z
     .object({
-      role: AlbumUserRoleSchema.default(AlbumUserRole.Viewer)
+      role: z
+        .enum([AlbumUserRole.Editor, AlbumUserRole.Viewer])
+        .default(AlbumUserRole.Viewer)
         .optional()
         .describe('The role every member gets: editor or viewer'),
     })

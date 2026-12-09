@@ -1764,17 +1764,19 @@ export class AlbumService extends BaseService {
       }
 
       // FL-777: one locked write, so group reconciliation never interleaves; group-given access becomes direct
-      const added = await this.albumUserRepository.shareDirectly({
+      const result = await this.albumUserRepository.shareDirectly({
         albumId: id,
         userId,
         role: invitedRole,
         invitedById: auth.user.id,
         space,
       });
-      if (!added) {
-        continue;
+      if (result === 'changed') {
+        // a group-given role the owner has now set directly: an open album page follows without a reload
+        this.sendAccessChange(album, userId, invitedRole);
+      } else if (result === 'added') {
+        await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
       }
-      await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
     }
 
     const updatedAlbum = await this.findOrFail(id, auth, { withAssets: true });
