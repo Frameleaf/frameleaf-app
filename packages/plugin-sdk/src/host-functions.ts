@@ -156,15 +156,21 @@ export const hostFunctions = (authToken: string) => {
     // FL-1973
     /** Sets the items to a place the owner named, or takes their location off with `null`. */
     setAssetLocation: (assetIds: string[], placeId: string | null) =>
-      call<[{ assetIds: string[]; placeId: string | null }], unknown>('setAssetLocation', [{ assetIds, placeId }]),
+      call<[{ assetIds: string[]; placeId: string | null }], unknown>(
+        'setAssetLocation',
+        [{ assetIds, placeId }],
+      ),
     /** Moves each item's date and time by `minutes`, from the time it was read at. */
     shiftAssetTime: (items: { id: string; from: string }[], minutes: number) =>
-      call<[{ items: { id: string; from: string }[]; minutes: number }], unknown>('shiftAssetTime', [
-        { items, minutes },
-      ]),
+      call<
+        [{ items: { id: string; from: string }[]; minutes: number }],
+        unknown
+      >('shiftAssetTime', [{ items, minutes }]),
     /** Applies one of the owner's editing presets on top of the photo's current edit. */
     applyPreset: (assetId: string, presetId: string) =>
-      call<[{ assetId: string; presetId: string }], unknown>('applyPreset', [{ assetId, presetId }]),
+      call<[{ assetId: string; presetId: string }], unknown>('applyPreset', [
+        { assetId, presetId },
+      ]),
     /** Starts a Cloud Backup run now; administrators only. */
     backUpToCloud: () => call<[], unknown>('backUpToCloud', []),
   } satisfies Record<(typeof availableFunctions)[number], unknown>;

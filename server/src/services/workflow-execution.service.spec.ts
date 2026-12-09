@@ -1357,6 +1357,44 @@ describe('workflow change causation', () => {
       second,
     ]);
   });
+  it.each([
+    ['onAssetsFavorited', WorkflowTrigger.AssetFavorited],
+    ['onAlbumAssetsAdded', WorkflowTrigger.AssetAddedToAlbum],
+  ] as const)("%s runs the photo owners' automations on %s (FL-1974)", async (handler, trigger) => {
+    const { sut, mocks } = newTestService(WorkflowExecutionService);
+    const [mine, theirs] = [newUuid(), newUuid()];
+    const owner = newUuid();
+    mocks.workflow.getAssetOwners.mockResolvedValue([
+      { id: mine, ownerId: owner },
+      { id: theirs, ownerId: newUuid() },
+    ]);
+    mocks.workflow.search.mockResolvedValue([
+      {
+        id: newUuid(),
+        ownerId: owner,
+        definition: { version: 1, trigger, source: { filter: {} }, extra: {}, steps: [] },
+      },
+    ] as never);
+    await sut[handler]({ assetIds: [mine, theirs], albumId: newUuid(), userId: newUuid() });
+    expect(mocks.workflow.search).toHaveBeenCalledWith({ trigger, enabled: true });
+    expect(mocks.job.queueAll.mock.calls[0][0].map((job) => (job.data as { assetId: string }).assetId)).toEqual([mine]);
+  });
+  it('runs a person-named automation once for each photo of the person (FL-1974)', async () => {
+    const { sut, mocks } = newTestService(WorkflowExecutionService);
+    const ownerId = newUuid();
+    const ids = [newUuid(), newUuid()];
+    mocks.workflow.search.mockResolvedValue([
+      {
+        id: newUuid(),
+        ownerId,
+        definition: { version: 1, trigger: 'PersonNamed', source: { filter: {} }, extra: {}, steps: [] },
+      },
+    ] as never);
+    mocks.person.getAssetIdsForPeople.mockResolvedValueOnce(ids);
+    await sut.onPersonNamed({ ownerId, personGroupId: newUuid() });
+    expect(mocks.workflow.search).toHaveBeenCalledWith({ trigger: WorkflowTrigger.PersonNamed, enabled: true });
+    expect(mocks.job.queueAll.mock.calls[0][0]).toHaveLength(2);
+  });
   it('does not execute plugins from a changed frozen definition', async () => {
     const { sut, mocks } = newTestService(WorkflowExecutionService);
     mocks.workflow.getForWorkflowRun.mockResolvedValue({
