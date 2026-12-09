@@ -131352,6 +131352,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "lockedReady": {
+            "description": "Whether a release would also open their encrypted Locked items for you. False until you accept and, with Locked encryption on, until they next unlock Locked",
+            "type": "boolean"
+          },
           "owner": {
             "$ref": "#/components/schemas/LegacyPersonDto",
             "description": "The person who named you"
@@ -131367,6 +131371,7 @@
           "acceptedAt",
           "claim",
           "invitedAt",
+          "lockedReady",
           "owner",
           "waitDays"
         ],
@@ -131404,6 +131409,10 @@
             "nullable": true,
             "type": "string"
           },
+          "lockedReady": {
+            "description": "Whether a release would also open your encrypted Locked items for the contact. False until they accept and, with Locked encryption on, until you next unlock Locked",
+            "type": "boolean"
+          },
           "waitDays": {
             "description": "How many days a claim waits",
             "maximum": 9007199254740991,
@@ -131417,6 +131426,7 @@
           "claim",
           "contact",
           "invitedAt",
+          "lockedReady",
           "waitDays"
         ],
         "type": "object"

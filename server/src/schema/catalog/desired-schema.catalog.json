@@ -63162,6 +63162,24 @@
           "nullable": true,
           "isArray": false,
           "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "lockedKeyWrap",
+          "tableName": "legacy_contact",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "lockedKeyWrapOwnerKey",
+          "tableName": "legacy_contact",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
         }
       ],
       "indexes": [
@@ -63326,32 +63344,27 @@
           "nullable": true,
           "isArray": false,
           "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "lockedKeyWrap",
+          "tableName": "legacy_claim",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "lockedKeyWrapOwnerKey",
+          "tableName": "legacy_claim",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
         }
       ],
       "indexes": [
-        {
-          "name": "legacy_claim_contactId_idx",
-          "definition": "CREATE INDEX \"legacy_claim_contactId_idx\" ON public.legacy_claim USING btree (\"contactId\")",
-          "tableName": "legacy_claim",
-          "columnNames": [
-            "contactId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "legacy_claim_waiting_idx",
-          "definition": "CREATE INDEX legacy_claim_waiting_idx ON public.legacy_claim USING btree (\"releaseAt\") WHERE (outcome = 'waiting'::text)",
-          "tableName": "legacy_claim",
-          "columnNames": [
-            "releaseAt"
-          ],
-          "using": "btree",
-          "where": "(outcome = 'waiting'::text)",
-          "unique": false,
-          "synchronize": true
-        },
         {
           "name": "legacy_claim_ownerId_idx",
           "definition": "CREATE INDEX \"legacy_claim_ownerId_idx\" ON public.legacy_claim USING btree (\"ownerId\")",
@@ -63373,6 +63386,29 @@
           "using": "btree",
           "where": "(outcome = 'waiting'::text)",
           "unique": true,
+          "synchronize": true
+        },
+        {
+          "name": "legacy_claim_contactId_idx",
+          "definition": "CREATE INDEX \"legacy_claim_contactId_idx\" ON public.legacy_claim USING btree (\"contactId\")",
+          "tableName": "legacy_claim",
+          "columnNames": [
+            "contactId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "legacy_claim_waiting_idx",
+          "definition": "CREATE INDEX legacy_claim_waiting_idx ON public.legacy_claim USING btree (\"releaseAt\") WHERE (outcome = 'waiting'::text)",
+          "tableName": "legacy_claim",
+          "columnNames": [
+            "releaseAt"
+          ],
+          "using": "btree",
+          "where": "(outcome = 'waiting'::text)",
+          "unique": false,
           "synchronize": true
         }
       ],

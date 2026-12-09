@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "2318433d331cce75b4ee8416daf9a5e2931a0e28",
+  "sourceCommit": "656ee3beffa2fc7f9275b00f2ad21bc873116ae9",
   "sourceHashes": {
     "src/enum.ts": "54934929398419e8dc42d680a026f13420d56e463b2efd8e8db0a87c002f33d0",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -111,7 +111,7 @@
     "src/schema/tables/import-connection.table.ts": "a730d10e6f99f2731269cc6ceb583adf64980a2c54ce59780549ebbacdb6bff7",
     "src/schema/tables/integrity-report.table.ts": "8dbdb2fb24d919983fade4571fe85e6d20d632e315f0a769cc13f32c46bf56a5",
     "src/schema/tables/landmark.table.ts": "6af5cfdc87cb98808070399734733648f5d7c01ddc5b3f56a5978b7caca1046a",
-    "src/schema/tables/legacy-contact.table.ts": "05a0025079599f30ffc19bc23c5a989896409fc767bec985bdbc2167f8b6331e",
+    "src/schema/tables/legacy-contact.table.ts": "fc1d148953ea6930f8ab9a7ea43c9d6f90c57328b09605643e353006506214bb",
     "src/schema/tables/library-folder-album-asset.table.ts": "b2926bc123fe5261519d1225d66c50f543c8fb5ab021918fc917f9335b8a5c87",
     "src/schema/tables/library-folder-album.table.ts": "adb8b07f62bb7da2278178d3a5a7bcff0cac29349391ea17274c1533446834f4",
     "src/schema/tables/library.table.ts": "ba862a0cd2d84222400c74ff7662d1dbcf49362e4842a0c8c8c66e21e41b5184",
@@ -224,6 +224,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "fc0c28c59305a3521fd423a1ae431fd14144f8f5f546b7f61683700cb6c179ea",
+  "dumpSha256": "04afe05d4681a2bcd4974b119a3f508074705c51ba853054fc7351a5e161c888",
   "rawMetadataSha256": "d183d66eee8d48098815803adf698f6255d6b44e362e0c1bc122bb4bca69e912"
 }
