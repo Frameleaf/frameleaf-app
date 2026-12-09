@@ -25,7 +25,14 @@ const authFactory = ({
   session?: { id?: string; hasElevatedPermission?: boolean; oauthBearerToken?: string | null };
   user?: Omit<
     Partial<UserAdmin>,
-    'createdAt' | 'updatedAt' | 'deletedAt' | 'fileCreatedAt' | 'fileModifiedAt' | 'localDateTime' | 'profileChangedAt'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'deletedAt'
+    | 'fileCreatedAt'
+    | 'fileModifiedAt'
+    | 'localDateTime'
+    | 'profileChangedAt'
+    | 'accessEndsAt'
   >;
   sharedLink?: Partial<AuthSharedLink>;
 } = {}) => {
