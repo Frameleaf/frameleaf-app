@@ -59,6 +59,7 @@ import { InstanceIdentityRepository } from 'src/repositories/instance-identity.r
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { ItemShareRepository } from 'src/repositories/item-share.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
+import { LegacyContactRepository } from 'src/repositories/legacy-contact.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LockedEncryptionRepository } from 'src/repositories/locked-encryption.repository.js';
 import { LockedFileRepository } from 'src/repositories/locked-file.repository.js';
@@ -322,6 +323,8 @@ export type ServiceOverrides = {
   lockedKey: LockedKeyRepository;
   /** FL-721: not a BaseService dependency either; `LockedEncryptionService` takes it explicitly. */
   lockedEncryption: LockedEncryptionRepository;
+  /** FL-833: `LockedEncryptionService` takes it explicitly, for the legacy contact's key wrap. */
+  legacyContact: LegacyContactRepository;
   /** FL-1337: not a BaseService dependency; `AssetService` and `AttentionService` take it explicitly. */
   mediaHealth: MediaHealthRepository;
   passkey: PasskeyRepository;
@@ -456,6 +459,7 @@ export const getMocks = () => {
     library: automock(LibraryRepository, { strict: false }),
     lockedKey: automock(LockedKeyRepository),
     lockedEncryption: automock(LockedEncryptionRepository, { args: [database], strict: false }),
+    legacyContact: automock(LegacyContactRepository, { args: [database], strict: false }),
     mediaHealth: automock(MediaHealthRepository, { args: [database], strict: false }),
     passkey: automock(PasskeyRepository, { args: [database], strict: false }),
     oauthApp: automock(OAuthAppRepository, { args: [database], strict: false }),
@@ -529,6 +533,9 @@ export const getMocks = () => {
   mocks.albumSummary.getChangedAt.mockResolvedValue([]);
   // FL-838: albums are not folder albums unless a test says so
   mocks.album.getFolderAlbumSources.mockResolvedValue(new Map());
+  // FL-833: nobody has a legacy contact unless a test says so
+  mocks.legacyContact.getContact.mockResolvedValue(undefined);
+  mocks.legacyContact.getReleasedWraps.mockResolvedValue([]);
   mocks.album.getICloudSharedAlbums.mockResolvedValue(new Map());
   mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
   mocks.smartAlbum.getHiddenAlbumIds.mockResolvedValue(new Set());
@@ -755,6 +762,7 @@ export const newLockedEncryptionService = (mocks: ServiceMocks) =>
     mocks.crypto as As<CryptoRepository>,
     mocks.websocket as As<WebsocketRepository>,
     mocks.database as As<DatabaseRepository>,
+    mocks.legacyContact as As<LegacyContactRepository>,
   );
 
 /** FL-721: a LockedSealService on these mocks (it is not a BaseService). */

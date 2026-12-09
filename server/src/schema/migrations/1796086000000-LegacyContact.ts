@@ -12,6 +12,8 @@ export async function up(db: Kysely<any>): Promise<void> {
     "waitDays" integer NOT NULL,
     "invitedAt" timestamp with time zone NOT NULL DEFAULT now(),
     "acceptedAt" timestamp with time zone,
+    "lockedKeyWrap" bytea,
+    "lockedKeyWrapOwnerKey" text,
     CONSTRAINT legacy_contact_pkey PRIMARY KEY ("ownerId"),
     CONSTRAINT "legacy_contact_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "user" (id) ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT "legacy_contact_contactId_fkey" FOREIGN KEY ("contactId") REFERENCES "user" (id) ON UPDATE CASCADE ON DELETE CASCADE,

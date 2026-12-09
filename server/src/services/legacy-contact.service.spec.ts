@@ -64,6 +64,8 @@ describe(LegacyContactService.name, () => {
     Object.assign(sut, { legacyContactRepository: legacy });
     lockedEncryption = (sut as unknown as { lockedEncryption: LockedEncryptionService }).lockedEncryption;
     vi.spyOn(lockedEncryption, 'onPartnershipStarted').mockResolvedValue();
+    vi.spyOn(lockedEncryption, 'wrapForLegacyContact').mockResolvedValue();
+    vi.spyOn(lockedEncryption, 'onLegacyClaimReleased').mockResolvedValue();
 
     legacy.getContact.mockResolvedValue(undefined);
     legacy.getNamingMe.mockResolvedValue([]);
@@ -191,6 +193,8 @@ describe(LegacyContactService.name, () => {
       expect(legacy.accept).toHaveBeenCalledWith(OWNER, CONTACT);
       expect(result).toMatchObject({ owner: { id: OWNER, name: 'Olivia' } });
       expect(notifiedUsers()).toEqual([OWNER]);
+      // wrap at naming: the owner's Locked key is sealed for the contact if it is open now
+      expect(lockedEncryption.wrapForLegacyContact).toHaveBeenCalledWith(OWNER);
     });
 
     it('someone the owner did not name cannot accept', async () => {
@@ -374,6 +378,7 @@ describe(LegacyContactService.name, () => {
       expect(mocks.partnerOrigin.startBackfill).toHaveBeenCalledWith(OWNER, CONTACT, 3);
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PartnerBackfill, data: ids });
       expect(lockedEncryption.onPartnershipStarted).toHaveBeenCalledWith(OWNER, CONTACT);
+      expect(lockedEncryption.onLegacyClaimReleased).toHaveBeenCalledWith(CONTACT);
       expect(legacy.markPartnerStarted).toHaveBeenCalledWith(CLAIM);
       expect(mocks.event.emit).toHaveBeenCalledWith(
         'PushNotify',

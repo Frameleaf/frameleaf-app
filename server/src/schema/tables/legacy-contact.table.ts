@@ -25,6 +25,18 @@ export class LegacyContactTable {
 
   @Column({ type: 'timestamp with time zone', nullable: true })
   acceptedAt!: Timestamp | null;
+
+  /**
+   * Owner decision 2026-12-08, "wrap at naming": the owner's Locked private key sealed to the contact's
+   * public key, made once the contact accepted and the owner's key is open. Only a release opens it.
+   * Naming someone else or removing the contact deletes it.
+   */
+  @Column({ type: 'bytea', nullable: true })
+  lockedKeyWrap!: Buffer | null;
+
+  /** The owner's public key (base64) `lockedKeyWrap` holds the private half of; a new key pair wraps again. */
+  @Column({ type: 'text', nullable: true })
+  lockedKeyWrapOwnerKey!: string | null;
 }
 
 /**

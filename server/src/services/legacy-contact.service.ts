@@ -210,6 +210,8 @@ export class LegacyContactService extends BaseService {
         args: { contactName: auth.user.name },
       });
     }
+    // "wrap at naming": seal the owner's Locked key for this contact now if it is open, else at their next unlock
+    await this.lockedEncryption.wrapForLegacyContact(ownerId);
     return this.requireForMe(auth, ownerId);
   }
 
@@ -341,6 +343,8 @@ export class LegacyContactService extends BaseService {
       claim.contactId,
     );
     await this.lockedEncryption.onPartnershipStarted(claim.ownerId, claim.contactId);
+    // the sealed key wrap opens with the contact's key: now if it is open, else at their next unlock
+    await this.lockedEncryption.onLegacyClaimReleased(claim.contactId);
     await this.legacyContactRepository.markPartnerStarted(claim.id);
 
     const ownerName = contact?.ownerName ?? (await this.userRepository.get(claim.ownerId, {}))?.name ?? 'Someone';

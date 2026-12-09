@@ -87,6 +87,32 @@ export function keyId(publicKey) {
     assertRawKey(publicKey, 'X25519 public key');
     return createHash('sha256').update(publicKey).digest().subarray(0, KEY_ID_LENGTH);
 }
+export function sealTo(publicKey, secret, context) {
+    const id = keyId(publicKey);
+    const ephemeral = generateKeyPairSync('x25519');
+    const ephemeralPublic = Buffer.from(ephemeral.publicKey.export({ format: 'jwk' }).x, 'base64url');
+    const salt = Buffer.from(context, 'utf8');
+    const wrapKey = hkdf(sharedSecret(ephemeral.privateKey, publicKey), salt, 'sealed');
+    const sealed = seal(wrapKey, ZERO_NONCE, secret, Buffer.concat([id, ephemeralPublic, salt]));
+    return Buffer.concat([id, ephemeralPublic, sealed]);
+}
+export function openSealed(privateKey, sealed, context) {
+    if (sealed.length < KEY_ID_LENGTH + 32 + TAG)
+        throw new LockedFileCorruptError('The sealed secret is truncated');
+    const id = sealed.subarray(0, KEY_ID_LENGTH);
+    const ephemeral = sealed.subarray(KEY_ID_LENGTH, KEY_ID_LENGTH + 32);
+    if (!id.equals(keyId(publicKeyFromPrivate(privateKey)))) {
+        throw new WrongSecretError('The secret was sealed to another key');
+    }
+    const salt = Buffer.from(context, 'utf8');
+    try {
+        const wrapKey = hkdf(sharedSecret(privateKeyObject(privateKey), ephemeral), salt, 'sealed');
+        return unseal(wrapKey, ZERO_NONCE, sealed.subarray(KEY_ID_LENGTH + 32), Buffer.concat([id, ephemeral, salt]));
+    }
+    catch {
+        throw new LockedFileCorruptError('The sealed secret does not authenticate');
+    }
+}
 const buildPrefix = (plaintextLength) => {
     const prefix = Buffer.alloc(PREFIX_LENGTH);
     MAGIC.copy(prefix, 0);

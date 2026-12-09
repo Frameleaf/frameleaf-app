@@ -14,8 +14,10 @@ import {
   isLockedFile,
   keyId,
   openDecrypt,
+  openSealed,
   readHeader,
   rewrapFile,
+  sealTo,
   verifyFile,
 } from '../src/index.js';
 
@@ -330,5 +332,22 @@ describe('locked file format', () => {
     }
     peak = Math.max(peak, process.memoryUsage().rss);
     expect(peak - baseline).toBeLessThan(64 * 1024 * 1024);
+  });
+});
+
+describe('sealTo / openSealed', () => {
+  it('opens only with the recipient key and the same context', () => {
+    const contact = generateKeyPair();
+    const other = generateKeyPair();
+    const secret = randomBytes(32);
+    const sealed = sealTo(contact.publicKey, secret, 'legacy:a:b');
+
+    expect(openSealed(contact.privateKey, sealed, 'legacy:a:b').equals(secret)).toBe(true);
+    expect(() => openSealed(other.privateKey, sealed, 'legacy:a:b')).toThrow(WrongSecretError);
+    expect(() => openSealed(contact.privateKey, sealed, 'legacy:a:c')).toThrow(LockedFileCorruptError);
+    const tampered = Buffer.from(sealed);
+    tampered[tampered.length - 1] ^= 1;
+    expect(() => openSealed(contact.privateKey, tampered, 'legacy:a:b')).toThrow(LockedFileCorruptError);
+    expect(() => openSealed(contact.privateKey, sealed.subarray(0, 20), 'legacy:a:b')).toThrow(LockedFileCorruptError);
   });
 });

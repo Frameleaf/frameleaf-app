@@ -208,4 +208,53 @@ describe(LegacyContactService.name, () => {
       await expect(legacy.getClaim(claimId)).resolves.toMatchObject({ outcome: LegacyClaimOutcome.Cancelled });
     });
   });
+
+  describe('the sealed Locked key wrap (wrap at naming)', () => {
+    const wrap = Buffer.from('sealed');
+
+    it('is stored only for the accepted contact, and handed over only once their claim is released', async () => {
+      const services = setup();
+      const { ctx, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+      const { user: stranger } = await ctx.newUser();
+
+      await legacy.setLockedKeyWrap(ownerId, stranger.id, wrap, 'owner-key');
+      expect((await legacy.getContact(ownerId))!.lockedKeyWrap).toBeNull();
+      await legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
+      expect((await legacy.getContact(ownerId))!.lockedKeyWrap).toEqual(wrap);
+
+      await expect(legacy.getReleasedWraps(contactId)).resolves.toEqual([]);
+      await legacy.markReleased(claimId);
+      await expect(legacy.getReleasedWraps(contactId)).resolves.toEqual([
+        { ownerId, lockedKeyWrap: wrap, ownerKey: 'owner-key' },
+      ]);
+    });
+
+    it('is kept when only the wait changes, deleted when the owner names someone else or removes the contact', async () => {
+      const services = setup();
+      const { ctx, legacy } = services;
+      const { ownerId, contactId } = await withClaim(services, new Date(Date.now() + DAY));
+      const { user: other } = await ctx.newUser();
+      await legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
+
+      await legacy.setContact(ownerId, contactId, 30);
+      await expect(legacy.getContact(ownerId)).resolves.toMatchObject({
+        lockedKeyWrap: wrap,
+        lockedKeyWrapOwnerKey: 'owner-key',
+      });
+
+      await legacy.setContact(ownerId, other.id, 30);
+      await expect(legacy.getContact(ownerId)).resolves.toMatchObject({
+        contactId: other.id,
+        lockedKeyWrap: null,
+        lockedKeyWrapOwnerKey: null,
+      });
+
+      await legacy.accept(ownerId, other.id);
+      await legacy.setLockedKeyWrap(ownerId, other.id, wrap, 'owner-key');
+      // the wrap lives on the contact row, which removing deletes
+      await expect(legacy.removeContact(ownerId)).resolves.toMatchObject({ lockedKeyWrap: wrap });
+      await expect(legacy.getContact(ownerId)).resolves.toBeUndefined();
+    });
+  });
 });

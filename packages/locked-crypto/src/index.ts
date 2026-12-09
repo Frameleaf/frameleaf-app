@@ -9,8 +9,10 @@ export {
   isLockedFile,
   keyId,
   openDecrypt,
+  openSealed,
   readHeader,
   rewrapFile,
+  sealTo,
   verifyFile,
 } from './format.js';
 export type {

@@ -55,6 +55,7 @@ import { InstanceIdentityRepository } from 'src/repositories/instance-identity.r
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { ItemShareRepository } from 'src/repositories/item-share.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
+import { LegacyContactRepository } from 'src/repositories/legacy-contact.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LockedEncryptionRepository } from 'src/repositories/locked-encryption.repository.js';
 import { LockedKeyRepository } from 'src/repositories/locked-key.repository.js';
@@ -137,6 +138,7 @@ type BaseServiceDeps = typeof BASE_SERVICE_DEPENDENCIES;
 // Repositories that services inject directly (outside BaseService) but medium specs still exercise against a real database.
 type MediumRepositoryKey =
   | BaseServiceDeps[number]
+  | typeof LegacyContactRepository
   | typeof LockedEncryptionRepository
   | typeof MediaHealthRepository
   | typeof MediaOperationRepository
@@ -215,6 +217,7 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
       dep(CryptoRepository),
       dep(WebsocketRepository),
       dep(DatabaseRepository),
+      this.get(LegacyContactRepository),
     );
   }
 
@@ -637,6 +640,7 @@ const newRealRepository = <T extends MediumRepositoryKey>(key: T, db: Kysely<DB>
     case ClusterGroupRepository:
     case DuplicateRepository:
     case IntegrityRepository:
+    case LegacyContactRepository:
     case LockedEncryptionRepository:
     case MediaHealthRepository:
     case MediaOperationRepository:

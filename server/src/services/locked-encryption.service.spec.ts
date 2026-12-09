@@ -1141,6 +1141,140 @@ describe(LockedEncryptionService.name, () => {
         await expect(sut.isOn(userId)).resolves.toBe(false);
         expect((await fs.readFile(path)).equals(plain)).toBe(true);
       });
+
+      describe('wrap at naming (owner decision 2026-12-08)', () => {
+        const NEW_CONTACT = '00000000-0000-4000-8000-0000000000c2';
+        type Row = {
+          contactId: string;
+          acceptedAt: Date | null;
+          lockedKeyWrap: Buffer | null;
+          lockedKeyWrapOwnerKey: string | null;
+        };
+        let contact: Row;
+        let released: boolean;
+        /** As `LegacyContactRepository.setContact` does: naming someone else starts over, with no wrap. */
+        const nameContact = (contactId: string) => {
+          contact = { contactId, acceptedAt: null, lockedKeyWrap: null, lockedKeyWrapOwnerKey: null };
+        };
+        const sealedTo = (id: string) => !!contact.lockedKeyWrap?.subarray(0, 8).equals(keyId(publicKeyOf(id)));
+
+        beforeEach(() => {
+          nameContact(partnerId);
+          released = false;
+          mocks.legacyContact.getContact.mockImplementation((ownerId) =>
+            Promise.resolve(
+              ownerId === userId
+                ? ({
+                    ownerId,
+                    waitDays: 7,
+                    invitedAt: new Date(),
+                    ownerName: 'Taylor',
+                    contactName: '',
+                    ...contact,
+                  } as never)
+                : undefined,
+            ),
+          );
+          mocks.legacyContact.setLockedKeyWrap.mockImplementation((ownerId, contactId, wrap, ownerKey) => {
+            if (ownerId === userId && contactId === contact.contactId && contact.acceptedAt) {
+              Object.assign(contact, { lockedKeyWrap: wrap, lockedKeyWrapOwnerKey: ownerKey });
+            }
+            return Promise.resolve();
+          });
+          mocks.legacyContact.getReleasedWraps.mockImplementation((contactId) =>
+            Promise.resolve(
+              released && contactId === contact.contactId && contact.lockedKeyWrap
+                ? [{ ownerId: userId, lockedKeyWrap: contact.lockedKeyWrap, ownerKey: contact.lockedKeyWrapOwnerKey! }]
+                : [],
+            ),
+          );
+        });
+
+        it("once the contact accepted, the owner's next unlock seals the owner's key to the contact, unusable before a release", async () => {
+          await enablePin();
+          await sut.onPinVerified(partnerId, PIN);
+          await sut.lock(auth);
+
+          // the contact accepts while the owner's key is closed: nothing to wrap yet
+          contact.acceptedAt = new Date();
+          await sut.wrapForLegacyContact(userId);
+          expect(contact.lockedKeyWrap).toBeNull();
+
+          await sut.onPinVerified(userId, PIN);
+          expect(sealedTo(partnerId)).toBe(true);
+          expect(contact.lockedKeyWrapOwnerKey).toBe(files.get(userId)!.publicKey);
+          // the wrap is for the current key pairs, so a later unlock keeps it
+          await sut.onPinVerified(userId, PIN);
+          expect(mocks.legacyContact.setLockedKeyWrap).toHaveBeenCalledTimes(1);
+
+          // no release: the contact's unlock opens nothing of the owner's
+          await sut.lock(auth);
+          lockedKeys.drop(partnerId);
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.has(userId)).toBe(false);
+        }, 30_000);
+
+        it('a release hands the wrap over: the contact’s unlock opens the owner’s key and the re-wrap adds them, with no owner unlock', async () => {
+          await enablePin();
+          await sut.onPinVerified(partnerId, PIN);
+          sharing = false;
+          await seal(false);
+          contact.acceptedAt = new Date();
+          await sut.onPinVerified(userId, PIN);
+          expect(sealedTo(partnerId)).toBe(true);
+          // the owner never unlocks again; the contact is locked too
+          await sut.lock(auth);
+          lockedKeys.drop(partnerId);
+
+          // the wait ends with no refusal: the partnership exists and the claim is released
+          sharing = true;
+          released = true;
+          await sut.onPartnershipStarted(userId, partnerId);
+          await sut.onLegacyClaimReleased(partnerId);
+          // the wrap opens only with the contact's key, so the handover waits for their unlock
+          expect(lockedKeys.has(userId)).toBe(false);
+          await expect(sealService().handleRewrap({ id: ASSET })).resolves.toBe(JobStatus.Skipped);
+
+          mocks.job.queueAll.mockClear();
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.has(userId)).toBe(true);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(true);
+          expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedRewrap, data: { id: ASSET } }]);
+          await expect(sealService().handleRewrap({ id: ASSET })).resolves.toBe(JobStatus.Success);
+          expect((await readHeader(path)).keyIds).toEqual([keyId(publicKeyOf(userId)), keyId(publicKeyOf(partnerId))]);
+
+          // with the owner's key closed again, the contact opens the item with their own key
+          lockedKeys.drop(userId);
+          expect((await readAs(partnerId)).equals(plain)).toBe(true);
+          await expect(viewOf()).resolves.toEqual({ openable: true, ownerName: 'Taylor' });
+        }, 60_000);
+
+        it('naming someone else deletes the wrap: the old contact gets nothing, and the new one is wrapped for once they accept', async () => {
+          await enablePin();
+          await sut.onPinVerified(partnerId, PIN);
+          await sut.onPinVerified(NEW_CONTACT, PIN);
+          contact.acceptedAt = new Date();
+          await sut.onPinVerified(userId, PIN);
+          expect(sealedTo(partnerId)).toBe(true);
+          await sut.lock(auth);
+
+          nameContact(NEW_CONTACT);
+          expect(contact.lockedKeyWrap).toBeNull();
+          // even a released claim of the old contact finds no wrap to open
+          released = true;
+          await sut.onLegacyClaimReleased(partnerId);
+          expect(lockedKeys.has(userId)).toBe(false);
+
+          // not accepted yet: the owner's unlock wraps nothing
+          await sut.onPinVerified(userId, PIN);
+          expect(contact.lockedKeyWrap).toBeNull();
+          // the new contact accepts while the owner is unlocked: wrapped for them at once
+          contact.acceptedAt = new Date();
+          await sut.wrapForLegacyContact(userId);
+          expect(sealedTo(NEW_CONTACT)).toBe(true);
+          expect(sealedTo(partnerId)).toBe(false);
+        }, 30_000);
+      });
     });
 
     it("Advanced owner: the partner sees 'owner-passphrase'; unlockPartner with the owner's passphrase grants that partner only, until the owner's key expires", async () => {

@@ -74,6 +74,19 @@ export class LegacyContactRepository {
             .then(eb.ref('legacy_contact.acceptedAt'))
             .else(null)
             .end(),
+          // the Locked key wrap was sealed to the old contact: naming someone else deletes it
+          lockedKeyWrap: eb
+            .case()
+            .when('legacy_contact.contactId', '=', eb.ref('excluded.contactId'))
+            .then(eb.ref('legacy_contact.lockedKeyWrap'))
+            .else(null)
+            .end(),
+          lockedKeyWrapOwnerKey: eb
+            .case()
+            .when('legacy_contact.contactId', '=', eb.ref('excluded.contactId'))
+            .then(eb.ref('legacy_contact.lockedKeyWrapOwnerKey'))
+            .else(null)
+            .end(),
         })),
       )
       .returningAll()
@@ -93,6 +106,42 @@ export class LegacyContactRepository {
       .where('contactId', '=', contactId)
       .returningAll()
       .executeTakeFirst();
+  }
+
+  /** Stores the owner's sealed Locked key, only while this person is still their accepted contact. */
+  async setLockedKeyWrap(ownerId: string, contactId: string, wrap: Buffer, ownerKey: string): Promise<void> {
+    await this.db
+      .updateTable('legacy_contact')
+      .set({ lockedKeyWrap: wrap, lockedKeyWrapOwnerKey: ownerKey })
+      .where('ownerId', '=', ownerId)
+      .where('contactId', '=', contactId)
+      .where('acceptedAt', 'is not', null)
+      .execute();
+  }
+
+  /** The sealed Locked keys of owners whose library was released to this contact. */
+  getReleasedWraps(contactId: string): Promise<Array<{ ownerId: string; lockedKeyWrap: Buffer; ownerKey: string }>> {
+    return this.db
+      .selectFrom('legacy_contact')
+      .where('legacy_contact.contactId', '=', contactId)
+      .where('legacy_contact.lockedKeyWrap', 'is not', null)
+      .where('legacy_contact.lockedKeyWrapOwnerKey', 'is not', null)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('legacy_claim')
+            .whereRef('legacy_claim.ownerId', '=', 'legacy_contact.ownerId')
+            .whereRef('legacy_claim.contactId', '=', 'legacy_contact.contactId')
+            .where('legacy_claim.outcome', '=', LegacyClaimOutcome.Released)
+            .select('legacy_claim.id'),
+        ),
+      )
+      .select([
+        'legacy_contact.ownerId',
+        sql<Buffer>`legacy_contact."lockedKeyWrap"`.as('lockedKeyWrap'),
+        sql<string>`legacy_contact."lockedKeyWrapOwnerKey"`.as('ownerKey'),
+      ])
+      .execute();
   }
 
   /** Every waiting claim on the owner's library ends as cancelled; returns the claims it ended. */
