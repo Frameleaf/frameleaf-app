@@ -53,8 +53,12 @@ export const loadSharedLink = async ({
       sharedLink,
       asset,
       meta: {
-        title: sharedLink.album ? sharedLink.album.albumName : $t('public_share'),
-        description: sharedLink.description || $t('shared_photos_and_videos_count', { values: { assetCount } }),
+        title: sharedLink.album?.albumName ?? sharedLink.albumName ?? $t('public_share'),
+        description:
+          sharedLink.description ||
+          (sharedLink.uploadOnly
+            ? $t('frameleaf_upload_link.visitor_title', { values: { album: sharedLink.albumName ?? '' } })
+            : $t('shared_photos_and_videos_count', { values: { assetCount } })),
         imageUrl: assetPath,
       },
     };

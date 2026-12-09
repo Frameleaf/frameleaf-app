@@ -233,6 +233,65 @@ describe(AssetMediaService.name, () => {
     mocks.asset.getByChecksums.mockResolvedValue([]);
     mocks.storage.checkFileExists.mockResolvedValue(true);
     mocks.user.getMetadata.mockResolvedValue([]);
+    mocks.sharedLink.recordUpload.mockResolvedValue();
+    mocks.sharedLink.countUploads.mockResolvedValue(0);
+  });
+
+  describe('upload-only links (FL-887)', () => {
+    const visitor = (link: Record<string, unknown> = {}) =>
+      ({
+        ...authStub.user1,
+        sharedLink: { ...authStub.adminSharedLink.sharedLink!, allowUpload: true, uploadOnly: true, ...link },
+      }) as never;
+    const upload = { ...fileStub.photo, size: 10 };
+    const dto = {
+      fileCreatedAt: new Date('2026-12-01'),
+      fileModifiedAt: new Date('2026-12-01'),
+      filename: 'photo.jpg',
+    } as never;
+
+    it('refuses an upload once the link has taken as many items as its owner set', async () => {
+      mocks.sharedLink.countUploads.mockResolvedValue(200);
+      await expect(sut.prepareUploadAsset(visitor({ uploadLimit: 200 }), dto, upload)).rejects.toThrow(
+        'This link can’t take any more photos',
+      );
+      expect(mocks.sharedLink.countUploads).toHaveBeenCalledWith(authStub.adminSharedLink.sharedLink!.id);
+    });
+
+    it('takes uploads below the limit, and any number without one', async () => {
+      mocks.sharedLink.countUploads.mockResolvedValue(199);
+      await expect(sut.prepareUploadAsset(visitor({ uploadLimit: 200 }), dto, upload)).resolves.toBeDefined();
+      mocks.sharedLink.countUploads.mockClear();
+      await expect(sut.prepareUploadAsset(visitor({ uploadLimit: null }), dto, upload)).resolves.toBeDefined();
+      await expect(sut.prepareUploadAsset(authStub.user1, dto, upload)).resolves.toBeDefined();
+      expect(mocks.sharedLink.countUploads).not.toHaveBeenCalled();
+    });
+
+    it('records each item with the name the visitor gave, only when the link asks for one', async () => {
+      const asset = AssetFactory.create();
+      mocks.sharedLink.addAssets.mockResolvedValue([]);
+      const finish = (auth: never, uploaderName?: string) =>
+        sut.finishUploadAsset(auth, { ...(dto as object), uploaderName } as never, upload, asset, undefined, {
+          preparedFile: true,
+        });
+
+      await finish(visitor({ askUploaderName: true }), '  Ruth ');
+      expect(mocks.sharedLink.recordUpload).toHaveBeenLastCalledWith(
+        authStub.adminSharedLink.sharedLink!.id,
+        asset.id,
+        'Ruth',
+      );
+
+      await finish(visitor({ askUploaderName: true }), ' '.repeat(3));
+      expect(mocks.sharedLink.recordUpload).toHaveBeenLastCalledWith(expect.any(String), asset.id, null);
+
+      await finish(visitor({ askUploaderName: false }), 'Ruth');
+      expect(mocks.sharedLink.recordUpload).toHaveBeenLastCalledWith(expect.any(String), asset.id, null);
+
+      mocks.sharedLink.recordUpload.mockClear();
+      await finish(authStub.user1 as never, 'Ruth');
+      expect(mocks.sharedLink.recordUpload).not.toHaveBeenCalled();
+    });
   });
 
   it.each([LibraryScope.Personal, LibraryScope.Design, LibraryScope.Both, undefined])(

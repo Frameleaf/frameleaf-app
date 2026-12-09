@@ -89,6 +89,14 @@ const AssetMediaCreateSchema = AssetMediaBaseSchema.extend({
   visibility: AssetVisibilitySchema.optional(),
   livePhotoVideoId: z.uuidv4().optional().describe('Live photo video ID'),
   metadata: JsonParsed.pipe(z.array(AssetMetadataUpsertItemSchema)).optional().describe('Asset metadata items'),
+  uploaderName: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .describe(
+      "FL-887: through a shared link that asks for it, the visitor's name, shown to the link's owner beside what they added. Ignored otherwise",
+    ),
   [UploadFieldName.SIDECAR_DATA]: z
     .any()
     .optional()

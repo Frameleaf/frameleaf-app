@@ -14,10 +14,11 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { Album, columns } from 'src/database.js';
 import { ChunkedArray, DATABASE_PARAMETER_CHUNK_SIZE, DummyValue, GenerateSql } from 'src/decorators.js';
-import { AlbumUserRole, SharedLinkType } from 'src/enum.js';
+import { AlbumUserRole, AssetType, SharedLinkType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
+import { SharedLinkUploadTable } from 'src/schema/tables/shared-link-upload.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
@@ -132,6 +133,20 @@ const withWebSizeOnly = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
     )
     .as('webSizeOnly');
 
+/** FL-887: how many items came in through the link (`shared_link_upload`, kept out of `DB`). */
+const withUploadCount = () =>
+  sql<number>`(select count(*)::int from shared_link_upload where shared_link_upload."linkId" = "shared_link"."id")`.as(
+    'uploadCount',
+  );
+
+/**
+ * FL-887: the upload log, typed on its own. ponytail: kept out of `DB`, because one more table there takes the
+ * server over TypeScript's union limit (TS2590).
+ */
+type SharedLinkUploadDB = Pick<DB, 'asset'> & { shared_link_upload: SharedLinkUploadTable };
+
+export type SharedLinkUpload = { assetId: string; uploaderName: string | null; createdAt: Date; type: AssetType };
+
 const withSharedLinkAlbum = (eb: ExpressionBuilder<DB, 'shared_link'>) => {
   return eb
     .selectFrom('album')
@@ -158,6 +173,7 @@ export class SharedLinkRepository {
       )
       .select(withSharedLinkOwner)
       .select(withWebSizeOnly)
+      .select(withUploadCount)
       .leftJoinLateral(
         (eb) =>
           withSharedLinkAlbum(eb)
@@ -233,6 +249,7 @@ export class SharedLinkRepository {
         .selectAll('shared_link')
         .select((eb) => jsonArrayFrom(withSharedAssets(eb, options).limit(COVER_ASSETS)).as('assets'))
         .select(withWebSizeOnly)
+        .select(withUploadCount)
         // What a card shows of the link without loading its contents: how much it shares, and an album's cover items
         // (the cover its owner chose, then the newest).
         .select((eb) =>
@@ -312,6 +329,9 @@ export class SharedLinkRepository {
         'shared_link.allowUpload',
         'shared_link.allowDownload',
         'shared_link.password',
+        'shared_link.uploadOnly',
+        'shared_link.askUploaderName',
+        'shared_link.uploadLimit',
         withWebSizeOnly(eb),
         jsonObjectFrom(
           eb
@@ -388,6 +408,54 @@ export class SharedLinkRepository {
       .where('shared_link.password', '=', legacy)
       .executeTakeFirst();
     return Number(result.numUpdatedRows) > 0;
+  }
+
+  /** FL-887: how many items came in through the link, for its item limit. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async countUploads(linkId: string): Promise<number> {
+    const { count } = await this.uploadDb()
+      .selectFrom('shared_link_upload')
+      .select(sql<number>`count(*)::int`.as('count'))
+      .where('shared_link_upload.linkId', '=', linkId)
+      .executeTakeFirstOrThrow();
+    return count;
+  }
+
+  /** FL-887: records an item added through the link; an item already recorded keeps its first entry. */
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, DummyValue.STRING] })
+  async recordUpload(linkId: string, assetId: string, uploaderName: string | null): Promise<void> {
+    await this.uploadDb()
+      .insertInto('shared_link_upload')
+      .values({ linkId, assetId, uploaderName })
+      .onConflict((oc) => oc.columns(['linkId', 'assetId']).doNothing())
+      .execute();
+  }
+
+  /**
+   * FL-887: the link's upload log, newest first. Items in the Trash, and those a Locked rule moved into the owner's
+   * Locked folder, drop out, as they do from the album.
+   */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  getUploads(linkId: string): Promise<SharedLinkUpload[]> {
+    return this.uploadDb()
+      .selectFrom('shared_link_upload')
+      .innerJoin('asset', 'asset.id', 'shared_link_upload.assetId')
+      .select([
+        'shared_link_upload.assetId',
+        'shared_link_upload.uploaderName',
+        'shared_link_upload.createdAt',
+        'asset.type',
+      ])
+      .where('shared_link_upload.linkId', '=', linkId)
+      .where('asset.deletedAt', 'is', null)
+      .where(isNotLocked('asset'))
+      .orderBy('shared_link_upload.createdAt', 'desc')
+      .orderBy('shared_link_upload.assetId')
+      .execute() as Promise<SharedLinkUpload[]>;
+  }
+
+  private uploadDb() {
+    return this.db as unknown as Kysely<SharedLinkUploadDB>;
   }
 
   async remove(id: string): Promise<void> {

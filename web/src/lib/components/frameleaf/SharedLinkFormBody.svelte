@@ -85,6 +85,7 @@
     compact = false,
     created = $bindable(),
     saving = $bindable(false),
+    uploadOnly = $bindable(false),
     onSaved,
   }: {
     /** The form starts afresh from `link` (or empty) each time this turns true. */
@@ -107,6 +108,8 @@
     /** The link just created: the "Link ready" step shows while it is set. */
     created?: SharedLinkResponseDto;
     saving?: boolean;
+    /** FL-887: the link only takes uploads (album links); the surface names its title and button after it. */
+    uploadOnly?: boolean;
     /** Called when an existing link has been saved. */
     onSaved?: () => void;
   } = $props();
@@ -192,6 +195,26 @@
     defaultDays ? (PRESETS.find((item) => item.ms === defaultDays * DAY)?.id ?? 'custom') : undefined,
   );
   let customAt = $state('');
+  /*
+   * FL-887: an upload-only link's own choices (mock screen 6): when it ends, whether it asks for the visitor's
+   * name, and how many items it takes.
+   */
+  const UPLOAD_ENDS = [
+    { id: '1', days: 1, label: () => $t('frameleaf_upload_link.ends_1_day') },
+    { id: '7', days: 7, label: () => $t('frameleaf_upload_link.ends_1_week') },
+    { id: '30', days: 30, label: () => $t('frameleaf_upload_link.ends_1_month') },
+    { id: 'date', days: 0, label: () => $t('frameleaf_upload_link.ends_date') },
+  ];
+  const UPLOAD_LIMITS = [50, 200, 500];
+  let uploadEnds = $state('7');
+  let uploadEndDate = $state('');
+  let askUploaderName = $state(true);
+  let uploadLimit = $state('200');
+  const uploadLimitChoices = $derived(
+    link?.uploadLimit && !UPLOAD_LIMITS.includes(link.uploadLimit)
+      ? [...UPLOAD_LIMITS, link.uploadLimit].toSorted((a, b) => a - b)
+      : UPLOAD_LIMITS,
+  );
   let error = $state('');
   let showQr = $state(false);
   let copyStatus = $state('');
@@ -285,6 +308,11 @@
     webSizeOnly = !!link?.webSizeOnly;
     allowUpload = link ? link.allowUpload : false;
     showMetadata = link ? link.showMetadata : false;
+    uploadOnly = !!link?.uploadOnly;
+    uploadEnds = link?.uploadOnly ? 'date' : '7';
+    uploadEndDate = link?.uploadOnly && link.expiresAt ? toLocalInputValue(link.expiresAt).slice(0, 10) : '';
+    askUploaderName = link ? !!link.askUploaderName : true;
+    uploadLimit = link ? (link.uploadLimit ? String(link.uploadLimit) : 'none') : '200';
     // FL-922: a new link starts on the person's default expiry, else the server's.
     preset = link ? (link.expiresAt ? 'custom' : 'never') : (defaultPreset ?? 'never');
     customAt = link?.expiresAt
@@ -337,6 +365,16 @@
     const found = PRESETS.find((item) => item.id === preset);
     return found?.ms ? new Date(Date.now() + found.ms).toISOString() : null;
   };
+  /** FL-887: when an upload-only link ends: a number of days from now, or the end of the day picked. */
+  const uploadExpiryFromNow = () => {
+    if (uploadEnds === 'date') {
+      const at = uploadEndDate ? new Date(`${uploadEndDate}T23:59:59`) : undefined;
+      return at && Number.isFinite(at.getTime()) ? at.toISOString() : null;
+    }
+    const days = UPLOAD_ENDS.find((item) => item.id === uploadEnds)?.days ?? 7;
+    return new Date(Date.now() + days * DAY).toISOString();
+  };
+
   /** For the preview. Saving counts a preset from the moment of saving, however long the form sat open. */
   const expiresAt = $derived.by(expiryFromNow);
 
@@ -362,13 +400,17 @@
   /* ---- AL-25: the preview aside (SharedLinkForm.jsx:137-171, 486-505) ---- */
   const hasPassword = $derived(editing ? (removePassword ? false : password ? true : !!link?.password) : !!password);
   const previewBadges = $derived(
-    sharedLinkBadges({
-      expiresAt,
-      password: hasPassword ? 'set' : null,
-      allowDownload,
-      allowUpload,
-      showMetadata,
-    }),
+    sharedLinkBadges(
+      uploadOnly
+        ? {
+            expiresAt: uploadExpiryFromNow(),
+            password: null,
+            allowDownload: false,
+            allowUpload: true,
+            showMetadata: false,
+          }
+        : { expiresAt, password: hasPassword ? 'set' : null, allowDownload, allowUpload, showMetadata },
+    ),
   );
   const badgeIcons: Record<SharedLinkBadgeId, string> = {
     expired: mdiClockOutline,
@@ -467,8 +509,45 @@
     error = $t('frameleaf_sharing.slug_taken');
   };
 
+  async function submitUploadOnly() {
+    const savedExpiry = uploadExpiryFromNow();
+    if (!savedExpiry || (!editing && Date.parse(savedExpiry) <= Date.now())) {
+      error = $t('frameleaf_upload_link.invalid_date');
+      return;
+    }
+    const options = {
+      uploadOnly: true,
+      askUploaderName,
+      uploadLimit: uploadLimit === 'none' ? null : Number(uploadLimit),
+      allowUpload: true,
+      allowDownload: false,
+      showMetadata: false,
+      expiresAt: savedExpiry,
+    };
+    saving = true;
+    error = '';
+    try {
+      if (editing && link) {
+        if (await handleUpdateSharedLink(link, options, { onSlugTaken })) {
+          onSaved?.();
+        }
+      } else {
+        const saved = await handleCreateSharedLink({ type, albumId, ...options }, { onSlugTaken });
+        if (saved) {
+          created = saved;
+        }
+      }
+    } finally {
+      saving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (uploadOnly) {
+      await submitUploadOnly();
+      return;
+    }
     if (availability === 'invalid' || availability === 'taken') {
       error = slugMessage;
       return;
@@ -533,11 +612,29 @@
 
 {#if created}
   <div class="slf-created fl-reveal">
-    <p>
-      {created.password
-        ? $t('frameleaf_sharing.link_ready_body_password', { values: { name: created.description || name } })
-        : $t('frameleaf_sharing.link_ready_body', { values: { name: created.description || name } })}
-    </p>
+    {#if created.uploadOnly}
+      <p>{$t('frameleaf_upload_link.created_lead')}</p>
+      {#if created.expiresAt}
+        <p class="slf-muted">
+          {created.uploadLimit
+            ? $t('frameleaf_upload_link.created_ends', {
+                values: {
+                  ends: formatDateTime(created.expiresAt, { dateStyle: 'full' }, $locale),
+                  count: created.uploadLimit,
+                },
+              })
+            : $t('frameleaf_upload_link.created_ends_no_limit', {
+                values: { ends: formatDateTime(created.expiresAt, { dateStyle: 'full' }, $locale) },
+              })}
+        </p>
+      {/if}
+    {:else}
+      <p>
+        {created.password
+          ? $t('frameleaf_sharing.link_ready_body_password', { values: { name: created.description || name } })
+          : $t('frameleaf_sharing.link_ready_body', { values: { name: created.description || name } })}
+      </p>
+    {/if}
     <label>
       {$t('frameleaf_sharing.link_address')}
       <input
@@ -599,195 +696,283 @@
 
   <div class="slf-grid" class:is-compact={compact}>
     <form id={formId} class="slf-fields" aria-busy={saving} onsubmit={submit} novalidate>
-      <label>
-        {$t('description')}
-        <input
-          bind:value={description}
-          maxlength="500"
-          data-initial-focus
-          placeholder={$t('frameleaf_sharing.description_placeholder')}
-        />
-      </label>
+      {#if type === SharedLinkType.Album}
+        <div class="slf-toggles">
+          <div class="slf-toggle">
+            <span>
+              <strong>{$t('frameleaf_upload_link.upload_only')}</strong>
+              <small id="{ids}-upload-only-hint">{$t('frameleaf_upload_link.upload_only_description')}</small>
+            </span>
+            <span class="slf-toggle-control">
+              <Toggle
+                label={$t('frameleaf_upload_link.upload_only')}
+                bind:checked={uploadOnly}
+                onLabel={$t('enabled')}
+                offLabel={$t('disabled')}
+                describedBy="{ids}-upload-only-hint"
+              />
+            </span>
+          </div>
+        </div>
+      {/if}
 
-      <div class="slf-field">
-        <label for="{ids}-password">{$t('password')}</label>
-        <div class="slf-password">
-          <input
-            id="{ids}-password"
-            type={showPassword ? 'text' : 'password'}
-            autocomplete="new-password"
-            bind:value={password}
-            maxlength="120"
-            disabled={removePassword}
-            aria-describedby="{ids}-password-hint"
-            placeholder={editing && link?.password && !removePassword
-              ? $t('frameleaf_sharing.password_set_hint')
-              : $t('frameleaf_sharing.password_placeholder')}
-          />
-          <button
-            type="button"
-            class="icon fl-control"
-            aria-pressed={showPassword}
-            aria-label={showPassword ? $t('hide_password') : $t('show_password')}
-            title={showPassword ? $t('hide_password') : $t('show_password')}
-            onclick={() => (showPassword = !showPassword)}
+      {#if uploadOnly}
+        <p class="slf-lead">{$t('frameleaf_upload_link.create_lead', { values: { album: name } })}</p>
+
+        <fieldset class="slf-upload-ends">
+          <legend>{$t('frameleaf_upload_link.ends')}</legend>
+          <div class="slf-segments" role="radiogroup" aria-describedby="{ids}-upload-ends-hint">
+            {#each UPLOAD_ENDS as item (item.id)}
+              <label class="slf-segment" class:is-selected={uploadEnds === item.id}>
+                <input type="radio" name="{ids}-upload-ends" value={item.id} bind:group={uploadEnds} />
+                {item.label()}
+              </label>
+            {/each}
+          </div>
+          {#if uploadEnds === 'date'}
+            <label>
+              {$t('frameleaf_upload_link.end_date')}
+              <input
+                type="date"
+                bind:value={uploadEndDate}
+                min={toLocalInputValue(new Date().toISOString()).slice(0, 10)}
+              />
+            </label>
+          {/if}
+          <small id="{ids}-upload-ends-hint">{$t('frameleaf_upload_link.ends_help')}</small>
+        </fieldset>
+
+        <div class="slf-toggles">
+          <div class="slf-toggle">
+            <span>
+              <strong>{$t('frameleaf_upload_link.ask_name')}</strong>
+              <small id="{ids}-ask-name-hint">{$t('frameleaf_upload_link.ask_name_help')}</small>
+            </span>
+            <span class="slf-toggle-control">
+              <Toggle
+                label={$t('frameleaf_upload_link.ask_name')}
+                bind:checked={askUploaderName}
+                onLabel={$t('enabled')}
+                offLabel={$t('disabled')}
+                describedBy="{ids}-ask-name-hint"
+              />
+            </span>
+          </div>
+        </div>
+
+        <div class="slf-field">
+          <label for="{ids}-upload-limit">{$t('frameleaf_upload_link.limit')}</label>
+          <select
+            id="{ids}-upload-limit"
+            class="slf-limit"
+            bind:value={uploadLimit}
+            aria-describedby="{ids}-upload-limit-hint"
           >
-            <Icon icon={showPassword ? mdiEyeOffOutline : mdiEyeOutline} size="18" />
-          </button>
+            <option value="none">{$t('frameleaf_upload_link.limit_none')}</option>
+            {#each uploadLimitChoices as count (count)}
+              <option value={String(count)}>{$t('frameleaf_upload_link.limit_items', { values: { count } })}</option>
+            {/each}
+          </select>
+          <small id="{ids}-upload-limit-hint">{$t('frameleaf_upload_link.limit_help')}</small>
         </div>
-        {#if editing && link?.password}
-          <label class="slf-inline">
-            <input type="checkbox" bind:checked={removePassword} />
-            {$t('frameleaf_sharing.remove_password')}
-          </label>
-        {/if}
-        <small id="{ids}-password-hint">{$t('frameleaf_sharing.password_hint')}</small>
-      </div>
 
-      <div class="slf-field">
-        <label for="{ids}-slug">{$t('frameleaf_sharing.custom_address')}</label>
-        <div class="slf-slug">
-          <span aria-hidden="true">/s/</span>
-          <input
-            id="{ids}-slug"
-            value={slug}
-            maxlength="48"
-            spellcheck="false"
-            autocapitalize="off"
-            placeholder={$t('frameleaf_sharing.slug_placeholder')}
-            aria-describedby="{ids}-slug-hint"
-            aria-invalid={availability === 'invalid' || availability === 'taken'}
-            oninput={(event) => {
-              slug = typingSlug(event.currentTarget.value);
-              event.currentTarget.value = slug;
-            }}
-            onblur={() => (slug = normalizeSlug(slug))}
-          />
-        </div>
-        <small id="{ids}-slug-hint" class="slf-slug-status" data-status={availability} role="status">
-          {slugMessage}
-        </small>
-        {#if editing && link && (slug.trim() || null) !== (link.slug || null)}
-          <p class="slf-warning" role="status">
-            <Icon icon={mdiAlertOutline} size="16" aria-hidden={true} />
-            {$t('frameleaf_sharing.slug_change_warning')}
+        {#if error}
+          <p class="slf-error" role="alert">
+            <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
+            {error}
           </p>
         {/if}
-      </div>
+      {:else}
+        <label>
+          {$t('description')}
+          <input
+            bind:value={description}
+            maxlength="500"
+            data-initial-focus
+            placeholder={$t('frameleaf_sharing.description_placeholder')}
+          />
+        </label>
 
-      <!--
+        <div class="slf-field">
+          <label for="{ids}-password">{$t('password')}</label>
+          <div class="slf-password">
+            <input
+              id="{ids}-password"
+              type={showPassword ? 'text' : 'password'}
+              autocomplete="new-password"
+              bind:value={password}
+              maxlength="120"
+              disabled={removePassword}
+              aria-describedby="{ids}-password-hint"
+              placeholder={editing && link?.password && !removePassword
+                ? $t('frameleaf_sharing.password_set_hint')
+                : $t('frameleaf_sharing.password_placeholder')}
+            />
+            <button
+              type="button"
+              class="icon fl-control"
+              aria-pressed={showPassword}
+              aria-label={showPassword ? $t('hide_password') : $t('show_password')}
+              title={showPassword ? $t('hide_password') : $t('show_password')}
+              onclick={() => (showPassword = !showPassword)}
+            >
+              <Icon icon={showPassword ? mdiEyeOffOutline : mdiEyeOutline} size="18" />
+            </button>
+          </div>
+          {#if editing && link?.password}
+            <label class="slf-inline">
+              <input type="checkbox" bind:checked={removePassword} />
+              {$t('frameleaf_sharing.remove_password')}
+            </label>
+          {/if}
+          <small id="{ids}-password-hint">{$t('frameleaf_sharing.password_hint')}</small>
+        </div>
+
+        <div class="slf-field">
+          <label for="{ids}-slug">{$t('frameleaf_sharing.custom_address')}</label>
+          <div class="slf-slug">
+            <span aria-hidden="true">/s/</span>
+            <input
+              id="{ids}-slug"
+              value={slug}
+              maxlength="48"
+              spellcheck="false"
+              autocapitalize="off"
+              placeholder={$t('frameleaf_sharing.slug_placeholder')}
+              aria-describedby="{ids}-slug-hint"
+              aria-invalid={availability === 'invalid' || availability === 'taken'}
+              oninput={(event) => {
+                slug = typingSlug(event.currentTarget.value);
+                event.currentTarget.value = slug;
+              }}
+              onblur={() => (slug = normalizeSlug(slug))}
+            />
+          </div>
+          <small id="{ids}-slug-hint" class="slf-slug-status" data-status={availability} role="status">
+            {slugMessage}
+          </small>
+          {#if editing && link && (slug.trim() || null) !== (link.slug || null)}
+            <p class="slf-warning" role="status">
+              <Icon icon={mdiAlertOutline} size="16" aria-hidden={true} />
+              {$t('frameleaf_sharing.slug_change_warning')}
+            </p>
+          {/if}
+        </div>
+
+        <!--
         One bordered group of rows, each with the app's own switch (Toggle), which also says its
         state in words. Metadata first: downloads depend on it, so the switch that unlocks them
         comes before them.
       -->
-      <div class="slf-toggles">
-        <div class="slf-toggle">
-          <span>
-            <strong>{$t('show_metadata')}</strong>
-            <small id="{ids}-metadata-hint">{$t('frameleaf_sharing.show_metadata_description')}</small>
-          </span>
-          <span class="slf-toggle-control">
-            <Toggle
-              label={$t('show_metadata')}
-              bind:checked={showMetadata}
-              onLabel={$t('enabled')}
-              offLabel={$t('disabled')}
-              describedBy="{ids}-metadata-hint"
-            />
-          </span>
-        </div>
-        <div class="slf-toggle slf-dependent" class:is-off={!showMetadata}>
-          <span>
-            <strong>{$t('frameleaf_sharing.allow_download')}</strong>
-            <small id="{ids}-download-hint">
-              {showMetadata
-                ? $t('frameleaf_sharing.allow_download_description')
-                : $t('frameleaf_sharing.download_needs_metadata')}
-            </small>
-          </span>
-          <span class="slf-toggle-control">
-            <Toggle
-              label={$t('frameleaf_sharing.allow_download')}
-              bind:checked={allowDownload}
-              onLabel={$t('enabled')}
-              offLabel={$t('disabled')}
-              disabled={!showMetadata}
-              describedBy="{ids}-download-hint"
-            />
-          </span>
-        </div>
-        {#if allowDownload}
+        <div class="slf-toggles">
           <div class="slf-toggle">
             <span>
-              <strong>{$t('frameleaf_sharing.web_size_only')}</strong>
-              <small id="{ids}-web-size-hint">{$t('frameleaf_sharing.web_size_only_description')}</small>
+              <strong>{$t('show_metadata')}</strong>
+              <small id="{ids}-metadata-hint">{$t('frameleaf_sharing.show_metadata_description')}</small>
             </span>
             <span class="slf-toggle-control">
               <Toggle
-                label={$t('frameleaf_sharing.web_size_only')}
-                bind:checked={webSizeOnly}
+                label={$t('show_metadata')}
+                bind:checked={showMetadata}
                 onLabel={$t('enabled')}
                 offLabel={$t('disabled')}
-                describedBy="{ids}-web-size-hint"
+                describedBy="{ids}-metadata-hint"
               />
             </span>
           </div>
-        {/if}
-        <div class="slf-toggle">
-          <span>
-            <strong>{$t('frameleaf_sharing.allow_upload')}</strong>
-            <small id="{ids}-upload-hint">{$t('frameleaf_sharing.allow_upload_description')}</small>
-          </span>
-          <span class="slf-toggle-control">
-            <Toggle
-              label={$t('frameleaf_sharing.allow_upload')}
-              bind:checked={allowUpload}
-              onLabel={$t('enabled')}
-              offLabel={$t('disabled')}
-              describedBy="{ids}-upload-hint"
-            />
-          </span>
+          <div class="slf-toggle slf-dependent" class:is-off={!showMetadata}>
+            <span>
+              <strong>{$t('frameleaf_sharing.allow_download')}</strong>
+              <small id="{ids}-download-hint">
+                {showMetadata
+                  ? $t('frameleaf_sharing.allow_download_description')
+                  : $t('frameleaf_sharing.download_needs_metadata')}
+              </small>
+            </span>
+            <span class="slf-toggle-control">
+              <Toggle
+                label={$t('frameleaf_sharing.allow_download')}
+                bind:checked={allowDownload}
+                onLabel={$t('enabled')}
+                offLabel={$t('disabled')}
+                disabled={!showMetadata}
+                describedBy="{ids}-download-hint"
+              />
+            </span>
+          </div>
+          {#if allowDownload}
+            <div class="slf-toggle">
+              <span>
+                <strong>{$t('frameleaf_sharing.web_size_only')}</strong>
+                <small id="{ids}-web-size-hint">{$t('frameleaf_sharing.web_size_only_description')}</small>
+              </span>
+              <span class="slf-toggle-control">
+                <Toggle
+                  label={$t('frameleaf_sharing.web_size_only')}
+                  bind:checked={webSizeOnly}
+                  onLabel={$t('enabled')}
+                  offLabel={$t('disabled')}
+                  describedBy="{ids}-web-size-hint"
+                />
+              </span>
+            </div>
+          {/if}
+          <div class="slf-toggle">
+            <span>
+              <strong>{$t('frameleaf_sharing.allow_upload')}</strong>
+              <small id="{ids}-upload-hint">{$t('frameleaf_sharing.allow_upload_description')}</small>
+            </span>
+            <span class="slf-toggle-control">
+              <Toggle
+                label={$t('frameleaf_sharing.allow_upload')}
+                bind:checked={allowUpload}
+                onLabel={$t('enabled')}
+                offLabel={$t('disabled')}
+                describedBy="{ids}-upload-hint"
+              />
+            </span>
+          </div>
         </div>
-      </div>
 
-      <div class="slf-expiry">
-        <label>
-          {$t('frameleaf_sharing.expires')}
-          <select bind:value={preset}>
-            {#each PRESETS as item (item.id)}
-              <option value={item.id}>{presetLabel(item)}</option>
-            {/each}
-            <option value="custom">{$t('frameleaf_sharing.custom_expiry')}</option>
-          </select>
-        </label>
-        {#if preset === 'custom'}
+        <div class="slf-expiry">
           <label>
-            {$t('frameleaf_sharing.expiry_date_time')}
-            <input type="datetime-local" bind:value={customAt} min={toLocalInputValue(new Date().toISOString())} />
+            {$t('frameleaf_sharing.expires')}
+            <select bind:value={preset}>
+              {#each PRESETS as item (item.id)}
+                <option value={item.id}>{presetLabel(item)}</option>
+              {/each}
+              <option value="custom">{$t('frameleaf_sharing.custom_expiry')}</option>
+            </select>
           </label>
-        {/if}
-      </div>
-      <small>{expiryHint}</small>
-
-      {#if error}
-        <p class="slf-error" role="alert">
-          <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
-          {error}
-        </p>
-      {/if}
-
-      {#if editing && link}
-        <div class="slf-qr">
-          <QrCode
-            value={asUrl(link)}
-            label={$t('view_qr_code')}
-            copyLabel={$t('copy_link')}
-            downloadLabel={$t('download')}
-            errorLabel={$t('frameleaf_sharing.qr_error')}
-            fileName={link.slug || undefined}
-            showActions={true}
-          />
+          {#if preset === 'custom'}
+            <label>
+              {$t('frameleaf_sharing.expiry_date_time')}
+              <input type="datetime-local" bind:value={customAt} min={toLocalInputValue(new Date().toISOString())} />
+            </label>
+          {/if}
         </div>
+        <small>{expiryHint}</small>
+
+        {#if error}
+          <p class="slf-error" role="alert">
+            <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
+            {error}
+          </p>
+        {/if}
+
+        {#if editing && link}
+          <div class="slf-qr">
+            <QrCode
+              value={asUrl(link)}
+              label={$t('view_qr_code')}
+              copyLabel={$t('copy_link')}
+              downloadLabel={$t('download')}
+              errorLabel={$t('frameleaf_sharing.qr_error')}
+              fileName={link.slug || undefined}
+              showActions={true}
+            />
+          </div>
+        {/if}
       {/if}
     </form>
 
@@ -828,6 +1013,54 @@
 {/if}
 
 <style>
+  /* FL-887: the upload-only link's choices (mock screen 6), with the mock's generous spacing. */
+  .slf-lead {
+    color: var(--fl-muted);
+    line-height: 1.6;
+  }
+  .slf-upload-ends {
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-3);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .slf-upload-ends legend {
+    margin-bottom: var(--fl-space-3);
+    font-weight: 560;
+  }
+  .slf-segments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-1);
+    background: var(--fl-raised);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+  }
+  .slf-segment {
+    position: relative;
+    padding: var(--fl-space-2) var(--fl-space-4);
+    border-radius: var(--fl-radius-control);
+    cursor: pointer;
+  }
+  .slf-segment input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .slf-segment.is-selected {
+    background: var(--fl-panel);
+    font-weight: 600;
+  }
+  .slf-segment:focus-within {
+    outline: 2px solid var(--fl-accent);
+  }
+  .slf-limit {
+    max-width: 16rem;
+  }
+
   /* The form beside its preview (sharing.css:303-308); one column under 1000px (sharing.css:1275-1281). */
   .slf-grid {
     display: grid;

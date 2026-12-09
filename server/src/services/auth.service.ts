@@ -183,6 +183,8 @@ export type ValidateRequest = {
     sharedLinkRoute: boolean;
     /** Only the landing challenge and password login may skip the shared-link unlock cookie. */
     sharedLinkPassword?: boolean;
+    /** FL-887: the route accepts an upload-only link (its landing page, password and the upload itself). */
+    sharedLinkUploadOnly?: boolean;
     adminRoute: boolean;
     /** `false` explicitly means no permission is required, which otherwise defaults to `all` */
     permission?: Permission | false;
@@ -1193,6 +1195,12 @@ export class AuthService extends BaseService {
     if (authDto.sharedLink && !sharedLinkRoute) {
       this.logger.warn(`Denied access to non-shared route: ${uri}`);
       throw new ForbiddenException('Forbidden');
+    }
+
+    // FL-887: an upload-only link reaches only the routes that take uploads, so nothing in its album can be read
+    if (authDto.sharedLink?.uploadOnly && !metadata.sharedLinkUploadOnly) {
+      this.logger.debug(`Denied an upload-only link access to ${uri}`);
+      throw new ForbiddenException('This link only takes uploads');
     }
 
     if (authDto.sharedLink && metadata.sharedLinkPassword !== false) {

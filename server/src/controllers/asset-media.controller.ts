@@ -87,7 +87,7 @@ export class AssetMediaController {
   }
 
   @Post()
-  @Authenticated({ permission: Permission.AssetUpload, sharedLink: true })
+  @Authenticated({ permission: Permission.AssetUpload, sharedLink: true, uploadOnlyLink: true })
   @UseInterceptors(AssetUploadInterceptor, FileUploadInterceptor)
   @ApiConsumes('multipart/form-data')
   @ApiHeader({

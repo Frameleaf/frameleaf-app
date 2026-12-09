@@ -74,6 +74,10 @@ const authSharedLinkFactory = (sharedLink: Partial<AuthSharedLink> = {}) => {
     allowUpload,
     allowDownload,
     password,
+    // FL-887: only a link that sets them carries the upload-only options, as the auth query loads them
+    ...(sharedLink.uploadOnly !== undefined && { uploadOnly: sharedLink.uploadOnly }),
+    ...(sharedLink.askUploaderName !== undefined && { askUploaderName: sharedLink.askUploaderName }),
+    ...(sharedLink.uploadLimit !== undefined && { uploadLimit: sharedLink.uploadLimit }),
   };
 };
 

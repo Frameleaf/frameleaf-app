@@ -1,9 +1,21 @@
 import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { randomBytes } from 'node:crypto';
+import { controllers } from 'src/controllers/index.js';
 import { AssetIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { SHARED_LINK_PASSWORD_MASK, mapSharedLink } from 'src/dtos/shared-link.dto.js';
-import { AssetFileType, AssetType, CacheControl, SharedLinkType, UserMetadataKey } from 'src/enum.js';
+import {
+  AssetFileType,
+  AssetType,
+  CacheControl,
+  MetadataKey,
+  Permission,
+  SharedLinkType,
+  UserMetadataKey,
+} from 'src/enum.js';
+import { AuthService } from 'src/services/auth.service.js';
 import { SharedLinkService } from 'src/services/shared-link.service.js';
+import { checkAccess } from 'src/utils/access.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { SharedLinkFactory } from 'test/factories/shared-link.factory.js';
@@ -1199,6 +1211,199 @@ describe(SharedLinkService.name, () => {
 
       expect(withPassword.password).toBe(SHARED_LINK_PASSWORD_MASK);
       expect(without.password).toBeNull();
+    });
+  });
+  describe('upload-only links (FL-887)', () => {
+    const uploadOnlyAuth = () =>
+      factory.auth({ sharedLink: { uploadOnly: true, allowUpload: true, allowDownload: false, albumId: newUuid() } });
+
+    const uploadOnlyLink = () => {
+      const link = SharedLinkFactory.from({ type: SharedLinkType.Album, allowDownload: false, allowUpload: true })
+        .owner({ name: 'Taylor' })
+        .album({ albumName: 'Grandpa’s 80th' }, (album) => album.asset({}, withExif))
+        .build();
+      return { ...getForSharedLink(link), uploadOnly: true, askUploaderName: true, uploadLimit: 200, uploadCount: 47 };
+    };
+
+    it('sends a visitor the album name and the owner name, and nothing of what is in the album', async () => {
+      const link = uploadOnlyLink();
+      expect(link.album?.assets.length).toBeGreaterThan(0);
+      mocks.sharedLink.get.mockResolvedValue(link);
+
+      const response = await sut.getMine(uploadOnlyAuth(), []);
+
+      expect(response).toMatchObject({
+        uploadOnly: true,
+        askUploaderName: true,
+        uploadLimit: 200,
+        albumName: 'Grandpa’s 80th',
+        owner: { name: 'Taylor' },
+        assets: [],
+        assetCount: 0,
+        coverAssetIds: [],
+      });
+      expect(response.album).toBeUndefined();
+      const sent = JSON.stringify(response);
+      for (const asset of link.album?.assets ?? []) {
+        expect(sent).not.toContain(asset.id);
+      }
+      expect(sent).not.toContain(link.album!.id);
+    });
+
+    it('keeps the album and its items for the owner', async () => {
+      const link = uploadOnlyLink();
+      mocks.sharedLink.get.mockResolvedValue(link);
+      const response = await sut.get(authStub.user1, link.id);
+      expect(response.album?.id).toBe(link.album!.id);
+      expect(response).toMatchObject({ uploadOnly: true, uploadCount: 47 });
+    });
+
+    it('gives a link preview no picture or count from the album', async () => {
+      const link = uploadOnlyLink();
+      mocks.sharedLink.get.mockResolvedValue(link);
+      const tags = await sut.getMetadataTags(uploadOnlyAuth(), 'https://photos.example.com');
+      expect(tags).toEqual({
+        title: 'Grandpa’s 80th',
+        description: 'Add your photos and videos',
+        imageUrl: 'https://photos.example.com/feature-panel.png',
+      });
+    });
+
+    it('makes an upload-only link that takes uploads and hands nothing out', async () => {
+      const album = AlbumFactory.create();
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
+      mocks.sharedLink.create.mockResolvedValue(uploadOnlyLink());
+      mocks.sharedLink.getAll.mockResolvedValue([]);
+
+      await sut.create(authStub.admin, {
+        type: SharedLinkType.Album,
+        albumId: album.id,
+        uploadOnly: true,
+        askUploaderName: true,
+        uploadLimit: 50,
+        allowDownload: true,
+        showMetadata: true,
+      });
+
+      expect(mocks.sharedLink.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          uploadOnly: true,
+          askUploaderName: true,
+          uploadLimit: 50,
+          allowUpload: true,
+          allowDownload: false,
+          showExif: false,
+        }),
+      );
+    });
+
+    it('refuses to make a link to chosen items upload-only', async () => {
+      const link = SharedLinkFactory.create();
+      mocks.sharedLink.get.mockResolvedValue(getForSharedLink(link));
+      await expect(sut.update(authStub.user1, link.id, { uploadOnly: true })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(mocks.sharedLink.update).not.toHaveBeenCalled();
+    });
+
+    it("lists the link's upload log for its owner only", async () => {
+      const link = uploadOnlyLink();
+      const uploads = [{ assetId: newUuid(), uploaderName: 'Ruth', createdAt: new Date(), type: AssetType.Image }];
+      mocks.sharedLink.get.mockResolvedValue(link);
+      mocks.sharedLink.getUploads.mockResolvedValue(uploads);
+
+      await expect(sut.getUploads(authStub.user1, link.id)).resolves.toEqual(uploads);
+      expect(mocks.sharedLink.get).toHaveBeenCalledWith(authStub.user1.user.id, link.id);
+      expect(mocks.sharedLink.getUploads).toHaveBeenCalledWith(link.id);
+
+      mocks.sharedLink.get.mockResolvedValue(undefined);
+      await expect(sut.getUploads(factory.auth(), link.id)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    describe('every read permission is refused at the access layer', () => {
+      const allowed = new Set<Permission>([Permission.AssetUpload, Permission.AlbumAssetCreate]);
+      const reads = Object.values(Permission).filter((permission) => !allowed.has(permission));
+
+      it.each(reads)('%s', async (permission) => {
+        const ids = new Set([newUuid()]);
+        // even were the repository to say yes, nothing is granted
+        mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(ids);
+        mocks.access.album.checkSharedLinkAccess.mockResolvedValue(ids);
+
+        await expect(checkAccess(mocks.access as never, { auth: uploadOnlyAuth(), permission, ids })).resolves.toEqual(
+          new Set(),
+        );
+        expect(mocks.access.asset.checkSharedLinkAccess).not.toHaveBeenCalled();
+        expect(mocks.access.album.checkSharedLinkAccess).not.toHaveBeenCalled();
+      });
+
+      it('still lets the visitor add to the album', async () => {
+        const auth = uploadOnlyAuth();
+        const albumId = auth.sharedLink!.albumId!;
+        mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set([albumId]));
+        await expect(
+          checkAccess(mocks.access as never, { auth, permission: Permission.AssetUpload, ids: [auth.user.id] }),
+        ).resolves.toEqual(new Set([auth.user.id]));
+        await expect(
+          checkAccess(mocks.access as never, { auth, permission: Permission.AlbumAssetCreate, ids: [albumId] }),
+        ).resolves.toEqual(new Set([albumId]));
+      });
+    });
+
+    describe('every shared-link route but the upload page refuses the link', () => {
+      type Route = {
+        name: string;
+        options: { sharedLink?: boolean; uploadOnlyLink?: boolean; permission?: Permission };
+      };
+      const routes: Route[] = controllers.flatMap((controller) =>
+        Object.getOwnPropertyNames(controller.prototype)
+          .filter((method) => method !== 'constructor')
+          .map((method) => ({
+            name: `${controller.name}.${method}`,
+            options: new Reflector().get(MetadataKey.AuthRoute, controller.prototype[method]) ?? {},
+          })),
+      );
+      const sharedLinkRoutes = routes.filter(({ options }) => options.sharedLink);
+      const readRoutes = sharedLinkRoutes.filter(({ options }) => !options.uploadOnlyLink);
+
+      it('allows exactly the landing page, its password and the upload', () => {
+        expect(
+          sharedLinkRoutes
+            .filter(({ options }) => options.uploadOnlyLink)
+            .map(({ name }) => name)
+            .toSorted(),
+        ).toEqual([
+          'AssetMediaController.uploadAsset',
+          'SharedLinkController.getMySharedLink',
+          'SharedLinkController.sharedLinkLogin',
+        ]);
+        expect(readRoutes.length).toBeGreaterThan(20);
+      });
+
+      // one service for every route: a fresh one each would build its mocks some two hundred times
+      let auth: AuthService;
+      beforeAll(() => {
+        const { sut, mocks } = newTestService(AuthService);
+        const visitor = uploadOnlyAuth();
+        mocks.sharedLink.getByKey.mockResolvedValue({ ...visitor.sharedLink!, user: visitor.user } as never);
+        auth = sut;
+      });
+
+      it.each(readRoutes.map(({ name, options }) => [name, options] as const))('%s', async (name, options) => {
+        await expect(
+          auth.authenticate({
+            headers: { 'x-immich-share-key': 'key' },
+            queryParams: {},
+            metadata: {
+              adminRoute: false,
+              sharedLinkRoute: true,
+              sharedLinkUploadOnly: !!options.uploadOnlyLink,
+              permission: options.permission,
+              uri: name,
+            },
+          }),
+        ).rejects.toThrow(new ForbiddenException('This link only takes uploads'));
+      });
     });
   });
 });

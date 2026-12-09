@@ -21,7 +21,15 @@ import { oauthIssuer } from 'src/utils/oauth-issuer.js';
 import { getUserAgentDetails } from 'src/utils/request.js';
 
 type AdminRoute = { admin?: true };
-type SharedLinkRoute = { sharedLink: true; sharedLinkPassword?: false };
+type SharedLinkRoute = {
+  sharedLink: true;
+  sharedLinkPassword?: false;
+  /**
+   * FL-887: an upload-only link may use this route. Every other shared-link route refuses such a link, so nothing
+   * in its album can be read through it, whatever a route returns.
+   */
+  uploadOnlyLink?: true;
+};
 type AuthorizedRoute = {
   connect?: true;
   permission?: Permission | false;
@@ -209,6 +217,7 @@ export class AuthGuard implements CanActivate {
         adminRoute,
         sharedLinkRoute,
         sharedLinkPassword,
+        sharedLinkUploadOnly: (options as { uploadOnlyLink?: true }).uploadOnlyLink === true,
         permission,
         uri: request.path,
         ...((options as { connect?: true }).connect && {

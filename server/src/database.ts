@@ -227,6 +227,10 @@ export type AuthSharedLink = {
   password: string | null;
   /** FL-826: downloads through the link are web size only (`shared_link_option`; absent is off). */
   webSizeOnly?: boolean;
+  /** FL-887: the link only takes uploads; no read through it returns anything (absent is off). */
+  uploadOnly?: boolean;
+  askUploaderName?: boolean;
+  uploadLimit?: number | null;
 };
 
 export type SharedLink = {
@@ -252,6 +256,11 @@ export type SharedLink = {
   coverAssets?: { id: string }[];
   /** FL-826: downloads through the link are web size only (`shared_link_option`; absent is off). */
   webSizeOnly?: boolean;
+  /** FL-887: upload-only links (absent is off) and how many items came in through the link. */
+  uploadOnly?: boolean;
+  askUploaderName?: boolean;
+  uploadLimit?: number | null;
+  uploadCount?: number;
 };
 
 export type Album = Selectable<AlbumTable> & {
