@@ -8,6 +8,7 @@
   import FeaturedPhotoDialog from '$lib/components/frameleaf/people/FeaturedPhotoDialog.svelte';
   import FixMatchPanel from '$lib/components/frameleaf/people/FixMatchPanel.svelte';
   import MergePeopleDialog from '$lib/components/frameleaf/people/MergePeopleDialog.svelte';
+  import PersonAccountLink from '$lib/components/frameleaf/people/PersonAccountLink.svelte';
   import PersonNameField from '$lib/components/frameleaf/people/PersonNameField.svelte';
   import { ageInYears, isUnnamedPerson, lifespan } from '$lib/frameleaf/people';
   import { toastUndo } from '$lib/frameleaf/toast';
@@ -276,6 +277,7 @@
           </span>
         {/if}
       </div>
+      <PersonAccountLink {person} {name} {onPersonChange} />
     </div>
     <div class="pd-actions" role="toolbar" aria-label={$t('frameleaf_people_person_actions', { values: { name } })}>
       <Button onclick={openMerge}>
