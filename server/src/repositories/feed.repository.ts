@@ -20,8 +20,11 @@ const FEED_SNAPSHOT_XID_AGE = 100_000_000;
 /** The unseen badge counts no further than this. */
 export const FEED_UNSEEN_LIMIT = 100;
 
-/** The last item shown, and the database snapshot (`pg_snapshot` text) the traversal's first page was read in. */
-export type FeedCursor = { createdAt: Date; id: string; snapshot: string };
+/**
+ * The last item shown, and the database snapshot (`pg_snapshot` text) the traversal's first page was read in;
+ * no snapshot when it was too long to carry, and later pages then page by time alone.
+ */
+export type FeedCursor = { createdAt: Date; id: string; snapshot?: string };
 
 export type FeedRow = {
   id: string;
