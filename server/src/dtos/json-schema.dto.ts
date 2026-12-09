@@ -12,6 +12,8 @@ export const JsonSchemaPropertySchema = z
     description: z.string().describe('Description'),
     default: z.any().optional().describe('Default value'),
     enum: z.array(z.string()).optional().describe('Valid choices for enum types'),
+    // FL-1971: what a person sees for each choice, so a stored value such as `append` reads "Add it after"
+    enumTitles: z.array(z.string()).optional().describe('The words shown for each choice, in the order of enum'),
     minimum: z.number().optional().describe('Minimum value for number types'),
     maximum: z.number().optional().describe('Maximum value for number types'),
     precision: z.number().default(1).optional().describe('Smallest interval (granularity) for number types'),
