@@ -1,7 +1,7 @@
 {
   "sourceCommit": "3fd1c559eecba6f09a70930306e15b887aec052b",
   "sourceHashes": {
-    "src/enum.ts": "5828f72885efdef4187484f76fdf40dae50df49d3b4af290f3bf23983ba51b2f",
+    "src/enum.ts": "d688464487c6d11c1fce528fb58880c1db745eb7f1fdcb1072a3f883b6a2f20b",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
     "src/library-import/state-schema.ts": "b4d13d8e68b85c68a14257f56062df1f4efdd7a929918f21af225fa6b4998408",
     "src/queue/schema.ts": "a7562b1877064164778469c46c67f4f16c284d7d2e91d27df0e137ff4f587401",
