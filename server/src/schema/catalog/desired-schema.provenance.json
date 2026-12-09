@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "b742626d17b5d931755218d221f712aa23668381",
+  "sourceCommit": "2793ca38ecc9d31714c2996c3a399c5e31c9a776",
   "sourceHashes": {
     "src/enum.ts": "21ed86e86386fabae97a9b99450b79b33166e3b91bd2a629c57d82d99626ba7c",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -224,6 +224,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "fece5e144db4ac2729a3e3ae775abd0eea35d1df7d05ef4b325710bf628f656e",
+  "dumpSha256": "bad46f99a6e4c89cd3b89b6e6cedb142429f60b45116f50414f6cbb3b9a01d1b",
   "rawMetadataSha256": "0f9549ba55dbdfd48ae1d1f981b936e63289cc1d9a0239ca6b24766c860f9a38"
 }

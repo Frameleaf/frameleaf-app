@@ -8461,7 +8461,7 @@ export type AssetReactionsResponseDto = {
 export type AssetReactionUpsertDto = {
     /** The album or space the item was seen in. Leave out for your own item or one shared with you directly. */
     albumId?: string;
-    /** One of the six reaction emoji */
+    /** One of the six reaction emoji: ❤️ 😂 😮 😢 👍 🎉 */
     emoji: string;
 };
 export type AssetRestorationEstimateDto = {
