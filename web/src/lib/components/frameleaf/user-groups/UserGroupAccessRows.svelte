@@ -20,7 +20,7 @@
     shareAlbumWithUserGroup,
     unshareAlbumWithUserGroup,
     type AlbumGroupResponseDto,
-    type AlbumUserRole,
+    type UserGroupRole,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiClockOutline, mdiClose } from '@mdi/js';
@@ -64,7 +64,7 @@
   };
 
   const changeRole = (select: HTMLSelectElement) => {
-    const role = select.value as AlbumUserRole;
+    const role = select.value as UserGroupRole;
     void run(
       () => shareAlbumWithUserGroup({ id: group.id, albumId, userGroupAlbumDto: { role } }),
       $t('user_group_share_role_changed', { values: { group: group.name, role: groupRoleLabel($t, role) } }),

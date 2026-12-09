@@ -21,7 +21,7 @@
   } from '$lib/components/frameleaf/user-groups/user-groups';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
-  import { AlbumUserRole, getMyUserGroups, shareAlbumWithUserGroup, type UserGroupResponseDto } from '@frameleaf/sdk';
+  import { UserGroupRole, getMyUserGroups, shareAlbumWithUserGroup, type UserGroupResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountMultiplePlusOutline, mdiCheckCircleOutline, mdiClose } from '@mdi/js';
   import { onMount } from 'svelte';
@@ -79,7 +79,7 @@
 
   const choose = (id: string) => {
     said = '';
-    chosen = [...chosen, { id, role: AlbumUserRole.Viewer }];
+    chosen = [...chosen, { id, role: UserGroupRole.Viewer }];
   };
   const unchoose = (id: string) => {
     chosen = chosen.filter((item) => item.id !== id);

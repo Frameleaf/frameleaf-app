@@ -1,4 +1,4 @@
-import { AlbumUserRole, type UserResponseDto } from '@frameleaf/sdk';
+import { AlbumUserRole, UserGroupRole, type UserResponseDto } from '@frameleaf/sdk';
 import type { MessageFormatter } from 'svelte-i18n';
 
 /**
@@ -35,7 +35,7 @@ export const groupColourName = (color?: string | null): GroupColour =>
   GROUP_COLOURS.find(([name]) => name === color?.toLowerCase())?.[0] ?? DEFAULT_GROUP_COLOUR;
 
 /** The mock's "Viewer" and "Contributor": a contributor is the album role `editor`. */
-export const GROUP_ROLES = [AlbumUserRole.Viewer, AlbumUserRole.Editor] as const;
+export const GROUP_ROLES = [UserGroupRole.Viewer, UserGroupRole.Editor] as const;
 export type GroupRole = (typeof GROUP_ROLES)[number];
 
 type Translate = MessageFormatter;
