@@ -53,6 +53,9 @@
   import HouseholdMemberRows from '$lib/components/frameleaf/households/HouseholdMemberRows.svelte';
   import HouseholdSharePicker from '$lib/components/frameleaf/households/HouseholdSharePicker.svelte';
   import { HouseholdShareState } from '$lib/components/frameleaf/households/household-share.svelte';
+  import UserGroupAccessRows from '$lib/components/frameleaf/user-groups/UserGroupAccessRows.svelte';
+  import UserGroupSharePicker from '$lib/components/frameleaf/user-groups/UserGroupSharePicker.svelte';
+  import type { GroupPerson } from '$lib/components/frameleaf/user-groups/user-groups';
 
   /**
    * Members, roles and public links for an album, a collection or a shared space (FL-53),
@@ -69,6 +72,11 @@
    * and press Invite. The owner sees two tabs (FL-1812, prototype `ShareDialog` `cl-tabs`): People,
    * and Link with the number of this album's public links, each with copy, edit and delete, next to
    * Create link. Anyone else sees the members only.
+   *
+   * FL-805: the owner can also share with a household group they are in ("Your groups", between the
+   * search and the people). Under "Who has access" each group sits after the owner with its role, and
+   * the people who came through it are listed under it with "via Family"; they are changed only through
+   * the group. People shared with directly keep their own rows.
    */
   interface Props {
     album: AlbumResponseDto;
@@ -159,6 +167,34 @@
       busy = false;
     }
   };
+  /* ---- FL-805: household groups the album is shared with ---- */
+  const sharedGroups = $derived(album.groups ?? []);
+  /** Who came through which group: the first group that lists them. */
+  const viaGroup = $derived.by(() => {
+    const result = new Map<string, string>();
+    for (const group of sharedGroups) {
+      for (const userId of group.userIds) {
+        if (!result.has(userId)) {
+          result.set(userId, group.id);
+        }
+      }
+    }
+    return result;
+  });
+  const owners = $derived(members.filter(({ role }) => role === AlbumUserRole.Owner));
+  const directMembers = $derived(
+    members.filter(({ role, user }) => role !== AlbumUserRole.Owner && !viaGroup.has(user.id)),
+  );
+  const directInvited = $derived(invited.filter(({ user }) => !viaGroup.has(user.id)));
+  const peopleVia = (groupId: string): GroupPerson[] => [
+    ...members
+      .filter(({ user, role }) => role !== AlbumUserRole.Owner && viaGroup.get(user.id) === groupId)
+      .map(({ user, role }) => ({ user, role })),
+    ...invited
+      .filter(({ user }) => viaGroup.get(user.id) === groupId)
+      .map(({ user, role }) => ({ user, role, pending: true })),
+  ];
+
   const memberIds = $derived(
     new Set([...album.albumUsers.map(({ user }) => user.id), ...invited.map(({ user }) => user.id)]),
   );
@@ -455,10 +491,22 @@
                   bind:this={inviteInput}
                   bind:value={query}
                   data-initial-focus
-                  placeholder={$t('frameleaf_album_share_invite_search')}
+                  placeholder={$t('user_group_share_search')}
                   disabled={busy}
                 />
               </label>
+              <!-- FL-805: "Your groups", only the groups the owner is in. -->
+              <UserGroupSharePicker
+                albumId={album.id}
+                isSpace={album.kind === AlbumKind.Space}
+                sharedGroupIds={sharedGroups.map(({ id }) => id)}
+                {query}
+                onChanged={async () => {
+                  await loadInvited();
+                  await reread();
+                }}
+              />
+              <h3 class="people-heading">{$t('user_group_share_people')}</h3>
               <ul
                 class="people"
                 role="listbox"
@@ -520,7 +568,10 @@
         <section aria-label={$t('frameleaf_album_share_access')}>
           <h3>{$t('frameleaf_album_share_access')}</h3>
           <ul class="members">
-            {#each members as member (member.user.id)}
+            {#each [...owners, ...directMembers] as member, index (member.user.id)}
+              {#if index === owners.length}
+                {@render groupRows()}
+              {/if}
               {@const self = member.user.id === currentUserId}
               <li>
                 <span class="avatar" aria-hidden="true"><UserAvatar user={member.user} size="md" /></span>
@@ -569,7 +620,10 @@
                 {/if}
               </li>
             {/each}
-            {#each invited as member (member.user.id)}
+            {#if directMembers.length === 0}
+              {@render groupRows()}
+            {/if}
+            {#each directInvited as member (member.user.id)}
               <li class="invited">
                 <span class="avatar" aria-hidden="true"><UserAvatar user={member.user} size="md" /></span>
                 <span class="who">
@@ -660,6 +714,23 @@
   </div>
 </Dialog>
 
+{#snippet groupRows()}
+  {#each sharedGroups as group (group.id)}
+    <UserGroupAccessRows
+      {group}
+      people={peopleVia(group.id)}
+      albumId={album.id}
+      isSpace={album.kind === AlbumKind.Space}
+      canManage={isOwner}
+      onSaid={(message) => toastManager.primary(message)}
+      onChanged={async () => {
+        await loadInvited();
+        await reread();
+      }}
+    />
+  {/each}
+{/snippet}
+
 <SharedLinkForm bind:open={linkFormOpen} target={linkTarget} />
 {#if editing.link}
   <SharedLinkForm bind:open={editing.open} link={editing.link} />
@@ -728,6 +799,9 @@
     gap: var(--fl-space-2);
     max-height: 16rem;
     overflow-y: auto;
+  }
+  .people-heading {
+    margin: var(--fl-space-2) 0 0;
   }
   .members li {
     display: flex;

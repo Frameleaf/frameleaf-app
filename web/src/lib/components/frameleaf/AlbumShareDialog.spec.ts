@@ -151,7 +151,7 @@ describe('AlbumShareDialog', () => {
 
     const list = await screen.findByRole('listbox', { name: 'People to invite' });
     expect(list.textContent).not.toContain('@example.com');
-    const search = screen.getByPlaceholderText('Search by name or email');
+    const search = screen.getByPlaceholderText('Search people and groups');
 
     // Part of an address narrows nothing down: it matches no one.
     await fireEvent.input(search, { target: { value: '@example' } });
@@ -222,5 +222,140 @@ describe('AlbumShareDialog', () => {
 
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.getByRole('region', { name: 'Who has access' })).toBeInTheDocument();
+  });
+
+  describe('household groups (FL-805)', () => {
+    const sam = userAdminFactory.build({ id: 'sam', name: 'Sam', email: 'sam@example.com' });
+    const familyId = '6f3b1a52-4b9d-4c1e-8a7f-2d5e9c0b1a11';
+    const grandparentsId = '7a4c2b63-5cae-4d2f-9b80-3e6fad1c2b22';
+    const myGroups = [
+      {
+        id: familyId,
+        name: 'Family',
+        color: 'green',
+        createdAt: '',
+        updatedAt: '',
+        members: [
+          { id: 'me', name: 'Me' },
+          { id: 'jamie', name: 'Jamie' },
+          { id: 'sam', name: 'Sam' },
+        ],
+      },
+      {
+        id: grandparentsId,
+        name: 'Grandparents',
+        color: 'orange',
+        createdAt: '',
+        updatedAt: '',
+        members: [{ id: 'me', name: 'Me' }],
+      },
+    ];
+
+    it('offers only my groups not yet sharing the album, each with its own role, and shares with the group', async () => {
+      sdkMock.getMyUserGroups.mockResolvedValue(myGroups);
+      sdkMock.shareAlbumWithUserGroup.mockResolvedValue(undefined as never);
+      sdkMock.getAllSharedLinks.mockResolvedValue([]);
+      const onChanged = vi.fn();
+      const album = albumFactory.build({
+        id: 'album-1',
+        albumUsers: [{ user: me, role: AlbumUserRole.Owner }],
+        groups: [
+          { id: grandparentsId, name: 'Grandparents', color: 'orange', role: AlbumUserRole.Viewer, userIds: [] },
+        ],
+      });
+      render(AlbumShareDialog, { album, open: true, onChanged, onLeave: vi.fn() });
+
+      expect(await screen.findByText('Only groups you belong to appear here.')).toBeInTheDocument();
+      // Grandparents already has the album, so only Family is offered
+      expect(screen.queryByRole('button', { name: /^Grandparents/ })).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: /^Family/ }));
+
+      const role = screen.getByRole('combobox', { name: 'Role for Family' });
+      expect(role).toHaveValue(AlbumUserRole.Viewer);
+      await fireEvent.change(role, { target: { value: AlbumUserRole.Editor } });
+      expect(screen.getByText('Can also add photos, comment and react.')).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Share with Family' }));
+
+      await waitFor(() =>
+        expect(sdkMock.shareAlbumWithUserGroup).toHaveBeenCalledWith({
+          id: familyId,
+          albumId: 'album-1',
+          userGroupAlbumDto: { role: AlbumUserRole.Editor },
+        }),
+      );
+      expect(await screen.findByText('Family can now see this album. 2 people were added.')).toBeInTheDocument();
+      expect(onChanged).toHaveBeenCalled();
+    });
+
+    it('narrows the groups with the search, and says when I am in none', async () => {
+      sdkMock.getMyUserGroups.mockResolvedValue(myGroups);
+      sdkMock.getAllSharedLinks.mockResolvedValue([]);
+      const album = albumFactory.build({ id: 'album-1', albumUsers: [{ user: me, role: AlbumUserRole.Owner }] });
+      const { unmount } = render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+
+      await screen.findByRole('button', { name: /^Family/ });
+      await fireEvent.input(screen.getByPlaceholderText('Search people and groups'), { target: { value: 'grand' } });
+      expect(screen.queryByRole('button', { name: /^Family/ })).toBeNull();
+      expect(screen.getByRole('button', { name: /^Grandparents/ })).toBeInTheDocument();
+      unmount();
+
+      sdkMock.getMyUserGroups.mockResolvedValue([]);
+      render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+      expect(
+        await screen.findByText('You aren’t in any groups. An administrator can add you to one in Settings, Users.'),
+      ).toBeInTheDocument();
+    });
+
+    it('lists a group under Who has access with the people who came through it “via Family”', async () => {
+      sdkMock.getMyUserGroups.mockResolvedValue(myGroups);
+      sdkMock.unshareAlbumWithUserGroup.mockResolvedValue(undefined as never);
+      sdkMock.getAllSharedLinks.mockResolvedValue([]);
+      const onChanged = vi.fn();
+      const album = albumFactory.build({
+        id: 'album-1',
+        albumUsers: [
+          { user: me, role: AlbumUserRole.Owner },
+          { user: jamie, role: AlbumUserRole.Editor },
+          { user: sam, role: AlbumUserRole.Viewer },
+        ],
+        groups: [{ id: familyId, name: 'Family', color: 'green', role: AlbumUserRole.Editor, userIds: ['jamie'] }],
+      });
+      render(AlbumShareDialog, { album, open: true, onChanged, onLeave: vi.fn() });
+
+      const access = within(await screen.findByRole('region', { name: 'Who has access' }));
+      expect(access.getByText('1 person · Jamie')).toBeInTheDocument();
+      expect(access.getByText('via Family')).toHaveAttribute(
+        'title',
+        'Has access because they’re in Family. Remove them from the group, or remove the group, to take it away.',
+      );
+      // Jamie is changed only through the group; Sam was shared with directly and keeps their own row
+      expect(access.queryByRole('button', { name: 'Remove Jamie' })).toBeNull();
+      expect(access.getByRole('button', { name: 'Remove Sam' })).toBeInTheDocument();
+      expect(access.getByRole('combobox', { name: 'Role for Family' })).toHaveValue(AlbumUserRole.Editor);
+
+      await fireEvent.click(access.getByRole('button', { name: 'Remove Family' }));
+      await waitFor(() =>
+        expect(sdkMock.unshareAlbumWithUserGroup).toHaveBeenCalledWith({ id: familyId, albumId: 'album-1' }),
+      );
+      await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    });
+
+    it('shows a member who is not the owner the groups and “via” tags, without any controls', async () => {
+      const album = albumFactory.build({
+        id: 'album-1',
+        albumUsers: [
+          { user: jamie, role: AlbumUserRole.Owner },
+          { user: me, role: AlbumUserRole.Viewer },
+        ],
+        groups: [{ id: familyId, name: 'Family', color: 'green', role: AlbumUserRole.Viewer, userIds: ['me'] }],
+      });
+      render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+
+      const access = within(await screen.findByRole('region', { name: 'Who has access' }));
+      expect(access.getByText('via Family')).toBeInTheDocument();
+      expect(access.queryByRole('button', { name: 'Remove Family' })).toBeNull();
+      expect(screen.queryByText('Your groups')).toBeNull();
+      expect(sdkMock.getMyUserGroups).not.toHaveBeenCalled();
+    });
   });
 });
