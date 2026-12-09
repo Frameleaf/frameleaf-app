@@ -222,41 +222,59 @@ describe('household groups (FL-777)', () => {
     expect((await roles()).get(owner.id)).toBe(AlbumUserRole.Owner);
   });
 
-  it('keeps a direct space invitation whichever of a concurrent group removal and direct share takes the lock first', async () => {
-    for (const shareFirst of [true, false]) {
-      const { repository, owner, album, group, members, invited } = await setup(AlbumKind.Space);
-      await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
-      await repository.reconcileGroupAccess(album.id, owner.id);
-      expect(await invited()).toContain(members[0]);
+  it.each([AlbumKind.Space, AlbumKind.Album])(
+    'keeps a direct share (%s) whichever of a concurrent group removal and direct share takes the lock first',
+    async (kind) => {
+      const space = kind === AlbumKind.Space;
+      for (const shareFirst of [true, false]) {
+        const { repository, owner, album, group, members, invited, roles } = await setup(kind);
+        await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+        await repository.reconcileGroupAccess(album.id, owner.id);
+        expect(space ? await invited() : (await roles()).keys().toArray()).toContain(members[0]);
 
-      const share = () =>
-        repository.shareDirectly({
-          albumId: album.id,
-          userId: members[0],
-          role: AlbumUserRole.Editor,
-          invitedById: owner.id,
-          space: true,
-        });
-      const remove = () => repository.reconcileGroupAccess(album.id, owner.id, group.id);
-      const [first, second] = shareFirst ? [share, remove] : [remove, share];
+        const share = () =>
+          repository.shareDirectly({
+            albumId: album.id,
+            userId: members[0],
+            role: AlbumUserRole.Editor,
+            invitedById: owner.id,
+            space,
+          });
+        const remove = () => repository.reconcileGroupAccess(album.id, owner.id, group.id);
+        const [first, second] = shareFirst ? [share, remove] : [remove, share];
 
-      // hold the album lock, queue one operation behind it, then the other: the lock goes to them in that order
-      const holder = await holdLock((tx) =>
-        tx.selectFrom('album').select('id').where('id', '=', album.id).forUpdate().execute(),
-      );
-      const firstRun = first();
-      await waitForQueuedBehind(holder.pid, 1);
-      const secondRun = second();
-      await waitForQueuedBehind(holder.pid, 2);
-      holder.release();
-      await Promise.all([holder.done, firstRun, secondRun]);
+        // hold the album lock, queue one operation behind it, then the other: the lock goes to them in that order
+        const holder = await holdLock((tx) =>
+          tx.selectFrom('album').select('id').where('id', '=', album.id).forUpdate().execute(),
+        );
+        const runs: Promise<unknown>[] = [];
+        try {
+          runs.push(first());
+          await waitForQueuedBehind(holder.pid, 1);
+          runs.push(second());
+          await waitForQueuedBehind(holder.pid, 2);
+        } finally {
+          holder.release();
+        }
+        await Promise.all([holder.done, ...runs]);
 
-      expect(await invited()).toEqual([members[0]]);
-      const invite = await repository.getInvite({ albumId: album.id, userId: members[0] });
-      expect(invite?.role).toBe(AlbumUserRole.Editor);
-      await expect(repository.getGroupSourcedUserIds(album.id)).resolves.toEqual([]);
-    }
-  });
+        if (space) {
+          expect(await invited()).toEqual([members[0]]);
+          const invite = await repository.getInvite({ albumId: album.id, userId: members[0] });
+          expect(invite?.role).toBe(AlbumUserRole.Editor);
+        } else {
+          expect(await invited()).toEqual([]);
+          expect(await roles()).toEqual(
+            new Map([
+              [owner.id, AlbumUserRole.Owner],
+              [members[0], AlbumUserRole.Editor],
+            ]),
+          );
+        }
+        await expect(repository.getGroupSourcedUserIds(album.id)).resolves.toEqual([]);
+      }
+    },
+  );
 
   it('deletes a group only once nothing is shared with it', async () => {
     const { repository, owner, album, group, roles } = await setup();
@@ -281,17 +299,23 @@ describe('household groups (FL-777)', () => {
       const holder = await holdLock((tx) =>
         tx.selectFrom('user_group').select('id').where('id', '=', group.id).forUpdate().execute(),
       );
-      const firstRun: Promise<unknown> = grantFirst ? grant() : remove();
-      await waitForQueuedBehind(holder.pid, 1);
-      const secondRun: Promise<unknown> = grantFirst
-        ? remove()
-        : grant()
-            .then(() => 'granted')
-            .catch(() => 'refused');
-      await waitForQueuedBehind(holder.pid, 2);
-      holder.release();
+      const runs: Promise<unknown>[] = [];
+      try {
+        runs.push(grantFirst ? grant() : remove());
+        await waitForQueuedBehind(holder.pid, 1);
+        runs.push(
+          grantFirst
+            ? remove()
+            : grant()
+                .then(() => 'granted')
+                .catch(() => 'refused'),
+        );
+        await waitForQueuedBehind(holder.pid, 2);
+      } finally {
+        holder.release();
+      }
       await holder.done;
-      const [firstResult, secondResult] = await Promise.all([firstRun, secondRun]);
+      const [firstResult, secondResult] = await Promise.all(runs);
 
       if (grantFirst) {
         // the grant committed first, so the delete sees it and refuses: the service reconciles it, then retries
