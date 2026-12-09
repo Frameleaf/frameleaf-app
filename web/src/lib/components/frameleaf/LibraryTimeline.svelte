@@ -214,6 +214,7 @@
   const thinScrubber = $derived(coarsePointer || maxMd);
   const isEmpty = $derived(timelineManager.isInitialized && timelineManager.months.length === 0);
   const selection = $derived(session.selection);
+  const selectionSet = $derived(session.selectionSet);
   // In picking mode the tiles show their checkboxes from the start, as the legacy grid did.
   const selecting = $derived(selection.length > 0 || (selectionMode && !singleSelect));
 
@@ -830,6 +831,27 @@
   const monthIds = (month: TimelineMonth) =>
     month.timelineDays.flatMap((day) => day.viewerAssets.map((viewerAsset) => viewerAsset.id));
 
+  const visibleMonths = $derived(timelineManager.months.filter((month) => month.isInOrNearViewport));
+
+  /** O(1) lookup of calendar month pages by `year-month`, plus all `toCheck` pages. */
+  const monthsByYearMonth = $derived.by(() => {
+    const map = new Map<string, TimelineMonth[]>();
+    const toCheck: TimelineMonth[] = [];
+    for (const page of timelineManager.months) {
+      if (page.toCheck) {
+        toCheck.push(page);
+      }
+      const key = `${page.yearMonth.year}-${page.yearMonth.month}`;
+      let list = map.get(key);
+      if (!list) {
+        list = [];
+        map.set(key, list);
+      }
+      list.push(page);
+    }
+    return { map, toCheck };
+  });
+
   /**
    * A month, year or "all" group: the months it covers, in display order. Prototype
    * `explore-timeline.mjs` `timelineGroups` keys a group by the capture month, year or "all"; the
@@ -844,21 +866,21 @@
         key: 'dates-to-check',
         title: day.groupTitle,
         day: day.day,
-        months: timelineManager.months.filter((page) => page.toCheck),
+        months: monthsByYearMonth.toCheck,
       };
     }
     const { year, month } = day.timelineMonth.yearMonth;
+    const candidates = monthsByYearMonth.map.get(`${year}-${month}`) ?? [];
+    // FL-936: the server counts a year or a decade under the day it is stored on, the 1st
+    const targetDay = groupDayAccuracy(day.day) ? 1 : day.day;
     return {
       key: `day-${year}-${month}-${day.day}`,
       title: day.groupTitle,
       day: day.day,
-      months: timelineManager.months.filter(
+      months: candidates.filter(
         (page) =>
-          page.yearMonth.year === year &&
-          page.yearMonth.month === month &&
-          (!page.calendarPage?.days ||
-            // FL-936: the server counts a year or a decade under the day it is stored on, the 1st
-            page.calendarPage.days.some((entry) => entry.day === (groupDayAccuracy(day.day) ? 1 : day.day))),
+          !page.toCheck &&
+          (!page.calendarPage?.days || page.calendarPage.days.some((entry) => entry.day === targetDay)),
       ),
     };
   };
@@ -932,10 +954,16 @@
    */
   const regionHosts = $derived.by(() => {
     const hosts = new Map<string, string>();
-    for (const group of displayGroups) {
-      const host = group.months.find((month) => month.isLoaded && month.isInOrNearViewport);
-      if (host) {
-        hosts.set(group.key, host.viewId);
+    if (effectiveGrouping === 'days') {
+      return hosts;
+    }
+    for (const month of visibleMonths) {
+      if (!month.isLoaded) {
+        continue;
+      }
+      const group = groupOf.get(month.viewId);
+      if (group && !hosts.has(group.key)) {
+        hosts.set(group.key, month.viewId);
       }
     }
     return hosts;
@@ -944,10 +972,13 @@
   /** The month each group's header is drawn before: the group's first month within reach. */
   const bandHosts = $derived.by(() => {
     const hosts = new Map<string, string>();
-    for (const group of displayGroups) {
-      const host = group.months.find((month) => month.isInOrNearViewport);
-      if (host) {
-        hosts.set(group.key, host.viewId);
+    if (effectiveGrouping === 'days') {
+      return hosts;
+    }
+    for (const month of visibleMonths) {
+      const group = groupOf.get(month.viewId);
+      if (group && !hosts.has(group.key)) {
+        hosts.set(group.key, month.viewId);
       }
     }
     return hosts;
@@ -963,7 +994,7 @@
 
   /** Months not loaded yet hold ids the timeline has not seen, so such a group is never "all" selected. */
   const displayGroupState = (group: DisplayGroup) => {
-    const state = groupSelectionState(groupIds(group), selection);
+    const state = groupSelectionState(groupIds(group), selectionSet);
     return state === 'all' && !selectedGroupIds.has(group.key) && group.months.some((month) => !month.isLoaded)
       ? 'some'
       : state;
@@ -1373,9 +1404,7 @@
       );
       return;
     }
-    const pages = timelineManager.months.filter(
-      ({ yearMonth }) => yearMonth.year === scrubberMonth.year && yearMonth.month === scrubberMonth.month,
-    );
+    const pages = monthsByYearMonth.map.get(`${scrubberMonth.year}-${scrubberMonth.month}`) ?? [];
     if (pages[0]) {
       scrollToSegmentPercentage(
         pages[0].top,
@@ -1387,7 +1416,7 @@
 
   /** The keyboard's month jump: the month's first row at the top of the timeline. */
   const onJump = ({ year, month }: { year: number; month: number }) => {
-    const target = timelineManager.months.find(({ yearMonth }) => yearMonth.year === year && yearMonth.month === month);
+    const target = monthsByYearMonth.map.get(`${year}-${month}`)?.[0];
     if (!target) {
       return;
     }
@@ -1442,6 +1471,18 @@
     });
   });
 
+  /** Cumulative heights of `scrubberMonths` for O(log M) lookup on scroll. */
+  const scrubberPrefix = $derived.by(() => {
+    const months = timelineManager.scrubberMonths;
+    const prefix = new Float64Array(months.length + 1);
+    let sum = 0;
+    for (let index = 0; index < months.length; index++) {
+      sum += months[index].height;
+      prefix[index + 1] = sum;
+    }
+    return prefix;
+  });
+
   // note: don't throttle or debounce - it causes flicker
   const handleScroll = () => {
     // A hidden grid (the viewer is open) reports a scroll to 0. Acting on it would load and lay out
@@ -1465,25 +1506,41 @@
       return;
     }
     timelineScrollPercent = 0;
-    let top = timelineManager.scrollTop;
+    const scrollTop = timelineManager.scrollTop;
     const maxScrollPercent = timelineManager.maxScrollPercent;
+    const leadInScaled = timelineManager.topSectionHeight * maxScrollPercent;
+    // a little wiggle room for subpixel resolution
+    if (scrollTop - leadInScaled < -1) {
+      viewportTopMonth = 'lead-in';
+      viewportTopMonthScrollPercent = Math.max(0, scrollTop / Math.max(1, leadInScaled));
+      return;
+    }
+
+    const bodyTop = scrollTop - leadInScaled;
     const months = timelineManager.scrubberMonths;
-    for (let index = -1; index <= months.length; index++) {
-      const segment: ViewportTopMonth = index === -1 ? 'lead-in' : index === months.length ? 'lead-out' : months[index];
-      const segmentHeight =
-        index === -1
-          ? timelineManager.topSectionHeight
-          : index === months.length
-            ? timelineManager.bottomSectionHeight
-            : months[index].height;
-      const next = top - segmentHeight * maxScrollPercent;
-      // a little wiggle room for subpixel resolution
-      if (next < -1) {
-        viewportTopMonth = segment;
-        viewportTopMonthScrollPercent = Math.max(0, top / Math.max(1, segmentHeight * maxScrollPercent));
-        break;
+    const prefix = scrubberPrefix;
+    // First month whose cumulative scaled bottom passes `bodyTop + 1` (matches `remaining - seg * maxScrollPercent < -1`).
+    let lo = 0;
+    let hi = months.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (prefix[mid + 1] * maxScrollPercent <= bodyTop + 1) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
       }
-      top = next;
+    }
+    if (lo < months.length) {
+      const remaining = bodyTop - prefix[lo] * maxScrollPercent;
+      viewportTopMonth = months[lo];
+      viewportTopMonthScrollPercent = Math.max(0, remaining / Math.max(1, months[lo].height * maxScrollPercent));
+      return;
+    }
+    const leadOutRemaining = bodyTop - prefix[months.length] * maxScrollPercent;
+    const leadOutScaled = timelineManager.bottomSectionHeight * maxScrollPercent;
+    if (leadOutRemaining - leadOutScaled < -1) {
+      viewportTopMonth = 'lead-out';
+      viewportTopMonthScrollPercent = Math.max(0, leadOutRemaining / Math.max(1, leadOutScaled));
     }
   };
 
@@ -1688,7 +1745,7 @@
           <div class="fl-timeline-top-end" bind:this={topEnd}></div>
         </div>
 
-        {#each timelineManager.months as month (month.viewId)}
+        {#each visibleMonths as month (month.viewId)}
           {@const group = groupOf.get(month.viewId)}
           <!--
           A month, year or "all" group's header comes first in the document, before its tiles, as
@@ -1765,7 +1822,7 @@
                   hosted={carried.tiles}
                   hostedWidth={month.flowContentWidth}
                   hostedHeight={month.flowContentHeight}
-                  {selection}
+                  {selectionSet}
                   {selecting}
                   {ratingFor}
                   {sensitiveFor}
@@ -1789,7 +1846,7 @@
               {#each filterIsInOrNearViewport(month.timelineDays) as timelineDay (timelineDay.day)}
                 <LibraryDayGroup
                   {timelineDay}
-                  {selection}
+                  {selectionSet}
                   {selecting}
                   {ratingFor}
                   {sensitiveFor}

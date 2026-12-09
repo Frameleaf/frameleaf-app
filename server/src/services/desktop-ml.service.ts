@@ -614,6 +614,7 @@ export class DesktopMlService {
       throw error;
     }
     let deferred = false;
+    let lastLiveCheck: number | undefined;
     try {
       while (true) {
         signal.throwIfAborted();
@@ -621,7 +622,12 @@ export class DesktopMlService {
         signal.throwIfAborted();
         if (!row || row.state === 'cancelled') throw new Error('desktop_inference_cancelled');
         if (row.state === 'failed') throw new Error('desktop_inference_failed');
-        if (canDefer && row.state === 'running') {
+        if (
+          canDefer &&
+          row.state === 'running' &&
+          (lastLiveCheck === undefined || performance.now() - lastLiveCheck >= 10_000)
+        ) {
+          lastLiveCheck = performance.now();
           const live = await this.repository.hasLiveAttempt(task.id);
           signal.throwIfAborted();
           if (!live) {

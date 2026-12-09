@@ -50,5 +50,53 @@ describe('native upload schema and ownership read boundary', () => {
     const insert = queries.find((query) => query.sql.startsWith('insert into "asset_upload_resource"'))!;
     expect(insert.parameters).toContain('pair-receiving');
     expect(insert.parameters.filter((value) => value === 10)).toHaveLength(2);
+    const ownerLock = queries.find((query) => query.sql.includes('from "user"'))!;
+    expect(ownerLock.sql).toContain('for key share');
+    expect(ownerLock.sql).not.toContain('for update');
+    expect(queries.some((query) => query.sql.includes('pg_advisory_xact_lock'))).toBe(true);
+  });
+
+  it('caches the schema readiness check once verified', async () => {
+    const { db, queries } = scriptedKysely((query) =>
+      query.sql.includes('to_regclass') ? { rows: [{ ready: true }] } : { rows: [] },
+    );
+    const repo = new AssetUploadResourceRepository(db);
+    await expect(repo.get('first', 'owner')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(repo.get('second', 'owner')).rejects.toBeInstanceOf(NotFoundException);
+    expect(queries.filter((query) => query.sql.includes('to_regclass'))).toHaveLength(1);
+  });
+
+  it('acquires the final owner lock strength upfront in lockedMany to avoid lock-upgrade deadlocks', async () => {
+    const ownerId = '11111111-1111-4111-8111-111111111111';
+    const resourceId = '22222222-2222-4222-8222-222222222222';
+    const run = async (state: string, publication?: string) => {
+      const { db, queries } = scriptedKysely((query) => {
+        if (query.sql.includes('to_regclass')) return { rows: [{ ready: true }] };
+        if (query.sql.includes('pg_try_advisory_xact_lock')) return { rows: [{ acquired: true }] };
+        if (query.sql.includes('from "asset_upload_resource"')) {
+          return {
+            rows: [
+              {
+                id: resourceId,
+                ownerId,
+                state,
+                expiresAt: new Date(Date.now() + 60_000),
+                metadata: publication ? { publication } : {},
+              },
+            ],
+          };
+        }
+        if (query.sql.includes('from "user"')) return { rows: [{ id: ownerId }] };
+        return { rows: [] };
+      });
+      await new AssetUploadResourceRepository(db).locked(resourceId, ownerId, async () => {});
+      return queries.find((query) => query.sql.includes('from "user"'))!.sql;
+    };
+
+    expect(await run('receiving', 'capture')).toContain('for update');
+    expect(await run('receiving', 'connect')).toContain('for update');
+    expect(await run('verified')).toContain('for no key update');
+    expect(await run('receiving', 'media-import')).toContain('for no key update');
+    expect(await run('receiving')).toContain('for key share');
   });
 });

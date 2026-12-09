@@ -94,7 +94,7 @@
   const isCurrentSession = authManager.captureSession();
   const isCurrentView = () => alive && isCurrentSession();
 
-  let people: PeopleListItemDto[] = $state(untrack(() => data.people.people));
+  let people: PeopleListItemDto[] = $state.raw(untrack(() => data.people.people));
   let nextPage: number | null = $state(untrack(() => (data.people.hasNextPage ? 2 : null)));
   const facesOff = $derived(!featureFlagsManager.value.facialRecognition);
   /** The server found nobody yet and still has photos of this account to look through. */
@@ -398,10 +398,9 @@
     refreshPersonCategories().catch(() => {});
 
     return websocketEvents.on('on_person_thumbnail', (personId: string) => {
-      for (const person of people) {
-        if (person.id === personId) {
-          person.updatedAt = new Date().toISOString();
-        }
+      if (people.some((person) => person.id === personId)) {
+        const updatedAt = new Date().toISOString();
+        people = people.map((person) => (person.id === personId ? { ...person, updatedAt } : person));
       }
     });
   });

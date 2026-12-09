@@ -3,8 +3,6 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { shortcuts } from '$lib/actions/shortcut';
-  import CommandPalette from '$lib/components/frameleaf/CommandPalette.svelte';
-  import SearchPalette from '$lib/components/frameleaf/SearchPalette.svelte';
   import type { DiscoveryFilterSection } from '$lib/components/discovery/query';
   import {
     buildCatalogueCommands,
@@ -14,7 +12,6 @@
     loadCommandCatalogue,
     type CommandCatalogue,
   } from '$lib/frameleaf/command-index';
-  import ShortcutsHelp from '$lib/components/frameleaf/ShortcutsHelp.svelte';
   import { buildCommandIndex, type CommandInput, type CommandItem } from '$lib/frameleaf/command-palette';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { isSettingsRoute } from '$lib/frameleaf/navigation';
@@ -350,23 +347,29 @@
 {/if}
 
 {#if showSearch}
-  <SearchPalette
-    query={currentQuery}
-    unsupported={currentContext.unsupported}
-    {commandIndex}
-    section={requestedSection ?? section}
-    onClose={closeAll}
-    onCommand={runCommand}
-    onOpenPalette={(text) => openPalette(text)}
-  />
+  {#await import('$lib/components/frameleaf/SearchPalette.svelte') then { default: SearchPalette }}
+    <SearchPalette
+      query={currentQuery}
+      unsupported={currentContext.unsupported}
+      {commandIndex}
+      section={requestedSection ?? section}
+      onClose={closeAll}
+      onCommand={runCommand}
+      onOpenPalette={(text) => openPalette(text)}
+    />
+  {/await}
 {/if}
 
 {#if paletteQuery !== null}
-  <CommandPalette index={paletteIndex} initialQuery={paletteQuery} onRun={runCommand} onClose={closeAll} />
+  {#await import('$lib/components/frameleaf/CommandPalette.svelte') then { default: CommandPalette }}
+    <CommandPalette index={paletteIndex} initialQuery={paletteQuery} onRun={runCommand} onClose={closeAll} />
+  {/await}
 {/if}
 
 {#if shortcutsOpen}
-  <ShortcutsHelp onClose={() => (shortcutsOpen = false)} />
+  {#await import('$lib/components/frameleaf/ShortcutsHelp.svelte') then { default: ShortcutsHelp }}
+    <ShortcutsHelp onClose={() => (shortcutsOpen = false)} />
+  {/await}
 {/if}
 
 <style>

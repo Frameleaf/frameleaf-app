@@ -6,6 +6,7 @@ import { assertDesktopResult } from 'src/utils/desktop-result.js';
 const grant = { deviceId: 'device', sessionId: 'session', authorizationEpoch: 2, credentialHash: Buffer.alloc(32, 7) };
 const auth = { authenticate: vi.fn(), renew: vi.fn() };
 const broker = {
+  hasPendingWork: vi.fn(),
   claim: vi.fn(),
   claimMany: vi.fn(),
   input: vi.fn(),
@@ -27,6 +28,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   warn.mockImplementation(() => {});
   auth.authenticate.mockResolvedValue(grant);
+  broker.hasPendingWork.mockResolvedValue(true);
   broker.attemptModelKey.mockResolvedValue('face:model');
   service = new DesktopWorkerService(auth as never, broker as never, sessions as never, broker as never);
 });
@@ -398,6 +400,20 @@ describe('a desktop that keeps failing a model', () => {
     broker.complete.mockResolvedValue(false);
     await service.complete('token', 'proof', 'attempt', '{"result":{}}');
     expect(broker.clearFailures).toHaveBeenCalledOnce();
+  });
+
+  it('skips locking claim retries while long-polling when lock-free check reports no pending work', async () => {
+    broker.claim.mockResolvedValue(undefined);
+    broker.hasPendingWork.mockResolvedValue(false);
+    const result = await service.claim(
+      'token',
+      'proof',
+      '{"modelKeys":["m"],"waitMs":1200}',
+      new AbortController().signal,
+    );
+    expect(result).toEqual({ task: null });
+    expect(broker.claim).toHaveBeenCalledTimes(1);
+    expect(broker.hasPendingWork).toHaveBeenCalledWith(['m']);
   });
 });
 

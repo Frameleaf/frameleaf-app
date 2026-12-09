@@ -65,7 +65,6 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
 import AssetAddToAlbumModal from '$lib/modals/AssetAddToAlbumModal.svelte';
-import ProfileImageCropperModal from '$lib/modals/ProfileImageCropperModal.svelte';
 import { Route } from '$lib/route';
 import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 import { downloadUrl, getAssetMediaUrl, getSharedLink, sleep } from '$lib/utils';
@@ -323,7 +322,10 @@ export const getAssetActions = (
     icon: mdiAccountCircleOutline,
     // Profile pictures are shown to every account, so only the owner's own photo may become one.
     $if: () => isOwner && asset.type === AssetTypeEnum.Image && asset.visibility !== AssetVisibility.Locked,
-    onAction: () => modalManager.show(ProfileImageCropperModal, { asset }),
+    onAction: async () => {
+      const { default: ProfileImageCropperModal } = await import('$lib/modals/ProfileImageCropperModal.svelte');
+      return modalManager.show(ProfileImageCropperModal, { asset });
+    },
   };
 
   const ViewInTimeline: ActionItem = {

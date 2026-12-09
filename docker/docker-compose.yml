@@ -93,13 +93,13 @@ services:
       POSTGRES_USER: ${DB_USERNAME}
       POSTGRES_DB: ${DB_DATABASE_NAME}
       POSTGRES_INITDB_ARGS: "--data-checksums"
-    # Background work writes a lot of WAL: compress it, checkpoint less often and give it room, so writes don't
-    # stall on slow disks. Frameleaf Manager sizes these to your machine.
-    command: ['postgres', '-c', 'wal_compression=zstd', '-c', 'checkpoint_timeout=15min', '-c', 'max_wal_size=2GB', '-c', 'wal_buffers=16MB', '-c', 'max_connections=200']
+    # Background work writes a lot of WAL and churns hot status/job tables: compress WAL, checkpoint less often,
+    # keep autovacuum ahead of dead tuples, and log long lock waits. Frameleaf Manager sizes these to your machine.
+    command: ['postgres', '-c', 'wal_compression=zstd', '-c', 'checkpoint_timeout=15min', '-c', 'checkpoint_completion_target=0.9', '-c', 'max_wal_size=4GB', '-c', 'wal_buffers=32MB', '-c', 'random_page_cost=1.1', '-c', 'effective_io_concurrency=200', '-c', 'autovacuum_naptime=15s', '-c', 'autovacuum_vacuum_cost_limit=1000', '-c', 'autovacuum_vacuum_cost_delay=2ms', '-c', 'log_lock_waits=on', '-c', 'max_connections=200']
     volumes:
       # Do not edit the next line. If you want to change the database storage location on your system, edit the value of DB_DATA_LOCATION in the .env file
       - ${DB_DATA_LOCATION}:/var/lib/postgresql
-    shm_size: 128mb
+    shm_size: 512mb
     restart: always
     healthcheck:
       # Over TCP: during first-boot initdb the temporary server answers only on the socket, which

@@ -86,7 +86,12 @@
     const byState = new Map<string, LandmarkCard[]>();
     for (const landmark of shownLandmarks) {
       const id = landmarkStateId(landmark);
-      byState.set(id, [...(byState.get(id) ?? []), landmark]);
+      let list = byState.get(id);
+      if (!list) {
+        list = [];
+        byState.set(id, list);
+      }
+      list.push(landmark);
     }
     return byState;
   });

@@ -71,7 +71,42 @@ def umeyama(src: NDArray[np.float32], dst: NDArray[np.float32]) -> NDArray[np.fl
     return np.hstack([scale * rotation, translation[:, None]], dtype=np.float32)
 
 
+_ALIGNED_CORNERS = np.array(
+    [[0.0, 0.0], [float(ALIGNED_SIZE), 0.0], [0.0, float(ALIGNED_SIZE)], [float(ALIGNED_SIZE), float(ALIGNED_SIZE)]],
+    dtype=np.float64,
+)
+_ALIGN_ROI_PAD = 2
+
+
 def align_face(image: NDArray[np.uint8], kps: NDArray[np.float32]) -> NDArray[np.float32]:
     matrix = umeyama(kps, ARCFACE_DST)
+    m64 = matrix.astype(np.float64)
+    linear = m64[:, :2]
+    det = float(linear[0, 0] * linear[1, 1] - linear[0, 1] * linear[1, 0])
+    if not np.isfinite(det) or abs(det) < 1e-12 or not np.all(np.isfinite(m64)):
+        # Integer interpolation amplifies subpixel landmark differences across backends.
+        return cv2.warpAffine(image.astype(np.float32), matrix, (ALIGNED_SIZE, ALIGNED_SIZE)).astype(
+            np.float32, copy=False
+        )
+    # Invert once (matching OpenCV's internal invertAffineTransform) and subtract the integer ROI origin
+    # so the cropped warp produces bit-identical subpixel coordinates to warping the full image.
+    inv = cv2.invertAffineTransform(m64)
+    src_corners = _ALIGNED_CORNERS @ inv[:, :2].T + inv[:, 2]
+    height, width = image.shape[:2]
+    x0 = max(0, int(np.floor(src_corners[:, 0].min())) - _ALIGN_ROI_PAD)
+    y0 = max(0, int(np.floor(src_corners[:, 1].min())) - _ALIGN_ROI_PAD)
+    x1 = min(width, int(np.ceil(src_corners[:, 0].max())) + _ALIGN_ROI_PAD + 1)
+    y1 = min(height, int(np.ceil(src_corners[:, 1].max())) + _ALIGN_ROI_PAD + 1)
+    if x0 >= x1 or y0 >= y1:
+        return np.zeros((ALIGNED_SIZE, ALIGNED_SIZE, *image.shape[2:]), dtype=np.float32)
+    roi = image[y0:y1, x0:x1]
+    inv_roi = inv.copy()
+    inv_roi[0, 2] -= x0
+    inv_roi[1, 2] -= y0
     # Integer interpolation amplifies subpixel landmark differences across backends.
-    return cv2.warpAffine(image.astype(np.float32), matrix, (ALIGNED_SIZE, ALIGNED_SIZE)).astype(np.float32, copy=False)
+    return cv2.warpAffine(
+        roi.astype(np.float32),
+        inv_roi,
+        (ALIGNED_SIZE, ALIGNED_SIZE),
+        flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+    ).astype(np.float32, copy=False)

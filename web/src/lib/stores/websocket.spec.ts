@@ -1,4 +1,5 @@
 import { get } from 'svelte/store';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import { websocketStore } from '$lib/stores/websocket';
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => void>());
@@ -33,5 +34,15 @@ describe('restart delivery acknowledgement', () => {
     const mode = { isMaintenanceMode: false };
     handlers.get('AppRestartV1')!(mode);
     expect(get(websocketStore.serverRestarting)).toEqual(mode);
+  });
+});
+
+describe('remote asset update routing', () => {
+  beforeEach(() => vi.mocked(eventManager.emit).mockClear());
+
+  it('routes on_asset_update through AssetRemoteUpdate instead of local AssetUpdate', () => {
+    const asset = { id: 'asset-1' };
+    handlers.get('on_asset_update')!(asset);
+    expect(eventManager.emit).toHaveBeenCalledExactlyOnceWith('AssetRemoteUpdate', asset);
   });
 });

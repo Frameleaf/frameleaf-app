@@ -11,8 +11,6 @@
   import PreviousAssetAction from '$lib/components/asset-viewer/actions/PreviousAssetAction.svelte';
   import AssetViewerNavBar from '$lib/components/asset-viewer/AssetViewerNavBar.svelte';
   import { preloadManager } from '$lib/components/asset-viewer/PreloadManager.svelte';
-  import QuickEditor from '$lib/components/frameleaf/editor/QuickEditor.svelte';
-  import FaceTagger from '$lib/components/frameleaf/FaceTagger.svelte';
   import ViewerFilmstrip from '$lib/components/frameleaf/ViewerFilmstrip.svelte';
   import ViewerFooter from '$lib/components/frameleaf/ViewerFooter.svelte';
   import ViewerLiveBadge from '$lib/components/frameleaf/ViewerLiveBadge.svelte';
@@ -107,7 +105,15 @@
   import SlideshowSettingsPanel from '$lib/components/frameleaf/SlideshowSettingsPanel.svelte';
   import SlideshowMemoriesOverlay from './SlideshowMemoriesOverlay.svelte';
   import SlideshowMetadataOverlay from './SlideshowMetadataOverlay.svelte';
-  import VideoViewer from './VideoWrapperViewer.svelte';
+
+  let videoViewerModule: Promise<typeof import('./VideoWrapperViewer.svelte')> | undefined;
+  const loadVideoViewer = () => (videoViewerModule ??= import('./VideoWrapperViewer.svelte'));
+
+  let quickEditorModule: Promise<typeof import('$lib/components/frameleaf/editor/QuickEditor.svelte')> | undefined;
+  const loadQuickEditor = () => (quickEditorModule ??= import('$lib/components/frameleaf/editor/QuickEditor.svelte'));
+
+  let faceTaggerModule: Promise<typeof import('$lib/components/frameleaf/FaceTagger.svelte')> | undefined;
+  const loadFaceTagger = () => (faceTaggerModule ??= import('$lib/components/frameleaf/FaceTagger.svelte'));
 
   export type AssetCursor = {
     current: AssetResponseDto;
@@ -1871,7 +1877,7 @@
 </script>
 
 <CommandPaletteDefaultProvider name={$t('assets')} actions={[Tag, TagPeople]} />
-<OnEvents {onAssetUpdate} {onAssetsUndoArchive} {onAssetsDelete} />
+<OnEvents {onAssetUpdate} onAssetRemoteUpdate={onAssetUpdate} {onAssetsUndoArchive} {onAssetsDelete} />
 
 <svelte:window
   onkeydowncapture={(event) => {
@@ -2020,52 +2026,58 @@
           onOpened={() => void reloadPartnerItem()}
         />
       {:else if viewerKind === 'StackVideoViewer'}
-        <VideoViewer
-          asset={previewStackedAsset!}
-          cacheKey={previewStackedAsset!.thumbhash}
-          projectionType={previewStackedAsset!.exifInfo?.projectionType}
-          loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
-          onPreviousAsset={() => navigateAsset('previous')}
-          onNextAsset={() => navigateAsset('next')}
-          onClose={closeViewer}
-          onVideoEnded={() => navigateAsset()}
-          onVideoStarted={handleVideoStarted}
-          playOriginalVideo={isPlayingOriginalVideo}
-          onPlayEncoded={() => setPlayOriginalVideo(false)}
-        />
+        {#await loadVideoViewer() then { default: VideoViewer }}
+          <VideoViewer
+            asset={previewStackedAsset!}
+            cacheKey={previewStackedAsset!.thumbhash}
+            projectionType={previewStackedAsset!.exifInfo?.projectionType}
+            loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
+            onPreviousAsset={() => navigateAsset('previous')}
+            onNextAsset={() => navigateAsset('next')}
+            onClose={closeViewer}
+            onVideoEnded={() => navigateAsset()}
+            onVideoStarted={handleVideoStarted}
+            playOriginalVideo={isPlayingOriginalVideo}
+            onPlayEncoded={() => setPlayOriginalVideo(false)}
+          />
+        {/await}
       {:else if viewerKind === 'LiveVideoViewer'}
-        <VideoViewer
-          {asset}
-          assetId={asset.livePhotoVideoId!}
-          cacheKey={asset.thumbhash}
-          projectionType={asset.exifInfo?.projectionType}
-          loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
-          onPreviousAsset={() => navigateAsset('previous')}
-          onNextAsset={() => navigateAsset('next')}
-          onVideoEnded={() => (assetViewerManager.isPlayingMotionPhoto = false)}
-          playOriginalVideo={isPlayingOriginalVideo}
-        />
+        {#await loadVideoViewer() then { default: VideoViewer }}
+          <VideoViewer
+            {asset}
+            assetId={asset.livePhotoVideoId!}
+            cacheKey={asset.thumbhash}
+            projectionType={asset.exifInfo?.projectionType}
+            loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
+            onPreviousAsset={() => navigateAsset('previous')}
+            onNextAsset={() => navigateAsset('next')}
+            onVideoEnded={() => (assetViewerManager.isPlayingMotionPhoto = false)}
+            playOriginalVideo={isPlayingOriginalVideo}
+          />
+        {/await}
       {:else if viewerKind === 'ImagePanaramaViewer'}
         <ImagePanoramaViewer {asset} />
       {:else if viewerKind === 'PhotoViewer'}
         <!-- On screen from the first frame: the opening zoom lands on its fitted box, and moving between items never blanks. -->
         <PhotoViewer cursor={{ ...cursor, current: asset }} {sharedLink} holdFullSize={holdPreview} />
       {:else if viewerKind === 'VideoViewer'}
-        <VideoViewer
-          {asset}
-          cacheKey={videoCacheKey}
-          projectionType={asset.exifInfo?.projectionType}
-          loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
-          extendedControls
-          zoomable={videoZoomable}
-          onPreviousAsset={() => navigateAsset('previous')}
-          onNextAsset={() => navigateAsset('next')}
-          onClose={closeViewer}
-          onVideoEnded={() => navigateAsset()}
-          onVideoStarted={handleVideoStarted}
-          playOriginalVideo={isPlayingOriginalVideo}
-          onPlayEncoded={() => setPlayOriginalVideo(false)}
-        />
+        {#await loadVideoViewer() then { default: VideoViewer }}
+          <VideoViewer
+            {asset}
+            cacheKey={videoCacheKey}
+            projectionType={asset.exifInfo?.projectionType}
+            loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
+            extendedControls
+            zoomable={videoZoomable}
+            onPreviousAsset={() => navigateAsset('previous')}
+            onNextAsset={() => navigateAsset('next')}
+            onClose={closeViewer}
+            onVideoEnded={() => navigateAsset()}
+            onVideoStarted={handleVideoStarted}
+            playOriginalVideo={isPlayingOriginalVideo}
+            onPlayEncoded={() => setPlayOriginalVideo(false)}
+          />
+        {/await}
       {/if}
 
       <!-- The neighbours, beside the photo while a swipe drags it. -->
@@ -2215,7 +2227,9 @@
   {#if assetViewerManager.isShowEditor && authManager.authenticated && !authManager.isSharedLink && asset.ownerId === authManager.user.id}
     <!-- The editor and the viewer crossfade into each other; leaving is the shorter of the two. -->
     <div in:motionFade={{ duration: DURATION.fade }} out:motionFade={{ duration: EXIT_DURATION.sheet }}>
-      <QuickEditor {asset} onClose={closeEditor} onRendered={refreshRenderedPhoto} onReopen={reopenEditor} />
+      {#await loadQuickEditor() then { default: QuickEditor }}
+        <QuickEditor {asset} onClose={closeEditor} onRendered={refreshRenderedPhoto} onReopen={reopenEditor} />
+      {/await}
     </div>
   {/if}
 
@@ -2254,12 +2268,14 @@
   <!-- FL-38: the face tagger is a modal dialog over the viewer (FaceTagger.jsx), for photos and videos alike. -->
   {#if assetViewerManager.isFaceEditMode}
     {#key asset.id}
-      <FaceTagger
-        {asset}
-        onClose={() => assetViewerManager.closeFaceEditMode()}
-        onSaved={refreshFaces}
-        onReopen={reopenFaceTagger}
-      />
+      {#await loadFaceTagger() then { default: FaceTagger }}
+        <FaceTagger
+          {asset}
+          onClose={() => assetViewerManager.closeFaceEditMode()}
+          onSaved={refreshFaces}
+          onReopen={reopenFaceTagger}
+        />
+      {/await}
     {/key}
   {/if}
 

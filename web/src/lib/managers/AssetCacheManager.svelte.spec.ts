@@ -1,7 +1,7 @@
 import { getAssetInfo, getAssetOcr, getFaces } from '@frameleaf/sdk';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
-import { assetCacheManager } from './AssetCacheManager.svelte';
+import { ASSET_CACHE_MAX_SIZE, assetCacheManager } from './AssetCacheManager.svelte';
 import { eventManager } from './event-manager.svelte';
 
 vi.mock('@frameleaf/sdk', async (original) => ({
@@ -28,16 +28,27 @@ const families = [
 ] as const;
 
 for (const family of families) {
-  it.each(['lock', 'account', 'asset update'] as const)(
+  it.each(['lock', 'account', 'asset update', 'remote asset update'] as const)(
     `${family.name} rejects a pending response and clears cached evidence on %s`,
     async (change) => {
       const invalidate = () => {
-        if (change === 'lock') {
-          eventManager.emit('SessionLocked');
-        } else if (change === 'account') {
-          eventManager.emit('AuthUserLoaded', userAdminFactory.build());
-        } else {
-          eventManager.emit('AssetUpdate', assetFactory.build({ id: 'private' }));
+        switch (change) {
+          case 'lock': {
+            eventManager.emit('SessionLocked');
+            break;
+          }
+          case 'account': {
+            eventManager.emit('AuthUserLoaded', userAdminFactory.build());
+            break;
+          }
+          case 'remote asset update': {
+            eventManager.emit('AssetRemoteUpdate', assetFactory.build({ id: 'private' }));
+            break;
+          }
+          case 'asset update': {
+            eventManager.emit('AssetUpdate', assetFactory.build({ id: 'private' }));
+            break;
+          }
         }
       };
       let resolve!: (value: unknown) => void;
@@ -72,4 +83,36 @@ it('lets a pending response resolve across a plain refresh', async () => {
   assetCacheManager.invalidate();
   resolve([]);
   await expect(pending).resolves.toEqual([]);
+});
+
+it('evicts the least-recently-used asset once the cache exceeds its bound', async () => {
+  vi.mocked(getAssetInfo).mockImplementation(async ({ id }) => assetFactory.build({ id }));
+
+  for (let i = 0; i < ASSET_CACHE_MAX_SIZE; i++) {
+    await assetCacheManager.getAsset({ id: `asset-${i}` });
+  }
+  // Touch asset-0 so it becomes the most recently used; asset-1 is now oldest.
+  await assetCacheManager.getAsset({ id: 'asset-0' });
+  expect(getAssetInfo).toHaveBeenCalledTimes(ASSET_CACHE_MAX_SIZE);
+
+  // Inserting one more evicts asset-1, not asset-0.
+  await assetCacheManager.getAsset({ id: 'asset-overflow' });
+  expect(getAssetInfo).toHaveBeenCalledTimes(ASSET_CACHE_MAX_SIZE + 1);
+
+  await assetCacheManager.getAsset({ id: 'asset-0' });
+  expect(getAssetInfo).toHaveBeenCalledTimes(ASSET_CACHE_MAX_SIZE + 1);
+
+  await assetCacheManager.getAsset({ id: 'asset-1' });
+  expect(getAssetInfo).toHaveBeenCalledTimes(ASSET_CACHE_MAX_SIZE + 2);
+});
+
+it('ignores invalidations for uncached assets without disturbing later fetches', async () => {
+  for (let i = 0; i < 500; i++) {
+    eventManager.emit('AssetRemoteUpdate', assetFactory.build({ id: `uncached-${i}` }));
+  }
+  const target = assetFactory.build({ id: 'uncached-42' });
+  vi.mocked(getAssetInfo).mockResolvedValueOnce(target);
+  await expect(assetCacheManager.getAsset({ id: 'uncached-42' })).resolves.toEqual(target);
+  await expect(assetCacheManager.getAsset({ id: 'uncached-42' })).resolves.toEqual(target);
+  expect(getAssetInfo).toHaveBeenCalledTimes(1);
 });

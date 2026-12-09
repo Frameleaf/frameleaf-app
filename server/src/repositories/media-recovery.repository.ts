@@ -32,6 +32,7 @@ import {
   WeeklyIdentityAdoptionContext,
   guardWeeklyIdentityAdoption,
   lockIdentityAdoptionMetadata,
+  weeklyIdentityAdoptionActive,
   weeklyIdentityAdoptionFence,
 } from 'src/repositories/icloud-weekly-adoption-authority.js';
 import { BUDDY_CAPTURE_LOCK, lockFilePath } from 'src/repositories/physical-file.repository.js';
@@ -326,7 +327,14 @@ export class MediaRecoveryRepository {
       async (trx) => {
         const editAuthority = new ICloudEditAuthorityRepository(trx);
         const editItem = await editAuthority.itemHint(trx, input.ownerId, 'icloud-sync', input.resourceId);
-        await this.lockAuthority(trx, input.ownerId, input.verified.sha256);
+        // Weekly identity adoption calls `guardWeeklyIdentityAdoption`, which takes `FOR UPDATE` on `"user"`;
+        // acquire that lock upfront when adoption is active so concurrent mapped reuses never deadlock upgrading.
+        await this.lockAuthority(
+          trx,
+          input.ownerId,
+          input.verified.sha256,
+          weeklyIdentityAdoptionActive() ? 'update' : 'key-share',
+        );
         const reuse = await this.identityReuseAuthority(input, trx as Transaction<DB>);
         if (reuse.required && (!input.weeklyReuse || !reuse.context)) {
           return { outcome: 'retry', reason: 'identity_adoption_unavailable' };
@@ -455,7 +463,7 @@ export class MediaRecoveryRepository {
         });
         if (!guarded || guarded.source.sourceAssetId !== item) return;
       }
-      await this.lockAuthority(trx, input.ownerId, input.verified.sha256);
+      await this.lockAuthority(trx, input.ownerId, input.verified.sha256, 'key-share');
       const resource = await this.lockResource(trx, input);
       if (!resource || ['committed', 'finalized'].includes(resource.status)) {
         return;
@@ -606,7 +614,12 @@ export class MediaRecoveryRepository {
         ) {
           return { outcome: 'retry', reason: 'scheduled_authority_changed' };
         }
-        await this.lockAuthority(trx, input.ownerId, input.verified.sha256);
+        await this.lockAuthority(
+          trx,
+          input.ownerId,
+          input.verified.sha256,
+          input.reservation.target.outcome === 'reused' ? 'key-share' : 'no-key-update',
+        );
         const resource = await this.lockResource(trx, input);
         const { target, promotedPath } = input.reservation;
         if (!resource) {
@@ -911,7 +924,8 @@ export class MediaRecoveryRepository {
   private contentMatchIds(ownerId: string, verified: Pick<VerifiedMedia, 'sha1' | 'sha256'>) {
     return sql`SELECT id FROM public.asset WHERE "ownerId" = ${ownerId}::uuid AND checksum IN (${verified.sha1}, ${verified.sha256})
           AND "checksumAlgorithm" IN (${ChecksumAlgorithm.sha1File}, ${ChecksumAlgorithm.sha256File})
-        UNION SELECT "assetId" FROM public.asset_checksum WHERE sha1 = ${verified.sha1} OR sha256 = ${verified.sha256}`;
+        UNION SELECT "assetId" FROM public.asset_checksum WHERE sha1 = ${verified.sha1}
+        UNION SELECT "assetId" FROM public.asset_checksum WHERE sha256 = ${verified.sha256}`;
   }
   /** Besides a lock, what hides an owner's asset from a session that is not unlocked: nsfw or suppression. */
   private async hiddenFilter(db: Kysely<DB>, ownerId: string) {
@@ -974,10 +988,18 @@ export class MediaRecoveryRepository {
     const row = rows[0];
     return row?.lockReason ?? (row?.hidden ? AssetLockReason.Marked : undefined);
   }
-  private async lockAuthority(trx: Kysely<DB>, ownerId: string, checksum: Buffer): Promise<void> {
+  private async lockAuthority(
+    trx: Kysely<DB>,
+    ownerId: string,
+    checksum: Buffer,
+    mode: 'key-share' | 'no-key-update' | 'update' = 'no-key-update',
+  ): Promise<void> {
     await sql`SELECT pg_advisory_xact_lock_shared(${BUDDY_CAPTURE_LOCK}::bigint)`.execute(trx);
     await this.lockPath(trx, `icloud-content:${ownerId}:${checksum.toString('hex')}`);
-    await trx.selectFrom('user').select('id').where('id', '=', ownerId).forUpdate().executeTakeFirstOrThrow();
+    const query = trx.selectFrom('user').select('id').where('id', '=', ownerId);
+    const locked =
+      mode === 'update' ? query.forUpdate() : mode === 'key-share' ? query.forKeyShare() : query.forNoKeyUpdate();
+    await locked.executeTakeFirstOrThrow();
   }
   private async lockResource(trx: Kysely<DB>, input: RecoveryAuthority): Promise<RecoveryResource | undefined> {
     if (

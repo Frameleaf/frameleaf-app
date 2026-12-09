@@ -160,10 +160,18 @@ export class DesktopWorkerService {
         ...(claim.inputBase64 !== undefined && { inputBase64: claim.inputBase64 }),
       });
       const deadline = performance.now() + request.waitMs;
+      let firstPass = true;
       do {
         signal.throwIfAborted();
-        const claims =
-          useBatch && typeof this.broker.claimMany === 'function'
+        // On subsequent long-poll iterations, skip taking worker/device locks while no task is waiting.
+        const maybeWork =
+          firstPass ||
+          typeof this.broker.hasPendingWork !== 'function' ||
+          (await this.broker.hasPendingWork(request.modelKeys));
+        firstPass = false;
+        const claims = !maybeWork
+          ? []
+          : useBatch && typeof this.broker.claimMany === 'function'
             ? await this.broker.claimMany(grant, request.modelKeys, {
                 slots: request.slots,
                 maxTasks,

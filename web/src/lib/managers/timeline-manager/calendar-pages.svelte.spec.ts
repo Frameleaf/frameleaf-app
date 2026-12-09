@@ -520,3 +520,25 @@ it.each([false, true])(
     }
   },
 );
+
+it('updates loaded on-screen calendar tiles in place on non-structural live updates without refreshing', async () => {
+  sdkMock.getTimeBuckets.mockResolvedValue(pages);
+  sdkMock.getTimeBucket.mockResolvedValue(toResponseDto(assets[0]));
+  const manager = new TimelineManager();
+  try {
+    await manager.updateOptions({});
+    await manager.loadTimelineMonth(manager.months[0].yearMonth, { cancelable: false });
+    const refresh = vi.spyOn(manager, 'refresh').mockResolvedValue();
+
+    manager.upsertAssetsFromLiveEvent([{ ...assets[0], isFavorite: !assets[0].isFavorite, rating: 5 }]);
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(manager.months[0].getFirstAsset()?.isFavorite).toBe(!assets[0].isFavorite);
+    expect(manager.months[0].getFirstAsset()?.rating).toBe(5);
+
+    manager.upsertAssetsFromLiveEvent([{ ...assets[0], originalFileName: 'renamed.jpg' }]);
+    expect(refresh).toHaveBeenCalledOnce();
+  } finally {
+    manager.destroy();
+  }
+});

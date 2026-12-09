@@ -5,26 +5,52 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 
 const defaultSerializer = <K>(params: K) => JSON.stringify(params);
 
+export const ASSET_CACHE_MAX_SIZE = 200;
+export const OCR_CACHE_MAX_SIZE = 100;
+export const FACE_CACHE_MAX_SIZE = 100;
+
 class AsyncCache<K, V> {
   #cache = new Map<string, V>();
   #pending = new Map<string, { promise: Promise<V> }>();
+  #inFlight = new Map<string, number>();
   #generation = 0;
   #cacheGeneration = 0;
   #keyGenerations = new Map<string, number>();
 
-  constructor(private fetcher: (params: K) => Promise<V>) {}
+  constructor(
+    private fetcher: (params: K) => Promise<V>,
+    private maxSize: number,
+  ) {}
+
+  #setCached(cacheKey: string, value: V) {
+    if (this.#cache.has(cacheKey)) {
+      this.#cache.delete(cacheKey);
+    }
+    this.#cache.set(cacheKey, value);
+    while (this.#cache.size > this.maxSize) {
+      const oldest = this.#cache.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.#cache.delete(oldest);
+    }
+  }
 
   async getOrFetch(params: K, updateCache: boolean): Promise<V> {
     const cacheKey = defaultSerializer(params);
 
     const cached = this.#cache.get(cacheKey);
-    if (cached) {
+    if (cached !== undefined) {
+      // Refresh LRU recency on hit.
+      this.#cache.delete(cacheKey);
+      this.#cache.set(cacheKey, cached);
       return cached;
     }
 
     const generation = this.#generation;
     const cacheGeneration = this.#cacheGeneration;
-    const keyGeneration = this.#keyGenerations.get(cacheKey);
+    const keyGeneration = this.#keyGenerations.get(cacheKey) ?? 0;
+    this.#inFlight.set(cacheKey, (this.#inFlight.get(cacheKey) ?? 0) + 1);
     let pending = this.#pending.get(cacheKey);
     try {
       if (!pending) {
@@ -32,28 +58,35 @@ class AsyncCache<K, V> {
         if (
           generation === this.#generation &&
           cacheGeneration === this.#cacheGeneration &&
-          keyGeneration === this.#keyGenerations.get(cacheKey)
+          keyGeneration === (this.#keyGenerations.get(cacheKey) ?? 0)
         ) {
           this.#pending.set(cacheKey, pending);
         }
       }
       const value = await pending.promise;
-      if (generation !== this.#generation || keyGeneration !== this.#keyGenerations.get(cacheKey)) {
+      if (generation !== this.#generation || keyGeneration !== (this.#keyGenerations.get(cacheKey) ?? 0)) {
         throw new DOMException('Asset cache invalidated', 'AbortError');
       }
       if (value && updateCache && cacheGeneration === this.#cacheGeneration) {
-        this.#cache.set(cacheKey, value);
+        this.#setCached(cacheKey, value);
       }
 
       return value;
     } catch (error) {
-      if (generation !== this.#generation || keyGeneration !== this.#keyGenerations.get(cacheKey)) {
+      if (generation !== this.#generation || keyGeneration !== (this.#keyGenerations.get(cacheKey) ?? 0)) {
         throw new DOMException('Asset cache invalidated', 'AbortError');
       }
       throw error;
     } finally {
       if (pending && this.#pending.get(cacheKey) === pending) {
         this.#pending.delete(cacheKey);
+      }
+      const remaining = (this.#inFlight.get(cacheKey) ?? 1) - 1;
+      if (remaining > 0) {
+        this.#inFlight.set(cacheKey, remaining);
+      } else {
+        this.#inFlight.delete(cacheKey);
+        this.#keyGenerations.delete(cacheKey);
       }
     }
   }
@@ -62,7 +95,9 @@ class AsyncCache<K, V> {
     const cacheKey = defaultSerializer(params);
     this.#cache.delete(cacheKey);
     this.#pending.delete(cacheKey);
-    this.#keyGenerations.set(cacheKey, (this.#keyGenerations.get(cacheKey) ?? 0) + 1);
+    if ((this.#inFlight.get(cacheKey) ?? 0) > 0) {
+      this.#keyGenerations.set(cacheKey, (this.#keyGenerations.get(cacheKey) ?? 0) + 1);
+    }
   }
 
   /** `revoke` also rejects fetches still in flight: their answers belong to the old access boundary. */
@@ -78,9 +113,9 @@ class AsyncCache<K, V> {
 }
 
 class AssetCacheManager {
-  #assetCache = new AsyncCache(getAssetInfo);
-  #ocrCache = new AsyncCache(getAssetOcr);
-  #faceCache = new AsyncCache(getFaces);
+  #assetCache = new AsyncCache(getAssetInfo, ASSET_CACHE_MAX_SIZE);
+  #ocrCache = new AsyncCache(getAssetOcr, OCR_CACHE_MAX_SIZE);
+  #faceCache = new AsyncCache(getFaces, FACE_CACHE_MAX_SIZE);
 
   constructor() {
     onLibraryAccessChange(() => this.revoke());
@@ -89,6 +124,9 @@ class AssetCacheManager {
         this.invalidateAsset(assetId);
       },
       AssetUpdate: (asset) => {
+        this.invalidateAsset(asset.id);
+      },
+      AssetRemoteUpdate: (asset) => {
         this.invalidateAsset(asset.id);
       },
     });

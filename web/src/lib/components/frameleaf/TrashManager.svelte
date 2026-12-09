@@ -156,7 +156,8 @@
       .filter(Boolean)
       .join(' '),
   );
-  const chosen = $derived(selectable.filter((row) => selected.includes(row.id)));
+  const selectedSet = $derived(new Set(selected));
+  const chosen = $derived(selectable.filter((row) => selectedSet.has(row.id)));
   const everythingChosen = $derived(allSelected(selected, selectable) && nextPage === null);
   /**
    * Two tiers of confirmation (design review finding 74). A bounded set of the account's own
@@ -186,7 +187,8 @@
   const removeRows = (ids: string[], apply: () => void) =>
     new Promise<void>((resolve) => {
       const rows = [...(gridElement?.querySelectorAll<HTMLElement>('article[data-row-id]') ?? [])];
-      const leaving = rows.filter((row) => ids.includes(row.dataset.rowId ?? ''));
+      const idSet = new Set(ids);
+      const leaving = rows.filter((row) => idSet.has(row.dataset.rowId ?? ''));
       const close = () => {
         animateFlip(gridElement, apply, { selector: 'article[data-row-id]' });
         resolve();
@@ -410,7 +412,12 @@
     inspectOpen = false;
     await removeRows(leaving, () => {
       items = withoutIds(items, leaving);
-      selected = targets === null ? [] : selected.filter((id) => !leaving.includes(id));
+      if (targets === null) {
+        selected = [];
+      } else {
+        const leavingSet = new Set(leaving);
+        selected = selected.filter((id) => !leavingSet.has(id));
+      }
     });
     try {
       const restored = await restorable;
@@ -512,7 +519,12 @@
         const removed = current.ids;
         await removeRows(removed ?? [], () => {
           items = removed ? withoutIds(items, removed) : [];
-          selected = removed ? selected.filter((id) => !removed.includes(id)) : [];
+          if (removed) {
+            const removedSet = new Set(removed);
+            selected = selected.filter((id) => !removedSet.has(id));
+          } else {
+            selected = [];
+          }
         });
       }
       reviewOpen = false;
@@ -775,7 +787,8 @@
 {#snippet grid()}
   <div class="tm-grid" aria-busy={loading} bind:this={gridElement}>
     {#each items as row (row.id)}
-      <article class:selected={selected.includes(row.id)} class:offline={row.isOffline} data-row-id={row.id}>
+      {@const isSelected = selectedSet.has(row.id)}
+      <article class:selected={isSelected} class:offline={row.isOffline} data-row-id={row.id}>
         <div class="tm-photo">
           <button
             type="button"
@@ -795,7 +808,7 @@
               <input
                 type="checkbox"
                 aria-label={$t('frameleaf_trash_select_item', { values: { name: row.originalFileName } })}
-                checked={selected.includes(row.id)}
+                checked={isSelected}
                 onchange={() => (selected = toggleSelection(selected, row.id))}
               />
               <span aria-hidden="true">

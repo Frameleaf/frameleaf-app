@@ -273,13 +273,14 @@ export class MediaImportRepository {
     authorization: MediaImport['authorization'] = Permission.MediaImportCreate,
   ) {
     return this.db.transaction().execute(async (tx) => {
-      // The owner row serializes the count with the insert, as assertActor does for create.
+      // Serialize the active-import count with the insert without blocking unrelated owner quota or ML work.
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`media-import-inspect:${ownerId}`}, 0))`.execute(tx);
       const owner = await tx
         .selectFrom('user')
         .select('id')
         .where('id', '=', ownerId)
         .where('deletedAt', 'is', null)
-        .forUpdate()
+        .forKeyShare()
         .executeTakeFirst();
       if (!owner) throw new NotFoundException('Media import unavailable');
       const pending = await tx
@@ -551,7 +552,7 @@ export class MediaImportRepository {
       .where('id', '=', authority.ownerId)
       .where('deletedAt', 'is', null)
       .where('status', '=', UserStatus.Active)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!user || user.uploadsPaused) throw new ForbiddenException('Media imports are paused for this account');
     const row = await db

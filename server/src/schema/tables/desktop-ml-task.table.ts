@@ -14,6 +14,8 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 
 @Table('desktop_ml_task')
 @Index({ columns: ['modelKey', 'state', 'createdAt'] })
+@Index({ columns: ['deadlineAt'] })
+@Index({ columns: ['attemptId'], where: '"attemptId" IS NOT NULL' })
 @Check({
   name: 'desktop_ml_task_state_check',
   expression: `state IN ('pending', 'running', 'completed', 'cancelled', 'failed', 'consumed')`,

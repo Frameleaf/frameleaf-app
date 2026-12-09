@@ -618,22 +618,44 @@ export const utils = {
             await resetWhilePaused({
               pause: async () => {
                 phase = 'pause queues';
-                await query(context, 'BEGIN');
-                try {
-                  const { rows } = await query(context, 'SELECT name, paused FROM job_queue ORDER BY name FOR UPDATE');
-                  await query(context, 'UPDATE job_queue SET paused = true');
-                  await query(context, 'COMMIT');
-                  return rows as QueuePauseSnapshot;
-                } catch (error) {
-                  try {
-                    await db.query('ROLLBACK');
-                  } catch (error_) {
-                    throw new AggregateError([error, error_], 'Pausing queues and its rollback failed', {
-                      cause: error_,
-                    });
-                  }
-                  throw error;
+                const snapshot = await waitUntil(
+                  context,
+                  async () => {
+                    await query(context, 'BEGIN');
+                    try {
+                      // Wait for startup geodata import (`DatabaseLock.GeodataImport = 100`) to finish and resume
+                      // `metadataExtraction` before snapshotting `job_queue.paused`, so restore never replays its startup pause.
+                      // Poll non-blockingly so waiting out startup geodata import never hits the reset client's statement timeout.
+                      const lock = await query(context, 'SELECT pg_try_advisory_xact_lock_shared(100) AS acquired');
+                      if (lock?.rows?.[0]?.acquired === false) {
+                        await db.query('ROLLBACK');
+                        return;
+                      }
+                      const { rows } = await query(
+                        context,
+                        'SELECT name, paused FROM job_queue ORDER BY name FOR UPDATE',
+                      );
+                      await query(context, 'UPDATE job_queue SET paused = true');
+                      await query(context, 'COMMIT');
+                      return rows as QueuePauseSnapshot;
+                    } catch (error) {
+                      try {
+                        await db.query('ROLLBACK');
+                      } catch (error_) {
+                        throw new AggregateError([error, error_], 'Pausing queues and its rollback failed', {
+                          cause: error_,
+                        });
+                      }
+                      throw error;
+                    }
+                  },
+                  (value) => value !== undefined,
+                  100,
+                );
+                if (!snapshot) {
+                  throw new Error('Queue pause snapshot unavailable');
                 }
+                return snapshot;
               },
               drain,
               mutate: async () => {
@@ -665,8 +687,10 @@ export const utils = {
                     }
                     await query(
                       cleanup,
-                      `UPDATE job_queue q SET paused = original.paused
-              FROM jsonb_to_recordset($1::jsonb) AS original(name text, paused boolean) WHERE q.name = original.name`,
+                      `UPDATE job_queue q SET paused = COALESCE((
+                SELECT original.paused FROM jsonb_to_recordset($1::jsonb) AS original(name text, paused boolean)
+                WHERE original.name = q.name
+              ), false)`,
                       [JSON.stringify(snapshot)],
                     );
                     await query(cleanup, 'COMMIT');

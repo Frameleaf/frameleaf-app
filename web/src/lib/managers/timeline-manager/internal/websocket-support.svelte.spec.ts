@@ -172,6 +172,29 @@ describe('WebsocketSupport restores (FL-47)', () => {
     support.disconnectWebsocketEvents();
     expect(handlers.has('on_asset_hidden')).toBe(false);
   });
+
+  it('clears tracked local-effect sequences on disconnect so a fresh connection starts clean', async () => {
+    const manager = makeManager();
+    const support = connect(manager);
+    const asset = assetFactory.build({ isTrashed: false });
+    sdkMock.getAssetInfo.mockResolvedValue(asset);
+    const bundle = {
+      streamEpoch: 'epoch-1',
+      sequence: '5',
+      effectId: 'effect-5',
+      assetIds: [asset.id],
+      revokedOperationIds: [],
+    };
+
+    handlers.get('AssetLocalEffectsV1')!(bundle);
+    await vi.waitFor(() => expect(sdkMock.getAssetInfo).toHaveBeenCalledTimes(1));
+
+    support.disconnectWebsocketEvents();
+    support.connectWebsocketEvents();
+    handlers.get('AssetLocalEffectsV1')!(bundle);
+    await vi.waitFor(() => expect(sdkMock.getAssetInfo).toHaveBeenCalledTimes(2));
+    support.disconnectWebsocketEvents();
+  });
 });
 
 const deferred = <T>() => {
