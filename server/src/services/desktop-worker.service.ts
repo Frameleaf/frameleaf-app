@@ -146,8 +146,8 @@ export class DesktopWorkerService {
         sessionId: grant.sessionId,
         authorizationEpoch: grant.authorizationEpoch,
         generation: claim.attempt.generation,
-        qualificationId: claim.qualificationId,
-        qualificationExpiresAt: claim.qualificationExpiresAt ? claim.qualificationExpiresAt.toISOString() : null,
+        qualificationId: claim.qualificationId ?? claim.attempt.id,
+        qualificationExpiresAt: (claim.qualificationExpiresAt ?? claim.attempt.expiresAt).toISOString(),
         // The key this desktop holds the model under (its own runtime revision's key for the same model).
         modelKey: claim.workerModelKey,
         configJson: canonicalJson(claim.task.config),

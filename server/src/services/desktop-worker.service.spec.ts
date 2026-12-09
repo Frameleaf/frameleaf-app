@@ -443,8 +443,8 @@ it('claims batches with inline inputs and nullable qualification fields', async 
   );
   expect(result.task).toMatchObject({
     id: 'attempt-1',
-    qualificationId: null,
-    qualificationExpiresAt: null,
+    qualificationId: 'attempt-1',
+    qualificationExpiresAt: '2026-10-15T20:59:00.000Z',
     inputBase64: Buffer.from('thumb').toString('base64'),
   });
   expect(result.tasks).toHaveLength(1);

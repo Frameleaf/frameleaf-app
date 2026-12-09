@@ -10640,8 +10640,8 @@ export type DesktopWorkerClaimDto = {
         inputSha256: string;
         maxInputBytes: number;
         modelKey: string;
-        qualificationExpiresAt: string | null;
-        qualificationId: string | null;
+        qualificationExpiresAt: string;
+        qualificationId: string;
         sessionId: string;
         taskId: string;
     } | null;
@@ -10659,8 +10659,8 @@ export type DesktopWorkerClaimDto = {
         inputSha256: string;
         maxInputBytes: number;
         modelKey: string;
-        qualificationExpiresAt: string | null;
-        qualificationId: string | null;
+        qualificationExpiresAt: string;
+        qualificationId: string;
         sessionId: string;
         taskId: string;
     }[];
