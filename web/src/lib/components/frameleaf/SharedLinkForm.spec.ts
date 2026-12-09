@@ -409,4 +409,128 @@ describe('SharedLinkForm', () => {
       expect(input).toHaveAttribute('aria-invalid', 'true');
     });
   });
+
+  describe('upload-only links (FL-887)', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const copy = en.frameleaf_upload_link;
+    const albumTarget = { type: SharedLinkType.Album, albumId: 'album-1', name: 'Grandpa’s 80th' };
+
+    it('offers the mock’s choices and makes a link that only takes uploads', async () => {
+      const before = Date.now();
+      render(SharedLinkForm, { props: { open: true, target: albumTarget } });
+
+      await fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^${copy.upload_only}`) }));
+
+      expect(screen.getByRole('heading', { name: copy.create_title })).toBeInTheDocument();
+      expect(screen.getByText(copy.create_lead.replace('{album}', 'Grandpa’s 80th'))).toBeInTheDocument();
+      // the ordinary link's fields give way to the upload-only choices
+      expect(screen.queryByLabelText(en.description)).toBeNull();
+      expect(screen.queryByLabelText(en.password)).toBeNull();
+      for (const choice of [copy.ends_1_day, copy.ends_1_week, copy.ends_1_month, copy.ends_date]) {
+        expect(screen.getByRole('radio', { name: choice })).toBeInTheDocument();
+      }
+      expect(screen.getByRole('radio', { name: copy.ends_1_week })).toBeChecked();
+      expect(screen.getByRole('switch', { name: new RegExp(`^${copy.ask_name}`) })).toBeChecked();
+      const limit = screen.getByLabelText(copy.limit) as HTMLSelectElement;
+      expect([...limit.options].map((option) => option.value)).toEqual(['none', '50', '200', '500']);
+      expect(limit.value).toBe('200');
+
+      await fireEvent.click(screen.getByRole('button', { name: copy.create }));
+
+      expect(handleCreateSharedLink).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: SharedLinkType.Album,
+          albumId: 'album-1',
+          uploadOnly: true,
+          askUploaderName: true,
+          uploadLimit: 200,
+          allowUpload: true,
+          allowDownload: false,
+          showMetadata: false,
+        }),
+        saveOptions,
+      );
+      const expiresAt = Date.parse(vi.mocked(handleCreateSharedLink).mock.calls[0][0].expiresAt as string);
+      expect(expiresAt).toBeGreaterThanOrEqual(before + 7 * DAY);
+      expect(expiresAt).toBeLessThan(before + 8 * DAY);
+    });
+
+    it('ends after a day, takes any number of items and does not ask for a name when told so', async () => {
+      render(SharedLinkForm, { props: { open: true, target: albumTarget } });
+      await fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^${copy.upload_only}`) }));
+
+      await fireEvent.click(screen.getByRole('radio', { name: copy.ends_1_day }));
+      await fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^${copy.ask_name}`) }));
+      await fireEvent.change(screen.getByLabelText(copy.limit), { target: { value: 'none' } });
+      const before = Date.now();
+      await fireEvent.click(screen.getByRole('button', { name: copy.create }));
+
+      const dto = vi.mocked(handleCreateSharedLink).mock.calls[0][0];
+      expect(dto).toMatchObject({ uploadOnly: true, askUploaderName: false, uploadLimit: null });
+      expect(Date.parse(dto.expiresAt as string)).toBeLessThan(before + 2 * DAY);
+    });
+
+    it('asks for a day after today when "Pick a date" has none', async () => {
+      render(SharedLinkForm, { props: { open: true, target: albumTarget } });
+      await fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^${copy.upload_only}`) }));
+      await fireEvent.click(screen.getByRole('radio', { name: copy.ends_date }));
+      await fireEvent.click(screen.getByRole('button', { name: copy.create }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(copy.invalid_date);
+      expect(handleCreateSharedLink).not.toHaveBeenCalled();
+    });
+
+    it('is only offered for an album', () => {
+      render(SharedLinkForm, {
+        props: { open: true, target: { type: SharedLinkType.Individual, assetIds: ['a1'], name: '1 item' } },
+      });
+      expect(screen.queryByRole('switch', { name: new RegExp(`^${copy.upload_only}`) })).toBeNull();
+    });
+
+    it('opens an upload-only link on its own choices and keeps them on save', async () => {
+      const expiresAt = new Date(Date.now() + 10 * DAY).toISOString();
+      const link = sharedLinkFactory.build({
+        type: SharedLinkType.Album,
+        assets: [],
+        password: null,
+        expiresAt,
+        uploadOnly: true,
+        askUploaderName: false,
+        uploadLimit: 50,
+      });
+      render(SharedLinkForm, { open: true, link });
+
+      expect(screen.getByRole('switch', { name: new RegExp(`^${copy.upload_only}`) })).toBeChecked();
+      expect(screen.getByRole('radio', { name: copy.ends_date })).toBeChecked();
+      expect(screen.getByRole('switch', { name: new RegExp(`^${copy.ask_name}`) })).not.toBeChecked();
+      expect((screen.getByLabelText(copy.limit) as HTMLSelectElement).value).toBe('50');
+
+      await fireEvent.click(screen.getByRole('button', { name: en.save }));
+      expect(handleUpdateSharedLink).toHaveBeenCalledWith(
+        link,
+        expect.objectContaining({ uploadOnly: true, askUploaderName: false, uploadLimit: 50 }),
+        saveOptions,
+      );
+    });
+
+    it('ends on the upload-only link, with what to do with it', async () => {
+      vi.mocked(handleCreateSharedLink).mockResolvedValue(
+        sharedLinkFactory.build({
+          type: SharedLinkType.Album,
+          assets: [],
+          password: null,
+          expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
+          uploadOnly: true,
+          uploadLimit: 200,
+        }),
+      );
+      render(SharedLinkForm, { props: { open: true, target: albumTarget } });
+      await fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^${copy.upload_only}`) }));
+      await fireEvent.click(screen.getByRole('button', { name: copy.create }));
+
+      expect(await screen.findByRole('heading', { name: copy.created_title })).toBeInTheDocument();
+      expect(screen.getByText(copy.created_lead)).toBeInTheDocument();
+      expect(screen.getByText(/200 items\./)).toBeInTheDocument();
+    });
+  });
 });
