@@ -11,6 +11,7 @@ import {
   addedByContentsChainId,
   getAutomaticRetryExecutionId,
 } from 'src/services/workflow-execution.service.js';
+import { WorkflowService } from 'src/services/workflow.service.js';
 import { fetchAutomationHop, sendWebhook } from 'src/utils/public-fetch.js';
 import { workflowDefinitionHash } from 'src/utils/workflow-source.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
@@ -466,6 +467,101 @@ describe(WorkflowExecutionService.name, () => {
         expect.objectContaining({ methodName: 'webhook' }),
         expect.any(Object),
         expect.objectContaining({ allowedHosts: ['hooks.example.test'] }),
+      );
+    });
+
+    it('runs each photo down the path it matches through nested splits, and logs the path (FL-1975)', async () => {
+      const [outer, outerYes, outerNo, inner, innerYes, innerNo] = Array.from({ length: 6 }, () => newUuid());
+      const favourites = { filter: { isFavorite: { eq: true } } };
+      const videos = { filter: { type: { eq: 'VIDEO' } } };
+      setup({
+        definitionSteps: [
+          {
+            id: outer,
+            kind: 'split',
+            name: null,
+            paths: [
+              {
+                id: outerYes,
+                name: 'Favourites',
+                source: favourites,
+                steps: [
+                  {
+                    id: webhookId,
+                    method: 'immich-plugin-core#webhook',
+                    config: { url: 'https://hooks.example.test' },
+                    enabled: true,
+                    extra: {},
+                  },
+                ],
+                extra: {},
+              },
+              {
+                id: outerNo,
+                name: null,
+                source: null,
+                extra: {},
+                steps: [
+                  {
+                    id: inner,
+                    kind: 'split',
+                    name: null,
+                    extra: {},
+                    paths: [
+                      {
+                        id: innerYes,
+                        name: 'Videos',
+                        source: videos,
+                        extra: {},
+                        steps: [
+                          {
+                            id: filterId,
+                            method: 'immich-plugin-core#assetTypeFilter',
+                            config: {},
+                            enabled: true,
+                            extra: {},
+                          },
+                        ],
+                      },
+                      { id: innerNo, name: null, source: null, extra: {}, steps: [] },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ] as never,
+        // the runnable rows are the actions in tree order
+        steps: [
+          runnableStep(webhookId, 'webhook', 0, { url: 'https://hooks.example.test' }),
+          runnableStep(filterId, 'assetTypeFilter', 1),
+        ],
+      });
+      vi.spyOn(WorkflowService.prototype, 'prepareSource').mockImplementation((source) =>
+        Promise.resolve({ source } as never),
+      );
+      // not a favourite, but a video
+      mocks.workflow.matchesSource.mockImplementation((_owner, _asset, source) =>
+        Promise.resolve(JSON.stringify(source) === JSON.stringify(videos)),
+      );
+      mocks.plugin.callMethod.mockResolvedValue({});
+
+      await sut.handleAssetTrigger({ workflowId, assetId });
+
+      expect(mocks.plugin.callMethod).toHaveBeenCalledOnce();
+      expect(mocks.plugin.callMethod).toHaveBeenCalledWith(
+        expect.objectContaining({ methodName: 'assetTypeFilter' }),
+        expect.any(Object),
+        expect.any(Object),
+      );
+      expect(mocks.workflow.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          result: WorkflowResult.Completed,
+          path: [
+            { blockId: outer, pathId: outerNo },
+            { blockId: inner, pathId: innerYes },
+          ],
+        }),
       );
     });
 

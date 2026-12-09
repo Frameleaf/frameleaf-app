@@ -15,15 +15,46 @@ export type WorkflowDefinitionStep = {
   extra: Record<string, unknown>;
 };
 
+/** FL-1975: one path of a block: the photos its condition matches run its own ordered steps. */
+export type WorkflowDefinitionPath = {
+  id: string;
+  name: string | null;
+  /** Which photos take this path, checked like the workflow's own source. None: every photo left. */
+  source: WorkflowSource | null;
+  steps: WorkflowDefinitionNode[];
+  extra: Record<string, unknown>;
+};
+
+/**
+ * FL-1975: a block (`split` is If / otherwise, `switch` is Choose a path). A photo takes the first path
+ * whose condition it matches, then carries on to the step after the block. A kind this server does not
+ * know is kept as written, and the workflow refuses to run.
+ */
+export type WorkflowDefinitionBlock = {
+  id: string;
+  kind: string;
+  name: string | null;
+  paths: WorkflowDefinitionPath[];
+  extra: Record<string, unknown>;
+};
+
+export type WorkflowDefinitionNode = WorkflowDefinitionStep | WorkflowDefinitionBlock;
+
+export const isDefinitionBlock = (node: WorkflowDefinitionNode): node is WorkflowDefinitionBlock => 'kind' in node;
+
 export type WorkflowDefinitionDocument = {
-  version: 1;
+  /** FL-1975: 1 is read as 2 with every step an action; the server writes 2. */
+  version: 1 | 2;
+  /** FL-1975: where each block sits in the Advanced canvas, stored and returned untouched. */
+  layout?: unknown;
   source?: WorkflowSource | null;
   schedule?: WorkflowSchedule | null;
   /** The trigger as written, including one this server does not offer. */
   trigger: string;
   /** Top-level fields of the imported definition this server does not use. */
   extra: Record<string, unknown>;
-  steps: WorkflowDefinitionStep[];
+  /** FL-1975: actions and blocks; `workflowActions` lists the actions in run order. */
+  steps: WorkflowDefinitionNode[];
 };
 
 /**

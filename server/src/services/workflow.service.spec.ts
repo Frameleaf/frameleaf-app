@@ -289,6 +289,31 @@ describe(WorkflowService.name, () => {
       expect(mocks.workflow.update).not.toHaveBeenCalled();
     });
 
+    it('returns the tree of a definition with a block, and refuses a save that would drop it (FL-1975)', async () => {
+      const definition = {
+        version: 2,
+        trigger: WorkflowTrigger.AssetCreate,
+        extra: {},
+        steps: [
+          {
+            id: newUuid(),
+            kind: 'split',
+            name: null,
+            extra: {},
+            paths: [
+              { id: newUuid(), name: null, source: { filter: {} }, extra: {}, steps: [] },
+              { id: newUuid(), name: null, source: null, extra: {}, steps: [] },
+            ],
+          },
+        ],
+      };
+      mocks.workflow.get.mockResolvedValue(stored({ definition }) as never);
+      const response = await sut.get(auth, workflowId);
+      expect(response).toMatchObject({ needsAdvanced: true, steps: [], tree: [{ kind: 'split' }] });
+      await expect(sut.update(auth, workflowId, { steps: [] })).rejects.toThrow(/Advanced/);
+      expect(mocks.workflow.update).not.toHaveBeenCalled();
+    });
+
     it('pauses without re-evaluating or rewriting the definition', async () => {
       mocks.workflow.get.mockResolvedValue(stored({ enabled: true }) as never);
 

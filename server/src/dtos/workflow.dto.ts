@@ -1,6 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
-import type { WorkflowDefinitionDocument } from 'src/schema/tables/workflow-definition.table.js';
+import type {
+  WorkflowDefinitionDocument,
+  WorkflowDefinitionStep,
+} from 'src/schema/tables/workflow-definition.table.js';
 import type { WorkflowIssue } from 'src/utils/workflow-definition.js';
 import { PluginTemplateResponseSchema } from 'src/dtos/plugin.dto.js';
 import {
@@ -11,7 +14,12 @@ import {
   WorkflowTriggerSchema,
   WorkflowTypeSchema,
 } from 'src/enum.js';
-import { redactCredentials } from 'src/utils/workflow-definition.js';
+import {
+  mapWorkflowActions,
+  needsAdvanced,
+  redactCredentials,
+  workflowActions,
+} from 'src/utils/workflow-definition.js';
 import { WorkflowScheduleInputSchema, WorkflowSourceSchema } from 'src/utils/workflow-source.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
@@ -96,6 +104,18 @@ const TriggerInputSchema = z
   .max(100)
   .describe('Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled');
 
+// FL-1975: the tree is ordinary JSON in the API: nested steps are checked by the server, and a block kind
+// it does not know is kept as written
+const TreeInputSchema = z
+  .array(z.record(z.string(), z.unknown()))
+  .max(100)
+  .nullable()
+  .optional()
+  .describe(
+    'Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps',
+  );
+const LayoutSchema = z.unknown().optional().describe('Where each block sits in the Advanced canvas, kept as written');
+
 const WorkflowCreateSchema = z
   .object({
     source: WorkflowSourceSchema.nullable().optional(),
@@ -106,6 +126,8 @@ const WorkflowCreateSchema = z
     enabled: z.boolean().optional().describe('Workflow enabled'),
     logging: z.boolean().optional().describe('Workflow logs run results'),
     steps: z.array(WorkflowStepSchema).max(100).optional(),
+    tree: TreeInputSchema,
+    layout: LayoutSchema,
     extra: ExtraFieldsSchema.optional(),
   })
   .meta({ id: 'WorkflowCreateDto' });
@@ -120,6 +142,8 @@ const WorkflowUpdateSchema = z
     enabled: z.boolean().optional().describe('Workflow enabled'),
     logging: z.boolean().optional().describe('Workflow logs run results'),
     steps: z.array(WorkflowStepSchema).max(100).optional(),
+    tree: TreeInputSchema,
+    layout: LayoutSchema,
     extra: ExtraFieldsSchema.optional(),
   })
   .meta({ id: 'WorkflowUpdateDto' });
@@ -137,7 +161,13 @@ const WorkflowResponseSchema = z
     updatedAt: z.string().describe('Update date'),
     enabled: z.boolean().describe('Workflow enabled'),
     logging: z.boolean().describe('Workflow logs run results'),
-    steps: z.array(WorkflowStepResponseSchema).describe('Workflow steps'),
+    steps: z.array(WorkflowStepResponseSchema).describe('Every action, in order, including those inside blocks'),
+    tree: z
+      .array(z.record(z.string(), z.unknown()))
+      .optional()
+      .describe('FL-1975: the actions and blocks, when the definition has a block; credentials left out'),
+    layout: LayoutSchema,
+    needsAdvanced: z.boolean().describe('FL-1975: the definition has a block, so only the Advanced view can edit it'),
     extra: ExtraFieldsSchema,
     issues: z
       .array(WorkflowIssueSchema)
@@ -153,7 +183,12 @@ const WorkflowShareResponseSchema = z
     trigger: z.string().describe('Workflow trigger type'),
     name: z.string().nullable().describe('Workflow name'),
     description: z.string().nullable().describe('Workflow description'),
-    steps: z.array(WorkflowShareStepSchema).describe('Workflow steps'),
+    steps: z.array(WorkflowShareStepSchema).describe('Every action, in order, including those inside blocks'),
+    tree: z
+      .array(z.record(z.string(), z.unknown()))
+      .optional()
+      .describe('FL-1975: the actions and blocks, when the definition has a block'),
+    layout: LayoutSchema,
     extra: ExtraFieldsSchema,
   })
   .meta({ id: 'WorkflowShareResponseDto' });
@@ -168,6 +203,17 @@ const WorkflowLogEntrySchema = z
     errorCode: WorkflowRunErrorCodeSchema.optional(),
     error: z.string().optional().describe('Why the run failed, without stored credentials'),
     triggerDataId: z.uuid().optional().describe('Workflow trigger data ID'),
+    path: z
+      .array(
+        z
+          .object({
+            blockId: z.string(),
+            pathId: z.string().nullable().describe('The path taken; null when no path took the photo'),
+          })
+          .meta({ id: 'WorkflowRunPathDto' }),
+      )
+      .optional()
+      .describe('FL-1975: the path the photo took at each block it reached'),
     lastStep: z
       .object({
         method: z.string().describe('Method of the step'),
@@ -284,17 +330,31 @@ export const mapWorkflow = (
   updatedAt: workflow.updatedAt.toISOString(),
   extra: redactExtra(definition.extra),
   issues,
-  steps: definition.steps.map((step) => {
-    const { config, storedSecrets } = redactCredentials(step.config);
-    return {
-      id: step.id,
-      method: step.method,
-      config,
-      enabled: step.enabled,
-      extra: redactExtra(step.extra),
-      storedSecrets,
-    };
+  steps: workflowActions(definition.steps).map((step) => mapResponseStep(step)),
+  needsAdvanced: needsAdvanced(definition),
+  ...(needsAdvanced(definition) && {
+    tree: mapWorkflowActions(definition.steps, (step) => mapResponseStep(step)) as Record<string, unknown>[],
   }),
+  ...(definition.layout !== undefined && { layout: definition.layout }),
+});
+
+const mapResponseStep = (step: WorkflowDefinitionStep) => {
+  const { config, storedSecrets } = redactCredentials(step.config);
+  return {
+    id: step.id,
+    method: step.method,
+    config,
+    enabled: step.enabled,
+    extra: redactExtra(step.extra),
+    storedSecrets,
+  };
+};
+
+const mapShareStep = (step: WorkflowDefinitionStep) => ({
+  method: step.method,
+  config: redactCredentials(step.config).config,
+  enabled: step.enabled ? undefined : false,
+  extra: redactExtra(step.extra),
 });
 
 /** The portable definition: no ids, no stored credentials, every additional field. */
@@ -308,12 +368,11 @@ export const mapWorkflowShare = (
   name: workflow.name,
   description: workflow.description,
   extra: redactExtra(definition.extra),
-  steps: definition.steps.map((step) => ({
-    method: step.method,
-    config: redactCredentials(step.config).config,
-    enabled: step.enabled ? undefined : false,
-    extra: redactExtra(step.extra),
-  })),
+  steps: workflowActions(definition.steps).map((step) => mapShareStep(step)),
+  ...(needsAdvanced(definition) && {
+    tree: mapWorkflowActions(definition.steps, (step) => mapShareStep(step)) as Record<string, unknown>[],
+  }),
+  ...(definition.layout !== undefined && { layout: definition.layout }),
 });
 
 export class WorkflowPreviewResponseDto extends createZodDto(

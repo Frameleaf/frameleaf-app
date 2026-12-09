@@ -53,6 +53,7 @@ const workflow = (overrides: Partial<WorkflowResponseDto> = {}): WorkflowRespons
   updatedAt: '2026-12-01T00:00:00.000Z',
   extra: {},
   issues: [],
+  needsAdvanced: false,
   steps: [],
   ...overrides,
 });

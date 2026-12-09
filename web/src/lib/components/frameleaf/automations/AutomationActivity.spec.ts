@@ -39,6 +39,7 @@ const workflow = (overrides: Partial<WorkflowResponseDto> = {}): WorkflowRespons
   updatedAt: '2026-09-01T00:00:00.000Z',
   extra: {},
   issues: [],
+  needsAdvanced: false,
   steps: [],
   ...overrides,
 });
@@ -65,6 +66,39 @@ beforeEach(() => {
 });
 
 describe('AutomationActivity', () => {
+  it('names the path each photo took at a block (FL-1975)', async () => {
+    sdkMock.getWorkflowLogs.mockResolvedValue([
+      {
+        id: '00000000-0000-4000-8000-000000000042',
+        at: '2026-09-22T10:00:00.000Z',
+        result: WorkflowResult.Completed,
+        runId,
+        attempt: 0,
+        path: [
+          { blockId: 'b1', pathId: 'p2' },
+          { blockId: 'b2', pathId: 'p3' },
+        ],
+      },
+    ] as never);
+    const tree = [
+      {
+        id: 'b1',
+        kind: 'split',
+        paths: [
+          { id: 'p1', name: 'Favourites', source: { filter: {} }, steps: [] },
+          {
+            id: 'p2',
+            name: null,
+            source: null,
+            steps: [{ id: 'b2', kind: 'switch', paths: [{ id: 'p3', name: 'Videos', source: { filter: {} }, steps: [] }] }],
+          },
+        ],
+      },
+    ];
+    render(AutomationActivity, { workflow: workflow({ tree, needsAdvanced: true }) });
+    expect(await screen.findByText('Took: Otherwise › Videos')).toBeInTheDocument();
+  });
+
   it('shows a failed run with its reason, the step by title, and retries it', async () => {
     sdkMock.getWorkflowLogs.mockResolvedValue([
       {

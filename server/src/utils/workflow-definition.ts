@@ -1,11 +1,15 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type {
-  WorkflowDefinitionDocument,
-  WorkflowDefinitionStep,
-} from 'src/schema/tables/workflow-definition.table.js';
 import { WorkflowIssueCode, WorkflowType } from 'src/enum.js';
+import {
+  type WorkflowDefinitionBlock,
+  type WorkflowDefinitionDocument,
+  type WorkflowDefinitionNode,
+  type WorkflowDefinitionPath,
+  type WorkflowDefinitionStep,
+  isDefinitionBlock,
+} from 'src/schema/tables/workflow-definition.table.js';
 import {
   type WorkflowSchedule,
   WorkflowScheduleSchema,
@@ -47,6 +51,121 @@ export type WorkflowParameterSchema = {
 };
 
 export type WorkflowIssue = { step?: number; code: WorkflowIssueCode; message: string };
+
+// ---------------------------------------------------------------------------------------------------
+// FL-1975: the tree of steps
+
+/** The block kinds this server runs: `split` is If / otherwise, `switch` is Choose a path. */
+export const WORKFLOW_BLOCK_KINDS = ['split', 'switch'] as const;
+
+/** Every action of a tree, in the order they would run if every path were taken. */
+export const workflowActions = (nodes: WorkflowDefinitionNode[]): WorkflowDefinitionStep[] =>
+  nodes.flatMap((node) =>
+    isDefinitionBlock(node) ? node.paths.flatMap((path) => workflowActions(path.steps)) : [node],
+  );
+
+/** Every block of a tree, outer blocks first. */
+export const workflowBlocks = (nodes: WorkflowDefinitionNode[]): WorkflowDefinitionBlock[] =>
+  nodes.flatMap((node) =>
+    isDefinitionBlock(node) ? [node, ...node.paths.flatMap((path) => workflowBlocks(path.steps))] : [],
+  );
+
+/** FL-1975: a definition with a block opens in Advanced. */
+export const needsAdvanced = (definition: Pick<WorkflowDefinitionDocument, 'steps'>) =>
+  definition.steps.some((node) => isDefinitionBlock(node));
+
+type MappedNode<T> =
+  | T
+  | (Omit<WorkflowDefinitionBlock, 'paths'> & {
+      paths: Array<Omit<WorkflowDefinitionPath, 'steps'> & { steps: MappedNode<T>[] }>;
+    });
+
+/** The same tree with each action replaced by `map(action)`. */
+export const mapWorkflowActions = <T>(
+  nodes: WorkflowDefinitionNode[],
+  map: (action: WorkflowDefinitionStep) => T,
+): MappedNode<T>[] =>
+  nodes.map((node) =>
+    isDefinitionBlock(node)
+      ? { ...node, paths: node.paths.map((path) => ({ ...path, steps: mapWorkflowActions(path.steps, map) })) }
+      : map(node),
+  );
+
+/**
+ * The actions one photo runs, in order, and the path it took at each block it reached. A path's
+ * condition is checked by `matches`; a path without one takes every photo left. A photo no path takes
+ * goes straight on to the step after the block.
+ */
+export async function planWorkflowRun(
+  nodes: WorkflowDefinitionNode[],
+  matches: (source: WorkflowSource) => Promise<boolean>,
+): Promise<{ actions: WorkflowDefinitionStep[]; path: Array<{ blockId: string; pathId: string | null }> }> {
+  const actions: WorkflowDefinitionStep[] = [];
+  const path: Array<{ blockId: string; pathId: string | null }> = [];
+  const walk = async (steps: WorkflowDefinitionNode[]) => {
+    for (const node of steps) {
+      if (!isDefinitionBlock(node)) {
+        actions.push(node);
+        continue;
+      }
+      let taken: WorkflowDefinitionPath | undefined;
+      for (const candidate of node.paths) {
+        if (!candidate.source || (await matches(candidate.source))) {
+          taken = candidate;
+          break;
+        }
+      }
+      path.push({ blockId: node.id, pathId: taken?.id ?? null });
+      if (taken) await walk(taken.steps);
+    }
+  };
+  await walk(nodes);
+  return { actions, path };
+}
+
+/** What is wrong with the blocks of a tree; an unknown kind is kept, but cannot run. */
+const blockIssues = (definition: Pick<WorkflowDefinitionDocument, 'trigger' | 'steps'>): WorkflowIssue[] => {
+  const blocks = workflowBlocks(definition.steps);
+  if (blocks.length === 0) return [];
+  const issues: WorkflowIssue[] = [];
+  if (
+    !Object.hasOwn(triggerMap, definition.trigger) ||
+    !triggerMap[definition.trigger as WorkflowTrigger].includes(WorkflowType.AssetV1)
+  ) {
+    issues.push({
+      code: WorkflowIssueCode.ConfigInvalid,
+      message: 'If / otherwise and Choose a path need a trigger about a photo.',
+    });
+  }
+  for (const block of blocks) {
+    if (!(WORKFLOW_BLOCK_KINDS as readonly string[]).includes(block.kind)) {
+      issues.push({
+        code: WorkflowIssueCode.MethodUnavailable,
+        message: `This server cannot run the "${block.kind}" block. Its definition is retained.`,
+      });
+      continue;
+    }
+    const conditions = block.paths.map((path) => path.source);
+    const lastIsOtherwise = conditions.length > 0 && !conditions.at(-1);
+    const shapeOk =
+      block.kind === 'split'
+        ? conditions.length === 2 && !!conditions[0] && lastIsOtherwise
+        : conditions.length >= 2 && conditions.slice(0, -1).every(Boolean);
+    if (!shapeOk) {
+      issues.push({
+        code: WorkflowIssueCode.ConfigInvalid,
+        message:
+          block.kind === 'split'
+            ? 'If / otherwise needs a condition and an otherwise path.'
+            : 'Choose a path needs at least two paths, each with a condition except the last.',
+      });
+    }
+    if (conditions.some((source) => source && !WorkflowSourceSchema.safeParse(source).success)) {
+      issues.push({ code: WorkflowIssueCode.ConfigInvalid, message: 'A path condition is invalid.' });
+    }
+  }
+  return issues;
+};
 
 type JsonContainer = Record<string, unknown> | unknown[];
 
@@ -200,7 +319,8 @@ export function workflowIssues(
   ) {
     issues.push({ code: WorkflowIssueCode.ConfigInvalid, message: 'The workflow source or schedule is invalid.' });
   }
-  for (const [index, step] of definition.steps.entries()) {
+  issues.push(...blockIssues(definition));
+  for (const [index, step] of workflowActions(definition.steps).entries()) {
     const label = `Step ${index + 1}`;
     const method = resolveDefinitionMethod(methods, step.method);
     if (!method) {
@@ -363,6 +483,9 @@ const withoutKnown = (extra: Record<string, unknown> | null | undefined, known: 
   Object.fromEntries(Object.entries(extra ?? {}).filter(([key]) => !known.has(key)));
 
 export type WorkflowDefinitionInput = {
+  /** FL-1975: actions and blocks; given, it replaces `steps`. */
+  tree?: unknown[] | null;
+  layout?: unknown;
   source?: WorkflowSource | null;
   schedule?: WorkflowSchedule | null;
   trigger: string;
@@ -378,23 +501,12 @@ export type WorkflowDefinitionInput = {
 
 /** A stored definition from a request, keeping each step's id when it has a unique one. */
 export function toDefinition(input: WorkflowDefinitionInput): WorkflowDefinitionDocument {
-  if (input.steps.length > WORKFLOW_LIMITS.steps) {
-    throw new Error('Choose a workflow with up to 100 ordered steps.');
-  }
   const seen = new Set<string>();
-  const steps: WorkflowDefinitionStep[] = input.steps.map((step) => {
-    const id = step.id && !seen.has(step.id) ? step.id : randomUUID();
-    seen.add(id);
-    return {
-      id,
-      method: step.method,
-      config: step.config ?? null,
-      enabled: step.enabled ?? true,
-      extra: withoutKnown(step.extra, KNOWN_STEP_KEYS),
-    };
-  });
+  const counted = { steps: 0 };
+  const steps = parseTree(input.tree ?? input.steps, seen, counted);
   const definition: WorkflowDefinitionDocument = {
-    version: 1,
+    version: 2,
+    ...(input.layout !== undefined && input.layout !== null && { layout: input.layout }),
     ...(input.source !== undefined && { source: JSON.parse(JSON.stringify(input.source)) }),
     ...(input.schedule !== undefined && { schedule: input.schedule }),
     trigger: input.trigger,
@@ -403,6 +515,73 @@ export function toDefinition(input: WorkflowDefinitionInput): WorkflowDefinition
   };
   assertWorkflowJson(definition);
   return definition;
+}
+
+const KNOWN_BLOCK_KEYS = new Set(['id', 'kind', 'name', 'paths', 'extra']);
+const KNOWN_PATH_KEYS = new Set(['id', 'name', 'source', 'steps', 'extra']);
+
+const textOrNull = (value: unknown) => (typeof value === 'string' && value.trim() ? value : null);
+
+/** Fields of an imported block or path this server does not use, kept as additional fields. */
+const blockExtra = (node: Record<string, unknown>, known: Set<string>) => ({
+  ...withoutKnown(node, known),
+  ...(isPlainObject(node.extra) ? withoutKnown(node.extra, known) : {}),
+});
+
+/** FL-1975: a tree of actions and blocks from a request; each id is kept when it is unique. */
+function parseTree(nodes: unknown, seen: Set<string>, counted: { steps: number }): WorkflowDefinitionNode[] {
+  if (!Array.isArray(nodes)) {
+    throw new Error('Each list of steps must be a list.');
+  }
+  return nodes.map((node): WorkflowDefinitionNode => {
+    if (!isPlainObject(node)) {
+      throw new Error('Each step must be an object.');
+    }
+    if (++counted.steps > WORKFLOW_LIMITS.steps) {
+      throw new Error('Choose a workflow with up to 100 ordered steps.');
+    }
+    const id = typeof node.id === 'string' && node.id && !seen.has(node.id) ? node.id : randomUUID();
+    seen.add(id);
+    if (typeof node.kind === 'string' && node.kind) {
+      const paths = node.paths ?? [];
+      if (!Array.isArray(paths)) {
+        throw new Error('A block’s paths must be a list.');
+      }
+      return {
+        id,
+        kind: node.kind,
+        name: textOrNull(node.name),
+        paths: paths.map((path): WorkflowDefinitionPath => {
+          if (!isPlainObject(path)) {
+            throw new Error('Each path must be an object.');
+          }
+          const pathId = typeof path.id === 'string' && path.id && !seen.has(path.id) ? path.id : randomUUID();
+          seen.add(pathId);
+          return {
+            id: pathId,
+            name: textOrNull(path.name),
+            source: isPlainObject(path.source) ? (JSON.parse(JSON.stringify(path.source)) as WorkflowSource) : null,
+            steps: parseTree(path.steps ?? [], seen, counted),
+            extra: blockExtra(path, KNOWN_PATH_KEYS),
+          };
+        }),
+        extra: blockExtra(node, KNOWN_BLOCK_KEYS),
+      };
+    }
+    if (typeof node.method !== 'string' || !node.method) {
+      throw new Error('Each step needs a method or a block kind.');
+    }
+    if (node.config !== undefined && node.config !== null && !isPlainObject(node.config)) {
+      throw new Error('Step parameters must be an object.');
+    }
+    return {
+      id,
+      method: node.method,
+      config: (node.config as Record<string, unknown> | null | undefined) ?? null,
+      enabled: node.enabled === undefined ? true : node.enabled === true,
+      extra: withoutKnown(isPlainObject(node.extra) ? node.extra : {}, KNOWN_STEP_KEYS),
+    };
+  });
 }
 
 /** The definition of a workflow stored before definitions were kept: its runnable steps, in order. */

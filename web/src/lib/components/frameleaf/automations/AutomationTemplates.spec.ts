@@ -86,6 +86,7 @@ const created = (overrides: Partial<WorkflowResponseDto> = {}): WorkflowResponse
   updatedAt: '2026-12-07T00:00:00.000Z',
   extra: {},
   issues: [],
+  needsAdvanced: false,
   steps: [],
   ...overrides,
 });

@@ -144,6 +144,33 @@
   const stepTitle = (method: string) =>
     findMethod(pluginManager.methods, method)?.title ?? $t('automation_action_unavailable');
 
+  // FL-1975: each path of the tree, named for Activity; an unnamed one by its place
+  type TreePath = { id: string; name?: string | null; source?: unknown; steps?: unknown[] };
+  const pathNames = $derived.by(() => {
+    const names = new Map<string, string>();
+    const walk = (nodes: unknown[]) => {
+      for (const node of nodes as Array<{ kind?: string; paths?: TreePath[] }>) {
+        for (const [index, path] of (node.kind ? (node.paths ?? []) : []).entries()) {
+          const otherwise = index === (node.paths?.length ?? 0) - 1 && !path.source;
+          names.set(
+            path.id,
+            path.name ??
+              (otherwise
+                ? $t('automation_path_otherwise')
+                : $t('automation_path_number', { values: { number: index + 1 } })),
+          );
+          walk(path.steps ?? []);
+        }
+      }
+    };
+    walk(workflow.tree ?? []);
+    return names;
+  });
+  const pathLabel = (entry: WorkflowLogEntryDto) =>
+    entry.path
+      ?.map(({ pathId }) => (pathId && pathNames.get(pathId)) || $t('automation_path_none'))
+      .join(' › ');
+
   const resultLabel = (entry: WorkflowLogEntryDto) => {
     if (entry.errorCode === WorkflowRunErrorCode.Unsupported) {
       return $t('automation_activity_not_run');
@@ -246,6 +273,7 @@
               </td>
               <td>
                 <strong>{resultLabel(entry)}</strong>
+                {#if entry.path?.length}<small>{$t('automation_activity_path', { values: { path: pathLabel(entry) } })}</small>{/if}
                 {#if entry.error}<small class="problem">{entry.error}</small>{/if}
               </td>
               <td>

@@ -46,7 +46,13 @@ import { WorkflowService } from 'src/services/workflow.service.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { fetchAutomationHop, readAutomationAnswer, sendWebhook } from 'src/utils/public-fetch.js';
 import { inheritWorkflowCausation, workflowCausation, workflowOwnership } from 'src/utils/workflow-context.js';
-import { definitionFromSteps, redactRunError, workflowIssues } from 'src/utils/workflow-definition.js';
+import {
+  definitionFromSteps,
+  planWorkflowRun,
+  redactRunError,
+  workflowActions,
+  workflowIssues,
+} from 'src/utils/workflow-definition.js';
 import {
   type FrameleafEventOccurrence,
   eventRunIds,
@@ -1152,7 +1158,7 @@ export class WorkflowExecutionService extends BaseService {
       if (step.methodName.startsWith('noop')) {
         continue;
       }
-      const definitionStep = definition.steps.find((item) => item.id === step.id);
+      const definitionStep = workflowActions(definition.steps).find((item) => item.id === step.id);
       try {
         const payload: WorkflowEventPayload<WorkflowType.EventV1> = {
           trigger: workflow.trigger,
@@ -1245,7 +1251,9 @@ export class WorkflowExecutionService extends BaseService {
     if (issue) {
       return issue.message;
     }
-    const expected = definition.steps.filter((step) => step.enabled).map((step) => step.id);
+    const expected = workflowActions(definition.steps)
+      .filter((step) => step.enabled)
+      .map((step) => step.id);
     const runnable = workflow.steps.map((step) => step.id);
     if (expected.length !== runnable.length || expected.some((id, index) => id !== runnable[index])) {
       return 'Some steps are not ready to run. Open this workflow and save it again.';
@@ -1378,10 +1386,19 @@ export class WorkflowExecutionService extends BaseService {
 
     const { runId } = job;
     const attempt = job.attempt ?? 0;
-    type RunLogEntry = Omit<WorkflowRunLog, 'workflowId' | 'runId' | 'attempt' | 'triggerDataId'>;
+    // FL-1975: the path the photo took at each block, kept with what the run records
+    let runPath: WorkflowRunLog['path'] = null;
+    type RunLogEntry = Omit<WorkflowRunLog, 'workflowId' | 'runId' | 'attempt' | 'triggerDataId' | 'path'>;
     const log = async (entry: RunLogEntry) => {
       if (workflow.logging) {
-        await this.workflowRepository.log({ ...entry, workflowId, runId, attempt, triggerDataId: assetId });
+        await this.workflowRepository.log({
+          ...entry,
+          workflowId,
+          runId,
+          attempt,
+          triggerDataId: assetId,
+          path: runPath,
+        });
       }
     };
     // FL-169: once a step has run, its changes are applied while the job's data still starts the run
@@ -1410,7 +1427,18 @@ export class WorkflowExecutionService extends BaseService {
     // would also trust an owner's intervening edit and could skip a newly restrictive filter.
     const expectedDefinition = structuredClone(definitionOf(workflow));
     known.definition = expectedDefinition;
-    let steps = workflow.steps;
+    // FL-1975: which path the photo takes at each block is decided once, as it starts (or resumes), each
+    // condition checked like the source; a "looks like" condition prepares its embedding once here.
+    // ponytail: a block after an action sees the photo as it was before that action ran; deciding at the
+    // block needs the retry to resume inside a path
+    const workflowService = BaseService.create(WorkflowService, this);
+    const plan = await planWorkflowRun(expectedDefinition.steps, async (pathSource) => {
+      const prepared = await workflowService.prepareSource(pathSource, new Date(), workflow.ownerId);
+      return this.workflowRepository.matchesSource(workflow.ownerId, assetId, prepared.source, prepared.embedding);
+    });
+    runPath = plan.path.length > 0 ? plan.path : null;
+    const rows = new Map(workflow.steps.map((step) => [step.id, step]));
+    let steps = plan.actions.flatMap((action) => rows.get(action.id) ?? []);
     if (job.fromStepId) {
       if (!job.definitionSha256 || job.definitionSha256 !== definitionSha256(expectedDefinition)) {
         await log({
@@ -1475,26 +1503,15 @@ export class WorkflowExecutionService extends BaseService {
         (job.batchId && !(await this.workflowRepository.isBatchActive(job.batchId)))
       )
         return false;
+      // the privacy gate runs before every write; "Which photos" was checked as the photo started (FL-1975)
       if (!(await this.workflowRepository.isWorkflowEligible(assetId, { requireEnrichment }))) return false;
       if (preparedSource)
-        await BaseService.create(WorkflowService, this).validateSource(
-          preparedSource.source,
-          workflow.ownerId,
-          preparedSource.embeddingKey,
-        );
-      return !(
-        preparedSource &&
-        !(await this.workflowRepository.matchesSource(
-          workflow.ownerId,
-          assetId,
-          preparedSource.source,
-          preparedSource.embedding,
-        ))
-      );
+        await workflowService.validateSource(preparedSource.source, workflow.ownerId, preparedSource.embeddingKey);
+      return true;
     };
     for (const [index, step] of steps.entries()) {
       if (!(await canContinue())) return JobStatus.Skipped;
-      const definitionStep = expectedDefinition.steps.find((item) => item.id === step.id);
+      const definitionStep = workflowActions(expectedDefinition.steps).find((item) => item.id === step.id);
       const completed = completedSteps.get(step.id);
       if (completed) {
         replayed = true;
