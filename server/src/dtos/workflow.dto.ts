@@ -209,6 +209,18 @@ export class WorkflowDiscoveryResponseDto extends createZodDto(
         .describe(
           'FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know',
         ),
+      photoTriggers: z
+        .array(
+          z
+            .object({
+              trigger: z.string().describe('Trigger to store on a workflow, for example AssetFavorited'),
+              types: z.array(WorkflowTypeSchema).describe('Workflow types'),
+            })
+            .meta({ id: 'WorkflowPhotoTriggerResponseDto' }),
+        )
+        .describe(
+          'FL-1974: triggers for photos newer than the WorkflowTrigger enum (a person is named, marked favourite, added to an album), with the trigger as plain text',
+        ),
       unavailableMethods: z
         .array(z.string())
         .describe(

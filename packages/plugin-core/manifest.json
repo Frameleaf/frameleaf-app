@@ -1295,6 +1295,72 @@
           "path": "steps.0.config.boardIds"
         }
       ]
+    },
+    {
+      "name": "partner-favs",
+      "title": "Share my favourites with my partner",
+      "description": "Shares each photo you mark favourite with someone you choose",
+      "trigger": "AssetFavorited",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetShare",
+          "config": {
+            "userIds": []
+          }
+        }
+      ],
+      "icon": "mdiHeartOutline",
+      "categories": ["sharing"],
+      "blanks": [
+        {
+          "key": "with",
+          "kind": "user",
+          "label": "Who to share with",
+          "path": "steps.0.config.userIds"
+        }
+      ]
+    },
+    {
+      "name": "backup-favs",
+      "title": "Back up favourites right away",
+      "description": "Starts a Cloud Backup as soon as you mark a photo favourite",
+      "trigger": "AssetFavorited",
+      "steps": [
+        {
+          "method": "immich-plugin-core#backUpToCloud",
+          "config": {}
+        }
+      ],
+      "icon": "mdiCloudCheckOutline",
+      "categories": ["safety"]
+    },
+    {
+      "name": "kid-location",
+      "title": "Remove location from kids’ shared photos",
+      "description": "Takes the location off photos of the people you choose when they are added to an album",
+      "trigger": "AssetAddedToAlbum",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetSetLocation",
+          "config": {
+            "place": "none",
+            "placeIds": []
+          }
+        }
+      ],
+      "icon": "mdiShieldAccountOutline",
+      "categories": ["safety", "people"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "kids",
+          "kind": "person",
+          "label": "Who are the kids?",
+          "path": "source.filter.personIds.any"
+        }
+      ]
     }
   ],
   "methods": [
