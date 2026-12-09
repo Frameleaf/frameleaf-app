@@ -34,6 +34,8 @@ export type Events = {
   ApiKeyDelete: [ApiKeyResponseDto];
 
   AssetUpdate: [AssetResponseDto];
+  /** The server pushed an asset update (`on_asset_update`); kept separate from local edits so throttled views are not bypassed. */
+  AssetRemoteUpdate: [AssetResponseDto];
   AssetsArchive: [string[]];
   AssetsUnarchive: [TimelineAsset[]];
   AssetsUndoArchive: [TimelineAsset[]];

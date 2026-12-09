@@ -1,5 +1,4 @@
 import { AssetOrder, TimeBucketDateType } from '@frameleaf/sdk';
-import { SvelteSet } from 'svelte/reactivity';
 import { cellGrid } from '$lib/frameleaf/library-grid';
 import type { CommonLayoutOptions, CommonPosition } from '$lib/utils/layout-utils';
 import { getJustifiedLayoutFromAssets } from '$lib/utils/layout-utils';
@@ -131,8 +130,8 @@ export class TimelineDay {
   }
 
   runAssetCallback(ids: Set<string>, callback: (asset: TimelineAsset) => void | { remove?: boolean }) {
-    const unprocessedIds = new SvelteSet<string>(ids);
-    const processedIds = new SvelteSet<string>();
+    const unprocessedIds = new Set<string>(ids);
+    const processedIds = new Set<string>();
     const moveAssets: MoveAsset[] = [];
     let changedGeometry = false;
 

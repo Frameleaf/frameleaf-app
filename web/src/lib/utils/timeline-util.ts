@@ -1,6 +1,5 @@
 import { AssetTypeEnum, TimeBucketDateType, type AssetResponseDto } from '@frameleaf/sdk';
 import { DateTime } from 'luxon';
-import { SvelteSet } from 'svelte/reactivity';
 import { get } from 'svelte/store';
 import { approximateGroupDay, dateAccuracyOf } from '$lib/frameleaf/approximate-date';
 import { formatLuxon } from '$lib/frameleaf/date-format';
@@ -230,8 +229,8 @@ export const plainDateTimeCompare = (ascending: boolean, a: TimelineDateTime, b:
   return aDateTime.millisecond - bDateTime.millisecond;
 };
 
-export function setDifference<T>(setA: Set<T>, setB: Set<T>): SvelteSet<T> {
-  const result = new SvelteSet<T>();
+export function setDifference<T>(setA: Set<T>, setB: Set<T>): Set<T> {
+  const result = new Set<T>();
   for (const value of setA) {
     if (!setB.has(value)) {
       result.add(value);

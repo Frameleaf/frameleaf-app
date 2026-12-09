@@ -52,7 +52,7 @@ export const textSearchTerms = (terms: LibrarySearchTerms): LibrarySearchTerms |
 
 /** One route-owned result set. Neither queries nor private assets are persisted to device storage. */
 export class LibrarySearchSession {
-  items = $state<LibraryItemDto[]>([]);
+  items = $state.raw<LibraryItemDto[]>([]);
   count = $state<number | null>(null);
   countCapped = $state(false);
   /** FL-1403: these results were matched by text, because search by meaning was off or did not answer. */
@@ -63,7 +63,7 @@ export class LibrarySearchSession {
    * one undivided grid.
    */
   closeMatches = $state<number | null>(null);
-  assets = $state<AssetResponseDto[]>([]);
+  assets = $state.raw<AssetResponseDto[]>([]);
   albums = $state<AlbumResponseDto[]>([]);
   askResponse = $state<AskSearchResponseDto>();
   assistantResponse = $state<AssistantAskResponseDto>();
@@ -112,6 +112,16 @@ export class LibrarySearchSession {
       this.closeMatches -= this.assets.slice(0, this.closeMatches).filter(({ id }) => gone.has(id)).length;
     }
     this.assets = this.assets.filter(({ id }) => !gone.has(id));
+  }
+
+  /** Replace an asset in-place by reassigning the raw array so reactive readers update cleanly. */
+  replaceAsset(updated: AssetResponseDto) {
+    const index = this.assets.findIndex((asset) => asset.id === updated.id);
+    if (index !== -1) {
+      const next = [...this.assets];
+      next[index] = updated;
+      this.assets = next;
+    }
   }
 
   async reportSwitchBack() {
@@ -187,11 +197,15 @@ export class LibrarySearchSession {
           this.refreshing = false;
         }
         const known = new Set(this.items.map((item) => key(item)));
+        const added: LibraryItemDto[] = [];
         for (const item of response.items) {
           if (!known.has(key(item))) {
             known.add(key(item));
-            this.items.push(item);
+            added.push(item);
           }
+        }
+        if (added.length > 0) {
+          this.items = [...this.items, ...added];
         }
         this.count = response.count;
         this.countCapped = response.countCapped;
@@ -264,13 +278,17 @@ export class LibrarySearchSession {
         this.closeMatches = (!byText && search.kind === 'smart' && response.assets.closeMatches) || null;
       }
       const known = new Set(this.assets.map(({ id }) => id));
+      const added: AssetResponseDto[] = [];
       for (const asset of response.assets.items) {
         if (known.has(asset.id)) {
           continue;
         }
 
         known.add(asset.id);
-        this.assets.push(asset);
+        added.push(asset);
+      }
+      if (added.length > 0) {
+        this.assets = [...this.assets, ...added];
       }
       this.albums.push(...response.albums.items);
       this.textFallback = byText;

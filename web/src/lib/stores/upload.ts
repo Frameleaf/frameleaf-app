@@ -3,12 +3,31 @@ import { UploadState, type UploadAsset } from '$lib/types';
 
 function createUploadStore() {
   const uploadAssets = writable<Array<UploadAsset>>([]);
+  const indexById = new Map<string, number | number[]>();
   const stats = writable<{ errors: number; duplicates: number; success: number; total: number }>({
     errors: 0,
     duplicates: 0,
     success: 0,
     total: 0,
   });
+
+  const addIndex = (id: string, index: number) => {
+    const existing = indexById.get(id);
+    if (existing === undefined) {
+      indexById.set(id, index);
+    } else if (typeof existing === 'number') {
+      indexById.set(id, [existing, index]);
+    } else {
+      existing.push(index);
+    }
+  };
+
+  const rebuildIndex = (assets: UploadAsset[]) => {
+    indexById.clear();
+    for (let index = 0; index < assets.length; index++) {
+      addIndex(assets[index].id, index);
+    }
+  };
 
   const { subscribe } = uploadAssets;
 
@@ -22,17 +41,16 @@ function createUploadStore() {
 
   const addItem = (newAsset: UploadAsset) => {
     uploadAssets.update(($assets) => {
-      let replacement: UploadAsset[] | undefined;
-      for (let index = 0; index < $assets.length; index++) {
-        const asset = $assets[index];
-        if (asset.id === newAsset.id) {
-          replacement ??= $assets.slice(0, index);
-          replacement.push(newAsset);
+      const existing = indexById.get(newAsset.id);
+      if (existing !== undefined) {
+        const replacement = $assets.slice();
+        if (typeof existing === 'number') {
+          replacement[existing] = newAsset;
         } else {
-          replacement?.push(asset);
+          for (const index of existing) {
+            replacement[index] = newAsset;
+          }
         }
-      }
-      if (replacement) {
         return replacement;
       }
 
@@ -41,6 +59,7 @@ function createUploadStore() {
         return stats;
       });
 
+      addIndex(newAsset.id, $assets.length);
       $assets.push({
         ...newAsset,
         speed: 0,
@@ -79,12 +98,29 @@ function createUploadStore() {
 
   const updateAssetMap = (id: string, mapper: (assets: UploadAsset) => UploadAsset) => {
     uploadAssets.update((uploadingAssets) => {
-      return uploadingAssets.map((asset) => {
-        if (asset.id === id) {
-          return mapper(asset);
+      const target = indexById.get(id);
+      const next = uploadingAssets.slice();
+      if (target === undefined) {
+        return next;
+      }
+      let idChanged = false;
+      if (typeof target === 'number') {
+        const updated = mapper(next[target]);
+        next[target] = updated;
+        idChanged = updated.id !== id;
+      } else {
+        for (const index of target) {
+          const updated = mapper(next[index]);
+          next[index] = updated;
+          if (updated.id !== id) {
+            idChanged = true;
+          }
         }
-        return asset;
-      });
+      }
+      if (idChanged) {
+        rebuildIndex(next);
+      }
+      return next;
     });
   };
 
@@ -94,7 +130,9 @@ function createUploadStore() {
 
   const removeItem = (id: string) => {
     uploadAssets.update((uploadingAsset) => {
-      const assetToRemove = uploadingAsset.find((a) => a.id === id);
+      const target = indexById.get(id);
+      const firstIndex = typeof target === 'number' ? target : target?.[0];
+      const assetToRemove = firstIndex === undefined ? undefined : uploadingAsset[firstIndex];
       if (assetToRemove) {
         stats.update((stats) => {
           switch (assetToRemove.state) {
@@ -124,7 +162,9 @@ function createUploadStore() {
         });
       }
 
-      return uploadingAsset.filter((a) => a.id !== id);
+      const remaining = uploadingAsset.filter((a) => a.id !== id);
+      rebuildIndex(remaining);
+      return remaining;
     });
   };
 
@@ -139,7 +179,9 @@ function createUploadStore() {
         // The dismissed files leave the batch, so "Uploading N of M" counts only what remains.
         stats.update((current) => ({ ...current, errors: current.errors - errors, total: current.total - errors }));
       }
-      return value.filter((item) => item.state !== UploadState.ERROR);
+      const remaining = value.filter((item) => item.state !== UploadState.ERROR);
+      rebuildIndex(remaining);
+      return remaining;
     });
 
   /**
@@ -152,10 +194,15 @@ function createUploadStore() {
       if (duplicates > 0) {
         stats.update((current) => ({ ...current, duplicates: current.duplicates - duplicates }));
       }
-      return value.filter((item) => item.state !== UploadState.DONE && item.state !== UploadState.DUPLICATED);
+      const remaining = value.filter(
+        (item) => item.state !== UploadState.DONE && item.state !== UploadState.DUPLICATED,
+      );
+      rebuildIndex(remaining);
+      return remaining;
     });
 
   const reset = () => {
+    indexById.clear();
     uploadAssets.set([]);
     stats.set({ errors: 0, duplicates: 0, success: 0, total: 0 });
   };

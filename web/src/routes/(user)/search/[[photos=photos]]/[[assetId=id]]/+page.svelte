@@ -496,10 +496,7 @@
   );
 
   const updateAsset = (updated: AssetResponseDto) => {
-    const index = searchResultAssets.findIndex((asset) => asset.id === updated.id);
-    if (index !== -1) {
-      searchResultAssets[index] = updated;
-    }
+    searchSession.replaceAsset(updated);
   };
 
   // eslint-disable-next-line svelte/valid-prop-names-in-kit-pages
