@@ -1,5 +1,6 @@
 import json
 from abc import abstractmethod
+from collections.abc import Sequence
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,26 @@ class BaseCLIPVisualEncoder(HubClipModel):
         image = decode_pil(inputs)
         res: NDArray[np.float32] = self.session.run(None, self.transform(image))[0][0]
         return serialize_np_array(res)
+
+    def predict_batch(self, inputs: Sequence[Image.Image | bytes]) -> list[str]:
+        if not inputs:
+            return []
+        self.load()
+        transformed = [self.transform(decode_pil(item)) for item in inputs]
+        if len(transformed) == 1:
+            return [serialize_np_array(self.session.run(None, transformed[0])[0][0])]
+
+        session_inputs = self.session.get_inputs()
+        batch_dim = session_inputs[0].shape[0] if session_inputs and session_inputs[0].shape else 1
+        supports_batch = not isinstance(batch_dim, int) or batch_dim < 0 or batch_dim == len(transformed)
+        if supports_batch:
+            batched_feed = {
+                key: np.concatenate([item[key] for item in transformed], axis=0) for key in transformed[0]
+            }
+            outputs: NDArray[np.float32] = self.session.run(None, batched_feed)[0]
+            return [serialize_np_array(row) for row in outputs]
+
+        return [serialize_np_array(self.session.run(None, feed)[0][0]) for feed in transformed]
 
     @abstractmethod
     def transform(self, image: Image.Image) -> dict[str, NDArray[np.float32]]:

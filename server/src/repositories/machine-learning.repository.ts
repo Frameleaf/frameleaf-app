@@ -51,7 +51,7 @@ import {
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
-import { parseBoundClipResult } from 'src/utils/clip-embedding.js';
+import { type ClipEmbedding, parseBoundClipResult } from 'src/utils/clip-embedding.js';
 import { readConfig } from 'src/utils/config.js';
 import { DESCRIPTION_TASK, parseBoundDescriptionResult } from 'src/utils/description-result.js';
 import { descriptionEntries, desktopDescriptionProfile } from 'src/utils/desktop-description.js';
@@ -728,6 +728,17 @@ export class MachineLearningTransportError extends Error {}
 
 /** How long a worker's "can't run this model" answer is trusted before the model is asked for again. */
 export const MODEL_RUNTIME_UNAVAILABLE_TTL_MS = 10 * 60 * 1000;
+/** Maximum images sent in a single `/predict-batch` request (matches `MAX_PREDICT_BATCH_IMAGES` in ML). */
+const MAX_PREDICT_BATCH_IMAGES = 16;
+const clipBatchResponseSchema = z.object({
+  results: z.array(
+    z.object({
+      [ModelTask.SEARCH]: z.string(),
+      imageHeight: z.number(),
+      imageWidth: z.number(),
+    }),
+  ),
+});
 /** Up to this many claims, a description job whose worker dropped the connection waits instead of failing. */
 const TRANSPORT_DEFERRAL_ATTEMPTS = 4;
 
@@ -789,6 +800,8 @@ export class MachineLearningRepository implements RestorationInference {
   private probesInFlight = new Map<string, Promise<MlEndpointProbe>>();
   /** `${endpoint url}\n${model}` -> when the worker's "this container can't run it" answer expires. */
   private modelsWithoutRuntime = new Map<string, number>();
+  /** Endpoint URL -> when a worker's 404/405 for `/predict-batch` expires before probing again. */
+  private batchUnsupported = new Map<string, number>();
   private modelDownloadKey: string | null = null;
 
   private get config(): MachineLearningConfig {
@@ -2587,6 +2600,155 @@ export class MachineLearningRepository implements RestorationInference {
     const response = await this.predictOrWait<ClipVisualResponse>(selection, { imagePath }, request);
     if (await this.clipIndex?.getActive()) throw new Error('desktop_clip_index_changed');
     return response[ModelTask.SEARCH];
+  }
+
+  /**
+   * Encode multiple images with CLIP in batched `/predict-batch` requests (up to 16 images per HTTP call),
+   * falling back cleanly to per-image `encodeImage` for desktop/cloud destinations, admitted desktop CLIP
+   * indices (which require `/predict-bound`), or older workers that answer 404/405 to `/predict-batch`.
+   */
+  async encodeImages(
+    selection: MlSelection,
+    imagePaths: readonly string[],
+    clipConfig: MachineLearningConfig['clip'],
+    signal?: AbortSignal,
+  ): Promise<ClipEmbedding[]> {
+    if (imagePaths.length === 0) return [];
+    if (imagePaths.length === 1) return [await this.encodeImage(selection, imagePaths[0], clipConfig)];
+
+    const fallbackSequential = async (paths: readonly string[]) => {
+      const results: ClipEmbedding[] = [];
+      for (const imagePath of paths) {
+        signal?.throwIfAborted();
+        results.push(await this.encodeImage(selection, imagePath, clipConfig));
+      }
+      return results;
+    };
+
+    if (selection.desktopClip || selection.endpoint.cloud) {
+      return fallbackSequential(imagePaths);
+    }
+
+    const selected = await this.clipIndex?.selectProfile(clipConfig.modelName, 'image');
+    if (selected) {
+      return fallbackSequential(imagePaths);
+    }
+
+    const unsupportedUntil = this.batchUnsupported.get(selection.endpoint.url);
+    if (unsupportedUntil !== undefined && unsupportedUntil > Date.now()) {
+      return fallbackSequential(imagePaths);
+    }
+
+    const embeddings: ClipEmbedding[] = [];
+    for (let offset = 0; offset < imagePaths.length; offset += MAX_PREDICT_BATCH_IMAGES) {
+      signal?.throwIfAborted();
+      const chunk = imagePaths.slice(offset, offset + MAX_PREDICT_BATCH_IMAGES);
+      if (chunk.length === 1) {
+        embeddings.push(await this.encodeImage(selection, chunk[0], clipConfig));
+        continue;
+      }
+      const batchResult = await this.predictClipBatch(selection, chunk, clipConfig.modelName, signal);
+      if (batchResult === 'unsupported') {
+        embeddings.push(...(await fallbackSequential(imagePaths.slice(offset))));
+        return embeddings;
+      }
+      embeddings.push(...batchResult);
+    }
+    return embeddings;
+  }
+
+  private async predictClipBatch(
+    selection: MlSelection,
+    imagePaths: readonly string[],
+    modelName: string,
+    signal?: AbortSignal,
+  ): Promise<string[] | 'unsupported'> {
+    const config: ClipVisualRequest = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
+    const formData = new FormData();
+    formData.append('entries', JSON.stringify(config));
+    let bytesSent = 0;
+    for (const [index, imagePath] of imagePaths.entries()) {
+      // FL-721 (spec §8.2): a sealed image is decrypted in memory
+      const fileBuffer = await readPlainFile(imagePath);
+      bytesSent += fileBuffer.byteLength;
+      formData.append('images', new Blob([new Uint8Array(fileBuffer)]), `frame-${index}.jpg`);
+    }
+
+    const started = Date.now();
+    const usage = (outcome: MlUsage['outcome'], bytesReceived: number): MlUsage => ({
+      bytesSent,
+      bytesReceived,
+      durationMs: Date.now() - started,
+      outcome,
+    });
+    const target = `${selection.kind} destination ${selection.destinationId}`;
+
+    let response: Response;
+    let body: string;
+    try {
+      await this.authorize(selection.endpoint);
+      ({ response, body } = await fetchJobText(new URL('predict-batch', selection.endpoint.url), {
+        method: 'POST',
+        headers: this.authHeaders(selection.endpoint),
+        body: formData,
+        redirect: 'error',
+        ...(signal && { signal }),
+      }));
+      await this.authorize(selection.endpoint);
+    } catch (error: Error | unknown) {
+      this.probeCache.delete(selection.endpoint.url);
+      selection.record(usage('failure', 0));
+      const message = `Machine learning batch request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
+      if (isConnectionFailure(error)) {
+        deferJobOnTransientFailure('destination-unavailable', TRANSPORT_DEFERRAL_ATTEMPTS);
+        throw new MachineLearningTransportError(message, { cause: error });
+      }
+      throw new Error(message, { cause: error });
+    }
+
+    if (!response.ok) {
+      if (response.status === 404 || response.status === 405) {
+        if (this.batchUnsupported.size >= 256) this.batchUnsupported.clear();
+        this.batchUnsupported.set(selection.endpoint.url, Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
+        return 'unsupported';
+      }
+      selection.record(usage('failure', body.length));
+      if (response.status === 422 && readDetail(body) === 'model_runtime_unavailable') {
+        throw new MachineLearningModelRuntimeUnavailableError(
+          `Machine learning request '${this.redact(config)}' to ${target} names a model this worker can't run`,
+        );
+      }
+      if (response.status === 503) {
+        let detail: unknown;
+        try {
+          detail = JSON.parse(body)?.detail;
+        } catch {
+          // Unknown errors retain the ordinary failure path.
+        }
+        if (detail === 'ml_worker_busy') this.refuseBusyWorker();
+      }
+      throw new Error(
+        `Machine learning batch request '${this.redact(config)}' to ${target} failed with status ${response.status}: ${response.statusText}`,
+      );
+    }
+
+    let parsed: z.infer<typeof clipBatchResponseSchema>;
+    try {
+      parsed = clipBatchResponseSchema.parse(JSON.parse(body));
+      if (parsed.results.length !== imagePaths.length) {
+        throw new Error('batch result length mismatch');
+      }
+    } catch (error) {
+      selection.record(usage('failure', body.length));
+      throw new Error(
+        `Machine learning batch request '${this.redact(config)}' to ${target} returned an invalid response`,
+        { cause: error },
+      );
+    }
+
+    if (await this.clipIndex?.getActive()) throw new Error('desktop_clip_index_changed');
+    selection.record(usage('success', body.length));
+    return parsed.results.map((item) => item[ModelTask.SEARCH]);
   }
 
   /**

@@ -429,6 +429,63 @@ describe(MachineLearningRepository.name, () => {
       expect(record).not.toHaveBeenCalled();
     });
 
+    it('encodes multiple images in one /predict-batch request and records usage', async () => {
+      const fetch = vi.fn().mockResolvedValue(
+        jsonResponse({
+          results: [
+            { clip: '[0.1,0.2]', imageWidth: 100, imageHeight: 80 },
+            { clip: '[0.3,0.4]', imageWidth: 100, imageHeight: 80 },
+            { clip: '[0.5,0.6]', imageWidth: 100, imageHeight: 80 },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetch);
+      const record = vi.fn();
+
+      const embeddings = await sut.encodeImages(
+        selection(MlDestinationKind.Lan, lanUrl, record),
+        [imagePath, imagePath, imagePath],
+        { ...defaults.machineLearning.clip },
+      );
+
+      expect(embeddings).toEqual(['[0.1,0.2]', '[0.3,0.4]', '[0.5,0.6]']);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(fetch.mock.calls[0][0])).toBe(`${lanUrl}/predict-batch`);
+      const form = fetch.mock.calls[0][1].body as FormData;
+      expect(form.getAll('images')).toHaveLength(3);
+      expect(record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+    });
+
+    it.each([404, 405])(
+      'falls back cleanly to per-image /predict when /predict-batch returns %i and remembers the unsupported worker',
+      async (status) => {
+        const fetch = vi.fn((url: URL | string) => {
+          if (String(url).endsWith('/predict-batch')) {
+            return Promise.resolve(new Response('Not Found', { status }));
+          }
+          return Promise.resolve(jsonResponse({ clip: '[0.9,0.8]', imageWidth: 100, imageHeight: 80 }));
+        });
+        vi.stubGlobal('fetch', fetch);
+
+        const first = await sut.encodeImages(selection(MlDestinationKind.Lan, lanUrl), [imagePath, imagePath], {
+          ...defaults.machineLearning.clip,
+        });
+        expect(first).toEqual(['[0.9,0.8]', '[0.9,0.8]']);
+        expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+          `${lanUrl}/predict-batch`,
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+        ]);
+
+        fetch.mockClear();
+        const second = await sut.encodeImages(selection(MlDestinationKind.Lan, lanUrl), [imagePath, imagePath], {
+          ...defaults.machineLearning.clip,
+        });
+        expect(second).toEqual(['[0.9,0.8]', '[0.9,0.8]']);
+        expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([`${lanUrl}/predict`, `${lanUrl}/predict`]);
+      },
+    );
+
     it('never encodes search text on Frameleaf Cloud, even when smart search is routed there (FL-455)', async () => {
       const fetch = vi.fn();
       vi.stubGlobal('fetch', fetch);

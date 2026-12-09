@@ -110,3 +110,35 @@ def test_recognition_empty_detection_needs_no_session() -> None:
     for key in ("box", "boxScore", "textScore"):
         assert result[key].shape == (0,)
         assert result[key].dtype == np.float32
+
+
+def test_ocr_models_wire_threads_through_make_session(tmp_path: object) -> None:
+    from unittest.mock import patch
+
+    from frameleaf_ml.models.ocr.detection import TextDetector
+
+    det = TextDetector("PP-OCRv5_mobile", cache_dir=str(tmp_path))
+    det.model_path.parent.mkdir(parents=True, exist_ok=True)
+    det.model_path.write_bytes(b"fake")
+    with patch("frameleaf_ml.models.base.OrtSession") as ort_cls:
+        det._load()
+        ort_cls.assert_called_once_with(det.model_path, threads=det.threads, static_hw=det.static_input_hw)
+
+    rec = TextRecognizer("PP-OCRv5_mobile", cache_dir=str(tmp_path))
+    rec.model_path.parent.mkdir(parents=True, exist_ok=True)
+    rec.model_path.write_bytes(b"fake")
+    with patch("frameleaf_ml.models.base.OrtSession") as ort_cls:
+        ort_cls.return_value.get_metadata.return_value = {"character": "a\nb\n"}
+        rec._load()
+        ort_cls.assert_called_once_with(rec.model_path, threads=rec.threads, static_hw=rec.static_input_hw)
+
+
+def test_recognition_upright_crop_rotates_counterclockwise() -> None:
+    recognizer = TextRecognizer("PP-OCRv5_mobile")
+    pixels = np.arange(20 * 10 * 3, dtype=np.uint8).reshape(20, 10, 3)
+    boxes = np.array([[[0, 0], [10, 0], [10, 20], [0, 20]]], dtype=np.float32)
+    widths, heights, coeffs = recognizer._crop_geometry(boxes)
+
+    crop = recognizer._crop(pixels, coeffs[0], int(widths[0]), int(heights[0]), True)
+
+    np.testing.assert_array_equal(crop, np.asarray(Image.fromarray(pixels).rotate(90, expand=True)))

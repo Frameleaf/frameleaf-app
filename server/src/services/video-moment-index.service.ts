@@ -137,6 +137,12 @@ const CHOSEN_VIDEO_HITS_CAP = 10_000;
 /** Hits this close together are one moment: neighbouring frames of one scene are not separate things to find. */
 export const SAME_MOMENT_MS = 5000;
 
+/** Frames sent per CLIP batch request so one video indexes in one round-trip without monopolising the destination. */
+const INDEX_FRAME_BATCH_SIZE = 8;
+
+/** Minimum interval between claim heartbeats during per-frame fallback encoding. */
+const INDEX_HEARTBEAT_INTERVAL_MS = 5000;
+
 type MomentSearchHit = VideoMomentSearchResponseDto['hits'][number];
 
 /** A text search's encoded words and how near a frame must be to match them. */
@@ -259,19 +265,46 @@ export class VideoMomentIndexService {
 
     try {
       const selection = await this.select(MlWorkload.Clip, options.destinationId, options.jobId ?? assetId);
+      const clipConfig = { ...config.machineLearning.clip, modelName };
       const embeddings: { frameId: string; embedding: ClipEmbedding }[] = [];
-      // One frame at a time: the frames are small, and a video must not monopolise the destination.
-      for (const frame of pending) {
-        if (options.heartbeat && !(await options.heartbeat())) {
-          return CLAIM_LOST;
+      let lastHeartbeatAt = -Infinity;
+      for (let offset = 0; offset < pending.length; offset += INDEX_FRAME_BATCH_SIZE) {
+        if (options.heartbeat) {
+          if (!(await options.heartbeat())) {
+            return CLAIM_LOST;
+          }
+          lastHeartbeatAt = Date.now();
         }
-        embeddings.push({
-          frameId: frame.id,
-          embedding: await this.machineLearning.encodeImage(selection, frame.path, {
-            ...config.machineLearning.clip,
-            modelName,
-          }),
-        });
+        const batch = pending.slice(offset, offset + INDEX_FRAME_BATCH_SIZE);
+        const batchEmbeddings =
+          batch.length > 1 && typeof this.machineLearning.encodeImages === 'function'
+            ? await this.machineLearning.encodeImages(
+                selection,
+                batch.map((frame) => frame.path),
+                clipConfig,
+              )
+            : undefined;
+        if (Array.isArray(batchEmbeddings)) {
+          if (batchEmbeddings.length !== batch.length) {
+            throw new Error(`Expected ${batch.length} frame embeddings, received ${batchEmbeddings.length}`);
+          }
+          for (const [index, frame] of batch.entries()) {
+            embeddings.push({ frameId: frame.id, embedding: batchEmbeddings[index] });
+          }
+          continue;
+        }
+        for (const [index, frame] of batch.entries()) {
+          if (index > 0 && options.heartbeat && Date.now() - lastHeartbeatAt >= INDEX_HEARTBEAT_INTERVAL_MS) {
+            if (!(await options.heartbeat())) {
+              return CLAIM_LOST;
+            }
+            lastHeartbeatAt = Date.now();
+          }
+          embeddings.push({
+            frameId: frame.id,
+            embedding: await this.machineLearning.encodeImage(selection, frame.path, clipConfig),
+          });
+        }
       }
       const publish = () =>
         this.moments.publishIndex(assetId, embeddings, {
