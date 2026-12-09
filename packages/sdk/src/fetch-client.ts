@@ -8462,7 +8462,7 @@ export type AssetReactionUpsertDto = {
     /** The album or space the item was seen in. Leave out for your own item or one shared with you directly. */
     albumId?: string;
     /** One of the six reaction emoji */
-    emoji: Emoji;
+    emoji: string;
 };
 export type AssetRestorationEstimateDto = {
     /** Measured upload throughput for this destination and workload, or null with no samples */
@@ -50069,14 +50069,6 @@ export enum PaletteStatus {
 }
 export enum PaletteAlgorithmVersion {
     $1 = 1
-}
-export enum Emoji {
-    $❤️ = "\u2764\uFE0F",
-    $😂 = "\uD83D\uDE02",
-    $😮 = "\uD83D\uDE2E",
-    $😢 = "\uD83D\uDE22",
-    $👍 = "\uD83D\uDC4D",
-    $🎉 = "\uD83C\uDF89"
 }
 export enum AssetRestorationMode {
     Faithful = "faithful",

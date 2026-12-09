@@ -100168,15 +100168,7 @@
             "type": "string"
           },
           "emoji": {
-            "description": "One of the six reaction emoji",
-            "enum": [
-              "❤️",
-              "😂",
-              "😮",
-              "😢",
-              "👍",
-              "🎉"
-            ],
+            "description": "One of the six reaction emoji: ❤️ 😂 😮 😢 👍 🎉",
             "type": "string"
           }
         },
