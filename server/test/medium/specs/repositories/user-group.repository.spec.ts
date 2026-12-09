@@ -183,4 +183,30 @@ describe('household groups (FL-777)', () => {
     await expect(repository.getGroupGrants({ albumIds: [album.id] })).resolves.toEqual([]);
     expect((await roles()).get(owner.id)).toBe(AlbumUserRole.Owner);
   });
+
+  it('keeps a direct space invitation whichever of a concurrent group removal and direct share takes the lock first', async () => {
+    for (const shareFirst of [true, false]) {
+      const { repository, owner, album, group, members, invited } = await setup(AlbumKind.Space);
+      await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+      await repository.reconcileGroupAccess(album.id, owner.id);
+      expect(await invited()).toContain(members[0]);
+
+      const share = () =>
+        repository.shareDirectly({
+          albumId: album.id,
+          userId: members[0],
+          role: AlbumUserRole.Editor,
+          invitedById: owner.id,
+          space: true,
+        });
+      const remove = () => repository.reconcileGroupAccess(album.id, owner.id, group.id);
+      // both run at once; each takes the album row lock, so one waits for the other
+      await Promise.all(shareFirst ? [share(), remove()] : [remove(), share()]);
+
+      expect(await invited()).toEqual([members[0]]);
+      const invite = await repository.getInvite({ albumId: album.id, userId: members[0] });
+      expect(invite?.role).toBe(AlbumUserRole.Editor);
+      await expect(repository.getGroupSourcedUserIds(album.id)).resolves.toEqual([]);
+    }
+  });
 });
