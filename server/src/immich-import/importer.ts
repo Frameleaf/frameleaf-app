@@ -25,6 +25,7 @@ import { EmbeddingAdmission, inspectEmbeddingAdmission } from 'src/immich-import
 import { GALLERY_READS } from 'src/immich-import/gallery.js';
 import {
   LostOriginalReason,
+  VerifiedMediaRoots,
   isUnmappedPath,
   isUnsafeImportPath,
   lostOriginalPath,
@@ -32,6 +33,7 @@ import {
   mapInOrder,
   mapMediaPath,
   pathChecksum,
+  prepareVerifiedMediaRoots,
   verifyMediaFile,
   verifyMediaRoots,
 } from 'src/immich-import/media.js';
@@ -106,6 +108,7 @@ export class ImmichImportService {
   /** Originals kept without a verified file, collected by the verification pass for the owners' report. */
   private lostOriginals = new Map<string, { reason: LostOriginalReason; immichPath: string }>();
   private libraryFoldersRead?: Promise<Map<string, string[]>>;
+  private verifiedRootsRead?: Promise<VerifiedMediaRoots>;
   constructor(
     readonly destination: ImportDatabase,
     source: ImportDatabase,
@@ -114,11 +117,20 @@ export class ImmichImportService {
     this.source = new ImmichSource(source, config);
   }
 
+  private getVerifiedRoots(): Promise<VerifiedMediaRoots> {
+    this.verifiedRootsRead ??= prepareVerifiedMediaRoots(this.config.mediaRoots, this.config.media).catch((error) => {
+      this.verifiedRootsRead = undefined;
+      throw error;
+    });
+    return this.verifiedRootsRead;
+  }
+
   status() {
     return getImmichImportState(this.destination);
   }
 
   async preflight() {
+    this.verifiedRootsRead = undefined;
     await verifyMediaRoots(this.config.mediaRoots, this.config.media);
     const fingerprint = await this.source.preflight();
     await this.assertDistinctDestination();
@@ -634,6 +646,8 @@ export class ImmichImportService {
             table === 'asset' ? String(row.checksum) : undefined,
             table === 'asset' ? String(row.checksumAlgorithm) : undefined,
             this.config.media,
+            undefined,
+            () => this.getVerifiedRoots(),
           );
         } catch (error) {
           // Missing regenerable output is allowed; originals and profile images are never silently dropped.

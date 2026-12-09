@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { type Hash, createHash } from 'node:crypto';
 import { AssetLockReason } from 'src/enum.js';
 import { ImportDatabase } from 'src/immich-import/types.js';
 import { CanonicalAssetWriter } from 'src/library-import/asset-writer.js';
@@ -14,13 +14,52 @@ import {
 import { reconcileImportedTags } from 'src/library-import/tags.js';
 import { beginLibraryImportReadback } from 'src/library-import/verification.js';
 
-const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const CLOCK_BATCH_SIZE = 5000;
+const hashJson = (hash: Hash, value: unknown): void => {
+  if (Array.isArray(value)) {
+    hash.update('[');
+    for (let index = 0; index < value.length; index++) {
+      if (index > 0) hash.update(',');
+      const element = value[index];
+      if (element === undefined || typeof element === 'function' || typeof element === 'symbol') {
+        hash.update('null');
+      } else {
+        hashJson(hash, element);
+      }
+    }
+    hash.update(']');
+    return;
+  }
+  if (value !== null && typeof value === 'object' && !('toJSON' in value)) {
+    hash.update('{');
+    let first = true;
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry === undefined || typeof entry === 'function' || typeof entry === 'symbol') continue;
+      if (!first) hash.update(',');
+      first = false;
+      hash.update(JSON.stringify(key));
+      hash.update(':');
+      hashJson(hash, entry);
+    }
+    hash.update('}');
+    return;
+  }
+  hash.update(JSON.stringify(value));
+};
+const fingerprint = (value: unknown) => {
+  const hash = createHash('sha256');
+  hashJson(hash, value);
+  return hash.digest('hex');
+};
 const mismatch = (): never => {
   throw new LibraryImportRefused('ASSET_RECONCILIATION_MISMATCH');
 };
 const format = `'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
-const same = (expected: unknown, actual: unknown) => {
-  if (JSON.stringify(expected) !== JSON.stringify(actual)) mismatch();
+const same = (expected: unknown[], actual: unknown[]) => {
+  if (expected.length !== actual.length) mismatch();
+  for (let index = 0; index < expected.length; index++) {
+    if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) mismatch();
+  }
 };
 
 /** Photo/original evidence only; owner credentials, source qualification and activation need separate reconciliation. */
@@ -73,26 +112,30 @@ export async function reconcileImportedAssets(
           for (const assetId of stack.assetIds) stackIds.set(mapped.get(assetId)!.destination_id, row.destination_id);
         }
       }
-      const clocks = await tx.query(
-        `SELECT p.id,to_char(p.taken::timestamptz AT TIME ZONE 'UTC',${format}) AS taken,
-        to_char(p.modified::timestamptz AT TIME ZONE 'UTC',${format}) AS modified,
-        to_char(COALESCE(p.local_clock::timestamp,p.taken::timestamptz AT TIME ZONE p.zone),${format}) AS local,
-        to_char(p.deleted::timestamptz AT TIME ZONE 'UTC',${format}) AS deleted
-        FROM jsonb_to_recordset($1::text::jsonb) AS p(id text,taken text,modified text,zone text,deleted text,local_clock text)`,
-        [
-          JSON.stringify(
-            expected.map((photo) => ({
-              id: photo.id,
-              taken: photo.metadata.takenAt,
-              modified: photo.item.fileModifiedAt,
-              zone: photo.metadata.timeZone,
-              local_clock: 'localDateTime' in photo.asset ? photo.asset.localDateTime : undefined,
-              deleted: photo.metadata.deletedAt ?? null,
-            })),
-          ),
-        ],
-      );
-      const byId = new Map(clocks.map((clock) => [clock.id, clock]));
+      const byId = new Map<unknown, Record<string, unknown>>();
+      for (let offset = 0; offset < expected.length; offset += CLOCK_BATCH_SIZE) {
+        const batch = expected.slice(offset, offset + CLOCK_BATCH_SIZE);
+        const clocks = await tx.query(
+          `SELECT p.id,to_char(p.taken::timestamptz AT TIME ZONE 'UTC',${format}) AS taken,
+          to_char(p.modified::timestamptz AT TIME ZONE 'UTC',${format}) AS modified,
+          to_char(COALESCE(p.local_clock::timestamp,p.taken::timestamptz AT TIME ZONE p.zone),${format}) AS local,
+          to_char(p.deleted::timestamptz AT TIME ZONE 'UTC',${format}) AS deleted
+          FROM jsonb_to_recordset($1::text::jsonb) AS p(id text,taken text,modified text,zone text,deleted text,local_clock text)`,
+          [
+            JSON.stringify(
+              batch.map((photo) => ({
+                id: photo.id,
+                taken: photo.metadata.takenAt,
+                modified: photo.item.fileModifiedAt,
+                zone: photo.metadata.timeZone,
+                local_clock: 'localDateTime' in photo.asset ? photo.asset.localDateTime : undefined,
+                deleted: photo.metadata.deletedAt ?? null,
+              })),
+            ),
+          ],
+        );
+        for (const clock of clocks) byId.set(clock.id, clock);
+      }
       const livePhotos = new Map(
         (manifest.version === 5 ? manifest.livePhotos : []).map((pair) => [
           pair.photoAssetId,

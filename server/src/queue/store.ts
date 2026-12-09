@@ -1128,6 +1128,33 @@ export class SqlQueueStore {
     return sql<boolean>`(${jobs} ${operations})`;
   }
 
+  /** Whether any job in this queue is active right now, avoiding a full history count scan. */
+  async hasActiveWork(queue: string): Promise<boolean> {
+    const {
+      rows: [row],
+    } = await sql<{ active: boolean }>`select exists (
+      select 1 from job where queue = ${queue} and state = 'active'
+    ) active`.execute(this.db);
+    if (row.active || (queue !== QueueName.Editor && queue !== QueueName.VideoConversion)) {
+      return row.active;
+    }
+    const edits =
+      queue === QueueName.Editor
+        ? [JobName.AssetEditThumbnailGeneration, JobName.AssetDevelopRender]
+        : [JobName.AssetVideoEditGeneration];
+    const {
+      rows: [op],
+    } = await sql<{ active: boolean }>`select exists (
+      select 1 from media_operation
+      where kind = 'quick_edit' and status in ('preparing','rendering','validating','cancelling')
+        and snapshot->>'executor' = 'job_queue' and snapshot->'job'->>'name' = any(${edits}::text[])
+    ) active`.execute(this.db);
+    if (!op.active) {
+      return false;
+    }
+    return (await this.counts(queue)).active > 0;
+  }
+
   /** Paused work counts; held work counts only with `includeHeld`. */
   async hasUnfinishedWork(queue: string, includeHeld = true) {
     const {

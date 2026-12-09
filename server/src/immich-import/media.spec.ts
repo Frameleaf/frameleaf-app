@@ -12,6 +12,7 @@ import {
   mapInOrder,
   mapMediaPath,
   pathChecksum,
+  prepareVerifiedMediaRoots,
   verifyMediaFile,
   verifyMediaRoots,
 } from 'src/immich-import/media.js';
@@ -292,6 +293,26 @@ describe('offline media verification', () => {
     await symlink(join(directory, 'secret'), join(directory, 'source', 'photo.jpg'));
     await writeFile(join(directory, 'target', 'photo.jpg'), 'secret');
     await expect(verifyMediaFile(join(directory, 'source', 'photo.jpg'), roots)).rejects.toThrow(
+      'MEDIA_SYMLINK_ESCAPE',
+    );
+  });
+
+  it('reuses prepared root realpaths while still enforcing per-file symlink containment and checksums', async () => {
+    const source = join(directory, 'source', 'photo.jpg');
+    const target = join(directory, 'target', 'photo.jpg');
+    await writeFile(source, 'cached-root-bytes');
+    await writeFile(target, 'cached-root-bytes');
+    const checksum = createHash('sha256').update('cached-root-bytes').digest('hex');
+    const roots = [{ source: join(directory, 'source'), target: join(directory, 'target') }];
+    const prepared = await prepareVerifiedMediaRoots(roots);
+    await expect(verifyMediaFile(source, roots, checksum, 'sha256', undefined, undefined, prepared)).resolves.toBe(
+      target,
+    );
+    await writeFile(join(directory, 'outside'), 'secret');
+    const escape = join(directory, 'source', 'escape.jpg');
+    await symlink(join(directory, 'outside'), escape);
+    await writeFile(join(directory, 'target', 'escape.jpg'), 'secret');
+    await expect(verifyMediaFile(escape, roots, undefined, undefined, undefined, undefined, prepared)).rejects.toThrow(
       'MEDIA_SYMLINK_ESCAPE',
     );
   });

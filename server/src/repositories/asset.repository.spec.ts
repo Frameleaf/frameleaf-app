@@ -260,3 +260,79 @@ describe('calendar page SQL bounds', () => {
     }
   });
 });
+
+describe('large-library query paths', () => {
+  it('locates a sorted asset with a single-pass count filter instead of sorting with row_number()', async () => {
+    const { db, queries } = scriptedKysely(() => ({ rows: [{ timeBucket: '1970-01-01', page: 2, count: 50 }] }));
+    try {
+      const auth = { user: { id: '00000000-0000-4000-8000-000000000001' } } as import('src/dtos/auth.dto.js').AuthDto;
+      await new AssetRepository(db).getTimeBuckets({ userIds: [auth.user.id] }, auth, {
+        pageSize: 50,
+        locateAssetId: '00000000-0000-4000-8000-000000000002',
+        sort: 'filename',
+      });
+      const query = queries.at(-1)!;
+      expect(query.sql).toContain('with target as materialized');
+      expect(query.sql).toContain('count(*) filter (where');
+      expect(query.sql).not.toContain('row_number()');
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('uses index-friendly year boundaries for getYearInReviewCandidates', async () => {
+    const { db, queries } = scriptedKysely(() => ({ rows: [] }));
+    try {
+      await new AssetRepository(db).getYearInReviewCandidates('00000000-0000-4000-8000-000000000001', 2025);
+      const query = queries.at(-1)!;
+      expect(query.sql).toContain("date_trunc('MONTH'");
+      expect(query.sql).toContain('make_timestamptz(');
+      expect(query.sql).not.toContain("date_part('year'");
+      expect(query.parameters).toContain(2025);
+      expect(query.parameters).toContain(2026);
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('deletes account assets in bounded batched transactions before final cleanup', async () => {
+    let candidatePass = 0;
+    const { db, queries } = scriptedKysely((query) => {
+      if (query.sql.includes('SELECT asset.id') && query.sql.includes('LIMIT')) {
+        candidatePass++;
+        return {
+          rows:
+            candidatePass === 1
+              ? [{ id: '00000000-0000-4000-8000-000000000010' }, { id: '00000000-0000-4000-8000-000000000011' }]
+              : [],
+        };
+      }
+      if (query.sql.includes('FOR UPDATE OF asset')) {
+        return {
+          rows: [
+            {
+              id: '00000000-0000-4000-8000-000000000010',
+              originalPath: '/a.jpg',
+              originalFileName: 'a.jpg',
+              checksum: Buffer.from('aa', 'hex'),
+              sizeInBytes: 100,
+              reservationTemporaryPath: null,
+              libraryId: null,
+              isOffline: false,
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    try {
+      const removed = await new AssetRepository(db).deleteAll('00000000-0000-4000-8000-000000000001');
+      expect(removed).toHaveLength(1);
+      expect(queries.filter(({ sql }) => sql === 'begin').length).toBeGreaterThanOrEqual(2);
+      expect(queries.some(({ sql }) => sql.includes('LIMIT') && sql.includes('SELECT asset.id'))).toBe(true);
+      expect(queries.some(({ sql }) => sql.includes('update asset_ledger'))).toBe(true);
+    } finally {
+      await db.destroy();
+    }
+  });
+});

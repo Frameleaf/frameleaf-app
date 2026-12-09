@@ -77,10 +77,25 @@ export const assertMediaPolicy = (roots: MediaRootMap[], policy?: ImportMediaPol
   }
 };
 
-/** Empty libraries need the same recovery-copy boundary as libraries with current media files. */
-export const verifyMediaRoots = async (roots: MediaRootMap[], policy?: ImportMediaPolicy): Promise<void> => {
+export type VerifiedMediaRoots = {
+  roots: MediaRootMap[];
+  policy?: ImportMediaPolicy;
+  resolved: Map<MediaRootMap, { source: string; target: string }>;
+};
+
+const resolveVerifiedMediaRoots = async (
+  roots: MediaRootMap[],
+  policy?: ImportMediaPolicy,
+): Promise<VerifiedMediaRoots> => {
   assertMediaPolicy(roots, policy);
-  if (policy?.mode === 'manager-in-place') return;
+  if (policy?.mode === 'manager-in-place') {
+    const entries = await Promise.all(
+      roots.map(
+        async (root) => [root, { source: await realpath(root.source), target: await realpath(root.target) }] as const,
+      ),
+    );
+    return { roots, policy, resolved: new Map(entries) };
+  }
   if (
     roots.length === 0 ||
     roots.some((root) => [root.source, root.target].some((path) => !isAbsolute(path) || path !== resolve(path)))
@@ -111,6 +126,24 @@ export const verifyMediaRoots = async (roots: MediaRootMap[], policy?: ImportMed
       throw new ImportRefused('AMBIGUOUS_OR_UNMAPPED_MEDIA_ROOT');
     }
   }
+  return {
+    roots,
+    policy,
+    resolved: new Map(roots.map((root, index) => [root, resolved[index]])),
+  };
+};
+
+/** Resolve and verify roots once for a run so per-file verification does not repeat root realpath/stat calls. */
+export const prepareVerifiedMediaRoots = (
+  roots: MediaRootMap[],
+  policy?: ImportMediaPolicy,
+): Promise<VerifiedMediaRoots> => resolveVerifiedMediaRoots(roots, policy);
+
+/** Empty libraries need the same recovery-copy boundary as libraries with current media files. */
+export const verifyMediaRoots = async (roots: MediaRootMap[], policy?: ImportMediaPolicy): Promise<void> => {
+  assertMediaPolicy(roots, policy);
+  if (policy?.mode === 'manager-in-place') return;
+  await resolveVerifiedMediaRoots(roots, policy);
 };
 
 export type LostOriginalReason = 'missing' | 'changed' | 'unmapped';
@@ -239,19 +272,21 @@ export const verifyMediaFile = async (
   algorithm?: string,
   policy?: ImportMediaPolicy,
   onVerified?: (identity: string) => void,
+  verifiedRoots?: VerifiedMediaRoots | (() => Promise<VerifiedMediaRoots>),
 ): Promise<string> => {
-  await verifyMediaRoots(roots, policy);
   const inPlace = policy?.mode === 'manager-in-place';
-  const mapping = mapMediaPath(path, roots, policy);
-  if (inPlace) {
-    // Preserve the existing per-file Manager check that every declared mount resolves.
-    await Promise.all(roots.flatMap((root) => [realpath(root.source), realpath(root.target)]));
-  }
+  const earlyMapping = inPlace ? mapMediaPath(path, roots, policy) : undefined;
+  const candidateCache = typeof verifiedRoots === 'function' ? await verifiedRoots() : verifiedRoots;
+  const usableCache =
+    candidateCache && candidateCache.roots === roots && candidateCache.policy === policy ? candidateCache : undefined;
+  const resolvedRoots = usableCache ?? (await resolveVerifiedMediaRoots(roots, policy));
+  const mapping = earlyMapping ?? mapMediaPath(path, roots, policy);
+  const resolvedRoot = resolvedRoots.resolved.get(mapping.root);
   const [source, target, sourceRoot, targetRoot] = await Promise.all([
     realpath(mapping.source),
     realpath(mapping.target),
-    realpath(mapping.root.source),
-    realpath(mapping.root.target),
+    resolvedRoot ? Promise.resolve(resolvedRoot.source) : realpath(mapping.root.source),
+    resolvedRoot ? Promise.resolve(resolvedRoot.target) : realpath(mapping.root.target),
   ]);
   if (!beneath(sourceRoot, source) || !beneath(targetRoot, target)) {
     throw new ImportRefused('MEDIA_SYMLINK_ESCAPE');

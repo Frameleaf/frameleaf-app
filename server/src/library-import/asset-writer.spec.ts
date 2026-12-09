@@ -203,3 +203,11 @@ it('keeps source tag intent isolated from changes to prepared metadata', () => {
   prepared.metadata.tags!.push('changed');
   expect(writer.prepare(item).metadata.tags).toEqual(['Places/Canada']);
 });
+
+it('caches validated pg_timezone_names lookups across writes', async () => {
+  const { writer, item, query } = setup();
+  vi.mocked(verifyImportFiles).mockRejectedValue(new BundleVerificationError('BUNDLE_FILE_MISMATCH'));
+  await expect(writer.write(item)).rejects.toThrow('BUNDLE_FILE_MISMATCH');
+  await expect(writer.write(item)).rejects.toThrow('BUNDLE_FILE_MISMATCH');
+  expect(query.mock.calls.filter(([statement]) => statement.includes('pg_timezone_names'))).toHaveLength(1);
+});

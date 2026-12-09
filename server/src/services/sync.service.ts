@@ -93,6 +93,38 @@ const LEGACY_ALBUM_ASSET_CHECKPOINTS = [
 const COMPLETE_ID = 'complete';
 const MAX_DAYS = 30;
 const MAX_DURATION = Duration.fromObject({ days: MAX_DAYS });
+const TAG_SYNC_PREPARE_BATCH_SIZE = 500;
+const TAG_SYNC_ENTITY_TYPES = new Set<SyncEntityType>([
+  ...MEMORY_SYNC_TYPES,
+  SyncEntityType.AlbumAssetAccessV1,
+  SyncEntityType.AlbumAssetAccessDeleteV1,
+  SyncEntityType.PartnerAssetAccessV1,
+  SyncEntityType.PartnerAssetAccessDeleteV1,
+  SyncEntityType.PinnedCollectionV1,
+  SyncEntityType.PinnedCollectionDeleteV1,
+  SyncEntityType.AssetTrashStateV1,
+  SyncEntityType.AssetTrashStateDeleteV1,
+  SyncEntityType.DuplicateGroupV1,
+  SyncEntityType.DuplicateGroupDeleteV1,
+  SyncEntityType.SharedSpaceV1,
+  SyncEntityType.SharedSpaceDeleteV1,
+  SyncEntityType.SharedSpaceMemberV1,
+  SyncEntityType.SharedSpaceMemberDeleteV1,
+  SyncEntityType.SharedSpaceAlbumV1,
+  SyncEntityType.SharedSpaceAlbumDeleteV1,
+  SyncEntityType.SharedSpacePersonV1,
+  SyncEntityType.SharedSpacePersonDeleteV1,
+  SyncEntityType.PetV1,
+  SyncEntityType.PetDeleteV1,
+  SyncEntityType.AlbumSourceLinkV1,
+  SyncEntityType.AlbumSourceLinkDeleteV1,
+  SyncEntityType.PetObservationV1,
+  SyncEntityType.PetObservationDeleteV1,
+  SyncEntityType.TagV1,
+  SyncEntityType.TagDeleteV1,
+  SyncEntityType.AssetTagV1,
+  SyncEntityType.AssetTagDeleteV1,
+]);
 
 const isEntityBackfillComplete = (createId: string, checkpoint: SyncAck | undefined): boolean =>
   createId === checkpoint?.updateId && checkpoint.extraId === COMPLETE_ID;
@@ -196,8 +228,10 @@ export class SyncService extends BaseService {
     }
 
     const checkpoints: Record<string, Insertable<SessionSyncCheckpointTable>> = {};
+    const tagAckEntries: Array<{ raw: string; parsed: SyncAck }> = [];
     for (const ack of dto.acks) {
-      const { type } = fromAck(ack);
+      const parsed = fromAck(ack);
+      const { type } = parsed;
       if (type === SyncEntityType.SyncResetV1) {
         await this.syncRepository.tag.reset(sessionId);
         await this.sessionRepository.resetSyncProgress(sessionId);
@@ -214,44 +248,29 @@ export class SyncService extends BaseService {
 
       validateAlbumProgressAck(type, ack);
 
-      // TODO pick the latest ack for each type, instead of using the last one
-      if (
-        [
-          ...MEMORY_SYNC_TYPES,
-          SyncEntityType.AlbumAssetAccessV1,
-          SyncEntityType.AlbumAssetAccessDeleteV1,
-          SyncEntityType.PartnerAssetAccessV1,
-          SyncEntityType.PartnerAssetAccessDeleteV1,
-          SyncEntityType.PinnedCollectionV1,
-          SyncEntityType.PinnedCollectionDeleteV1,
-          SyncEntityType.AssetTrashStateV1,
-          SyncEntityType.AssetTrashStateDeleteV1,
-          SyncEntityType.DuplicateGroupV1,
-          SyncEntityType.DuplicateGroupDeleteV1,
-          SyncEntityType.SharedSpaceV1,
-          SyncEntityType.SharedSpaceDeleteV1,
-          SyncEntityType.SharedSpaceMemberV1,
-          SyncEntityType.SharedSpaceMemberDeleteV1,
-          SyncEntityType.SharedSpaceAlbumV1,
-          SyncEntityType.SharedSpaceAlbumDeleteV1,
-          SyncEntityType.SharedSpacePersonV1,
-          SyncEntityType.SharedSpacePersonDeleteV1,
-          SyncEntityType.PetV1,
-          SyncEntityType.PetDeleteV1,
-          SyncEntityType.AlbumSourceLinkV1,
-          SyncEntityType.AlbumSourceLinkDeleteV1,
-          SyncEntityType.PetObservationV1,
-          SyncEntityType.PetObservationDeleteV1,
-          SyncEntityType.TagV1,
-          SyncEntityType.TagDeleteV1,
-          SyncEntityType.AssetTagV1,
-          SyncEntityType.AssetTagDeleteV1,
-        ].includes(type) &&
-        (await this.syncRepository.tag.acknowledge(sessionId, fromAck(ack)))
-      ) {
+      if (TAG_SYNC_ENTITY_TYPES.has(type)) {
+        tagAckEntries.push({ raw: ack, parsed });
         continue;
       }
+      // TODO pick the latest ack for each type, instead of using the last one
       checkpoints[type] = { sessionId, type, ack };
+    }
+
+    if (tagAckEntries.length > 0) {
+      const handled =
+        typeof this.syncRepository.tag.acknowledgeAll === 'function'
+          ? await this.syncRepository.tag.acknowledgeAll(
+              sessionId,
+              tagAckEntries.map(({ parsed }) => parsed),
+            )
+          : await Promise.all(
+              tagAckEntries.map(({ parsed }) => this.syncRepository.tag.acknowledge(sessionId, parsed)),
+            );
+      for (const [index, { raw, parsed }] of tagAckEntries.entries()) {
+        if (!handled[index]) {
+          checkpoints[parsed.type] = { sessionId, type: parsed.type, ack: raw };
+        }
+      }
     }
 
     if (Object.keys(checkpoints).length > 0) {
@@ -981,17 +1000,40 @@ export class SyncService extends BaseService {
     const pending = await (readPins
       ? this.syncRepository.tag.reconcile(auth, kind, readPins)
       : this.syncRepository.tag.reconcile(auth, kind));
-    for (const { eventId } of pending) {
+    const useBatch = typeof this.syncRepository.tag.prepareBatch === 'function';
+    for (let offset = 0; offset < pending.length; offset += TAG_SYNC_PREPARE_BATCH_SIZE) {
       if (response.destroyed || response.writableEnded) throw new ClientDisconnectedError();
-      const item = await (readPins
-        ? this.syncRepository.tag.prepare(auth, kind, eventId, readPins)
-        : this.syncRepository.tag.prepare(auth, kind, eventId));
-      if (item)
+      const slice = pending.slice(offset, offset + TAG_SYNC_PREPARE_BATCH_SIZE);
+      const items = useBatch
+        ? await (readPins
+            ? this.syncRepository.tag.prepareBatch(
+                auth,
+                kind,
+                slice.map(({ eventId }) => eventId),
+                readPins,
+              )
+            : this.syncRepository.tag.prepareBatch(
+                auth,
+                kind,
+                slice.map(({ eventId }) => eventId),
+              ))
+        : (
+            await Promise.all(
+              slice.map(({ eventId }) =>
+                readPins
+                  ? this.syncRepository.tag.prepare(auth, kind, eventId, readPins)
+                  : this.syncRepository.tag.prepare(auth, kind, eventId),
+              ),
+            )
+          ).filter((item): item is NonNullable<typeof item> => item !== undefined);
+      for (const item of items) {
+        if (response.destroyed || response.writableEnded) throw new ClientDisconnectedError();
         await send(response, {
           type: item.type,
           ids: kind === 'memory' || kind === 'memoryAsset' ? [item.eventId, MEMORY_SYNC_ACK_VERSION] : [item.eventId],
           data: item.data as never,
         });
+      }
     }
   }
 
