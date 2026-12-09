@@ -21,10 +21,16 @@ const FEED_SNAPSHOT_XID_AGE = 100_000_000;
 export const FEED_UNSEEN_LIMIT = 100;
 
 /**
- * The last item shown, and the database snapshot (`pg_snapshot` text) the traversal's first page was read in;
- * no snapshot when it was too long to carry, and later pages then page by time alone.
+ * How far a time cutoff trails the first page's clock, for writes still committing when it was read. Used
+ * only when the first page's database snapshot is too long to carry in a cursor.
  */
-export type FeedCursor = { createdAt: Date; id: string; snapshot?: string };
+export const FEED_SNAPSHOT_LAG = '5 seconds';
+
+/**
+ * The last item shown, and what the traversal's first page saw: its database snapshot (`pg_snapshot` text)
+ * when that fits in a cursor, or else a time cutoff (`cutoff`, `FEED_SNAPSHOT_LAG` before it was read).
+ */
+export type FeedCursor = { createdAt: Date; id: string; snapshot?: string; cutoff?: Date };
 
 export type FeedRow = {
   id: string;
@@ -41,6 +47,8 @@ export type FeedRow = {
   emoji: string | null;
   /** The snapshot this page was read in, for the next page's cursor. */
   snapshot: string;
+  /** This page's clock less `FEED_SNAPSHOT_LAG`, the cursor's cutoff when the snapshot is too long to carry. */
+  cutoff: Date;
 };
 
 export type AssetReactionRow = { userId: string; userName: string; emoji: string; createdAt: Date };
@@ -75,10 +83,11 @@ export class FeedRepository {
     { before, take }: { before?: FeedCursor; take: number },
   ): Promise<FeedRow[]> {
     const { rows } = await sql<FeedRow>`
-      ${this.feedSql(viewerId, options, before?.snapshot)}
+      ${this.feedSql(viewerId, options, before)}
       select feed.id, feed.kind, feed."actorId", actor.name as "actorName", feed."albumId",
         album."albumName" as "albumName", album.kind as "albumKind", feed."assetIds", feed.count, feed."createdAt",
-        feed.comment, feed.emoji, pg_current_snapshot()::text as snapshot
+        feed.comment, feed.emoji, pg_current_snapshot()::text as snapshot,
+        date_trunc('milliseconds', now() - ${FEED_SNAPSHOT_LAG}::interval) as cutoff
       from feed
       left join "user" actor on actor.id = feed."actorId"
       left join album on album.id = feed."albumId"
@@ -209,12 +218,17 @@ export class FeedRepository {
    * subtransaction (`pg_visible_in_snapshot` cannot place those), or one by a transaction older than
    * `FEED_SNAPSHOT_XID_AGE`, can still land mid-traversal.
    */
-  private feedSql(viewerId: string, options: HiddenContentQueryOptions, snapshot?: string) {
+  private feedSql(
+    viewerId: string,
+    options: HiddenContentQueryOptions,
+    { snapshot, cutoff }: Pick<FeedCursor, 'snapshot' | 'cutoff'> = {},
+  ) {
     const viewer = sql`${viewerId}::uuid`;
     const current = sql`pg_snapshot_xmax(pg_current_snapshot())::text::bigint`;
     const upTo = (alias: string) => {
       if (!snapshot) {
-        return sql``;
+        // without a snapshot, a time cutoff: only rows stamped before the first page was read, less the lag
+        return cutoff ? sql`and ${ms(sql.ref(`${alias}.createdAt`))} < ${cutoff}::timestamptz` : sql``;
       }
       const xmin = sql`${sql.ref(`${alias}.xmin`)}::text::bigint`;
       // the row's 32-bit xmin in the 64-bit form a snapshot holds: the current epoch, or the one before

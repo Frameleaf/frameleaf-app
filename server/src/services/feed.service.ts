@@ -60,17 +60,32 @@ const isPgSnapshot = (text: string) => {
   return xip.split(',').every((value) => value === '' || (BigInt(value) >= low && BigInt(value) < high));
 };
 
-export const encodeFeedCursor = ({ createdAt, snapshot, id }: FeedCursor) =>
-  Buffer.from(`${createdAt.toISOString()}|${snapshot ?? ''}|${id}`).toString('base64url');
+/** The cursor's second field: the xid snapshot, or `t:<time>` for a time cutoff when the snapshot did not fit. */
+const TIME_CUTOFF = 't:';
+
+export const encodeFeedCursor = ({ createdAt, snapshot, cutoff, id }: FeedCursor) => {
+  const seen = snapshot ?? (cutoff ? `${TIME_CUTOFF}${cutoff.toISOString()}` : '');
+  return Buffer.from(`${createdAt.toISOString()}|${seen}|${id}`).toString('base64url');
+};
 
 export const decodeFeedCursor = (cursor: string): FeedCursor => {
-  const [createdAtText, snapshot = '', ...rest] = Buffer.from(cursor, 'base64url').toString().split('|');
+  const [createdAtText, seen = '', ...rest] = Buffer.from(cursor, 'base64url').toString().split('|');
   const id = rest.join('|');
   const createdAt = storableTime(createdAtText ?? '');
-  if (!createdAt || (snapshot !== '' && !isPgSnapshot(snapshot)) || !id || id.includes('\0')) {
+  if (!createdAt || !id || id.includes('\0')) {
     throw new BadRequestException('Invalid feed cursor');
   }
-  return snapshot === '' ? { createdAt, id } : { createdAt, snapshot, id };
+  if (seen.startsWith(TIME_CUTOFF)) {
+    const cutoff = storableTime(seen.slice(TIME_CUTOFF.length));
+    if (!cutoff) {
+      throw new BadRequestException('Invalid feed cursor');
+    }
+    return { createdAt, cutoff, id };
+  }
+  if (!isPgSnapshot(seen)) {
+    throw new BadRequestException('Invalid feed cursor');
+  }
+  return { createdAt, snapshot: seen, id };
 };
 
 /**
@@ -89,17 +104,21 @@ export class FeedService {
     const take = dto.take ?? DEFAULT_TAKE;
     const before = dto.before ? decodeFeedCursor(dto.before) : undefined;
     const rows = await this.feed.getPage(auth.user.id, feedViewerOptions(auth), { before, take: take + 1 });
-    // every page of one traversal counts the source rows committed when its first page was read
-    // a snapshot too long to carry is left out: later pages then page by time alone, and every cursor the
-    // server hands out passes its own check
-    const firstSnapshot = before ? before.snapshot : rows[0]?.snapshot;
-    const snapshot = firstSnapshot && isPgSnapshot(firstSnapshot) ? firstSnapshot : undefined;
+    // every page of one traversal counts the source rows committed when its first page was read. A snapshot
+    // too long to carry gives way to that page's time cutoff, so every cursor the server hands out passes its
+    // own check and later pages still hold still.
+    const first = rows[0];
+    const seen: Pick<FeedCursor, 'snapshot' | 'cutoff'> = before
+      ? { snapshot: before.snapshot, cutoff: before.cutoff }
+      : first && isPgSnapshot(first.snapshot)
+        ? { snapshot: first.snapshot }
+        : { cutoff: first?.cutoff };
     const page = rows.slice(0, take);
     const last = page.at(-1);
     return {
       items: page.map((row) => this.map(row)),
       nextCursor:
-        rows.length > take && last ? encodeFeedCursor({ createdAt: last.createdAt, id: last.id, snapshot }) : null,
+        rows.length > take && last ? encodeFeedCursor({ createdAt: last.createdAt, id: last.id, ...seen }) : null,
     };
   }
 

@@ -15,7 +15,7 @@ import { TagRepository } from 'src/repositories/tag.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
-import { FeedService } from 'src/services/feed.service.js';
+import { FeedService, decodeFeedCursor, encodeFeedCursor } from 'src/services/feed.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getActiveForkKyselyDB } from 'test/utils.js';
@@ -338,6 +338,42 @@ describe('FeedService (medium)', () => {
     const fresh = await sut.getFeed(auth, {});
     expect(fresh.items[0]).toMatchObject({ kind: 'assets_added' });
     expect(fresh.items[0].assetIds).toContain(late.id);
+  });
+
+  it('keeps an unread group on later pages with a time cutoff cursor', async () => {
+    const { ctx, sut, me, sam } = await setup();
+    const now = Date.now();
+    const { asset: first } = await ctx.newAsset({ ownerId: sam.id });
+    const { album } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Trip' });
+    await ctx.newAlbumUser({ albumId: album.id, userId: me.id, role: AlbumUserRole.Viewer });
+    await ctx.newAlbumAsset({ albumId: album.id, assetId: first.id });
+    await database
+      .updateTable('album_asset')
+      .set({ createdAt: new Date(now - 600_000) })
+      .where('albumId', '=', album.id)
+      .execute();
+    await database
+      .insertInto('activity')
+      .values([
+        { albumId: album.id, userId: sam.id, comment: 'older', createdAt: new Date(now - 300_000) },
+        { albumId: album.id, userId: sam.id, comment: 'newer', createdAt: new Date(now - 60_000) },
+      ])
+      .execute();
+
+    const auth = authOf(me.id);
+    const firstPage = await sut.getFeed(auth, { take: 1 });
+    // the cursor a snapshot too long to carry gives way to
+    const { createdAt, id } = decodeFeedCursor(firstPage.nextCursor!);
+    const cutoff = new Date(now - 30_000);
+    const before = encodeFeedCursor({ createdAt, id, cutoff });
+    expect(decodeFeedCursor(before)).toEqual({ createdAt, id, cutoff });
+
+    const { asset: late } = await ctx.newAsset({ ownerId: sam.id });
+    await ctx.newAlbumAsset({ albumId: album.id, assetId: late.id });
+
+    const rest = await sut.getFeed(auth, { take: 10, before });
+    expect(rest.items.map(({ kind }) => kind)).toEqual(['comment', 'assets_added']);
+    expect(rest.items[1]).toMatchObject({ assetIds: [first.id], count: 1 });
   });
 
   it('counts an item added to a space twice in one day once', async () => {

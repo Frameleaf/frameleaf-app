@@ -21,6 +21,7 @@ const row = (overrides: Partial<FeedRow> = {}): FeedRow => ({
   comment: null,
   emoji: null,
   snapshot: '100:105:101,103',
+  cutoff: new Date('2026-12-02T00:00:00.000Z'),
   ...overrides,
 });
 
@@ -68,7 +69,16 @@ describe(FeedService.name, () => {
       expect(decodeFeedCursor(cursor).snapshot).toBe(busy);
     });
 
-    it('leaves out a snapshot too long to carry and pages by time alone', async () => {
+    it('round-trips a time cutoff cursor', () => {
+      const cursor = {
+        createdAt: new Date('2026-12-01T10:00:00.123Z'),
+        cutoff: new Date('2026-12-01T11:00:00.000Z'),
+        id: 'album:x:y:2026-12-01',
+      };
+      expect(decodeFeedCursor(encodeFeedCursor(cursor))).toEqual(cursor);
+    });
+
+    it('carries a time cutoff instead of a snapshot too long to carry', async () => {
       const huge = `1:99999999:${Array.from({ length: 600 }, (_, i) => 10_000_000 + i).join(',')}`;
       expect(huge.length).toBeGreaterThan(4096);
       const rows = [row({ id: 'a', snapshot: huge }), row({ id: 'b', snapshot: huge })];
@@ -78,7 +88,7 @@ describe(FeedService.name, () => {
 
       expect(FeedSearchDto.schema.safeParse({ before: nextCursor }).success).toBe(true);
       const cursor = decodeFeedCursor(nextCursor!);
-      expect(cursor).toEqual({ createdAt: rows[0].createdAt, id: 'a' });
+      expect(cursor).toEqual({ createdAt: rows[0].createdAt, id: 'a', cutoff: rows[0].cutoff });
       await sut.getFeed(auth, { take: 1, before: nextCursor! });
       expect(feed.getPage).toHaveBeenLastCalledWith(auth.user.id, expect.any(Object), { before: cursor, take: 2 });
     });
@@ -97,7 +107,18 @@ describe(FeedService.name, () => {
 
     it('refuses a snapshot the database would not accept', () => {
       const ok = '2026-12-01T10:00:00.000Z';
-      for (const bad of ['x', '5:4:', '0:4:', '1:4:9', '1:99999999999999999999:', `1:2:${'1,'.repeat(2048)}1`]) {
+      for (const bad of [
+        '',
+        'x',
+        't:',
+        't:nope',
+        't:-271821-04-20T00:00:00.000Z',
+        '5:4:',
+        '0:4:',
+        '1:4:9',
+        '1:99999999999999999999:',
+        `1:2:${'1,'.repeat(2048)}1`,
+      ]) {
         expect(() => decodeFeedCursor(cursorOf(`${ok}|${bad}|a`))).toThrow(BadRequestException);
       }
       expect(decodeFeedCursor(cursorOf(`${ok}|7:7:|a`)).snapshot).toBe('7:7:');
