@@ -603,11 +603,11 @@
       }
     },
     {
-      "date": "2026-12-08",
-      "reason": "FL-1971: icons and strings for the new automation actions, triggers and templates (FL-1971 to FL-1975)",
-      "raised": 27,
-      "bytes": 263455,
       "added": 0,
+      "bytes": 263455,
+      "date": "2026-12-08",
+      "raised": 27,
+      "reason": "FL-1971: icons and strings for the new automation actions, triggers and templates (FL-1971 to FL-1975)",
       "removed": 0,
       "routes": {
         "/": 10015,
