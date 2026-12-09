@@ -1360,7 +1360,11 @@ describe(SharedLinkService.name, () => {
           .filter((method) => method !== 'constructor')
           .map((method) => ({
             name: `${controller.name}.${method}`,
-            options: new Reflector().get(MetadataKey.AuthRoute, controller.prototype[method]) ?? {},
+            options:
+              new Reflector().get(
+                MetadataKey.AuthRoute,
+                (controller.prototype as Record<string, () => void>)[method],
+              ) ?? {},
           })),
       );
       const sharedLinkRoutes = routes.filter(({ options }) => options.sharedLink);
