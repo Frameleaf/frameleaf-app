@@ -51,13 +51,10 @@ describe('FeedService (medium)', () => {
       mock: [LoggingRepository],
     });
     const repository = new FeedRepository(database);
-    // the snapshot trails the clock by FEED_SNAPSHOT_LAG; most cases read rows they have just written, so
-    // they read as of a minute ahead. The snapshot cases below use the real clock.
-    const now = vi.spyOn(repository, 'now').mockImplementation(() => Promise.resolve(new Date(Date.now() + 60_000)));
     const sut = new FeedService(repository, ctx.get(AccessRepository));
     const { user: me } = await ctx.newUser({ name: 'Me' });
     const { user: sam } = await ctx.newUser({ name: 'Sam' });
-    return { ctx, sut, me, sam, repository, now };
+    return { ctx, sut, me, sam };
   };
 
   const spaceEvent = (values: {
@@ -306,8 +303,7 @@ describe('FeedService (medium)', () => {
   });
 
   it('keeps an unread group on later pages when it grows during the traversal', async () => {
-    const { ctx, sut, me, sam, now: clock } = await setup();
-    clock.mockRestore();
+    const { ctx, sut, me, sam } = await setup();
     const now = Date.now();
     const { asset: first } = await ctx.newAsset({ ownerId: sam.id });
     const { album } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Trip' });
@@ -338,12 +334,7 @@ describe('FeedService (medium)', () => {
     expect(rest.items.map(({ kind }) => kind)).toEqual(['comment', 'assets_added']);
     expect(rest.items[1]).toMatchObject({ assetIds: [first.id], count: 1 });
 
-    // a new first page shows it, once it is older than the snapshot lag
-    await database
-      .updateTable('album_asset')
-      .set({ createdAt: new Date(Date.now() - 10_000) })
-      .where('assetId', '=', late.id)
-      .execute();
+    // a new first page shows it
     const fresh = await sut.getFeed(auth, {});
     expect(fresh.items[0]).toMatchObject({ kind: 'assets_added' });
     expect(fresh.items[0].assetIds).toContain(late.id);
@@ -380,55 +371,116 @@ describe('FeedService (medium)', () => {
     expect(items[0].createdAt).toBe(new Date(day + 3_600_000).toISOString());
   });
 
-  it('counts only rows stamped strictly before the snapshot, on every source', async () => {
-    const { ctx, me, sam, repository } = await setup();
+  it('counts on later pages only rows committed when the first page was read, on every source', async () => {
+    const { ctx, sut, me, sam } = await setup();
     const { album: space } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Family', kind: AlbumKind.Space });
     await ctx.newAlbumUser({ albumId: space.id, userId: me.id, role: AlbumUserRole.Editor });
+    const { album } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Trip' });
+    await ctx.newAlbumUser({ albumId: album.id, userId: me.id, role: AlbumUserRole.Viewer });
+    const base = Date.parse('2026-11-01T12:00:00.000Z');
+    await database
+      .insertInto('activity')
+      .values([
+        { albumId: album.id, userId: sam.id, comment: 'first', createdAt: new Date(base) },
+        { albumId: album.id, userId: sam.id, comment: 'second', createdAt: new Date(base - 1000) },
+      ])
+      .execute();
+
+    const auth = authOf(me.id);
+    const firstPage = await sut.getFeed(auth, { take: 1 });
+    expect(firstPage.items.map(({ comment }) => comment)).toEqual(['first']);
+
+    // after the first page, rows on every source arrive stamped well below the cursor
+    const old = new Date(base - 3_600_000);
     const { asset: inSpace } = await ctx.newAsset({ ownerId: sam.id });
     await ctx.newAlbumAsset({ albumId: space.id, assetId: inSpace.id });
-    const { asset: inAlbum } = await ctx.newAsset({ ownerId: sam.id });
-    const { album } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Trip' }, [inAlbum.id]);
-    await ctx.newAlbumUser({ albumId: album.id, userId: me.id, role: AlbumUserRole.Viewer });
-    const { asset: copy } = await ctx.newAsset({ ownerId: me.id });
-
-    // every source stamped in the same millisecond, the one a snapshot will name
-    const stamp = new Date('2026-12-01T12:00:00.123Z');
-    await database.updateTable('album_asset').set({ createdAt: stamp }).where('albumId', '=', album.id).execute();
     await spaceEvent({
       albumId: space.id,
       actorId: sam.id,
       type: SharedSpaceEventType.AssetsAdded,
       assetIds: [inSpace.id],
-      createdAt: stamp,
+      createdAt: old,
     });
-    await partnerCopy(copy.id, me.id, sam.id, stamp);
+    const { asset: inAlbum } = await ctx.newAsset({ ownerId: sam.id });
+    await ctx.newAlbumAsset({ albumId: album.id, assetId: inAlbum.id });
+    await database.updateTable('album_asset').set({ createdAt: old }).where('assetId', '=', inAlbum.id).execute();
+    const { asset: copy } = await ctx.newAsset({ ownerId: me.id });
+    await partnerCopy(copy.id, me.id, sam.id, old);
     await database
       .insertInto('activity')
-      .values({ albumId: album.id, userId: sam.id, comment: 'same millisecond', createdAt: stamp })
+      .values({ albumId: album.id, userId: sam.id, comment: 'late', createdAt: old })
       .execute();
     await sql`insert into asset_reaction ("userId", "assetId", "albumId", emoji, "createdAt")
-      values (${sam.id}::uuid, ${inAlbum.id}::uuid, ${album.id}::uuid, '👍', ${stamp}::timestamptz)`.execute(database);
+      values (${sam.id}::uuid, ${inAlbum.id}::uuid, ${album.id}::uuid, '👍', ${old}::timestamptz)`.execute(database);
 
-    const page = (snapshot: Date) =>
-      repository.getPage(me.id, { excludeNsfw: true, othersRulesViewerId: me.id }, { snapshot, take: 20 });
-    await expect(page(stamp)).resolves.toEqual([]);
-    const after = await page(new Date(stamp.getTime() + 1));
-    expect(after.map(({ kind }) => kind).toSorted()).toEqual([
+    const rest = await sut.getFeed(auth, { take: 20, before: firstPage.nextCursor! });
+    expect(rest.items.map(({ comment }) => comment)).toEqual(['second']);
+
+    const fresh = await sut.getFeed(auth, { take: 20 });
+    expect(fresh.items.map(({ kind }) => kind).toSorted()).toEqual([
       'assets_added',
       'assets_added',
+      'comment',
+      'comment',
       'comment',
       'partner_assets',
       'reaction',
     ]);
   });
 
-  it('takes a snapshot that trails the database clock', async () => {
-    const { repository, now } = await setup();
-    now.mockRestore();
-    const snapshot = await repository.now();
-    const {
-      rows: [{ clock }],
-    } = await sql<{ clock: Date }>`select clock_timestamp() as clock`.execute(database);
-    expect(clock.getTime() - snapshot.getTime()).toBeGreaterThanOrEqual(5000);
+  it('keeps an unread group when a write held open through the first page commits before the next', async () => {
+    const { ctx, sut, me, sam } = await setup();
+    const { asset: first } = await ctx.newAsset({ ownerId: sam.id });
+    const { asset: late } = await ctx.newAsset({ ownerId: sam.id });
+    const { album } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Trip' }, [first.id]);
+    await ctx.newAlbumUser({ albumId: album.id, userId: me.id, role: AlbumUserRole.Viewer });
+    const base = Date.parse('2026-11-01T12:00:00.000Z');
+    await database
+      .updateTable('album_asset')
+      .set({ createdAt: new Date(base - 600_000) })
+      .where('albumId', '=', album.id)
+      .execute();
+    await database
+      .insertInto('activity')
+      .values([
+        { albumId: album.id, userId: sam.id, comment: 'newer', createdAt: new Date(base) },
+        { albumId: album.id, userId: sam.id, comment: 'older', createdAt: new Date(base - 300_000) },
+      ])
+      .execute();
+
+    let inserted!: () => void;
+    let release!: () => void;
+    const insertedSignal = new Promise<void>((resolve) => (inserted = resolve));
+    const releaseSignal = new Promise<void>((resolve) => (release = resolve));
+    // stamped above the cursor the first page will hand out, and not committed until that page is read
+    const held = database.transaction().execute(async (trx) => {
+      await trx
+        .insertInto('album_asset')
+        .values({ albumId: album.id, assetId: late.id, createdAt: new Date(base + 60_000) })
+        .execute();
+      inserted();
+      await releaseSignal;
+    });
+    await insertedSignal;
+
+    const auth = authOf(me.id);
+    const firstPage = await sut.getFeed(auth, { take: 1 });
+    expect(firstPage.items.map(({ comment }) => comment)).toEqual(['newer']);
+
+    release();
+    await held;
+
+    const rest = await sut.getFeed(auth, { take: 10, before: firstPage.nextCursor! });
+    expect(rest.items.map(({ kind }) => kind)).toEqual(['comment', 'assets_added']);
+    expect(rest.items[1]).toMatchObject({ assetIds: [first.id], count: 1 });
+
+    const fresh = await sut.getFeed(auth, {});
+    expect(fresh.items[0]).toMatchObject({ kind: 'assets_added', count: 2 });
+  });
+
+  it('refuses a cursor whose snapshot the database would not accept', async () => {
+    const { sut, me } = await setup();
+    const cursor = Buffer.from('2026-11-01T12:00:00.000Z|9:3:|activity:x').toString('base64url');
+    await expect(sut.getFeed(authOf(me.id), { before: cursor })).rejects.toThrow(BadRequestException);
   });
 });

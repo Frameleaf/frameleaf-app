@@ -20,10 +20,11 @@ const row = (overrides: Partial<FeedRow> = {}): FeedRow => ({
   createdAt: new Date('2026-12-01T10:00:00.123Z'),
   comment: null,
   emoji: null,
+  snapshot: '100:105:101,103',
   ...overrides,
 });
 
-const snapshot = new Date('2026-12-02T00:00:00.000Z');
+const snapshot = '100:105:101,103';
 const cursorOf = (text: string) => Buffer.from(text).toString('base64url');
 
 describe(FeedService.name, () => {
@@ -35,7 +36,6 @@ describe(FeedService.name, () => {
   beforeEach(() => {
     feed.resetAllMocks();
     feed.getPage.mockResolvedValue([]);
-    feed.now.mockResolvedValue(snapshot);
     feed.countSince.mockResolvedValue(0);
     feed.getSeenAt.mockResolvedValue(undefined);
     feed.setSeenAt.mockResolvedValue();
@@ -64,14 +64,17 @@ describe(FeedService.name, () => {
     it('refuses times the database cannot store and ids with a NUL byte', () => {
       const ok = '2026-12-01T10:00:00.000Z';
       const tooOld = '-271821-04-20T00:00:00.000Z';
-      expect(() => decodeFeedCursor(cursorOf(`${tooOld}|${ok}|a`))).toThrow(BadRequestException);
-      expect(() => decodeFeedCursor(cursorOf(`${ok}|${tooOld}|a`))).toThrow(BadRequestException);
-      expect(() => decodeFeedCursor(cursorOf(`${ok}|${ok}|a\0b`))).toThrow(BadRequestException);
-      expect(decodeFeedCursor(cursorOf(`${ok}|${ok}|a`))).toEqual({
-        createdAt: new Date(ok),
-        snapshot: new Date(ok),
-        id: 'a',
-      });
+      expect(() => decodeFeedCursor(cursorOf(`${tooOld}|${snapshot}|a`))).toThrow(BadRequestException);
+      expect(() => decodeFeedCursor(cursorOf(`${ok}|${snapshot}|a\0b`))).toThrow(BadRequestException);
+      expect(decodeFeedCursor(cursorOf(`${ok}|${snapshot}|a`))).toEqual({ createdAt: new Date(ok), snapshot, id: 'a' });
+    });
+
+    it('refuses a snapshot the database would not accept', () => {
+      const ok = '2026-12-01T10:00:00.000Z';
+      for (const bad of ['', 'x', '5:4:', '0:4:', '1:4:9', '1:99999999999999999999:', `1:2:${'1,'.repeat(2048)}1`]) {
+        expect(() => decodeFeedCursor(cursorOf(`${ok}|${bad}|a`))).toThrow(BadRequestException);
+      }
+      expect(decodeFeedCursor(cursorOf(`${ok}|7:7:|a`)).snapshot).toBe('7:7:');
     });
   });
 
@@ -108,22 +111,18 @@ describe(FeedService.name, () => {
 
       const { items, nextCursor } = await sut.getFeed(auth, { take: 2 });
 
-      expect(feed.getPage).toHaveBeenCalledWith(auth.user.id, expect.any(Object), {
-        before: undefined,
-        snapshot,
-        take: 3,
-      });
+      expect(feed.getPage).toHaveBeenCalledWith(auth.user.id, expect.any(Object), { before: undefined, take: 3 });
       expect(items.map(({ id }) => id)).toEqual(['a', 'b']);
       expect(decodeFeedCursor(nextCursor!)).toEqual({ createdAt: rows[1].createdAt, id: 'b', snapshot });
 
-      // a later page keeps the first page's snapshot, whatever the clock says now
-      feed.now.mockResolvedValue(new Date('2027-01-01T00:00:00.000Z'));
-      await sut.getFeed(auth, { take: 2, before: nextCursor! });
+      // a later page keeps the first page's snapshot, whichever snapshot it is read in itself
+      feed.getPage.mockResolvedValue(rows.map((item) => ({ ...item, snapshot: '200:200:' })));
+      const second = await sut.getFeed(auth, { take: 2, before: nextCursor! });
       expect(feed.getPage).toHaveBeenLastCalledWith(auth.user.id, expect.any(Object), {
         before: { createdAt: rows[1].createdAt, id: 'b', snapshot },
-        snapshot,
         take: 3,
       });
+      expect(decodeFeedCursor(second.nextCursor!).snapshot).toBe(snapshot);
     });
 
     it("hides other owners' Locked-rule matches and sensitive media", async () => {

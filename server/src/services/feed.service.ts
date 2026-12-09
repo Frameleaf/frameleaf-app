@@ -39,15 +39,32 @@ const storableTime = (value: string): Date | undefined => {
   return Number.isNaN(time) || time < MIN_STORABLE_TIME ? undefined : date;
 };
 
+/** A `pg_snapshot` as text: `xmin:xmax:xip,...`. */
+const PG_SNAPSHOT = /^\d{1,19}:\d{1,19}:(\d{1,19}(,\d{1,19})*)?$/;
+const MAX_XID8 = 9_223_372_036_854_775_807n;
+
+/** A snapshot Postgres accepts: 1 ≤ xmin ≤ xmax, in range, and every in-progress xid in [xmin, xmax). */
+const isPgSnapshot = (text: string) => {
+  if (text.length > 4096 || !PG_SNAPSHOT.test(text)) {
+    return false;
+  }
+  const [xmin, xmax, xip] = text.split(':', 3);
+  const low = BigInt(xmin);
+  const high = BigInt(xmax);
+  if (low < 1n || low > high || high > MAX_XID8) {
+    return false;
+  }
+  return xip.split(',').every((value) => value === '' || (BigInt(value) >= low && BigInt(value) < high));
+};
+
 export const encodeFeedCursor = ({ createdAt, snapshot, id }: FeedCursor) =>
-  Buffer.from(`${createdAt.toISOString()}|${snapshot.toISOString()}|${id}`).toString('base64url');
+  Buffer.from(`${createdAt.toISOString()}|${snapshot}|${id}`).toString('base64url');
 
 export const decodeFeedCursor = (cursor: string): FeedCursor => {
-  const [createdAtText, snapshotText, ...rest] = Buffer.from(cursor, 'base64url').toString().split('|');
+  const [createdAtText, snapshot = '', ...rest] = Buffer.from(cursor, 'base64url').toString().split('|');
   const id = rest.join('|');
   const createdAt = storableTime(createdAtText ?? '');
-  const snapshot = storableTime(snapshotText ?? '');
-  if (!createdAt || !snapshot || !id || id.includes('\0')) {
+  if (!createdAt || !isPgSnapshot(snapshot) || !id || id.includes('\0')) {
     throw new BadRequestException('Invalid feed cursor');
   }
   return { createdAt, snapshot, id };
@@ -68,15 +85,17 @@ export class FeedService {
   async getFeed(auth: AuthDto, dto: FeedSearchDto): Promise<FeedPageResponseDto> {
     const take = dto.take ?? DEFAULT_TAKE;
     const before = dto.before ? decodeFeedCursor(dto.before) : undefined;
-    // every page of one traversal reads the feed as it was when the first page was read
-    const snapshot = before?.snapshot ?? (await this.feed.now());
-    const rows = await this.feed.getPage(auth.user.id, feedViewerOptions(auth), { before, snapshot, take: take + 1 });
+    const rows = await this.feed.getPage(auth.user.id, feedViewerOptions(auth), { before, take: take + 1 });
+    // every page of one traversal counts the source rows committed when its first page was read
+    const snapshot = before?.snapshot ?? rows[0]?.snapshot;
     const page = rows.slice(0, take);
     const last = page.at(-1);
     return {
       items: page.map((row) => this.map(row)),
       nextCursor:
-        rows.length > take && last ? encodeFeedCursor({ createdAt: last.createdAt, id: last.id, snapshot }) : null,
+        rows.length > take && last && snapshot
+          ? encodeFeedCursor({ createdAt: last.createdAt, id: last.id, snapshot })
+          : null,
     };
   }
 

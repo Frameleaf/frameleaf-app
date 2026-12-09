@@ -12,16 +12,16 @@ import { isDefaultVisible } from 'src/utils/locked.js';
 /** How many item ids one grouped feed item carries; `count` still says how many there are. */
 export const FEED_ASSET_ID_LIMIT = 50;
 /**
- * How far a traversal's snapshot trails the clock. Postgres sets a row's time when its write starts, so it
- * can commit and become visible later than it is stamped; HTTP pages cannot share one MVCC snapshot. A write
- * that runs longer than this can still land in a group mid-traversal, and it shows on the next first page.
+ * A source row last written by a transaction older than this many transactions counts on every page without
+ * the snapshot test: it committed long before any first page still being read, and its `xmin` may be frozen
+ * or too old to place in the current transaction epoch.
  */
-export const FEED_SNAPSHOT_LAG = '5 seconds';
+const FEED_SNAPSHOT_XID_AGE = 100_000_000;
 /** The unseen badge counts no further than this. */
 export const FEED_UNSEEN_LIMIT = 100;
 
-/** The last item shown, and when the traversal's first page was read (`snapshot`). */
-export type FeedCursor = { createdAt: Date; id: string; snapshot: Date };
+/** The last item shown, and the database snapshot (`pg_snapshot` text) the traversal's first page was read in. */
+export type FeedCursor = { createdAt: Date; id: string; snapshot: string };
 
 export type FeedRow = {
   id: string;
@@ -36,6 +36,8 @@ export type FeedRow = {
   createdAt: Date;
   comment: string | null;
   emoji: string | null;
+  /** The snapshot this page was read in, for the next page's cursor. */
+  snapshot: string;
 };
 
 export type AssetReactionRow = { userId: string; userName: string; emoji: string; createdAt: Date };
@@ -67,13 +69,13 @@ export class FeedRepository {
   async getPage(
     viewerId: string,
     options: HiddenContentQueryOptions,
-    { before, snapshot, take }: { before?: Pick<FeedCursor, 'createdAt' | 'id'>; snapshot: Date; take: number },
+    { before, take }: { before?: FeedCursor; take: number },
   ): Promise<FeedRow[]> {
     const { rows } = await sql<FeedRow>`
-      ${this.feedSql(viewerId, options, snapshot)}
+      ${this.feedSql(viewerId, options, before?.snapshot)}
       select feed.id, feed.kind, feed."actorId", actor.name as "actorName", feed."albumId",
         album."albumName" as "albumName", album.kind as "albumKind", feed."assetIds", feed.count, feed."createdAt",
-        feed.comment, feed.emoji
+        feed.comment, feed.emoji, pg_current_snapshot()::text as snapshot
       from feed
       left join "user" actor on actor.id = feed."actorId"
       left join album on album.id = feed."albumId"
@@ -93,18 +95,6 @@ export class FeedRepository {
       ) unseen
     `.execute(this.db);
     return rows[0]?.count ?? 0;
-  }
-
-  /**
-   * A first page's snapshot: the database's own clock, to the millisecond, less `FEED_SNAPSHOT_LAG`. Rows
-   * are counted strictly before it, so a row stamped in the snapshot's own millisecond, or by a write still
-   * committing when the first page is read, is left out of every page of that traversal alike.
-   */
-  async now(): Promise<Date> {
-    const { rows } = await sql<{
-      now: Date;
-    }>`select date_trunc('milliseconds', clock_timestamp() - ${FEED_SNAPSHOT_LAG}::interval) as now`.execute(this.db);
-    return rows[0].now;
   }
 
   async getSeenAt(userId: string): Promise<Date | undefined> {
@@ -207,14 +197,24 @@ export class FeedRepository {
   }
 
   /**
-   * `snapshot` is taken when the first page is read (`now`): every page of one traversal counts only source
-   * rows stamped strictly before it, so activity arriving meanwhile cannot move a group the caller has not reached yet past the
-   * cursor. It shows on the next first page instead.
+   * `snapshot` is the database snapshot the traversal's first page was read in. Later pages count a source row
+   * only if it was committed in that snapshot (`pg_visible_in_snapshot` on the row's `xmin`), so a row
+   * committed after the first page, whatever time it carries, cannot move a group the caller has not reached
+   * yet past the cursor; it shows on the next first page instead. Privacy checks still run on every page.
+   * A row updated after the first page also has a new `xmin`, so it leaves the later pages of that traversal.
    */
-  private feedSql(viewerId: string, options: HiddenContentQueryOptions, snapshot?: Date) {
+  private feedSql(viewerId: string, options: HiddenContentQueryOptions, snapshot?: string) {
     const viewer = sql`${viewerId}::uuid`;
-    const upTo = (column: RawBuilder<unknown>) =>
-      snapshot ? sql`and ${ms(column)} < ${snapshot}::timestamptz` : sql``;
+    const current = sql`pg_snapshot_xmax(pg_current_snapshot())::text::bigint`;
+    const upTo = (alias: string) => {
+      if (!snapshot) {
+        return sql``;
+      }
+      const xmin = sql`${sql.ref(`${alias}.xmin`)}::text::bigint`;
+      // the row's 32-bit xmin in the 64-bit form a snapshot holds: the current epoch, or the one before
+      const xid8 = sql`((((${current} >> 32) - (case when ${xmin} > (${current} & 4294967295) then 1 else 0 end)) << 32) | ${xmin})::text::xid8`;
+      return sql`and (age(${sql.ref(`${alias}.xmin`)}) >= ${sql.lit(FEED_SNAPSHOT_XID_AGE)} or pg_visible_in_snapshot(${xid8}, ${snapshot}::pg_snapshot))`;
+    };
     const visible = this.visible('asset', options);
     const assetIds = (order: RawBuilder<unknown>) =>
       sql`(array_agg(asset.id order by ${order}))[1:${sql.lit(FEED_ASSET_ID_LIMIT)}]`;
@@ -240,7 +240,7 @@ export class FeedRepository {
         where ma.kind <> ${SPACE} and asset."ownerId" <> ${viewer}
           and exists (select 1 from album_user owner_member
             where owner_member."albumId" = aa."albumId" and owner_member."userId" = asset."ownerId")
-          and ${visible} ${upTo(sql`aa."createdAt"`)}
+          and ${visible} ${upTo('aa')}
         group by aa."albumId", asset."ownerId", ${utcDay(sql`aa."createdAt"`)}
 
         union all
@@ -259,7 +259,7 @@ export class FeedRepository {
           inner join shared_space_event event on event."albumId" = ma."albumId"
           cross join lateral unnest(event."assetIds") as item(id)
           where ma.kind = ${SPACE} and event.type = ${sql.lit(SharedSpaceEventType.AssetsAdded)}
-            and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo(sql`event."createdAt"`)}
+            and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo('event')}
           group by event."albumId", event."actorId", ${utcDay(sql`event."createdAt"`)}, item.id
         ) added
         inner join asset on asset.id = added."assetId"
@@ -279,7 +279,7 @@ export class FeedRepository {
         from asset_origin origin
         inner join asset on asset.id = origin."assetId" and asset."ownerId" = ${viewer}
         where origin."ownerId" = ${viewer} and origin."partnerSharedById" <> ${viewer} and ${visible}
-          ${upTo(sql`origin."createdAt"`)}
+          ${upTo('origin')}
         group by origin."partnerSharedById", ${utcDay(sql`origin."createdAt"`)}
 
         union all
@@ -294,7 +294,7 @@ export class FeedRepository {
         inner join activity on activity."albumId" = ma."albumId"
         left join asset on asset.id = activity."assetId"
         where ma.kind <> ${SPACE} and activity."userId" is not null and activity."userId" <> ${viewer}
-          and (activity."assetId" is null or ${visible}) ${upTo(sql`activity."createdAt"`)}
+          and (activity."assetId" is null or ${visible}) ${upTo('activity')}
 
         union all
 
@@ -310,7 +310,7 @@ export class FeedRepository {
         left join asset on asset.id = activity."assetId"
         where ma.kind = ${SPACE}
           and event.type in (${sql.lit(SharedSpaceEventType.Comment)}, ${sql.lit(SharedSpaceEventType.Reply)}, ${sql.lit(SharedSpaceEventType.Like)})
-          and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo(sql`event."createdAt"`)}
+          and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo('event')}
           and (activity."assetId" is null or (${visible} and exists (select 1 from album_asset in_space
             where in_space."albumId" = event."albumId" and in_space."assetId" = asset.id)))
 
@@ -323,7 +323,7 @@ export class FeedRepository {
         from asset_reaction r
         inner join asset on asset.id = r."assetId"
         left join member_album ma on ma."albumId" = r."albumId"
-        where r."userId" <> ${viewer} and ${visible} ${upTo(sql`r."createdAt"`)}
+        where r."userId" <> ${viewer} and ${visible} ${upTo('r')}
           and (
             (ma."albumId" is not null
               and exists (select 1 from album_user au where au."albumId" = r."albumId" and au."userId" = r."userId")
