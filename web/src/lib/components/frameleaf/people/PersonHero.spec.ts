@@ -1,11 +1,14 @@
+import { UserAvatarColor } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import type { ComponentProps } from 'svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { personFactory } from '@test-data/factories/person-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import PersonHero from './PersonHero.svelte';
 
 vi.mock('$lib/components/frameleaf/people/FixMatchPanel.svelte', async () => {
@@ -183,5 +186,130 @@ describe('PersonHero (PD-1, PD-2, PD-7, PD-8)', () => {
     expect(changes).toHaveBeenCalledExactlyOnceWith({ personIds: ['ada', 'grace'] });
     expect(view.onFacesChanged).toHaveBeenCalledOnce();
     stop();
+  });
+
+  describe('link to an account (FL-856)', () => {
+    const me = userAdminFactory.build({ id: 'me', name: 'Mum' });
+    const jo = userAdminFactory.build({ id: 'jo', name: 'Jo', email: '' });
+    const linkedJo = {
+      id: 'jo',
+      name: 'Jo',
+      profileImagePath: '',
+      avatarColor: UserAvatarColor.Blue,
+      profileChangedAt: jo.profileChangedAt,
+    };
+    const person = (linkedUser: typeof linkedJo | null | undefined) =>
+      personFactory.build({ id: 'ada', name: 'Ada', isHidden: false, birthDate: null, linkedUser });
+
+    beforeEach(() => {
+      authManager.setUser(me);
+    });
+
+    it('offers "This is…" outside the toolbar and links the account picked, its search focused on open', async () => {
+      const view = props({ person: person(null) });
+      const updated = { ...view.person, linkedUser: linkedJo };
+      sdkMock.searchUsers.mockResolvedValue([me, jo]);
+      sdkMock.updatePerson.mockResolvedValue(updated);
+      sdkMock.getPersonShare.mockResolvedValue({ active: false, albumId: null, count: 0 });
+      render(PersonHero, view);
+
+      const toolbar = screen.getByRole('toolbar', { name: /Ada/ });
+      expect(within(toolbar).queryByRole('button', { name: /This is/ })).toBeNull();
+      expect(screen.getByText('Link Ada to someone with an account on this server.')).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('button', { name: /This is/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Who is Ada?' });
+      await waitFor(() => expect(within(dialog).getByRole('searchbox')).toHaveFocus());
+      // you come first, then everyone else, by name and picture only
+      const rows = await within(dialog).findAllByRole('radio');
+      expect(rows).toHaveLength(2);
+      expect(within(dialog).getByText('Your account')).toBeInTheDocument();
+      expect(within(dialog).getByText('Account on this server')).toBeInTheDocument();
+      expect(dialog.textContent).not.toContain('@');
+
+      await fireEvent.input(within(dialog).getByRole('searchbox'), { target: { value: 'jo' } });
+      expect(within(dialog).getAllByRole('radio')).toHaveLength(1);
+      await fireEvent.click(within(dialog).getByRole('radio'));
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Link' }));
+
+      await waitFor(() =>
+        expect(sdkMock.updatePerson).toHaveBeenCalledWith({ id: 'ada', personUpdateDto: { linkedUserId: 'jo' } }),
+      );
+      expect(view.onPersonChange).toHaveBeenCalledWith(updated);
+    });
+
+    it('shows the linked account and shares photos of the person after a confirmation', async () => {
+      sdkMock.getPersonShare.mockResolvedValue({ active: false, albumId: null, count: 1204 });
+      sdkMock.createPersonShare.mockResolvedValue({ active: true, albumId: 'album-1', count: 1204 });
+      render(PersonHero, props({ person: person(linkedJo) }));
+
+      expect(screen.getByText('Jo’s account')).toBeInTheDocument();
+      await fireEvent.click(await screen.findByRole('button', { name: 'Share with Jo' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Share 1,204 photos of Ada with Jo?' });
+      expect(
+        within(confirm).getByText('Locked and hidden photos are never shared, even if Ada is in them.'),
+      ).toBeInTheDocument();
+      expect(sdkMock.createPersonShare).not.toHaveBeenCalled();
+
+      await fireEvent.click(within(confirm).getByRole('button', { name: 'Share with Jo' }));
+      await waitFor(() => expect(sdkMock.createPersonShare).toHaveBeenCalledWith({ id: 'ada' }));
+      expect(await screen.findByRole('heading', { name: 'Sharing with Jo' })).toBeInTheDocument();
+      expect(screen.getByText(/1,204 photos and videos, and new ones/)).toBeInTheDocument();
+    });
+
+    it('stops sharing from the Sharing card', async () => {
+      sdkMock.getPersonShare
+        .mockResolvedValueOnce({ active: true, albumId: 'album-1', count: 3 })
+        .mockResolvedValue({ active: false, albumId: null, count: 3 });
+      sdkMock.deletePersonShare.mockResolvedValue(undefined as never);
+      render(PersonHero, props({ person: person(linkedJo) }));
+
+      await fireEvent.click(await screen.findByRole('button', { name: 'Stop sharing' }));
+      await waitFor(() => expect(sdkMock.deletePersonShare).toHaveBeenCalledWith({ id: 'ada' }));
+      expect(await screen.findByRole('button', { name: 'Share with Jo' })).toBeInTheDocument();
+    });
+
+    it('asks what happens to the shared album on Unlink', async () => {
+      const view = props({ person: person(linkedJo) });
+      sdkMock.getPersonShare.mockResolvedValue({ active: true, albumId: 'album-1', count: 3 });
+      sdkMock.updatePerson.mockResolvedValue({ ...view.person, linkedUser: null });
+      render(PersonHero, view);
+      await screen.findByRole('heading', { name: 'Sharing with Jo' });
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Unlink' }));
+      const choice = await screen.findByRole('dialog', { name: 'Unlink Ada?' });
+      await fireEvent.click(within(choice).getByRole('button', { name: /Keep the shared album/ }));
+
+      await waitFor(() =>
+        expect(sdkMock.updatePerson).toHaveBeenCalledWith({
+          id: 'ada',
+          personUpdateDto: { linkedUserId: null, keepSharedAlbum: true },
+        }),
+      );
+    });
+
+    it('unlinks at once when nothing is shared, and offers no sharing for your own account', async () => {
+      const view = props({ person: person({ ...linkedJo, id: 'me', name: 'Mum' }) });
+      sdkMock.updatePerson.mockResolvedValue({ ...view.person, linkedUser: null });
+      render(PersonHero, view);
+
+      expect(screen.getByText('Your account')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Share with/ })).toBeNull();
+      expect(sdkMock.getPersonShare).not.toHaveBeenCalled();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Unlink' }));
+      await waitFor(() =>
+        expect(sdkMock.updatePerson).toHaveBeenCalledWith({
+          id: 'ada',
+          personUpdateDto: { linkedUserId: null, keepSharedAlbum: undefined },
+        }),
+      );
+    });
+
+    it('shows nothing about accounts on a person that is not yours', () => {
+      render(PersonHero, props({ person: person(undefined) }));
+      expect(screen.queryByRole('button', { name: /This is/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull();
+    });
   });
 });

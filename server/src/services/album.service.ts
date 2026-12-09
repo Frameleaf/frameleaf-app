@@ -8,7 +8,6 @@ import {
 import { chunk } from 'lodash-es';
 import type { Kysely } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type { SmartAlbumBuiltInKind } from 'src/dtos/system-config.dto.js';
 import type { AlbumSummary } from 'src/repositories/album-summary.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { AlbumMapMarkerSearchOptions } from 'src/repositories/map.repository.js';
@@ -50,6 +49,7 @@ import {
 } from 'src/dtos/album.dto.js';
 import { BulkIdErrorReason, BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { AlbumMapMarkerDto, MapMarkerResponseDto } from 'src/dtos/map.dto.js';
+import { SMART_ALBUM_BUILT_IN_KINDS, type SmartAlbumBuiltInKind } from 'src/dtos/system-config.dto.js';
 import {
   AlbumKind,
   AlbumUserRole,
@@ -142,6 +142,10 @@ const albumVersionViewer = (auth: AuthDto): VersionViewer => ({
   ...getLockedVisibilityOptions(auth),
   ...getOthersRulesQueryOptions(auth),
 });
+
+/** FL-856: a person-rule smart album fills itself too, but has no built-in kind to report (a new enum value). */
+const builtInKind = (kind: string | undefined): SmartAlbumBuiltInKind | null =>
+  kind && (SMART_ALBUM_BUILT_IN_KINDS as readonly string[]).includes(kind) ? (kind as SmartAlbumBuiltInKind) : null;
 
 @Injectable()
 export class AlbumService extends BaseService {
@@ -496,7 +500,7 @@ export class AlbumService extends BaseService {
           bookmarkCount: bookmarkCounts.get(album.id) ?? 0,
           isSmart: smartBackedIds.has(album.id) || ruleAlbumIds.has(album.id),
           smartRuleId: ruleByAlbum.get(album.id) ?? null,
-          smartKind: (smartBackedIds.get(album.id) as SmartAlbumBuiltInKind | undefined) ?? null,
+          smartKind: builtInKind(smartBackedIds.get(album.id)),
           ...(recovered.has(album.id) && { recovered: true }),
           ...(origins.has(album.id) && { origin: origins.get(album.id) }),
           ...folderSources.get(album.id),
@@ -962,7 +966,7 @@ export class AlbumService extends BaseService {
     return {
       isSmart: builtIn.has(albumId) || !!rule,
       smartRuleId: rule && rule.ownerId === auth.user.id ? rule.id : null,
-      smartKind: (builtIn.get(albumId) as SmartAlbumBuiltInKind | undefined) ?? null,
+      smartKind: builtInKind(builtIn.get(albumId)),
     };
   }
 

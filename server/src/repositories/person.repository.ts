@@ -2989,12 +2989,24 @@ export class PersonRepository {
   }
 
   /**
-   * FL-880: which of the owner's people is the owner. The one place that answers it.
-   * ponytail: no account-to-person link exists yet, so nobody has a self-person; FL-856 adds `person.linkedUserId`
-   * and fills this in, which is all Mother's Day and Father's Day memories need to start appearing.
+   * FL-880: which of the owner's people is the owner. The one place that answers it: the person the owner linked
+   * to their own account (FL-856).
    */
-  getSelfPersonId(_ownerId: string): Promise<string | undefined> {
-    return Promise.resolve(undefined);
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getSelfPersonId(ownerId: string): Promise<string | undefined> {
+    return this.getLinkedPersonGroupId(ownerId, ownerId);
+  }
+
+  /** FL-856: the one of the owner's people linked to this account, if any. */
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
+  async getLinkedPersonGroupId(ownerId: string, linkedUserId: string): Promise<string | undefined> {
+    const row = await this.db
+      .selectFrom('person')
+      .select('person.personGroupId')
+      .where('person.ownerId', '=', ownerId)
+      .where('person.linkedUserId', '=', linkedUserId)
+      .executeTakeFirst();
+    return row?.personGroupId;
   }
 
   /** FL-842: the owner's own people among these ids, for listing relatives. */
