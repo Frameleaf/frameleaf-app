@@ -16,7 +16,6 @@ import {
 } from 'src/enum.js';
 import { ALBUM_MOVE_OWNER_ONLY, AlbumService } from 'src/services/album.service.js';
 import { albumViewerKey } from 'src/utils/album-viewer-key.js';
-import { AlbumUserFactory } from 'test/factories/album-user.factory.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -41,7 +40,7 @@ describe(AlbumService.name, () => {
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(AlbumService));
-    mocks.albumUser.forgetGroupSource.mockResolvedValue();
+    mocks.albumUser.shareDirectly.mockResolvedValue(false);
     mocks.albumUser.getAlbumGroups.mockResolvedValue([]);
     mocks.partner.getAll.mockResolvedValue([]);
     mocks.album.getPositions.mockResolvedValue(new Map());
@@ -1124,7 +1123,7 @@ describe(AlbumService.name, () => {
       await expect(
         sut.addUsers(AuthFactory.create(user), album.id, { albumUsers: [{ userId: newUuid() }] }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(mocks.albumUser.create).not.toHaveBeenCalled();
+      expect(mocks.albumUser.shareDirectly).not.toHaveBeenCalled();
       expect(mocks.albumUser.createInvite).not.toHaveBeenCalled();
     });
 
@@ -1139,7 +1138,6 @@ describe(AlbumService.name, () => {
       );
       expect(mocks.album.update).not.toHaveBeenCalled();
       expect(mocks.user.get).not.toHaveBeenCalled();
-      expect(mocks.albumUser.create).not.toHaveBeenCalled();
       expect(mocks.event.emit).not.toHaveBeenCalled();
     });
 
@@ -1152,7 +1150,7 @@ describe(AlbumService.name, () => {
       await expect(
         sut.addUsers(AuthFactory.create(owner), album.id, { albumUsers: [{ userId: 'unknown-user' }] }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(mocks.albumUser.create).not.toHaveBeenCalled();
+      expect(mocks.albumUser.shareDirectly).not.toHaveBeenCalled();
       expect(mocks.albumUser.createInvite).not.toHaveBeenCalled();
       expect(mocks.user.get).toHaveBeenCalledWith('unknown-user', {});
     });
@@ -1169,7 +1167,6 @@ describe(AlbumService.name, () => {
       ).resolves.toEqual(expect.objectContaining({ id: album.id }));
       expect(mocks.album.update).not.toHaveBeenCalled();
       expect(mocks.user.get).not.toHaveBeenCalled();
-      expect(mocks.albumUser.create).not.toHaveBeenCalled();
       expect(mocks.event.emit).not.toHaveBeenCalled();
     });
 
@@ -1181,13 +1178,16 @@ describe(AlbumService.name, () => {
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
       mocks.album.update.mockResolvedValue(getForAlbum(album));
       mocks.user.get.mockResolvedValue(user);
-      mocks.albumUser.create.mockResolvedValue(AlbumUserFactory.from().album(album).user(user).build());
+      mocks.albumUser.shareDirectly.mockResolvedValue(true);
 
       await sut.addUsers(AuthFactory.create(owner), album.id, { albumUsers: [{ userId: user.id }] });
 
-      expect(mocks.albumUser.create).toHaveBeenCalledWith({
+      expect(mocks.albumUser.shareDirectly).toHaveBeenCalledWith({
         userId: user.id,
         albumId: album.id,
+        role: AlbumUserRole.Editor,
+        invitedById: owner.id,
+        space: false,
       });
       expect(mocks.event.emit).toHaveBeenCalledWith('AlbumInvite', {
         id: album.id,
@@ -1204,7 +1204,7 @@ describe(AlbumService.name, () => {
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
       mocks.user.get.mockResolvedValue(user);
-      mocks.albumUser.create.mockResolvedValue(AlbumUserFactory.from().album(album).user(user).build());
+      mocks.albumUser.shareDirectly.mockImplementation(({ userId }) => Promise.resolve(userId === user.id));
 
       await sut.addUsers(AuthFactory.create(owner), album.id, {
         albumUsers: [{ userId: existingUserId }, { userId: user.id }],
@@ -1212,11 +1212,9 @@ describe(AlbumService.name, () => {
 
       expect(mocks.user.get).toHaveBeenCalledTimes(1);
       expect(mocks.user.get).toHaveBeenCalledWith(user.id, {});
-      expect(mocks.albumUser.create).toHaveBeenCalledTimes(1);
-      expect(mocks.albumUser.create).toHaveBeenCalledWith({
-        userId: user.id,
-        albumId: album.id,
-      });
+      expect(mocks.albumUser.shareDirectly).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: user.id, albumId: album.id, space: false }),
+      );
       expect(mocks.event.emit).toHaveBeenCalledTimes(1);
       expect(mocks.event.emit).toHaveBeenCalledWith('AlbumInvite', {
         id: album.id,
@@ -3930,17 +3928,18 @@ describe(AlbumService.name, () => {
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([space.id]));
       mocks.album.getById.mockResolvedValue(getForAlbum(space));
       mocks.user.get.mockResolvedValue(user);
+      mocks.albumUser.shareDirectly.mockResolvedValue(true);
 
       await sut.addUsers(AuthFactory.create(owner), space.id, {
         albumUsers: [{ userId: user.id, role: AlbumUserRole.Viewer }],
       });
 
-      expect(mocks.albumUser.create).not.toHaveBeenCalled();
-      expect(mocks.albumUser.createInvite).toHaveBeenCalledWith({
+      expect(mocks.albumUser.shareDirectly).toHaveBeenCalledWith({
         albumId: space.id,
         userId: user.id,
         role: AlbumUserRole.Viewer,
         invitedById: owner.id,
+        space: true,
       });
       expect(mocks.event.emit).toHaveBeenCalledWith('AlbumInvite', {
         id: space.id,
@@ -3963,7 +3962,7 @@ describe(AlbumService.name, () => {
         sut.addUsers(AuthFactory.create(editor), space.id, { albumUsers: [{ userId: newUuid() }] }),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(mocks.albumUser.createInvite).not.toHaveBeenCalled();
-      expect(mocks.albumUser.create).not.toHaveBeenCalled();
+      expect(mocks.albumUser.shareDirectly).not.toHaveBeenCalled();
     });
 
     it('refuses an editor of a plain album inviting anyone (FL-1767)', async () => {
@@ -3980,7 +3979,7 @@ describe(AlbumService.name, () => {
         sut.addUsers(AuthFactory.create(editor), album.id, { albumUsers: [{ userId: user.id }] }),
       ).rejects.toBeInstanceOf(BadRequestException);
 
-      expect(mocks.albumUser.create).not.toHaveBeenCalled();
+      expect(mocks.albumUser.shareDirectly).not.toHaveBeenCalled();
       expect(mocks.albumUser.createInvite).not.toHaveBeenCalled();
     });
 

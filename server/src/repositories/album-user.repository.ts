@@ -1248,13 +1248,58 @@ export class AlbumUserRepository {
     }));
   }
 
-  /** A direct share of someone a group already reached makes their access direct: groups no longer manage it. */
-  async forgetGroupSource({ albumId, userId }: AlbumPermissionId): Promise<void> {
-    await this.groups
-      .deleteFrom('album_user_source')
-      .where('albumId', '=', asUuid(albumId))
-      .where('userId', '=', asUuid(userId))
-      .execute();
+  /**
+   * A direct share, written under the album lock group reconciliation takes, so the two never interleave. It makes
+   * any group-given access direct (groups no longer manage it). Someone already in the album keeps their role unless
+   * a group gave it, in which case they take the role asked for. Otherwise a space gets an invitation and a plain
+   * album a membership. Returns false when the person was already in the album.
+   */
+  async shareDirectly({
+    albumId,
+    userId,
+    role,
+    invitedById,
+    space,
+  }: AlbumPermissionId & { role: AlbumUserRole; invitedById: string; space: boolean }): Promise<boolean> {
+    return this.groups.transaction().execute(async (tx) => {
+      await tx.selectFrom('album').select('kind').where('id', '=', asUuid(albumId)).forUpdate().execute();
+      const wasSourced = await tx
+        .deleteFrom('album_user_source')
+        .where('albumId', '=', asUuid(albumId))
+        .where('userId', '=', asUuid(userId))
+        .returning('userId')
+        .executeTakeFirst();
+      const member = await tx
+        .selectFrom('album_user')
+        .select('role')
+        .where('albumId', '=', asUuid(albumId))
+        .where('userId', '=', asUuid(userId))
+        .executeTakeFirst();
+      if (member) {
+        if (wasSourced && member.role !== AlbumUserRole.Owner && member.role !== role) {
+          await tx
+            .updateTable('album_user')
+            .set({ role })
+            .where('albumId', '=', asUuid(albumId))
+            .where('userId', '=', asUuid(userId))
+            .execute();
+        }
+        return false;
+      }
+      if (space) {
+        await tx
+          .insertInto('shared_space_invite')
+          .values({ albumId: asUuid(albumId), userId: asUuid(userId), role, invitedById: asUuid(invitedById) })
+          .onConflict((oc) => oc.columns(['albumId', 'userId']).doUpdateSet({ role, invitedById: asUuid(invitedById) }))
+          .execute();
+      } else {
+        await tx
+          .insertInto('album_user')
+          .values({ albumId: asUuid(albumId), userId: asUuid(userId), role })
+          .execute();
+      }
+      return true;
+    });
   }
 
   /**

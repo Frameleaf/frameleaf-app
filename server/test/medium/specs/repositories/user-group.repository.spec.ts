@@ -141,4 +141,25 @@ describe('household groups (FL-777)', () => {
       expect.arrayContaining([group.id, other.id]),
     );
   });
+
+  it('turns group-given access direct, with the role asked for, and keeps it once the group stops covering them', async () => {
+    const { repository, owner, album, group, members, roles } = await setup();
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+    await repository.reconcileGroupAccess(album.id, owner.id);
+
+    const added = await repository.shareDirectly({
+      albumId: album.id,
+      userId: members[0],
+      role: AlbumUserRole.Editor,
+      invitedById: owner.id,
+      space: false,
+    });
+    expect(added).toBe(false);
+    expect((await roles()).get(members[0])).toBe(AlbumUserRole.Editor);
+
+    await repository.deleteGroupGrant(album.id, group.id);
+    const change = await repository.reconcileGroupAccess(album.id, owner.id);
+    expect(change.removed).not.toContain(members[0]);
+    expect((await roles()).get(members[0])).toBe(AlbumUserRole.Editor);
+  });
 });

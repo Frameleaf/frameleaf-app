@@ -1751,30 +1751,25 @@ export class AlbumService extends BaseService {
       }
 
       const exists = album.albumUsers.some(({ user: { id } }) => id === userId);
-      if (exists) {
-        // FL-777: sharing directly with someone a group already reached makes their access direct
-        await this.albumUserRepository.forgetGroupSource({ albumId: id, userId });
+      if (!exists) {
+        const user = await this.userRepository.get(userId, {});
+        if (!user) {
+          this.logger.debug('Adding user to album failed: user not found');
+          throw new BadRequestException('Invalid user');
+        }
+      }
+
+      // FL-777: one locked write, so group reconciliation never interleaves; group-given access becomes direct
+      const added = await this.albumUserRepository.shareDirectly({
+        albumId: id,
+        userId,
+        role: invitedRole,
+        invitedById: auth.user.id,
+        space,
+      });
+      if (!added) {
         continue;
       }
-
-      const user = await this.userRepository.get(userId, {});
-      if (!user) {
-        this.logger.debug('Adding user to album failed: user not found');
-        throw new BadRequestException('Invalid user');
-      }
-
-      if (space) {
-        await this.albumUserRepository.createInvite({
-          albumId: id,
-          userId,
-          role: invitedRole,
-          invitedById: auth.user.id,
-        });
-      } else {
-        await this.albumUserRepository.create({ userId, albumId: id, role });
-      }
-      // FL-777: only once the direct share is written, so a failed request leaves group-given access as it was
-      await this.albumUserRepository.forgetGroupSource({ albumId: id, userId });
       await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
     }
 
