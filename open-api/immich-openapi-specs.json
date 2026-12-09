@@ -84040,6 +84040,61 @@
         "x-immich-state": "Stable"
       }
     },
+    "/users/{id}/child-password": {
+      "put": {
+        "description": "A guardian sets the password of their child's account (FL-814). The child is signed out everywhere. Refused (403) for anyone who is not one of the child's guardians.",
+        "operationId": "setChildPassword",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChildPasswordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Set a child's password",
+        "tags": [
+          "Users"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "user.update"
+      }
+    },
     "/users/{id}/profile-image": {
       "get": {
         "description": "Retrieve the profile image file for a user.",
@@ -121184,6 +121239,18 @@
       },
       "FrameleafLinkResponseDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "FL-814: when access ends; after it the account cannot sign in. Null for no end",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "FL-814: standard, child or guest. A plain string: treat a value you do not know as standard",
+            "type": "string"
+          },
           "avatarColor": {
             "$ref": "#/components/schemas/UserAvatarColor"
           },
@@ -121229,6 +121296,15 @@
             "format": "email",
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "FL-814: a child account's guardians; empty for other accounts",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "description": "User ID",
@@ -196896,6 +196972,23 @@
       },
       "UserAdminCreateDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date)",
+            "enum": [
+              "standard",
+              "child",
+              "guest"
+            ],
+            "type": "string"
+          },
           "avatarColor": {
             "allOf": [
               {
@@ -196910,6 +197003,16 @@
             "format": "email",
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "A child account's guardians: adults (not child accounts) who receive the child's photos as partners",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "isAdmin": {
             "description": "Grant admin privileges",
@@ -197110,6 +197213,18 @@
       },
       "UserAdminResponseDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "FL-814: when access ends; after it the account cannot sign in. Null for no end",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "FL-814: standard, child or guest. A plain string: treat a value you do not know as standard",
+            "type": "string"
+          },
           "avatarColor": {
             "$ref": "#/components/schemas/UserAvatarColor"
           },
@@ -197145,6 +197260,15 @@
             "format": "email",
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "FL-814: a child account's guardians; empty for other accounts",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "description": "User ID",
@@ -197275,6 +197399,23 @@
       },
       "UserAdminUpdateDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date)",
+            "enum": [
+              "standard",
+              "child",
+              "guest"
+            ],
+            "type": "string"
+          },
           "avatarColor": {
             "allOf": [
               {
@@ -197289,6 +197430,16 @@
             "nullable": true,
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "A child account's guardians: adults (not child accounts) who receive the child's photos as partners",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "isAdmin": {
             "description": "Grant admin privileges",
@@ -197352,6 +197503,20 @@
           "amber"
         ],
         "type": "string"
+      },
+      "UserChildPasswordDto": {
+        "properties": {
+          "password": {
+            "description": "The child's new password (min 8 characters)",
+            "maxLength": 1000,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
       },
       "UserConfigClipDto": {
         "properties": {
@@ -197879,6 +198044,18 @@
       },
       "UserMeResponseDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "FL-814: when access ends; after it the account cannot sign in. Null for no end",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "FL-814: standard, child or guest. A plain string: treat a value you do not know as standard",
+            "type": "string"
+          },
           "avatarColor": {
             "$ref": "#/components/schemas/UserAvatarColor"
           },
@@ -197924,6 +198101,15 @@
             "format": "email",
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "FL-814: a child account's guardians; empty for other accounts",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "description": "User ID",

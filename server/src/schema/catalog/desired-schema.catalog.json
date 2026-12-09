@@ -62963,6 +62963,25 @@
           "nullable": true,
           "isArray": false,
           "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "accountKind",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "'standard'::text",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "accessEndsAt",
+          "tableName": "user",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
         }
       ],
       "indexes": [
@@ -63127,6 +63146,115 @@
           ],
           "onUpdate": "CASCADE",
           "onDelete": "SET NULL",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "user_accountKind_check",
+          "definition": "CHECK ((\"accountKind\" = ANY (ARRAY['standard'::text, 'child'::text, 'guest'::text])))",
+          "tableName": "user",
+          "expression": "((\"accountKind\" = ANY (ARRAY['standard'::text, 'child'::text, 'guest'::text])))",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "user_guardian",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "childId",
+          "tableName": "user_guardian",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "guardianId",
+          "tableName": "user_guardian",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "user_guardian",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "user_guardian_guardianId_idx",
+          "definition": "CREATE INDEX \"user_guardian_guardianId_idx\" ON public.user_guardian USING btree (\"guardianId\")",
+          "tableName": "user_guardian",
+          "columnNames": [
+            "guardianId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "user_guardian_check",
+          "definition": "CHECK ((\"childId\" <> \"guardianId\"))",
+          "tableName": "user_guardian",
+          "expression": "((\"childId\" <> \"guardianId\"))",
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "user_guardian_pkey",
+          "definition": "PRIMARY KEY (\"childId\", \"guardianId\")",
+          "tableName": "user_guardian",
+          "columnNames": [
+            "childId",
+            "guardianId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "user_guardian_childId_fkey",
+          "definition": "FOREIGN KEY (\"childId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "user_guardian",
+          "columnNames": [
+            "childId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "user_guardian_guardianId_fkey",
+          "definition": "FOREIGN KEY (\"guardianId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "user_guardian",
+          "columnNames": [
+            "guardianId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
           "synchronize": true
         }
       ],

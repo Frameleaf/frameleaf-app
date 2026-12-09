@@ -4363,6 +4363,10 @@ export type UserLicense = {
     kind: Kind2;
 };
 export type UserAdminResponseDto = {
+    /** FL-814: when access ends; after it the account cannot sign in. Null for no end */
+    accessEndsAt?: string | null;
+    /** FL-814: standard, child or guest. A plain string: treat a value you do not know as standard */
+    accountKind?: string;
     avatarColor: UserAvatarColor;
     /** Cluster group the user is a member of */
     clusterGroupId: string;
@@ -4372,6 +4376,8 @@ export type UserAdminResponseDto = {
     deletedAt: string | null;
     /** User email */
     email: string;
+    /** FL-814: a child account's guardians; empty for other accounts */
+    guardianIds?: string[];
     /** User ID */
     id: string;
     /** Is admin user */
@@ -4404,9 +4410,15 @@ export type UserAdminResponseDto = {
     username?: string | null;
 };
 export type UserAdminCreateDto = {
+    /** When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it */
+    accessEndsAt?: string | null;
+    /** standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date) */
+    accountKind?: AccountKind;
     avatarColor?: (UserAvatarColor) | null;
     /** User email; optional when a username is given (FL-790) */
     email?: string;
+    /** A child account's guardians: adults (not child accounts) who receive the child's photos as partners */
+    guardianIds?: string[];
     /** Grant admin privileges */
     isAdmin?: boolean;
     /** User name */
@@ -4444,9 +4456,15 @@ export type UserAdminDeleteDto = {
     force?: boolean;
 };
 export type UserAdminUpdateDto = {
+    /** When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it */
+    accessEndsAt?: string | null;
+    /** standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date) */
+    accountKind?: AccountKind;
     avatarColor?: (UserAvatarColor) | null;
     /** User email; null removes it from an account that has a username (FL-790) */
     email?: string | null;
+    /** A child account's guardians: adults (not child accounts) who receive the child's photos as partners */
+    guardianIds?: string[];
     /** Grant admin privileges */
     isAdmin?: boolean;
     /** User name */
@@ -14896,6 +14914,10 @@ export type FrameleafLinkDto = {
     url: string;
 };
 export type FrameleafLinkResponseDto = {
+    /** FL-814: when access ends; after it the account cannot sign in. Null for no end */
+    accessEndsAt?: string | null;
+    /** FL-814: standard, child or guest. A plain string: treat a value you do not know as standard */
+    accountKind?: string;
     avatarColor: UserAvatarColor;
     /** Cluster group the user is a member of */
     clusterGroupId: string;
@@ -14909,6 +14931,8 @@ export type FrameleafLinkResponseDto = {
     deletedAt: string | null;
     /** User email */
     email: string;
+    /** FL-814: a child account's guardians; empty for other accounts */
+    guardianIds?: string[];
     /** User ID */
     id: string;
     /** Is admin user */
@@ -23462,6 +23486,10 @@ export type TrashSummaryResponseDto = {
     pendingDeletion: number;
 };
 export type UserMeResponseDto = {
+    /** FL-814: when access ends; after it the account cannot sign in. Null for no end */
+    accessEndsAt?: string | null;
+    /** FL-814: standard, child or guest. A plain string: treat a value you do not know as standard */
+    accountKind?: string;
     avatarColor: UserAvatarColor;
     /** Whether you may upload to this server, so an app shows backup ("this phone backs up here") only where it is true: false only for an API key without asset.upload */
     canUpload: boolean;
@@ -23473,6 +23501,8 @@ export type UserMeResponseDto = {
     deletedAt: string | null;
     /** User email */
     email: string;
+    /** FL-814: a child account's guardians; empty for other accounts */
+    guardianIds?: string[];
     /** User ID */
     id: string;
     /** Is admin user */
@@ -24127,6 +24157,10 @@ export type CreateProfileImageResponseDto = {
     profileImagePath: string;
     /** User ID */
     userId: string;
+};
+export type UserChildPasswordDto = {
+    /** The child's new password (min 8 characters) */
+    password: string;
 };
 export type UtilitiesSummaryResponseDto = {
     /** Photos whose original file is damaged, across the server; null unless an administrator asks */
@@ -47421,6 +47455,19 @@ export function getUser({ id }: {
     }));
 }
 /**
+ * Set a child's password
+ */
+export function setChildPassword({ id, userChildPasswordDto }: {
+    id: string;
+    userChildPasswordDto: UserChildPasswordDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/users/${encodeURIComponent(id)}/child-password`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: userChildPasswordDto
+    })));
+}
+/**
  * Retrieve user profile image
  */
 export function getProfileImage({ id }: {
@@ -48874,6 +48921,11 @@ export enum UserStatus {
     Active = "active",
     Removing = "removing",
     Deleted = "deleted"
+}
+export enum AccountKind {
+    Standard = "standard",
+    Child = "child",
+    Guest = "guest"
 }
 export enum CalendarHeatmapType {
     Upload = "Upload",
