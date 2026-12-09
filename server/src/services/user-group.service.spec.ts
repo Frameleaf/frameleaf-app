@@ -22,7 +22,7 @@ describe(UserGroupService.name, () => {
     mocks.albumUser.addUserGroupMembers.mockResolvedValue();
     mocks.albumUser.removeUserGroupMembers.mockResolvedValue();
     mocks.albumUser.upsertGroupGrant.mockResolvedValue();
-    mocks.albumUser.deleteUserGroup.mockResolvedValue();
+    mocks.albumUser.deleteUserGroup.mockResolvedValue(true);
     mocks.albumUser.createSpaceEvent.mockResolvedValue();
     mocks.albumUser.reconcileGroupAccess.mockResolvedValue({ added: [], removed: [], changed: [] });
     mocks.sharedLink.getAll.mockResolvedValue([]);
@@ -105,6 +105,51 @@ describe(UserGroupService.name, () => {
     );
     expect(mocks.albumUser.deleteUserGroup).toHaveBeenCalledWith(group.id);
     expect(mocks.albumUser.deleteGroupGrant).not.toHaveBeenCalled();
+  });
+
+  it('takes away a grant added while the group was being deleted, before deleting it', async () => {
+    const auth = AuthFactory.create({ isAdmin: true });
+    const [first, second] = [newUuid(), newUuid()];
+    const grant = (albumId: string) => ({
+      albumId,
+      groupId: group.id,
+      groupName: group.name,
+      groupColor: null,
+      role: AlbumUserRole.Viewer,
+    });
+    mocks.albumUser.getGroupGrants.mockResolvedValueOnce([grant(first)]).mockResolvedValueOnce([grant(second)]);
+    mocks.albumUser.deleteUserGroup.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+    await sut.delete(auth, group.id);
+
+    expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(first, auth.user.id, group.id);
+    expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenCalledWith(second, auth.user.id, group.id);
+    expect(mocks.albumUser.deleteUserGroup).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the group when deleting it fails part way, and a retry finishes', async () => {
+    const auth = AuthFactory.create({ isAdmin: true });
+    const [done, failed] = [newUuid(), newUuid()];
+    const grant = (albumId: string) => ({
+      albumId,
+      groupId: group.id,
+      groupName: group.name,
+      groupColor: null,
+      role: AlbumUserRole.Viewer,
+    });
+    mocks.albumUser.getGroupGrants.mockResolvedValueOnce([grant(done), grant(failed)]);
+    mocks.albumUser.reconcileGroupAccess
+      .mockResolvedValueOnce({ added: [], removed: [], changed: [] })
+      .mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(sut.delete(auth, group.id)).rejects.toThrow('connection lost');
+    expect(mocks.albumUser.deleteUserGroup).not.toHaveBeenCalled();
+
+    // the failed album's grant is still there (its transaction rolled back), so the retry finds it
+    mocks.albumUser.getGroupGrants.mockResolvedValueOnce([grant(failed)]);
+    await sut.delete(auth, group.id);
+    expect(mocks.albumUser.reconcileGroupAccess).toHaveBeenLastCalledWith(failed, auth.user.id, group.id);
+    expect(mocks.albumUser.deleteUserGroup).toHaveBeenCalledWith(group.id);
   });
 
   describe('sharing with a group', () => {

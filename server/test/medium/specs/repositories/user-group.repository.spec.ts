@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { AlbumKind, AlbumUserRole } from 'src/enum.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -36,6 +36,21 @@ const setup = async (kind = AlbumKind.Album) => {
       ({ userId }) => userId,
     );
   return { ctx, repository, owner, members, album, group, roles, invited };
+};
+
+/** Waits until this many other sessions are queued on a lock (pg_stat_activity), so lock order is deterministic. */
+const waitForLockWaiters = async (count: number) => {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const { rows } = await sql<{ waiting: number }>`
+      select count(*)::int as waiting from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'
+    `.execute(database);
+    if (rows[0].waiting >= count) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`expected ${count} sessions waiting on a lock`);
 };
 
 describe('household groups (FL-777)', () => {
@@ -82,8 +97,9 @@ describe('household groups (FL-777)', () => {
     await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
     await repository.reconcileGroupAccess(album.id, owner.id);
 
-    await repository.deleteUserGroup(group.id);
-    const change = await repository.reconcileGroupAccess(album.id, owner.id);
+    // as the service does: each grant goes with its access, then the group
+    const change = await repository.reconcileGroupAccess(album.id, owner.id, group.id);
+    await expect(repository.deleteUserGroup(group.id)).resolves.toBe(true);
     expect(change.removed.toSorted()).toEqual(members.slice(1).toSorted());
     expect((await roles()).keys().toArray().toSorted()).toEqual([owner.id, members[0]].toSorted());
   });
@@ -200,13 +216,40 @@ describe('household groups (FL-777)', () => {
           space: true,
         });
       const remove = () => repository.reconcileGroupAccess(album.id, owner.id, group.id);
-      // both run at once; each takes the album row lock, so one waits for the other
-      await Promise.all(shareFirst ? [share(), remove()] : [remove(), share()]);
+      const [first, second] = shareFirst ? [share, remove] : [remove, share];
+
+      // hold the album lock, queue one operation behind it, then the other: the lock goes to them in that order
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const holder = database.transaction().execute(async (tx) => {
+        await tx.selectFrom('album').select('id').where('id', '=', album.id).forUpdate().execute();
+        await held;
+      });
+      await waitForLockWaiters(0);
+      const firstRun = first();
+      await waitForLockWaiters(1);
+      const secondRun = second();
+      await waitForLockWaiters(2);
+      release();
+      await Promise.all([holder, firstRun, secondRun]);
 
       expect(await invited()).toEqual([members[0]]);
       const invite = await repository.getInvite({ albumId: album.id, userId: members[0] });
       expect(invite?.role).toBe(AlbumUserRole.Editor);
       await expect(repository.getGroupSourcedUserIds(album.id)).resolves.toEqual([]);
     }
+  });
+
+  it('deletes a group only once nothing is shared with it', async () => {
+    const { repository, owner, album, group, roles } = await setup();
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+    await repository.reconcileGroupAccess(album.id, owner.id);
+
+    await expect(repository.deleteUserGroup(group.id)).resolves.toBe(false);
+    await expect(repository.getUserGroup(group.id)).resolves.toBeDefined();
+
+    await repository.reconcileGroupAccess(album.id, owner.id, group.id);
+    await expect(repository.deleteUserGroup(group.id)).resolves.toBe(true);
+    expect((await roles()).keys().toArray()).toEqual([owner.id]);
   });
 });

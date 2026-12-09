@@ -49,10 +49,13 @@ export class UserGroupService extends BaseService {
   /** Deleting a group takes away only the access it gave; direct shares stay. */
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.findOrFail(id);
-    // each grant goes with the access it gave, in one transaction per album: if this stops part way, the group is
-    // still there with its remaining grants, and deleting it again finishes
-    await this.reconcile(auth, await this.grantedAlbumIds(id), id);
-    await this.albumUserRepository.deleteUserGroup(id);
+    // each grant goes with the access it gave, in one transaction per album; the group itself goes only once nothing
+    // is shared with it, so a grant added meanwhile is taken away on the next pass. If this stops part way, the group
+    // is still there with its remaining grants, and deleting it again finishes.
+    // ponytail: loops while concurrent shares keep adding grants; each pass is bounded by the grants that exist
+    do {
+      await this.reconcile(auth, await this.grantedAlbumIds(id), id);
+    } while (!(await this.albumUserRepository.deleteUserGroup(id)));
   }
 
   async addMembers(auth: AuthDto, id: string, { userIds }: UserGroupMembersDto): Promise<UserGroupResponseDto> {

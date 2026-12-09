@@ -1112,8 +1112,35 @@ export class AlbumUserRepository {
       .executeTakeFirst() as Promise<UserGroup | undefined>;
   }
 
-  async deleteUserGroup(id: string): Promise<void> {
-    await this.groups.deleteFrom('user_group').where('id', '=', asUuid(id)).execute();
+  /**
+   * Deletes a group only once it is shared with nothing, so no grant is ever dropped by the cascade without its
+   * access being taken away. The group row is locked first: a grant being added concurrently (its foreign key check
+   * holds a share lock on the row) commits before this looks, and one added after waits and then finds no group.
+   * Returns false while grants remain; true once the group is gone.
+   */
+  deleteUserGroup(id: string): Promise<boolean> {
+    return this.groups.transaction().execute(async (tx) => {
+      const group = await tx
+        .selectFrom('user_group')
+        .select('id')
+        .where('id', '=', asUuid(id))
+        .forUpdate()
+        .executeTakeFirst();
+      if (!group) {
+        return true;
+      }
+      const grant = await tx
+        .selectFrom('album_group_grant')
+        .select('albumId')
+        .where('groupId', '=', asUuid(id))
+        .limit(1)
+        .executeTakeFirst();
+      if (grant) {
+        return false;
+      }
+      await tx.deleteFrom('user_group').where('id', '=', asUuid(id)).execute();
+      return true;
+    });
   }
 
   /** Each group's members, by name only: a group never shows anybody's email address. */
