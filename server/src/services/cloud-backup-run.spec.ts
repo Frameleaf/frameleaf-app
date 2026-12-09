@@ -21,7 +21,11 @@ import { fileTreePath, treeKey } from 'src/utils/cloud-backup-catalog.js';
 import { type VaultKeyring, openVault, readVaultCatalog, readVaultFile } from 'src/utils/cloud-backup-vault.js';
 
 /** Files this run cannot look at (`stat`) or cannot read, by path: a stale mount, a failing disk. */
-const broken = vitest.hoisted(() => ({ stat: new Set<string>(), read: new Set<string>() }));
+const broken = vitest.hoisted(() => ({
+  stat: new Set<string>(),
+  read: new Set<string>(),
+  reads: [] as string[],
+}));
 const failure = vitest.hoisted(
   () => (code: string, path: string) => Object.assign(new Error(`${code}: ${path}`), { code }),
 );
@@ -37,6 +41,7 @@ vitest.mock('node:fs', async (original) => {
   return {
     ...actual,
     createReadStream: (path: string, ...rest: never[]) => {
+      broken.reads.push(path);
       const stream = actual.createReadStream(path, ...rest);
       if (broken.read.has(path)) {
         stream.destroy(failure('EIO', path));
@@ -105,6 +110,7 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
   afterEach(async () => {
     broken.stat.clear();
     broken.read.clear();
+    broken.reads.length = 0;
     await rm(root, { recursive: true, force: true });
   });
 
@@ -557,5 +563,99 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
     expect((await repository.listSnapshots()).map(({ key }) => key)).toEqual([again.stored.key]);
     // Only the dump (a new one each run), the trees and the catalog were left to send.
     expect(again.stored.snapshot.stats.storedBytes).toBeLessThan(10_000);
+  });
+
+  it('gunzips the database dump in a single pass while measuring its uncompressed size inline', async () => {
+    broken.reads.length = 0;
+    const outcome = await run();
+    const dumpReads = broken.reads.filter((readPath) => readPath.endsWith('.sql.gz'));
+    expect(dumpReads).toHaveLength(1);
+    expect(outcome.stored.problems).toEqual([]);
+    expect(outcome.summary.database).toEqual({
+      key: 'database/cloud-backup-frameleaf-db-backup-20261110T030000-v1.0.0-pg19.sql',
+      sha256: sha256(SQL),
+      size: SQL.length,
+    });
+    expect((await content(outcome.stored.key, outcome.summary.database!.key)).equals(SQL)).toBe(true);
+  });
+
+  it('streams multi-chunk catalogs with exact JSON structure, ordering, albums, people, profiles, and locked keys', async () => {
+    await mkdir(join(media, 'locked-keys'), { recursive: true });
+    await writeFile(join(media, 'locked-keys', `${OWNER}.json`), '{"not":"a real key file"}');
+    const pad = 'x'.repeat(25_000);
+    // Return assets out of id order so the in-place fallback sort is exercised too.
+    assets = [assets[2], assets[0], assets[1]];
+    const using = index();
+    using.listAssets
+      .mockImplementationOnce(() => Promise.resolve(assets))
+      .mockImplementation(() => Promise.resolve([]));
+    const baseDetails = using.getAssetDetails.getMockImplementation()!;
+    using.getAssetDetails.mockImplementation(async (ids) => {
+      const found = await baseDetails(ids);
+      for (const [id, item] of found) {
+        item.details.description = `${id}:${pad}`;
+        if (id === A1) {
+          item.details.albums = [
+            { id: 'album-1', name: 'Rockies' },
+            { id: 'album-2', name: 'Alps' },
+          ];
+          item.details.faces = [
+            {
+              personId: 'person-1',
+              boundingBoxX1: 0,
+              boundingBoxY1: 0,
+              boundingBoxX2: 10,
+              boundingBoxY2: 10,
+              imageWidth: 100,
+              imageHeight: 100,
+            },
+          ] as never;
+        }
+      }
+      return found;
+    });
+    using.getAlbumRecords.mockResolvedValue(
+      new Map([
+        [
+          'album-1',
+          {
+            name: 'Rockies',
+            description: pad,
+            ownerId: OWNER,
+            coverAssetId: null,
+            order: 'desc' as const,
+            sharedUsers: [],
+          },
+        ],
+        [
+          'album-2',
+          {
+            name: 'Alps',
+            description: pad,
+            ownerId: OWNER,
+            coverAssetId: null,
+            order: 'desc' as const,
+            sharedUsers: [],
+          },
+        ],
+      ]),
+    );
+    using.getPersonRecords.mockResolvedValue(
+      new Map([
+        [`${OWNER}:person-1`, { ownerId: OWNER, name: 'Ada', birthDate: null, isHidden: false, isFavorite: true }],
+      ]),
+    );
+
+    const outcome = await run({}, using);
+    const rawCatalog = await content(outcome.stored.key, 'catalog/catalog.json');
+    expect(rawCatalog.length).toBeGreaterThan(64 * 1024);
+    const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
+    expect(summarizeCatalog(catalog)).toEqual(outcome.summary);
+    expect(Object.keys(catalog.assets)).toEqual([A1, A2, B1]);
+    expect(catalog.assets[A1].files.map(({ role }) => role)).toEqual(['original', 'sidecar']);
+    expect(Object.keys(catalog.profiles)).toEqual([OWNER]);
+    expect(Object.keys(catalog.lockedKeys ?? {})).toEqual([OWNER]);
+    expect(Object.keys(catalog.albums)).toEqual(['album-1', 'album-2']);
+    expect(Object.keys(catalog.people)).toEqual([`${OWNER}:person-1`]);
   });
 });
