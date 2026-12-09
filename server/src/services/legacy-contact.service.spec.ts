@@ -36,6 +36,8 @@ const contactRow = (overrides: Partial<LegacyContactWithNames> = {}): LegacyCont
   acceptedAt: new Date('2026-12-02T00:00:00Z') as never,
   ownerName: 'Olivia',
   contactName: 'Cara',
+  lockedKeyWrap: null,
+  lockedKeyWrapOwnerKey: null,
   ...overrides,
 });
 
@@ -49,6 +51,8 @@ const claimRow = (overrides: Partial<LegacyClaim> = {}): LegacyClaim => ({
   notifiedAt: new Date('2026-12-03T00:00:00Z') as never,
   decidedAt: null,
   partnerStartedAt: null,
+  lockedKeyWrap: null,
+  lockedKeyWrapOwnerKey: null,
   ...overrides,
 });
 
@@ -67,6 +71,8 @@ describe(LegacyContactService.name, () => {
     vi.spyOn(lockedEncryption, 'wrapForLegacyContact').mockResolvedValue();
     vi.spyOn(lockedEncryption, 'onLegacyClaimReleased').mockResolvedValue();
 
+    // the owner's lock runs its work on the same (mocked) repository
+    legacy.withOwnerLock.mockImplementation((_ownerId, work) => work(legacy as unknown as LegacyContactRepository));
     legacy.getContact.mockResolvedValue(undefined);
     legacy.getNamingMe.mockResolvedValue([]);
     legacy.getLatestClaim.mockResolvedValue(undefined);
@@ -233,6 +239,23 @@ describe(LegacyContactService.name, () => {
       );
     });
 
+    it('reads the wait under the owner’s lock, so a wait changed meanwhile applies', async () => {
+      // the owner changes the wait from 7 to 30 days just before the lock is granted
+      legacy.getContact.mockResolvedValue(contactRow({ waitDays: 7 }));
+      legacy.withOwnerLock.mockImplementation((_ownerId, work) => {
+        legacy.getContact.mockResolvedValue(contactRow({ waitDays: 30 }));
+        return work(legacy as unknown as LegacyContactRepository);
+      });
+      legacy.createClaim.mockImplementation((values) => Promise.resolve(claimRow({ releaseAt: values.releaseAt })));
+      const before = Date.now();
+
+      await sut.claim(contactAuth, OWNER);
+
+      expect(legacy.withOwnerLock).toHaveBeenCalledWith(OWNER, expect.any(Function));
+      const { releaseAt } = legacy.createClaim.mock.calls[0][0];
+      expect(releaseAt.getTime() - before).toBeGreaterThanOrEqual(30 * DAY - 1000);
+    });
+
     it('asking again while a claim waits returns the same claim', async () => {
       legacy.getContact.mockResolvedValue(contactRow());
       legacy.getLatestClaim.mockResolvedValue(claimRow());
@@ -355,6 +378,31 @@ describe(LegacyContactService.name, () => {
 
       expect(row).toMatchObject({ owner: { id: OWNER, name: 'Olivia' }, waitDays: 14, claim: { id: CLAIM } });
       expect(row.owner).not.toHaveProperty('email');
+    });
+  });
+
+  describe('lockedReady', () => {
+    it('with Locked encryption on, is false until the owner’s key is wrapped for the contact', async () => {
+      vi.spyOn(lockedEncryption, 'isOn').mockResolvedValue(true);
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.getNamingMe.mockResolvedValue([contactRow()]);
+
+      await expect(sut.get(owner)).resolves.toMatchObject({ lockedReady: false });
+      await expect(sut.getForMe(contactAuth)).resolves.toMatchObject([{ lockedReady: false }]);
+
+      legacy.getContact.mockResolvedValue(contactRow({ lockedKeyWrap: Buffer.from('sealed') }));
+      await expect(sut.get(owner)).resolves.toMatchObject({ lockedReady: true });
+    });
+
+    it('with encryption off, is true once the contact accepts; never before', async () => {
+      vi.spyOn(lockedEncryption, 'isOn').mockResolvedValue(false);
+      legacy.getContact.mockResolvedValue(contactRow({ acceptedAt: null }));
+      await expect(sut.get(owner)).resolves.toMatchObject({ lockedReady: false });
+
+      legacy.getContact.mockResolvedValue(contactRow());
+      await expect(sut.get(owner)).resolves.toMatchObject({ lockedReady: true });
+      legacy.getContact.mockResolvedValue(undefined);
+      await expect(sut.get(owner)).resolves.toMatchObject({ contact: null, lockedReady: false });
     });
   });
 

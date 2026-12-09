@@ -88,6 +88,17 @@ export class LegacyClaimTable {
 
   @Column({ type: 'timestamp with time zone', nullable: true })
   partnerStartedAt!: Timestamp | null;
+
+  /**
+   * The contact's sealed copy of the owner's Locked key, moved here from `legacy_contact` when the claim is
+   * released (or wrapped later, at the owner's next unlock), so changing or removing the contact afterwards
+   * keeps the handover. Ending the partnership deletes it.
+   */
+  @Column({ type: 'bytea', nullable: true })
+  lockedKeyWrap!: Buffer | null;
+
+  @Column({ type: 'text', nullable: true })
+  lockedKeyWrapOwnerKey!: string | null;
 }
 
 /**

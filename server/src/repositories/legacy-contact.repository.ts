@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, Selectable, sql } from 'kysely';
+import { Expression, ExpressionBuilder, Kysely, Selectable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { DB } from 'src/schema/index.js';
 import { LegacyClaimTable, LegacyContactTable, LegacyContactTables } from 'src/schema/tables/legacy-contact.table.js';
@@ -8,7 +8,7 @@ import { LegacyClaimTable, LegacyContactTable, LegacyContactTables } from 'src/s
  * FL-833: the legacy contact tables, typed on their own. ponytail: kept out of `DB`, because one more table there
  * takes the server over TypeScript's union limit (TS2590); move them into `DB` once that ceiling is dealt with.
  */
-type LegacyDB = Pick<DB, 'user'> & LegacyContactTables;
+type LegacyDB = Pick<DB, 'user' | 'partner'> & LegacyContactTables;
 
 export type LegacyContact = Selectable<LegacyContactTable>;
 export type LegacyClaim = Selectable<LegacyClaimTable>;
@@ -27,6 +27,17 @@ export class LegacyContactRepository {
 
   constructor(@InjectKysely() db: Kysely<DB>) {
     this.db = db as unknown as Kysely<LegacyDB>;
+  }
+
+  /**
+   * Runs `work` in one transaction holding the owner's `legacy_contact` row (`FOR UPDATE`), on a repository
+   * bound to that transaction: claims and contact changes for one owner never interleave.
+   */
+  withOwnerLock<T>(ownerId: string, work: (locked: LegacyContactRepository) => Promise<T>): Promise<T> {
+    return this.db.transaction().execute(async (trx) => {
+      await trx.selectFrom('legacy_contact').select('ownerId').where('ownerId', '=', ownerId).forUpdate().execute();
+      return work(new LegacyContactRepository(trx as unknown as Kysely<DB>));
+    });
   }
 
   private contactsWithNames() {
@@ -108,7 +119,10 @@ export class LegacyContactRepository {
       .executeTakeFirst();
   }
 
-  /** Stores the owner's sealed Locked key, only while this person is still their accepted contact. */
+  /**
+   * Stores the owner's sealed Locked key for this contact: on the contact row while they are the accepted
+   * contact, and on their released claims while the partnership a release started still exists.
+   */
   async setLockedKeyWrap(ownerId: string, contactId: string, wrap: Buffer, ownerKey: string): Promise<void> {
     await this.db
       .updateTable('legacy_contact')
@@ -117,30 +131,66 @@ export class LegacyContactRepository {
       .where('contactId', '=', contactId)
       .where('acceptedAt', 'is not', null)
       .execute();
+    await this.db
+      .updateTable('legacy_claim')
+      .set({ lockedKeyWrap: wrap, lockedKeyWrapOwnerKey: ownerKey })
+      .where('ownerId', '=', ownerId)
+      .where('contactId', '=', contactId)
+      .where('outcome', '=', LegacyClaimOutcome.Released)
+      .where((eb) => eb.exists(this.partnership(eb.ref('legacy_claim.ownerId'), eb.ref('legacy_claim.contactId'))))
+      .execute();
   }
 
-  /** The sealed Locked keys of owners whose library was released to this contact. */
+  private partnership(ownerId: Expression<string>, contactId: Expression<string>) {
+    return this.db
+      .selectFrom('partner')
+      .select('partner.sharedById')
+      .where('partner.sharedById', '=', ownerId)
+      .where('partner.sharedWithId', '=', contactId);
+  }
+
+  /** Released claims on this owner's library whose partnership still exists, with their sealed key, if any. */
+  getReleasedClaims(ownerId: string): Promise<LegacyClaim[]> {
+    return this.db
+      .selectFrom('legacy_claim')
+      .selectAll()
+      .where('ownerId', '=', ownerId)
+      .where('outcome', '=', LegacyClaimOutcome.Released)
+      .where((eb) => eb.exists(this.partnership(eb.ref('legacy_claim.ownerId'), eb.ref('legacy_claim.contactId'))))
+      .execute();
+  }
+
+  /**
+   * The sealed Locked keys of owners whose library was released to this contact, newest claim per owner,
+   * only while the partnership the release started still exists.
+   */
   getReleasedWraps(contactId: string): Promise<Array<{ ownerId: string; lockedKeyWrap: Buffer; ownerKey: string }>> {
     return this.db
-      .selectFrom('legacy_contact')
-      .where('legacy_contact.contactId', '=', contactId)
-      .where('legacy_contact.lockedKeyWrap', 'is not', null)
-      .where('legacy_contact.lockedKeyWrapOwnerKey', 'is not', null)
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('legacy_claim')
-            .whereRef('legacy_claim.ownerId', '=', 'legacy_contact.ownerId')
-            .whereRef('legacy_claim.contactId', '=', 'legacy_contact.contactId')
-            .where('legacy_claim.outcome', '=', LegacyClaimOutcome.Released)
-            .select('legacy_claim.id'),
-        ),
-      )
+      .selectFrom('legacy_claim')
+      .where('legacy_claim.contactId', '=', contactId)
+      .where('legacy_claim.outcome', '=', LegacyClaimOutcome.Released)
+      .where('legacy_claim.lockedKeyWrap', 'is not', null)
+      .where('legacy_claim.lockedKeyWrapOwnerKey', 'is not', null)
+      .where((eb) => eb.exists(this.partnership(eb.ref('legacy_claim.ownerId'), eb.ref('legacy_claim.contactId'))))
+      .distinctOn('legacy_claim.ownerId')
       .select([
-        'legacy_contact.ownerId',
-        sql<Buffer>`legacy_contact."lockedKeyWrap"`.as('lockedKeyWrap'),
-        sql<string>`legacy_contact."lockedKeyWrapOwnerKey"`.as('ownerKey'),
+        'legacy_claim.ownerId',
+        sql<Buffer>`legacy_claim."lockedKeyWrap"`.as('lockedKeyWrap'),
+        sql<string>`legacy_claim."lockedKeyWrapOwnerKey"`.as('ownerKey'),
       ])
+      .orderBy('legacy_claim.ownerId')
+      .orderBy('legacy_claim.decidedAt', 'desc')
+      .execute();
+  }
+
+  /** The partnership ended: the contact's released copies of the owner's Locked key are deleted. */
+  async clearReleasedWraps(ownerId: string, contactId: string): Promise<void> {
+    await this.db
+      .updateTable('legacy_claim')
+      .set({ lockedKeyWrap: null, lockedKeyWrapOwnerKey: null })
+      .where('ownerId', '=', ownerId)
+      .where('contactId', '=', contactId)
+      .where('lockedKeyWrap', 'is not', null)
       .execute();
   }
 
@@ -230,13 +280,29 @@ export class LegacyContactRepository {
     await this.db.updateTable('legacy_claim').set({ notifiedAt: at }).where('id', '=', id).execute();
   }
 
-  /** A waiting claim becomes released; undefined when it was refused or cancelled meanwhile. */
+  /**
+   * A waiting claim becomes released, taking the contact's sealed Locked key with it; undefined when it was
+   * refused or cancelled meanwhile, or its contact is no longer the owner's accepted one.
+   */
   markReleased(id: string): Promise<LegacyClaim | undefined> {
+    const current = (eb: ExpressionBuilder<LegacyDB, 'legacy_claim'>) =>
+      eb
+        .selectFrom('legacy_contact')
+        .whereRef('legacy_contact.ownerId', '=', 'legacy_claim.ownerId')
+        .whereRef('legacy_contact.contactId', '=', 'legacy_claim.contactId');
     return this.db
       .updateTable('legacy_claim')
-      .set((eb) => ({ outcome: LegacyClaimOutcome.Released, decidedAt: eb.fn('now') }))
+      .set((eb) => ({
+        outcome: LegacyClaimOutcome.Released,
+        decidedAt: eb.fn('now'),
+        lockedKeyWrap: current(eb).select('legacy_contact.lockedKeyWrap'),
+        lockedKeyWrapOwnerKey: current(eb).select('legacy_contact.lockedKeyWrapOwnerKey'),
+      }))
       .where('id', '=', id)
       .where('outcome', '=', LegacyClaimOutcome.Waiting)
+      .where((eb) =>
+        eb.exists(current(eb).select('legacy_contact.ownerId').where('legacy_contact.acceptedAt', 'is not', null)),
+      )
       .returningAll()
       .executeTakeFirst();
   }

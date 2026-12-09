@@ -665,7 +665,11 @@ export class LockedEncryptionService {
     // at once, then again under the lock `unlockPartner` grants under (I4)
     dropGrant();
     try {
-      await this.withKeyFileLock(ownerId, () => Promise.resolve(dropGrant()));
+      await this.withKeyFileLock(ownerId, async () => {
+        dropGrant();
+        // FL-833: ending the partnership revokes a legacy contact's Locked handover
+        await this.legacyContactRepository.clearReleasedWraps(ownerId, partnerId);
+      });
     } catch (error) {
       this.logger.error(`Could not re-check the Locked grants of user ${ownerId}: ${(error as Error).name}`);
     }
@@ -681,40 +685,57 @@ export class LockedEncryptionService {
   }
 
   /**
-   * Seals the owner's open Locked key to their accepted legacy contact's public key and stores it, so a
-   * release can give the contact openable Locked copies without the owner ever unlocking again. It
-   * runs on accept and on each of the owner's unlocks; a wrap for the current key pairs is kept. Waits
-   * (a later unlock) while the owner's key is closed or the contact has no key pair. Never throws.
+   * Seals the owner's open Locked key to the public key of their accepted legacy contact, and of each
+   * contact whose claim was released while that partnership lasts, and stores it, so a release can give
+   * the contact openable Locked copies without the owner ever unlocking again. It runs on accept and on
+   * each of the owner's unlocks; a wrap for the current key pairs is kept. Waits (a later unlock) while
+   * the owner's key is closed or the contact has no key pair. Never throws.
    *
    * ponytail: "sealed until released" is the server's rule (only a release opens it, with the
    * contact's own key); the database alone never opens it, but a server that runs the contact's
    * unlock could. A time-lock or a third party would be needed to make it cryptographic.
    */
   async wrapForLegacyContact(ownerId: string): Promise<void> {
+    if (!this.held(ownerId)) {
+      return;
+    }
     try {
-      const held = this.held(ownerId);
-      if (!held) {
-        return;
-      }
       const contact = await this.legacyContactRepository.getContact(ownerId);
-      if (!contact?.acceptedAt) {
-        return;
+      const wraps = new Map<string, Array<{ lockedKeyWrap: Buffer | null; lockedKeyWrapOwnerKey: string | null }>>();
+      const add = (row: { contactId: string; lockedKeyWrap: Buffer | null; lockedKeyWrapOwnerKey: string | null }) =>
+        wraps.set(row.contactId, [...(wraps.get(row.contactId) ?? []), row]);
+      if (contact?.acceptedAt) {
+        add(contact);
       }
-      const contactFile = await this.readKeyFile(contact.contactId);
-      if (!contactFile) {
-        return;
+      for (const claim of await this.legacyContactRepository.getReleasedClaims(ownerId)) {
+        add(claim);
       }
-      const contactKey = Buffer.from(contactFile.publicKey, 'base64');
-      const ownerKey = held.publicKey.toString('base64');
-      const current =
-        contact.lockedKeyWrap &&
-        contact.lockedKeyWrapOwnerKey === ownerKey &&
-        contact.lockedKeyWrap.subarray(0, 8).equals(toKeyId(contactKey));
-      if (current) {
-        return;
+
+      for (const [contactId, rows] of wraps) {
+        const contactFile = await this.readKeyFile(contactId);
+        if (!contactFile) {
+          continue;
+        }
+        const contactKey = Buffer.from(contactFile.publicKey, 'base64');
+        // the holder's buffer is zeroed when the key is dropped: take it again after the reads, and seal it
+        // with nothing awaited in between
+        const held = this.held(ownerId);
+        if (!held) {
+          return;
+        }
+        const ownerKey = held.publicKey.toString('base64');
+        const current = rows.every(
+          (row) =>
+            row.lockedKeyWrap &&
+            row.lockedKeyWrapOwnerKey === ownerKey &&
+            row.lockedKeyWrap.subarray(0, 8).equals(toKeyId(contactKey)),
+        );
+        if (current) {
+          continue;
+        }
+        const wrap = sealTo(contactKey, held.privateKey, legacyWrapContext(ownerId, contactId));
+        await this.legacyContactRepository.setLockedKeyWrap(ownerId, contactId, wrap, ownerKey);
       }
-      const wrap = sealTo(contactKey, held.privateKey, legacyWrapContext(ownerId, contact.contactId));
-      await this.legacyContactRepository.setLockedKeyWrap(ownerId, contact.contactId, wrap, ownerKey);
     } catch (error) {
       this.logger.warn(`Could not wrap the Locked key of user ${ownerId} for their legacy contact: ${error}`);
     }
@@ -723,38 +744,58 @@ export class LockedEncryptionService {
   /**
    * Hands released owners' keys to this legacy contact: with the contact's key open, each sealed wrap
    * is opened, the owner's key is loaded for as long as the contact's is (granted to the contact),
-   * and the owner's items are re-wrapped to their partners, the contact now among them. Runs at a
-   * release and on each of the contact's unlocks, so an interrupted re-wrap finishes later. Never throws.
+   * and the owner's items are re-wrapped to their partners, the contact now among them. Only while the
+   * partnership the release started exists: removing it revokes the handover. Runs at a release and on
+   * each of the contact's unlocks, so an interrupted re-wrap finishes later. Never throws; one owner's
+   * stale wrap does not stop the others.
    */
   async onLegacyClaimReleased(contactId: string): Promise<void> {
-    const contactKey = this.held(contactId);
-    if (!contactKey) {
+    if (!this.held(contactId)) {
       return;
     }
+    let wraps: Array<{ ownerId: string; lockedKeyWrap: Buffer; ownerKey: string }>;
     try {
-      for (const { ownerId, lockedKeyWrap, ownerKey } of await this.legacyContactRepository.getReleasedWraps(
-        contactId,
-      )) {
-        await this.withKeyFileLock(ownerId, async () => {
+      wraps = await this.legacyContactRepository.getReleasedWraps(contactId);
+    } catch (error) {
+      this.logger.warn(`Could not read the released Locked keys for legacy contact ${contactId}: ${error}`);
+      return;
+    }
+    for (const { ownerId, lockedKeyWrap, ownerKey } of wraps) {
+      try {
+        const opened = await this.withKeyFileLock(ownerId, async () => {
+          // checked under the owner's lock `onPartnershipEnded` takes too, so a removed partnership grants nothing
+          if (!(await this.isPartner(ownerId, contactId))) {
+            return false;
+          }
           if (this.held(ownerId)?.publicKey.toString('base64') === ownerKey) {
             lockedKeys.grant(contactId, ownerId);
             this.publishHeld(ownerId);
-            return;
+            return true;
           }
           const ownerFile = await this.readKeyFile(ownerId);
           if (ownerFile?.publicKey !== ownerKey) {
             this.logger.warn(`The legacy Locked key wrap of user ${ownerId} is for a key pair they no longer have`);
-            return;
+            return false;
+          }
+          // the contact's key, taken again after the reads (Lock now zeroes the holder's buffer)
+          const contactKey = this.held(contactId);
+          if (!contactKey) {
+            return false;
           }
           const privateKey = openSealed(contactKey.privateKey, lockedKeyWrap, legacyWrapContext(ownerId, contactId));
           this.load(ownerId, ownerFile, privateKey, contactKey.expiresAt);
           lockedKeys.grant(contactId, ownerId);
           this.publishHeld(ownerId);
+          return true;
         });
-        await this.queuePartnerRewrap(ownerId, contactId);
+        if (opened) {
+          await this.queuePartnerRewrap(ownerId, contactId);
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Could not open the released Locked key of user ${ownerId} for legacy contact ${contactId}: ${error}`,
+        );
       }
-    } catch (error) {
-      this.logger.warn(`Could not open the released Locked keys for legacy contact ${contactId}: ${error}`);
     }
   }
 

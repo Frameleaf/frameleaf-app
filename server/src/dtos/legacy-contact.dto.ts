@@ -47,6 +47,11 @@ const LegacyContactResponseSchema = z
       .nullable()
       .describe('When the contact accepted; null until they do'),
     claim: LegacyClaimResponseSchema.nullable().describe("The contact's newest claim on your library"),
+    lockedReady: z
+      .boolean()
+      .describe(
+        'Whether a release would also open your encrypted Locked items for the contact. False until they accept and, with Locked encryption on, until you next unlock Locked',
+      ),
   })
   .meta({ id: 'LegacyContactResponseDto' });
 
@@ -57,6 +62,11 @@ const LegacyContactForMeSchema = z
     invitedAt: z.string().meta({ format: 'date-time' }).describe('When they named you'),
     acceptedAt: z.string().meta({ format: 'date-time' }).nullable().describe('When you accepted; null until you do'),
     claim: LegacyClaimResponseSchema.nullable().describe('Your newest claim on their library'),
+    lockedReady: z
+      .boolean()
+      .describe(
+        'Whether a release would also open their encrypted Locked items for you. False until you accept and, with Locked encryption on, until they next unlock Locked',
+      ),
   })
   .meta({ id: 'LegacyContactForMeResponseDto' });
 

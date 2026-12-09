@@ -26,6 +26,7 @@ import {
 import {
   LegacyClaim,
   LegacyClaimOutcome,
+  LegacyContact,
   LegacyContactRepository,
 } from 'src/repositories/legacy-contact.repository.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -130,7 +131,7 @@ export class LegacyContactService extends BaseService {
   async get(auth: AuthDto): Promise<LegacyContactResponseDto> {
     const contact = await this.legacyContactRepository.getContact(auth.user.id);
     if (!contact) {
-      return { contact: null, waitDays: null, invitedAt: null, acceptedAt: null, claim: null };
+      return { contact: null, waitDays: null, invitedAt: null, acceptedAt: null, claim: null, lockedReady: false };
     }
     const claim = await this.legacyContactRepository.getLatestClaim(auth.user.id, contact.contactId);
     return {
@@ -139,7 +140,19 @@ export class LegacyContactService extends BaseService {
       invitedAt: asDateTimeString(contact.invitedAt),
       acceptedAt: asDate(contact.acceptedAt),
       claim: mapClaim(claim),
+      lockedReady: await this.lockedReady(contact),
     };
+  }
+
+  /**
+   * Owner decision 2026-12-08: a release opens encrypted Locked items only with the sealed key wrap, made at
+   * the owner's first unlock after the contact accepts. Never ready while that wrap is missing.
+   */
+  private async lockedReady(contact: LegacyContact): Promise<boolean> {
+    if (!contact.acceptedAt) {
+      return false;
+    }
+    return !!contact.lockedKeyWrap || !(await this.lockedEncryption.isOn(contact.ownerId));
   }
 
   /**
@@ -158,13 +171,21 @@ export class LegacyContactService extends BaseService {
       throw new BadRequestException('Invalid user');
     }
 
-    const previous = await this.legacyContactRepository.getContact(ownerId);
-    const changed = !previous || !sameId(previous.contactId, contactId) || previous.waitDays !== waitDays;
-    if (!changed) {
+    // under the owner's lock, so a claim made meanwhile is either cancelled here or sees the new wait
+    const change = await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => {
+      const previous = await locked.getContact(ownerId);
+      if (previous && sameId(previous.contactId, contactId) && previous.waitDays === waitDays) {
+        return;
+      }
+      const cancelled = await locked.cancelWaitingClaims(ownerId);
+      await locked.setContact(ownerId, contactId, waitDays);
+      return { previous, cancelled };
+    });
+    if (!change) {
       return this.get(auth);
     }
-    await this.cancelWaitingClaims(ownerId, auth.user.name);
-    await this.legacyContactRepository.setContact(ownerId, contactId, waitDays);
+    const { previous, cancelled } = change;
+    await this.notifyCancelled(cancelled, ownerId, auth.user.name);
 
     if (!previous || !sameId(previous.contactId, contactId)) {
       await this.notifyUser(user.id, { key: 'legacy-contact-invited', ownerId, args: { ownerName: auth.user.name } });
@@ -175,8 +196,11 @@ export class LegacyContactService extends BaseService {
   /** Remove the legacy contact; a waiting claim is cancelled. */
   async remove(auth: AuthDto): Promise<void> {
     const ownerId = auth.user.id;
-    await this.cancelWaitingClaims(ownerId, auth.user.name);
-    const removed = await this.legacyContactRepository.removeContact(ownerId);
+    const { removed, cancelled } = await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => ({
+      cancelled: await locked.cancelWaitingClaims(ownerId),
+      removed: await locked.removeContact(ownerId),
+    }));
+    await this.notifyCancelled(cancelled, ownerId, auth.user.name);
     if (!removed) {
       throw new BadRequestException('You have no legacy contact');
     }
@@ -194,6 +218,7 @@ export class LegacyContactService extends BaseService {
         invitedAt: asDateTimeString(row.invitedAt),
         acceptedAt: asDate(row.acceptedAt),
         claim: mapClaim(claim),
+        lockedReady: await this.lockedReady(row),
       });
     }
     return results;
@@ -220,24 +245,34 @@ export class LegacyContactService extends BaseService {
    * gets the same claim. The owner is told at once by email and in the app, and so are the administrators.
    */
   async claim(auth: AuthDto, ownerId: string): Promise<LegacyClaimResponseDto> {
-    const contact = await this.requireNamedBy(auth, ownerId);
-    if (!contact.acceptedAt) {
-      throw new BadRequestException('Accept being their legacy contact first');
-    }
-    const latest = await this.legacyContactRepository.getLatestClaim(ownerId, auth.user.id);
-    if (latest?.outcome === LegacyClaimOutcome.Released) {
-      throw new BadRequestException('You already have access to this library');
-    }
-    if (latest?.outcome === LegacyClaimOutcome.Waiting) {
-      return mapClaim(latest)!;
-    }
-
-    const releaseAt = new Date(Date.now() + contact.waitDays * DAY_MS);
-    const claim =
-      (await this.legacyContactRepository.createClaim({ ownerId, contactId: auth.user.id, releaseAt })) ??
-      (await this.legacyContactRepository.getLatestClaim(ownerId, auth.user.id));
-    if (!claim) {
-      throw new BadRequestException('Could not ask for access');
+    const contactId = auth.user.id;
+    // checked and created under the owner's lock: a contact change or new wait can't land in between
+    const { claim, created, contact } = await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => {
+      const contact = await locked.getContact(ownerId);
+      if (!contact || !sameId(contact.contactId, contactId)) {
+        throw new ForbiddenException('You are not their legacy contact');
+      }
+      if (!contact.acceptedAt) {
+        throw new BadRequestException('Accept being their legacy contact first');
+      }
+      const latest = await locked.getLatestClaim(ownerId, contactId);
+      if (latest?.outcome === LegacyClaimOutcome.Released) {
+        throw new BadRequestException('You already have access to this library');
+      }
+      if (latest?.outcome === LegacyClaimOutcome.Waiting) {
+        return { claim: latest, created: false, contact };
+      }
+      const releaseAt = new Date(Date.now() + contact.waitDays * DAY_MS);
+      const claim =
+        (await locked.createClaim({ ownerId, contactId, releaseAt })) ??
+        (await locked.getLatestClaim(ownerId, contactId));
+      if (!claim) {
+        throw new BadRequestException('Could not ask for access');
+      }
+      return { claim, created: true, contact };
+    });
+    if (!created) {
+      return mapClaim(claim)!;
     }
 
     await this.notifyOwnerOfClaim(claim, contact.contactName, false);
@@ -388,8 +423,8 @@ export class LegacyContactService extends BaseService {
   }
 
   /** Waiting claims end when the owner changes or removes their contact; each contact is told. */
-  private async cancelWaitingClaims(ownerId: string, ownerName: string) {
-    for (const claim of await this.legacyContactRepository.cancelWaitingClaims(ownerId)) {
+  private async notifyCancelled(cancelled: LegacyClaim[], ownerId: string, ownerName: string) {
+    for (const claim of cancelled) {
       await this.notifyUser(claim.contactId, {
         key: 'legacy-claim-cancelled',
         claimId: claim.id,
