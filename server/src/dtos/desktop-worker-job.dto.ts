@@ -1,6 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 
+export const DesktopReadyModelsSchema = z.strictObject({
+  modelKeys: z.array(z.string().min(1).max(256)).max(64),
+});
 export const DesktopClaimRequestSchema = z.strictObject({
   modelKeys: z.array(z.string().min(1).max(256)).max(64),
   waitMs: z.number().int().min(0).max(20_000).default(20_000),
@@ -15,6 +18,20 @@ export const DesktopClaimRequestSchema = z.strictObject({
    * the queue's Jobs setting. Without it a desktop holds one lease, as it always has.
    */
   slots: z.number().int().min(1).max(64).optional(),
+  /**
+   * Maximum number of tasks to claim in a single round-trip (batch claim). Defaults to 1.
+   */
+  maxTasks: z.number().int().min(1).max(16).optional(),
+  /**
+   * When positive, tasks whose input payload is at most this many bytes are returned inline as `inputBase64`,
+   * eliminating the separate `GET /tasks/:id/input` round-trip.
+   */
+  inlineInputMaxBytes: z
+    .number()
+    .int()
+    .min(0)
+    .max(2 * 1024 * 1024)
+    .optional(),
 });
 export const DesktopHeartbeatSchema = z.strictObject({ id: z.uuid() });
 export const DesktopResultSchema = z.strictObject({ result: z.record(z.string(), z.json()) });
@@ -47,9 +64,21 @@ export class DesktopWorkerTaskDto extends createZodDto(
       .max(16 * 1024 * 1024),
     expiresAt: z.iso.datetime(),
     executionDeadline: z.iso.datetime(),
+    inputBase64: z.string().optional(),
   }),
 ) {}
-export class DesktopWorkerClaimDto extends createZodDto(z.object({ task: DesktopWorkerTaskDto.schema.nullable() })) {}
+export class DesktopWorkerClaimDto extends createZodDto(
+  z.object({
+    task: DesktopWorkerTaskDto.schema.nullable(),
+    tasks: z.array(DesktopWorkerTaskDto.schema).optional(),
+  }),
+) {}
+export class DesktopWorkerReadyDto extends createZodDto(
+  z.object({
+    accepted: z.boolean(),
+    modelKeys: z.array(z.string()),
+  }),
+) {}
 export class DesktopWorkerAckDto extends createZodDto(z.object({ accepted: z.boolean() })) {}
 
 export class DesktopWorkerHeartbeatDto extends createZodDto(

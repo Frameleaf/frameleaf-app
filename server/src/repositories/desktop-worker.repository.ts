@@ -114,6 +114,7 @@ export function lockDesktopWorkerForAdoption(
 @Injectable()
 export class DesktopWorkerRepository {
   private db: Kysely<WorkerDatabase>;
+  private lastReadySequence = new Map<string, number>();
   constructor(@InjectKysely() db: Kysely<DB>) {
     this.db = db.withTables<DesktopWorkerTables>();
   }
@@ -349,6 +350,52 @@ export class DesktopWorkerRepository {
     return session;
   }
 
+  /**
+   * Registers the models this authenticated desktop worker is ready to execute directly, without running
+   * qualification challenges or hourly re-verification. Rejects out-of-order older readiness snapshots
+   * using a readiness-specific sequence per session (independent of unrelated heartbeat sequences).
+   */
+  async registerReadyModels(
+    grant: DesktopWorkerGrant,
+    modelKeys: readonly string[],
+    sequence?: number,
+    beforeCommit?: (tx: Transaction<DB>, keys: string[]) => Promise<string[]>,
+  ): Promise<string[] | undefined> {
+    const parsed = models.parse(modelKeys);
+    const keys = [...new Set(parsed)].sort();
+    if (keys.length > 64) return;
+    let updatedSequence: number | undefined;
+    const result = await this.db
+      .transaction()
+      .setIsolationLevel('read committed')
+      .execute(async (db) => {
+        const worker = await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true });
+        if (!worker) return;
+        if (sequence !== undefined) {
+          const previous = this.lastReadySequence.get(grant.sessionId) ?? 0;
+          if (sequence < previous) return worker.modelKeys;
+          updatedSequence = sequence;
+        }
+        const finalKeys = beforeCommit ? await beforeCommit(db as unknown as Transaction<DB>, keys) : keys;
+        const normalized = [...new Set(models.parse(finalKeys))].sort();
+        if (normalized.length > 64) return;
+        await db
+          .updateTable('desktop_worker_session')
+          .set({ modelKeys: sql<string[]>`${normalized}::jsonb`, lastSeenAt: sql<Date>`clock_timestamp()` })
+          .where('id', '=', grant.sessionId)
+          .execute();
+        return normalized;
+      });
+    if (result !== undefined && updatedSequence !== undefined) {
+      if (this.lastReadySequence.size >= 1024 && !this.lastReadySequence.has(grant.sessionId)) {
+        const oldest = this.lastReadySequence.keys().next().value;
+        if (oldest !== undefined) this.lastReadySequence.delete(oldest);
+      }
+      this.lastReadySequence.set(grant.sessionId, updatedSequence);
+    }
+    return result;
+  }
+
   async consume(
     id: string,
     tokenHash: Buffer,
@@ -372,8 +419,8 @@ export class DesktopWorkerRepository {
       const updated = await db
         .updateTable('desktop_worker_session')
         .set({ lastSequence: sequence, lastSeenAt: sql<Date>`clock_timestamp()` })
-        .where('id', '=', id)
-        .where('tokenHash', '=', tokenHash)
+        .where('id', '=', grant.sessionId)
+        .where('tokenHash', '=', grant.credentialHash)
         .where('lastSequence', '<', sequence)
         .returning('id')
         .executeTakeFirst();
@@ -384,13 +431,15 @@ export class DesktopWorkerRepository {
   rotate(grant: DesktopWorkerGrant, previousHash: Buffer, nextHash: Buffer): Promise<DesktopWorkerSession | undefined> {
     return this.db.transaction().execute(async (db) => {
       if (!(await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true }))) return;
-      return db
+      const rotated = await db
         .updateTable('desktop_worker_session')
         .set({ tokenHash: nextHash, lastSequence: 0, expiresAt: expires })
         .where('id', '=', grant.sessionId)
         .where('tokenHash', '=', previousHash)
         .returningAll()
         .executeTakeFirst();
+      if (rotated) this.lastReadySequence.delete(grant.sessionId);
+      return rotated;
     });
   }
 
@@ -402,6 +451,7 @@ export class DesktopWorkerRepository {
         .set({ revokedAt: sql<Date>`clock_timestamp()`, modelKeys: sql<string[]>`'[]'::jsonb` })
         .where('id', '=', grant.sessionId)
         .execute();
+      this.lastReadySequence.delete(grant.sessionId);
       return true;
     });
   }

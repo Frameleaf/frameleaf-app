@@ -1,7 +1,6 @@
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -9,7 +8,7 @@ from frameleaf_ml import native_binding as module
 
 
 @pytest.mark.asyncio
-async def test_native_preload_rechecks_binding_around_loading(tmp_path, monkeypatch):
+async def test_native_preload_loads_models_without_rechecking(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
@@ -19,7 +18,7 @@ async def test_native_preload_rechecks_binding_around_loading(tmp_path, monkeypa
     spec = SimpleNamespace(entries={"clip": {}}, fixture_kind="text")
     binding = module.NativeBinding(spec, tmp_path, "d" * 64)
     events = []
-    binding.check = Mock(side_effect=lambda *args: (events.append("check") or [entry], []))
+    binding.resolve = Mock(side_effect=lambda *args: (events.append("resolve") or [entry], []))
     model = object()
 
     async def get(*args, **kwargs):
@@ -35,10 +34,54 @@ async def test_native_preload_rechecks_binding_around_loading(tmp_path, monkeypa
     monkeypatch.setattr(main.model_cache, "get", get)
     monkeypatch.setattr(main, "load", load)
     await binding.preload()
-    assert events == ["check", "get", "load", "check"]
+    assert events == ["resolve", "get", "load"]
 
 
-def test_one_native_binding_set_selects_exact_roles_and_rechecks_live_authority(tmp_path, monkeypatch):
+@pytest.mark.asyncio
+async def test_native_preload_checks_staged_artifact_identity_once(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from frameleaf_ml import main
+
+    spec = module.QualificationSpec.model_validate(
+        {
+            "protocolVersion": 1,
+            "modelKey": "clip:a",
+            "provider": "CPUExecutionProvider",
+            "models": [
+                {"name": "ViT-B-32__openai", "task": "clip", "type": "textual", "artifacts": {"model.onnx": "a" * 64}}
+            ],
+            "entries": {"clip": {"textual": {"modelName": "ViT-B-32__openai", "options": {}}}},
+            "preprocessingSha256": "b" * 64,
+            "fixtureFile": "fixture.txt",
+            "fixtureKind": "text",
+            "fixtureSha256": "c" * 64,
+            "expectedOutput": {"clip": "[1,2]"},
+            "minMemoryBytes": 10,
+        }
+    )
+    binding = module.NativeBinding(spec, tmp_path, "")
+
+    def reject_rollback(checked_spec, checked_cache, *, reuse_checks=False):
+        assert checked_spec is spec
+        assert checked_cache == tmp_path
+        assert reuse_checks is True
+        raise ValueError("native_staged_hash_mismatch")
+
+    monkeypatch.setattr(module, "verify_models", reject_rollback)
+    with pytest.raises(ValueError, match="native_staged_hash_mismatch"):
+        await binding.preload()
+
+    verified = Mock(return_value=([], []))
+    monkeypatch.setattr(module, "verify_models", verified)
+    monkeypatch.setattr(main.model_cache, "get", Mock())
+    monkeypatch.setattr(main, "load", Mock())
+    binding.resolve = Mock(return_value=([], []))
+    await binding.preload()
+    verified.assert_called_once_with(spec, tmp_path, reuse_checks=True)
+
+
+def test_one_native_binding_set_selects_exact_roles_directly(tmp_path, monkeypatch):
     def binding(key, kind, options):
         model_type = "textual" if kind == "text" else "visual"
         spec = module.QualificationSpec.model_validate(
@@ -60,29 +103,23 @@ def test_one_native_binding_set_selects_exact_roles_and_rechecks_live_authority(
         )
         return module.NativeBinding(spec, tmp_path, "d" * 64)
 
+    monkeypatch.setattr(module, "_entries_for_spec", lambda spec: ([spec.model_key], []))
     default = binding("default", "text", {})
     english = binding("english", "text", {"language": "en"})
     visual = binding("visual", "image", {})
-    facts = {"fingerprint": "d" * 64, "availableMemoryBytes": 20}
-    monkeypatch.setattr(module, "snapshot", lambda: facts)
-    monkeypatch.setattr(module, "preprocessing_identity", lambda: "b" * 64)
-    monkeypatch.setattr(module, "verify_models", lambda spec, cache: (([spec.model_key], []), []))
     group = module.NativeBindingSet([default, english, visual])
-    assert group.check(default.spec.entries, "text") == (["default"], [])
-    assert group.check(english.spec.entries, "text") == (["english"], [])
-    assert group.check(visual.spec.entries, "image") == (["visual"], [])
+    assert group.resolve(default.spec.entries, "text") == (["default"], [])
+    assert group.resolve(english.spec.entries, "text") == (["english"], [])
+    assert group.resolve(visual.spec.entries, "image") == (["visual"], [])
     numeric = binding("numeric", "text", {"length": 1})
     with pytest.raises(ValueError, match="request_binding"):
-        module.NativeBindingSet([numeric]).check(
+        module.NativeBindingSet([numeric]).resolve(
             {"clip": {"textual": {"modelName": "fixture", "options": {"length": True}}}}, "text"
         )
     with pytest.raises(ValueError, match="request_binding"):
-        group.check(default.spec.entries, "image")
+        group.resolve(default.spec.entries, "image")
     with pytest.raises(ValueError, match="request_binding"):
-        group.check({"clip": {"textual": {"modelName": "other"}}}, "text")
-    facts["fingerprint"] = "e" * 64
-    with pytest.raises(ValueError, match="driver_changed"):
-        group.check(visual.spec.entries, "image")
+        group.resolve({"clip": {"textual": {"modelName": "other"}}}, "text")
     with pytest.raises(ValueError, match="binding_set"):
         module.NativeBindingSet([default, default])
     with pytest.raises(ValueError, match="binding_set"):
@@ -99,9 +136,10 @@ def test_one_native_binding_set_selects_exact_roles_and_rechecks_live_authority(
     with pytest.raises(ValueError, match="binding_set"):
         module.NativeBindingSet.load([], [], tmp_path, "CPUExecutionProvider")
     with pytest.raises(ValueError, match="binding_set"):
+        module.NativeBindingSet.load_direct([], tmp_path, "CPUExecutionProvider")
+    with pytest.raises(ValueError, match="binding_set"):
         module.NativeBindingSet.load([tmp_path / "absent"], [], tmp_path, "CPUExecutionProvider")
 
-    facts["fingerprint"] = "d" * 64
     specs, reports = [], []
     for index, item in enumerate([default, english, visual]):
         raw = item.spec.model_dump_json(by_alias=True).encode()
@@ -122,7 +160,7 @@ def test_one_native_binding_set_selects_exact_roles_and_rechecks_live_authority(
             )
         )
         reports.append(report)
-    loaded = module.NativeBindingSet.load(specs, reports, tmp_path, "CPUExecutionProvider")
+    loaded = module.NativeBindingSet.load_direct(specs, tmp_path, "CPUExecutionProvider")
     with pytest.raises(ValueError, match="report_invalid"):
         module.NativeBindingSet.load(specs, reports[::-1], tmp_path, "CPUExecutionProvider")
 
@@ -150,19 +188,8 @@ def test_one_native_binding_set_selects_exact_roles_and_rechecks_live_authority(
             assert response.status_code == 200
             assert response.json() == {"role": item.spec.model_key}
 
-        async def changed(**kwargs):
-            facts["fingerprint"] = "e" * 64
-            return main.ORJSONResponse({"role": "must-not-publish"})
 
-        monkeypatch.setattr(main, "predict", changed)
-        response = client.post("/predict", data={"entries": json.dumps(default.spec.entries), "text": "fixture"})
-        assert response.status_code == 409
-        assert "must-not-publish" not in response.text
-
-
-def test_binding_rechecks_artifacts_driver_preprocessing_and_capacity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_direct_binding_validates_request_and_caches_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     spec = {
         "protocolVersion": 1,
         "modelKey": "fixture",
@@ -179,45 +206,20 @@ def test_binding_rechecks_artifacts_driver_preprocessing_and_capacity(
     raw = json.dumps(spec).encode()
     spec_path = tmp_path / "spec.json"
     spec_path.write_bytes(raw)
-    report = {
-        "modelKey": "fixture",
-        "provider": "CPUExecutionProvider",
-        "state": "ready-cpu",
-        "reason": None,
-        "runtimeFingerprint": "d" * 64,
-        "bindingSha256": hashlib.sha256(raw).hexdigest(),
-    }
-    report_path = tmp_path / "report.json"
-    report_path.write_text(json.dumps(report))
-    facts: dict[str, Any] = {"fingerprint": "d" * 64, "availableMemoryBytes": 20}
-    monkeypatch.setattr(module, "snapshot", lambda: facts)
-    monkeypatch.setattr(module, "preprocessing_identity", lambda: "b" * 64)
     calls = []
 
-    def verify(spec, cache):
-        calls.append(cache)
-        return ([], []), []
+    def build_entries(parsed_spec):
+        calls.append(parsed_spec.model_key)
+        return ([], [])
 
-    monkeypatch.setattr(module, "verify_models", verify)
-    binding = module.NativeBinding.load(spec_path, report_path, tmp_path, "CPUExecutionProvider")
-    binding.check(spec["entries"], "text")
-    assert len(calls) == 2
+    monkeypatch.setattr(module, "_entries_for_spec", build_entries)
+    binding = module.NativeBinding.load_direct(spec_path, tmp_path, "CPUExecutionProvider")
+    binding.resolve(spec["entries"], "text")
+    binding.resolve(spec["entries"], "text")
+    assert len(calls) == 1
     with pytest.raises(ValueError, match="request_binding"):
-        binding.check({}, "text")
+        binding.resolve({}, "text")
     with pytest.raises(ValueError, match="request_binding"):
-        binding.check(spec["entries"], "image")
-    facts["fingerprint"] = "e" * 64
-    with pytest.raises(ValueError, match="driver_changed"):
-        binding.check(spec["entries"], "text")
-    facts["fingerprint"] = "d" * 64
-    facts["availableMemoryBytes"] = 1
-    with pytest.raises(ValueError, match="memory_insufficient"):
-        binding.check(spec["entries"], "text")
-    facts["availableMemoryBytes"] = 20
-    monkeypatch.setattr(module, "preprocessing_identity", lambda: "f" * 64)
-    with pytest.raises(ValueError, match="preprocessing_changed"):
-        binding.check(spec["entries"], "text")
-    report["bindingSha256"] = "a" * 64
-    report_path.write_text(json.dumps(report))
+        binding.resolve(spec["entries"], "image")
     with pytest.raises(ValueError, match="report_invalid"):
-        module.NativeBinding.load(spec_path, report_path, tmp_path, "CPUExecutionProvider")
+        module.NativeBinding.load_direct(spec_path, tmp_path, "CUDAExecutionProvider")

@@ -175,7 +175,12 @@ it('knows when an online, qualified helper of the owner is ready for a model (FL
   // still listed, as not answering
   expect((await listed()).map((helper) => helper.ready)).toEqual([...ownIds].map(() => false));
 
+  // Direct-mode sessions with a registered model key are ready without qualification evidence,
+  // and stop being ready once the model key is removed from the session.
   const unqualified = await setup(false);
+  expect(await unqualified.sut.hasReadyWorker(unqualified.request.ownerId, unqualified.request.modelKey)).toBe(true);
+  await sql`UPDATE desktop_worker_session SET "modelKeys" = '[]'::jsonb
+    WHERE "deviceId" IN (${sql.join(unqualified.grants.map((grant) => grant.deviceId))})`.execute(db);
   expect(await unqualified.sut.hasReadyWorker(unqualified.request.ownerId, unqualified.request.modelKey)).toBe(false);
 });
 
@@ -523,46 +528,41 @@ it('a new photo association cannot resume or publish an old attempt when the sam
   expect((await sut.result(running.id))?.state).toBe('running');
 });
 
-it('a model key alone cannot authorize a claim without current qualified runtime evidence', async () => {
+it('a registered model key authorizes a direct claim without qualification evidence', async () => {
   const { sut, grants, request } = await setup(false);
   await sut.create(request);
-  expect(await sut.claim(grants[0], [request.modelKey])).toBeUndefined();
+  const claim = await sut.claim(grants[0], [request.modelKey]);
+  expect(claim).toBeDefined();
+  expect(claim?.qualificationId).toBeNull();
 });
 
-it('qualification expiry and replacement fence input, renewal, completion and staged publication', async () => {
+it('session model revocation fences input, renewal, completion and staged publication', async () => {
   const { sut, grants, request } = await setup();
-  const qualificationDb =
-    db.withTables<import('src/schema/tables/desktop-worker-qualification.table.js').DesktopQualificationTables>();
-  await qualificationDb
-    .updateTable('desktop_worker_qualification')
-    .set({ expiresAt: sql`now() + interval '30 seconds'` })
-    .where('sessionId', '=', grants[0].sessionId)
-    .execute();
   const task = await sut.create(request);
   const claim = (await sut.claim(grants[0], [request.modelKey]))!;
-  const proofDb =
-    db.withTables<import('src/schema/tables/desktop-worker-qualification.table.js').DesktopQualificationTables>();
-  const proof = await proofDb
-    .selectFrom('desktop_worker_qualification')
-    .selectAll()
-    .where('id', '=', claim.attempt.qualificationId!)
-    .executeTakeFirstOrThrow();
-  expect(new Date(claim.attempt.expiresAt)).toEqual(new Date(proof.expiresAt));
-  expect(await sut.heartbeatLease(grants[0], claim.attempt.id)).toEqual(new Date(proof.expiresAt));
-  await proofDb
-    .updateTable('desktop_worker_qualification')
-    .set({ createdAt: sql`now() - interval '2 hours'`, expiresAt: sql`now() - interval '1 hour'` })
-    .where('id', '=', proof.id)
+  expect(await sut.input(grants[0], claim.attempt.id, () => Promise.resolve())).toEqual(request.input);
+  expect(await sut.heartbeat(grants[0], claim.attempt.id)).toBe(true);
+  expect(await sut.hasLiveAttempt(task.id)).toBe(true);
+  // Removing the model key from the worker session fences all attempt operations immediately.
+  await brokerDb
+    .updateTable('desktop_worker_session')
+    .set({ modelKeys: sql<string[]>`'[]'::jsonb` })
+    .where('id', '=', grants[0].sessionId)
     .execute();
   expect(await sut.input(grants[0], claim.attempt.id, () => Promise.resolve())).toBeUndefined();
   expect(await sut.heartbeat(grants[0], claim.attempt.id)).toBe(false);
   expect(await sut.complete(grants[0], claim.attempt.id, { clip: [1, 2] })).toBe(false);
   expect(await sut.fail(grants[0], claim.attempt.id)).toBe(false);
-  // Qualifying again does not end the attempt in flight: it goes on under the new qualification.
-  const again = await seedDesktopQualification(db, grants[0], request);
+  expect(await sut.hasLiveAttempt(task.id)).toBe(false);
+  // Re-registering the model key allows the attempt in flight to proceed.
+  await brokerDb
+    .updateTable('desktop_worker_session')
+    .set({ modelKeys: sql<string[]>`${[request.modelKey]}::jsonb` })
+    .where('id', '=', grants[0].sessionId)
+    .execute();
   expect(await sut.input(grants[0], claim.attempt.id, () => Promise.resolve())).toEqual(request.input);
   const held = (await sut.claim(grants[0], [request.modelKey]))!;
-  expect([held.attempt.id, held.qualificationId]).toEqual([claim.attempt.id, again.id]);
+  expect(held.attempt.id).toBe(claim.attempt.id);
   expect(await sut.heartbeat(grants[0], claim.attempt.id)).toBe(true);
   expect(await sut.hasLiveAttempt(task.id)).toBe(true);
   const secondTask = await sut.create(request);
@@ -570,13 +570,12 @@ it('qualification expiry and replacement fence input, renewal, completion and st
   expect(second.task.id).toBe(secondTask.id);
   expect(await sut.complete(grants[1], second.attempt.id, { clip: [3, 4] })).toBe(true);
   await expect(sut.assertAdoption(secondTask.id, secondTask)).resolves.toBeUndefined();
-  await seedDesktopQualification(db, grants[1], request);
-  await expect(sut.assertAdoption(secondTask.id, secondTask)).resolves.toBeUndefined();
-  // but a qualification for another configuration of the model does not carry the work over
-  await seedDesktopQualification(db, grants[1], { ...request, config: { clip: { textual: { modelName: 'other' } } } });
+  await brokerDb
+    .updateTable('desktop_worker_session')
+    .set({ modelKeys: sql<string[]>`'[]'::jsonb` })
+    .where('id', '=', grants[1].sessionId)
+    .execute();
   await expect(sut.assertAdoption(secondTask.id, secondTask)).rejects.toThrow('desktop_result_authority_lost');
-  await seedDesktopQualification(db, grants[0], { ...request, inputKind: 'image' });
-  expect(await sut.complete(grants[0], claim.attempt.id, { clip: [1, 2] })).toBe(false);
   expect((await sut.result(task.id))?.state).toBe('running');
   await brokerDb.deleteFrom('desktop_ml_task').where('ownerId', '=', request.ownerId).execute();
 });
@@ -1344,8 +1343,6 @@ it.each([
   'revoked-device',
   'removed-admin',
   'expired-photo',
-  'expired-qualification',
-  'changed-config',
   'removed-model',
   'expired-attempt',
 ] as const)('does not treat %s as a live admitted attempt', async (reason) => {
@@ -1379,16 +1376,6 @@ it.each([
       case 'expired-photo': {
         await sql`update session set "expiresAt"=clock_timestamp()-interval '1 second' where id=(
             select "photoSessionId" from desktop_worker_session where id=${grant.sessionId}::uuid)`.execute(db);
-        break;
-      }
-      case 'expired-qualification': {
-        await sql`update desktop_worker_qualification set "expiresAt"=clock_timestamp()-interval '1 second',
-            "createdAt"=clock_timestamp()-interval '1 hour' where "sessionId"=${grant.sessionId}::uuid`.execute(db);
-        break;
-      }
-      case 'changed-config': {
-        await sql`update desktop_worker_qualification set "configSha256"=${'f'.repeat(64)}
-            where "sessionId"=${grant.sessionId}::uuid`.execute(db);
         break;
       }
       case 'removed-model': {
