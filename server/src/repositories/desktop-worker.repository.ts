@@ -23,7 +23,6 @@ export type DesktopWorkerGrant = {
   authorizationEpoch: number;
   sessionId: string;
   credentialHash: Buffer;
-  sequence?: number;
 };
 type WorkerDatabase = DB & DesktopWorkerTables;
 export type DesktopWorkerSession = Selectable<DesktopWorkerSessionTable>;
@@ -356,21 +355,25 @@ export class DesktopWorkerRepository {
    * qualification challenges or hourly re-verification. Rejects out-of-order older readiness snapshots
    * using a readiness-specific sequence per session (independent of unrelated heartbeat sequences).
    */
-  async registerReadyModels(grant: DesktopWorkerGrant, modelKeys: readonly string[]): Promise<string[] | undefined> {
+  async registerReadyModels(
+    grant: DesktopWorkerGrant,
+    modelKeys: readonly string[],
+    sequence?: number,
+  ): Promise<string[] | undefined> {
     const parsed = models.parse(modelKeys);
     const keys = [...new Set(parsed)].sort();
     if (keys.length > 64) return;
     return this.db.transaction().execute(async (db) => {
       const worker = await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true });
       if (!worker) return;
-      if (grant.sequence !== undefined) {
+      if (sequence !== undefined) {
         const previous = this.lastReadySequence.get(grant.sessionId) ?? 0;
-        if (grant.sequence < previous) return worker.modelKeys;
+        if (sequence < previous) return worker.modelKeys;
         if (this.lastReadySequence.size >= 1024 && !this.lastReadySequence.has(grant.sessionId)) {
           const oldest = this.lastReadySequence.keys().next().value;
           if (oldest !== undefined) this.lastReadySequence.delete(oldest);
         }
-        this.lastReadySequence.set(grant.sessionId, grant.sequence);
+        this.lastReadySequence.set(grant.sessionId, sequence);
       }
       await db
         .updateTable('desktop_worker_session')
@@ -416,13 +419,15 @@ export class DesktopWorkerRepository {
   rotate(grant: DesktopWorkerGrant, previousHash: Buffer, nextHash: Buffer): Promise<DesktopWorkerSession | undefined> {
     return this.db.transaction().execute(async (db) => {
       if (!(await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true }))) return;
-      return db
+      const rotated = await db
         .updateTable('desktop_worker_session')
         .set({ tokenHash: nextHash, lastSequence: 0, expiresAt: expires })
         .where('id', '=', grant.sessionId)
         .where('tokenHash', '=', previousHash)
         .returningAll()
         .executeTakeFirst();
+      if (rotated) this.lastReadySequence.delete(grant.sessionId);
+      return rotated;
     });
   }
 
@@ -434,6 +439,7 @@ export class DesktopWorkerRepository {
         .set({ revokedAt: sql<Date>`clock_timestamp()`, modelKeys: sql<string[]>`'[]'::jsonb` })
         .where('id', '=', grant.sessionId)
         .execute();
+      this.lastReadySequence.delete(grant.sessionId);
       return true;
     });
   }

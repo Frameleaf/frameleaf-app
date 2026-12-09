@@ -26,7 +26,7 @@ import { DesktopMlRepository } from 'src/repositories/desktop-ml.repository.js';
 import { type DesktopWorkerGrant, DesktopWorkerRepository } from 'src/repositories/desktop-worker.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
-import { DesktopWorkerAuthService, proofSessionId } from 'src/services/desktop-worker-auth.service.js';
+import { DesktopWorkerAuthService, proofSequence, proofSessionId } from 'src/services/desktop-worker-auth.service.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { assertDesktopResult } from 'src/utils/desktop-result.js';
@@ -140,7 +140,11 @@ export class DesktopWorkerService {
         }
         allowedKeys.push(modelKey);
       }
-      const granted = await this.sessions.registerReadyModels(grant, allowedKeys);
+      const sequence = proofSequence(proof);
+      const granted =
+        sequence === undefined
+          ? await this.sessions.registerReadyModels(grant, allowedKeys)
+          : await this.sessions.registerReadyModels(grant, allowedKeys, sequence);
       if (!granted) throw new UnauthorizedException('desktop_worker_credential_invalid');
       // Clear expired withdrawal markers for models that were re-accepted; active holds stay intact.
       if (typeof this.broker.clearWithdrawal === 'function') {

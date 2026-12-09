@@ -31,6 +31,14 @@ export const proofSessionId = (header: string | undefined): string | undefined =
     return undefined;
   }
 };
+/** The request sequence a proof names; callers must authenticate the proof before trusting it. */
+export const proofSequence = (header: string | undefined): number | undefined => {
+  try {
+    return DesktopWorkerProofSchema.parse(JSON.parse(Buffer.from(header ?? '', 'base64').toString('utf8'))).sequence;
+  } catch {
+    return undefined;
+  }
+};
 /** Desktop AI processing is off for this account: the same refusal on every endpoint. */
 const policyRequired = () => new ForbiddenException('desktop_pool_policy_required');
 const hash = (value: string) => createHash('sha256').update(value).digest();
@@ -145,7 +153,7 @@ export class DesktopWorkerAuthService {
         : undefined;
     const grant = await this.repository.consume(proof.sessionId, tokenHash, proof.sequence, knownGrant);
     if (!grant) throw invalid();
-    return { ...grant, sequence: proof.sequence };
+    return grant;
   }
 
   async renew(
