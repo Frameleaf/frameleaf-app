@@ -5,7 +5,12 @@ import { pluginManager } from '$lib/managers/plugin-manager.svelte';
 beforeEach(() => {
   vi.resetAllMocks();
   eventManager.emit('AuthLogout');
-  sdkMock.getWorkflowDiscovery.mockResolvedValue({ triggers: [], templates: [], eventTriggers: [] });
+  sdkMock.getWorkflowDiscovery.mockResolvedValue({
+    triggers: [],
+    templates: [],
+    otherTemplates: [],
+    eventTriggers: [],
+  });
   sdkMock.getWorkflowTriggers.mockResolvedValue([]);
   sdkMock.searchPluginTemplates.mockResolvedValue([]);
 });
@@ -27,6 +32,7 @@ it('keeps the Frameleaf events an administrator is offered (FL-819)', async () =
   sdkMock.getWorkflowDiscovery.mockResolvedValue({
     triggers: [],
     templates: [],
+    otherTemplates: [],
     eventTriggers: [{ trigger: 'CloudBackupFailed', event: 'cloud.backup.failed' }],
   });
   await pluginManager.ready();

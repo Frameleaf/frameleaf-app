@@ -16,7 +16,7 @@ const run = (method, config, asset = {}) => {
   const Host = {
     inputString: () =>
       JSON.stringify({
-        workflow: { authToken: 'fixture' },
+        workflow: { id: 'w1', authToken: 'fixture' },
         config,
         data: { asset: { id: 'a1', tags: [], deletedAt: null, exifInfo: {}, ...asset } },
       }),
@@ -93,4 +93,21 @@ test('stack hands the photo and the settings to the server', () => {
 test('trash moves the photo to the Trash, once', () => {
   assert.deepEqual(run('assetTrash', {}).calls, [['trashAssets', ['a1']]]);
   assert.deepEqual(run('assetTrash', {}, { deletedAt: '2026-01-01' }).calls, []);
+});
+
+test('share and add to space call the host once with every person or space (FL-1972)', () => {
+  assert.deepEqual(run('assetShare', { userIds: ['u1', 'u2'] }).calls, [['shareAssets', ['a1'], ['u1', 'u2']]]);
+  assert.deepEqual(run('assetShare', { userIds: [] }).calls, []);
+  assert.deepEqual(run('assetAddToSpaces', { spaceIds: ['s1'] }).calls, [
+    ['addAssetsToAlbums', { albumIds: ['s1'], assetIds: ['a1'] }],
+  ]);
+});
+
+test('notify me and email me name the automation so the server can limit them (FL-1972)', () => {
+  assert.deepEqual(run('notifyMe', { title: 'New', message: 'Look' }).calls, [
+    ['notifyOwner', { workflowId: 'w1', title: 'New', message: 'Look' }],
+  ]);
+  assert.deepEqual(run('emailMe', { subject: 'New', message: 'Look' }).calls, [
+    ['emailOwner', { workflowId: 'w1', title: 'New', message: 'Look' }],
+  ]);
 });

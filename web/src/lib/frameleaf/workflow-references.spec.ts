@@ -75,3 +75,29 @@ describe('workflow reference names (FL-647)', () => {
     },
   );
 });
+
+describe('people and spaces to pick (FL-1972)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearWorkflowReferenceNames();
+    signIn('me');
+  });
+
+  it('offers the people matching what was typed, never the account itself', async () => {
+    sdkMock.searchUsers.mockResolvedValue([
+      { id: 'me', name: 'Sam Me' },
+      { id: 'u1', name: 'Sam Lee' },
+      { id: 'u2', name: 'Alex' },
+    ] as never);
+    expect(await searchWorkflowReferences('UserId', 'sam')).toEqual([{ id: 'u1', label: 'Sam Lee' }]);
+  });
+
+  it('offers only shared spaces for a space', async () => {
+    sdkMock.getAllAlbums.mockResolvedValue([
+      { id: 'a1', albumName: 'Trip', kind: 'album' },
+      { id: 's1', albumName: 'Family', kind: 'space' },
+    ] as never);
+    expect(await searchWorkflowReferences('SpaceId', '')).toEqual([{ id: 's1', label: 'Family' }]);
+    expect(await searchWorkflowReferences('AlbumId', '')).toHaveLength(2);
+  });
+});

@@ -164,6 +164,9 @@
     "legacy_released_body": "La période d’attente est terminée : la bibliothèque de {ownerName} est désormais partagée avec vous. Ses photos et vidéos sont copiées dans votre bibliothèque comme celles d’un partenaire.",
     "legacy_review_button": "Voir la demande",
     "legacy_open_button": "Ouvrir Frameleaf",
+    "automation_message_why": "Une de vos automatisations vous a envoyé ce courriel. Ouvrez Automatisations pour la modifier ou la désactiver.",
+    "open_automations": "Ouvrir Automatisations",
+    "no_link_automation": "Ouvrez Frameleaf sur votre serveur et allez dans Automatisations pour la modifier.",
     "person_share_album_name": "Photos de {name}",
     "person_share_album_name_unnamed": "Photos partagées"
   },
@@ -332,6 +335,9 @@
     "legacy_released_body": "El periodo de espera ha terminado, así que la biblioteca de {ownerName} ya se comparte contigo. Sus fotos y vídeos se copian en tu biblioteca como los de un compañero.",
     "legacy_review_button": "Revisar la solicitud",
     "legacy_open_button": "Abrir Frameleaf",
+    "automation_message_why": "Una de tus automatizaciones te envió este correo. Abre Automatizaciones para cambiarla o desactivarla.",
+    "open_automations": "Abrir Automatizaciones",
+    "no_link_automation": "Abre Frameleaf en tu servidor y ve a Automatizaciones para cambiarla.",
     "person_share_album_name": "Fotos de {name}",
     "person_share_album_name_unnamed": "Fotos compartidas"
   },
@@ -500,6 +506,9 @@
     "legacy_released_body": "Die Wartezeit ist abgelaufen, daher wird die Bibliothek von {ownerName} jetzt mit dir geteilt. Die Fotos und Videos werden wie die eines Partners in deine Bibliothek kopiert.",
     "legacy_review_button": "Anfrage ansehen",
     "legacy_open_button": "Frameleaf öffnen",
+    "automation_message_why": "Eine deiner Automatisierungen hat dir diese E-Mail geschickt. Öffne Automatisierungen, um sie zu ändern oder auszuschalten.",
+    "open_automations": "Automatisierungen öffnen",
+    "no_link_automation": "Öffne Frameleaf auf deinem Server und gehe zu Automatisierungen, um sie zu ändern.",
     "person_share_album_name": "Fotos von {name}",
     "person_share_album_name_unnamed": "Geteilte Fotos"
   },
@@ -668,6 +677,9 @@
     "legacy_released_body": "Il periodo di attesa è terminato, quindi la libreria di {ownerName} ora è condivisa con te. Le sue foto e i suoi video vengono copiati nella tua libreria come quelli di un partner.",
     "legacy_review_button": "Vedi la richiesta",
     "legacy_open_button": "Apri Frameleaf",
+    "automation_message_why": "Una delle tue automazioni ti ha inviato questa email. Apri Automazioni per modificarla o disattivarla.",
+    "open_automations": "Apri Automazioni",
+    "no_link_automation": "Apri Frameleaf sul tuo server e vai su Automazioni per modificarla.",
     "person_share_album_name": "Foto di {name}",
     "person_share_album_name_unnamed": "Foto condivise"
   },
@@ -836,6 +848,9 @@
     "legacy_released_body": "O período de espera terminou, por isso a biblioteca de {ownerName} está agora partilhada consigo. As fotografias e vídeos são copiados para a sua biblioteca como os de um parceiro.",
     "legacy_review_button": "Ver o pedido",
     "legacy_open_button": "Abrir o Frameleaf",
+    "automation_message_why": "Uma das suas automações enviou-lhe este e-mail. Abra Automações para a alterar ou desativar.",
+    "open_automations": "Abrir Automações",
+    "no_link_automation": "Abra o Frameleaf no seu servidor e vá a Automações para a alterar.",
     "person_share_album_name": "Fotos de {name}",
     "person_share_album_name_unnamed": "Fotos partilhadas"
   },
@@ -1004,6 +1019,9 @@
     "legacy_released_body": "De wachttijd is voorbij, dus de bibliotheek van {ownerName} wordt nu met je gedeeld. De foto’s en video’s worden naar je bibliotheek gekopieerd zoals die van een partner.",
     "legacy_review_button": "Verzoek bekijken",
     "legacy_open_button": "Frameleaf openen",
+    "automation_message_why": "Een van je automatiseringen heeft je deze e-mail gestuurd. Open Automatiseringen om hem te wijzigen of uit te zetten.",
+    "open_automations": "Automatiseringen openen",
+    "no_link_automation": "Open Frameleaf op je server en ga naar Automatiseringen om hem te wijzigen.",
     "person_share_album_name": "Foto’s van {name}",
     "person_share_album_name_unnamed": "Gedeelde foto’s"
   },
@@ -1172,6 +1190,9 @@
     "legacy_released_body": "Okres oczekiwania się zakończył, więc biblioteka użytkownika {ownerName} jest teraz Ci udostępniona. Zdjęcia i filmy są kopiowane do Twojej biblioteki jak od partnera.",
     "legacy_review_button": "Zobacz prośbę",
     "legacy_open_button": "Otwórz Frameleaf",
+    "automation_message_why": "Jedna z Twoich automatyzacji wysłała Ci tę wiadomość. Otwórz Automatyzacje, aby ją zmienić lub wyłączyć.",
+    "open_automations": "Otwórz Automatyzacje",
+    "no_link_automation": "Otwórz Frameleaf na swoim serwerze i przejdź do Automatyzacji, aby ją zmienić.",
     "person_share_album_name": "Zdjęcia: {name}",
     "person_share_album_name_unnamed": "Udostępnione zdjęcia"
   },
@@ -1340,6 +1361,9 @@
     "legacy_released_body": "Väntetiden är slut, så biblioteket som tillhör {ownerName} delas nu med dig. Foton och videor kopieras till ditt bibliotek som från en partner.",
     "legacy_review_button": "Visa begäran",
     "legacy_open_button": "Öppna Frameleaf",
+    "automation_message_why": "En av dina automatiseringar skickade det här mejlet. Öppna Automatiseringar för att ändra eller stänga av den.",
+    "open_automations": "Öppna Automatiseringar",
+    "no_link_automation": "Öppna Frameleaf på din server och gå till Automatiseringar för att ändra den.",
     "person_share_album_name": "Bilder av {name}",
     "person_share_album_name_unnamed": "Delade bilder"
   },
@@ -1508,6 +1532,9 @@
     "legacy_released_body": "Ventetiden er slut, så biblioteket, der tilhører {ownerName}, deles nu med dig. Fotos og videoer kopieres til dit bibliotek som fra en partner.",
     "legacy_review_button": "Se anmodningen",
     "legacy_open_button": "Åbn Frameleaf",
+    "automation_message_why": "En af dine automatiseringer sendte dig denne e-mail. Åbn Automatiseringer for at ændre eller slå den fra.",
+    "open_automations": "Åbn Automatiseringer",
+    "no_link_automation": "Åbn Frameleaf på din server, og gå til Automatiseringer for at ændre den.",
     "person_share_album_name": "Billeder af {name}",
     "person_share_album_name_unnamed": "Delte billeder"
   },
@@ -1676,6 +1703,9 @@
     "legacy_released_body": "Ventetiden er over, så biblioteket til {ownerName} deles nå med deg. Bildene og videoene kopieres til biblioteket ditt som fra en partner.",
     "legacy_review_button": "Se forespørselen",
     "legacy_open_button": "Åpne Frameleaf",
+    "automation_message_why": "En av automatiseringene dine sendte deg denne e-posten. Åpne Automatiseringer for å endre eller slå den av.",
+    "open_automations": "Åpne Automatiseringer",
+    "no_link_automation": "Åpne Frameleaf på serveren din og gå til Automatiseringer for å endre den.",
     "person_share_album_name": "Bilder av {name}",
     "person_share_album_name_unnamed": "Delte bilder"
   }
