@@ -37,6 +37,50 @@ async def test_native_preload_loads_models_without_rechecking(tmp_path, monkeypa
     assert events == ["resolve", "get", "load"]
 
 
+@pytest.mark.asyncio
+async def test_native_preload_checks_staged_artifact_identity_once(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from frameleaf_ml import main
+
+    spec = module.QualificationSpec.model_validate(
+        {
+            "protocolVersion": 1,
+            "modelKey": "clip:a",
+            "provider": "CPUExecutionProvider",
+            "models": [
+                {"name": "ViT-B-32__openai", "task": "clip", "type": "textual", "artifacts": {"model.onnx": "a" * 64}}
+            ],
+            "entries": {"clip": {"textual": {"modelName": "ViT-B-32__openai", "options": {}}}},
+            "preprocessingSha256": "b" * 64,
+            "fixtureFile": "fixture.txt",
+            "fixtureKind": "text",
+            "fixtureSha256": "c" * 64,
+            "expectedOutput": {"clip": "[1,2]"},
+            "minMemoryBytes": 10,
+        }
+    )
+    binding = module.NativeBinding(spec, tmp_path, "")
+
+    def reject_rollback(checked_spec, checked_cache, *, reuse_checks=False):
+        assert checked_spec is spec
+        assert checked_cache == tmp_path
+        assert reuse_checks is True
+        raise ValueError("native_staged_hash_mismatch")
+
+    monkeypatch.setattr(module, "verify_models", reject_rollback)
+    with pytest.raises(ValueError, match="native_staged_hash_mismatch"):
+        await binding.preload()
+
+    verified = Mock(return_value=([], []))
+    monkeypatch.setattr(module, "verify_models", verified)
+    monkeypatch.setattr(main.model_cache, "get", Mock())
+    monkeypatch.setattr(main, "load", Mock())
+    binding.resolve = Mock(return_value=([], []))
+    await binding.preload()
+    verified.assert_called_once_with(spec, tmp_path, reuse_checks=True)
+
+
 def test_one_native_binding_set_selects_exact_roles_directly(tmp_path, monkeypatch):
     def binding(key, kind, options):
         model_type = "textual" if kind == "text" else "visual"

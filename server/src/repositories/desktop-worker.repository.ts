@@ -359,29 +359,41 @@ export class DesktopWorkerRepository {
     grant: DesktopWorkerGrant,
     modelKeys: readonly string[],
     sequence?: number,
+    beforeCommit?: (tx: Transaction<DB>, keys: string[]) => Promise<string[]>,
   ): Promise<string[] | undefined> {
     const parsed = models.parse(modelKeys);
     const keys = [...new Set(parsed)].sort();
     if (keys.length > 64) return;
-    return this.db.transaction().execute(async (db) => {
-      const worker = await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true });
-      if (!worker) return;
-      if (sequence !== undefined) {
-        const previous = this.lastReadySequence.get(grant.sessionId) ?? 0;
-        if (sequence < previous) return worker.modelKeys;
-        if (this.lastReadySequence.size >= 1024 && !this.lastReadySequence.has(grant.sessionId)) {
-          const oldest = this.lastReadySequence.keys().next().value;
-          if (oldest !== undefined) this.lastReadySequence.delete(oldest);
+    let updatedSequence: number | undefined;
+    const result = await this.db
+      .transaction()
+      .setIsolationLevel('read committed')
+      .execute(async (db) => {
+        const worker = await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true });
+        if (!worker) return;
+        if (sequence !== undefined) {
+          const previous = this.lastReadySequence.get(grant.sessionId) ?? 0;
+          if (sequence < previous) return worker.modelKeys;
+          updatedSequence = sequence;
         }
-        this.lastReadySequence.set(grant.sessionId, sequence);
+        const finalKeys = beforeCommit ? await beforeCommit(db as unknown as Transaction<DB>, keys) : keys;
+        const normalized = [...new Set(models.parse(finalKeys))].sort();
+        if (normalized.length > 64) return;
+        await db
+          .updateTable('desktop_worker_session')
+          .set({ modelKeys: sql<string[]>`${normalized}::jsonb`, lastSeenAt: sql<Date>`clock_timestamp()` })
+          .where('id', '=', grant.sessionId)
+          .execute();
+        return normalized;
+      });
+    if (result !== undefined && updatedSequence !== undefined) {
+      if (this.lastReadySequence.size >= 1024 && !this.lastReadySequence.has(grant.sessionId)) {
+        const oldest = this.lastReadySequence.keys().next().value;
+        if (oldest !== undefined) this.lastReadySequence.delete(oldest);
       }
-      await db
-        .updateTable('desktop_worker_session')
-        .set({ modelKeys: sql<string[]>`${keys}::jsonb`, lastSeenAt: sql<Date>`clock_timestamp()` })
-        .where('id', '=', grant.sessionId)
-        .execute();
-      return keys;
-    });
+      this.lastReadySequence.set(grant.sessionId, updatedSequence);
+    }
+    return result;
   }
 
   async consume(

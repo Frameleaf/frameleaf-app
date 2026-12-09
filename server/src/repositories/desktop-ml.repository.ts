@@ -159,25 +159,34 @@ export class DesktopMlRepository {
     this.events.setMaxListeners(0);
   }
 
-  private notifyWork(): void {
+  private notifyWork(modelKey?: string): void {
     this.events.emit('work');
+    if (modelKey) {
+      this.events.emit(`work:${workloadOf(modelKey)}`);
+    } else {
+      for (const workload of ['clip', 'face', 'ocr', 'description', 'other']) {
+        this.events.emit(`work:${workload}`);
+      }
+    }
   }
 
   private notifyResult(taskId: string): void {
     this.events.emit(`result:${taskId}`);
   }
 
-  /** Wait until new work is enqueued, `timeoutMs` elapses, or `signal` aborts. */
-  waitForWork(timeoutMs: number, signal?: AbortSignal): Promise<void> {
-    return this.waitForEvent('work', timeoutMs, signal);
+  /** Wait until matching work is enqueued, `timeoutMs` elapses, or `signal` aborts. */
+  waitForWork(timeoutMs: number, signal?: AbortSignal, modelKeys?: readonly string[]): Promise<void> {
+    const events =
+      modelKeys && modelKeys.length > 0 ? [...new Set(modelKeys.map((key) => `work:${workloadOf(key)}`))] : ['work'];
+    return this.waitForEvents(events, timeoutMs, signal);
   }
 
   /** Wait until a specific task completes/fails/cancels, `timeoutMs` elapses, or `signal` aborts. */
   waitForResult(taskId: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
-    return this.waitForEvent(`result:${taskId}`, timeoutMs, signal);
+    return this.waitForEvents([`result:${taskId}`], timeoutMs, signal);
   }
 
-  private waitForEvent(event: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+  private waitForEvents(events: readonly string[], timeoutMs: number, signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) {
       return Promise.reject(signal.reason);
     }
@@ -188,7 +197,7 @@ export class DesktopMlRepository {
       let settled = false;
       const cleanup = () => {
         clearTimeout(timer);
-        this.events.off(event, onEvent);
+        for (const event of events) this.events.off(event, onEvent);
         signal?.removeEventListener('abort', onAbort);
       };
       const onEvent = () => {
@@ -204,7 +213,7 @@ export class DesktopMlRepository {
         reject(signal?.reason);
       };
       const timer = setTimeout(onEvent, timeoutMs);
-      this.events.once(event, onEvent);
+      for (const event of events) this.events.once(event, onEvent);
       signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
@@ -284,7 +293,7 @@ export class DesktopMlRepository {
         .executeTakeFirstOrThrow();
       return row;
     });
-    this.notifyWork();
+    this.notifyWork(created.modelKey);
     return created;
   }
 
@@ -316,6 +325,19 @@ export class DesktopMlRepository {
       if (!worker) return [];
       const readyKeys = modelKeys.filter((key) => worker.modelKeys.includes(key));
       if (readyKeys.length === 0) return [];
+      // Preserve real qualification identity for qualification-based workers while allowing direct-mode sessions.
+      const liveQualifications = await db
+        .selectFrom('desktop_worker_qualification')
+        .select(['id', 'modelKey', 'expiresAt'])
+        .where('deviceId', '=', grant.deviceId)
+        .where('sessionId', '=', grant.sessionId)
+        .where('authorizationEpoch', '=', grant.authorizationEpoch)
+        .where('expiresAt', '>', sql<Date>`clock_timestamp()`)
+        .orderBy('expiresAt', 'desc')
+        .execute();
+      const qualificationFor = (key: string) =>
+        liveQualifications.find((row) => row.modelKey === key) ??
+        liveQualifications.find((row) => sameModel(key, row.modelKey));
       // FL-1484: a computer that works on everyone's photos at home
       const household = worker.household;
       let openKeys = readyKeys;
@@ -368,14 +390,18 @@ export class DesktopMlRepository {
         if (task.ownerId !== worker.ownerId && !household) return [];
         const matchedKey = readyKeys.find((key) => sameModel(task.modelKey, key));
         if (!matchedKey) return [];
-        const inputBase64 = await this.readInlineInput(db, task, inlineInputMaxBytes, authorizeInput);
+        const qual =
+          (attempt.qualificationId
+            ? liveQualifications.find((row) => row.id === attempt.qualificationId)
+            : undefined) ?? qualificationFor(matchedKey);
+        const inputBase64 = await this.readInlineInput(db, task, worker.ownerId, inlineInputMaxBytes, authorizeInput);
         return [
           {
             task,
             attempt,
-            qualificationId: attempt.qualificationId ?? null,
+            qualificationId: attempt.qualificationId ?? qual?.id ?? null,
             workerModelKey: matchedKey,
-            qualificationExpiresAt: null,
+            qualificationExpiresAt: qual ? new Date(qual.expiresAt) : null,
             resumed: true,
             ...(inputBase64 !== undefined && { inputBase64 }),
           },
@@ -453,13 +479,14 @@ export class DesktopMlRepository {
               .set({ outcome: 'expired' })
               .where('id', '=', task.attemptId)
               .execute();
+          const qual = qualificationFor(workerModelKey);
           const attempt = await db
             .insertInto('desktop_ml_attempt')
             .values({
               taskId: task.id,
               deviceId: grant.deviceId,
               workerSessionId: grant.sessionId,
-              qualificationId: null,
+              qualificationId: qual?.id ?? null,
               authorizationEpoch: grant.authorizationEpoch,
               generation: task.generation + 1,
               // when the lease was made, not when this transaction began: failures are grouped by it
@@ -481,13 +508,19 @@ export class DesktopMlRepository {
             generation: attempt.generation,
             attemptId: attempt.id,
           };
-          const inputBase64 = await this.readInlineInput(db, updatedTask, inlineInputMaxBytes, authorizeInput);
+          const inputBase64 = await this.readInlineInput(
+            db,
+            updatedTask,
+            worker.ownerId,
+            inlineInputMaxBytes,
+            authorizeInput,
+          );
           claims.push({
             task: updatedTask,
             attempt,
-            qualificationId: null,
+            qualificationId: qual?.id ?? null,
             workerModelKey,
-            qualificationExpiresAt: null,
+            qualificationExpiresAt: qual ? new Date(qual.expiresAt) : null,
             resumed: false,
             ...(inputBase64 !== undefined && { inputBase64 }),
           });
@@ -505,10 +538,13 @@ export class DesktopMlRepository {
   private async readInlineInput(
     db: Transaction<DesktopMlDatabase>,
     task: TaskMetadata,
+    workerOwnerId: string,
     inlineInputMaxBytes: number,
     authorizeInput?: (task: TaskMetadata, tx: Transaction<DB>) => Promise<void>,
   ): Promise<string | undefined> {
     if (inlineInputMaxBytes <= 0) return;
+    // Keep cross-account household inputs on the separate GET /input path so lock checks cannot race batch commit.
+    if (task.ownerId !== workerOwnerId) return;
     const inlineRow = await db
       .selectFrom('desktop_ml_task')
       .select('input')
@@ -666,6 +702,7 @@ export class DesktopMlRepository {
     code: DesktopFailureCode = 'inference-failed',
   ): Promise<boolean> {
     let failedTaskId: string | undefined;
+    let failedModelKey: string | undefined;
     let requeued = false;
     const accepted =
       (await this.withAttempt(grant, attemptId, async (db, task) => {
@@ -698,12 +735,13 @@ export class DesktopMlRepository {
           .where('id', '=', task.id)
           .execute();
         failedTaskId = task.id;
+        failedModelKey = task.modelKey;
         requeued = !exhausted;
         return true;
       })) ?? false;
     if (accepted) {
       if (failedTaskId) this.notifyResult(failedTaskId);
-      if (requeued) this.notifyWork();
+      if (requeued) this.notifyWork(failedModelKey);
     }
     return accepted;
   }
@@ -766,7 +804,7 @@ export class DesktopMlRepository {
       });
       return kept.length !== worker.modelKeys.length;
     });
-    if (requeued) this.notifyWork();
+    if (requeued) this.notifyWork(taskModelKey);
     return withdrawn;
   }
 
@@ -918,6 +956,31 @@ export class DesktopMlRepository {
     await this.db.transaction().execute((db) =>
       this.changeFailures(db, (current) => {
         for (const key of keys) delete current[key];
+      }),
+    );
+  }
+
+  /**
+   * Clears only expired withdrawal markers on readiness refresh, preserving consecutive failure and
+   * cancellation counts for models that were never withdrawn as well as any active holds.
+   */
+  async clearExpiredWithdrawal(deviceId: string, modelKey: string): Promise<void> {
+    const keys = equivalentDesktopModelKeys(modelKey).map((key) => failureKey(deviceId, key));
+    const failures = await this.readFailures(this.db);
+    const nowMs = Date.now();
+    const hasExpiredWithdrawal = keys.some((key) => {
+      const heldUntil = failures[key]?.heldUntil;
+      return heldUntil !== undefined && Date.parse(heldUntil) <= nowMs;
+    });
+    if (!hasExpiredWithdrawal) return;
+    await this.db.transaction().execute((db) =>
+      this.changeFailures(db, (current, now) => {
+        for (const key of keys) {
+          const heldUntil = current[key]?.heldUntil;
+          if (heldUntil !== undefined && Date.parse(heldUntil) <= now.getTime()) {
+            delete current[key];
+          }
+        }
       }),
     );
   }

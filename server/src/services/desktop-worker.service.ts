@@ -6,8 +6,10 @@ import {
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import { type Transaction, sql } from 'kysely';
 import { setTimeout } from 'node:timers/promises';
 import z from 'zod';
+import type { DB } from 'src/schema/index.js';
 import {
   DesktopClaimRequestSchema,
   DesktopEmptySchema,
@@ -116,7 +118,6 @@ export class DesktopWorkerService {
       note(`models ${request.modelKeys.slice(0, 8).join(', ')}`);
       const uniqueKeys = [...new Set(request.modelKeys)];
       const allowedKeys: string[] = [];
-      const admittedSpaces = new Set<string>();
       for (const modelKey of uniqueKeys) {
         // Enforce active withdrawal cooldowns without blocking non-held models.
         if (
@@ -125,32 +126,62 @@ export class DesktopWorkerService {
         ) {
           continue;
         }
-        // Admit the CLIP vector index before reporting a CLIP model ready; non-CLIP models are independent.
-        if (modelKey.startsWith('clip:') && this.clipIndex && typeof this.clipIndex.admit === 'function') {
-          const space = this.clipIndex.spaceForModelKey(modelKey);
-          if (!space) continue;
-          if (!admittedSpaces.has(space.spaceKey)) {
-            try {
-              await this.clipIndex.admit(space.spaceKey);
-              admittedSpaces.add(space.spaceKey);
-            } catch {
-              continue;
-            }
-          }
-        }
         allowedKeys.push(modelKey);
       }
+      const clipIndex = this.clipIndex;
+      const needsClipAdmission =
+        clipIndex !== undefined &&
+        typeof clipIndex.admit === 'function' &&
+        allowedKeys.some((key) => key.startsWith('clip:'));
+      const admitClipModels = needsClipAdmission
+        ? async (tx: Transaction<DB>, keys: string[]): Promise<string[]> => {
+            const committedKeys: string[] = [];
+            const admittedSpaces = new Set<string>();
+            const hasSql = typeof (tx as { executeQuery?: unknown })?.executeQuery === 'function';
+            for (const modelKey of keys) {
+              if (!modelKey.startsWith('clip:')) {
+                committedKeys.push(modelKey);
+                continue;
+              }
+              const space = clipIndex.spaceForModelKey(modelKey);
+              if (!space) continue;
+              if (
+                typeof clipIndex.isClipModelConfigured === 'function' &&
+                !(await clipIndex.isClipModelConfigured(modelKey, tx))
+              ) {
+                continue;
+              }
+              if (!admittedSpaces.has(space.spaceKey)) {
+                if (hasSql) await sql`SAVEPOINT desktop_clip_admit`.execute(tx);
+                try {
+                  await clipIndex.admit(space.spaceKey, {
+                    transaction: tx,
+                    assertAuthority: () => Promise.resolve(),
+                  });
+                  if (hasSql) await sql`RELEASE SAVEPOINT desktop_clip_admit`.execute(tx);
+                  admittedSpaces.add(space.spaceKey);
+                } catch {
+                  if (hasSql) await sql`ROLLBACK TO SAVEPOINT desktop_clip_admit`.execute(tx);
+                  continue;
+                }
+              }
+              committedKeys.push(modelKey);
+            }
+            return committedKeys;
+          }
+        : undefined;
       const sequence = proofSequence(proof);
-      const granted =
-        sequence === undefined
+      const granted = admitClipModels
+        ? await this.sessions.registerReadyModels(grant, allowedKeys, sequence, admitClipModels)
+        : sequence === undefined
           ? await this.sessions.registerReadyModels(grant, allowedKeys)
           : await this.sessions.registerReadyModels(grant, allowedKeys, sequence);
       if (!granted) throw new UnauthorizedException('desktop_worker_credential_invalid');
-      // Clear expired withdrawal markers for models that were re-accepted; active holds stay intact.
-      if (typeof this.broker.clearWithdrawal === 'function') {
+      // Clear only expired withdrawal markers for re-accepted models; keep non-withdrawn failure counts intact.
+      if (typeof this.broker.clearExpiredWithdrawal === 'function') {
         for (const modelKey of granted) {
           if (allowedKeys.includes(modelKey)) {
-            await this.broker.clearWithdrawal(grant.deviceId, modelKey);
+            await this.broker.clearExpiredWithdrawal(grant.deviceId, modelKey);
           }
         }
       }
@@ -246,7 +277,7 @@ export class DesktopWorkerService {
         if (remaining <= 0) break;
         const waitSlice = Math.min(1000, remaining);
         if (typeof this.broker.waitForWork === 'function') {
-          await this.broker.waitForWork(waitSlice, signal);
+          await this.broker.waitForWork(waitSlice, signal, request.modelKeys);
         } else {
           await setTimeout(waitSlice, undefined, { signal });
         }

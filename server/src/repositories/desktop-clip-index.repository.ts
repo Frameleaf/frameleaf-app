@@ -5,10 +5,16 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DB } from 'src/schema/index.js';
+import { MlWorkload } from 'src/enum.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { getConfig } from 'src/utils/config.js';
 import { type DesktopClipSpace, parseDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
 import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { compatibleClipSpaces, equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
+import { selectDesktopModelInventory } from 'src/utils/desktop-model-inventory.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 export type DesktopClipIndexBinding = { revisionId: string; space: DesktopClipSpace };
@@ -47,6 +53,31 @@ export class DesktopClipIndexRepository {
   /** The CLIP space that includes `modelKey` (visual or text), if any. */
   spaceForModelKey(modelKey: string): DesktopClipSpace | undefined {
     return this.spaces.spaces.find((space) => [space.visualModelKey, ...space.textModelKeys].includes(modelKey));
+  }
+
+  /** Whether the server's effective NAS machine-learning settings ask for this CLIP model key. */
+  async isClipModelConfigured(modelKey: string, tx?: Transaction<DB>): Promise<boolean> {
+    const profiles = this.models.profiles.filter((item) => item.workload === 'clip' && item.modelKey === modelKey);
+    if (profiles.length === 0) return false;
+    const config = await getConfig(
+      {
+        configRepo: new ConfigRepository(),
+        metadataRepo: new SystemMetadataRepository(tx ?? this.db),
+        logger: LoggingRepository.create(DesktopClipIndexRepository.name),
+      },
+      { withCache: false },
+    );
+    return profiles.some((profile) =>
+      selectDesktopModelInventory({
+        config: config.machineLearning,
+        catalogue: this.models,
+        spaces: this.spaces,
+        provider: profile.spec.provider,
+        runtimeSourceRevision: profile.runtimeSourceRevision,
+      }).some(
+        (item) => item.workload === MlWorkload.Clip && item.state === 'eligible' && item.modelKeys.includes(modelKey),
+      ),
+    );
   }
 
   /** The model name the admitted index holds vectors of; undefined while no desktop has been granted smart search. */

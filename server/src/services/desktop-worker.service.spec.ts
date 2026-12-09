@@ -20,7 +20,7 @@ const broker = {
   clearFailures: vi.fn(),
   withdrawnModels: vi.fn(),
   heldUntil: vi.fn(),
-  clearWithdrawal: vi.fn(),
+  clearExpiredWithdrawal: vi.fn(),
 };
 const warn = vi.spyOn(LoggingRepository.prototype, 'warn').mockImplementation(() => {});
 const warnings = () => warn.mock.calls.map(([message]) => message);
@@ -425,20 +425,24 @@ it('registers ready models directly without qualification challenges', async () 
   const result = await service.registerReady('token', 'proof', payload);
   expect(auth.authenticate).toHaveBeenCalledWith('token', 'proof', 'ready', payload);
   expect(sessions.registerReadyModels).toHaveBeenCalledWith(grant, ['face:buffalo', 'clip:visual']);
-  expect(broker.clearWithdrawal).toHaveBeenCalledWith('device', 'clip:visual');
-  expect(broker.clearWithdrawal).toHaveBeenCalledWith('device', 'face:buffalo');
+  expect(broker.clearExpiredWithdrawal).toHaveBeenCalledWith('device', 'clip:visual');
+  expect(broker.clearExpiredWithdrawal).toHaveBeenCalledWith('device', 'face:buffalo');
   expect(result).toEqual({ accepted: true, modelKeys: ['clip:visual', 'face:buffalo'] });
 });
 
-it('skips held models and admits clip vector indexes during ready registration', async () => {
+it('skips held or unconfigured models and admits clip vector indexes inside the readiness transaction', async () => {
+  const fakeTx = {};
   const clipIndex = {
     spaceForModelKey: vi.fn((key: string) =>
       key === 'clip:admitted'
         ? { spaceKey: 'space:admitted' }
-        : key === 'clip:failing'
-          ? { spaceKey: 'space:failing' }
-          : undefined,
+        : key === 'clip:unconfigured'
+          ? { spaceKey: 'space:unconfigured' }
+          : key === 'clip:failing'
+            ? { spaceKey: 'space:failing' }
+            : undefined,
     ),
+    isClipModelConfigured: vi.fn((key: string) => Promise.resolve(key !== 'clip:unconfigured')),
     admit: vi.fn((spaceKey: string) =>
       spaceKey === 'space:failing' ? Promise.reject(new Error('index_init_failed')) : Promise.resolve(),
     ),
@@ -453,16 +457,32 @@ it('skips held models and admits clip vector indexes during ready registration',
   broker.heldUntil.mockImplementation((_deviceId: string, keys: string[]) =>
     Promise.resolve(keys.includes('face:held') ? new Date('2026-10-15T22:00:00Z') : undefined),
   );
-  sessions.registerReadyModels.mockResolvedValue(['face:ready', 'clip:admitted']);
-  const payload = '{"modelKeys":["face:held","face:ready","clip:admitted","clip:failing","clip:unknown"]}';
+  sessions.registerReadyModels.mockImplementation(
+    async (
+      _grant: unknown,
+      keys: string[],
+      _sequence: unknown,
+      beforeCommit?: (tx: unknown, k: string[]) => Promise<string[]>,
+    ) => (beforeCommit ? beforeCommit(fakeTx, keys) : keys),
+  );
+  const payload =
+    '{"modelKeys":["face:held","face:ready","clip:admitted","clip:unconfigured","clip:failing","clip:unknown"]}';
   const result = await guarded.registerReady('token', 'proof', payload);
-  expect(clipIndex.admit).toHaveBeenCalledWith('space:admitted');
-  expect(clipIndex.admit).toHaveBeenCalledWith('space:failing');
-  expect(sessions.registerReadyModels).toHaveBeenCalledWith(grant, ['face:ready', 'clip:admitted']);
-  expect(broker.clearWithdrawal).toHaveBeenCalledWith('device', 'face:ready');
-  expect(broker.clearWithdrawal).toHaveBeenCalledWith('device', 'clip:admitted');
-  expect(broker.clearWithdrawal).not.toHaveBeenCalledWith('device', 'face:held');
+  expect(clipIndex.admit).toHaveBeenCalledWith('space:admitted', expect.objectContaining({ transaction: fakeTx }));
+  expect(clipIndex.admit).toHaveBeenCalledWith('space:failing', expect.objectContaining({ transaction: fakeTx }));
+  expect(clipIndex.admit).not.toHaveBeenCalledWith('space:unconfigured', expect.anything());
+  expect(broker.clearExpiredWithdrawal).toHaveBeenCalledWith('device', 'face:ready');
+  expect(broker.clearExpiredWithdrawal).toHaveBeenCalledWith('device', 'clip:admitted');
+  expect(broker.clearExpiredWithdrawal).not.toHaveBeenCalledWith('device', 'face:held');
   expect(result).toEqual({ accepted: true, modelKeys: ['face:ready', 'clip:admitted'] });
+
+  // When the session is revoked before commit, beforeCommit never runs so CLIP admission does not happen.
+  clipIndex.admit.mockClear();
+  sessions.registerReadyModels.mockResolvedValueOnce(undefined);
+  await expect(guarded.registerReady('token', 'proof', '{"modelKeys":["clip:admitted"]}')).rejects.toThrow(
+    'desktop_worker_credential_invalid',
+  );
+  expect(clipIndex.admit).not.toHaveBeenCalled();
 });
 
 it('claims batches with inline inputs and nullable qualification fields', async () => {

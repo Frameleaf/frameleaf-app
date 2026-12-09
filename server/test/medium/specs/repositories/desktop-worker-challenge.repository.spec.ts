@@ -297,7 +297,7 @@ it('accepted runtime evidence stands an hour at a time, and is carried on with n
     deadlineAt: new Date(Date.now() + 120_000),
   });
   const attempt = (await broker.claim(grant, [profile.modelKey]))!;
-  expect(attempt.attempt.qualificationId).toBeNull();
+  expect(attempt.attempt.qualificationId).toBe(first.id);
   expect(await broker.complete(grant, attempt.attempt.id, { clip: [1, 2] })).toBe(true);
   await expect(broker.assertAdoption(task.id, task)).resolves.toBeUndefined();
 

@@ -53,6 +53,19 @@ class NativeBinding:
     async def preload(self) -> None:
         from . import main
 
+        if isinstance(self.spec, QualificationSpec):
+            if self.cache.is_symlink():
+                raise ValueError("native_cache_directory_invalid")
+            try:
+                if self.spec.engine == "qwen-gguf":
+                    from .native_qwen import verify_qwen
+
+                    verify_qwen(self.spec, self.cache)
+                else:
+                    verify_models(self.spec, self.cache, reuse_checks=True)
+            except (ModelUnavailableError, OSError) as error:
+                raise ValueError("native_staged_model_unavailable") from error
+
         entries = self.resolve(self.spec.entries, self.spec.fixture_kind)
         if not any(entries):
             return
