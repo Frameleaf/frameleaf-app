@@ -202,6 +202,9 @@ export class FeedRepository {
    * committed after the first page, whatever time it carries, cannot move a group the caller has not reached
    * yet past the cursor; it shows on the next first page instead. Privacy checks still run on every page.
    * A row updated after the first page also has a new `xmin`, so it leaves the later pages of that traversal.
+   * Accepted limits (a family feed, where a missed group shows on the next refresh): a write made inside a
+   * subtransaction (`pg_visible_in_snapshot` cannot place those), or one by a transaction older than
+   * `FEED_SNAPSHOT_XID_AGE`, can still land mid-traversal.
    */
   private feedSql(viewerId: string, options: HiddenContentQueryOptions, snapshot?: string) {
     const viewer = sql`${viewerId}::uuid`;

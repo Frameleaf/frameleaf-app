@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { AssetReactionUpsertDto } from 'src/dtos/feed.dto.js';
+import { AssetReactionUpsertDto, FeedSearchDto } from 'src/dtos/feed.dto.js';
 import { AlbumKind } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { FeedRepository, FeedRow } from 'src/repositories/feed.repository.js';
@@ -55,6 +55,17 @@ describe(FeedService.name, () => {
     it('round-trips a cursor', () => {
       const cursor = { createdAt: new Date('2026-12-01T10:00:00.123Z'), snapshot, id: 'space:x:y:2026-12-01' };
       expect(decodeFeedCursor(encodeFeedCursor(cursor))).toEqual(cursor);
+    });
+
+    it('accepts every cursor it hands out, however busy the database', () => {
+      const busy = `10000000:10099999:${Array.from({ length: 300 }, (_, i) => 10_000_000 + i).join(',')}`;
+      const cursor = encodeFeedCursor({
+        createdAt: new Date('2026-12-01T10:00:00.123Z'),
+        snapshot: busy,
+        id: `album:${'a'.repeat(36)}:${'b'.repeat(36)}:2026-12-01`,
+      });
+      expect(FeedSearchDto.schema.safeParse({ before: cursor }).success).toBe(true);
+      expect(decodeFeedCursor(cursor).snapshot).toBe(busy);
     });
 
     it('refuses a cursor it did not make', () => {

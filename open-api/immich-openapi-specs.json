@@ -36456,7 +36456,7 @@
             "in": "query",
             "description": "`nextCursor` from the previous page",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 8192,
               "type": "string"
             }
           },

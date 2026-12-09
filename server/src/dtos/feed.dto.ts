@@ -61,7 +61,7 @@ const FeedPageSchema = z
   .meta({ id: 'FeedPageResponseDto' });
 
 const FeedSearchSchema = z.object({
-  before: z.string().max(200).optional().describe('`nextCursor` from the previous page'),
+  before: z.string().max(8192).optional().describe('`nextCursor` from the previous page'),
   take: z.coerce.number().int().min(1).max(100).optional().describe('Page size, 30 by default'),
 });
 
