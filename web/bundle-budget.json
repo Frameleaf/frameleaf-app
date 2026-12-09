@@ -638,6 +638,37 @@
         "/studio/[id]": 10220,
         "messages/automations": 750
       }
+    },
+    {
+      "added": 0,
+      "bytes": 192385,
+      "date": "2026-12-08",
+      "raised": 21,
+      "reason": "FL-887: upload-only link copy",
+      "removed": 0,
+      "routes": {
+        "/": 9152,
+        "/admin": 9159,
+        "/admin/jobs-status": 9159,
+        "/admin/library-management/(list)": 9163,
+        "/admin/library-management/(list)/new": 9162,
+        "/admin/library-management/[id]": 9167,
+        "/admin/library-management/[id]/edit": 9165,
+        "/admin/maintenance": 9160,
+        "/admin/maintenance/integrity-report/[type]": 9161,
+        "/admin/physical-deduplication": 9161,
+        "/admin/processing-destinations": 9160,
+        "/admin/queues": 9161,
+        "/admin/queues/[name]": 9161,
+        "/admin/render-workers": 9162,
+        "/admin/server-status": 9162,
+        "/admin/system-settings": 9167,
+        "/admin/user-management": 9160,
+        "/admin/users/(list)": 9161,
+        "/admin/users/(list)/new": 9162,
+        "/admin/users/[id]": 9160,
+        "/admin/users/[id]/edit": 9160
+      }
     }
   ]
 }

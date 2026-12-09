@@ -7,6 +7,7 @@
   import InlineError from './InlineError.svelte';
   import SharedLinkCopyButton from './SharedLinkCopyButton.svelte';
   import SharedLinkForm from './SharedLinkForm.svelte';
+  import UploadLinkActivity from './UploadLinkActivity.svelte';
   import Skeleton from './Skeleton.svelte';
   import { listEnter, listFlip, listLeave } from '$lib/components/frameleaf/people/list-motion';
   import QrCode from './QrCode.svelte';
@@ -93,7 +94,9 @@
     | { kind: 'edit'; link: SharedLinkResponseDto }
     | { kind: 'qr'; link: SharedLinkResponseDto }
     | { kind: 'delete'; link: SharedLinkResponseDto }
+    | { kind: 'activity'; link: SharedLinkResponseDto }
     | undefined = $state();
+  let activityOpen = $state(false);
   let formOpen = $state(false);
   let qrOpen = $state(false);
   let deleteOpen = $state(false);
@@ -367,6 +370,12 @@
     qrOpen = true;
   };
 
+  /** FL-887: an upload-only link's status and who added what. */
+  const openActivity = (link: SharedLinkResponseDto) => {
+    dialog = { kind: 'activity', link };
+    activityOpen = true;
+  };
+
   const openDelete = (link: SharedLinkResponseDto) => {
     dialog = { kind: 'delete', link };
     deleteOpen = true;
@@ -498,7 +507,13 @@
             <div class="sl-body">
               <div class="sl-heading">
                 <h2>{title}</h2>
-                <span class="sl-type">{isAlbum ? $t('album') : $t('frameleaf_sharing.type_individual')}</span>
+                <span class="sl-type"
+                  >{link.uploadOnly
+                    ? $t('frameleaf_upload_link.badge')
+                    : isAlbum
+                      ? $t('album')
+                      : $t('frameleaf_sharing.type_individual')}</span
+                >
               </div>
               <!-- A description only when there is one: "No description" on every card was filler (FL-1870). -->
               {#if link.description}<p class="sl-desc">{link.description}</p>{/if}
@@ -549,6 +564,12 @@
               <!-- One group, so on a narrow card Edit and Delete move to the next row together and
                    Delete is never left alone on a row of its own (FL-1870). -->
               <span class="sl-manage">
+                {#if link.uploadOnly}
+                  <Button label={$t('frameleaf_upload_link.log_title')} onclick={() => openActivity(link)}>
+                    <Icon icon={mdiUpload} size="18" aria-hidden={true} />
+                    {$t('frameleaf_upload_link.activity')}
+                  </Button>
+                {/if}
                 <Button onclick={() => openEdit(link)}>
                   <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />
                   {$t('edit')}
@@ -611,6 +632,10 @@
   <SharedLinkForm bind:open={formOpen} target={dialog.target} />
 {:else if dialog?.kind === 'edit'}
   <SharedLinkForm bind:open={formOpen} link={dialog.link} />
+{/if}
+
+{#if dialog?.kind === 'activity'}
+  <UploadLinkActivity bind:open={activityOpen} link={dialog.link} />
 {/if}
 
 {#if dialog?.kind === 'qr'}

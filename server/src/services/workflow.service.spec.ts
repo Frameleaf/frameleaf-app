@@ -94,8 +94,14 @@ describe(WorkflowService.name, () => {
       ) as unknown;
       const manifest = PluginManifestDto.schema.parse(raw);
       mocks.plugin.search.mockResolvedValue([{ name: manifest.name, templates: manifest.templates }] as never);
-      const { templates } = await sut.discovery(auth);
+      const admin = await sut.discovery(factory.auth({ user: { isAdmin: true } }));
+      const templates = [...admin.templates, ...admin.otherTemplates];
       expect(templates).toHaveLength(manifest.templates.length);
+      // FL-1972: templates on a Frameleaf event are listed apart, and only to administrators
+      expect(admin.otherTemplates.map(({ trigger }) => trigger)).toContain(WorkflowTrigger.CloudBackupFailed);
+      expect(admin.templates.map(({ trigger }) => trigger)).not.toContain(WorkflowTrigger.CloudBackupFailed);
+      const member = await sut.discovery(factory.auth({ user: { isAdmin: false } }));
+      expect(member.otherTemplates).toEqual([]);
       const byName = new Map(templates.map((template) => [template.key.split('#', 2)[1], template]));
       for (const template of manifest.templates) {
         const { name, icon, categories, source, schedule, blanks, suggest } = template;

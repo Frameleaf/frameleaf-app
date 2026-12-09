@@ -200,6 +200,15 @@ export class WorkflowDiscoveryResponseDto extends createZodDto(
     .object({
       triggers: z.array(WorkflowTriggerResponseSchema),
       templates: z.array(PluginTemplateResponseSchema),
+      otherTemplates: z
+        .array(
+          PluginTemplateResponseSchema.extend({
+            trigger: z.string().describe('Trigger to store on a workflow, for example CloudBackupFailed'),
+          }).meta({ id: 'PluginOtherTemplateResponseDto' }),
+        )
+        .describe(
+          'FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know',
+        ),
       eventTriggers: z
         .array(
           z

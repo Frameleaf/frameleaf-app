@@ -45,6 +45,8 @@
    */
   let created = $state<SharedLinkResponseDto | undefined>();
   let saving = $state(false);
+  /** FL-887: the form is making or editing an upload-only link. */
+  let uploadOnly = $state(false);
 
   let wasOpen = false;
   $effect(() => {
@@ -58,22 +60,35 @@
 <!-- One dialog for both steps: swapping dialogs would close the first and, with it, the whole form. -->
 <Dialog
   title={created
-    ? $t('frameleaf_sharing.link_ready_title')
+    ? created.uploadOnly
+      ? $t('frameleaf_upload_link.created_title')
+      : $t('frameleaf_sharing.link_ready_title')
     : editing
       ? $t('frameleaf_sharing.edit_shared_link_title')
-      : $t('frameleaf_sharing.create_shared_link_title')}
+      : uploadOnly
+        ? $t('frameleaf_upload_link.create_title')
+        : $t('frameleaf_sharing.create_shared_link_title')}
   closeLabel={$t('close')}
   wide={!created}
   bind:open
 >
-  <SharedLinkFormBody active={open} {target} {link} {formId} bind:created bind:saving onSaved={() => (open = false)} />
+  <SharedLinkFormBody
+    active={open}
+    {target}
+    {link}
+    {formId}
+    bind:created
+    bind:saving
+    bind:uploadOnly
+    onSaved={() => (open = false)}
+  />
   {#snippet actions()}
     {#if created}
       <button type="button" class="button primary" onclick={() => (open = false)}>{$t('done')}</button>
     {:else}
       <button type="button" class="button" onclick={() => (open = false)}>{$t('cancel')}</button>
       <button type="submit" form={formId} class="button primary" disabled={saving}>
-        {editing ? $t('save') : $t('create_link')}
+        {editing ? $t('save') : uploadOnly ? $t('frameleaf_upload_link.create') : $t('create_link')}
       </button>
     {/if}
   {/snippet}
