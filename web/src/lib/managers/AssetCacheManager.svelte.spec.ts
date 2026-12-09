@@ -32,14 +32,23 @@ for (const family of families) {
     `${family.name} rejects a pending response and clears cached evidence on %s`,
     async (change) => {
       const invalidate = () => {
-        if (change === 'lock') {
-          eventManager.emit('SessionLocked');
-        } else if (change === 'account') {
-          eventManager.emit('AuthUserLoaded', userAdminFactory.build());
-        } else if (change === 'remote asset update') {
-          eventManager.emit('AssetRemoteUpdate', assetFactory.build({ id: 'private' }));
-        } else {
-          eventManager.emit('AssetUpdate', assetFactory.build({ id: 'private' }));
+        switch (change) {
+          case 'lock': {
+            eventManager.emit('SessionLocked');
+            break;
+          }
+          case 'account': {
+            eventManager.emit('AuthUserLoaded', userAdminFactory.build());
+            break;
+          }
+          case 'remote asset update': {
+            eventManager.emit('AssetRemoteUpdate', assetFactory.build({ id: 'private' }));
+            break;
+          }
+          case 'asset update': {
+            eventManager.emit('AssetUpdate', assetFactory.build({ id: 'private' }));
+            break;
+          }
         }
       };
       let resolve!: (value: unknown) => void;

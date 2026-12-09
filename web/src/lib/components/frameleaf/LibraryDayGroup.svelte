@@ -118,7 +118,7 @@
   const tiles = $derived(hosted ?? timelineDay.activeViewerAssets.filter((viewerAsset) => !viewerAsset.flowHost));
 
   const dayIds = $derived(timelineDay.viewerAssets.map((viewerAsset) => viewerAsset.id));
-  const selected = $derived(selectionSet ?? new Set(selection ?? []));
+  const selected = $derived(selectionSet ?? new Set(selection));
   const state = $derived(groupState ?? groupSelectionState(dayIds, selected));
   const headingId = $derived(`fl-day-${timelineDay.timelineMonth.viewId}-${timelineDay.day}`);
   /** FL-1410: the group of photos whose date cannot be right; it is no day, and its title says what it is. */
