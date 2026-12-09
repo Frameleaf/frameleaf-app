@@ -38,19 +38,41 @@ const setup = async (kind = AlbumKind.Album) => {
   return { ctx, repository, owner, members, album, group, roles, invited };
 };
 
-/** Waits until this many other sessions are queued on a lock (pg_stat_activity), so lock order is deterministic. */
-const waitForLockWaiters = async (count: number) => {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const { rows } = await sql<{ waiting: number }>`
-      select count(*)::int as waiting from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'
+/**
+ * Holds a row lock in its own transaction until released. Resolves once the lock is actually held, with the holding
+ * session's pid, so lock order in a test can be made deterministic.
+ */
+const holdLock = async (lock: (tx: Kysely<DB>) => Promise<unknown>) => {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let acquired!: (pid: number) => void;
+  const pid = new Promise<number>((resolve) => (acquired = resolve));
+  const done = database.transaction().execute(async (tx) => {
+    await lock(tx);
+    const { rows } = await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx);
+    acquired(rows[0].pid);
+    await released;
+  });
+  return { pid: await pid, release, done };
+};
+
+/** Waits until exactly this many sessions are queued behind the holder (directly, or behind another waiter). */
+const waitForQueuedBehind = async (holderPid: number, count: number) => {
+  for (let attempt = 0; attempt < 400; attempt++) {
+    const { rows } = await sql<{ queued: number }>`
+      with recursive queued(pid) as (
+        select a.pid from pg_stat_activity a where ${holderPid}::int = any(pg_blocking_pids(a.pid))
+        union
+        select a.pid from pg_stat_activity a join queued q on q.pid = any(pg_blocking_pids(a.pid))
+      )
+      select count(*)::int as queued from queued
     `.execute(database);
-    if (rows[0].waiting >= count) {
+    if (rows[0].queued === count) {
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  throw new Error(`expected ${count} sessions waiting on a lock`);
+  throw new Error(`expected ${count} sessions queued behind ${holderPid}`);
 };
 
 describe('household groups (FL-777)', () => {
@@ -219,19 +241,15 @@ describe('household groups (FL-777)', () => {
       const [first, second] = shareFirst ? [share, remove] : [remove, share];
 
       // hold the album lock, queue one operation behind it, then the other: the lock goes to them in that order
-      let release!: () => void;
-      const held = new Promise<void>((resolve) => (release = resolve));
-      const holder = database.transaction().execute(async (tx) => {
-        await tx.selectFrom('album').select('id').where('id', '=', album.id).forUpdate().execute();
-        await held;
-      });
-      await waitForLockWaiters(0);
+      const holder = await holdLock((tx) =>
+        tx.selectFrom('album').select('id').where('id', '=', album.id).forUpdate().execute(),
+      );
       const firstRun = first();
-      await waitForLockWaiters(1);
+      await waitForQueuedBehind(holder.pid, 1);
       const secondRun = second();
-      await waitForLockWaiters(2);
-      release();
-      await Promise.all([holder, firstRun, secondRun]);
+      await waitForQueuedBehind(holder.pid, 2);
+      holder.release();
+      await Promise.all([holder.done, firstRun, secondRun]);
 
       expect(await invited()).toEqual([members[0]]);
       const invite = await repository.getInvite({ albumId: album.id, userId: members[0] });
@@ -251,5 +269,76 @@ describe('household groups (FL-777)', () => {
     await repository.reconcileGroupAccess(album.id, owner.id, group.id);
     await expect(repository.deleteUserGroup(group.id)).resolves.toBe(true);
     expect((await roles()).keys().toArray()).toEqual([owner.id]);
+  });
+
+  it('never drops a grant added while the group is being deleted, whichever takes the group lock first', async () => {
+    for (const grantFirst of [true, false]) {
+      const { repository, album, group } = await setup();
+      const grant = () =>
+        repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+      const remove = () => repository.deleteUserGroup(group.id);
+
+      const holder = await holdLock((tx) =>
+        tx.selectFrom('user_group').select('id').where('id', '=', group.id).forUpdate().execute(),
+      );
+      const firstRun: Promise<unknown> = grantFirst ? grant() : remove();
+      await waitForQueuedBehind(holder.pid, 1);
+      const secondRun: Promise<unknown> = grantFirst
+        ? remove()
+        : grant()
+            .then(() => 'granted')
+            .catch(() => 'refused');
+      await waitForQueuedBehind(holder.pid, 2);
+      holder.release();
+      await holder.done;
+      const [firstResult, secondResult] = await Promise.all([firstRun, secondRun]);
+
+      if (grantFirst) {
+        // the grant committed first, so the delete sees it and refuses: the service reconciles it, then retries
+        expect(secondResult).toBe(false);
+        await expect(repository.getUserGroup(group.id)).resolves.toBeDefined();
+        await expect(repository.getGroupGrants({ groupIds: [group.id] })).resolves.toHaveLength(1);
+      } else {
+        // the group went first, so the grant finds no group and is refused rather than dropped by the cascade
+        expect(firstResult).toBe(true);
+        expect(secondResult).toBe('refused');
+        await expect(repository.getGroupGrants({ albumIds: [album.id] })).resolves.toEqual([]);
+      }
+    }
+  });
+
+  it('finishes a group delete that stopped part way, keeping the owner and direct shares', async () => {
+    const { ctx, repository, owner, members, album, group } = await setup();
+    const { album: second } = await ctx.newAlbum({ ownerId: owner.id });
+    const albums = [album.id, second.id];
+    for (const albumId of albums) {
+      await repository.create({ albumId, userId: members[0], role: AlbumUserRole.Editor });
+      await repository.upsertGroupGrant({ albumId, groupId: group.id, role: AlbumUserRole.Viewer });
+      await repository.reconcileGroupAccess(albumId, owner.id);
+    }
+
+    // the first album's grant went with its access, then the process stopped before the second
+    await repository.reconcileGroupAccess(albums[0], owner.id, group.id);
+    await expect(repository.deleteUserGroup(group.id)).resolves.toBe(false);
+
+    // the retry finds the grant that is left and finishes
+    const left = await repository.getGroupGrants({ groupIds: [group.id] });
+    expect(left.map(({ albumId }) => albumId)).toEqual([albums[1]]);
+    await repository.reconcileGroupAccess(albums[1], owner.id, group.id);
+    await expect(repository.deleteUserGroup(group.id)).resolves.toBe(true);
+
+    for (const albumId of albums) {
+      const access = new Map(
+        (
+          await database.selectFrom('album_user').select(['userId', 'role']).where('albumId', '=', albumId).execute()
+        ).map(({ userId, role }) => [userId, role]),
+      );
+      expect(access).toEqual(
+        new Map([
+          [owner.id, AlbumUserRole.Owner],
+          [members[0], AlbumUserRole.Editor],
+        ]),
+      );
+    }
   });
 });
