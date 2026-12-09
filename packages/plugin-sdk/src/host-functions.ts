@@ -38,6 +38,13 @@ type HttpRequestOptions = {
   /** FL-819: sign the message with this shared secret (`X-Frameleaf-Signature`). */
   signingSecret?: string;
 };
+/** FL-1971: which photos "Stack with similar" stacks the photo with. */
+type StackSimilarOptions = {
+  assetId: string;
+  /** `time`: taken within `seconds` of it; `name`: that, and the same file name without the extension. */
+  match?: 'time' | 'name';
+  seconds?: number;
+};
 type HttpResponse = {
   ok: boolean;
   status: number;
@@ -51,6 +58,10 @@ export const availableFunctions = [
   'addAssetsToAlbums',
   'httpRequest',
   'bulkTagAssets',
+  'removeAssetsFromAlbum',
+  'removeTagFromAssets',
+  'trashAssets',
+  'stackSimilar',
 ] as const;
 
 export const hostFunctions = (authToken: string) => {
@@ -99,6 +110,26 @@ export const hostFunctions = (authToken: string) => {
     bulkTagAssets: (dto: TagBulkAssetsDto) =>
       call<[TagBulkAssetsDto], TagBulkAssetsResponseDto>('bulkTagAssets', [
         dto,
+      ]),
+    // FL-1971
+    removeAssetsFromAlbum: (albumId: string, assetIds: string[]) =>
+      call<[string, BulkIdsDto], BulkIdResponseDto[]>('removeAssetsFromAlbum', [
+        albumId,
+        { ids: assetIds },
+      ]),
+    removeTagFromAssets: (tagId: string, assetIds: string[]) =>
+      call<[string, BulkIdsDto], BulkIdResponseDto[]>('removeTagFromAssets', [
+        tagId,
+        { ids: assetIds },
+      ]),
+    /** Moves the photos to the Trash. Never deletes them for good. */
+    trashAssets: (assetIds: string[]) =>
+      call<[BulkIdsDto], Record<string, never>>('trashAssets', [
+        { ids: assetIds },
+      ]),
+    stackSimilar: (options: StackSimilarOptions) =>
+      call<[StackSimilarOptions], { stacked: number }>('stackSimilar', [
+        options,
       ]),
   } satisfies Record<(typeof availableFunctions)[number], unknown>;
 };
