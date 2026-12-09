@@ -154,7 +154,16 @@
     "booking_confirmed_body": "{studio} a confirmé votre séance « {session} » et vous contactera pour les détails. Répondez à cet e-mail pour toute question.",
     "booking_declined_subject": "{studio} ne peut pas accepter votre réservation « {session} »",
     "booking_declined_heading": "Votre réservation n’a pas été confirmée",
-    "booking_declined_body": "{studio} ne peut pas accepter votre réservation « {session} » aux dates demandées. Répondez à cet e-mail pour trouver une autre date."
+    "booking_declined_body": "{studio} ne peut pas accepter votre réservation « {session} » aux dates demandées. Répondez à cet e-mail pour trouver une autre date.",
+    "legacy_claim_title": "{contactName} demande l’accès à votre bibliothèque",
+    "legacy_claim_reminder_title": "{contactName} attend toujours l’accès",
+    "legacy_claim_body": "{contactName} a demandé l’accès à votre bibliothèque en tant que contact légataire. Sauf refus de votre part, votre bibliothèque, éléments verrouillés compris, sera partagée avec cette personne le {date}.",
+    "legacy_refused_title": "Votre demande a été refusée",
+    "legacy_refused_body": "{ownerName} a refusé votre demande d’accès à sa bibliothèque.",
+    "legacy_released_title": "Vous avez maintenant accès",
+    "legacy_released_body": "La période d’attente est terminée : la bibliothèque de {ownerName} est désormais partagée avec vous. Ses photos et vidéos sont copiées dans votre bibliothèque comme celles d’un partenaire.",
+    "legacy_review_button": "Voir la demande",
+    "legacy_open_button": "Ouvrir Frameleaf"
   },
   "es": {
     "greeting": "¡Hola, {name}!",
@@ -311,7 +320,16 @@
     "booking_confirmed_body": "{studio} ha confirmado tu sesión «{session}» y se pondrá en contacto contigo con los detalles. Responde a este correo si tienes alguna pregunta.",
     "booking_declined_subject": "{studio} no puede aceptar tu reserva de «{session}»",
     "booking_declined_heading": "Tu reserva no se ha confirmado",
-    "booking_declined_body": "{studio} no puede aceptar tu reserva de «{session}» en las fechas que pediste. Responde a este correo para buscar otra fecha."
+    "booking_declined_body": "{studio} no puede aceptar tu reserva de «{session}» en las fechas que pediste. Responde a este correo para buscar otra fecha.",
+    "legacy_claim_title": "{contactName} ha solicitado acceso a tu biblioteca",
+    "legacy_claim_reminder_title": "{contactName} sigue esperando acceso",
+    "legacy_claim_body": "{contactName} ha solicitado acceso a tu biblioteca como tu contacto de legado. Salvo que lo rechaces, tu biblioteca, incluidos los elementos bloqueados, se compartirá con esta persona el {date}.",
+    "legacy_refused_title": "Tu solicitud ha sido rechazada",
+    "legacy_refused_body": "{ownerName} ha rechazado tu solicitud de acceso a su biblioteca.",
+    "legacy_released_title": "Ya tienes acceso",
+    "legacy_released_body": "El periodo de espera ha terminado, así que la biblioteca de {ownerName} ya se comparte contigo. Sus fotos y vídeos se copian en tu biblioteca como los de un compañero.",
+    "legacy_review_button": "Revisar la solicitud",
+    "legacy_open_button": "Abrir Frameleaf"
   },
   "de": {
     "greeting": "Hey {name}!",
@@ -468,7 +486,16 @@
     "booking_confirmed_body": "{studio} hat deinen Termin „{session}“ bestätigt und meldet sich mit den Details. Antworte auf diese E-Mail, wenn du Fragen hast.",
     "booking_declined_subject": "{studio} kann deine Buchung „{session}“ nicht annehmen",
     "booking_declined_heading": "Deine Buchung wurde nicht bestätigt",
-    "booking_declined_body": "{studio} kann deine Buchung „{session}“ zu den gewünschten Terminen nicht annehmen. Antworte auf diese E-Mail, um einen anderen Termin zu finden."
+    "booking_declined_body": "{studio} kann deine Buchung „{session}“ zu den gewünschten Terminen nicht annehmen. Antworte auf diese E-Mail, um einen anderen Termin zu finden.",
+    "legacy_claim_title": "{contactName} fragt Zugriff auf deine Bibliothek an",
+    "legacy_claim_reminder_title": "{contactName} wartet weiterhin auf Zugriff",
+    "legacy_claim_body": "{contactName} hat als dein Nachlasskontakt Zugriff auf deine Bibliothek angefragt. Wenn du nicht ablehnst, wird deine Bibliothek einschließlich gesperrter Elemente am {date} mit dieser Person geteilt.",
+    "legacy_refused_title": "Deine Anfrage wurde abgelehnt",
+    "legacy_refused_body": "{ownerName} hat deine Zugriffsanfrage für die Bibliothek abgelehnt.",
+    "legacy_released_title": "Du hast jetzt Zugriff",
+    "legacy_released_body": "Die Wartezeit ist abgelaufen, daher wird die Bibliothek von {ownerName} jetzt mit dir geteilt. Die Fotos und Videos werden wie die eines Partners in deine Bibliothek kopiert.",
+    "legacy_review_button": "Anfrage ansehen",
+    "legacy_open_button": "Frameleaf öffnen"
   },
   "it": {
     "greeting": "Ciao {name}!",
@@ -625,7 +652,16 @@
     "booking_confirmed_body": "{studio} ha confermato la tua sessione «{session}» e ti contatterà con i dettagli. Rispondi a questa email per qualsiasi domanda.",
     "booking_declined_subject": "{studio} non può accettare la tua prenotazione «{session}»",
     "booking_declined_heading": "La tua prenotazione non è stata confermata",
-    "booking_declined_body": "{studio} non può accettare la tua prenotazione «{session}» nelle date richieste. Rispondi a questa email per trovare un’altra data."
+    "booking_declined_body": "{studio} non può accettare la tua prenotazione «{session}» nelle date richieste. Rispondi a questa email per trovare un’altra data.",
+    "legacy_claim_title": "{contactName} ha chiesto l’accesso alla tua libreria",
+    "legacy_claim_reminder_title": "{contactName} è ancora in attesa dell’accesso",
+    "legacy_claim_body": "{contactName} ha chiesto l’accesso alla tua libreria come tuo contatto erede. Se non rifiuti, la tua libreria, elementi bloccati inclusi, verrà condivisa con questa persona il {date}.",
+    "legacy_refused_title": "La tua richiesta è stata rifiutata",
+    "legacy_refused_body": "{ownerName} ha rifiutato la tua richiesta di accesso alla sua libreria.",
+    "legacy_released_title": "Ora hai accesso",
+    "legacy_released_body": "Il periodo di attesa è terminato, quindi la libreria di {ownerName} ora è condivisa con te. Le sue foto e i suoi video vengono copiati nella tua libreria come quelli di un partner.",
+    "legacy_review_button": "Vedi la richiesta",
+    "legacy_open_button": "Apri Frameleaf"
   },
   "pt": {
     "greeting": "Olá, {name}!",
@@ -782,7 +818,16 @@
     "booking_confirmed_body": "{studio} confirmou a sua sessão «{session}» e entrará em contacto com os detalhes. Responda a este e-mail se tiver alguma dúvida.",
     "booking_declined_subject": "{studio} não pode aceitar a sua marcação «{session}»",
     "booking_declined_heading": "A sua marcação não foi confirmada",
-    "booking_declined_body": "{studio} não pode aceitar a sua marcação «{session}» nas datas pedidas. Responda a este e-mail para encontrar outra data."
+    "booking_declined_body": "{studio} não pode aceitar a sua marcação «{session}» nas datas pedidas. Responda a este e-mail para encontrar outra data.",
+    "legacy_claim_title": "{contactName} pediu acesso à sua biblioteca",
+    "legacy_claim_reminder_title": "{contactName} continua a aguardar acesso",
+    "legacy_claim_body": "{contactName} pediu acesso à sua biblioteca como seu contacto de legado. Se não recusar, a sua biblioteca, incluindo os itens bloqueados, será partilhada com esta pessoa a {date}.",
+    "legacy_refused_title": "O seu pedido foi recusado",
+    "legacy_refused_body": "{ownerName} recusou o seu pedido de acesso à biblioteca.",
+    "legacy_released_title": "Já tem acesso",
+    "legacy_released_body": "O período de espera terminou, por isso a biblioteca de {ownerName} está agora partilhada consigo. As fotografias e vídeos são copiados para a sua biblioteca como os de um parceiro.",
+    "legacy_review_button": "Ver o pedido",
+    "legacy_open_button": "Abrir o Frameleaf"
   },
   "nl": {
     "greeting": "Hoi {name}!",
@@ -939,7 +984,16 @@
     "booking_confirmed_body": "{studio} heeft je sessie ‘{session}’ bevestigd en neemt contact met je op over de details. Beantwoord deze e-mail als je vragen hebt.",
     "booking_declined_subject": "{studio} kan je boeking ‘{session}’ niet aannemen",
     "booking_declined_heading": "Je boeking is niet bevestigd",
-    "booking_declined_body": "{studio} kan je boeking ‘{session}’ op de gevraagde data niet aannemen. Beantwoord deze e-mail om een ander moment te vinden."
+    "booking_declined_body": "{studio} kan je boeking ‘{session}’ op de gevraagde data niet aannemen. Beantwoord deze e-mail om een ander moment te vinden.",
+    "legacy_claim_title": "{contactName} vraagt toegang tot je bibliotheek",
+    "legacy_claim_reminder_title": "{contactName} wacht nog steeds op toegang",
+    "legacy_claim_body": "{contactName} heeft als je nalatenschapscontact toegang tot je bibliotheek gevraagd. Tenzij je weigert, wordt je bibliotheek, vergrendelde items inbegrepen, op {date} met deze persoon gedeeld.",
+    "legacy_refused_title": "Je verzoek is geweigerd",
+    "legacy_refused_body": "{ownerName} heeft je verzoek om toegang tot de bibliotheek geweigerd.",
+    "legacy_released_title": "Je hebt nu toegang",
+    "legacy_released_body": "De wachttijd is voorbij, dus de bibliotheek van {ownerName} wordt nu met je gedeeld. De foto’s en video’s worden naar je bibliotheek gekopieerd zoals die van een partner.",
+    "legacy_review_button": "Verzoek bekijken",
+    "legacy_open_button": "Frameleaf openen"
   },
   "pl": {
     "greeting": "Cześć, {name}!",
@@ -1096,7 +1150,16 @@
     "booking_confirmed_body": "{studio} potwierdza Twoją sesję „{session}” i skontaktuje się w sprawie szczegółów. Odpowiedz na tego e-maila, jeśli masz pytania.",
     "booking_declined_subject": "{studio} nie może przyjąć Twojej rezerwacji „{session}”",
     "booking_declined_heading": "Twoja rezerwacja nie została potwierdzona",
-    "booking_declined_body": "{studio} nie może przyjąć Twojej rezerwacji „{session}” w wybranych terminach. Odpowiedz na tego e-maila, aby znaleźć inny termin."
+    "booking_declined_body": "{studio} nie może przyjąć Twojej rezerwacji „{session}” w wybranych terminach. Odpowiedz na tego e-maila, aby znaleźć inny termin.",
+    "legacy_claim_title": "{contactName} prosi o dostęp do Twojej biblioteki",
+    "legacy_claim_reminder_title": "{contactName} nadal czeka na dostęp",
+    "legacy_claim_body": "{contactName} jako Twój kontakt spadkowy prosi o dostęp do Twojej biblioteki. Jeśli nie odmówisz, Twoja biblioteka wraz z zablokowanymi elementami zostanie udostępniona tej osobie {date}.",
+    "legacy_refused_title": "Twoja prośba została odrzucona",
+    "legacy_refused_body": "{ownerName} odrzuca Twoją prośbę o dostęp do swojej biblioteki.",
+    "legacy_released_title": "Masz teraz dostęp",
+    "legacy_released_body": "Okres oczekiwania się zakończył, więc biblioteka użytkownika {ownerName} jest teraz Ci udostępniona. Zdjęcia i filmy są kopiowane do Twojej biblioteki jak od partnera.",
+    "legacy_review_button": "Zobacz prośbę",
+    "legacy_open_button": "Otwórz Frameleaf"
   },
   "sv": {
     "greeting": "Hej {name}!",
@@ -1253,7 +1316,16 @@
     "booking_confirmed_body": "{studio} har bekräftat din session ”{session}” och hör av sig med detaljerna. Svara på det här mejlet om du har frågor.",
     "booking_declined_subject": "{studio} kan inte ta emot din bokning ”{session}”",
     "booking_declined_heading": "Din bokning bekräftades inte",
-    "booking_declined_body": "{studio} kan inte ta emot din bokning ”{session}” på de datum du bad om. Svara på det här mejlet för att hitta en annan tid."
+    "booking_declined_body": "{studio} kan inte ta emot din bokning ”{session}” på de datum du bad om. Svara på det här mejlet för att hitta en annan tid.",
+    "legacy_claim_title": "{contactName} ber om åtkomst till ditt bibliotek",
+    "legacy_claim_reminder_title": "{contactName} väntar fortfarande på åtkomst",
+    "legacy_claim_body": "{contactName} har som din arvskontakt bett om åtkomst till ditt bibliotek. Om du inte nekar delas ditt bibliotek, inklusive låsta objekt, med personen den {date}.",
+    "legacy_refused_title": "Din begäran nekades",
+    "legacy_refused_body": "{ownerName} nekade din begäran om åtkomst till sitt bibliotek.",
+    "legacy_released_title": "Nu har du åtkomst",
+    "legacy_released_body": "Väntetiden är slut, så biblioteket som tillhör {ownerName} delas nu med dig. Foton och videor kopieras till ditt bibliotek som från en partner.",
+    "legacy_review_button": "Visa begäran",
+    "legacy_open_button": "Öppna Frameleaf"
   },
   "da": {
     "greeting": "Hej {name}!",
@@ -1410,7 +1482,16 @@
     "booking_confirmed_body": "{studio} har bekræftet din session “{session}” og kontakter dig med detaljerne. Svar på denne e-mail, hvis du har spørgsmål.",
     "booking_declined_subject": "{studio} kan ikke tage imod din booking “{session}”",
     "booking_declined_heading": "Din booking blev ikke bekræftet",
-    "booking_declined_body": "{studio} kan ikke tage imod din booking “{session}” på de ønskede datoer. Svar på denne e-mail for at finde et andet tidspunkt."
+    "booking_declined_body": "{studio} kan ikke tage imod din booking “{session}” på de ønskede datoer. Svar på denne e-mail for at finde et andet tidspunkt.",
+    "legacy_claim_title": "{contactName} beder om adgang til dit bibliotek",
+    "legacy_claim_reminder_title": "{contactName} venter stadig på adgang",
+    "legacy_claim_body": "{contactName} har som din arvekontakt bedt om adgang til dit bibliotek. Medmindre du afviser, deles dit bibliotek, inklusive låste elementer, med personen den {date}.",
+    "legacy_refused_title": "Din anmodning blev afvist",
+    "legacy_refused_body": "{ownerName} afviste din anmodning om adgang til sit bibliotek.",
+    "legacy_released_title": "Du har nu adgang",
+    "legacy_released_body": "Ventetiden er slut, så biblioteket, der tilhører {ownerName}, deles nu med dig. Fotos og videoer kopieres til dit bibliotek som fra en partner.",
+    "legacy_review_button": "Se anmodningen",
+    "legacy_open_button": "Åbn Frameleaf"
   },
   "nb-NO": {
     "greeting": "Hei {name}!",
@@ -1567,6 +1648,15 @@
     "booking_confirmed_body": "{studio} har bekreftet økten din «{session}» og tar kontakt med detaljene. Svar på denne e-posten hvis du har spørsmål.",
     "booking_declined_subject": "{studio} kan ikke ta imot bestillingen din «{session}»",
     "booking_declined_heading": "Bestillingen din ble ikke bekreftet",
-    "booking_declined_body": "{studio} kan ikke ta imot bestillingen din «{session}» på datoene du ba om. Svar på denne e-posten for å finne et annet tidspunkt."
+    "booking_declined_body": "{studio} kan ikke ta imot bestillingen din «{session}» på datoene du ba om. Svar på denne e-posten for å finne et annet tidspunkt.",
+    "legacy_claim_title": "{contactName} ber om tilgang til biblioteket ditt",
+    "legacy_claim_reminder_title": "{contactName} venter fortsatt på tilgang",
+    "legacy_claim_body": "{contactName} har som arvekontakten din bedt om tilgang til biblioteket ditt. Med mindre du avslår, deles biblioteket ditt, inkludert låste elementer, med personen {date}.",
+    "legacy_refused_title": "Forespørselen din ble avslått",
+    "legacy_refused_body": "{ownerName} avslo forespørselen din om tilgang til biblioteket sitt.",
+    "legacy_released_title": "Du har nå tilgang",
+    "legacy_released_body": "Ventetiden er over, så biblioteket til {ownerName} deles nå med deg. Bildene og videoene kopieres til biblioteket ditt som fra en partner.",
+    "legacy_review_button": "Se forespørselen",
+    "legacy_open_button": "Åpne Frameleaf"
   }
 }

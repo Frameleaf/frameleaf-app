@@ -278,6 +278,54 @@ describe(LegacyContactService.name, () => {
       expect(mailedTo()).toEqual([`${CONTACT}@example.com`]);
     });
 
+    it('tells the contact in their own language, in the app and by email', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      mocks.user.get.mockImplementation((id: string) =>
+        Promise.resolve({
+          id,
+          name: 'Cara',
+          email: `${id}@example.com`,
+          metadata: [{ key: 'preferences', value: { notifications: { locale: 'fr' } } }],
+        } as never),
+      );
+      legacy.getClaim.mockResolvedValue(claimRow());
+      legacy.refuse.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Refused }));
+
+      await sut.refuse(owner, CLAIM);
+
+      expect(mocks.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Votre demande a été refusée',
+          description: 'Olivia a refusé votre demande d’accès à sa bibliothèque.',
+        }),
+      );
+      const mail = mocks.job.queue.mock.calls.map(([job]) => job).find((job) => job.name === JobName.SendMail);
+      expect(mail?.data).toMatchObject({ subject: 'Votre demande a été refusée' });
+      expect((mail?.data as { text: string }).text).toContain('Olivia a refusé votre demande');
+    });
+
+    it('writes the release date out in the owner’s language', async () => {
+      mocks.user.get.mockImplementation((id: string) =>
+        Promise.resolve({
+          id,
+          name: 'Olivia',
+          email: `${id}@example.com`,
+          metadata: [{ key: 'preferences', value: { notifications: { locale: 'de' } } }],
+        } as never),
+      );
+      legacy.getContact.mockResolvedValue(contactRow({ waitDays: 7 }));
+      legacy.createClaim.mockResolvedValue(claimRow({ releaseAt: new Date('2026-12-17T00:00:00Z') as never }));
+
+      await sut.claim(contactAuth, OWNER);
+
+      expect(mocks.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Cara fragt Zugriff auf deine Bibliothek an',
+          description: expect.stringContaining('am 17. Dezember 2026 mit dieser Person geteilt'),
+        }),
+      );
+    });
+
     it('only the owner can refuse', async () => {
       legacy.getClaim.mockResolvedValue(claimRow());
 

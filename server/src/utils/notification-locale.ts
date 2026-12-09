@@ -102,6 +102,15 @@ const argumentsOf = {
   'studio-export-cancelled-named': z.object({ label: name }).strict(),
   'studio-render-progress': z.object({ percent: count }).strict(),
   'studio-render-progress-named': z.object({ label: name, percent: count }).strict(),
+  // FL-833: legacy contact notices
+  'legacy-contact-invited': z.object({ ownerName: name }).strict(),
+  'legacy-contact-accepted': z.object({ contactName: name }).strict(),
+  'legacy-claim': z.object({ contactName: name, date: name }).strict(),
+  'legacy-claim-reminder': z.object({ contactName: name, date: name }).strict(),
+  'legacy-claim-refused': z.object({ ownerName: name }).strict(),
+  'legacy-claim-cancelled': z.object({ ownerName: name }).strict(),
+  'legacy-claim-released': z.object({ ownerName: name }).strict(),
+  'legacy-claim-admin': z.object({ contactName: name, ownerName: name }).strict(),
 } as const;
 
 type TemplateKey = keyof typeof argumentsOf;
@@ -409,6 +418,38 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'studio-render-progress-named': {
         title: 'Rendering',
         body: '{label} · {percent}%',
+      },
+      'legacy-contact-invited': {
+        title: 'Named as a legacy contact',
+        body: '{ownerName} wants you as their legacy contact. Accept to be able to ask for access to their library if something happens to them.',
+      },
+      'legacy-contact-accepted': {
+        title: 'Your legacy contact accepted',
+        body: '{contactName} accepted being your legacy contact.',
+      },
+      'legacy-claim': {
+        title: '{contactName} asked for access to your library',
+        body: '{contactName} asked for access to your library as your legacy contact. Unless you refuse, your library, Locked items included, is shared with them on {date}.',
+      },
+      'legacy-claim-reminder': {
+        title: '{contactName} is still waiting for access',
+        body: '{contactName} asked for access to your library as your legacy contact. Unless you refuse, your library, Locked items included, is shared with them on {date}.',
+      },
+      'legacy-claim-refused': {
+        title: 'Your request was refused',
+        body: '{ownerName} refused your request for access to their library.',
+      },
+      'legacy-claim-cancelled': {
+        title: 'Your request was cancelled',
+        body: '{ownerName} changed their legacy contact settings, so your request for access to their library was cancelled.',
+      },
+      'legacy-claim-released': {
+        title: 'You now have access',
+        body: "The waiting period ended, so {ownerName}'s library is now shared with you. Their photos and videos are copied to your library as a partner's.",
+      },
+      'legacy-claim-admin': {
+        title: 'Legacy contact asked for access',
+        body: "{contactName} asked for access to {ownerName}'s library as their legacy contact. It is shared when the waiting period ends unless {ownerName} refuses.",
       },
     },
   },

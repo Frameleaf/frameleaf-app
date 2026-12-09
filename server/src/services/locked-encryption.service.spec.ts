@@ -1091,6 +1091,58 @@ describe(LockedEncryptionService.name, () => {
       expect(mocks.job.queueAll).not.toHaveBeenCalled();
     });
 
+    describe('a legacy contact release (FL-833)', () => {
+      // a release starts a partnership owner → contact like adding a partner, then calls onPartnershipStarted
+
+      it('encryption on: the release queues the re-wrap, and once it runs the contact opens Locked items with their own PIN', async () => {
+        await enablePin();
+        // the contact has a PIN (and so a key pair); the owner's items were sealed before any partnership
+        await sut.onPinVerified(partnerId, PIN);
+        sharing = false;
+        await seal(false);
+        await expect(readAs(partnerId)).rejects.toBeInstanceOf(LockedKeyUnavailableError);
+
+        // the wait ended with no refusal: the partnership exists
+        sharing = true;
+        mocks.job.queueAll.mockClear();
+        await sut.onPartnershipStarted(userId, partnerId);
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedRewrap, data: { id: ASSET } }]);
+
+        await expect(sealService().handleRewrap({ id: ASSET })).resolves.toBe(JobStatus.Success);
+        expect((await readHeader(path)).keyIds).toEqual([keyId(publicKeyOf(userId)), keyId(publicKeyOf(partnerId))]);
+        await sut.lock(auth);
+        expect((await readAs(partnerId)).equals(plain)).toBe(true);
+        await expect(viewOf()).resolves.toEqual({ openable: true, ownerName: 'Taylor' });
+      }, 60_000);
+
+      it("encryption on, owner's key not open: the re-wrap is queued but the contact can't open the items until it runs", async () => {
+        await enablePin();
+        await sut.onPinVerified(partnerId, PIN);
+        await seal(false);
+        await sut.lock(auth);
+
+        mocks.job.queueAll.mockClear();
+        await sut.onPartnershipStarted(userId, partnerId);
+
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedRewrap, data: { id: ASSET } }]);
+        await expect(readAs(partnerId)).rejects.toBeInstanceOf(LockedKeyUnavailableError);
+        await expect(viewOf()).resolves.toEqual({ openable: false, reason: 'not-ready', ownerName: 'Taylor' });
+      }, 30_000);
+
+      it('encryption off: the release queues no re-wrap and leaves the files as they are, so the contact gets normal locked copies', async () => {
+        await fs.writeFile(path, plain);
+        mocks.job.queueAll.mockClear();
+        mocks.job.queue.mockClear();
+
+        await sut.onPartnershipStarted(userId, partnerId);
+
+        expect(mocks.job.queueAll).not.toHaveBeenCalled();
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+        await expect(sut.isOn(userId)).resolves.toBe(false);
+        expect((await fs.readFile(path)).equals(plain)).toBe(true);
+      });
+    });
+
     it("Advanced owner: the partner sees 'owner-passphrase'; unlockPartner with the owner's passphrase grants that partner only, until the owner's key expires", async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2026-10-31T12:00:00.000Z'));

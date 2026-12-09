@@ -10,6 +10,7 @@ import {
   LegacyContactUpdateDto,
 } from 'src/dtos/legacy-contact.dto.js';
 import { mapNotification } from 'src/dtos/notification.dto.js';
+import { EmailLocaleContext, type EmailMessageKey, emailText } from 'src/emails/components/email-locale.js';
 import LegacyContactEmail from 'src/emails/legacy-contact.email.js';
 import {
   AccountEventAction,
@@ -31,6 +32,8 @@ import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { startPartnerBackfill } from 'src/services/partner-copy.service.js';
 import { asDateTimeString } from 'src/utils/date.js';
+import { type SystemNotificationTemplate, renderSystemNotification } from 'src/utils/notification-locale.js';
+import { localeOf } from 'src/utils/preferences.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** FL-833: while a claim waits, its owner is told again every 3 days. */
@@ -38,7 +41,59 @@ export const LEGACY_CLAIM_REMINDER_DAYS = 3;
 /** Where the owner (and the contact) manage the legacy contact on the web. */
 export const LEGACY_CONTACT_PATH = '/user-settings?area=security&section=legacy-contact';
 
-type Notice = { title: string; body: string; button?: string; kind: string; claimId?: string; ownerId: string };
+type LegacyNoticeKey =
+  | 'legacy-contact-invited'
+  | 'legacy-contact-accepted'
+  | 'legacy-claim'
+  | 'legacy-claim-reminder'
+  | 'legacy-claim-refused'
+  | 'legacy-claim-cancelled'
+  | 'legacy-claim-released'
+  | 'legacy-claim-admin';
+
+/**
+ * A legacy contact notice, in the recipient's language (`notification-translations.json`, and the email catalogue
+ * for the emails). `releaseAt` becomes `{date}`, written out in the recipient's language.
+ */
+type Notice = {
+  key: Exclude<LegacyNoticeKey, 'legacy-claim-admin'>;
+  args: Record<string, string>;
+  releaseAt?: Date;
+  email?: { title: EmailMessageKey; body: EmailMessageKey; button: EmailMessageKey };
+  claimId?: string;
+  ownerId: string;
+};
+
+const CLAIM_EMAIL = {
+  title: 'legacy_claim_title',
+  body: 'legacy_claim_body',
+  button: 'legacy_review_button',
+} as const;
+const REMINDER_EMAIL = { ...CLAIM_EMAIL, title: 'legacy_claim_reminder_title' } as const;
+const REFUSED_EMAIL = {
+  title: 'legacy_refused_title',
+  body: 'legacy_refused_body',
+  button: 'legacy_open_button',
+} as const;
+const RELEASED_EMAIL = {
+  title: 'legacy_released_title',
+  body: 'legacy_released_body',
+  button: 'legacy_open_button',
+} as const;
+
+const formatDate = (date: Date, locale: string) => {
+  try {
+    return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' }).format(date);
+  }
+};
+
+/** A notice's text in this language; the English catalogue is the fallback. */
+export const legacyNoticeText = (key: LegacyNoticeKey, args: Record<string, string>, locale: string) => {
+  const template = { version: 1, key, args } as SystemNotificationTemplate;
+  return renderSystemNotification(template, locale, renderSystemNotification(template, 'en', { title: '', body: '' }));
+};
 
 const asDate = (value: Date | string | null) => (value === null ? null : asDateTimeString(value));
 
@@ -112,13 +167,7 @@ export class LegacyContactService extends BaseService {
     await this.legacyContactRepository.setContact(ownerId, contactId, waitDays);
 
     if (!previous || !sameId(previous.contactId, contactId)) {
-      await this.notifyUser(user.id, {
-        kind: 'legacy-contact-invited',
-        ownerId,
-        title: 'You were named as a legacy contact',
-        body: `${auth.user.name} named you as their legacy contact. Accept to be able to ask for access to their library if something happens to them.`,
-        button: 'Review',
-      });
+      await this.notifyUser(user.id, { key: 'legacy-contact-invited', ownerId, args: { ownerName: auth.user.name } });
     }
     return this.get(auth);
   }
@@ -156,10 +205,9 @@ export class LegacyContactService extends BaseService {
     if (!contact.acceptedAt) {
       await this.legacyContactRepository.accept(ownerId, auth.user.id);
       await this.notifyUser(ownerId, {
-        kind: 'legacy-contact-accepted',
+        key: 'legacy-contact-accepted',
         ownerId,
-        title: 'Your legacy contact accepted',
-        body: `${auth.user.name} accepted being your legacy contact.`,
+        args: { contactName: auth.user.name },
       });
     }
     return this.requireForMe(auth, ownerId);
@@ -191,11 +239,14 @@ export class LegacyContactService extends BaseService {
     }
 
     await this.notifyOwnerOfClaim(claim, contact.contactName, false);
+    const adminArgs = { contactName: contact.contactName, ownerName: contact.ownerName };
+    const adminText = legacyNoticeText('legacy-claim-admin', adminArgs, 'en');
     await this.eventRepository.emit('AdminNotify', {
       type: NotificationType.SystemMessage,
       level: NotificationLevel.Info,
-      title: 'Legacy contact asked for access',
-      description: `${contact.contactName} asked for access to ${contact.ownerName}'s library as their legacy contact. It is shared on ${releaseAt.toDateString()} unless ${contact.ownerName} refuses.`,
+      title: adminText.title,
+      description: adminText.body,
+      systemTemplate: { version: 1, key: 'legacy-claim-admin', args: adminArgs },
     });
     return mapClaim(claim)!;
   }
@@ -210,17 +261,13 @@ export class LegacyContactService extends BaseService {
     if (!refused) {
       throw new BadRequestException('This request is no longer waiting');
     }
-    await this.notifyUser(
-      refused.contactId,
-      {
-        kind: 'legacy-claim-refused',
-        claimId: refused.id,
-        ownerId: refused.ownerId,
-        title: 'Your request was refused',
-        body: `${auth.user.name} refused your request for access to their library.`,
-      },
-      { email: true },
-    );
+    await this.notifyUser(refused.contactId, {
+      key: 'legacy-claim-refused',
+      claimId: refused.id,
+      ownerId: refused.ownerId,
+      args: { ownerName: auth.user.name },
+      email: REFUSED_EMAIL,
+    });
     return mapClaim(refused)!;
   }
 
@@ -314,36 +361,25 @@ export class LegacyContactService extends BaseService {
       systemTemplate: { version: 1, key: 'partner-added', args: { senderName: ownerName } },
       data: { partnerId: claim.ownerId, change: 'partner-added' },
     });
-    await this.notifyUser(
-      claim.contactId,
-      {
-        kind: 'legacy-claim-released',
-        claimId: claim.id,
-        ownerId: claim.ownerId,
-        title: 'You now have access',
-        body: `The waiting period ended, so ${ownerName}'s library is now shared with you. Their photos and videos are copied to your library as a partner's.`,
-      },
-      { email: true },
-    );
+    await this.notifyUser(claim.contactId, {
+      key: 'legacy-claim-released',
+      claimId: claim.id,
+      ownerId: claim.ownerId,
+      args: { ownerName },
+      email: RELEASED_EMAIL,
+    });
     return true;
   }
 
   private async notifyOwnerOfClaim(claim: LegacyClaim, contactName: string, reminder: boolean) {
-    const date = new Date(claim.releaseAt).toDateString();
-    await this.notifyUser(
-      claim.ownerId,
-      {
-        kind: reminder ? 'legacy-claim-reminder' : 'legacy-claim',
-        claimId: claim.id,
-        ownerId: claim.ownerId,
-        title: reminder
-          ? `${contactName} is still waiting for access`
-          : `${contactName} asked for access to your library`,
-        body: `${contactName} asked for access to your library as your legacy contact. Unless you refuse, your library, Locked items included, is shared with them on ${date}.`,
-        button: 'Review the request',
-      },
-      { email: true },
-    );
+    await this.notifyUser(claim.ownerId, {
+      key: reminder ? 'legacy-claim-reminder' : 'legacy-claim',
+      claimId: claim.id,
+      ownerId: claim.ownerId,
+      args: { contactName },
+      releaseAt: new Date(claim.releaseAt),
+      email: reminder ? REMINDER_EMAIL : CLAIM_EMAIL,
+    });
     await this.legacyContactRepository.markNotified(claim.id, new Date());
   }
 
@@ -351,11 +387,10 @@ export class LegacyContactService extends BaseService {
   private async cancelWaitingClaims(ownerId: string, ownerName: string) {
     for (const claim of await this.legacyContactRepository.cancelWaitingClaims(ownerId)) {
       await this.notifyUser(claim.contactId, {
-        kind: 'legacy-claim-cancelled',
+        key: 'legacy-claim-cancelled',
         claimId: claim.id,
         ownerId,
-        title: 'Your request was cancelled',
-        body: `${ownerName} changed their legacy contact, so your request for access to their library was cancelled.`,
+        args: { ownerName },
       });
     }
   }
@@ -388,17 +423,24 @@ export class LegacyContactService extends BaseService {
     }
   }
 
-  /** One in-app notification, and with `email` an email too when this server sends email. */
-  private async notifyUser(userId: string, notice: Notice, { email = false }: { email?: boolean } = {}) {
+  /** One in-app notification in the recipient's language, and with `email` an email too when this server sends email. */
+  private async notifyUser(userId: string, notice: Notice) {
+    const user = await this.userRepository.get(userId, {});
+    if (!user) {
+      return;
+    }
+    const locale = localeOf(user.metadata);
+    const args = notice.releaseAt ? { ...notice.args, date: formatDate(notice.releaseAt, locale) } : notice.args;
     try {
+      const { title, body } = legacyNoticeText(notice.key, args, locale);
       const item = await this.notificationRepository.create({
         userId,
         type: NotificationType.SystemMessage,
         level: NotificationLevel.Info,
-        title: notice.title,
-        description: notice.body,
+        title,
+        description: body,
         data: JSON.stringify({
-          kind: notice.kind,
+          kind: notice.key,
           ownerId: notice.ownerId,
           claimId: notice.claimId,
           link: LEGACY_CONTACT_PATH,
@@ -408,36 +450,40 @@ export class LegacyContactService extends BaseService {
     } catch (error) {
       this.logger.warn(`Legacy contact notification not created: ${error}`);
     }
-    if (email) {
-      await this.sendEmail(userId, notice);
+    if (notice.email && user.email) {
+      await this.sendEmail(user.email, locale, notice.email, args);
     }
   }
 
-  private async sendEmail(userId: string, notice: Notice) {
+  private async sendEmail(
+    to: string,
+    locale: string,
+    email: NonNullable<Notice['email']>,
+    values: Record<string, string>,
+  ) {
     try {
       const { notifications, server, templates } = await this.getConfig({ withCache: true });
       if (!notifications.smtp.enabled) {
         return;
       }
-      const user = await this.userRepository.get(userId, {});
-      if (!user?.email) {
-        return;
-      }
       const baseUrl = (await this.getPublicUrl(server)) || undefined;
       const html = await render(
-        createElement(LegacyContactEmail, {
-          baseUrl,
-          showBranding: templates.email.showBranding,
-          heading: notice.title,
-          body: notice.body,
-          button: notice.button ?? 'Open Frameleaf',
-          path: LEGACY_CONTACT_PATH,
-        }),
+        createElement(
+          EmailLocaleContext.Provider,
+          { value: locale },
+          createElement(LegacyContactEmail, {
+            baseUrl,
+            showBranding: templates.email.showBranding,
+            ...email,
+            values,
+            path: LEGACY_CONTACT_PATH,
+          }),
+        ),
         { pretty: false },
       );
       await this.jobRepository.queue({
         name: JobName.SendMail,
-        data: { to: user.email, subject: notice.title, html, text: toPlainText(html) },
+        data: { to, subject: emailText(locale, email.title, values), html, text: toPlainText(html) },
       });
     } catch (error) {
       this.logger.warn(`Legacy contact email not queued: ${error}`);
