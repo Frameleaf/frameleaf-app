@@ -297,7 +297,7 @@ describe('household groups (FL-777)', () => {
       const remove = () => repository.deleteUserGroup(group.id);
 
       const holder = await holdLock((tx) =>
-        tx.selectFrom('user_group').select('id').where('id', '=', group.id).forUpdate().execute(),
+        sql`select id from user_group where id = ${group.id} for update`.execute(tx),
       );
       const runs: Promise<unknown>[] = [];
       try {
