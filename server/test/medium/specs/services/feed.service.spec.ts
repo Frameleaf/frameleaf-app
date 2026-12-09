@@ -345,9 +345,15 @@ describe('FeedService (medium)', () => {
     const { ctx, sut, repository, me, sam } = await setup();
     const { album } = await ctx.newAlbum({ ownerId: sam.id, albumName: 'Trip' });
     await ctx.newAlbumUser({ albumId: album.id, userId: me.id, role: AlbumUserRole.Viewer });
-    // both written just now, well inside any lag a cutoff could trail page 1 by
+    // both written just now, well inside any lag a cutoff could trail page 1 by; the group a second older by the
+    // database clock, so the two never share a millisecond and the order holds
     const { asset } = await ctx.newAsset({ ownerId: sam.id });
     await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+    await database
+      .updateTable('album_asset')
+      .set({ createdAt: sql<Date>`clock_timestamp() - interval '1 second'` })
+      .where('albumId', '=', album.id)
+      .execute();
     await database.insertInto('activity').values({ albumId: album.id, userId: sam.id, comment: 'hi' }).execute();
 
     // a snapshot too long to carry: the cursor falls back to a time cutoff
