@@ -85,7 +85,8 @@ describe(LegacyContactService.name, () => {
     legacy.markNotified.mockResolvedValue();
     legacy.markPartnerStarted.mockResolvedValue();
     legacy.reconcileClaimWrap.mockResolvedValue();
-    legacy.getClaim.mockResolvedValue(undefined);
+    // the release re-reads its claim under the owner lock, by then released
+    legacy.getClaim.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
     legacy.getDueReleases.mockResolvedValue([]);
     legacy.getDueReminders.mockResolvedValue([]);
 
@@ -390,7 +391,10 @@ describe(LegacyContactService.name, () => {
       vi.spyOn(lockedEncryption, 'isOn').mockResolvedValue(true);
       const ownerFile = { userId: OWNER, publicKey: Buffer.alloc(32, 1).toString('base64') };
       let contactKey = Buffer.alloc(32, 2);
-      vi.spyOn(lockedEncryption as never, 'readKeyFile').mockImplementation((id: string) =>
+      vi.spyOn(
+        lockedEncryption as unknown as { readKeyFile: (id: string) => Promise<unknown> },
+        'readKeyFile',
+      ).mockImplementation((id: string) =>
         Promise.resolve(id === OWNER ? ownerFile : { userId: CONTACT, publicKey: contactKey.toString('base64') }),
       );
       legacy.getContact.mockResolvedValue(contactRow());

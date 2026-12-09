@@ -123,8 +123,13 @@ export class LegacyContactRepository {
   /**
    * Stores the owner's sealed Locked key for this contact: on the contact row while they are the accepted
    * contact, and on their released, unrevoked claims while the partnership a release started still exists.
+   * Under the owner lock, so it never interleaves with a release starting its partnership (see `release`).
    */
-  async setLockedKeyWrap(ownerId: string, contactId: string, wrap: Buffer, ownerKey: string): Promise<void> {
+  setLockedKeyWrap(ownerId: string, contactId: string, wrap: Buffer, ownerKey: string): Promise<void> {
+    return this.withOwnerLock(ownerId, (locked) => locked.writeLockedKeyWrap(ownerId, contactId, wrap, ownerKey));
+  }
+
+  private async writeLockedKeyWrap(ownerId: string, contactId: string, wrap: Buffer, ownerKey: string) {
     await this.db
       .updateTable('legacy_contact')
       .set({ lockedKeyWrap: wrap, lockedKeyWrapOwnerKey: ownerKey })
@@ -216,8 +221,8 @@ export class LegacyContactRepository {
   }
 
   /**
-   * A wrap made after `markReleased` copied none (the owner unlocked before the release's partnership existed)
-   * reaches the claim: copied from the contact row while it is still this contact's. Never for a revoked claim.
+   * A wrap made after `markReleased` (the owner unlocked before the release's partnership existed) reaches the
+   * claim: copied from the contact row while it is still this contact's and differs. Never for a revoked claim.
    */
   async reconcileClaimWrap(id: string): Promise<void> {
     await this.db
@@ -229,10 +234,12 @@ export class LegacyContactRepository {
       .where('id', '=', id)
       .where('outcome', '=', LegacyClaimOutcome.Released)
       .where('revokedAt', 'is', null)
-      .where('lockedKeyWrap', 'is', null)
       .where((eb) =>
         eb.exists(
-          this.claimContact(eb).select('legacy_contact.ownerId').where('legacy_contact.lockedKeyWrap', 'is not', null),
+          this.claimContact(eb)
+            .select('legacy_contact.ownerId')
+            .where('legacy_contact.lockedKeyWrap', 'is not', null)
+            .where(sql<boolean>`legacy_contact."lockedKeyWrap" is distinct from legacy_claim."lockedKeyWrap"`),
         ),
       )
       .execute();

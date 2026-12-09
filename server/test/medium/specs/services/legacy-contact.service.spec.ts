@@ -62,6 +62,14 @@ const withClaim = async (
   return { ownerId: owner.id, contactId: contact.id, claimId: claim!.id };
 };
 
+/** How many sessions are waiting on an advisory lock another session holds. */
+const blockedOnAdvisoryLock = async (database: Kysely<DB>) => {
+  const { rows } = await sql<{ count: number }>`
+    SELECT count(*)::int AS count FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+      AND cardinality(pg_blocking_pids(pid)) > 0`.execute(database);
+  return rows[0].count;
+};
+
 beforeAll(async () => {
   defaultDatabase = await getKyselyDB();
 });
@@ -300,6 +308,76 @@ describe(LegacyContactService.name, () => {
       await expect(legacy.getReleasedWrapOwners(contactId)).resolves.toEqual([]);
     });
 
+    it('a release that fails after creating its partnership stays released, so removing the partnership revokes it for good', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+      const ids = { sharedById: ownerId, sharedWithId: contactId };
+      // the backfill fails after the partnership was created
+      const startBackfill = vi
+        .spyOn(ctx.get(PartnerOriginRepository), 'startBackfill')
+        .mockRejectedValueOnce(new Error('backfill failed'));
+
+      await sut.handleLegacyClaimRelease();
+      expect(startBackfill).toHaveBeenCalled();
+      await expect(ctx.get(PartnerRepository).get(ids)).resolves.toBeDefined();
+      // the release was committed before the partnership started, so it is there to revoke
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({
+        outcome: LegacyClaimOutcome.Released,
+        partnerStartedAt: null,
+      });
+
+      await legacy.withOwnerLock(ownerId, (locked) => locked.revokeReleases(ownerId, contactId));
+      await ctx.get(PartnerRepository).remove(ids);
+      await sut.handleLegacyClaimRelease();
+
+      await expect(ctx.get(PartnerRepository).get(ids)).resolves.toBeUndefined();
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({
+        revokedAt: expect.any(Date),
+        partnerStartedAt: null,
+      });
+    });
+
+    it('an owner unlock during a release waits for it, so the wrap reaches the claim', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+      // pause the release after it reconciled the claim's wrap, before its transaction commits
+      let paused!: () => void;
+      const reached = new Promise<void>((resolve) => (paused = resolve));
+      let resume!: () => void;
+      const gate = new Promise<void>((resolve) => (resume = resolve));
+      const reconcile = LegacyContactRepository.prototype.reconcileClaimWrap;
+      const spy = vi.spyOn(LegacyContactRepository.prototype, 'reconcileClaimWrap').mockImplementation(async function (
+        this: LegacyContactRepository,
+        id: string,
+      ) {
+        await reconcile.call(this, id);
+        paused();
+        await gate;
+      });
+
+      const releasing = sut.handleLegacyClaimRelease();
+      let wrapping: Promise<void> | undefined;
+      try {
+        await reached;
+        // the owner unlocks now: the wrap write waits on the owner lock instead of missing the claim
+        wrapping = legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
+        await vi.waitFor(async () => expect(await blockedOnAdvisoryLock(ctx.database)).toBeGreaterThan(0));
+      } finally {
+        resume();
+        await Promise.allSettled([releasing, wrapping]);
+        spy.mockRestore();
+      }
+
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({
+        outcome: LegacyClaimOutcome.Released,
+        lockedKeyWrap: wrap,
+        lockedKeyWrapOwnerKey: 'owner-key',
+        partnerStartedAt: expect.any(Date),
+      });
+    });
+
     it('a wrap made between the release and its partnership reaches the claim before the release is recorded', async () => {
       const services = setup();
       const { sut, legacy } = services;
@@ -371,27 +449,22 @@ describe(LegacyContactService.name, () => {
         locked();
         await held;
       });
-      await lockTaken;
-      await expect(legacy.getContact(owner.id)).resolves.toBeUndefined();
-
+      let second: Promise<unknown> | undefined;
       let secondDone = false;
-      const second = sut.set(auth, { contactId: contact.id, waitDays: 30 }).then((result) => {
-        secondDone = true;
-        return result;
-      });
-      // the second set() is blocked on the owner's advisory lock (it would insert at once without the lock)
-      const waiting = async () => {
-        const { rows } = await sql<{ count: number }>`
-          SELECT count(*)::int AS count FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
-            AND cardinality(pg_blocking_pids(pid)) > 0`.execute(ctx.database);
-        return rows[0].count;
-      };
       try {
-        await vi.waitFor(async () => expect(await waiting()).toBeGreaterThan(0));
+        await lockTaken;
+        await expect(legacy.getContact(owner.id)).resolves.toBeUndefined();
+
+        second = sut.set(auth, { contactId: contact.id, waitDays: 30 }).then((result) => {
+          secondDone = true;
+          return result;
+        });
+        // the second set() is blocked on the owner's advisory lock (it would insert at once without the lock)
+        await vi.waitFor(async () => expect(await blockedOnAdvisoryLock(ctx.database)).toBeGreaterThan(0));
         expect(secondDone).toBe(false);
         await expect(legacy.getContact(owner.id)).resolves.toBeUndefined();
       } finally {
-        // a failed check never leaves either transaction open
+        // a failed check never leaves either transaction open, whether or not the second one started
         release();
         await Promise.allSettled([first, second]);
       }

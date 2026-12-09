@@ -102,6 +102,29 @@ describe(LockedKeyHolder.name, () => {
     expect(sut.grantsOf(owner)).toEqual([]);
   });
 
+  it('grantWhileHeld ends when the viewer locks or their key passes its deadline, before any sweep, and keeps the owner key', () => {
+    const ownerKey = generateKeyPair();
+    const viewerKey = generateKeyPair();
+    sut.load(owner, ownerKey.publicKey, ownerKey.privateKey, null);
+    sut.load(viewer, viewerKey.publicKey, viewerKey.privateKey, new Date('2026-10-31T01:00:00Z'));
+    sut.grantWhileHeld(viewer, owner);
+    expect(sut.canRead(viewer, owner)).toBe(true);
+
+    // past the viewer's deadline, still in the holder (no sweep yet): the grant has ended
+    vi.setSystemTime(new Date('2026-10-31T01:00:00Z'));
+    expect(sut.has(viewer)).toBe(true);
+    expect(sut.canRead(viewer, owner)).toBe(false);
+    expect(sut.canRead(owner, owner)).toBe(true);
+
+    // Lock now: a fresh key, then dropped
+    const again = generateKeyPair();
+    sut.load(viewer, again.publicKey, again.privateKey, null);
+    expect(sut.canRead(viewer, owner)).toBe(true);
+    sut.drop(viewer);
+    expect(sut.canRead(viewer, owner)).toBe(false);
+    expect(sut.has(owner)).toBe(true);
+  });
+
   it('forKeyId finds by the 8-byte id', () => {
     const a = generateKeyPair();
     const b = generateKeyPair();

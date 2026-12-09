@@ -351,21 +351,27 @@ export class LegacyContactService extends BaseService {
 
   private async release(claim: LegacyClaim): Promise<boolean> {
     const ids = { sharedById: claim.ownerId, sharedWithId: claim.contactId };
-    // under the owner's lock: a contact change, and the revocation removing the partnership records first,
-    // never interleave with starting it
-    const started = await this.legacyContactRepository.withOwnerLock(claim.ownerId, async (locked) => {
-      let current: LegacyClaim | undefined;
-      if (claim.outcome === LegacyClaimOutcome.Waiting) {
+    // 1. the claim is released and committed on its own first (taking the contact's wrap), so whatever fails
+    // afterwards, a partnership this release creates always belongs to a released claim the owner can revoke
+    if (claim.outcome === LegacyClaimOutcome.Waiting) {
+      const released = await this.legacyContactRepository.withOwnerLock(claim.ownerId, async (locked) => {
         // a claim always belongs to the current, accepted contact (changing it cancels claims); both still have accounts
         const contact = await locked.getContact(claim.ownerId);
         if (!contact || !sameId(contact.contactId, claim.contactId) || !contact.acceptedAt) {
           return;
         }
-        current = await locked.markReleased(claim.id);
-      } else {
-        current = await locked.getClaim(claim.id);
+        return locked.markReleased(claim.id);
+      });
+      if (!released) {
+        return false;
       }
+    }
+
+    // 2. the partnership starts under the owner's lock, which the revocation (removing the partnership) and
+    // every wrap write take too, so neither interleaves with it
+    const started = await this.legacyContactRepository.withOwnerLock(claim.ownerId, async (locked) => {
       // an interrupted release the owner revoked (removed its partnership) is never resumed
+      const current = await locked.getClaim(claim.id);
       if (!current || current.outcome !== LegacyClaimOutcome.Released || current.revokedAt) {
         return;
       }

@@ -198,8 +198,14 @@ export class LockedKeyHolder {
       !!entry &&
       (viewerId === ownerId ||
         entry.grants.has(viewerId) ||
-        (entry.grants.has(boundGrant(viewerId)) && this.keys.has(viewerId)))
+        (entry.grants.has(boundGrant(viewerId)) && this.isLive(viewerId)))
     );
+  }
+
+  /** Held and not past its deadline: the sweep may not have dropped an expired key yet. */
+  private isLive(userId: string): boolean {
+    const entry = this.keys.get(userId);
+    return !!entry && (!entry.expiresAt || entry.expiresAt.getTime() > Date.now());
   }
 
   grantsOf(ownerId: string): string[] {
