@@ -255,7 +255,9 @@ describe(WorkflowExecutionService.name, () => {
     ];
     // albumAddAssets is a fork-legacy alias the un-ported plugin-core wasm still imports.
     // Official plugins only import from the official set, so the superset preserves the ABI.
-    const hostFunctions = [...officialHostAbi, 'albumAddAssets'].toSorted();
+    // FL-1971 onward: Frameleaf's own host functions for the automation actions, also a superset
+    const frameleafActions = ['removeAssetsFromAlbum', 'removeTagFromAssets', 'stackSimilar', 'trashAssets'];
+    const hostFunctions = [...officialHostAbi, 'albumAddAssets', ...frameleafActions].toSorted();
 
     expect(inProcessOptions.runInWorker).toBe(false);
     expect(Object.keys(inProcessOptions.functions ?? {}).toSorted()).toEqual(hostFunctions);
