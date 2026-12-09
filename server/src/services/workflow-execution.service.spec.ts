@@ -256,7 +256,19 @@ describe(WorkflowExecutionService.name, () => {
     // albumAddAssets is a fork-legacy alias the un-ported plugin-core wasm still imports.
     // Official plugins only import from the official set, so the superset preserves the ABI.
     // FL-1971 onward: Frameleaf's own host functions for the automation actions, also a superset
-    const frameleafActions = ['removeAssetsFromAlbum', 'removeTagFromAssets', 'stackSimilar', 'trashAssets'];
+    const frameleafActions = [
+      'applyPreset',
+      'backUpToCloud',
+      'emailOwner',
+      'notifyOwner',
+      'removeAssetsFromAlbum',
+      'removeTagFromAssets',
+      'setAssetLocation',
+      'shiftAssetTime',
+      'shareAssets',
+      'stackSimilar',
+      'trashAssets',
+    ];
     const hostFunctions = [...officialHostAbi, 'albumAddAssets', ...frameleafActions].toSorted();
 
     expect(inProcessOptions.runInWorker).toBe(false);
@@ -304,6 +316,41 @@ describe(WorkflowExecutionService.name, () => {
       { ids: [assetId] },
     );
     expect(plugin.hostContext).toHaveBeenCalled();
+  });
+
+  it('starts a Cloud Backup for an owner who is an administrator, and refuses anyone else', async () => {
+    const userId = newUuid();
+    const startRun = vitest.fn().mockResolvedValue({});
+    (sut as unknown as { cloudBackup: unknown }).cloudBackup = { startRun };
+    mocks.crypto.verifyJwt.mockReturnValue({ userId });
+    mocks.plugin.getForLoad.mockResolvedValue([
+      {
+        id: newUuid(),
+        name: 'immich-plugin-core',
+        version: '2.0.1',
+        wasmBytes: Buffer.from('wasm'),
+        methods: [{ name: 'backUpToCloud', hostFunctions: true }],
+      },
+    ]);
+    await sut.onPluginLoad();
+    const [, workerOptions] = mocks.plugin.load.mock.calls[0]!;
+    const functions = workerOptions.functions as Record<
+      string,
+      (plugin: CurrentPlugin, offset: bigint) => Promise<bigint>
+    >;
+    const plugin = {
+      hostContext: vitest.fn().mockReturnValue({ allowedHosts: [] }),
+      read: vitest.fn().mockReturnValue({ json: () => ({ authToken: 'token', args: [] }) }),
+      store: vitest.fn().mockReturnValue(1n),
+    } as unknown as Mocked<CurrentPlugin>;
+
+    mocks.user.get.mockResolvedValue({ id: userId, isAdmin: true } as never);
+    await functions.backUpToCloud!(plugin, 0n);
+    expect(startRun).toHaveBeenCalledTimes(1);
+
+    mocks.user.get.mockResolvedValue({ id: userId, isAdmin: false } as never);
+    await functions.backUpToCloud!(plugin, 0n);
+    expect(startRun).toHaveBeenCalledTimes(1);
   });
 
   describe('runs', () => {

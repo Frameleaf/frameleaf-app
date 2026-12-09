@@ -894,6 +894,407 @@
           "path": "steps.0.config.tags"
         }
       ]
+    },
+    {
+      "name": "kids-share",
+      "title": "Share new photos of the kids",
+      "description": "Adds new photos of the people you choose to an album called Kids and shares them with someone here",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Kids",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetShare",
+          "config": {
+            "userIds": []
+          }
+        }
+      ],
+      "icon": "mdiAccountMultipleOutline",
+      "categories": ["people", "sharing"],
+      "source": {
+        "filter": {
+          "isScreenshot": {
+            "eq": false
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "kids",
+          "kind": "person",
+          "label": "Who are the kids?",
+          "path": "source.filter.personIds.any"
+        },
+        {
+          "key": "with",
+          "kind": "user",
+          "label": "Who to share with",
+          "path": "steps.1.config.userIds"
+        }
+      ]
+    },
+    {
+      "name": "family-space",
+      "title": "Family space gets the good ones",
+      "description": "Adds new photos of your family rated 4 stars or more to a shared space you choose",
+      "trigger": "AssetChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToSpaces",
+          "config": {
+            "spaceIds": []
+          }
+        }
+      ],
+      "icon": "mdiHomeHeart",
+      "categories": ["sharing"],
+      "source": {
+        "filter": {
+          "rating": {
+            "gte": 4
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "family",
+          "kind": "person",
+          "label": "Who is family?",
+          "path": "source.filter.personIds.any"
+        },
+        {
+          "key": "space",
+          "kind": "space",
+          "label": "Which shared space",
+          "path": "steps.0.config.spaceIds"
+        }
+      ]
+    },
+    {
+      "name": "team-share",
+      "title": "Work photos to the team space",
+      "description": "Adds photos you tag for work to a shared space you choose",
+      "trigger": "AssetTagged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToSpaces",
+          "config": {
+            "spaceIds": []
+          }
+        }
+      ],
+      "icon": "mdiBriefcaseOutline",
+      "categories": ["sharing", "work"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag means work",
+          "path": "source.filter.tagIds.any"
+        },
+        {
+          "key": "space",
+          "kind": "space",
+          "label": "Which shared space",
+          "path": "steps.0.config.spaceIds"
+        }
+      ]
+    },
+    {
+      "name": "unrated-review",
+      "title": "Weekly rating reminder",
+      "description": "Every Sunday, tells you when photos from the last 7 days still have no rating",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Photos to rate",
+            "message": "Some of this week’s photos have no rating yet."
+          }
+        }
+      ],
+      "icon": "mdiStarHalfFull",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "rating": {
+            "eq": null
+          }
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 7
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 * * 0"
+      }
+    },
+    {
+      "name": "no-gps",
+      "title": "Find photos missing a location",
+      "description": "Every month, tells you when new photos have no location",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Photos without a location",
+            "message": "Some photos from the last month have no location. Add one from the photo’s details."
+          }
+        }
+      ],
+      "icon": "mdiMapMarkerQuestionOutline",
+      "categories": ["travel"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "city": {
+            "eq": null
+          }
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 31
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 1 * *"
+      }
+    },
+    {
+      "name": "long-videos",
+      "title": "Watch for very large videos",
+      "description": "Tags new videos over 2 GB and tells you about them",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "A very large video was added",
+            "message": "A video over 2 GB was added to your library."
+          }
+        }
+      ],
+      "icon": "mdiPlayBoxOutline",
+      "categories": ["video", "safety"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "fileSizeInBytes": {
+            "gt": 2000000000
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to add",
+          "path": "steps.0.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "backup-failed",
+      "title": "Tell me when Cloud Backup fails",
+      "description": "Notifies and emails you when a Cloud Backup run fails",
+      "trigger": "CloudBackupFailed",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Cloud Backup failed",
+            "message": "A Cloud Backup run did not finish. Open Backup to see why."
+          }
+        },
+        {
+          "method": "immich-plugin-core#emailMe",
+          "config": {
+            "subject": "Cloud Backup failed",
+            "message": "A Cloud Backup run did not finish. Open Backup in Frameleaf to see why."
+          }
+        }
+      ],
+      "icon": "mdiCloudAlertOutline",
+      "categories": ["safety"]
+    },
+    {
+      "name": "client-delivered",
+      "title": "Tell me when a delivery is done",
+      "description": "Notifies and emails you when a job on Frameleaf Cloud finishes",
+      "trigger": "CloudJobCompleted",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Your Cloud job is done",
+            "message": ""
+          }
+        },
+        {
+          "method": "immich-plugin-core#emailMe",
+          "config": {
+            "subject": "Your Cloud job is done",
+            "message": ""
+          }
+        }
+      ],
+      "icon": "mdiTruckDeliveryOutline",
+      "categories": ["work"]
+    },
+    {
+      "name": "timezone",
+      "title": "Fix camera clock on trips",
+      "description": "Moves the time of new photos from a camera you choose, for a camera still set to home time",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetShiftTime",
+          "config": {
+            "hours": 1,
+            "minutes": 0
+          }
+        }
+      ],
+      "icon": "mdiClockEditOutline",
+      "categories": ["travel"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "camera",
+          "kind": "text",
+          "label": "Camera model, for example X-T5",
+          "path": "source.filter.model.like"
+        }
+      ]
+    },
+    {
+      "name": "public-share",
+      "title": "Share publicly without location",
+      "description": "Takes the location off photos you tag for sharing in public",
+      "trigger": "AssetTagged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetSetLocation",
+          "config": {
+            "place": "none",
+            "placeIds": []
+          }
+        }
+      ],
+      "icon": "mdiMapMarkerOffOutline",
+      "categories": ["sharing", "safety"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag means public",
+          "path": "source.filter.tagIds.any"
+        }
+      ]
+    },
+    {
+      "name": "raw-preset",
+      "title": "Develop new photos from my camera",
+      "description": "Applies an editing preset you choose to new photos from a camera you choose",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetApplyPreset",
+          "config": {
+            "presetIds": []
+          }
+        }
+      ],
+      "icon": "mdiCameraIris",
+      "categories": ["work"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "camera",
+          "kind": "text",
+          "label": "Camera model, for example X-T5",
+          "path": "source.filter.model.like"
+        },
+        {
+          "key": "preset",
+          "kind": "preset",
+          "label": "Which preset",
+          "path": "steps.0.config.presetIds"
+        }
+      ]
+    },
+    {
+      "name": "board-inspo",
+      "title": "Inspiration to my Board",
+      "description": "Adds photos you tag as inspiration to a Board you choose",
+      "trigger": "AssetTagged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToBoards",
+          "config": {
+            "boardIds": []
+          }
+        }
+      ],
+      "icon": "mdiViewDashboardOutline",
+      "categories": ["work"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag means inspiration",
+          "path": "source.filter.tagIds.any"
+        },
+        {
+          "key": "board",
+          "kind": "board",
+          "label": "Which Board",
+          "path": "steps.0.config.boardIds"
+        }
+      ]
     }
   ],
   "methods": [
@@ -1504,6 +1905,212 @@
       "description": "Move the photo or video to the Trash. It is never deleted for good, and you can restore it from the Trash",
       "types": ["AssetV1"],
       "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "assetShare",
+      "title": "Share with",
+      "description": "Share the photo or video with people who have an account here. Locked and hidden items are never shared",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "userIds": {
+            "title": "People",
+            "description": "Who to share it with",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "UserId"
+            }
+          }
+        },
+        "required": ["userIds"]
+      }
+    },
+    {
+      "name": "assetAddToSpaces",
+      "title": "Add to shared space",
+      "description": "Add the photo or video to shared spaces you are in",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "spaceIds": {
+            "title": "Shared spaces",
+            "description": "The spaces to add it to",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "SpaceId"
+            }
+          }
+        },
+        "required": ["spaceIds"]
+      }
+    },
+    {
+      "name": "notifyMe",
+      "title": "Notify me",
+      "description": "Send yourself a notification in Frameleaf. At most one an hour for each automation",
+      "types": ["AssetV1", "EventV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "description": "What the notification says",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "description": "More detail, if you want it",
+            "type": "string"
+          }
+        },
+        "required": ["title"]
+      }
+    },
+    {
+      "name": "emailMe",
+      "title": "Email me",
+      "description": "Send yourself an email. Needs email set up on this server. At most one an hour for each automation",
+      "types": ["AssetV1", "EventV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "title": "Subject",
+            "description": "The subject line of the email",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "description": "What the email says",
+            "type": "string"
+          }
+        },
+        "required": ["subject"]
+      }
+    },
+    {
+      "name": "assetSetLocation",
+      "title": "Set location",
+      "description": "Sets the location to a place you named, or takes the location off",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "place": {
+            "title": "Location",
+            "description": "Where to set it",
+            "type": "string",
+            "enum": ["place", "none"],
+            "enumTitles": ["A place you named", "No location"],
+            "default": "place"
+          },
+          "placeIds": {
+            "title": "Place",
+            "description": "One of the places you named in Settings",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "PlaceId"
+            },
+            "maxItems": 1
+          }
+        },
+        "required": ["place"]
+      }
+    },
+    {
+      "name": "assetShiftTime",
+      "title": "Fix date and time",
+      "description": "Moves the date and time by the hours and minutes you choose, for a camera clock that was wrong",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "hours": {
+            "title": "Hours",
+            "description": "Hours to move it by; below zero moves it earlier",
+            "type": "integer",
+            "minimum": -48,
+            "maximum": 48,
+            "default": 1
+          },
+          "minutes": {
+            "title": "Minutes",
+            "description": "Minutes to move it by; below zero moves it earlier",
+            "type": "integer",
+            "minimum": -59,
+            "maximum": 59,
+            "default": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "assetApplyPreset",
+      "title": "Apply editing preset",
+      "description": "Applies one of your editing presets on top of the photo’s current edit. Videos are left as they are",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "presetIds": {
+            "title": "Preset",
+            "description": "One of the presets you saved in the editor",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "PresetId"
+            },
+            "maxItems": 1
+          }
+        },
+        "required": ["presetIds"]
+      }
+    },
+    {
+      "name": "assetAddToBoards",
+      "title": "Add to Board",
+      "description": "Adds the photo or video to Boards you choose",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "boardIds": {
+            "title": "Boards",
+            "description": "The Boards to add it to",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "BoardId"
+            }
+          }
+        },
+        "required": ["boardIds"]
+      }
+    },
+    {
+      "name": "backUpToCloud",
+      "title": "Back up to Cloud now",
+      "description": "Starts a Cloud Backup run straight away instead of waiting for the next one. For administrators with Cloud Backup",
+      "types": ["AssetV1", "EventV1"],
+      "hostFunctions": true,
+      "uiHints": ["NeedsCloudBackup"],
       "schema": {
         "type": "object",
         "properties": {}

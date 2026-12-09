@@ -16,7 +16,7 @@ const run = (method, config, asset = {}) => {
   const Host = {
     inputString: () =>
       JSON.stringify({
-        workflow: { authToken: 'fixture' },
+        workflow: { id: 'w1', authToken: 'fixture' },
         config,
         data: { asset: { id: 'a1', tags: [], deletedAt: null, exifInfo: {}, ...asset } },
       }),
@@ -93,4 +93,47 @@ test('stack hands the photo and the settings to the server', () => {
 test('trash moves the photo to the Trash, once', () => {
   assert.deepEqual(run('assetTrash', {}).calls, [['trashAssets', ['a1']]]);
   assert.deepEqual(run('assetTrash', {}, { deletedAt: '2026-01-01' }).calls, []);
+});
+
+test('share and add to space call the host once with every person or space (FL-1972)', () => {
+  assert.deepEqual(run('assetShare', { userIds: ['u1', 'u2'] }).calls, [['shareAssets', ['a1'], ['u1', 'u2']]]);
+  assert.deepEqual(run('assetShare', { userIds: [] }).calls, []);
+  assert.deepEqual(run('assetAddToSpaces', { spaceIds: ['s1'] }).calls, [
+    ['addAssetsToAlbums', { albumIds: ['s1'], assetIds: ['a1'] }],
+  ]);
+});
+
+test('notify me and email me name the automation so the server can limit them (FL-1972)', () => {
+  assert.deepEqual(run('notifyMe', { title: 'New', message: 'Look' }).calls, [
+    ['notifyOwner', { workflowId: 'w1', title: 'New', message: 'Look' }],
+  ]);
+  assert.deepEqual(run('emailMe', { subject: 'New', message: 'Look' }).calls, [
+    ['emailOwner', { workflowId: 'w1', title: 'New', message: 'Look' }],
+  ]);
+});
+
+test('set location sets a named place, or takes a location off only when there is one (FL-1973)', () => {
+  assert.deepEqual(run('assetSetLocation', { place: 'place', placeIds: ['p1'] }).calls, [['setAssetLocation', ['a1'], 'p1']]);
+  assert.deepEqual(run('assetSetLocation', { place: 'place', placeIds: [] }).calls, []);
+  assert.deepEqual(run('assetSetLocation', { place: 'none' }, { exifInfo: { latitude: 51, longitude: -115 } }).calls, [
+    ['setAssetLocation', ['a1'], null],
+  ]);
+  assert.deepEqual(run('assetSetLocation', { place: 'none' }).calls, []);
+});
+
+test('fix date and time moves by hours and minutes from the time it read (FL-1973)', () => {
+  const when = '2026-07-01T10:00:00.000Z';
+  assert.deepEqual(run('assetShiftTime', { hours: -1, minutes: 30 }, { exifInfo: { dateTimeOriginal: when } }).calls, [
+    ['shiftAssetTime', [{ id: 'a1', from: when }], -30],
+  ]);
+  assert.deepEqual(run('assetShiftTime', { hours: 0, minutes: 0 }, { exifInfo: { dateTimeOriginal: when } }).calls, []);
+});
+
+test('apply preset develops photos only; add to Board adds to each Board; back up starts a run (FL-1973)', () => {
+  assert.deepEqual(run('assetApplyPreset', { presetIds: ['x'] }, { type: 'IMAGE' }).calls, [['applyPreset', 'a1', 'x']]);
+  assert.deepEqual(run('assetApplyPreset', { presetIds: ['x'] }, { type: 'VIDEO' }).calls, []);
+  assert.deepEqual(run('assetAddToBoards', { boardIds: ['b1'] }).calls, [
+    ['addAssetsToAlbums', { albumIds: ['b1'], assetIds: ['a1'] }],
+  ]);
+  assert.deepEqual(run('backUpToCloud', {}).calls, [['backUpToCloud']]);
 });

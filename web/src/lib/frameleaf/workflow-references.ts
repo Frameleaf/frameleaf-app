@@ -1,16 +1,33 @@
-import { getAllAlbums, getTagById, searchTags } from '@frameleaf/sdk';
+import {
+  getAllAlbums,
+  getDevelopPresets,
+  getTagById,
+  getUserPlaces,
+  LibraryViewScope,
+  searchTags,
+  searchUsers,
+} from '@frameleaf/sdk';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
 /** The kinds of identifiers a workflow parameter can pick from (its schema's `uiHint.type`). */
-export type WorkflowReferenceKind = 'TagId' | 'AlbumId';
+export type WorkflowReferenceKind = 'TagId' | 'AlbumId' | 'UserId' | 'SpaceId' | 'PlaceId' | 'PresetId' | 'BoardId';
 export type WorkflowReference = { id: string; label: string };
 
 /** How many matches a picker shows for what was typed. */
 export const WORKFLOW_REFERENCE_RESULTS = 20;
 
+const REFERENCE_KINDS: readonly unknown[] = [
+  'TagId',
+  'AlbumId',
+  'UserId',
+  'SpaceId',
+  'PlaceId',
+  'PresetId',
+  'BoardId',
+] satisfies WorkflowReferenceKind[];
 export const isWorkflowReferenceKind = (value: unknown): value is WorkflowReferenceKind =>
-  value === 'TagId' || value === 'AlbumId';
+  REFERENCE_KINDS.includes(value);
 
 // Names already read on this page, so a saved workflow's choices are resolved once. They are kept per
 // account: a lookup is filed under the account that started it, so a response that lands after a
@@ -66,11 +83,50 @@ export const searchWorkflowReferences = async (
       tags.map((tag) => ({ id: tag.id, label: tag.value })),
     );
   }
-  const albums = await getAllAlbums({ search, take: WORKFLOW_REFERENCE_RESULTS }, { signal });
+  if (kind === 'UserId') {
+    // FL-1972: the people this account can share with, never itself
+    const needle = search?.toLowerCase();
+    const users = await searchUsers({}, { signal });
+    const self = from.owner;
+    return remember(
+      from,
+      kind,
+      users
+        .filter((user) => user.id !== self && (!needle || user.name.toLowerCase().includes(needle)))
+        .slice(0, WORKFLOW_REFERENCE_RESULTS)
+        .map((user) => ({ id: user.id, label: user.name })),
+    );
+  }
+  if (kind === 'PlaceId' || kind === 'PresetId') {
+    // FL-1973: a person has a handful of named places and presets, read whole and matched here
+    const needle = search?.toLowerCase();
+    const items =
+      kind === 'PlaceId'
+        ? (await getUserPlaces({ signal })).map((place) => ({ id: place.id, label: place.name }))
+        : (await getDevelopPresets({ signal })).map((preset) => ({ id: preset.id, label: preset.name }));
+    return remember(
+      from,
+      kind,
+      items.filter((item) => !needle || item.label.toLowerCase().includes(needle)).slice(0, WORKFLOW_REFERENCE_RESULTS),
+    );
+  }
+  // a shared space is an album of the kind "space", and a Board an album kept in Boards; the album
+  // picker still lists every album
+  const albums = await getAllAlbums(
+    {
+      search,
+      take: kind === 'SpaceId' ? 100 : WORKFLOW_REFERENCE_RESULTS,
+      ...(kind === 'BoardId' && { libraryScope: LibraryViewScope.Design }),
+    },
+    { signal },
+  );
   return remember(
     from,
     kind,
-    albums.map((album) => ({ id: album.id, label: album.albumName })),
+    albums
+      .filter((album) => kind !== 'SpaceId' || album.kind === 'space')
+      .slice(0, WORKFLOW_REFERENCE_RESULTS)
+      .map((album) => ({ id: album.id, label: album.albumName })),
   );
 };
 
@@ -84,13 +140,29 @@ export const resolveWorkflowReferences = async (
   await Promise.all(
     unknown.map(async (id) => {
       try {
-        if (kind === 'TagId') {
-          const tag = await getTagById({ id });
-          remember(from, kind, [{ id: tag.id, label: tag.value }]);
-        } else {
-          const [album] = await getAllAlbums({ id });
-          if (album) {
-            remember(from, kind, [{ id: album.id, label: album.albumName }]);
+        switch (kind) {
+          case 'TagId': {
+            const tag = await getTagById({ id });
+            remember(from, kind, [{ id: tag.id, label: tag.value }]);
+            break;
+          }
+          case 'PlaceId':
+          case 'PresetId': {
+            await searchWorkflowReferences(kind, '');
+            break;
+          }
+          case 'UserId': {
+            const user = (await searchUsers({})).find((candidate) => candidate.id === id);
+            if (user) {
+              remember(from, kind, [{ id: user.id, label: user.name }]);
+            }
+            break;
+          }
+          default: {
+            const [album] = await getAllAlbums({ id });
+            if (album) {
+              remember(from, kind, [{ id: album.id, label: album.albumName }]);
+            }
           }
         }
       } catch {
