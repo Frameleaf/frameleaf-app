@@ -208,11 +208,15 @@ const SUMMARY_ABANDONED_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 /** Debounce window for queuing merge-candidate refreshes after concurrent face recognition commits. */
 const MERGE_CANDIDATES_DEBOUNCE_MS = 30_000;
 const MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS = 1000;
+const MERGE_CANDIDATES_RETRY_DELAYS_MS = [2000, 5000, 15_000] as const;
 
 @Injectable()
 export class PersonService extends BaseService {
   /** Per-owner timestamp of the last debounced merge-candidates enqueue from facial recognition. */
   private readonly mergeCandidatesQueuedAt = new Map<string, number>();
+  /** Bounded pending retry timers for failed post-commit merge-candidate enqueues, keyed by ownerId. */
+  private readonly mergeCandidatesRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private shuttingDown = false;
 
   /** FL-455: photos whose face detection is routed to Frameleaf Cloud wait here for a batch. */
   private readonly cloudLibraryQueue = new CloudLibraryQueueWriter(
@@ -222,6 +226,11 @@ export class PersonService extends BaseService {
 
   @OnEvent({ name: 'AppShutdown' })
   async onShutdownFlushCloudLibraryQueue() {
+    this.shuttingDown = true;
+    for (const timer of this.mergeCandidatesRetryTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.mergeCandidatesRetryTimers.clear();
     try {
       await this.cloudLibraryQueue.flush();
     } catch (error) {
@@ -689,6 +698,63 @@ export class PersonService extends BaseService {
     ]);
   }
 
+  private recordMergeCandidatesQueued(ownerId: string, now: number) {
+    if (
+      this.mergeCandidatesQueuedAt.size >= MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS &&
+      !this.mergeCandidatesQueuedAt.has(ownerId)
+    ) {
+      const oldest = this.mergeCandidatesQueuedAt.keys().next().value;
+      if (oldest !== undefined) {
+        this.mergeCandidatesQueuedAt.delete(oldest);
+      }
+    }
+    this.mergeCandidatesQueuedAt.delete(ownerId);
+    this.mergeCandidatesQueuedAt.set(ownerId, now);
+  }
+
+  private clearMergeCandidatesRetry(ownerId: string) {
+    const existing = this.mergeCandidatesRetryTimers.get(ownerId);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      this.mergeCandidatesRetryTimers.delete(ownerId);
+    }
+  }
+
+  private scheduleMergeCandidatesRetry(ownerId: string, attempt = 0) {
+    if (this.shuttingDown || attempt >= MERGE_CANDIDATES_RETRY_DELAYS_MS.length) {
+      return;
+    }
+    if (
+      this.mergeCandidatesRetryTimers.has(ownerId) ||
+      this.mergeCandidatesRetryTimers.size >= MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.mergeCandidatesRetryTimers.delete(ownerId);
+      if (this.shuttingDown) {
+        return;
+      }
+      const now = Date.now();
+      const last = this.mergeCandidatesQueuedAt.get(ownerId);
+      if (last !== undefined && now - last < MERGE_CANDIDATES_DEBOUNCE_MS) {
+        return;
+      }
+      void this.queueMergeCandidates(ownerId)
+        .then(() => {
+          this.recordMergeCandidatesQueued(ownerId, Date.now());
+        })
+        .catch((error) => {
+          this.logger.warn(
+            `Retry ${attempt + 1}/${MERGE_CANDIDATES_RETRY_DELAYS_MS.length} failed to queue merge candidates for ${ownerId}: ${error}`,
+          );
+          this.scheduleMergeCandidatesRetry(ownerId, attempt + 1);
+        });
+    }, MERGE_CANDIDATES_RETRY_DELAYS_MS[attempt]);
+    timer.unref?.();
+    this.mergeCandidatesRetryTimers.set(ownerId, timer);
+  }
+
   private scheduleMergeCandidatesAfterCommit(ownerId: string) {
     return afterJobCommit(async () => {
       const now = Date.now();
@@ -696,18 +762,13 @@ export class PersonService extends BaseService {
       if (last !== undefined && now - last < MERGE_CANDIDATES_DEBOUNCE_MS) {
         return;
       }
-      if (this.mergeCandidatesQueuedAt.size >= MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS) {
-        const oldest = this.mergeCandidatesQueuedAt.keys().next().value;
-        if (oldest !== undefined) {
-          this.mergeCandidatesQueuedAt.delete(oldest);
-        }
-      }
-      this.mergeCandidatesQueuedAt.delete(ownerId);
-      this.mergeCandidatesQueuedAt.set(ownerId, now);
+      this.recordMergeCandidatesQueued(ownerId, now);
       try {
         await this.queueMergeCandidates(ownerId);
+        this.clearMergeCandidatesRetry(ownerId);
       } catch (error) {
         this.mergeCandidatesQueuedAt.delete(ownerId);
+        this.scheduleMergeCandidatesRetry(ownerId, 0);
         throw error;
       }
     });

@@ -514,21 +514,29 @@ export class CloudBackupIndexRepository {
     if (paths.length === 0) {
       return new Set();
     }
+    const excluded = new Set(except);
     const wanted = [...new Set(paths)];
-    const rows = await this.db
-      .selectFrom('asset')
-      .select('originalPath as path')
-      .where('originalPath', '=', sql<string>`any(${wanted}::text[])`)
-      .where('id', '!=', sql<string>`all(${except}::uuid[])`)
-      .union(
-        this.db
-          .selectFrom('asset_file')
-          .select('path')
-          .where('path', '=', sql<string>`any(${wanted}::text[])`)
-          .where('assetId', '!=', sql<string>`all(${except}::uuid[])`),
-      )
-      .execute();
-    return new Set(rows.map(({ path }) => path));
+    const taken = new Set<string>();
+    for (let at = 0; at < wanted.length; at += 5000) {
+      const slice = wanted.slice(at, at + 5000);
+      const rows = await this.db
+        .selectFrom('asset')
+        .select(['originalPath as path', 'id as assetId'])
+        .where('originalPath', '=', sql<string>`any(${slice}::text[])`)
+        .union(
+          this.db
+            .selectFrom('asset_file')
+            .select(['path', 'assetId'])
+            .where('path', '=', sql<string>`any(${slice}::text[])`),
+        )
+        .execute();
+      for (const row of rows) {
+        if (!excluded.has(row.assetId)) {
+          taken.add(row.path);
+        }
+      }
+    }
+    return taken;
   }
   /** Presence and caller privacy from one snapshot, including non-active rows that cannot be treated as absent. */
   async getOwnerHistoryState(auth: AuthDto, assetIds: string[]): Promise<Map<string, OwnerBackupState>> {

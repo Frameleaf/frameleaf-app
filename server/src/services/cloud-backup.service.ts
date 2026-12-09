@@ -3659,7 +3659,8 @@ export class CloudBackupService {
         if (batchPaths.length === 0) {
           continue;
         }
-        for (const takenPath of await this.index.getTakenPaths(batchPaths, batch)) {
+        // Pass the full missing set so a selected asset in another batch never marks this batch's path as taken.
+        for (const takenPath of await this.index.getTakenPaths(batchPaths, missing)) {
           taken.add(takenPath);
         }
       }

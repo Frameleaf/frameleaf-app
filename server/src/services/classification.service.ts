@@ -80,21 +80,8 @@ const validateArchiveFilter = (archive: boolean, criteria: CriteriaInput) => {
  * A rule only ever reads and changes its owner's own, unlocked media, and writes only to the owner's
  * own album, rule-owned tag and (with explicit consent) archive state. It never grants access.
  */
-const ENABLED_RULES_CHECK_TTL_MS = 5000;
-
 @Injectable()
 export class ClassificationService extends BaseService {
-  private enabledRulesCheckCache?: { value: boolean; expiresAt: number };
-
-  private async hasAnyEnabledRules(): Promise<boolean> {
-    const now = Date.now();
-    if (this.enabledRulesCheckCache && this.enabledRulesCheckCache.expiresAt > now) {
-      return this.enabledRulesCheckCache.value;
-    }
-    const value = await this.classificationRepository.hasEnabledRules();
-    this.enabledRulesCheckCache = { value, expiresAt: now + ENABLED_RULES_CHECK_TTL_MS };
-    return value;
-  }
   private _albumService: AlbumService | undefined;
 
   private get albumService(): AlbumService {
@@ -163,7 +150,6 @@ export class ClassificationService extends BaseService {
         archive: dto.archive,
         archiveConsentAt: dto.archive ? new Date().toISOString() : null,
       });
-      this.enabledRulesCheckCache = undefined;
       return this.present(await this.requireRule(auth, rule.id));
     } catch (error) {
       await this.albumRepository.deleteFailedClassificationAlbum(album.id, auth.user.id);
@@ -222,7 +208,6 @@ export class ClassificationService extends BaseService {
       archive,
       archiveConsentAt: archive ? (turningArchiveOn ? new Date().toISOString() : rule.archiveConsentAt) : null,
     });
-    this.enabledRulesCheckCache = undefined;
 
     if (tagId !== rule.tagId) {
       // What the old tag holds stays where it is; the rule no longer answers for it, so it can never
@@ -237,7 +222,6 @@ export class ClassificationService extends BaseService {
   async deleteRule(auth: AuthDto, id: string): Promise<void> {
     await this.requireRule(auth, id);
     await this.classificationRepository.deleteRule(id);
-    this.enabledRulesCheckCache = undefined;
   }
 
   /**
@@ -433,7 +417,7 @@ export class ClassificationService extends BaseService {
   @OnEvent({ name: 'JobSuccess', workers: [FrameleafWorker.Microservices] })
   async onPalettePublished({ job, response }: ArgOf<'JobSuccess'>) {
     if (job.name !== JobName.AssetPaletteExtract || response !== JobStatus.Success) return;
-    if (!(await this.hasAnyEnabledRules())) return;
+    if (!(await this.classificationRepository.hasEnabledRules())) return;
     const asset = await this.assetRepository.getById(job.data.id);
     // Only colour rules can change their answer once a palette is ready.
     if (asset)

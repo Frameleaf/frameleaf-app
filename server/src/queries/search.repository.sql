@@ -487,7 +487,7 @@ set
 set
   local hnsw.iterative_scan = relaxed_order
 with
-  "cte" as (
+  "cte" as materialized (
     select
       "asset_face"."id",
       "asset_face"."personGroupId",
@@ -518,6 +518,8 @@ from
   "cte"
 where
   "cte"."distance" <= $6
+order by
+  cte.distance + 0
 commit
 
 -- SearchRepository.searchPlaces

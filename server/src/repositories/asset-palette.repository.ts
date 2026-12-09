@@ -173,19 +173,28 @@ export class AssetPaletteRepository {
     const byId = new Map(items.map((item) => [item.id, item]));
     const sortedIds = byId.keys().toArray().toSorted();
     return this.db.transaction().execute(async (tx) => {
-      const revision = assetPaletteRevision();
+      // Lock the candidate assets first, then read source revisions in a fresh READ COMMITTED snapshot
+      // matching publish() so concurrent edits cannot be overwritten with pending state.
       const locked = await tx
         .selectFrom('asset')
-        .select(['asset.id', revision.as('sourceRevision')])
+        .select('asset.id')
         .where('asset.id', '=', sql<string>`any(${sortedIds}::uuid[])`)
+        .orderBy('asset.id')
+        .forUpdate()
+        .execute();
+      if (locked.length === 0) return [];
+      const lockedIds = locked.map(({ id }) => id);
+      const revision = assetPaletteRevision();
+      const current = await tx
+        .selectFrom('asset')
+        .select(['asset.id', revision.as('sourceRevision')])
+        .where('asset.id', '=', sql<string>`any(${lockedIds}::uuid[])`)
         .where('asset.deletedAt', 'is', null)
         .where('asset.isOffline', '=', false)
         .where('asset.visibility', '!=', AssetVisibility.Hidden)
         .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
-        .orderBy('asset.id')
-        .forUpdate()
         .execute();
-      const matched = locked.filter(({ id, sourceRevision }) => byId.get(id)?.sourceRevision === sourceRevision);
+      const matched = current.filter(({ id, sourceRevision }) => byId.get(id)?.sourceRevision === sourceRevision);
       if (matched.length === 0) return [];
       const now = new Date();
       const rows = matched.map(({ id }) => {

@@ -953,6 +953,24 @@ describe(MediaHealthService.name, () => {
       expect(scanAsset).toHaveBeenCalledWith(assets[0], 'm', 'c', expect.objectContaining({ checksumScan: true }));
     });
 
+    it('flushes buffered healthy resolutions in finally when a later asset on the page throws', async () => {
+      const assets = ['a-1', 'a-2'].map((id) => ({ id, originalPath: `/data/${id}.jpg` }));
+      vi.mocked(mediaHealthRepository.getAssetPage).mockResolvedValue(assets as never);
+      vi.spyOn(sut as unknown as { scanAsset: (...args: any[]) => Promise<string> }, 'scanAsset')
+        .mockImplementationOnce((asset: any, _m: any, _c: any, opts: any) => {
+          opts.resolveBuffers.missingAndCorrupt.push(asset);
+          return Promise.resolve('healthy');
+        })
+        .mockRejectedValueOnce(new Error('lock timeout'));
+      const snapshot = { mode: 'scan' as const, userId: 'user-id', missingRunId: 'm', corruptRunId: 'c' };
+
+      await expect(sut.scanPage(snapshot, 'a-0', 25)).rejects.toThrow('lock timeout');
+      expect(mediaHealthRepository.markResolvedForAssets).toHaveBeenCalledExactlyOnceWith(
+        [MediaHealthCategory.Missing, MediaHealthCategory.Corrupt],
+        [assets[0]],
+      );
+    });
+
     it('keeps a paused run open and closes a finished one', async () => {
       const snapshot = { mode: 'scan' as const, userId: 'user-id', missingRunId: 'm', corruptRunId: 'c' };
 

@@ -4248,23 +4248,38 @@ export class MediaHealthService {
     const verified = await this.mediaHealthRepository.getRecentlyVerified(assets.map(({ id }) => id));
     const existsByIndex = await this.checkFilesExistBounded(assets, 16);
     const resolveBuffers = this.createResolveBuffers();
-    for (const [index, asset] of assets.entries()) {
-      const onlyLookFor =
-        verified.has(asset.id) || (damageChecked && !!changedSince && new Date(asset.updatedAt) <= changedSince);
-      const found = await this.scanAsset(asset, snapshot.missingRunId, onlyLookFor ? null : snapshot.corruptRunId, {
-        checksumScan,
-        sourceExists: existsByIndex[index],
-        resolveBuffers,
-      });
-      page.checked++;
-      page.lastId = asset.id;
-      if (found === 'missing') {
-        page.missing++;
-      } else if (found === 'corrupt') {
-        page.corrupt++;
+    let scanError: unknown;
+    try {
+      for (const [index, asset] of assets.entries()) {
+        const onlyLookFor =
+          verified.has(asset.id) || (damageChecked && !!changedSince && new Date(asset.updatedAt) <= changedSince);
+        const found = await this.scanAsset(asset, snapshot.missingRunId, onlyLookFor ? null : snapshot.corruptRunId, {
+          checksumScan,
+          sourceExists: existsByIndex[index],
+          resolveBuffers,
+        });
+        page.checked++;
+        page.lastId = asset.id;
+        if (found === 'missing') {
+          page.missing++;
+        } else if (found === 'corrupt') {
+          page.corrupt++;
+        }
+      }
+    } catch (error) {
+      scanError = error;
+      throw error;
+    } finally {
+      if (scanError !== undefined) {
+        await this.flushResolveBuffers(resolveBuffers).catch((flushError) => {
+          this.logger.warn(
+            `Failed to flush buffered media health resolutions after scan error: ${getErrorMessage(flushError)}`,
+          );
+        });
+      } else {
+        await this.flushResolveBuffers(resolveBuffers);
       }
     }
-    await this.flushResolveBuffers(resolveBuffers);
     return page;
   }
 
@@ -4837,33 +4852,48 @@ export class MediaHealthService {
         if (batch.length === 0) return;
         const pageAssets = batch.splice(0);
         const existsByIndex = await this.checkFilesExistBounded(pageAssets, 16);
-        for (const [index, asset] of pageAssets.entries()) {
-          checkedAssets++;
-          const found = await this.scanAsset(asset, missingRunId, corruptRunId, {
-            checksumScan,
-            sourceExists: existsByIndex[index],
-            resolveBuffers,
-          });
-          switch (found) {
-            case 'missing': {
-              missingFoundAssets++;
-              break;
-            }
-            case 'corrupt': {
-              corruptFoundAssets++;
-              break;
-            }
-            case 'encrypted': {
-              encryptedAssets++;
-              break;
-            }
-            case 'healthy':
-            case 'busy': {
-              break;
+        let batchError: unknown;
+        try {
+          for (const [index, asset] of pageAssets.entries()) {
+            checkedAssets++;
+            const found = await this.scanAsset(asset, missingRunId, corruptRunId, {
+              checksumScan,
+              sourceExists: existsByIndex[index],
+              resolveBuffers,
+            });
+            switch (found) {
+              case 'missing': {
+                missingFoundAssets++;
+                break;
+              }
+              case 'corrupt': {
+                corruptFoundAssets++;
+                break;
+              }
+              case 'encrypted': {
+                encryptedAssets++;
+                break;
+              }
+              case 'healthy':
+              case 'busy': {
+                break;
+              }
             }
           }
+        } catch (error) {
+          batchError = error;
+          throw error;
+        } finally {
+          if (batchError !== undefined) {
+            await this.flushResolveBuffers(resolveBuffers).catch((flushError) => {
+              this.logger.warn(
+                `Failed to flush buffered media health resolutions after scan error: ${getErrorMessage(flushError)}`,
+              );
+            });
+          } else {
+            await this.flushResolveBuffers(resolveBuffers);
+          }
         }
-        await this.flushResolveBuffers(resolveBuffers);
       };
       for await (const asset of this.mediaHealthRepository.streamAssets({
         assetIds: job.assetIds,

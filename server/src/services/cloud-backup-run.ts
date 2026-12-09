@@ -423,7 +423,8 @@ export class CloudBackupRunner {
             previous.set(file.objectKey!, file);
           }
           for (const asset of Object.values(catalog.assets)) {
-            if (asset.checksum || asset.fileCreatedAt === undefined) {
+            const hasOriginal = asset.files.some((file) => file.role === 'original');
+            if (asset.checksum || asset.fileCreatedAt === undefined || !hasOriginal) {
               for (const file of asset.files) {
                 if (file.objectKey) {
                   previousSealed.add(file.objectKey);

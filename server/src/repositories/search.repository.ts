@@ -667,43 +667,49 @@ export class SearchRepository {
 
     return this.db.transaction().execute(async (trx) => {
       await sql`set local hnsw.ef_search = 100`.execute(trx);
+      // keeps reading the index until enough matches pass the filters; candidates are materialized and
+      // re-sorted by exact distance below so relaxed_order never returns faces out of distance order
       await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
       return await trx
-        .with('cte', (qb) =>
-          qb
-            .selectFrom('asset_face')
-            .innerJoin('asset', 'asset.id', 'asset_face.assetId')
-            .innerJoin('face_search', 'face_search.faceId', 'asset_face.id')
-            .select([
-              'asset_face.id',
-              'asset_face.personGroupId',
-              sql<number>`face_search.embedding <=> ${embedding}`.as('distance'),
-            ])
-            .where('asset.ownerId', 'in', (eb) =>
-              eb.selectFrom('user').select('user.id').where('user.clusterGroupId', '=', clusterGroupId),
-            )
-            .where('asset.deletedAt', 'is', null)
-            .where(libraryScopePredicate(LibraryScope.Personal))
-            .$if(!!hasPerson, (qb) => qb.where('asset_face.personGroupId', 'is not', null))
-            .$if(!!minBirthDate, (qb) =>
-              qb.where((eb) =>
-                eb.not(
-                  eb.exists(
-                    eb
-                      .selectFrom('person')
-                      .select('person.personGroupId')
-                      .whereRef('person.personGroupId', '=', 'asset_face.personGroupId')
-                      .where('person.birthDate', '>', minBirthDate!),
+        .with(
+          (cte) => cte('cte').materialized(),
+          (qb) =>
+            qb
+              .selectFrom('asset_face')
+              .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+              .innerJoin('face_search', 'face_search.faceId', 'asset_face.id')
+              .select([
+                'asset_face.id',
+                'asset_face.personGroupId',
+                sql<number>`face_search.embedding <=> ${embedding}`.as('distance'),
+              ])
+              .where('asset.ownerId', 'in', (eb) =>
+                eb.selectFrom('user').select('user.id').where('user.clusterGroupId', '=', clusterGroupId),
+              )
+              .where('asset.deletedAt', 'is', null)
+              .where(libraryScopePredicate(LibraryScope.Personal))
+              .$if(!!hasPerson, (qb) => qb.where('asset_face.personGroupId', 'is not', null))
+              .$if(!!minBirthDate, (qb) =>
+                qb.where((eb) =>
+                  eb.not(
+                    eb.exists(
+                      eb
+                        .selectFrom('person')
+                        .select('person.personGroupId')
+                        .whereRef('person.personGroupId', '=', 'asset_face.personGroupId')
+                        .where('person.birthDate', '>', minBirthDate!),
+                    ),
                   ),
                 ),
-              ),
-            )
-            .orderBy('distance')
-            .limit(numResults),
+              )
+              .orderBy('distance')
+              .limit(numResults),
         )
         .selectFrom('cte')
         .selectAll()
         .where('cte.distance', '<=', maxDistance)
+        // `+ 0` prevents PostgreSQL 17+ from eliding the outer sort against the relaxed_order index scan.
+        .orderBy(sql`cte.distance + 0`)
         .execute();
     });
   }

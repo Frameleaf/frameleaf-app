@@ -298,14 +298,17 @@ export class AuthService extends BaseService {
     string,
     { suppression: ReturnType<typeof getPreferences>['privacy']['suppression']; expiresAt: number }
   >();
+  private suppressionCacheGeneration = 0;
 
   @OnEvent({ name: 'LockedRulesChanged', server: true })
   onLockedRulesChanged({ userId }: ArgOf<'LockedRulesChanged'>) {
+    this.suppressionCacheGeneration++;
     this.suppressionCache.delete(userId);
   }
 
   @OnEvent({ name: 'UserDelete', server: true })
   onUserDeleteInvalidateSuppression({ id }: ArgOf<'UserDelete'>) {
+    this.suppressionCacheGeneration++;
     this.suppressionCache.delete(id);
   }
   @Inject(SignInSecurityService)
@@ -1540,16 +1543,19 @@ export class AuthService extends BaseService {
       this.suppressionCache.set(userId, cached);
       return cached.suppression;
     }
+    const generation = this.suppressionCacheGeneration;
     const metadata = (await this.userRepository.getMetadata(userId)) ?? [];
     const suppression = getPreferences(metadata).privacy.suppression;
-    if (this.suppressionCache.size >= SUPPRESSION_CACHE_MAX_SIZE) {
-      const oldest = this.suppressionCache.keys().next().value;
-      if (oldest !== undefined) {
-        this.suppressionCache.delete(oldest);
+    if (this.suppressionCacheGeneration === generation) {
+      if (this.suppressionCache.size >= SUPPRESSION_CACHE_MAX_SIZE && !this.suppressionCache.has(userId)) {
+        const oldest = this.suppressionCache.keys().next().value;
+        if (oldest !== undefined) {
+          this.suppressionCache.delete(oldest);
+        }
       }
+      this.suppressionCache.delete(userId);
+      this.suppressionCache.set(userId, { suppression, expiresAt: Date.now() + SUPPRESSION_CACHE_TTL_MS });
     }
-    this.suppressionCache.delete(userId);
-    this.suppressionCache.set(userId, { suppression, expiresAt: now + SUPPRESSION_CACHE_TTL_MS });
     return suppression;
   }
 
