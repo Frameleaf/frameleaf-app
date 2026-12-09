@@ -201,3 +201,18 @@ def test_eye_scores_without_the_landmark_model_are_unavailable(deployed_app: Any
         data={"boxes": "[[130, 110, 320, 370]]"},
     )
     assert response.status_code == 503
+
+
+def test_eye_scores_caches_landmarker_in_model_cache(deployed_app: Any, mocker: MockerFixture) -> None:
+    from frameleaf_ml import main
+    from frameleaf_ml.models.facial_recognition.landmarks import LANDMARK_REPO
+
+    points = points_for([open_eye(170, 230, 16), open_eye(255, 225, 16)])
+    mocker.patch.object(FaceLandmarker, "predict", return_value=points[None])
+    response = deployed_app.post(
+        "/face-eye-scores",
+        files={"image": ("face.png", png(face_image(255)), "image/png")},
+        data={"boxes": "[[130, 110, 320, 370]]"},
+    )
+    assert response.status_code == 200
+    assert any(key[0] == LANDMARK_REPO for key in main.model_cache.cache._cache)

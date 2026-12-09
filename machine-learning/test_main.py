@@ -2789,6 +2789,7 @@ class TestRequestState:
         release = mocker.patch("frameleaf_ml.main.allocator.release")
         mocker.patch.object(main, "release", None)
         mocker.patch.object(main, "active_requests", 0)
+        mocker.patch.object(main, "requests_since_release", 0)
         first, second = main.update_state(), main.update_state()
 
         await first.__anext__()
@@ -2813,6 +2814,31 @@ class TestRequestState:
         assert timer.cancelled()
         with pytest.raises(StopAsyncIteration):
             await third.__anext__()
+        main.release.cancel()
+
+    async def test_releases_memory_periodically_during_sustained_load(self, mocker: MockerFixture) -> None:
+        from frameleaf_ml import main
+
+        release = mocker.patch("frameleaf_ml.main.allocator.release")
+        mocker.patch.object(main, "release", None)
+        mocker.patch.object(main, "active_requests", 0)
+        mocker.patch.object(main, "requests_since_release", 0)
+        mocker.patch.object(main, "ALLOCATOR_RELEASE_INTERVAL", 3)
+
+        # Keep one request active throughout so the idle timer never fires.
+        sustained = main.update_state()
+        await sustained.__anext__()
+        for expected_calls in (0, 0, 1, 1, 1, 2):
+            request = main.update_state()
+            await request.__anext__()
+            with pytest.raises(StopAsyncIteration):
+                await request.__anext__()
+            assert release.call_count == expected_calls
+            assert main.release is None
+
+        with pytest.raises(StopAsyncIteration):
+            await sustained.__anext__()
+        assert main.release is not None
         main.release.cancel()
 
 
@@ -3188,6 +3214,32 @@ def test_bearer_auth_open_when_no_token() -> None:
     # Inference path is open — no auth required, with or without a header.
     assert client.post("/predict").status_code == 200
     assert client.post("/predict", headers={"Authorization": "Bearer anything"}).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_bearer_auth_is_pure_asgi_and_passes_non_http_scopes() -> None:
+    from starlette.middleware.base import BaseHTTPMiddleware
+
+    from frameleaf_ml.main import BearerAuthMiddleware
+
+    assert not issubclass(BearerAuthMiddleware, BaseHTTPMiddleware)
+
+    seen_scopes: list[dict[str, Any]] = []
+
+    async def inner(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        seen_scopes.append(scope)
+
+    middleware = BearerAuthMiddleware(inner, expected_token="secret-token")
+
+    async def dummy_receive() -> dict[str, Any]:
+        return {}
+
+    async def dummy_send(_message: Any) -> None:
+        pass
+
+    lifespan_scope = {"type": "lifespan"}
+    await middleware(lifespan_scope, dummy_receive, dummy_send)
+    assert seen_scopes == [lifespan_scope]
 
 
 def test_refuses_a_model_this_container_cannot_run_without_loading_it(

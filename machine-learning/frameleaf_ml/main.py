@@ -29,7 +29,6 @@ from PIL import Image as PILImage
 from PIL.Image import Image
 from pydantic import BaseModel, Field, ValidationError
 from starlette.formparsers import MultiPartParser
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -38,7 +37,7 @@ from frameleaf_ml.models import assistant_planner, generative_edit, get_model_de
 from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
 from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS, get_model_source, is_custom_clip_model
-from frameleaf_ml.models.facial_recognition.landmarks import FaceLandmarker, eye_scores, grey_image
+from frameleaf_ml.models.facial_recognition.landmarks import LANDMARK_REPO, FaceLandmarker, eye_scores, grey_image
 from frameleaf_ml.models.musicgen import MusicGenModel
 from frameleaf_ml.models.subject_matte import MAX_FRAME_BYTES as SUBJECT_MATTE_MAX_FRAME_BYTES
 from frameleaf_ml.models.subject_matte import MAX_FRAMES as SUBJECT_MATTE_MAX_FRAMES
@@ -110,16 +109,27 @@ COMPLETE_INTERVAL = 600.0
 OUT_OF_MEMORY = re.compile(r"out of memory|failed to allocate|not enough memory|bad alloc", re.IGNORECASE)
 # Cut-outs run one at a time (see /subject-matte).
 subject_matte_turn = asyncio.Lock()
-# Hands the memory a burst of requests used back to the system shortly after the last one finishes.
+# Hands the memory a burst of requests used back to the system shortly after the last one finishes,
+# and periodically during sustained backfills when `active_requests` never drops to zero for 5 seconds.
+ALLOCATOR_RELEASE_INTERVAL = 500
 release: asyncio.TimerHandle | None = None
+requests_since_release = 0
+
+
+def _idle_release() -> None:
+    global release, requests_since_release
+    release = None
+    requests_since_release = 0
+    allocator.release()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-    global thread_pool, load_pool, last_called
+    global thread_pool, load_pool, last_called, requests_since_release
     # A new worker has not been called yet. A `last_called` left by an earlier lifespan in this process (each
     # test client is one) made the idle task's first poll SIGINT the process at once (FL-1733).
     last_called = None
+    requests_since_release = 0
     idle_task: asyncio.Task[None] | None = None
     source_url, source_setting = model_source()
     log.info(f"Downloading Frameleaf models from {source_url} ({source_setting}).")
@@ -247,7 +257,7 @@ async def preload_models(preload: PreloadModelData) -> None:
 
 
 async def update_state() -> AsyncGenerator[None, None]:
-    global active_requests, last_called, release
+    global active_requests, last_called, release, requests_since_release
     active_requests += 1
     last_called = time.time()
     if release is not None:
@@ -257,8 +267,12 @@ async def update_state() -> AsyncGenerator[None, None]:
         yield
     finally:
         active_requests -= 1
-        if not active_requests:
-            release = asyncio.get_running_loop().call_later(5, allocator.release)
+        requests_since_release += 1
+        if requests_since_release >= ALLOCATOR_RELEASE_INTERVAL:
+            requests_since_release = 0
+            allocator.release()
+        elif not active_requests:
+            release = asyncio.get_running_loop().call_later(5, _idle_release)
 
 
 # Longer than any Hub `owner/name` (96 characters a side) or published model name.
@@ -327,36 +341,42 @@ def _normalize_auth_path(path: str) -> str:
     return normalized
 
 
-class BearerAuthMiddleware(BaseHTTPMiddleware):
+class BearerAuthMiddleware:
     def __init__(self, app: ASGIApp, expected_token: str | None) -> None:
-        super().__init__(app)
+        self.app = app
         # Encode once so compare_digest sees bytes of consistent type.
         self._expected_bytes: bytes | None = expected_token.encode("utf-8") if expected_token else None
 
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         # No token configured -> auth disabled; serve every request. This is the
         # default for local / same-LAN deployments — upstream Immich ships the ML
         # service without authentication. A token is only present when something
         # sets FRAMELEAF_ML_AUTH_TOKEN, e.g. a LAN worker reached through a proxy,
         # whose endpoint may be exposed beyond this host and must stay authenticated.
-        if self._expected_bytes is None:
-            return await call_next(request)
+        # Non-HTTP scopes (lifespan, websocket) also pass straight through.
+        if self._expected_bytes is None or scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
         # Token configured: enforce bearer auth on everything except the health
         # endpoints, which stay open so proxy health probes keep working.
-        normalized_path = _normalize_auth_path(request.url.path)
-        if normalized_path in _AUTH_EXEMPT_PATHS:
-            return await call_next(request)
-        header = request.headers.get("authorization", "")
-        if len(header) > _MAX_AUTH_HEADER_LENGTH:
-            return JSONResponse({"message": "Unauthorized"}, status_code=401)
-        scheme, _, token = header.partition(" ")
-        if scheme.lower() != "bearer":
-            return JSONResponse({"message": "Unauthorized"}, status_code=401)
+        if _normalize_auth_path(scope["path"]) in _AUTH_EXEMPT_PATHS:
+            await self.app(scope, receive, send)
+            return
+        auth_bytes = b""
+        for name, value in scope.get("headers", ()):
+            if name == b"authorization":
+                auth_bytes = value
+                break
+        if len(auth_bytes) > _MAX_AUTH_HEADER_LENGTH:
+            await JSONResponse({"message": "Unauthorized"}, status_code=401)(scope, receive, send)
+            return
+        scheme, _, token = auth_bytes.partition(b" ")
         # Constant-time comparison to prevent the matching-prefix timing leak
         # that ``token != self._expected`` exposed. ml.md High #1.
-        if not secrets.compare_digest(token.encode("utf-8"), self._expected_bytes):
-            return JSONResponse({"message": "Unauthorized"}, status_code=401)
-        return await call_next(request)
+        if scheme.lower() != b"bearer" or not secrets.compare_digest(token, self._expected_bytes):
+            await JSONResponse({"message": "Unauthorized"}, status_code=401)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 _expected_token = read_env(os.environ, "FRAMELEAF_ML_AUTH_TOKEN").strip() or None
@@ -643,17 +663,15 @@ async def predict_bound(
     return ORJSONResponse(result)
 
 
-eye_landmarker: FaceLandmarker | None = None
 MAX_EYE_BOX_COORDINATE = 1_000_000
 
 
-def _eye_scores_for_boxes(image: bytes, boxes: list[list[float]]) -> list[dict[str, float | None]]:
-    global eye_landmarker
-    if eye_landmarker is None:
-        eye_landmarker = FaceLandmarker()
+def _eye_scores_for_boxes(
+    landmarker: FaceLandmarker, image: bytes, boxes: list[list[float]]
+) -> list[dict[str, float | None]]:
     pixels = np.asarray(decode_pil(image), dtype=np.uint8)
     array = np.asarray(boxes, dtype=np.float32).reshape(-1, 4)
-    points = eye_landmarker.predict(pixels, array)
+    points = landmarker.predict(pixels, array)
     grey = grey_image(pixels)
     scores = [eye_scores(grey, box, face) for box, face in zip(array, points)]
     return [{"eyesOpen": open_, "eyeSharpness": sharp} for open_, sharp in scores]
@@ -680,8 +698,16 @@ async def face_eye_scores(image: bytes = File(), boxes: str = Form()) -> ORJSONR
         )
     ):
         raise HTTPException(422, "boxes must be 1 to 256 [x1, y1, x2, y2] lists")
+    landmarker = await model_cache.get(
+        LANDMARK_REPO,
+        ModelType.DETECTION,
+        ModelTask.FACIAL_RECOGNITION,
+        ttl=settings.model_ttl,
+        factory=FaceLandmarker,
+    )
+    assert isinstance(landmarker, FaceLandmarker)
     try:
-        faces = await run(_eye_scores_for_boxes, image, parsed)
+        faces = await run(_eye_scores_for_boxes, landmarker, image, parsed)
     except ModelUnavailableError as error:
         raise HTTPException(503, str(error)) from error
     return ORJSONResponse({"faces": faces})
