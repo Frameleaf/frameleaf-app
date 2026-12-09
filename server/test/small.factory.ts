@@ -25,7 +25,14 @@ const authFactory = ({
   session?: { id?: string; hasElevatedPermission?: boolean; oauthBearerToken?: string | null };
   user?: Omit<
     Partial<UserAdmin>,
-    'createdAt' | 'updatedAt' | 'deletedAt' | 'fileCreatedAt' | 'fileModifiedAt' | 'localDateTime' | 'profileChangedAt'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'deletedAt'
+    | 'fileCreatedAt'
+    | 'fileModifiedAt'
+    | 'localDateTime'
+    | 'profileChangedAt'
+    | 'accessEndsAt'
   >;
   sharedLink?: Partial<AuthSharedLink>;
 } = {}) => {
@@ -74,6 +81,10 @@ const authSharedLinkFactory = (sharedLink: Partial<AuthSharedLink> = {}) => {
     allowUpload,
     allowDownload,
     password,
+    // FL-887: only a link that sets them carries the upload-only options, as the auth query loads them
+    ...(sharedLink.uploadOnly !== undefined && { uploadOnly: sharedLink.uploadOnly }),
+    ...(sharedLink.askUploaderName !== undefined && { askUploaderName: sharedLink.askUploaderName }),
+    ...(sharedLink.uploadLimit !== undefined && { uploadLimit: sharedLink.uploadLimit }),
   };
 };
 
@@ -125,6 +136,9 @@ const userAdminFactory = (user: Partial<UserAdmin> = {}) => {
     quotaUsageInBytes = 0,
     status = UserStatus.Active,
     metadata = [],
+    username = null,
+    accountKind = 'standard',
+    accessEndsAt = null,
   } = user;
   return {
     id,
@@ -144,6 +158,9 @@ const userAdminFactory = (user: Partial<UserAdmin> = {}) => {
     quotaUsageInBytes,
     status,
     metadata,
+    username,
+    accountKind,
+    accessEndsAt,
   };
 };
 

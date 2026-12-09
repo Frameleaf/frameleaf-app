@@ -2231,7 +2231,7 @@ order by
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "deletedAt",
   "updateId",
@@ -2571,7 +2571,7 @@ order by
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "deletedAt",
   "updateId",

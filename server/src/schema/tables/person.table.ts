@@ -6,6 +6,7 @@ import {
   ForeignKeyColumn,
   Index,
   Table,
+  Unique,
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
@@ -30,6 +31,8 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 })
 @Check({ name: 'person_birthDate_chk', expression: `"birthDate" <= CURRENT_DATE` })
 @TimelineChangeTrigger('person_timeline_change')
+// FL-856: an account is linked to at most one of an owner's people
+@Unique({ name: 'person_ownerId_linkedUserId_uq', columns: ['ownerId', 'linkedUserId'] })
 export class PersonTable {
   @ForeignKeyColumn(() => UserTable, {
     onDelete: 'CASCADE',
@@ -80,4 +83,8 @@ export class PersonTable {
 
   @UpdateIdColumn({ index: true })
   updateId!: Generated<string>;
+
+  /** FL-856: the account on this server this person is ("This is Alex"); set only by the person's owner. */
+  @ForeignKeyColumn(() => UserTable, { onDelete: 'SET NULL', onUpdate: 'CASCADE', nullable: true })
+  linkedUserId!: string | null;
 }

@@ -82,6 +82,7 @@ import { EagleImportWorkerService } from 'src/services/eagle-import-worker.servi
 import { EagleImportService } from 'src/services/eagle-import.service.js';
 import { EnrichmentPlanService } from 'src/services/enrichment-plan.service.js';
 import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
+import { FeedService } from 'src/services/feed.service.js';
 import { FolderAlbumService } from 'src/services/folder-album.service.js';
 import { FoundFilesService } from 'src/services/found-files.service.js';
 import { FrameleafAuthService } from 'src/services/frameleaf-auth.service.js';
@@ -159,6 +160,7 @@ import { PartnerPeopleService } from 'src/services/partner-people.service.js';
 import { PartnerService } from 'src/services/partner.service.js';
 import { PasskeyService } from 'src/services/passkey.service.js';
 import { PersonCategoryService } from 'src/services/person-category.service.js';
+import { PersonLinkService } from 'src/services/person-link.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { PetRecognitionService } from 'src/services/pet-recognition.service.js';
@@ -284,6 +286,7 @@ export const services = [
   AlbumOrderService,
   AssetSourceService,
   BookmarkService,
+  FeedService,
   DevelopBatchService,
   DevelopStyleService,
   DevelopImportService,
@@ -431,6 +434,7 @@ export const services = [
   PasskeyService,
   PartnerCopyService,
   PersonCategoryService,
+  PersonLinkService,
   PersonRelationshipService,
   PersonService,
   PinnedCollectionService,

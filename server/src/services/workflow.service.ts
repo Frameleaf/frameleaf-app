@@ -22,7 +22,14 @@ import {
   mapWorkflow,
   mapWorkflowShare,
 } from 'src/dtos/workflow.dto.js';
-import { FrameleafWorker, JobName, LegacyWorkflowTriggerSchema, Permission, WorkflowRunErrorCode } from 'src/enum.js';
+import {
+  FrameleafWorker,
+  JobName,
+  LegacyWorkflowTriggerSchema,
+  Permission,
+  WorkflowRunErrorCode,
+  WorkflowTriggerSchema,
+} from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
 import { findOrFail, isSmartSearchEnabled } from 'src/utils/misc.js';
@@ -33,9 +40,11 @@ import {
   WorkflowMethodDefinition,
   definitionFromSteps,
   isKnownTrigger,
+  needsAdvanced,
   resolveDefinitionMethod,
   restoreCredentials,
   toDefinition,
+  workflowActions,
   workflowIssues,
 } from 'src/utils/workflow-definition.js';
 import { isFrameleafEventTrigger } from 'src/utils/workflow-event.js';
@@ -46,7 +55,13 @@ import {
   resolveWorkflowSource,
   workflowDefinitionHash,
 } from 'src/utils/workflow-source.js';
-import { getFrameleafEventTriggers, getWorkflowTriggers, isMethodCompatible } from 'src/utils/workflow.js';
+import {
+  asPluginKey,
+  getFrameleafEventTriggers,
+  getNewerPhotoTriggers,
+  getWorkflowTriggers,
+  isMethodCompatible,
+} from 'src/utils/workflow.js';
 
 /** FL-729: the preview checks built-in filters on at most this many matches. */
 const PREVIEW_FILTER_LIMIT = 10_000;
@@ -149,9 +164,10 @@ export class WorkflowService extends BaseService {
       at,
       auth.user.id,
     );
-    const result = definition.steps.some((step) => step.enabled && getPreviewFilter(step.method, step.config))
+    const actions = workflowActions(definition.steps);
+    const result = actions.some((step) => step.enabled && getPreviewFilter(step.method, step.config))
       ? this.previewFilters(
-          definition.steps,
+          actions,
           await this.workflowRepository.previewAssets(
             auth.user.id,
             source,
@@ -163,7 +179,7 @@ export class WorkflowService extends BaseService {
       : {
           ...(await this.workflowRepository.previewSource(auth.user.id, source, embedding, requireEnrichment)),
           partial: false,
-          steps: definition.steps.map((step) => ({
+          steps: actions.map((step) => ({
             method: step.method,
             result: step.enabled
               ? isCoreAction(step.method)
@@ -187,7 +203,7 @@ export class WorkflowService extends BaseService {
       ...suggestion,
       evaluatedAt: at.toISOString(),
       issues,
-      actions: definition.steps.filter((step) => step.enabled).map((step) => step.method),
+      actions: actions.filter((step) => step.enabled).map((step) => step.method),
     };
   }
 
@@ -349,9 +365,27 @@ export class WorkflowService extends BaseService {
 
   async discovery(auth: AuthDto): Promise<WorkflowDiscoveryResponseDto> {
     const plugins = await this.pluginRepository.search({ enabled: true });
+    // FL-1973: an action for a product this account does not have is left out, with every template using it
+    const { frameleafCloud } = await this.getConfig({ withCache: true });
+    const hasCloudBackup = auth.user.isAdmin && frameleafCloud.cloudBackup.enabled;
+    const unavailableMethods = plugins.flatMap((plugin) =>
+      plugin.methods
+        .filter((method) => !hasCloudBackup && method.uiHints?.includes('NeedsCloudBackup'))
+        .map((method) => asPluginKey({ pluginName: plugin.name, name: method.name })),
+    );
+    const all = plugins
+      .flatMap((plugin) => plugin.templates.map((template) => mapTemplate(plugin, template)))
+      .filter((template) => template.steps.every((step) => !unavailableMethods.includes(step.method)));
+    const published = (template: (typeof all)[number]) => WorkflowTriggerSchema.safeParse(template.trigger).success;
     return {
       triggers: getWorkflowTriggers(),
-      templates: plugins.flatMap((plugin) => plugin.templates.map((template) => mapTemplate(plugin, template))),
+      templates: all.filter((template) => published(template)),
+      // FL-1972: the rest, with the trigger as text; event templates only for administrators, who alone use events
+      otherTemplates: all.filter(
+        (template) => !published(template) && (auth.user.isAdmin || !isFrameleafEventTrigger(template.trigger)),
+      ),
+      photoTriggers: getNewerPhotoTriggers(),
+      unavailableMethods,
       // FL-819: administrators decide what leaves the server, so only they start workflows on events
       eventTriggers: auth.user.isAdmin ? getFrameleafEventTriggers() : [],
     };
@@ -385,8 +419,8 @@ export class WorkflowService extends BaseService {
   }
 
   async create(auth: AuthDto, dto: WorkflowCreateDto): Promise<WorkflowResponseDto> {
-    const { steps, extra, trigger, source, schedule, ...workflowDto } = dto;
-    const definition = this.parseDefinition({ trigger, extra, source, schedule, steps: steps ?? [] });
+    const { steps, tree, layout, extra, trigger, source, schedule, ...workflowDto } = dto;
+    const definition = this.parseDefinition({ trigger, extra, source, schedule, steps: steps ?? [], tree, layout });
     const methods = await this.pluginRepository.getForValidation();
     const enabled = workflowDto.enabled ?? true;
     this.assertMayUseTrigger(auth, definition);
@@ -404,13 +438,19 @@ export class WorkflowService extends BaseService {
   async update(auth: AuthDto, id: string, dto: WorkflowUpdateDto): Promise<WorkflowResponseDto> {
     await this.requireAccess({ auth, permission: Permission.WorkflowUpdate, ids: [id] });
 
-    const { steps, extra, trigger, source, schedule, ...workflowDto } = dto;
+    const { steps, tree, layout, extra, trigger, source, schedule, ...workflowDto } = dto;
     const current = await this.findOrFail(id);
     const stored = this.definitionOf(current);
     const methods = await this.pluginRepository.getForValidation();
+    // FL-1975: a list of actions alone would drop the blocks; only the tree replaces them
+    if (steps !== undefined && !tree && needsAdvanced(stored)) {
+      throw new BadRequestException('This automation uses blocks only Advanced can edit. Open it in Advanced.');
+    }
 
     const changesDefinition =
       steps !== undefined ||
+      tree !== undefined ||
+      layout !== undefined ||
       extra !== undefined ||
       trigger !== undefined ||
       source !== undefined ||
@@ -421,7 +461,9 @@ export class WorkflowService extends BaseService {
           source: source === undefined ? stored.source : source,
           schedule: schedule === undefined ? stored.schedule : schedule,
           extra: extra === undefined ? stored.extra : this.withStoredExtraCredentials(extra, stored.extra),
-          steps: steps ? this.withStoredCredentials(steps, stored) : stored.steps,
+          steps: steps ? this.withStoredCredentials(steps, stored) : [],
+          tree: tree ? this.withStoredCredentials(tree, stored) : steps ? undefined : stored.steps,
+          layout: layout === undefined ? stored.layout : layout,
         })
       : stored;
     if (changesDefinition) {
@@ -474,6 +516,7 @@ export class WorkflowService extends BaseService {
       attempt: entry.attempt ?? 0,
       errorCode: (entry.errorCode as WorkflowRunErrorCode | null) ?? undefined,
       error: entry.error ?? undefined,
+      path: entry.path ?? undefined,
       triggerDataId: entry.triggerDataId && !lockedIds.has(entry.triggerDataId) ? entry.triggerDataId : undefined,
       lastStep: entry.step
         ? {
@@ -536,7 +579,7 @@ export class WorkflowService extends BaseService {
     if (!isFrameleafEventTrigger(definition.trigger)) {
       return generated;
     }
-    for (const step of definition.steps) {
+    for (const step of workflowActions(definition.steps)) {
       const secret = step.config?.secret;
       if (
         resolveDefinitionMethod(methods, step.method)?.schema?.properties?.secret &&
@@ -611,12 +654,34 @@ export class WorkflowService extends BaseService {
   }
 
   /** An edited step without a credential keeps the stored one, when it is the same step and method. */
-  private withStoredCredentials(steps: WorkflowDefinitionInput['steps'], stored: WorkflowDefinitionDocument) {
-    const byId = new Map(stored.steps.map((step) => [step.id, step]));
+  private withStoredCredentials<T extends WorkflowDefinitionInput['steps'] | unknown[]>(
+    steps: T,
+    stored: WorkflowDefinitionDocument,
+  ): T {
+    const byId = new Map(workflowActions(stored.steps).map((step) => [step.id, step]));
     const seen = new Set<string>();
-    return steps.map((step) => {
-      const previous = step.id && !seen.has(step.id) ? byId.get(step.id) : undefined;
-      if (step.id) {
+    // FL-1975: the actions inside a block's paths keep their credentials too
+    const restore = (nodes: unknown[]): unknown[] =>
+      nodes.map((node) => {
+        if (!node || typeof node !== 'object' || Array.isArray(node)) return node;
+        const item = node as Record<string, unknown>;
+        if (typeof item.kind === 'string') {
+          return Array.isArray(item.paths)
+            ? {
+                ...item,
+                paths: item.paths.map((path) =>
+                  path && typeof path === 'object' && Array.isArray((path as { steps?: unknown }).steps)
+                    ? { ...path, steps: restore((path as { steps: unknown[] }).steps) }
+                    : path,
+                ),
+              }
+            : item;
+        }
+        return restoreStep(item as WorkflowDefinitionInput['steps'][number]);
+      });
+    const restoreStep = (step: WorkflowDefinitionInput['steps'][number]) => {
+      const previous = typeof step.id === 'string' && !seen.has(step.id) ? byId.get(step.id) : undefined;
+      if (typeof step.id === 'string') {
         seen.add(step.id);
       }
       try {
@@ -634,7 +699,8 @@ export class WorkflowService extends BaseService {
       } catch (error) {
         throw new BadRequestException((error as Error).message);
       }
-    });
+    };
+    return restore(steps) as T;
   }
 
   /** Workflow-level additional fields are returned without credentials, so a saved copy keeps the stored ones. */
@@ -671,7 +737,7 @@ export class WorkflowService extends BaseService {
     methods: WorkflowMethodDefinition[],
   ): WorkflowStepUpsert[] {
     const trigger = isKnownTrigger(definition.trigger) ? definition.trigger : undefined;
-    return definition.steps.flatMap((step, order) => {
+    return workflowActions(definition.steps).flatMap((step, order) => {
       const method = resolveDefinitionMethod(methods, step.method);
       if (!method || !trigger || !isMethodCompatible(method, trigger)) {
         return [];

@@ -115,6 +115,9 @@ class PluginManager {
           triggers: triggers.map((entry) => ({ ...entry, trigger: WorkflowTrigger[entry.trigger] })),
           templates: templates.map((entry) => ({ ...entry, trigger: WorkflowTrigger[entry.trigger] })),
           eventTriggers: [],
+          otherTemplates: [],
+          unavailableMethods: [],
+          photoTriggers: [],
         };
       }),
     ]);
@@ -122,13 +125,25 @@ class PluginManager {
       return;
     }
 
-    this.#methods = methods;
+    // FL-1973: an action for a product this account does not have (such as Cloud Backup) is never offered
+    const unavailable = new Set(discovery.unavailableMethods);
+    this.#methods = methods.filter((method) => !unavailable.has(method.key));
     for (const method of this.#methods) {
       this.#methodMap.set(method.key, method);
     }
 
-    this.#triggers = discovery.triggers;
-    this.#templates = discovery.templates;
+    // FL-1974: photo triggers newer than the published enum come apart, their trigger as text; they are
+    // offered under "When" like the rest
+    this.#triggers = [
+      ...discovery.triggers,
+      ...((discovery.photoTriggers ?? []) as unknown as WorkflowTriggerResponseDto[]),
+    ];
+    // FL-1972: templates on a Frameleaf event or a newer trigger come apart, their trigger as text; the
+    // gallery only reads it back into the automation it makes, which takes any trigger as text
+    this.#templates = [
+      ...discovery.templates,
+      ...((discovery.otherTemplates ?? []) as unknown as PluginTemplateResponseDto[]),
+    ];
     // a server from before FL-819 does not list events
     this.#eventTriggers = discovery.eventTriggers ?? [];
   }

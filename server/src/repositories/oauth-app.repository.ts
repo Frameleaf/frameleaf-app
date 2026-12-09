@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import type { Insertable, Kysely, Selectable } from 'kysely';
@@ -233,7 +234,11 @@ export class OAuthAppRepository {
             .select(columns.authUser)
             .whereRef('user.id', '=', 'oauth_grant.userId')
             .where('user.deletedAt', 'is', null)
-            .where('user.importClaimPending', '=', false),
+            .where('user.importClaimPending', '=', false)
+            // FL-814: an account whose access ended is refused everywhere
+            .where((eb) =>
+              eb.or([eb('user.accessEndsAt', 'is', null), eb('user.accessEndsAt', '>', sql<Date>`now()`)]),
+            ),
         ).as('user'),
       );
   }

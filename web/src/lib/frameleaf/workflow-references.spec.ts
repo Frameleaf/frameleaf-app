@@ -75,3 +75,45 @@ describe('workflow reference names (FL-647)', () => {
     },
   );
 });
+
+describe('people and spaces to pick (FL-1972)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearWorkflowReferenceNames();
+    signIn('me');
+  });
+
+  it('offers the people matching what was typed, never the account itself', async () => {
+    sdkMock.searchUsers.mockResolvedValue([
+      { id: 'me', name: 'Sam Me' },
+      { id: 'u1', name: 'Sam Lee' },
+      { id: 'u2', name: 'Alex' },
+    ] as never);
+    expect(await searchWorkflowReferences('UserId', 'sam')).toEqual([{ id: 'u1', label: 'Sam Lee' }]);
+  });
+
+  it('offers only shared spaces for a space', async () => {
+    sdkMock.getAllAlbums.mockResolvedValue([
+      { id: 'a1', albumName: 'Trip', kind: 'album' },
+      { id: 's1', albumName: 'Family', kind: 'space' },
+    ] as never);
+    expect(await searchWorkflowReferences('SpaceId', '')).toEqual([{ id: 's1', label: 'Family' }]);
+    expect(await searchWorkflowReferences('AlbumId', '')).toHaveLength(2);
+  });
+
+  it('offers named places and presets matching what was typed, and Boards from Boards (FL-1973)', async () => {
+    sdkMock.getUserPlaces.mockResolvedValue([
+      { id: 'p1', name: 'Home' },
+      { id: 'p2', name: 'Cabin' },
+    ] as never);
+    sdkMock.getDevelopPresets.mockResolvedValue([{ id: 'r1', name: 'Warm film' }] as never);
+    sdkMock.getAllAlbums.mockResolvedValue([{ id: 'b1', albumName: 'Inspiration', kind: 'album' }] as never);
+    expect(await searchWorkflowReferences('PlaceId', 'hom')).toEqual([{ id: 'p1', label: 'Home' }]);
+    expect(await resolveWorkflowReferences('PresetId', ['r1'])).toEqual([{ id: 'r1', label: 'Warm film' }]);
+    expect(await searchWorkflowReferences('BoardId', '')).toEqual([{ id: 'b1', label: 'Inspiration' }]);
+    expect(sdkMock.getAllAlbums).toHaveBeenLastCalledWith(
+      expect.objectContaining({ libraryScope: 'design' }),
+      expect.anything(),
+    );
+  });
+});

@@ -5,7 +5,14 @@ import { pluginManager } from '$lib/managers/plugin-manager.svelte';
 beforeEach(() => {
   vi.resetAllMocks();
   eventManager.emit('AuthLogout');
-  sdkMock.getWorkflowDiscovery.mockResolvedValue({ triggers: [], templates: [], eventTriggers: [] });
+  sdkMock.getWorkflowDiscovery.mockResolvedValue({
+    triggers: [],
+    templates: [],
+    otherTemplates: [],
+    unavailableMethods: [],
+    photoTriggers: [],
+    eventTriggers: [],
+  });
   sdkMock.getWorkflowTriggers.mockResolvedValue([]);
   sdkMock.searchPluginTemplates.mockResolvedValue([]);
 });
@@ -27,6 +34,9 @@ it('keeps the Frameleaf events an administrator is offered (FL-819)', async () =
   sdkMock.getWorkflowDiscovery.mockResolvedValue({
     triggers: [],
     templates: [],
+    otherTemplates: [],
+    unavailableMethods: [],
+    photoTriggers: [],
     eventTriggers: [{ trigger: 'CloudBackupFailed', event: 'cloud.backup.failed' }],
   });
   await pluginManager.ready();
@@ -94,4 +104,32 @@ it('retries discovery after a background sign-in load fails', async () => {
   await vi.waitFor(() => expect(pluginManager.ready()).resolves.toBeUndefined());
 
   expect(sdkMock.searchPluginMethods).toHaveBeenCalledTimes(2);
+});
+
+it('never offers an action for a product this account does not have (FL-1973)', async () => {
+  sdkMock.searchPluginMethods.mockResolvedValue([{ key: 'core#notifyMe' }, { key: 'core#backUpToCloud' }] as never);
+  sdkMock.getWorkflowDiscovery.mockResolvedValue({
+    triggers: [],
+    templates: [],
+    otherTemplates: [],
+    unavailableMethods: ['core#backUpToCloud'],
+    photoTriggers: [],
+    eventTriggers: [],
+  });
+  await pluginManager.ready();
+  expect(pluginManager.methods.map(({ key }) => key)).toEqual(['core#notifyMe']);
+});
+
+it('offers the newer photo triggers under When (FL-1974)', async () => {
+  sdkMock.searchPluginMethods.mockResolvedValue([]);
+  sdkMock.getWorkflowDiscovery.mockResolvedValue({
+    triggers: [],
+    templates: [],
+    otherTemplates: [],
+    unavailableMethods: [],
+    photoTriggers: [{ trigger: 'AssetFavorited', types: ['AssetV1'] }],
+    eventTriggers: [],
+  } as never);
+  await pluginManager.ready();
+  expect(pluginManager.triggers).toEqual([{ trigger: 'AssetFavorited', types: ['AssetV1'] }]);
 });

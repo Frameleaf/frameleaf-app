@@ -2198,11 +2198,6 @@ describe(MemoryService.name, () => {
         expect(mocks.person.getRelationships).not.toHaveBeenCalled();
       });
 
-      it('has no self-person today: the real lookup answers undefined until FL-856', async () => {
-        const { PersonRepository } = await import('src/repositories/person.repository.js');
-        await expect(PersonRepository.prototype.getSelfPersonId.call({}, userId)).resolves.toBeUndefined();
-      });
-
       it("makes a person recap of the mother on the regional Mother's Day, shown for that day", async () => {
         await sut.onMemoriesCreate();
 

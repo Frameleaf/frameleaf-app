@@ -387,8 +387,9 @@ export class PartnerPeopleService extends BaseService {
       }
     }
 
-    let match: { personGroupId: string; name: string } | undefined;
-    if (clusterGroupId && input.sampleFaceId) {
+    // FL-856: both owners linked the person to the same account, so it is the same person, whatever the faces say
+    let match = await this.findLinkedMatch(sourceOwnerId, sourcePersonGroupId, targetOwnerId);
+    if (!match && clusterGroupId && input.sampleFaceId) {
       match = await this.findMatch(input.sampleFaceId, clusterGroupId, targetOwnerId, input.maxDistance);
     }
     if (match) {
@@ -438,6 +439,22 @@ export class PartnerPeopleService extends BaseService {
         this.jobRepository.queueAll(selected.map(({ data }) => ({ name: JobName.PersonGenerateThumbnail, data }))),
       );
     }
+  }
+
+  /** FL-856: the recipient's own person linked to the same account as the partner's person, if any. */
+  private async findLinkedMatch(sourceOwnerId: string, sourcePersonGroupId: string, targetOwnerId: string) {
+    const source = await this.personRepository.getByGroupId({
+      ownerId: sourceOwnerId,
+      personGroupId: sourcePersonGroupId,
+    });
+    if (!source?.linkedUserId) {
+      return;
+    }
+    const personGroupId = await this.personRepository.getLinkedPersonGroupId(targetOwnerId, source.linkedUserId);
+    const person = personGroupId
+      ? await this.personRepository.getByGroupId({ ownerId: targetOwnerId, personGroupId })
+      : undefined;
+    return person ? { personGroupId: person.personGroupId, name: person.name } : undefined;
   }
 
   /** The recipient's closest own person within the recognition threshold, if any. */

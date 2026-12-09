@@ -31,7 +31,10 @@ import { isDefaultVisible } from 'src/utils/locked.js';
  * FL-777: the household group tables, typed on their own. ponytail: kept out of `DB`, because more tables there take
  * the server over TypeScript's union limit (TS2590); move them into `DB` once that ceiling is dealt with.
  */
-type UserGroupDB = Pick<DB, 'album' | 'album_user' | 'shared_space_invite' | 'user'> & {
+type UserGroupDB = Pick<
+  DB,
+  'album' | 'album_user' | 'shared_link' | 'shared_space_event' | 'shared_space_invite' | 'user'
+> & {
   user_group: UserGroupTable;
   user_group_member: UserGroupMemberTable;
   album_group_grant: AlbumGroupGrantTable;
@@ -377,6 +380,8 @@ export class AlbumUserRepository {
   }
   async acceptInvite({ albumId, userId }: AlbumPermissionId): Promise<boolean> {
     return this.db.transaction().execute(async (tx) => {
+      // FL-777: the album lock group reconciliation takes, so the two never wait on each other
+      await tx.selectFrom('album').select('id').where('id', '=', albumId).forUpdate().execute();
       const invite = await tx
         .deleteFrom('shared_space_invite')
         .where('albumId', '=', albumId)
@@ -1095,12 +1100,22 @@ export class AlbumUserRepository {
       .executeTakeFirst() as Promise<UserGroup | undefined>;
   }
 
-  createUserGroup(group: Insertable<UserGroupTable>): Promise<UserGroup> {
-    return this.groups
-      .insertInto('user_group')
-      .values(group)
-      .returning(['id', 'name', 'color', 'createdAt', 'updatedAt'])
-      .executeTakeFirstOrThrow() as Promise<UserGroup>;
+  /** A group and its first members, together: a failed member insert never leaves an empty group behind. */
+  createUserGroup(group: Insertable<UserGroupTable>, userIds: string[] = []): Promise<UserGroup> {
+    return this.groups.transaction().execute(async (tx) => {
+      const created = (await tx
+        .insertInto('user_group')
+        .values(group)
+        .returning(['id', 'name', 'color', 'createdAt', 'updatedAt'])
+        .executeTakeFirstOrThrow()) as UserGroup;
+      if (userIds.length > 0) {
+        await tx
+          .insertInto('user_group_member')
+          .values([...new Set(userIds)].map((userId) => ({ groupId: created.id, userId })))
+          .execute();
+      }
+      return created;
+    });
   }
 
   updateUserGroup(id: string, group: Updateable<UserGroupTable>): Promise<UserGroup | undefined> {
@@ -1112,8 +1127,35 @@ export class AlbumUserRepository {
       .executeTakeFirst() as Promise<UserGroup | undefined>;
   }
 
-  async deleteUserGroup(id: string): Promise<void> {
-    await this.groups.deleteFrom('user_group').where('id', '=', asUuid(id)).execute();
+  /**
+   * Deletes a group only once it is shared with nothing, so no grant is ever dropped by the cascade without its
+   * access being taken away. The group row is locked first: a grant being added concurrently (its foreign key check
+   * holds a share lock on the row) commits before this looks, and one added after waits and then finds no group.
+   * Returns false while grants remain; true once the group is gone.
+   */
+  deleteUserGroup(id: string): Promise<boolean> {
+    return this.groups.transaction().execute(async (tx) => {
+      const group = await tx
+        .selectFrom('user_group')
+        .select('id')
+        .where('id', '=', asUuid(id))
+        .forUpdate()
+        .executeTakeFirst();
+      if (!group) {
+        return true;
+      }
+      const grant = await tx
+        .selectFrom('album_group_grant')
+        .select('albumId')
+        .where('groupId', '=', asUuid(id))
+        .limit(1)
+        .executeTakeFirst();
+      if (grant) {
+        return false;
+      }
+      await tx.deleteFrom('user_group').where('id', '=', asUuid(id)).execute();
+      return true;
+    });
   }
 
   /** Each group's members, by name only: a group never shows anybody's email address. */
@@ -1248,13 +1290,63 @@ export class AlbumUserRepository {
     }));
   }
 
-  /** A direct share of someone a group already reached makes their access direct: groups no longer manage it. */
-  async forgetGroupSource({ albumId, userId }: AlbumPermissionId): Promise<void> {
-    await this.groups
-      .deleteFrom('album_user_source')
-      .where('albumId', '=', asUuid(albumId))
-      .where('userId', '=', asUuid(userId))
-      .execute();
+  /**
+   * A direct share, written under the album lock group reconciliation takes, so the two never interleave. It makes
+   * any group-given access direct (groups no longer manage it). Someone already in the album keeps their role unless
+   * a group gave it, in which case they take the role asked for. Otherwise a space gets an invitation and a plain
+   * album a membership. Says whether the person was added, had a group-given role changed, or was left as they were.
+   */
+  async shareDirectly({
+    albumId,
+    userId,
+    role,
+    invitedById,
+    space,
+  }: AlbumPermissionId & {
+    role: AlbumUserRole;
+    invitedById: string;
+    space: boolean;
+  }): Promise<'added' | 'changed' | 'unchanged'> {
+    return this.groups.transaction().execute(async (tx) => {
+      await tx.selectFrom('album').select('kind').where('id', '=', asUuid(albumId)).forUpdate().execute();
+      const wasSourced = await tx
+        .deleteFrom('album_user_source')
+        .where('albumId', '=', asUuid(albumId))
+        .where('userId', '=', asUuid(userId))
+        .returning('userId')
+        .executeTakeFirst();
+      const member = await tx
+        .selectFrom('album_user')
+        .select('role')
+        .where('albumId', '=', asUuid(albumId))
+        .where('userId', '=', asUuid(userId))
+        .executeTakeFirst();
+      if (member) {
+        if (wasSourced && member.role !== AlbumUserRole.Owner && member.role !== role) {
+          await tx
+            .updateTable('album_user')
+            .set({ role })
+            .where('albumId', '=', asUuid(albumId))
+            .where('userId', '=', asUuid(userId))
+            .execute();
+          return 'changed';
+        }
+        return 'unchanged';
+      }
+      if (space) {
+        await tx
+          .insertInto('shared_space_invite')
+          .values({ albumId: asUuid(albumId), userId: asUuid(userId), role, invitedById: asUuid(invitedById) })
+          .onConflict((oc) => oc.columns(['albumId', 'userId']).doUpdateSet({ role, invitedById: asUuid(invitedById) }))
+          .execute();
+      } else {
+        await tx
+          .insertInto('album_user')
+          .values({ albumId: asUuid(albumId), userId: asUuid(userId), role })
+          .execute();
+      }
+      return 'added';
+    });
   }
 
   /**
@@ -1264,8 +1356,14 @@ export class AlbumUserRepository {
    * - Someone a group reached whose groups no longer cover them loses that access (never the owner).
    * - A direct share is never touched, and its role always wins.
    * - Someone a group reached who declined or was removed by hand is not reached again while still covered.
+   * `removeGroupId` takes that group's grant away in the same transaction, so a grant is never gone while the
+   * access it gave remains.
    */
-  reconcileGroupAccess(albumId: string, invitedById: string | null): Promise<GroupAccessChange> {
+  reconcileGroupAccess(
+    albumId: string,
+    invitedById: string | null,
+    removeGroupId?: string,
+  ): Promise<GroupAccessChange> {
     return this.groups.transaction().execute(async (tx) => {
       const album = await tx
         .selectFrom('album')
@@ -1278,6 +1376,13 @@ export class AlbumUserRepository {
         return change;
       }
       const space = album.kind === AlbumKind.Space;
+      if (removeGroupId) {
+        await tx
+          .deleteFrom('album_group_grant')
+          .where('albumId', '=', asUuid(albumId))
+          .where('groupId', '=', asUuid(removeGroupId))
+          .execute();
+      }
 
       const desiredRows = await tx
         .selectFrom('album_group_grant')
@@ -1369,6 +1474,28 @@ export class AlbumUserRepository {
             .returning('userId')
             .execute();
           change.removed = removed.map(({ userId }) => userId);
+        }
+        if (change.removed.length > 0) {
+          // FL-1767: a link a former member made stops working with their membership; written with the removal so a
+          // failure part way never leaves a link or a missing feed entry behind
+          await tx
+            .deleteFrom('shared_link')
+            .where('albumId', '=', asUuid(albumId))
+            .where('userId', 'in', change.removed)
+            .execute();
+          if (space) {
+            await tx
+              .insertInto('shared_space_event')
+              .values(
+                change.removed.map((targetUserId) => ({
+                  albumId,
+                  actorId: invitedById,
+                  type: SharedSpaceEventType.MemberRemoved,
+                  targetUserId,
+                })),
+              )
+              .execute();
+          }
         }
       }
       return change;

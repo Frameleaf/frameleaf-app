@@ -564,7 +564,7 @@ export class PhotographyWorkflowRepository {
   async studioOwner(ownerId: string) {
     return this.db
       .selectFrom('user')
-      .select(['email', 'name'])
+      .select([sql<string>`coalesce(email, '')`.as('email'), 'name'])
       .where('id', '=', ownerId)
       .where('status', '=', UserStatus.Active)
       .where('deletedAt', 'is', null)

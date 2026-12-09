@@ -7,7 +7,7 @@ import {
   UserGroupResponseDto,
   UserGroupUpdateDto,
 } from 'src/dtos/user-group.dto.js';
-import { AlbumUserRole, Permission, SharedSpaceEventType } from 'src/enum.js';
+import { AlbumUserRole, Permission } from 'src/enum.js';
 import { UserGroup } from 'src/repositories/album-user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isSharedSpace } from 'src/utils/shared-space.js';
@@ -32,8 +32,7 @@ export class UserGroupService extends BaseService {
 
   async create(auth: AuthDto, { name, color, userIds = [] }: UserGroupCreateDto): Promise<UserGroupResponseDto> {
     await this.requireUsers(userIds);
-    const group = await this.albumUserRepository.createUserGroup({ name, color: color ?? null });
-    await this.albumUserRepository.addUserGroupMembers(group.id, userIds);
+    const group = await this.albumUserRepository.createUserGroup({ name, color: color ?? null }, userIds);
     return this.getAdmin(group.id);
   }
 
@@ -49,12 +48,13 @@ export class UserGroupService extends BaseService {
   /** Deleting a group takes away only the access it gave; direct shares stay. */
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.findOrFail(id);
-    // take each grant away first: if this stops part way, the group is still there and deleting it again finishes
-    for (const albumId of await this.grantedAlbumIds(id)) {
-      await this.albumUserRepository.deleteGroupGrant(albumId, id);
-      await this.reconcile(auth, [albumId]);
-    }
-    await this.albumUserRepository.deleteUserGroup(id);
+    // each grant goes with the access it gave, in one transaction per album; the group itself goes only once nothing
+    // is shared with it, so a grant added meanwhile is taken away on the next pass. If this stops part way, the group
+    // is still there with its remaining grants, and deleting it again finishes.
+    // ponytail: loops while concurrent shares keep adding grants; each pass is bounded by the grants that exist
+    do {
+      await this.reconcile(auth, await this.grantedAlbumIds(id), id);
+    } while (!(await this.albumUserRepository.deleteUserGroup(id)));
   }
 
   async addMembers(auth: AuthDto, id: string, { userIds }: UserGroupMembersDto): Promise<UserGroupResponseDto> {
@@ -68,6 +68,8 @@ export class UserGroupService extends BaseService {
   async removeMembers(auth: AuthDto, id: string, { userIds }: UserGroupMembersDto): Promise<UserGroupResponseDto> {
     await this.findOrFail(id);
     await this.albumUserRepository.removeUserGroupMembers(id, userIds);
+    // reconciling works from the roster as it now stands, so if this stops part way, removing the same people again
+    // finishes taking their access away
     await this.reconcile(auth, await this.grantedAlbumIds(id));
     return this.getAdmin(id);
   }
@@ -80,10 +82,8 @@ export class UserGroupService extends BaseService {
   }
 
   async shareAlbum(auth: AuthDto, id: string, albumId: string, { role }: UserGroupAlbumDto): Promise<void> {
+    // the request schema allows editor or viewer only
     const grantRole = role ?? AlbumUserRole.Viewer;
-    if (grantRole === AlbumUserRole.Owner) {
-      throw new BadRequestException('A group can be given editor or viewer only');
-    }
     await this.requireGroupShare(auth, id, albumId);
     await this.albumUserRepository.upsertGroupGrant({
       albumId,
@@ -96,8 +96,7 @@ export class UserGroupService extends BaseService {
 
   async unshareAlbum(auth: AuthDto, id: string, albumId: string): Promise<void> {
     await this.requireGroupShare(auth, id, albumId);
-    await this.albumUserRepository.deleteGroupGrant(albumId, id);
-    await this.reconcile(auth, [albumId]);
+    await this.reconcile(auth, [albumId], id);
   }
 
   private async findOrFail(id: string): Promise<UserGroup> {
@@ -134,13 +133,20 @@ export class UserGroupService extends BaseService {
   }
 
   /** Bring each album in line with its group grants, then tell the people whose access changed. */
-  private async reconcile(auth: AuthDto, albumIds: string[]) {
+  private async reconcile(auth: AuthDto, albumIds: string[], removeGroupId?: string) {
     for (const albumId of albumIds) {
-      const { added, removed, changed } = await this.albumUserRepository.reconcileGroupAccess(albumId, auth.user.id);
+      const { added, removed, changed } = await this.albumUserRepository.reconcileGroupAccess(
+        albumId,
+        auth.user.id,
+        removeGroupId,
+      );
       if (added.length === 0 && removed.length === 0 && changed.length === 0) {
         continue;
       }
-      const album = await this.albumRepository.getById(albumId, { withAssets: false });
+      // the removal is already saved: a failed read here must never stop the events that end the person's access
+      const album = await this.albumRepository.getById(albumId, { withAssets: false }).catch((error: unknown) => {
+        this.logger.warn(`Could not read album ${albumId} after a group access change: ${error}`);
+      });
       const space = album ? isSharedSpace(album) : false;
       for (const { userId, role } of added) {
         await this.eventRepository.emit('AlbumInvite', { id: albumId, userId, senderName: auth.user.name });
@@ -152,22 +158,29 @@ export class UserGroupService extends BaseService {
         this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, role);
       }
       for (const userId of removed) {
-        // FL-1767: a link a former member made stops working with their membership
-        for (const link of await this.sharedLinkRepository.getAll({ userId, albumId })) {
-          await this.sharedLinkRepository.remove(link.id);
+        // their shared links and the space's feed entry went with the removal; a direct share made since keeps them in
+        if (await this.stillMember(albumId, userId, album?.albumUsers)) {
+          continue;
         }
         this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, null);
         await this.eventRepository.emit('AlbumUserRemove', { albumId, userId, removedById: auth.user.id });
-        if (space) {
-          await this.albumUserRepository.createSpaceEvent({
-            albumId,
-            actorId: auth.user.id,
-            type: SharedSpaceEventType.MemberRemoved,
-            targetUserId: userId,
-          });
-        }
       }
     }
+  }
+
+  /** From the album just read, or, when that read failed, from the membership itself; unknown counts as removed. */
+  private async stillMember(albumId: string, userId: string, albumUsers?: { user: { id: string } }[]) {
+    if (albumUsers) {
+      return albumUsers.some(({ user }) => user.id === userId);
+    }
+    // an owner is not an album user row, so ask both: a removed member may since have been given the album
+    const ids = new Set([albumId]);
+    const none = () => new Set<string>();
+    const [shared, owned] = await Promise.all([
+      this.accessRepository.album.checkSharedAlbumAccess(userId, ids, AlbumUserRole.Viewer).catch(none),
+      this.accessRepository.album.checkOwnerAccess(userId, ids).catch(none),
+    ]);
+    return shared.has(albumId) || owned.has(albumId);
   }
 
   private sendAccessChange(

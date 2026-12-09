@@ -91,6 +91,23 @@ describe(MemoryService.name, () => {
       data: { kind: 'person_recap', year: 2026, subject: 'person', subjectId, name: 'Margaret', assetCount: 3 },
     });
 
+    it('knows the owner by the person they linked to their own account (FL-856)', async () => {
+      const { ctx } = setup();
+      const { user } = await ctx.newUser();
+      const { user: alex } = await ctx.newUser();
+      const people = ctx.get(PersonRepository);
+      await expect(people.getSelfPersonId(user.id)).resolves.toBeUndefined();
+
+      const { person: mother } = await ctx.newPerson({ ownerId: user.id, name: 'Margaret', linkedUserId: alex.id });
+      const { person: self } = await ctx.newPerson({ ownerId: user.id, name: 'Me', linkedUserId: user.id });
+      // Alex linked the owner's account to one of their own people: that person is not Alex
+      await ctx.newPerson({ ownerId: alex.id, name: 'Taylor', linkedUserId: user.id });
+
+      await expect(people.getSelfPersonId(user.id)).resolves.toBe(self.personGroupId);
+      await expect(people.getSelfPersonId(alex.id)).resolves.toBeUndefined();
+      await expect(people.getLinkedPersonGroupId(user.id, alex.id)).resolves.toBe(mother.personGroupId);
+    });
+
     it("finds this year's occasion memory, and only for that occasion and person", async () => {
       const { ctx } = setup();
       const { user } = await ctx.newUser();

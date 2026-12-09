@@ -23899,6 +23899,175 @@
         "x-immich-permission": "asset.update"
       }
     },
+    "/assets/{id}/reactions": {
+      "delete": {
+        "description": "Removes your emoji reaction to this item in that album or space, or on the item itself.",
+        "operationId": "deleteAssetReaction",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetReactionContextDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove your reaction to an item",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.delete"
+      },
+      "get": {
+        "description": "The emoji reactions to this item in one album or space (`albumId`), from people who are still members; or, without `albumId`, the reactions on your own item or one shared with you directly.",
+        "operationId": "getAssetReactions",
+        "parameters": [
+          {
+            "name": "albumId",
+            "required": false,
+            "in": "query",
+            "description": "The album or space; leave out for reactions on the item itself",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetReactionsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read the reactions to an item",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.read"
+      },
+      "put": {
+        "description": "Sets your emoji reaction to this item in the album or space you saw it in, replacing any earlier one there. You must be able to see the item in that album or space.",
+        "operationId": "upsertAssetReaction",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetReactionUpsertDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "React to an item",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.create"
+      }
+    },
     "/assets/{id}/restorations": {
       "get": {
         "description": "Every restoration of the asset, newest first, with its lifecycle state, the destination it was bound to and which result the owner chose as the playback version.",
@@ -36648,6 +36817,154 @@
         ],
         "x-immich-permission": "face.update",
         "x-immich-state": "Stable"
+      }
+    },
+    "/feed": {
+      "get": {
+        "description": "What other people did that you can see, newest first: new items in shared albums and spaces, partner arrivals, comments, likes and reactions. Your own actions are left out. Items are paged by a cursor, so new activity never shifts later pages. `kind` is an open set: skip kinds you do not know.",
+        "operationId": "getFeed",
+        "parameters": [
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` from the previous page",
+            "schema": {
+              "maxLength": 8192,
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "Page size, 30 by default",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPageResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read the family feed",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.read"
+      }
+    },
+    "/feed/seen": {
+      "post": {
+        "description": "Moves your seen mark forward to `seenAt`, or to now. The mark never moves back.",
+        "operationId": "markFeedSeen",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedSeenDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Mark the family feed as seen",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.read"
+      }
+    },
+    "/feed/unseen-count": {
+      "get": {
+        "description": "How many feed items are newer than your last seen mark, at most 100, for a badge.",
+        "operationId": "getFeedUnseenCount",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedUnseenCountResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Count unseen feed items",
+        "tags": [
+          "Feed"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "activity.read"
       }
     },
     "/help/articles/{section}/{slug}": {
@@ -51384,6 +51701,166 @@
           }
         ],
         "summary": "Remove a relationship",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/people/{id}/share": {
+      "delete": {
+        "description": "Stop sharing the photos of one of the caller's people with the account they are linked to. The shared album is removed; the photos stay in the library.",
+        "operationId": "deletePersonShare",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Stop sharing photos of a person",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.update",
+        "x-immich-state": "Alpha"
+      },
+      "get": {
+        "description": "Whether one of the caller's own people has their photos shared with the account they are linked to, the album that holds them, and how many photos and videos are shared or would be. Locked items and items the caller's Locked rules hide are never counted or shared.",
+        "operationId": "getPersonShare",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonShareResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get sharing of a person's photos",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.read",
+        "x-immich-state": "Alpha"
+      },
+      "post": {
+        "description": "Share the photos and videos of one of the caller's people with the account the person is linked to, as a viewer, in an album the caller owns. New photos of the person are added as they are recognised. Locked items and items the caller's Locked rules hide never are. Answers 400 when the person is not linked, or is the caller.",
+        "operationId": "createPersonShare",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonShareResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Share photos of a person with them",
         "tags": [
           "People"
         ],
@@ -66378,6 +66855,61 @@
         ],
         "x-immich-permission": "sharedLink.update",
         "x-immich-state": "Stable"
+      }
+    },
+    "/shared-links/{id}/uploads": {
+      "get": {
+        "description": "FL-887: the items visitors added through the owner's link, newest first, with the name each visitor gave. Items in the Trash or in the Locked folder are left out.",
+        "operationId": "getSharedLinkUploads",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SharedLinkUploadResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List what visitors added through a shared link",
+        "tags": [
+          "Shared links"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "sharedLink.read"
       }
     },
     "/shared-spaces/invitations": {
@@ -84575,6 +85107,61 @@
         "x-immich-state": "Stable"
       }
     },
+    "/users/{id}/child-password": {
+      "put": {
+        "description": "A guardian sets the password of their child's account (FL-814). The child is signed out everywhere. Refused (403) for anyone who is not one of the child's guardians.",
+        "operationId": "setChildPassword",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChildPasswordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Set a child's password",
+        "tags": [
+          "Users"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "user.update"
+      }
+    },
     "/users/{id}/profile-image": {
       "get": {
         "description": "Retrieve the profile image file for a user.",
@@ -85780,6 +86367,10 @@
     {
       "name": "Bookmarks",
       "description": "Saved web references organized using existing albums and tags."
+    },
+    {
+      "name": "Feed",
+      "description": "The family feed: new items, comments, likes and emoji reactions from the people you share with, and reactions to items."
     },
     {
       "name": "Activities",
@@ -99957,6 +100548,11 @@
             "format": "binary",
             "type": "string"
           },
+          "uploaderName": {
+            "description": "FL-887: through a shared link that asks for it, the visitor's name, shown to the link's owner beside what they added. Ignored otherwise",
+            "maxLength": 100,
+            "type": "string"
+          },
           "visibility": {
             "$ref": "#/components/schemas/AssetVisibility"
           }
@@ -100386,6 +100982,70 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "AssetReactionContextDto": {
+        "properties": {
+          "albumId": {
+            "description": "The album or space; leave out for reactions on the item itself",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AssetReactionResponseDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "emoji": {
+            "description": "The emoji",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/FeedPersonDto"
+          }
+        },
+        "required": [
+          "createdAt",
+          "emoji",
+          "user"
+        ],
+        "type": "object"
+      },
+      "AssetReactionUpsertDto": {
+        "properties": {
+          "albumId": {
+            "description": "The album or space the item was seen in. Leave out for your own item or one shared with you directly.",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "emoji": {
+            "description": "One of the six reaction emoji: ❤️ 😂 😮 😢 👍 🎉",
+            "type": "string"
+          }
+        },
+        "required": [
+          "emoji"
+        ],
+        "type": "object"
+      },
+      "AssetReactionsResponseDto": {
+        "properties": {
+          "reactions": {
+            "items": {
+              "$ref": "#/components/schemas/AssetReactionResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "reactions"
+        ],
         "type": "object"
       },
       "AssetRejectReason": {
@@ -120395,6 +121055,171 @@
         ],
         "type": "object"
       },
+      "FeedAlbumDto": {
+        "properties": {
+          "id": {
+            "description": "Album or space ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Album or space name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FeedItemDto": {
+        "properties": {
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeedPersonDto"
+              }
+            ],
+            "description": "Who did it; null once their account is gone",
+            "nullable": true
+          },
+          "album": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeedAlbumDto"
+              }
+            ],
+            "description": "The shared album it happened in, if any",
+            "nullable": true
+          },
+          "assetIds": {
+            "description": "Items it is about, newest first; at most 50 even when count is higher",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "comment": {
+            "description": "The comment text, for comment items",
+            "nullable": true,
+            "type": "string"
+          },
+          "count": {
+            "description": "How many items it is about",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdAt": {
+            "description": "When it happened (the latest change in a group)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "emoji": {
+            "description": "The emoji, for reaction items",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "description": "Stable ID of this feed item",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What happened. Known kinds: assets_added, partner_assets, comment, like, reaction. More kinds may be added at any time; clients must skip kinds they do not know.",
+            "type": "string"
+          },
+          "space": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeedAlbumDto"
+              }
+            ],
+            "description": "The shared space it happened in, if any",
+            "nullable": true
+          }
+        },
+        "required": [
+          "actor",
+          "album",
+          "assetIds",
+          "comment",
+          "count",
+          "createdAt",
+          "emoji",
+          "id",
+          "kind",
+          "space"
+        ],
+        "type": "object"
+      },
+      "FeedPageResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedItemDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `before` to read the next page; null on the last page",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "FeedPersonDto": {
+        "description": "Who did it. Only the name, never an email address.",
+        "properties": {
+          "id": {
+            "description": "User ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FeedSeenDto": {
+        "properties": {
+          "seenAt": {
+            "description": "Mark everything up to this moment as seen (usually the newest item shown); now by default",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FeedUnseenCountResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Feed items newer than the last seen mark, at most 100",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
       "FileProblemDto": {
         "properties": {
           "assetId": {
@@ -121766,6 +122591,18 @@
       },
       "FrameleafLinkResponseDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "FL-814: when access ends; after it the account cannot sign in. Null for no end",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "FL-814: standard, child or guest. A plain string: treat a value you do not know as standard",
+            "type": "string"
+          },
           "avatarColor": {
             "$ref": "#/components/schemas/UserAvatarColor"
           },
@@ -121811,6 +122648,15 @@
             "format": "email",
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "FL-814: a child account's guardians; empty for other accounts",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "description": "User ID",
@@ -121900,6 +122746,11 @@
           "uploadsPaused": {
             "description": "New uploads are paused for this person",
             "type": "boolean"
+          },
+          "username": {
+            "description": "FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -135008,10 +135859,8 @@
             "type": "array"
           },
           "email": {
-            "description": "User email",
+            "description": "User email, or the account username (FL-790: a value without @ is a username)",
             "example": "testuser@email.com",
-            "format": "email",
-            "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
           },
           "password": {
@@ -145681,6 +146530,26 @@
             "nullable": true,
             "type": "string"
           },
+          "linkedUser": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonLinkedUserDto"
+              }
+            ],
+            "description": "FL-856: the account this person is linked to; null when none. Returned only to the person's owner, by GET and PUT /people/:id",
+            "nullable": true,
+            "x-immich-history": [
+              {
+                "version": "v3.2.1",
+                "state": "Added"
+              },
+              {
+                "version": "v3.2.1",
+                "state": "Alpha"
+              }
+            ],
+            "x-immich-state": "Alpha"
+          },
           "name": {
             "description": "Person name",
             "type": "string"
@@ -146550,6 +147419,40 @@
         },
         "type": "object"
       },
+      "PersonLinkedUserDto": {
+        "properties": {
+          "avatarColor": {
+            "$ref": "#/components/schemas/UserAvatarColor"
+          },
+          "id": {
+            "description": "User ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "User name",
+            "type": "string"
+          },
+          "profileChangedAt": {
+            "description": "Profile change date",
+            "format": "date-time",
+            "type": "string"
+          },
+          "profileImagePath": {
+            "description": "Profile image path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "avatarColor",
+          "id",
+          "name",
+          "profileChangedAt",
+          "profileImagePath"
+        ],
+        "type": "object"
+      },
       "PersonMergeSuggestionDto": {
         "properties": {
           "distance": {
@@ -146969,6 +147872,26 @@
             "description": "Is hidden",
             "type": "boolean"
           },
+          "linkedUser": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonLinkedUserDto"
+              }
+            ],
+            "description": "FL-856: the account this person is linked to; null when none. Returned only to the person's owner, by GET and PUT /people/:id",
+            "nullable": true,
+            "x-immich-history": [
+              {
+                "version": "v3.2.1",
+                "state": "Added"
+              },
+              {
+                "version": "v3.2.1",
+                "state": "Alpha"
+              }
+            ],
+            "x-immich-state": "Alpha"
+          },
           "name": {
             "description": "Person name",
             "type": "string"
@@ -147064,6 +147987,33 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "PersonShareResponseDto": {
+        "properties": {
+          "active": {
+            "description": "Whether the person's photos are shared with the linked account now",
+            "type": "boolean"
+          },
+          "albumId": {
+            "description": "The shared album that holds them, when there is one",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "count": {
+            "description": "How many photos and videos of the person are shared, or would be: never Locked items or ones the owner hides with Locked rules",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "albumId",
+          "count"
+        ],
         "type": "object"
       },
       "PersonSplitSuggestionDto": {
@@ -147281,6 +148231,17 @@
           "isHidden": {
             "description": "Person visibility (hidden)",
             "type": "boolean"
+          },
+          "keepSharedAlbum": {
+            "description": "FL-856: when unlinking (or linking someone else) while the person's photos are shared with the linked account: true keeps the shared album as it is and stops it updating, false stops sharing it. Required in that case",
+            "type": "boolean"
+          },
+          "linkedUserId": {
+            "description": "FL-856: the account on this server this person is (the caller, or someone the caller can see in the list of people on this server). Null unlinks. Only the person's owner can set it, and an account is linked to at most one of their people",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
           },
           "name": {
             "description": "Person name",
@@ -167656,6 +168617,81 @@
         },
         "type": "object"
       },
+      "PluginOtherTemplateResponseDto": {
+        "properties": {
+          "blanks": {
+            "description": "What the person must choose before the automation can be turned on",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateBlankDto"
+            },
+            "type": "array"
+          },
+          "categories": {
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "description": "Template description",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Icon, as an @mdi/js export name such as mdiImageAlbum",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "description": "Template key (unique across all templates)",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/WorkflowScheduleDto",
+            "description": "When a scheduled template runs, as a workflow schedule"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkflowSourceDto",
+            "description": "Which photos, as a workflow source"
+          },
+          "steps": {
+            "description": "Workflow steps",
+            "items": {
+              "$ref": "#/components/schemas/PluginTemplateStepResponseDto"
+            },
+            "type": "array"
+          },
+          "suggest": {
+            "$ref": "#/components/schemas/PluginTemplateSuggestDto",
+            "description": "When to suggest this template"
+          },
+          "title": {
+            "description": "Template title",
+            "type": "string"
+          },
+          "trigger": {
+            "description": "Trigger to store on a workflow, for example CloudBackupFailed",
+            "type": "string"
+          },
+          "uiHints": {
+            "description": "Ui hints, for example \"smart-album\"",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "description",
+          "key",
+          "steps",
+          "title",
+          "trigger",
+          "uiHints"
+        ],
+        "type": "object"
+      },
       "PluginResponseDto": {
         "properties": {
           "author": {
@@ -179509,6 +180545,16 @@
             "description": "Allow uploads",
             "type": "boolean"
           },
+          "askUploaderName": {
+            "description": "FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: off",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "assetIds": {
             "description": "Asset IDs (for individual assets)",
             "items": {
@@ -179548,6 +180594,29 @@
           },
           "type": {
             "$ref": "#/components/schemas/SharedLinkType"
+          },
+          "uploadLimit": {
+            "description": "FL-887: how many items the link takes across every visitor; null for no limit. Left out: no limit",
+            "maximum": 100000,
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "uploadOnly": {
+            "description": "FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: off",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "useDefaultExpiry": {
             "description": "Without expiresAt, expire after the default number of days: the creator's preference, else the server's (none: never)",
@@ -179595,6 +180664,16 @@
             "description": "Allow uploads",
             "type": "boolean"
           },
+          "askUploaderName": {
+            "description": "FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: unchanged",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "description": {
             "description": "Link description",
             "nullable": true,
@@ -179621,6 +180700,29 @@
             "description": "Custom URL slug",
             "nullable": true,
             "type": "string"
+          },
+          "uploadLimit": {
+            "description": "FL-887: how many items the link takes across every visitor; null for no limit. Left out: unchanged",
+            "maximum": 100000,
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "uploadOnly": {
+            "description": "FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: unchanged",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "webSizeOnly": {
             "description": "FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: unchanged",
@@ -179719,6 +180821,16 @@
           "album": {
             "$ref": "#/components/schemas/AlbumResponseDto"
           },
+          "albumName": {
+            "description": "FL-887: the album's name, sent in place of the album to visitors of an upload-only link",
+            "type": "string",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "allowDownload": {
             "description": "Allow downloads",
             "type": "boolean"
@@ -179726,6 +180838,16 @@
           "allowUpload": {
             "description": "Allow uploads",
             "type": "boolean"
+          },
+          "askUploaderName": {
+            "description": "FL-887: the upload page asks visitors for their name. Always sent",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "assetCount": {
             "description": "Number of assets the link shares: its own for an individual link, the album's for an album link",
@@ -179810,6 +180932,41 @@
           "type": {
             "$ref": "#/components/schemas/SharedLinkType"
           },
+          "uploadCount": {
+            "description": "FL-887: how many items have come in through the link",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "uploadLimit": {
+            "description": "FL-887: how many items the link takes across every visitor; null for no limit. Always sent",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "uploadOnly": {
+            "description": "FL-887: the link only takes uploads; visitors are sent the album name and owner name and nothing else. Always sent",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "url": {
             "description": "The link's public address: the server's external domain, then /s/<slug> (URL-encoded) or /share/<key>. Null when no external domain is set; a client then puts the same path after the address it uses.",
             "nullable": true,
@@ -179883,6 +181040,39 @@
           "INDIVIDUAL"
         ],
         "type": "string"
+      },
+      "SharedLinkUploadResponseDto": {
+        "description": "An item a visitor added through a shared link",
+        "properties": {
+          "assetId": {
+            "description": "The item added",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When it was added",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/AssetTypeEnum"
+          },
+          "uploaderName": {
+            "description": "The name the visitor gave; null when none was asked for or given",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "createdAt",
+          "type",
+          "uploaderName"
+        ],
+        "type": "object"
       },
       "SharedLinksResponse": {
         "properties": {
@@ -197473,6 +198663,23 @@
       },
       "UserAdminCreateDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date)",
+            "enum": [
+              "standard",
+              "child",
+              "guest"
+            ],
+            "type": "string"
+          },
           "avatarColor": {
             "allOf": [
               {
@@ -197482,10 +198689,21 @@
             "nullable": true
           },
           "email": {
-            "description": "User email",
+            "description": "User email; optional when a username is given (FL-790)",
+            "example": "testuser@email.com",
             "format": "email",
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "A child account's guardians: adults (not child accounts) who receive the child's photos as partners",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "isAdmin": {
             "description": "Grant admin privileges",
@@ -197529,10 +198747,13 @@
             "description": "Storage label",
             "nullable": true,
             "type": "string"
+          },
+          "username": {
+            "description": "Sign-in name, unique ignoring case and without @; needed when there is no email. An account without email needs a password of at least 8 characters",
+            "type": "string"
           }
         },
         "required": [
-          "email",
           "name",
           "password"
         ],
@@ -197683,6 +198904,18 @@
       },
       "UserAdminResponseDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "FL-814: when access ends; after it the account cannot sign in. Null for no end",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "FL-814: standard, child or guest. A plain string: treat a value you do not know as standard",
+            "type": "string"
+          },
           "avatarColor": {
             "$ref": "#/components/schemas/UserAvatarColor"
           },
@@ -197718,6 +198951,15 @@
             "format": "email",
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "FL-814: a child account's guardians; empty for other accounts",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "description": "User ID",
@@ -197800,6 +199042,11 @@
           "uploadsPaused": {
             "description": "New uploads are paused for this person",
             "type": "boolean"
+          },
+          "username": {
+            "description": "FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -197843,6 +199090,23 @@
       },
       "UserAdminUpdateDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date)",
+            "enum": [
+              "standard",
+              "child",
+              "guest"
+            ],
+            "type": "string"
+          },
           "avatarColor": {
             "allOf": [
               {
@@ -197852,10 +199116,21 @@
             "nullable": true
           },
           "email": {
-            "description": "User email",
+            "description": "User email; null removes it from an account that has a username (FL-790)",
             "format": "email",
+            "nullable": true,
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "A child account's guardians: adults (not child accounts) who receive the child's photos as partners",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "isAdmin": {
             "description": "Grant admin privileges",
@@ -197895,6 +199170,11 @@
           "uploadsPaused": {
             "description": "Pause new uploads: what the person has stays, and nothing new can be added until this is turned off",
             "type": "boolean"
+          },
+          "username": {
+            "description": "Sign-in name, unique ignoring case and without @; null removes it from an account that has an email",
+            "nullable": true,
+            "type": "string"
           }
         },
         "type": "object"
@@ -197914,6 +199194,20 @@
           "amber"
         ],
         "type": "string"
+      },
+      "UserChildPasswordDto": {
+        "properties": {
+          "password": {
+            "description": "The child's new password (min 8 characters)",
+            "maxLength": 1000,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
       },
       "UserConfigClipDto": {
         "properties": {
@@ -198414,7 +199708,7 @@
       "UserGroupAlbumDto": {
         "properties": {
           "role": {
-            "$ref": "#/components/schemas/AlbumUserRole",
+            "$ref": "#/components/schemas/UserGroupRole",
             "default": "viewer",
             "description": "The role every member gets: editor or viewer"
           }
@@ -198578,6 +199872,13 @@
         ],
         "type": "object"
       },
+      "UserGroupRole": {
+        "enum": [
+          "editor",
+          "viewer"
+        ],
+        "type": "string"
+      },
       "UserGroupUpdateDto": {
         "properties": {
           "color": {
@@ -198625,6 +199926,18 @@
       },
       "UserMeResponseDto": {
         "properties": {
+          "accessEndsAt": {
+            "description": "FL-814: when access ends; after it the account cannot sign in. Null for no end",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "accountKind": {
+            "description": "FL-814: standard, child or guest. A plain string: treat a value you do not know as standard",
+            "type": "string"
+          },
           "avatarColor": {
             "$ref": "#/components/schemas/UserAvatarColor"
           },
@@ -198670,6 +199983,15 @@
             "format": "email",
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
+          },
+          "guardianIds": {
+            "description": "FL-814: a child account's guardians; empty for other accounts",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "description": "User ID",
@@ -198761,6 +200083,11 @@
           "uploadsPaused": {
             "description": "New uploads are paused for this person",
             "type": "boolean"
+          },
+          "username": {
+            "description": "FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -201068,6 +202395,9 @@
             "description": "Additional fields of an imported definition, kept and exported unchanged",
             "type": "object"
           },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
+          },
           "logging": {
             "description": "Workflow logs run results",
             "type": "boolean"
@@ -201101,6 +202431,16 @@
             "maxItems": 100,
             "type": "array"
           },
+          "tree": {
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "nullable": true,
+            "type": "array"
+          },
           "trigger": {
             "description": "Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled",
             "maxLength": 100,
@@ -201122,6 +202462,20 @@
             },
             "type": "array"
           },
+          "otherTemplates": {
+            "description": "FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know",
+            "items": {
+              "$ref": "#/components/schemas/PluginOtherTemplateResponseDto"
+            },
+            "type": "array"
+          },
+          "photoTriggers": {
+            "description": "FL-1974: triggers for photos newer than the WorkflowTrigger enum (a person is named, marked favourite, added to an album), with the trigger as plain text",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowPhotoTriggerResponseDto"
+            },
+            "type": "array"
+          },
           "templates": {
             "items": {
               "$ref": "#/components/schemas/PluginTemplateResponseDto"
@@ -201133,12 +202487,22 @@
               "$ref": "#/components/schemas/WorkflowTriggerResponseDto"
             },
             "type": "array"
+          },
+          "unavailableMethods": {
+            "description": "FL-1973: method keys this account cannot use, for a product it does not have (such as Cloud Backup); leave them out of the editor",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "eventTriggers",
+          "otherTemplates",
+          "photoTriggers",
           "templates",
-          "triggers"
+          "triggers",
+          "unavailableMethods"
         ],
         "type": "object"
       },
@@ -201239,6 +202603,13 @@
             ],
             "type": "object"
           },
+          "path": {
+            "description": "FL-1975: the path the photo took at each block it reached",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRunPathDto"
+            },
+            "type": "array"
+          },
           "result": {
             "$ref": "#/components/schemas/WorkflowResult"
           },
@@ -201264,6 +202635,26 @@
         ],
         "type": "object"
       },
+      "WorkflowPhotoTriggerResponseDto": {
+        "properties": {
+          "trigger": {
+            "description": "Trigger to store on a workflow, for example AssetFavorited",
+            "type": "string"
+          },
+          "types": {
+            "description": "Workflow types",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowType"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "trigger",
+          "types"
+        ],
+        "type": "object"
+      },
       "WorkflowPreviewDto": {
         "properties": {
           "description": {
@@ -201280,6 +202671,9 @@
             "additionalProperties": {},
             "description": "Additional fields of an imported definition, kept and exported unchanged",
             "type": "object"
+          },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
           },
           "logging": {
             "description": "Workflow logs run results",
@@ -201312,6 +202706,16 @@
               "$ref": "#/components/schemas/WorkflowStepDto"
             },
             "maxItems": 100,
+            "type": "array"
+          },
+          "tree": {
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "nullable": true,
             "type": "array"
           },
           "trigger": {
@@ -201455,6 +202859,9 @@
             },
             "type": "array"
           },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
+          },
           "logging": {
             "description": "Workflow logs run results",
             "type": "boolean"
@@ -201463,6 +202870,10 @@
             "description": "Workflow name",
             "nullable": true,
             "type": "string"
+          },
+          "needsAdvanced": {
+            "description": "FL-1975: the definition has a block, so only the Advanced view can edit it",
+            "type": "boolean"
           },
           "nextRunAt": {
             "nullable": true,
@@ -201485,9 +202896,17 @@
             "nullable": true
           },
           "steps": {
-            "description": "Workflow steps",
+            "description": "Every action, in order, including those inside blocks",
             "items": {
               "$ref": "#/components/schemas/WorkflowStepResponseDto"
+            },
+            "type": "array"
+          },
+          "tree": {
+            "description": "FL-1975: the actions and blocks, when the definition has a block; credentials left out",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
             },
             "type": "array"
           },
@@ -201509,6 +202928,7 @@
           "issues",
           "logging",
           "name",
+          "needsAdvanced",
           "steps",
           "trigger",
           "updatedAt"
@@ -201531,6 +202951,23 @@
           "step_failed"
         ],
         "type": "string"
+      },
+      "WorkflowRunPathDto": {
+        "properties": {
+          "blockId": {
+            "type": "string"
+          },
+          "pathId": {
+            "description": "The path taken; null when no path took the photo",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "blockId",
+          "pathId"
+        ],
+        "type": "object"
       },
       "WorkflowScheduleDto": {
         "additionalProperties": false,
@@ -201588,6 +203025,9 @@
             "description": "Additional fields of an imported definition, kept and exported unchanged",
             "type": "object"
           },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
+          },
           "name": {
             "description": "Workflow name",
             "nullable": true,
@@ -201614,9 +203054,17 @@
             "nullable": true
           },
           "steps": {
-            "description": "Workflow steps",
+            "description": "Every action, in order, including those inside blocks",
             "items": {
               "$ref": "#/components/schemas/WorkflowShareStepDto"
+            },
+            "type": "array"
+          },
+          "tree": {
+            "description": "FL-1975: the actions and blocks, when the definition has a block",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
             },
             "type": "array"
           },
@@ -201872,6 +203320,9 @@
             "description": "Additional fields of an imported definition, kept and exported unchanged",
             "type": "object"
           },
+          "layout": {
+            "description": "Where each block sits in the Advanced canvas, kept as written"
+          },
           "logging": {
             "description": "Workflow logs run results",
             "type": "boolean"
@@ -201903,6 +203354,16 @@
               "$ref": "#/components/schemas/WorkflowStepDto"
             },
             "maxItems": 100,
+            "type": "array"
+          },
+          "tree": {
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "nullable": true,
             "type": "array"
           },
           "trigger": {

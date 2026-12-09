@@ -42,6 +42,7 @@ import { CreateProfileImageDto, CreateProfileImageResponseDto } from 'src/dtos/u
 import {
   UnseenCountResponseDto,
   UserAdminResponseDto,
+  UserChildPasswordDto,
   UserMeResponseDto,
   UserResponseDto,
   UserSearchDto,
@@ -334,6 +335,23 @@ export class UserController {
   })
   getUser(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<UserResponseDto> {
     return this.service.get(auth, id);
+  }
+
+  @Put(':id/child-password')
+  @Authenticated({ permission: Permission.UserUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: "Set a child's password",
+    description:
+      "A guardian sets the password of their child's account (FL-814). The child is signed out everywhere. Refused (403) for anyone who is not one of the child's guardians.",
+    history: new HistoryBuilder().added('v3.2.0'),
+  })
+  setChildPassword(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: UserChildPasswordDto,
+  ): Promise<void> {
+    return this.service.setChildPassword(auth, id, dto);
   }
 
   @Post('profile-image')

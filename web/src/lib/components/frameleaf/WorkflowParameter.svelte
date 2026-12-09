@@ -30,7 +30,7 @@
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   let {
     schema,
@@ -218,17 +218,30 @@
         </span>
       {/each}
     </div>
-    <div class="wd-field">
-      <Picker
-        label={referenceKind === 'TagId' ? $t('frameleaf_workflows.find_tag') : $t('frameleaf_workflows.find_album')}
-        placeholder={$t('frameleaf_workflows.choose_to_add')}
-        options={matches.filter((item) => !entries.includes(item.value))}
-        bind:selectedOption={picked}
-        {disabled}
-        onSearch={searchReferences}
-        onSelect={addReference}
-      />
-    </div>
+    <!-- FL-1973: a single choice (one preset, one place) is changed by removing it first -->
+    {#if !schema.maxItems || entries.length < schema.maxItems}
+      <div class="wd-field">
+        <Picker
+          label={$t(
+            {
+              TagId: 'frameleaf_workflows.find_tag',
+              AlbumId: 'frameleaf_workflows.find_album',
+              UserId: 'frameleaf_workflows.find_person',
+              SpaceId: 'frameleaf_workflows.find_space',
+              PlaceId: 'frameleaf_workflows.find_place',
+              PresetId: 'frameleaf_workflows.find_preset',
+              BoardId: 'frameleaf_workflows.find_board',
+            }[referenceKind] as Translations,
+          )}
+          placeholder={$t('frameleaf_workflows.choose_to_add')}
+          options={matches.filter((item) => !entries.includes(item.value))}
+          bind:selectedOption={picked}
+          {disabled}
+          onSearch={searchReferences}
+          onSelect={addReference}
+        />
+      </div>
+    {/if}
     <details>
       <summary>{$t('frameleaf_workflows.advanced_identifiers')}</summary>
       <textarea
@@ -302,8 +315,8 @@
       {#if value !== undefined && !schema.enum.includes(value)}
         <option {value}>{$t('frameleaf_workflows.current_value', { values: { value: String(value) } })}</option>
       {/if}
-      {#each schema.enum as option (String(option))}
-        <option value={option}>{String(option)}</option>
+      {#each schema.enum as option, index (String(option))}
+        <option value={option}>{schema.enumTitles?.[index] ?? String(option)}</option>
       {/each}
     </select>
     {#if schema.description}<small>{schema.description}</small>{/if}

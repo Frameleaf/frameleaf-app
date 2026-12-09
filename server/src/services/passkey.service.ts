@@ -185,7 +185,7 @@ export class PasskeyService extends BaseService {
     const options = await generateRegistrationOptions({
       rpName: 'Frameleaf',
       rpID: place.rpId,
-      userName: auth.user.email,
+      userName: auth.user.email || auth.user.name,
       userDisplayName: auth.user.name,
       userID: passkeyUserHandle(auth.user.id),
       timeout: PASSKEY_CEREMONY_TIMEOUT_MS,

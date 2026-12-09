@@ -768,4 +768,67 @@ describe(SmartAlbumService.name, () => {
       expect(rule.embeddings).toHaveLength(1);
     });
   });
+
+  describe('person-rule albums (FL-856)', () => {
+    it('refreshes the person albums of the owners whose items changed, looking only at those items', async () => {
+      const first = newUuid();
+      const second = newUuid();
+      mocks.smartAlbum.getPersonAlbumIdsForAssets.mockResolvedValue([first, second]);
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+
+      await sut.onPersonFacesChanged({ assetIds: [assetId, assetId] });
+
+      expect(mocks.smartAlbum.getPersonAlbumIdsForAssets).toHaveBeenCalledWith([assetId]);
+      expect(mocks.smartAlbum.syncPersonAlbum).toHaveBeenCalledWith(first, [assetId]);
+      expect(mocks.smartAlbum.syncPersonAlbum).toHaveBeenCalledWith(second, [assetId]);
+    });
+
+    it('takes a newly Locked item out at once', async () => {
+      const album = newUuid();
+      mocks.smartAlbum.getPersonAlbumIdsForAssets.mockResolvedValue([album]);
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+
+      await sut.onPersonAssetsLocked({ assetIds: [assetId] });
+
+      expect(mocks.smartAlbum.syncPersonAlbum).toHaveBeenCalledWith(album, [assetId]);
+    });
+
+    it("looks at every item of the owner's person albums when their Locked rules change", async () => {
+      const album = newUuid();
+      mocks.smartAlbum.getPersonAlbumIds.mockResolvedValue([album]);
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+
+      await sut.onPersonLockedRulesChanged({ userId: ownerId });
+
+      expect(mocks.smartAlbum.getPersonAlbumIds).toHaveBeenCalledWith(ownerId);
+      expect(mocks.smartAlbum.syncPersonAlbum).toHaveBeenCalledWith(album);
+    });
+
+    it('refreshes every person album nightly', async () => {
+      mocks.smartAlbum.getPersonAlbumIds.mockResolvedValue([]);
+
+      await sut.onPersonAlbumsNightly();
+
+      expect(mocks.smartAlbum.getPersonAlbumIds).toHaveBeenCalledWith(undefined);
+    });
+
+    it('never fails the action that changed the items', async () => {
+      mocks.smartAlbum.getPersonAlbumIdsForAssets.mockRejectedValue(new Error('database busy'));
+
+      await expect(sut.onPersonAssetsChanged({ assetIds: [assetId] })).resolves.toBeUndefined();
+    });
+
+    it('leaves person albums out of built-in evaluation: their items are not removed by a tag change', async () => {
+      const personAlbumId = newUuid();
+      mocks.smartAlbum.getAllSmartAlbumIdsForOwner.mockResolvedValue(
+        albumMap({ [`person:${newUuid()}`]: personAlbumId }),
+      );
+      mocks.smartAlbum.getMatchingKinds.mockResolvedValue([`person:${newUuid()}`]);
+
+      await sut.evaluate({ assetId, ownerId, tags: [] });
+
+      expect(mocks.smartAlbum.removeAssetFromSmartAlbum).not.toHaveBeenCalled();
+      expect(mocks.smartAlbum.addAssetToSmartAlbum).not.toHaveBeenCalled();
+    });
+  });
 });

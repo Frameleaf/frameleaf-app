@@ -1,7 +1,7 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { QueueExecution } from 'src/queue/types.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
-import { SystemConfig } from 'src/dtos/config.dto.js';
+import { SystemConfig, UserVisibility } from 'src/dtos/config.dto.js';
 import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { PERSON_NOTES_MAX_LENGTH, PeopleUpdateDto, PersonUpdateDto, mapFaces, mapPerson } from 'src/dtos/person.dto.js';
 import {
@@ -911,6 +911,131 @@ describe(PersonService.name, () => {
   });
 
   describe('update', () => {
+    describe('linking to an account (FL-856)', () => {
+      const setup = (linkedUserId: string | null = null) => {
+        const auth = AuthFactory.create();
+        const person = PersonFactory.create({ ownerId: auth.user.id, linkedUserId, name: 'Alex' });
+        mocks.person.getByGroupId.mockResolvedValue(person);
+        mocks.person.update.mockImplementation((value) => Promise.resolve({ ...person, ...value } as never));
+        mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
+        mocks.person.getLinkedPersonGroupId.mockResolvedValue(undefined);
+        mocks.smartAlbum.getPersonAlbum.mockResolvedValue(undefined);
+        return { auth, person };
+      };
+
+      it('links the person to a visible account and returns its name and picture, never its email', async () => {
+        const { auth, person } = setup();
+        const alex = UserFactory.create({ name: 'Alex T', email: 'alex@example.com' });
+        mocks.user.get.mockResolvedValue(alex as never);
+        mocks.systemMetadata.get.mockResolvedValue({ server: { userVisibility: UserVisibility.Everyone } });
+
+        const result = await sut.update(auth, person.personGroupId, { linkedUserId: alex.id });
+
+        expect(mocks.person.update).toHaveBeenCalledWith(expect.objectContaining({ linkedUserId: alex.id }));
+        expect(result.linkedUser).toEqual({
+          id: alex.id,
+          name: 'Alex T',
+          profileImagePath: alex.profileImagePath,
+          avatarColor: expect.any(String),
+          profileChangedAt: expect.any(String),
+        });
+        expect(JSON.stringify(result)).not.toContain('alex@example.com');
+      });
+
+      it('links the person to the owner themselves, whoever else they can see', async () => {
+        const { auth, person } = setup();
+        mocks.user.get.mockResolvedValue(UserFactory.create({ id: auth.user.id }) as never);
+        mocks.systemMetadata.get.mockResolvedValue({ server: { userVisibility: UserVisibility.Nobody } });
+
+        await sut.update(auth, person.personGroupId, { linkedUserId: auth.user.id });
+
+        expect(mocks.person.update).toHaveBeenCalledWith(expect.objectContaining({ linkedUserId: auth.user.id }));
+      });
+
+      it('refuses an account the owner cannot see on this server', async () => {
+        const { auth, person } = setup();
+        const stranger = UserFactory.create();
+        mocks.user.get.mockResolvedValue(stranger as never);
+        mocks.user.getVisibleUsers.mockResolvedValue([]);
+        mocks.systemMetadata.get.mockResolvedValue({ server: { userVisibility: UserVisibility.SharedWith } });
+
+        await expect(sut.update(auth, person.personGroupId, { linkedUserId: stranger.id })).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+        expect(mocks.person.update).not.toHaveBeenCalled();
+      });
+
+      it("refuses an account already linked to another of the owner's people", async () => {
+        const { auth, person } = setup();
+        const alex = UserFactory.create();
+        mocks.user.get.mockResolvedValue(alex as never);
+        mocks.systemMetadata.get.mockResolvedValue({ server: { userVisibility: UserVisibility.Everyone } });
+        mocks.person.getLinkedPersonGroupId.mockResolvedValue(newUuid());
+
+        await expect(sut.update(auth, person.personGroupId, { linkedUserId: alex.id })).rejects.toThrow(
+          'already linked',
+        );
+        expect(mocks.person.update).not.toHaveBeenCalled();
+      });
+
+      it("refuses a link from anyone but the person's owner", async () => {
+        const auth = AuthFactory.create();
+        const person = PersonFactory.create({ ownerId: newUuid() });
+        mocks.person.getByGroupId.mockResolvedValue(person);
+        mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
+
+        await expect(sut.update(auth, person.personGroupId, { linkedUserId: auth.user.id })).rejects.toBeInstanceOf(
+          ForbiddenException,
+        );
+        expect(mocks.person.update).not.toHaveBeenCalled();
+      });
+
+      it('asks for a choice before unlinking while the photos are shared', async () => {
+        const { auth, person } = setup(newUuid());
+        mocks.user.get.mockResolvedValue(undefined);
+        mocks.smartAlbum.getPersonAlbum.mockResolvedValue({ id: newUuid(), albumId: newUuid() });
+
+        await expect(sut.update(auth, person.personGroupId, { linkedUserId: null })).rejects.toThrow(
+          'Choose whether to keep the shared album',
+        );
+        expect(mocks.person.update).not.toHaveBeenCalled();
+      });
+
+      it('unlinks and keeps the shared album, which stops updating', async () => {
+        const { auth, person } = setup(newUuid());
+        const album = { id: newUuid(), albumId: newUuid() };
+        mocks.smartAlbum.getPersonAlbum.mockResolvedValue(album);
+
+        const result = await sut.update(auth, person.personGroupId, { linkedUserId: null, keepSharedAlbum: true });
+
+        expect(mocks.smartAlbum.freezePersonAlbum).toHaveBeenCalledWith(album.id);
+        expect(mocks.album.deleteCollection).not.toHaveBeenCalled();
+        expect(mocks.person.update).toHaveBeenCalledWith(expect.objectContaining({ linkedUserId: null }));
+        expect(result.linkedUser).toBeNull();
+      });
+
+      it('unlinks and stops sharing: the shared album goes', async () => {
+        const { auth, person } = setup(newUuid());
+        const album = { id: newUuid(), albumId: newUuid() };
+        mocks.smartAlbum.getPersonAlbum.mockResolvedValue(album);
+
+        await sut.update(auth, person.personGroupId, { linkedUserId: null, keepSharedAlbum: false });
+
+        expect(mocks.album.deleteCollection).toHaveBeenCalledWith(album.albumId);
+        expect(mocks.smartAlbum.freezePersonAlbum).not.toHaveBeenCalled();
+      });
+
+      it('leaves the link alone when it is not sent', async () => {
+        const { auth, person } = setup(newUuid());
+        mocks.user.get.mockResolvedValue(undefined);
+
+        await sut.update(auth, person.personGroupId, { name: 'Alex' });
+
+        expect(mocks.smartAlbum.getPersonAlbum).not.toHaveBeenCalled();
+        expect(mocks.person.update).toHaveBeenCalledWith(expect.objectContaining({ linkedUserId: undefined }));
+      });
+    });
+
     it('does not notify workflows when the same birthday is read as separate date objects', async () => {
       const auth = AuthFactory.create();
       const person = PersonFactory.create({ birthDate: new Date('2000-01-15') });

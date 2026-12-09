@@ -104,6 +104,7 @@ import { AssetOriginalTable } from 'src/schema/tables/asset-original.table.js';
 import { AssetPaletteSwatchTable, AssetPaletteTable } from 'src/schema/tables/asset-palette.table.js';
 import { AssetPrintBackTable } from 'src/schema/tables/asset-print-back.table.js';
 import { AssetProcessingFailureTable } from 'src/schema/tables/asset-processing-failure.table.js';
+import { AssetReactionTable, FeedSeenTable } from 'src/schema/tables/asset-reaction.table.js';
 import { AssetRestorationTable } from 'src/schema/tables/asset-restoration.table.js';
 import { AssetScanCropTable } from 'src/schema/tables/asset-scan-crop.table.js';
 import { AssetSourceListTable, AssetSourceTable } from 'src/schema/tables/asset-source.table.js';
@@ -311,6 +312,7 @@ import { SessionSignInTable } from 'src/schema/tables/session-sign-in.table.js';
 import { SessionTable } from 'src/schema/tables/session.table.js';
 import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.js';
 import { SharedLinkOptionTable } from 'src/schema/tables/shared-link-option.table.js';
+import { SharedLinkUploadTable } from 'src/schema/tables/shared-link-upload.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { SharedSpaceAlbumTable } from 'src/schema/tables/shared-space-album.table.js';
 import { SharedSpaceChangeTable } from 'src/schema/tables/shared-space-change.table.js';
@@ -373,6 +375,7 @@ import {
   UserGroupMemberTable,
   UserGroupTable,
 } from 'src/schema/tables/user-group.table.js';
+import { UserGuardianTable } from 'src/schema/tables/user-guardian.table.js';
 import { UserKnownDeviceTable } from 'src/schema/tables/user-known-device.table.js';
 import { UserMetadataAuditTable } from 'src/schema/tables/user-metadata-audit.table.js';
 import { UserMetadataTable } from 'src/schema/tables/user-metadata.table.js';
@@ -566,6 +569,9 @@ export class ImmichDatabase {
     AlbumGroupGrantTable,
     AlbumUserSourceTable,
     FaceFolderExclusionTable,
+    UserGuardianTable,
+    AssetReactionTable,
+    FeedSeenTable,
     GeodataPlacesTable,
     GeodataPlaceNameTable,
     AssetGeonameTable,
@@ -649,6 +655,7 @@ export class ImmichDatabase {
     SharedLinkAssetTable,
     SharedLinkTable,
     SharedLinkOptionTable,
+    SharedLinkUploadTable,
     SharedSpaceAlbumTable,
     SharedSpaceChangeTable,
     SharedSpaceCommentThreadTable,

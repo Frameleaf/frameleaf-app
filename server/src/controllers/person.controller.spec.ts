@@ -3,6 +3,7 @@ import { PersonController } from 'src/controllers/person.controller.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
 import { PersonCategoryService } from 'src/services/person-category.service.js';
+import { PersonLinkService } from 'src/services/person-link.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { errorDto } from 'test/medium/responses.js';
@@ -20,6 +21,7 @@ describe(PersonController.name, () => {
       { provide: PersonService, useValue: service },
       { provide: PersonCategoryService, useValue: categoryService },
       { provide: PersonRelationshipService, useValue: mockBaseService(PersonRelationshipService) },
+      { provide: PersonLinkService, useValue: mockBaseService(PersonLinkService) },
       { provide: FaceFolderExclusionService, useValue: exclusions },
       { provide: LoggingRepository, useValue: automock(LoggingRepository, { strict: false }) },
     ]);

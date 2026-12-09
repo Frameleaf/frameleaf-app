@@ -64,6 +64,7 @@ import { EagleImportRepository } from 'src/repositories/eagle-import.repository.
 import { EagleLibraryRepository } from 'src/repositories/eagle-library.repository.js';
 import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
+import { FeedRepository } from 'src/repositories/feed.repository.js';
 import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { FrameleafAccountRepository } from 'src/repositories/frameleaf-account.repository.js';
 import { FrameleafCloudBackupRepository } from 'src/repositories/frameleaf-cloud-backup.repository.js';
@@ -206,6 +207,7 @@ export const repositories = [
   ConnectMediaRepository,
   AssetSourceRepository,
   BookmarkRepository,
+  FeedRepository,
   DevelopBatchRepository,
   DevelopStyleRepository,
   DesktopClipIndexRepository,

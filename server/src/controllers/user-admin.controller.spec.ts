@@ -110,9 +110,14 @@ describe(UserAdminController.name, () => {
       expect(service.update).toHaveBeenCalledWith(undefined, id, expect.objectContaining({ avatarColor: null }));
     });
 
+    it('should allow a null email so an account can sign in by username only', async () => {
+      const id = factory.uuid();
+      await request(ctx.getHttpServer()).put(`/admin/users/${id}`).send({ email: null });
+      expect(service.update).toHaveBeenCalledWith(undefined, id, expect.objectContaining({ email: null }));
+    });
+
     for (const [key, message] of [
       ['password', 'Invalid input: expected string, received null'],
-      ['email', 'Invalid input: expected email, received object'],
       ['name', 'Invalid input: expected string, received null'],
       ['shouldChangePassword', 'Invalid input: expected boolean, received null'],
     ] as const) {

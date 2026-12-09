@@ -61,6 +61,7 @@ describe('public queue job compatibility (FL-283)', () => {
       JobName.WorkflowEventTrigger,
       JobName.LibraryFolderAlbumSync,
       JobName.MediaImport,
+      JobName.UserAccessEnd,
     ]);
     const legacyNames = Object.values(JobName).filter((name) => !internal.has(name));
     const schema = QueueJobResponseDto.schema.shape.name;

@@ -20,6 +20,7 @@ export class PersonFactory {
       isFavorite: false,
       isFeaturedFaceManual: false,
       isHidden: false,
+      linkedUserId: null,
       name: 'person',
       ownerId: newUuid(),
       thumbnailPath: '/data/thumbs/person-thumbnail.jpg',

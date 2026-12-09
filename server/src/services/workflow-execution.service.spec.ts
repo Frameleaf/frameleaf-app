@@ -11,6 +11,7 @@ import {
   addedByContentsChainId,
   getAutomaticRetryExecutionId,
 } from 'src/services/workflow-execution.service.js';
+import { WorkflowService } from 'src/services/workflow.service.js';
 import { fetchAutomationHop, sendWebhook } from 'src/utils/public-fetch.js';
 import { workflowDefinitionHash } from 'src/utils/workflow-source.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
@@ -255,7 +256,21 @@ describe(WorkflowExecutionService.name, () => {
     ];
     // albumAddAssets is a fork-legacy alias the un-ported plugin-core wasm still imports.
     // Official plugins only import from the official set, so the superset preserves the ABI.
-    const hostFunctions = [...officialHostAbi, 'albumAddAssets'].toSorted();
+    // FL-1971 onward: Frameleaf's own host functions for the automation actions, also a superset
+    const frameleafActions = [
+      'applyPreset',
+      'backUpToCloud',
+      'emailOwner',
+      'notifyOwner',
+      'removeAssetsFromAlbum',
+      'removeTagFromAssets',
+      'setAssetLocation',
+      'shiftAssetTime',
+      'shareAssets',
+      'stackSimilar',
+      'trashAssets',
+    ];
+    const hostFunctions = [...officialHostAbi, 'albumAddAssets', ...frameleafActions].toSorted();
 
     expect(inProcessOptions.runInWorker).toBe(false);
     expect(Object.keys(inProcessOptions.functions ?? {}).toSorted()).toEqual(hostFunctions);
@@ -302,6 +317,41 @@ describe(WorkflowExecutionService.name, () => {
       { ids: [assetId] },
     );
     expect(plugin.hostContext).toHaveBeenCalled();
+  });
+
+  it('starts a Cloud Backup for an owner who is an administrator, and refuses anyone else', async () => {
+    const userId = newUuid();
+    const startRun = vitest.fn().mockResolvedValue({});
+    (sut as unknown as { cloudBackup: unknown }).cloudBackup = { startRun };
+    mocks.crypto.verifyJwt.mockReturnValue({ userId });
+    mocks.plugin.getForLoad.mockResolvedValue([
+      {
+        id: newUuid(),
+        name: 'immich-plugin-core',
+        version: '2.0.1',
+        wasmBytes: Buffer.from('wasm'),
+        methods: [{ name: 'backUpToCloud', hostFunctions: true }],
+      },
+    ]);
+    await sut.onPluginLoad();
+    const [, workerOptions] = mocks.plugin.load.mock.calls[0]!;
+    const functions = workerOptions.functions as Record<
+      string,
+      (plugin: CurrentPlugin, offset: bigint) => Promise<bigint>
+    >;
+    const plugin = {
+      hostContext: vitest.fn().mockReturnValue({ allowedHosts: [] }),
+      read: vitest.fn().mockReturnValue({ json: () => ({ authToken: 'token', args: [] }) }),
+      store: vitest.fn().mockReturnValue(1n),
+    } as unknown as Mocked<CurrentPlugin>;
+
+    mocks.user.get.mockResolvedValue({ id: userId, isAdmin: true } as never);
+    await functions.backUpToCloud!(plugin, 0n);
+    expect(startRun).toHaveBeenCalledTimes(1);
+
+    mocks.user.get.mockResolvedValue({ id: userId, isAdmin: false } as never);
+    await functions.backUpToCloud!(plugin, 0n);
+    expect(startRun).toHaveBeenCalledTimes(1);
   });
 
   describe('runs', () => {
@@ -417,6 +467,101 @@ describe(WorkflowExecutionService.name, () => {
         expect.objectContaining({ methodName: 'webhook' }),
         expect.any(Object),
         expect.objectContaining({ allowedHosts: ['hooks.example.test'] }),
+      );
+    });
+
+    it('runs each photo down the path it matches through nested splits, and logs the path (FL-1975)', async () => {
+      const [outer, outerYes, outerNo, inner, innerYes, innerNo] = Array.from({ length: 6 }, () => newUuid());
+      const favourites = { filter: { isFavorite: { eq: true } } };
+      const videos = { filter: { type: { eq: 'VIDEO' } } };
+      setup({
+        definitionSteps: [
+          {
+            id: outer,
+            kind: 'split',
+            name: null,
+            paths: [
+              {
+                id: outerYes,
+                name: 'Favourites',
+                source: favourites,
+                steps: [
+                  {
+                    id: webhookId,
+                    method: 'immich-plugin-core#webhook',
+                    config: { url: 'https://hooks.example.test' },
+                    enabled: true,
+                    extra: {},
+                  },
+                ],
+                extra: {},
+              },
+              {
+                id: outerNo,
+                name: null,
+                source: null,
+                extra: {},
+                steps: [
+                  {
+                    id: inner,
+                    kind: 'split',
+                    name: null,
+                    extra: {},
+                    paths: [
+                      {
+                        id: innerYes,
+                        name: 'Videos',
+                        source: videos,
+                        extra: {},
+                        steps: [
+                          {
+                            id: filterId,
+                            method: 'immich-plugin-core#assetTypeFilter',
+                            config: {},
+                            enabled: true,
+                            extra: {},
+                          },
+                        ],
+                      },
+                      { id: innerNo, name: null, source: null, extra: {}, steps: [] },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ] as never,
+        // the runnable rows are the actions in tree order
+        steps: [
+          runnableStep(webhookId, 'webhook', 0, { url: 'https://hooks.example.test' }),
+          runnableStep(filterId, 'assetTypeFilter', 1),
+        ],
+      });
+      vi.spyOn(WorkflowService.prototype, 'prepareSource').mockImplementation((source) =>
+        Promise.resolve({ source } as never),
+      );
+      // not a favourite, but a video
+      mocks.workflow.matchesSource.mockImplementation((_owner, _asset, source) =>
+        Promise.resolve(JSON.stringify(source) === JSON.stringify(videos)),
+      );
+      mocks.plugin.callMethod.mockResolvedValue({});
+
+      await sut.handleAssetTrigger({ workflowId, assetId });
+
+      expect(mocks.plugin.callMethod).toHaveBeenCalledOnce();
+      expect(mocks.plugin.callMethod).toHaveBeenCalledWith(
+        expect.objectContaining({ methodName: 'assetTypeFilter' }),
+        expect.any(Object),
+        expect.any(Object),
+      );
+      expect(mocks.workflow.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          result: WorkflowResult.Completed,
+          path: [
+            { blockId: outer, pathId: outerNo },
+            { blockId: inner, pathId: innerYes },
+          ],
+        }),
       );
     });
 
@@ -1307,6 +1452,44 @@ describe('workflow change causation', () => {
       first,
       second,
     ]);
+  });
+  it.each([
+    ['onAssetsFavorited', WorkflowTrigger.AssetFavorited],
+    ['onAlbumAssetsAdded', WorkflowTrigger.AssetAddedToAlbum],
+  ] as const)("%s runs the photo owners' automations on %s (FL-1974)", async (handler, trigger) => {
+    const { sut, mocks } = newTestService(WorkflowExecutionService);
+    const [mine, theirs] = [newUuid(), newUuid()];
+    const owner = newUuid();
+    mocks.workflow.getAssetOwners.mockResolvedValue([
+      { id: mine, ownerId: owner },
+      { id: theirs, ownerId: newUuid() },
+    ]);
+    mocks.workflow.search.mockResolvedValue([
+      {
+        id: newUuid(),
+        ownerId: owner,
+        definition: { version: 1, trigger, source: { filter: {} }, extra: {}, steps: [] },
+      },
+    ] as never);
+    await sut[handler]({ assetIds: [mine, theirs], albumId: newUuid(), userId: newUuid() });
+    expect(mocks.workflow.search).toHaveBeenCalledWith({ trigger, enabled: true });
+    expect(mocks.job.queueAll.mock.calls[0][0].map((job) => (job.data as { assetId: string }).assetId)).toEqual([mine]);
+  });
+  it('runs a person-named automation once for each photo of the person (FL-1974)', async () => {
+    const { sut, mocks } = newTestService(WorkflowExecutionService);
+    const ownerId = newUuid();
+    const ids = [newUuid(), newUuid()];
+    mocks.workflow.search.mockResolvedValue([
+      {
+        id: newUuid(),
+        ownerId,
+        definition: { version: 1, trigger: 'PersonNamed', source: { filter: {} }, extra: {}, steps: [] },
+      },
+    ] as never);
+    mocks.person.getAssetIdsForPeople.mockResolvedValueOnce(ids);
+    await sut.onPersonNamed({ ownerId, personGroupId: newUuid() });
+    expect(mocks.workflow.search).toHaveBeenCalledWith({ trigger: WorkflowTrigger.PersonNamed, enabled: true });
+    expect(mocks.job.queueAll.mock.calls[0][0]).toHaveLength(2);
   });
   it('does not execute plugins from a changed frozen definition', async () => {
     const { sut, mocks } = newTestService(WorkflowExecutionService);

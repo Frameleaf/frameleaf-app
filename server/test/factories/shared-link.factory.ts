@@ -40,6 +40,9 @@ export class SharedLinkFactory {
       showExif: true,
       password: null,
       slug: null,
+      uploadOnly: false,
+      askUploaderName: false,
+      uploadLimit: null,
       ...dto,
     });
   }
@@ -69,6 +72,8 @@ export class SharedLinkFactory {
       ...this.value,
       // FL-826: kept in shared_link_option; every read of a link selects it
       webSizeOnly: false,
+      // FL-887: every read of a link counts what came in through it
+      uploadCount: 0,
       owner: this.#owner.build(),
       album: this.#album?.build() ?? null,
       assets: this.#assets.map((asset) => asset.build()),

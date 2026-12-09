@@ -36,6 +36,9 @@ export class NotificationAdminService extends BaseService {
     if (!user) {
       throw new Error('User not found');
     }
+    if (!user.email) {
+      throw new BadRequestException('Your account has no email address, so a test email cannot be sent to you');
+    }
 
     // FL-379: a connected Gmail or Microsoft account is tested by sending through it; there is no
     // mail server to verify, and a refused renewal answers with the "sign in again" reason

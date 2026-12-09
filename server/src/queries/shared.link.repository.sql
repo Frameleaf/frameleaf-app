@@ -109,6 +109,14 @@ select
     ),
     false
   ) as "webSizeOnly",
+  (
+    select
+      count(*)::int
+    from
+      shared_link_upload
+    where
+      shared_link_upload."linkId" = "shared_link"."id"
+  ) as "uploadCount",
   to_json("album") as "album"
 from
   "shared_link"
@@ -209,7 +217,7 @@ from
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"
@@ -263,7 +271,7 @@ where
           select
             "id",
             "name",
-            "email",
+            coalesce("email", '') as "email",
             "avatarColor",
             "profileImagePath",
             "profileChangedAt"
@@ -330,6 +338,14 @@ select
     ),
     false
   ) as "webSizeOnly",
+  (
+    select
+      count(*)::int
+    from
+      shared_link_upload
+    where
+      shared_link_upload."linkId" = "shared_link"."id"
+  ) as "uploadCount",
   case
     when "shared_link"."type" = $2 then (
       select
@@ -410,7 +426,7 @@ from
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"
@@ -484,6 +500,14 @@ select
     ),
     false
   ) as "webSizeOnly",
+  (
+    select
+      count(*)::int
+    from
+      shared_link_upload
+    where
+      shared_link_upload."linkId" = "shared_link"."id"
+  ) as "uploadCount",
   case
     when "shared_link"."type" = $2 then (
       select
@@ -565,7 +589,7 @@ from
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"
@@ -610,6 +634,9 @@ select
   "shared_link"."allowUpload",
   "shared_link"."allowDownload",
   "shared_link"."password",
+  "shared_link"."uploadOnly",
+  "shared_link"."askUploaderName",
+  "shared_link"."uploadLimit",
   coalesce(
     (
       select
@@ -629,11 +656,12 @@ select
         select
           "user"."id",
           "user"."name",
-          "user"."email",
+          coalesce("user"."email", '') as "email",
           "user"."isAdmin",
           "user"."quotaUsageInBytes",
           "user"."quotaSizeInBytes",
-          "user"."uploadsPaused"
+          "user"."uploadsPaused",
+          "user"."accountKind"
         from
           "user"
         where
@@ -653,6 +681,10 @@ where
       "user"
     where
       "user"."importClaimPending" = $1
+      and (
+        "user"."accessEndsAt" is null
+        or "user"."accessEndsAt" > now()
+      )
   )
   and (
     "shared_link"."type" = $2
@@ -670,6 +702,9 @@ select
   "shared_link"."allowUpload",
   "shared_link"."allowDownload",
   "shared_link"."password",
+  "shared_link"."uploadOnly",
+  "shared_link"."askUploaderName",
+  "shared_link"."uploadLimit",
   coalesce(
     (
       select
@@ -689,11 +724,12 @@ select
         select
           "user"."id",
           "user"."name",
-          "user"."email",
+          coalesce("user"."email", '') as "email",
           "user"."isAdmin",
           "user"."quotaUsageInBytes",
           "user"."quotaSizeInBytes",
-          "user"."uploadsPaused"
+          "user"."uploadsPaused",
+          "user"."accountKind"
         from
           "user"
         where
@@ -713,12 +749,55 @@ where
       "user"
     where
       "user"."importClaimPending" = $1
+      and (
+        "user"."accessEndsAt" is null
+        or "user"."accessEndsAt" > now()
+      )
   )
   and (
     "shared_link"."type" = $2
     or "album"."id" is not null
   )
   and "shared_link"."slug" = $3
+
+-- SharedLinkRepository.countUploads
+select
+  count(*)::int as "count"
+from
+  "shared_link_upload"
+where
+  "shared_link_upload"."linkId" = $1
+
+-- SharedLinkRepository.recordUpload
+insert into
+  "shared_link_upload" ("linkId", "assetId", "uploaderName")
+values
+  ($1, $2, $3)
+on conflict ("linkId", "assetId") do nothing
+
+-- SharedLinkRepository.getUploads
+select
+  "shared_link_upload"."assetId",
+  "shared_link_upload"."uploaderName",
+  "shared_link_upload"."createdAt",
+  "asset"."type"
+from
+  "shared_link_upload"
+  inner join "asset" on "asset"."id" = "shared_link_upload"."assetId"
+where
+  "shared_link_upload"."linkId" = $1
+  and "asset"."deletedAt" is null
+  and not exists (
+    select
+      1
+    from
+      asset_lock
+    where
+      asset_lock."assetId" = "asset"."id"
+  )
+order by
+  "shared_link_upload"."createdAt" desc,
+  "shared_link_upload"."assetId"
 
 -- SharedLinkRepository.getSharedLinks
 select

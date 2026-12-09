@@ -1,4 +1,4 @@
-import { FRAMELEAF_EVENT_TRIGGERS, WorkflowTrigger } from '@frameleaf/plugin-sdk';
+import { FRAMELEAF_EVENT_TRIGGERS, NEWER_PHOTO_TRIGGERS, WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import z from 'zod';
 
 // eslint-disable-next-line no-restricted-imports -- Native Node pre-import consumers share pure environment values without application aliases.
@@ -2469,6 +2469,8 @@ export enum JobName {
   UserDelete = 'UserDelete',
   UserDeleteCheck = 'UserDeleteCheck',
   UserSyncUsage = 'UserSyncUsage',
+  /** FL-814: sign out accounts whose access ended (internal, not in the public job list). */
+  UserAccessEnd = 'UserAccessEnd',
 
   PersonCleanup = 'PersonCleanup',
   PersonFileMigration = 'PersonFileMigration',
@@ -2593,6 +2595,8 @@ export enum JobName {
 export const JobNameSchema = z
   .enum(JobName)
   .exclude([
+    // FL-814: the nightly end-of-access sign-out, never in the public queue contract
+    JobName.UserAccessEnd,
     // FL-953: internal automatic stacking, never in the public queue contract
     JobName.AutoStack,
     JobName.AutoStackQueueAll,
@@ -3485,6 +3489,7 @@ export enum ConfigVisibility {
 export enum ApiTag {
   Capture = 'Capture',
   Bookmarks = 'Bookmarks',
+  Feed = 'Feed',
   Activities = 'Activities',
   Albums = 'Albums',
   AlbumSources = 'Album sources',
@@ -3560,7 +3565,7 @@ export enum ApiTag {
 // automation discovery lists them in `eventTriggers` as plain strings.
 export const WorkflowTriggerSchema = z
   .enum(WorkflowTrigger)
-  .exclude([...FRAMELEAF_EVENT_TRIGGERS])
+  .exclude([...FRAMELEAF_EVENT_TRIGGERS, ...NEWER_PHOTO_TRIGGERS])
   .describe('Plugin trigger type')
   .meta({ id: 'WorkflowTrigger' });
 

@@ -4401,6 +4401,10 @@ export type UserLicense = {
     kind: Kind2;
 };
 export type UserAdminResponseDto = {
+    /** FL-814: when access ends; after it the account cannot sign in. Null for no end */
+    accessEndsAt?: string | null;
+    /** FL-814: standard, child or guest. A plain string: treat a value you do not know as standard */
+    accountKind?: string;
     avatarColor: UserAvatarColor;
     /** Cluster group the user is a member of */
     clusterGroupId: string;
@@ -4410,6 +4414,8 @@ export type UserAdminResponseDto = {
     deletedAt: string | null;
     /** User email */
     email: string;
+    /** FL-814: a child account's guardians; empty for other accounts */
+    guardianIds?: string[];
     /** User ID */
     id: string;
     /** Is admin user */
@@ -4438,11 +4444,19 @@ export type UserAdminResponseDto = {
     updatedAt: string;
     /** New uploads are paused for this person */
     uploadsPaused: boolean;
+    /** FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email */
+    username?: string | null;
 };
 export type UserAdminCreateDto = {
+    /** When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it */
+    accessEndsAt?: string | null;
+    /** standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date) */
+    accountKind?: AccountKind;
     avatarColor?: (UserAvatarColor) | null;
-    /** User email */
-    email: string;
+    /** User email; optional when a username is given (FL-790) */
+    email?: string;
+    /** A child account's guardians: adults (not child accounts) who receive the child's photos as partners */
+    guardianIds?: string[];
     /** Grant admin privileges */
     isAdmin?: boolean;
     /** User name */
@@ -4461,6 +4475,8 @@ export type UserAdminCreateDto = {
     shouldChangePassword?: boolean;
     /** Storage label */
     storageLabel?: string | null;
+    /** Sign-in name, unique ignoring case and without @; needed when there is no email. An account without email needs a password of at least 8 characters */
+    username?: string;
 };
 export type UserAdminDeleteDto = {
     /** The account's email as the administrator typed it to confirm; when sent, the delete is refused unless it matches (case-insensitive) */
@@ -4478,9 +4494,15 @@ export type UserAdminDeleteDto = {
     force?: boolean;
 };
 export type UserAdminUpdateDto = {
+    /** When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it */
+    accessEndsAt?: string | null;
+    /** standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date) */
+    accountKind?: AccountKind;
     avatarColor?: (UserAvatarColor) | null;
-    /** User email */
-    email?: string;
+    /** User email; null removes it from an account that has a username (FL-790) */
+    email?: string | null;
+    /** A child account's guardians: adults (not child accounts) who receive the child's photos as partners */
+    guardianIds?: string[];
     /** Grant admin privileges */
     isAdmin?: boolean;
     /** User name */
@@ -4497,6 +4519,8 @@ export type UserAdminUpdateDto = {
     storageLabel?: string | null;
     /** Pause new uploads: what the person has stays, and nothing new can be added until this is turned off */
     uploadsPaused?: boolean;
+    /** Sign-in name, unique ignoring case and without @; null removes it from an account that has an email */
+    username?: string | null;
 };
 export type CalendarHeatmapResponseDto = {
     /** Start date in UTC */
@@ -6151,6 +6175,17 @@ export type AssetNamedPlaceDto = {
     /** The name you gave the place */
     name: string;
 };
+export type PersonLinkedUserDto = {
+    avatarColor: UserAvatarColor;
+    /** User ID */
+    id: string;
+    /** User name */
+    name: string;
+    /** Profile change date */
+    profileChangedAt: string;
+    /** Profile image path */
+    profileImagePath: string;
+};
 export type PersonRelativeDto = {
     /** Person date of birth */
     birthDate: string | null;
@@ -6203,6 +6238,8 @@ export type PersonResponseDto = {
     isFavorite?: boolean;
     /** Is hidden */
     isHidden: boolean;
+    /** FL-856: the account this person is linked to; null when none. Returned only to the person's owner, by GET and PUT /people/:id */
+    linkedUser?: (PersonLinkedUserDto) | null;
     /** Person name */
     name: string;
     /** The owner's private notes about the person (FL-941); null when there are none. Only ever returned to the person's owner */
@@ -7162,6 +7199,8 @@ export type AssetMediaCreateDto = {
     metadata?: AssetMetadataUpsertItemDto[];
     /** Sidecar file data */
     sidecarData?: Blob;
+    /** FL-887: through a shared link that asks for it, the visitor's name, shown to the link's owner beside what they added. Ignored otherwise */
+    uploaderName?: string;
     visibility?: AssetVisibility;
 };
 export type AssetMediaResponseDto = {
@@ -8487,6 +8526,31 @@ export type PrintBackUpdateDto = {
     /** The scan of the back of this print, or null to remove the back */
     backAssetId: string | null;
 };
+export type AssetReactionContextDto = {
+    /** The album or space; leave out for reactions on the item itself */
+    albumId?: string;
+};
+export type FeedPersonDto = {
+    /** User ID */
+    id: string;
+    /** Display name */
+    name: string;
+};
+export type AssetReactionResponseDto = {
+    createdAt: string;
+    /** The emoji */
+    emoji: string;
+    user: FeedPersonDto;
+};
+export type AssetReactionsResponseDto = {
+    reactions: AssetReactionResponseDto[];
+};
+export type AssetReactionUpsertDto = {
+    /** The album or space the item was seen in. Leave out for your own item or one shared with you directly. */
+    albumId?: string;
+    /** One of the six reaction emoji: ❤️ 😂 😮 😢 👍 🎉 */
+    emoji: string;
+};
 export type AssetRestorationEstimateDto = {
     /** Measured upload throughput for this destination and workload, or null with no samples */
     bytesPerSecond: number | null;
@@ -9009,7 +9073,7 @@ export type ChangePasswordDto = {
 export type LoginCredentialDto = {
     /** What this client can do; "verification" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session. */
     capabilities?: string[];
-    /** User email */
+    /** User email, or the account username (FL-790: a value without @ is a username) */
     email: string;
     /** User password */
     password: string;
@@ -11652,6 +11716,47 @@ export type AssetFaceCorrectionDto = {
 export type FaceDto = {
     /** Face ID */
     id: string;
+};
+export type FeedAlbumDto = {
+    /** Album or space ID */
+    id: string;
+    /** Album or space name */
+    name: string;
+};
+export type FeedItemDto = {
+    /** Who did it; null once their account is gone */
+    actor: (FeedPersonDto) | null;
+    /** The shared album it happened in, if any */
+    album: (FeedAlbumDto) | null;
+    /** Items it is about, newest first; at most 50 even when count is higher */
+    assetIds: string[];
+    /** The comment text, for comment items */
+    comment: string | null;
+    /** How many items it is about */
+    count: number;
+    /** When it happened (the latest change in a group) */
+    createdAt: string;
+    /** The emoji, for reaction items */
+    emoji: string | null;
+    /** Stable ID of this feed item */
+    id: string;
+    /** What happened. Known kinds: assets_added, partner_assets, comment, like, reaction. More kinds may be added at any time; clients must skip kinds they do not know. */
+    kind: string;
+    /** The shared space it happened in, if any */
+    space: (FeedAlbumDto) | null;
+};
+export type FeedPageResponseDto = {
+    items: FeedItemDto[];
+    /** Pass as `before` to read the next page; null on the last page */
+    nextCursor: string | null;
+};
+export type FeedSeenDto = {
+    /** Mark everything up to this moment as seen (usually the newest item shown); now by default */
+    seenAt?: string;
+};
+export type FeedUnseenCountResponseDto = {
+    /** Feed items newer than the last seen mark, at most 100 */
+    count: number;
 };
 export type HelpArticleResponseDto = {
     id: string;
@@ -14938,6 +15043,10 @@ export type FrameleafLinkDto = {
     url: string;
 };
 export type FrameleafLinkResponseDto = {
+    /** FL-814: when access ends; after it the account cannot sign in. Null for no end */
+    accessEndsAt?: string | null;
+    /** FL-814: standard, child or guest. A plain string: treat a value you do not know as standard */
+    accountKind?: string;
     avatarColor: UserAvatarColor;
     /** Cluster group the user is a member of */
     clusterGroupId: string;
@@ -14951,6 +15060,8 @@ export type FrameleafLinkResponseDto = {
     deletedAt: string | null;
     /** User email */
     email: string;
+    /** FL-814: a child account's guardians; empty for other accounts */
+    guardianIds?: string[];
     /** User ID */
     id: string;
     /** Is admin user */
@@ -14982,6 +15093,8 @@ export type FrameleafLinkResponseDto = {
     updatedAt: string;
     /** New uploads are paused for this person */
     uploadsPaused: boolean;
+    /** FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email */
+    username?: string | null;
 };
 export type FrameleafLinkConfirmDto = {
     /** The token a preview returned */
@@ -15106,6 +15219,8 @@ export type PeopleListItemDto = {
     isHidden: boolean;
     /** Capture date of the most recent timeline asset showing this person */
     lastSeenAt: string | null;
+    /** FL-856: the account this person is linked to; null when none. Returned only to the person's owner, by GET and PUT /people/:id */
+    linkedUser?: (PersonLinkedUserDto) | null;
     /** Person name */
     name: string;
     /** The owner's private notes about the person (FL-941); null when there are none. Only ever returned to the person's owner */
@@ -15382,6 +15497,10 @@ export type PersonUpdateDto = {
     isFavorite?: boolean;
     /** Person visibility (hidden) */
     isHidden?: boolean;
+    /** FL-856: when unlinking (or linking someone else) while the person's photos are shared with the linked account: true keeps the shared album as it is and stops it updating, false stops sharing it. Required in that case */
+    keepSharedAlbum?: boolean;
+    /** FL-856: the account on this server this person is (the caller, or someone the caller can see in the list of people on this server). Null unlinks. Only the person's owner can set it, and an account is linked to at most one of their people */
+    linkedUserId?: string | null;
     /** Person name */
     name?: string;
     /** Private plain-text notes about the person (FL-941), at most 2000 characters. An empty string or null clears them */
@@ -15415,6 +15534,14 @@ export type PersonRelationshipCreateDto = {
     /** The other person; one of the caller's own people */
     relatedPersonId: string;
     relation: PersonRelationshipRelation;
+};
+export type PersonShareResponseDto = {
+    /** Whether the person's photos are shared with the linked account now */
+    active: boolean;
+    /** The shared album that holds them, when there is one */
+    albumId: string | null;
+    /** How many photos and videos of the person are shared, or would be: never Locked items or ones the owner hides with Locked rules */
+    count: number;
 };
 export type PersonStatisticsResponseDto = {
     /** Number of assets */
@@ -20872,10 +20999,14 @@ export type SharedLinkOwnerResponseDto = {
 };
 export type SharedLinkResponseDto = {
     album?: AlbumResponseDto;
+    /** FL-887: the album's name, sent in place of the album to visitors of an upload-only link */
+    albumName?: string;
     /** Allow downloads */
     allowDownload: boolean;
     /** Allow uploads */
     allowUpload: boolean;
+    /** FL-887: the upload page asks visitors for their name. Always sent */
+    askUploaderName?: boolean;
     /** Number of assets the link shares: its own for an individual link, the album's for an album link */
     assetCount: number;
     assets: AssetResponseDto[];
@@ -20902,6 +21033,12 @@ export type SharedLinkResponseDto = {
     /** Custom URL slug */
     slug: string | null;
     "type": SharedLinkType;
+    /** FL-887: how many items have come in through the link */
+    uploadCount?: number;
+    /** FL-887: how many items the link takes across every visitor; null for no limit. Always sent */
+    uploadLimit?: number | null;
+    /** FL-887: the link only takes uploads; visitors are sent the album name and owner name and nothing else. Always sent */
+    uploadOnly?: boolean;
     /** The link's public address: the server's external domain, then /s/<slug> (URL-encoded) or /share/<key>. Null when no external domain is set; a client then puts the same path after the address it uses. */
     url: string | null;
     /** Owner user ID */
@@ -20916,6 +21053,8 @@ export type SharedLinkCreateDto = {
     allowDownload?: boolean;
     /** Allow uploads */
     allowUpload?: boolean;
+    /** FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: off */
+    askUploaderName?: boolean;
     /** Asset IDs (for individual assets) */
     assetIds?: string[];
     /** Link description */
@@ -20929,6 +21068,10 @@ export type SharedLinkCreateDto = {
     /** Custom URL slug */
     slug?: string | null;
     "type": SharedLinkType;
+    /** FL-887: how many items the link takes across every visitor; null for no limit. Left out: no limit */
+    uploadLimit?: number | null;
+    /** FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: off */
+    uploadOnly?: boolean;
     /** Without expiresAt, expire after the default number of days: the creator's preference, else the server's (none: never) */
     useDefaultExpiry?: boolean;
     /** FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: off */
@@ -20953,6 +21096,8 @@ export type SharedLinkEditDto = {
     allowDownload?: boolean;
     /** Allow uploads */
     allowUpload?: boolean;
+    /** FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: unchanged */
+    askUploaderName?: boolean;
     /** Link description */
     description?: string | null;
     /** Expiration date */
@@ -20963,6 +21108,10 @@ export type SharedLinkEditDto = {
     showMetadata?: boolean;
     /** Custom URL slug */
     slug?: string | null;
+    /** FL-887: how many items the link takes across every visitor; null for no limit. Left out: unchanged */
+    uploadLimit?: number | null;
+    /** FL-887: visitors may only add items to the album; nothing in it can be listed, viewed or downloaded through the link. Album links only; turns uploads on and downloads off. Left out: unchanged */
+    uploadOnly?: boolean;
     /** FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: unchanged */
     webSizeOnly?: boolean;
 };
@@ -20976,6 +21125,15 @@ export type AssetIdsResponseDto = {
     error?: AssetIdErrorReason;
     /** Whether operation succeeded */
     success: boolean;
+};
+export type SharedLinkUploadResponseDto = {
+    /** The item added */
+    assetId: string;
+    /** When it was added */
+    createdAt: string;
+    "type": AssetTypeEnum;
+    /** The name the visitor gave; null when none was asked for or given */
+    uploaderName: string | null;
 };
 export type SharedSpacePreviewResponseDto = {
     /** True once the recipient has joined the space */
@@ -23503,9 +23661,13 @@ export type TrashSummaryResponseDto = {
 };
 export type UserGroupAlbumDto = {
     /** The role every member gets: editor or viewer */
-    role?: AlbumUserRole;
+    role?: UserGroupRole;
 };
 export type UserMeResponseDto = {
+    /** FL-814: when access ends; after it the account cannot sign in. Null for no end */
+    accessEndsAt?: string | null;
+    /** FL-814: standard, child or guest. A plain string: treat a value you do not know as standard */
+    accountKind?: string;
     avatarColor: UserAvatarColor;
     /** Whether you may upload to this server, so an app shows backup ("this phone backs up here") only where it is true: false only for an API key without asset.upload */
     canUpload: boolean;
@@ -23517,6 +23679,8 @@ export type UserMeResponseDto = {
     deletedAt: string | null;
     /** User email */
     email: string;
+    /** FL-814: a child account's guardians; empty for other accounts */
+    guardianIds?: string[];
     /** User ID */
     id: string;
     /** Is admin user */
@@ -23546,6 +23710,8 @@ export type UserMeResponseDto = {
     updatedAt: string;
     /** New uploads are paused for this person */
     uploadsPaused: boolean;
+    /** FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email */
+    username?: string | null;
 };
 export type UserUpdateMeDto = {
     avatarColor?: (UserAvatarColor) | null;
@@ -24170,6 +24336,10 @@ export type CreateProfileImageResponseDto = {
     /** User ID */
     userId: string;
 };
+export type UserChildPasswordDto = {
+    /** The child's new password (min 8 characters) */
+    password: string;
+};
 export type UtilitiesSummaryResponseDto = {
     /** Photos whose original file is damaged, across the server; null unless an administrator asks */
     damagedFiles: number | null;
@@ -24242,15 +24412,23 @@ export type WorkflowResponseDto = {
     id: string;
     /** What prevents this definition from running on this server; empty when it can run */
     issues: WorkflowIssueDto[];
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow logs run results */
     logging: boolean;
     /** Workflow name */
     name: string | null;
+    /** FL-1975: the definition has a block, so only the Advanced view can edit it */
+    needsAdvanced: boolean;
     nextRunAt?: string | null;
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
-    /** Workflow steps */
+    /** Every action, in order, including those inside blocks */
     steps: WorkflowStepResponseDto[];
+    /** FL-1975: the actions and blocks, when the definition has a block; credentials left out */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Workflow trigger type */
     trigger: string;
     /** Update date */
@@ -24281,6 +24459,8 @@ export type WorkflowCreateDto = {
     extra?: {
         [key: string]: any;
     };
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow logs run results */
     logging?: boolean;
     /** Workflow name */
@@ -24288,6 +24468,10 @@ export type WorkflowCreateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    tree?: {
+        [key: string]: any;
+    }[] | null;
     /** Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled */
     trigger: string;
 };
@@ -24306,6 +24490,38 @@ export type WorkflowEventTriggerResponseDto = {
     event: string;
     /** Trigger to store on a workflow, for example CloudBackupFailed */
     trigger: string;
+};
+export type PluginOtherTemplateResponseDto = {
+    /** What the person must choose before the automation can be turned on */
+    blanks?: PluginTemplateBlankDto[];
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    categories?: string[];
+    /** Template description */
+    description: string;
+    /** Icon, as an @mdi/js export name such as mdiImageAlbum */
+    icon?: string;
+    /** Template key (unique across all templates) */
+    key: string;
+    /** When a scheduled template runs, as a workflow schedule */
+    schedule?: WorkflowScheduleDto;
+    /** Which photos, as a workflow source */
+    source?: WorkflowSourceDto;
+    /** Workflow steps */
+    steps: PluginTemplateStepResponseDto[];
+    /** When to suggest this template */
+    suggest?: PluginTemplateSuggestDto;
+    /** Template title */
+    title: string;
+    /** Trigger to store on a workflow, for example CloudBackupFailed */
+    trigger: string;
+    /** Ui hints, for example "smart-album" */
+    uiHints: string[];
+};
+export type WorkflowPhotoTriggerResponseDto = {
+    /** Trigger to store on a workflow, for example AssetFavorited */
+    trigger: string;
+    /** Workflow types */
+    types: WorkflowType[];
 };
 export type PluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
@@ -24342,8 +24558,14 @@ export type WorkflowTriggerResponseDto = {
 export type WorkflowDiscoveryResponseDto = {
     /** Frameleaf events a workflow can start on (FL-819); they feed only the webhook step. Listed to administrators only */
     eventTriggers: WorkflowEventTriggerResponseDto[];
+    /** FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know */
+    otherTemplates: PluginOtherTemplateResponseDto[];
+    /** FL-1974: triggers for photos newer than the WorkflowTrigger enum (a person is named, marked favourite, added to an album), with the trigger as plain text */
+    photoTriggers: WorkflowPhotoTriggerResponseDto[];
     templates: PluginTemplateResponseDto[];
     triggers: WorkflowTriggerResponseDto[];
+    /** FL-1973: method keys this account cannot use, for a product it does not have (such as Cloud Backup); leave them out of the editor */
+    unavailableMethods: string[];
 };
 export type WorkflowPreviewDto = {
     /** Workflow description */
@@ -24354,6 +24576,8 @@ export type WorkflowPreviewDto = {
     extra?: {
         [key: string]: any;
     };
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow logs run results */
     logging?: boolean;
     /** Workflow name */
@@ -24361,6 +24585,10 @@ export type WorkflowPreviewDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    tree?: {
+        [key: string]: any;
+    }[] | null;
     /** Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled */
     trigger: string;
     workflowId?: string;
@@ -24394,6 +24622,8 @@ export type WorkflowUpdateDto = {
     extra?: {
         [key: string]: any;
     };
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow logs run results */
     logging?: boolean;
     /** Workflow name */
@@ -24401,6 +24631,10 @@ export type WorkflowUpdateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    tree?: {
+        [key: string]: any;
+    }[] | null;
     /** Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled */
     trigger?: string;
 };
@@ -24419,6 +24653,11 @@ export type WorkflowBatchResponseDto = {
     updatedAt: string;
     workflowId: string;
 };
+export type WorkflowRunPathDto = {
+    blockId: string;
+    /** The path taken; null when no path took the photo */
+    pathId: string | null;
+};
 export type WorkflowLogEntryDto = {
     /** Workflow run date/time */
     at: string;
@@ -24436,6 +24675,8 @@ export type WorkflowLogEntryDto = {
         /** Method of the step */
         method: string;
     };
+    /** FL-1975: the path the photo took at each block it reached */
+    path?: WorkflowRunPathDto[];
     result: WorkflowResult;
     /** Run ID shared by every attempt of one run */
     runId: string;
@@ -24463,13 +24704,19 @@ export type WorkflowShareResponseDto = {
     extra: {
         [key: string]: any;
     };
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow name */
     name: string | null;
     nextRunAt?: string | null;
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
-    /** Workflow steps */
+    /** Every action, in order, including those inside blocks */
     steps: WorkflowShareStepDto[];
+    /** FL-1975: the actions and blocks, when the definition has a block */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Workflow trigger type */
     trigger: string;
 };
@@ -32623,6 +32870,48 @@ export function updatePrintBack({ id, printBackUpdateDto }: {
     })));
 }
 /**
+ * Remove your reaction to an item
+ */
+export function deleteAssetReaction({ id, assetReactionContextDto }: {
+    id: string;
+    assetReactionContextDto: AssetReactionContextDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/reactions`, oazapfts.json({
+        ...opts,
+        method: "DELETE",
+        body: assetReactionContextDto
+    })));
+}
+/**
+ * Read the reactions to an item
+ */
+export function getAssetReactions({ albumId, id }: {
+    albumId?: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetReactionsResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/reactions${QS.query(QS.explode({
+        albumId
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * React to an item
+ */
+export function upsertAssetReaction({ id, assetReactionUpsertDto }: {
+    id: string;
+    assetReactionUpsertDto: AssetReactionUpsertDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/reactions`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: assetReactionUpsertDto
+    })));
+}
+/**
  * List restorations of an asset
  */
 export function getAssetRestorations({ id }: {
@@ -35861,6 +36150,46 @@ export function reassignFacesById({ id, faceDto }: {
         method: "PUT",
         body: faceDto
     })));
+}
+/**
+ * Read the family feed
+ */
+export function getFeed({ before, take }: {
+    before?: string;
+    take?: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FeedPageResponseDto;
+    }>(`/feed${QS.query(QS.explode({
+        before,
+        take
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Mark the family feed as seen
+ */
+export function markFeedSeen({ feedSeenDto }: {
+    feedSeenDto: FeedSeenDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/feed/seen", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: feedSeenDto
+    })));
+}
+/**
+ * Count unseen feed items
+ */
+export function getFeedUnseenCount(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FeedUnseenCountResponseDto;
+    }>("/feed/unseen-count", {
+        ...opts
+    }));
 }
 /**
  * Get a help article
@@ -39465,6 +39794,44 @@ export function deletePersonRelationship({ id, relatedPersonId }: {
     return oazapfts.ok(oazapfts.fetchText(`/people/${encodeURIComponent(id)}/relationships/${encodeURIComponent(relatedPersonId)}`, {
         ...opts,
         method: "DELETE"
+    }));
+}
+/**
+ * Stop sharing photos of a person
+ */
+export function deletePersonShare({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/people/${encodeURIComponent(id)}/share`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Get sharing of a person's photos
+ */
+export function getPersonShare({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PersonShareResponseDto;
+    }>(`/people/${encodeURIComponent(id)}/share`, {
+        ...opts
+    }));
+}
+/**
+ * Share photos of a person with them
+ */
+export function createPersonShare({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PersonShareResponseDto;
+    }>(`/people/${encodeURIComponent(id)}/share`, {
+        ...opts,
+        method: "POST"
     }));
 }
 /**
@@ -43285,6 +43652,19 @@ export function addSharedLinkAssets({ id, assetIdsDto }: {
         method: "PUT",
         body: assetIdsDto
     })));
+}
+/**
+ * List what visitors added through a shared link
+ */
+export function getSharedLinkUploads({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SharedLinkUploadResponseDto[];
+    }>(`/shared-links/${encodeURIComponent(id)}/uploads`, {
+        ...opts
+    }));
 }
 /**
  * List shared space invitations
@@ -47602,6 +47982,19 @@ export function getUser({ id }: {
     }));
 }
 /**
+ * Set a child's password
+ */
+export function setChildPassword({ id, userChildPasswordDto }: {
+    id: string;
+    userChildPasswordDto: UserChildPasswordDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/users/${encodeURIComponent(id)}/child-password`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: userChildPasswordDto
+    })));
+}
+/**
  * Retrieve user profile image
  */
 export function getProfileImage({ id }: {
@@ -49060,6 +49453,11 @@ export enum UserStatus {
     Active = "active",
     Removing = "removing",
     Deleted = "deleted"
+}
+export enum AccountKind {
+    Standard = "standard",
+    Child = "child",
+    Guest = "guest"
 }
 export enum CalendarHeatmapType {
     Upload = "Upload",
@@ -53075,6 +53473,10 @@ export enum TrashItemSort {
     Recent = "recent",
     Size = "size",
     Name = "name"
+}
+export enum UserGroupRole {
+    Editor = "editor",
+    Viewer = "viewer"
 }
 export enum ServerRole {
     Owner = "owner",

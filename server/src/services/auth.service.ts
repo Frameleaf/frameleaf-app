@@ -121,6 +121,7 @@ import {
   verificationRequired,
 } from 'src/utils/verification-required.js';
 import { allowedOrigins, requestHosts, websocketOriginAllowed } from 'src/utils/websocket-origin.js';
+import { isUsernameSignIn } from 'src/validation.js';
 
 const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const TWO_FACTOR_WRONG_CODE = 'That code didn’t work. Check your authenticator app and try again.';
@@ -183,6 +184,8 @@ export type ValidateRequest = {
     sharedLinkRoute: boolean;
     /** Only the landing challenge and password login may skip the shared-link unlock cookie. */
     sharedLinkPassword?: boolean;
+    /** FL-887: the route accepts an upload-only link (its landing page, password and the upload itself). */
+    sharedLinkUploadOnly?: boolean;
     adminRoute: boolean;
     /** `false` explicitly means no permission is required, which otherwise defaults to `all` */
     permission?: Permission | false;
@@ -314,7 +317,10 @@ export class AuthService extends BaseService {
     await this.requirePasswordLogin(details);
 
     const { user, password } = await this.signInSecurity.attempt('password', dto.email, details, async (backoff) => {
-      const user = await this.userRepository.getByEmail(dto.email, { withPassword: true });
+      // FL-790: the one sign-in field takes an email address or, without an @, a username
+      const user = isUsernameSignIn(dto.email)
+        ? await this.userRepository.getByUsername(dto.email, { withPassword: true })
+        : await this.userRepository.getByEmail(dto.email, { withPassword: true });
       // Always run bcrypt so response time is constant regardless of whether the email is registered.
       const isAuthenticated = await this.cryptoRepository.compareBcrypt(
         dto.password,
@@ -560,7 +566,7 @@ export class AuthService extends BaseService {
     if (!(await this.userRepository.setPendingTwoFactor(auth.user.id, sealed))) {
       throw new BadRequestException('Two-step sign-in is already on');
     }
-    return { secret, otpauthUri: otpauthUri('Frameleaf', auth.user.email, secret) };
+    return { secret, otpauthUri: otpauthUri('Frameleaf', auth.user.email || auth.user.name, secret) };
   }
 
   /** FL-793: confirm the authenticator with its first code; the recovery codes are returned only now. */
@@ -617,7 +623,7 @@ export class AuthService extends BaseService {
     if (!(await this.userRepository.setPendingTwoFactorMove(auth.user.id, sealed))) {
       throw new BadRequestException('Two-step sign-in is not on');
     }
-    return { secret, otpauthUri: otpauthUri('Frameleaf', auth.user.email, secret) };
+    return { secret, otpauthUri: otpauthUri('Frameleaf', auth.user.email || auth.user.name, secret) };
   }
 
   /**
@@ -1193,6 +1199,12 @@ export class AuthService extends BaseService {
     if (authDto.sharedLink && !sharedLinkRoute) {
       this.logger.warn(`Denied access to non-shared route: ${uri}`);
       throw new ForbiddenException('Forbidden');
+    }
+
+    // FL-887: an upload-only link reaches only the routes that take uploads, so nothing in its album can be read
+    if (authDto.sharedLink?.uploadOnly && !metadata.sharedLinkUploadOnly) {
+      this.logger.debug(`Denied an upload-only link access to ${uri}`);
+      throw new ForbiddenException('This link only takes uploads');
     }
 
     if (authDto.sharedLink && metadata.sharedLinkPassword !== false) {

@@ -8,7 +8,6 @@ import {
 import { chunk } from 'lodash-es';
 import type { Kysely } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type { SmartAlbumBuiltInKind } from 'src/dtos/system-config.dto.js';
 import type { AlbumSummary } from 'src/repositories/album-summary.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { AlbumMapMarkerSearchOptions } from 'src/repositories/map.repository.js';
@@ -50,6 +49,7 @@ import {
 } from 'src/dtos/album.dto.js';
 import { BulkIdErrorReason, BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { AlbumMapMarkerDto, MapMarkerResponseDto } from 'src/dtos/map.dto.js';
+import { SMART_ALBUM_BUILT_IN_KINDS, type SmartAlbumBuiltInKind } from 'src/dtos/system-config.dto.js';
 import {
   AlbumKind,
   AlbumUserRole,
@@ -142,6 +142,10 @@ const albumVersionViewer = (auth: AuthDto): VersionViewer => ({
   ...getLockedVisibilityOptions(auth),
   ...getOthersRulesQueryOptions(auth),
 });
+
+/** FL-856: a person-rule smart album fills itself too, but has no built-in kind to report (a new enum value). */
+const builtInKind = (kind: string | undefined): SmartAlbumBuiltInKind | null =>
+  kind && (SMART_ALBUM_BUILT_IN_KINDS as readonly string[]).includes(kind) ? (kind as SmartAlbumBuiltInKind) : null;
 
 @Injectable()
 export class AlbumService extends BaseService {
@@ -496,7 +500,7 @@ export class AlbumService extends BaseService {
           bookmarkCount: bookmarkCounts.get(album.id) ?? 0,
           isSmart: smartBackedIds.has(album.id) || ruleAlbumIds.has(album.id),
           smartRuleId: ruleByAlbum.get(album.id) ?? null,
-          smartKind: (smartBackedIds.get(album.id) as SmartAlbumBuiltInKind | undefined) ?? null,
+          smartKind: builtInKind(smartBackedIds.get(album.id)),
           ...(recovered.has(album.id) && { recovered: true }),
           ...(origins.has(album.id) && { origin: origins.get(album.id) }),
           ...folderSources.get(album.id),
@@ -964,7 +968,7 @@ export class AlbumService extends BaseService {
     return {
       isSmart: builtIn.has(albumId) || !!rule,
       smartRuleId: rule && rule.ownerId === auth.user.id ? rule.id : null,
-      smartKind: (builtIn.get(albumId) as SmartAlbumBuiltInKind | undefined) ?? null,
+      smartKind: builtInKind(builtIn.get(albumId)),
     };
   }
 
@@ -1465,6 +1469,9 @@ export class AlbumService extends BaseService {
     // Reads the lock as it is after the write, so an add racing a lock still locks its items.
     await this.lockAddedItems(id, newAssetIds);
     await this.emitAssetsChanged(newAssetIds);
+    if (newAssetIds.length > 0) {
+      await this.eventRepository.emit('AlbumAssetsAdded', { albumId: id, assetIds: newAssetIds, userId: auth.user.id });
+    }
     // Putting an item in a rule's smart album by hand is a decision the rule keeps (FL-60).
     await this.classificationRepository.recordAlbumAdditions(id, newAssetIds, auth.user.id);
     if (newAssetIds.length > 0) {
@@ -1588,6 +1595,7 @@ export class AlbumService extends BaseService {
     }
     for (const { albumId, assetIds } of added) {
       await this.classificationRepository.recordAlbumAdditions(albumId, assetIds, auth.user.id);
+      await this.eventRepository.emit('AlbumAssetsAdded', { albumId, assetIds, userId: auth.user.id });
     }
     await this.emitAssetsChanged(albumAssetValues.map((item) => item.assetId));
     for (const event of events) {
@@ -1751,31 +1759,28 @@ export class AlbumService extends BaseService {
       }
 
       const exists = album.albumUsers.some(({ user: { id } }) => id === userId);
-      if (exists) {
-        // FL-777: sharing directly with someone a group already reached makes their access direct
-        await this.albumUserRepository.forgetGroupSource({ albumId: id, userId });
-        continue;
+      if (!exists) {
+        const user = await this.userRepository.get(userId, {});
+        if (!user) {
+          this.logger.debug('Adding user to album failed: user not found');
+          throw new BadRequestException('Invalid user');
+        }
       }
 
-      const user = await this.userRepository.get(userId, {});
-      if (!user) {
-        this.logger.debug('Adding user to album failed: user not found');
-        throw new BadRequestException('Invalid user');
+      // FL-777: one locked write, so group reconciliation never interleaves; group-given access becomes direct
+      const result = await this.albumUserRepository.shareDirectly({
+        albumId: id,
+        userId,
+        role: invitedRole,
+        invitedById: auth.user.id,
+        space,
+      });
+      if (result === 'changed') {
+        // a group-given role the owner has now set directly: an open album page follows without a reload
+        this.sendAccessChange(album, userId, invitedRole);
+      } else if (result === 'added') {
+        await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
       }
-
-      if (space) {
-        await this.albumUserRepository.createInvite({
-          albumId: id,
-          userId,
-          role: invitedRole,
-          invitedById: auth.user.id,
-        });
-      } else {
-        await this.albumUserRepository.create({ userId, albumId: id, role });
-      }
-      // FL-777: only once the direct share is written, so a failed request leaves group-given access as it was
-      await this.albumUserRepository.forgetGroupSource({ albumId: id, userId });
-      await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
     }
 
     const updatedAlbum = await this.findOrFail(id, auth, { withAssets: true });

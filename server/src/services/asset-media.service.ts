@@ -56,7 +56,7 @@ import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { recordAssetEdit } from 'src/services/partner-copy.service.js';
-import { isGranted, requireUploadAccess, requireUploadsNotPaused } from 'src/utils/access.js';
+import { SHARED_LINK_FULL_MESSAGE, isGranted, requireUploadAccess, requireUploadsNotPaused } from 'src/utils/access.js';
 import { asUploadRequest, getAssetFiles } from 'src/utils/asset.util.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
@@ -655,6 +655,7 @@ export class AssetMediaService extends BaseService {
 
     requireUploadsNotPaused(auth);
     this.requireQuota(auth, file.size);
+    await this.requireUploadLimit(auth);
     // A shared link uploads as its owner, so what only the owner decides is left out: a visitor may not name
     // another of the owner's videos, or choose its visibility.
     const visibility = auth.sharedLink ? undefined : dto.visibility;
@@ -801,7 +802,7 @@ export class AssetMediaService extends BaseService {
     );
 
     if (auth.sharedLink) {
-      await this.addToSharedLink(auth.sharedLink, asset.id);
+      await this.addToSharedLink(auth.sharedLink, asset.id, dto.uploaderName);
     }
 
     await options.checkIngestion?.();
@@ -934,7 +935,7 @@ export class AssetMediaService extends BaseService {
         }
 
         if (auth.sharedLink) {
-          await this.addToSharedLink(auth.sharedLink, duplicateId);
+          await this.addToSharedLink(auth.sharedLink, duplicateId, dto.uploaderName);
         }
 
         this.logger.debug(`Duplicate asset upload rejected: existing asset ${duplicateId}`);
@@ -1705,7 +1706,14 @@ export class AssetMediaService extends BaseService {
     };
   }
 
-  private async addToSharedLink(sharedLink: AuthSharedLink, assetId: string) {
+  private async addToSharedLink(sharedLink: AuthSharedLink, assetId: string, uploaderName?: string) {
+    // FL-887: every item added through a link goes in its log, with the visitor's name when the link asks for one
+    await this.sharedLinkRepository.recordUpload(
+      sharedLink.id,
+      assetId,
+      (sharedLink.askUploaderName && uploaderName?.trim()) || null,
+    );
+
     if (!sharedLink.albumId) {
       await this.sharedLinkRepository.addAssets(sharedLink.id, [assetId]);
       return;
@@ -1773,6 +1781,22 @@ export class AssetMediaService extends BaseService {
       ...getLockedVisibilityOptions(auth),
     };
     return Object.keys(options).length > 0 ? options : undefined;
+  }
+
+  /** FL-887: a link with an item limit takes no more once that many items have come in through it. */
+  private async requireUploadLimit(auth: AuthDto) {
+    const limit = auth.sharedLink?.uploadLimit;
+    if (!auth.sharedLink || limit === null || limit === undefined) {
+      return;
+    }
+    if ((await this.sharedLinkRepository.countUploads(auth.sharedLink.id)) >= limit) {
+      throw new ForbiddenException({
+        message: SHARED_LINK_FULL_MESSAGE,
+        error: 'Forbidden',
+        statusCode: 403,
+        reason: 'upload_limit',
+      });
+    }
   }
 
   private requireQuota(auth: AuthDto, size: number) {

@@ -54,7 +54,7 @@ order by
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "profileImagePath",
   "profileChangedAt"
