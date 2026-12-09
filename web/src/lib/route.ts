@@ -260,6 +260,8 @@ const routes = {
   newUser: () => commandCenterPath('users', 'accounts', { new: 1 }),
   viewUser: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { user: id }),
   editUser: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { user: id, edit: 1 }),
+  // FL-805: one household group's page, opened in place of the Users list.
+  viewUserGroup: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { group: id }),
   // FL-824: the household Activity log, for everyone or narrowed to one account.
   activityLog: (params: { who?: string } = {}) =>
     commandCenterPath('users', 'accounts', { show: 'activity', who: params.who }),

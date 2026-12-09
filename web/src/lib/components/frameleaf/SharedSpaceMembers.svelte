@@ -42,6 +42,9 @@
   import HouseholdMemberRows from '$lib/components/frameleaf/households/HouseholdMemberRows.svelte';
   import HouseholdSharePicker from '$lib/components/frameleaf/households/HouseholdSharePicker.svelte';
   import { HouseholdShareState } from '$lib/components/frameleaf/households/household-share.svelte';
+  import UserGroupAccessRows from '$lib/components/frameleaf/user-groups/UserGroupAccessRows.svelte';
+  import UserGroupSharePicker from '$lib/components/frameleaf/user-groups/UserGroupSharePicker.svelte';
+  import UserGroupViaTag from '$lib/components/frameleaf/user-groups/UserGroupViaTag.svelte';
 
   /**
    * Who is in a shared space, and who has been invited (FL-55).
@@ -64,6 +67,10 @@
    * nothing is sent until the owner confirms ("Review recipients when using a group",
    * settings-catalog.mjs:873-878). A shortcut never grants anything by itself, and its name stays
    * with its owner: invitations carry no group name.
+   *
+   * FL-805: household groups are something else: real access. The owner can invite a group they are in
+   * ("Your groups" in the invite panel); the group is listed with its role, and everyone who came
+   * through it is tagged "via Family" in the roster, changed only through the group.
    */
   interface Props {
     space: AlbumResponseDto;
@@ -79,6 +86,23 @@
   const currentUserId = $derived(authManager.user.id);
   const owner = $derived(canManageMembers(space, currentUserId));
   const roster = $derived(sortMembers(members));
+  // FL-805: household groups the space is shared with, and who came through which.
+  const sharedGroups = $derived(space.groups ?? []);
+  const viaGroup = $derived.by(() => {
+    const result = new Map<string, (typeof sharedGroups)[number]>();
+    for (const group of sharedGroups) {
+      for (const userId of group.userIds) {
+        if (!result.has(userId)) {
+          result.set(userId, group);
+        }
+      }
+    }
+    return result;
+  });
+  const peopleVia = (groupId: string) =>
+    members
+      .filter(({ user, role }) => role !== AlbumUserRole.Owner && viaGroup.get(user.id)?.id === groupId)
+      .map(({ user, role, pending }) => ({ user, role, pending }));
 
   // FL-998: people from linked households. Only the owner can read them.
   let household = $state<HouseholdShareState>();
@@ -301,6 +325,7 @@
 
   <ul class="roster">
     {#each roster as member (member.user.id)}
+      {@const via = member.role === AlbumUserRole.Owner ? undefined : viaGroup.get(member.user.id)}
       <li class:pending={member.pending}>
         <PersonPhoto user={member.user} />
         <span class="name">
@@ -308,6 +333,7 @@
             <strong>{member.user.name}</strong>
             {#if member.supporter}<SupporterTag />{/if}
           </span>
+          {#if via}<UserGroupViaTag name={via.name} color={via.color} />{/if}
         </span>
 
         {#if member.pending}
@@ -317,7 +343,7 @@
           </span>
         {/if}
 
-        {#if owner && member.role !== AlbumUserRole.Owner}
+        {#if owner && member.role !== AlbumUserRole.Owner && !via}
           <label class="role-select">
             <span class="visually-hidden">
               {$t('frameleaf_spaces_role_for', { values: { name: member.user.name } })}
@@ -336,7 +362,7 @@
           <span class="role">{roleLabel(member.role)}</span>
         {/if}
 
-        {#if canRemoveMember(space, currentUserId, member)}
+        {#if canRemoveMember(space, currentUserId, member) && (!via || member.user.id === currentUserId)}
           <button
             type="button"
             class="remove"
@@ -352,6 +378,18 @@
           </button>
         {/if}
       </li>
+    {/each}
+    {#each sharedGroups as group (group.id)}
+      <UserGroupAccessRows
+        {group}
+        people={peopleVia(group.id)}
+        albumId={space.id}
+        isSpace
+        canManage={owner}
+        nested={false}
+        onSaid={(message) => (status = message)}
+        onChanged={() => onChanged()}
+      />
     {/each}
     {#if household?.loaded}
       <HouseholdMemberRows share={household} />
@@ -404,6 +442,15 @@
           {groups.length > 0 ? $t('frameleaf_recipient_groups_manage') : $t('frameleaf_recipient_groups_new')}
         </button>
       </div>
+
+      <!-- FL-805: "Your groups", only the groups the owner is in. -->
+      <UserGroupSharePicker
+        albumId={space.id}
+        isSpace
+        sharedGroupIds={sharedGroups.map(({ id }) => id)}
+        {query}
+        onChanged={() => onChanged()}
+      />
 
       <label class="cl-field">
         <span>{$t('frameleaf_spaces_invite_someone')}</span>
@@ -593,6 +640,7 @@
     display: flex;
     flex-direction: column;
     flex: 1;
+    gap: var(--fl-space-1);
     min-width: 0;
   }
   .name strong {

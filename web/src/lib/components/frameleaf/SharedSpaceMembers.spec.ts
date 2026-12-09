@@ -1,6 +1,8 @@
 import {
   addUsersToAlbum,
+  getMyUserGroups,
   getRecipientGroups,
+  shareAlbumWithUserGroup,
   removeSharedSpaceInvitation,
   removeUserFromAlbum,
   searchUsers,
@@ -30,6 +32,9 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   removeUserFromAlbum: vi.fn(),
   searchUsers: vi.fn(),
   updateAlbumUser: vi.fn(),
+  getMyUserGroups: vi.fn(),
+  shareAlbumWithUserGroup: vi.fn(),
+  unshareAlbumWithUserGroup: vi.fn(),
 }));
 
 let signedInId = 'ada';
@@ -87,6 +92,7 @@ beforeEach(() => {
   addMessages('dev', en);
   vi.mocked(searchUsers).mockResolvedValue([]);
   vi.mocked(getRecipientGroups).mockResolvedValue([]);
+  vi.mocked(getMyUserGroups).mockResolvedValue([]);
   vi.mocked(removeSharedSpaceInvitation).mockResolvedValue(undefined as never);
   vi.mocked(removeUserFromAlbum).mockResolvedValue(undefined as never);
 });
@@ -310,6 +316,78 @@ describe('SharedSpaceMembers', () => {
       render(SharedSpaceMembers, { space, members, onChanged: vi.fn() });
       expect(screen.queryByRole('button', { name: en.frameleaf_spaces_invite })).toBeNull();
       expect(getRecipientGroups).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('household groups (FL-805)', () => {
+    const familyId = '6f3b1a52-4b9d-4c1e-8a7f-2d5e9c0b1a11';
+    const shared = {
+      ...space,
+      groups: [{ id: familyId, name: 'Family', color: 'green', role: AlbumUserRole.Editor, userIds: ['bo'] }],
+    };
+
+    it('tags who came through a group “via Family”, and leaves their role and removal to the group', async () => {
+      vi.mocked(shareAlbumWithUserGroup).mockResolvedValue(undefined as never);
+      const onChanged = vi.fn();
+      render(SharedSpaceMembers, { space: shared, members, onChanged });
+
+      const bo = screen.getByText('Bo').closest('li')!;
+      expect(within(bo).getByText('via Family')).toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Role for Bo' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Remove Bo from this shared space' })).toBeNull();
+      expect(screen.getByText('1 person · Bo')).toBeInTheDocument();
+
+      await fireEvent.change(screen.getByRole('combobox', { name: 'Role for Family' }), {
+        target: { value: AlbumUserRole.Viewer },
+      });
+      await waitFor(() =>
+        expect(shareAlbumWithUserGroup).toHaveBeenCalledWith({
+          id: familyId,
+          albumId: 'space-1',
+          userGroupAlbumDto: { role: AlbumUserRole.Viewer },
+        }),
+      );
+      await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    });
+
+    it('invites one of my groups from the invite panel', async () => {
+      vi.mocked(getMyUserGroups).mockResolvedValue([
+        {
+          id: familyId,
+          name: 'Family',
+          color: 'green',
+          createdAt: '',
+          updatedAt: '',
+          members: [
+            { id: 'ada', name: 'Ada' },
+            { id: 'dee', name: 'Dee' },
+          ],
+        },
+      ]);
+      vi.mocked(shareAlbumWithUserGroup).mockResolvedValue(undefined as never);
+      render(SharedSpaceMembers, { space, members, onChanged: vi.fn() });
+
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_spaces_invite }));
+      await fireEvent.click(await screen.findByRole('button', { name: /^Family/ }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Share with Family' }));
+
+      await waitFor(() =>
+        expect(shareAlbumWithUserGroup).toHaveBeenCalledWith({
+          id: familyId,
+          albumId: 'space-1',
+          userGroupAlbumDto: { role: AlbumUserRole.Viewer },
+        }),
+      );
+      expect(await screen.findByText('Family is invited to this space. 1 person was invited.')).toBeInTheDocument();
+    });
+
+    it('shows a member the “via” tag without any group controls', () => {
+      signedInId = 'bo';
+      render(SharedSpaceMembers, { space: shared, members, onChanged: vi.fn() });
+
+      expect(screen.getByText('via Family')).toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Role for Family' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Remove Family' })).toBeNull();
     });
   });
 });

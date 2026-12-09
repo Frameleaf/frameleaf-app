@@ -10,7 +10,8 @@
    * One person (`?user=<id>`) opens in place of the list with "‹ Users" (`UserDetail`); "Add a person"
    * (`?new=1`) is a page of its own (`AddPerson`, FL-516). FL-824: "What's been happening" opens the
    * household Activity log (`?show=activity`, with `&who=<id>` for one person) in place of the list. The old `/admin/users` addresses only
-   * redirect here. Accounts being removed stay in the list, so they can still be opened and restored.
+   * redirect here. FL-805: "Groups" follows the list; a group (`?group=<id>`) opens in place of it
+   * (`UserGroupDetail`). Accounts being removed stay in the list, so they can still be opened and restored.
    *
    * "Space for new people" (FL-516) is one space every new account starts with, however it is made
    * (added here, invited through Frameleaf, or created by a sign-in provider). It writes
@@ -74,10 +75,15 @@
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import UserDetail from './UserDetail.svelte';
+  import UserGroupDetail from './UserGroupDetail.svelte';
+  import UserGroupsSection from './UserGroupsSection.svelte';
 
   const selectedId = $derived(page.url.searchParams.get('user'));
   const selected = $derived(selectedId && UUID_REGEX.test(selectedId) ? selectedId : undefined);
   const creating = $derived(page.url.searchParams.get('new') === '1');
+  // FL-805: one household group (`?group=<id>`) opens in place of the list, as a person does.
+  const groupId = $derived(page.url.searchParams.get('group'));
+  const selectedGroup = $derived(groupId && UUID_REGEX.test(groupId) ? groupId : undefined);
   // FL-824: the household Activity log, for everyone or one person.
   const showingLog = $derived(page.url.searchParams.get('show') === 'activity');
   const logWhoId = $derived(page.url.searchParams.get('who'));
@@ -336,7 +342,7 @@
   // Opening a person or the Add page shows it from its top, wherever the list was scrolled to.
   let pageElement: HTMLElement | undefined = $state();
   $effect(() => {
-    if ((selected || creating || showingLog) && pageElement) {
+    if ((selected || selectedGroup || creating || showingLog) && pageElement) {
       pageElement.scrollIntoView?.({ block: 'start', behavior: motionScrollBehavior() });
     }
   });
@@ -425,6 +431,12 @@
       <UserDetail id={selected} />
     </div>
   {/key}
+{:else if selectedGroup}
+  {#key selectedGroup}
+    <div class="person" bind:this={pageElement}>
+      <UserGroupDetail id={selectedGroup} {users} />
+    </div>
+  {/key}
 {:else if showingLog}
   <div class="person" bind:this={pageElement}>
     <PageHeading
@@ -476,6 +488,9 @@
           {/each}
         </ItemList>
       </Section>
+
+      <!-- FL-805: household groups (prototype Groups.jsx), under the people they are made of. -->
+      <UserGroupsSection users={rows} />
 
       <!-- FL-824: the household Activity log (prototype People.jsx "What's been happening"). -->
       {#if !alone}
