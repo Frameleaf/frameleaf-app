@@ -8,7 +8,6 @@ import {
   type WorkflowDefinitionNode,
   type WorkflowDefinitionPath,
   type WorkflowDefinitionStep,
-  isDefinitionBlock,
 } from 'src/schema/tables/workflow-definition.table.js';
 import {
   type WorkflowSchedule,
@@ -17,6 +16,8 @@ import {
   WorkflowSourceSchema,
 } from 'src/utils/workflow-source.js';
 import { isMethodCompatible, parseMethodString, triggerMap } from 'src/utils/workflow.js';
+
+export const isDefinitionBlock = (node: WorkflowDefinitionNode): node is WorkflowDefinitionBlock => 'kind' in node;
 
 /**
  * Workflow definitions (FL-82), ported from the design template's `workflow-schema.mjs`.

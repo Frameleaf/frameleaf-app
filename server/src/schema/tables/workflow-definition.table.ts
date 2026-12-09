@@ -40,8 +40,6 @@ export type WorkflowDefinitionBlock = {
 
 export type WorkflowDefinitionNode = WorkflowDefinitionStep | WorkflowDefinitionBlock;
 
-export const isDefinitionBlock = (node: WorkflowDefinitionNode): node is WorkflowDefinitionBlock => 'kind' in node;
-
 export type WorkflowDefinitionDocument = {
   /** FL-1975: 1 is read as 2 with every step an action; the server writes 2. */
   version: 1 | 2;

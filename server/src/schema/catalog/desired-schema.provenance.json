@@ -214,7 +214,7 @@
     "src/schema/tables/video-moment.table.ts": "bb202390870bb23b50a161d0637d713335cf413e1d9e40d2df87a1a2d665a1cd",
     "src/schema/tables/video-stream.table.ts": "9b737a5664583eac3d8c657111c7e9a2bbc9f9fd7691e8f70aac841eaa59f254",
     "src/schema/tables/workflow-batch.table.ts": "fe571a460b05e70ed664229e8a14e62395ea27c1effd3639fcdb88bd99d10129",
-    "src/schema/tables/workflow-definition.table.ts": "4947424b8ebac605de52951e9acd75ce332c9aa5b0697f0f868733521c502468",
+    "src/schema/tables/workflow-definition.table.ts": "7e44e7806456de20c7e9dd7c3683315a83b4ce4a033b1772c367a193253fca20",
     "src/schema/tables/workflow-log-detail.table.ts": "3165dbbfe68394df67b50bec8d70c0523cec87dbef850f029eff2517fba230f4",
     "src/schema/tables/workflow-log.table.ts": "9e81736a0ed01cc809058d3a08dd13042a84ac09b187a698fd4460925cfc1b8a",
     "src/schema/tables/workflow-run-step.table.ts": "6162a631775861a8625761127f3938f067b85b580c140b86ceadf4c257658ffb",
