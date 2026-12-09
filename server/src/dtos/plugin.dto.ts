@@ -80,9 +80,9 @@ export const PluginTemplateCategorySchema = z
   .meta({ id: 'PluginTemplateCategory' });
 
 const PluginTemplateBlankKindSchema = z
-  .enum(['person', 'album', 'tag', 'place', 'text', 'user', 'space'])
+  .enum(['person', 'album', 'tag', 'place', 'text', 'user', 'space', 'preset', 'board'])
   .describe(
-    'What the person chooses: a person, album, tag, named place, someone with an account here (user) or shared space (a list of ids), or text',
+    'What the person chooses: a person, album, tag, named place, someone with an account here (user), shared space, editing preset or Board (a list of ids), or text',
   )
   .meta({ id: 'PluginTemplateBlankKind' });
 

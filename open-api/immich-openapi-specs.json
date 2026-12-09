@@ -202247,6 +202247,13 @@
             },
             "type": "array"
           },
+          "photoTriggers": {
+            "description": "FL-1974: triggers for photos newer than the WorkflowTrigger enum (a person is named, marked favourite, added to an album), with the trigger as plain text",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowPhotoTriggerResponseDto"
+            },
+            "type": "array"
+          },
           "templates": {
             "items": {
               "$ref": "#/components/schemas/PluginTemplateResponseDto"
@@ -202258,13 +202265,22 @@
               "$ref": "#/components/schemas/WorkflowTriggerResponseDto"
             },
             "type": "array"
+          },
+          "unavailableMethods": {
+            "description": "FL-1973: method keys this account cannot use, for a product it does not have (such as Cloud Backup); leave them out of the editor",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "eventTriggers",
           "otherTemplates",
+          "photoTriggers",
           "templates",
-          "triggers"
+          "triggers",
+          "unavailableMethods"
         ],
         "type": "object"
       },
@@ -202387,6 +202403,26 @@
           "id",
           "result",
           "runId"
+        ],
+        "type": "object"
+      },
+      "WorkflowPhotoTriggerResponseDto": {
+        "properties": {
+          "trigger": {
+            "description": "Trigger to store on a workflow, for example AssetFavorited",
+            "type": "string"
+          },
+          "types": {
+            "description": "Workflow types",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowType"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "trigger",
+          "types"
         ],
         "type": "object"
       },

@@ -111,3 +111,29 @@ test('notify me and email me name the automation so the server can limit them (F
     ['emailOwner', { workflowId: 'w1', title: 'New', message: 'Look' }],
   ]);
 });
+
+test('set location sets a named place, or takes a location off only when there is one (FL-1973)', () => {
+  assert.deepEqual(run('assetSetLocation', { place: 'place', placeIds: ['p1'] }).calls, [['setAssetLocation', ['a1'], 'p1']]);
+  assert.deepEqual(run('assetSetLocation', { place: 'place', placeIds: [] }).calls, []);
+  assert.deepEqual(run('assetSetLocation', { place: 'none' }, { exifInfo: { latitude: 51, longitude: -115 } }).calls, [
+    ['setAssetLocation', ['a1'], null],
+  ]);
+  assert.deepEqual(run('assetSetLocation', { place: 'none' }).calls, []);
+});
+
+test('fix date and time moves by hours and minutes from the time it read (FL-1973)', () => {
+  const when = '2026-07-01T10:00:00.000Z';
+  assert.deepEqual(run('assetShiftTime', { hours: -1, minutes: 30 }, { exifInfo: { dateTimeOriginal: when } }).calls, [
+    ['shiftAssetTime', [{ id: 'a1', from: when }], -30],
+  ]);
+  assert.deepEqual(run('assetShiftTime', { hours: 0, minutes: 0 }, { exifInfo: { dateTimeOriginal: when } }).calls, []);
+});
+
+test('apply preset develops photos only; add to Board adds to each Board; back up starts a run (FL-1973)', () => {
+  assert.deepEqual(run('assetApplyPreset', { presetIds: ['x'] }, { type: 'IMAGE' }).calls, [['applyPreset', 'a1', 'x']]);
+  assert.deepEqual(run('assetApplyPreset', { presetIds: ['x'] }, { type: 'VIDEO' }).calls, []);
+  assert.deepEqual(run('assetAddToBoards', { boardIds: ['b1'] }).calls, [
+    ['addAssetsToAlbums', { albumIds: ['b1'], assetIds: ['a1'] }],
+  ]);
+  assert.deepEqual(run('backUpToCloud', {}).calls, [['backUpToCloud']]);
+});
