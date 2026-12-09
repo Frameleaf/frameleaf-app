@@ -121,6 +121,7 @@ import {
   verificationRequired,
 } from 'src/utils/verification-required.js';
 import { allowedOrigins, requestHosts, websocketOriginAllowed } from 'src/utils/websocket-origin.js';
+import { isUsernameSignIn } from 'src/validation.js';
 
 const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const TWO_FACTOR_WRONG_CODE = 'That code didn’t work. Check your authenticator app and try again.';
@@ -316,7 +317,10 @@ export class AuthService extends BaseService {
     await this.requirePasswordLogin(details);
 
     const { user, password } = await this.signInSecurity.attempt('password', dto.email, details, async (backoff) => {
-      const user = await this.userRepository.getByEmail(dto.email, { withPassword: true });
+      // FL-790: the one sign-in field takes an email address or, without an @, a username
+      const user = isUsernameSignIn(dto.email)
+        ? await this.userRepository.getByUsername(dto.email, { withPassword: true })
+        : await this.userRepository.getByEmail(dto.email, { withPassword: true });
       // Always run bcrypt so response time is constant regardless of whether the email is registered.
       const isAuthenticated = await this.cryptoRepository.compareBcrypt(
         dto.password,
@@ -562,7 +566,7 @@ export class AuthService extends BaseService {
     if (!(await this.userRepository.setPendingTwoFactor(auth.user.id, sealed))) {
       throw new BadRequestException('Two-step sign-in is already on');
     }
-    return { secret, otpauthUri: otpauthUri('Frameleaf', auth.user.email, secret) };
+    return { secret, otpauthUri: otpauthUri('Frameleaf', auth.user.email || auth.user.name, secret) };
   }
 
   /** FL-793: confirm the authenticator with its first code; the recovery codes are returned only now. */
@@ -619,7 +623,7 @@ export class AuthService extends BaseService {
     if (!(await this.userRepository.setPendingTwoFactorMove(auth.user.id, sealed))) {
       throw new BadRequestException('Two-step sign-in is not on');
     }
-    return { secret, otpauthUri: otpauthUri('Frameleaf', auth.user.email, secret) };
+    return { secret, otpauthUri: otpauthUri('Frameleaf', auth.user.email || auth.user.name, secret) };
   }
 
   /**

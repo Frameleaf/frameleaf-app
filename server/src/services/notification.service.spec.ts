@@ -1393,7 +1393,9 @@ describe(NotificationService.name, () => {
       });
       mocks.email.sendEmail.mockResolvedValue({ messageId: '', response: '' });
 
-      await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: '' })).resolves.toBe(JobStatus.Success);
+      await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: 'someone@example.com' })).resolves.toBe(
+        JobStatus.Success,
+      );
       expect(mocks.email.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ replyTo: 'test@immich.app' }));
     });
 
@@ -1403,8 +1405,19 @@ describe(NotificationService.name, () => {
       });
       mocks.email.sendEmail.mockResolvedValue({ messageId: '', response: '' });
 
-      await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: '' })).resolves.toBe(JobStatus.Success);
+      await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: 'someone@example.com' })).resolves.toBe(
+        JobStatus.Success,
+      );
       expect(mocks.email.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ replyTo: 'demo@immich.app' }));
+    });
+
+    it('sends nothing to an account without email (FL-790)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({
+        notifications: { smtp: { enabled: true, from: 'test@immich.app' } },
+      });
+
+      await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: '' })).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.email.sendEmail).not.toHaveBeenCalled();
     });
   });
   describe('queued album current authority (FL-137)', () => {

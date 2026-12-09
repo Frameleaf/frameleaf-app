@@ -56,7 +56,7 @@ it.each(['pre-campaign', 'already-campaign', 'partial-campaign'])(
             };
       expect((await migrate(migrations).migrateTo('1794520000000-DevelopStyleProfile')).error).toBeUndefined();
       const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
-      const { user } = await ctx.newUser();
+      const { user } = await ctx.newUserRow();
       const { album } = await ctx.newAlbum({ ownerId: user.id });
       const recipients = [
         { email: 'active@example.test', name: 'Active', revoked: false },

@@ -720,12 +720,14 @@ export class AssetUploadResourceRepository {
       .execute();
   }
   async owner(id: string) {
-    return this.db
+    const user = await this.db
       .selectFrom('user')
       .selectAll()
       .where('id', '=', id)
       .where('deletedAt', 'is', null)
       .executeTakeFirst();
+    // FL-790: an account without email acts with an empty one, as every other user read gives
+    return user && { ...user, email: user.email ?? '' };
   }
   async recoverable() {
     await this.ready(this.db);

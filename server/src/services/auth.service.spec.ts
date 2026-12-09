@@ -129,6 +129,54 @@ describe(AuthService.name, () => {
       expect(changed).toMatch(/^\$2b\$/);
       expect(await crypto.compareBcrypt('new synthetic password', changed)).toBe(true);
     });
+
+    it('signs in with a username when the value has no @ (FL-790)', async () => {
+      const user = UserFactory.create({ email: '', username: 'Grandma', password: 'hashed-password' });
+      mocks.signInSecurity.attempt.mockImplementationOnce(async (_kind, _principal, _details, verify) =>
+        verify({ getWait: vi.fn(), recordFailure: vi.fn(), clearFailures: vi.fn(), release: vi.fn() }),
+      );
+      mocks.user.getByUsername.mockResolvedValue(user);
+      mocks.crypto.compareBcrypt.mockResolvedValue(true);
+      mocks.session.create.mockResolvedValue(SessionFactory.create({ userId: user.id }));
+
+      await expect(sut.login({ email: 'grandma', password: 'password' }, loginDetails)).resolves.toMatchObject({
+        userId: user.id,
+        userEmail: '',
+      });
+      expect(mocks.user.getByUsername).toHaveBeenCalledWith('grandma', { withPassword: true });
+      expect(mocks.user.getByEmail).not.toHaveBeenCalled();
+    });
+
+    it('still signs in with an email address (FL-790)', async () => {
+      const user = UserFactory.create({ password: 'hashed-password' });
+      mocks.signInSecurity.attempt.mockImplementationOnce(async (_kind, _principal, _details, verify) =>
+        verify({ getWait: vi.fn(), recordFailure: vi.fn(), clearFailures: vi.fn(), release: vi.fn() }),
+      );
+      mocks.user.getByEmail.mockResolvedValue(user);
+      mocks.crypto.compareBcrypt.mockResolvedValue(true);
+      mocks.session.create.mockResolvedValue(SessionFactory.create({ userId: user.id }));
+
+      await expect(sut.login({ email: user.email, password: 'password' }, loginDetails)).resolves.toMatchObject({
+        userId: user.id,
+      });
+      expect(mocks.user.getByEmail).toHaveBeenCalledWith(user.email, { withPassword: true });
+      expect(mocks.user.getByUsername).not.toHaveBeenCalled();
+    });
+
+    it('refuses an unknown username like a wrong password (FL-790)', async () => {
+      mocks.signInSecurity.attempt.mockImplementationOnce(async (_kind, _principal, _details, verify) =>
+        verify({ getWait: vi.fn(), recordFailure: vi.fn(), clearFailures: vi.fn(), release: vi.fn() }),
+      );
+      mocks.user.getByUsername.mockResolvedValue(void 0);
+      mocks.crypto.compareBcrypt.mockResolvedValue(false);
+
+      await expect(sut.login({ email: 'nobody', password: 'password' }, loginDetails)).rejects.toThrow(
+        'Incorrect email or password',
+      );
+      // bcrypt still runs, so an unknown username takes as long as a known one
+      expect(mocks.crypto.compareBcrypt).toHaveBeenCalled();
+    });
+
     it('should throw an error if password login is disabled', async () => {
       mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.disabled);
 

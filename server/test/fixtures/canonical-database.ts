@@ -32,7 +32,10 @@ export const canonicalTestContext = (db: Kysely<DB>) =>
   newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] }).ctx;
 
 /** Seed full rows and relationships; do not weaken production constraints to fit a fixture. */
-export const seedCanonicalUser = async (db: Kysely<DB>, dto: Partial<Insertable<UserTable>> = {}) => {
+export const seedCanonicalUser = async (
+  db: Kysely<DB>,
+  dto: Partial<Omit<Insertable<UserTable>, 'email'>> & { email?: string } = {},
+) => {
   if (dto.id) {
     const existing = await db.selectFrom('user').select('id').where('id', '=', dto.id).executeTakeFirst();
     if (existing) return existing;
