@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "6893978856c6cfc19f9c3ae52de919298c694645",
+  "sourceCommit": "13104a5efe5f0596d5f712b84c75fbd9fcdf03c9",
   "sourceHashes": {
     "src/enum.ts": "21ed86e86386fabae97a9b99450b79b33166e3b91bd2a629c57d82d99626ba7c",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -211,7 +211,7 @@
     "src/schema/tables/user-passkey.table.ts": "57508578bd31b3cc6cb9996c006b777a8daff04e0331414416053e5f33fee53c",
     "src/schema/tables/user-place.table.ts": "773fb71afe1691625cb53aaa188a558fb31241da2ef3ac4c7f31491a5dbb9436",
     "src/schema/tables/user-two-factor.table.ts": "396e2527ce44444f64e820aa4c68993ec6bca94358310df7db0f50bcd3ecb30a",
-    "src/schema/tables/user.table.ts": "c99d8a57334420c61d9dc96d1d4ce1566bc273e7a60f98261b44cee194f1ea0a",
+    "src/schema/tables/user.table.ts": "fd815bd54660de17d546826335e9a9f8302a94d24806c080abf1397d9ad5b6e7",
     "src/schema/tables/version-history.table.ts": "b290931697aea4e4e917927e1e547d894d40a1b768dc0e51c8d9325704bdc91f",
     "src/schema/tables/video-moment.table.ts": "bb202390870bb23b50a161d0637d713335cf413e1d9e40d2df87a1a2d665a1cd",
     "src/schema/tables/video-stream.table.ts": "9b737a5664583eac3d8c657111c7e9a2bbc9f9fd7691e8f70aac841eaa59f254",
@@ -225,6 +225,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "da9cc2bc7b2f4d654d59e609349ebcefda31e1750499afd8bc69a46fa77f5333",
-  "rawMetadataSha256": "e57f11b373f00c42cd8eb92c67c089388fde44b3d8a1501e46507b8a9e9d362f"
+  "dumpSha256": "91126ec8c7154791742bd3fc1c338344f34e558512a10782ba6c601dd5f362cc",
+  "rawMetadataSha256": "28d641772f1066d6838cc5e03f449618153956f8ab8cfac2c06cdc887f9d9e7e"
 }
