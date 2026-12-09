@@ -44,4 +44,16 @@ export class SharedLinkTable {
 
   @Column({ type: 'character varying', nullable: true, unique: true })
   slug!: string | null;
+
+  /** FL-887: visitors may only add items; every read through the link returns nothing of the album. */
+  @Column({ type: 'boolean', default: false })
+  uploadOnly!: Generated<boolean>;
+
+  /** FL-887: the upload page asks visitors for their name, shown beside what they add. */
+  @Column({ type: 'boolean', default: false })
+  askUploaderName!: Generated<boolean>;
+
+  /** FL-887: how many items the link takes, across every visitor; null for no limit. */
+  @Column({ type: 'integer', nullable: true })
+  uploadLimit!: number | null;
 }
