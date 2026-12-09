@@ -11,6 +11,12 @@ import { isDefaultVisible } from 'src/utils/locked.js';
 
 /** How many item ids one grouped feed item carries; `count` still says how many there are. */
 export const FEED_ASSET_ID_LIMIT = 50;
+/**
+ * How far a traversal's snapshot trails the clock. Postgres sets a row's time when its write starts, so it
+ * can commit and become visible later than it is stamped; HTTP pages cannot share one MVCC snapshot. A write
+ * that runs longer than this can still land in a group mid-traversal, and it shows on the next first page.
+ */
+export const FEED_SNAPSHOT_LAG = '5 seconds';
 /** The unseen badge counts no further than this. */
 export const FEED_UNSEEN_LIMIT = 100;
 
@@ -89,9 +95,15 @@ export class FeedRepository {
     return rows[0]?.count ?? 0;
   }
 
-  /** The database's own clock, to the millisecond, for a first page's snapshot. */
+  /**
+   * A first page's snapshot: the database's own clock, to the millisecond, less `FEED_SNAPSHOT_LAG`. Rows
+   * are counted strictly before it, so a row stamped in the snapshot's own millisecond, or by a write still
+   * committing when the first page is read, is left out of every page of that traversal alike.
+   */
   async now(): Promise<Date> {
-    const { rows } = await sql<{ now: Date }>`select date_trunc('milliseconds', now()) as now`.execute(this.db);
+    const { rows } = await sql<{
+      now: Date;
+    }>`select date_trunc('milliseconds', clock_timestamp() - ${FEED_SNAPSHOT_LAG}::interval) as now`.execute(this.db);
     return rows[0].now;
   }
 
@@ -195,14 +207,14 @@ export class FeedRepository {
   }
 
   /**
-   * `snapshot` is when the first page was read: every page of one traversal counts only source rows from
-   * before it, so activity arriving meanwhile cannot move a group the caller has not reached yet past the
+   * `snapshot` is taken when the first page is read (`now`): every page of one traversal counts only source
+   * rows stamped strictly before it, so activity arriving meanwhile cannot move a group the caller has not reached yet past the
    * cursor. It shows on the next first page instead.
    */
   private feedSql(viewerId: string, options: HiddenContentQueryOptions, snapshot?: Date) {
     const viewer = sql`${viewerId}::uuid`;
     const upTo = (column: RawBuilder<unknown>) =>
-      snapshot ? sql`and ${ms(column)} <= ${snapshot}::timestamptz` : sql``;
+      snapshot ? sql`and ${ms(column)} < ${snapshot}::timestamptz` : sql``;
     const visible = this.visible('asset', options);
     const assetIds = (order: RawBuilder<unknown>) =>
       sql`(array_agg(asset.id order by ${order}))[1:${sql.lit(FEED_ASSET_ID_LIMIT)}]`;
