@@ -30,12 +30,13 @@ export class LegacyContactRepository {
   }
 
   /**
-   * Runs `work` in one transaction holding the owner's `legacy_contact` row (`FOR UPDATE`), on a repository
-   * bound to that transaction: claims and contact changes for one owner never interleave.
+   * Runs `work` in one transaction holding an owner-scoped advisory lock, on a repository bound to that
+   * transaction: claims and contact changes for one owner never interleave, whether or not the owner has a
+   * contact row yet (a row lock would lock nothing then). The lock ends with the transaction.
    */
   withOwnerLock<T>(ownerId: string, work: (locked: LegacyContactRepository) => Promise<T>): Promise<T> {
     return this.db.transaction().execute(async (trx) => {
-      await trx.selectFrom('legacy_contact').select('ownerId').where('ownerId', '=', ownerId).forUpdate().execute();
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`legacy_contact:${ownerId.toLowerCase()}`}))`.execute(trx);
       return work(new LegacyContactRepository(trx as unknown as Kysely<DB>));
     });
   }

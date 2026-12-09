@@ -296,6 +296,35 @@ describe(LegacyContactService.name, () => {
       expect(order).toEqual(['first', 'first done', 'second']);
     });
 
+    it('locks an owner who has no contact yet: a second set() waits for the first', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { user: owner } = await ctx.newUser();
+      const { user: contact } = await ctx.newUser();
+      const auth = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+
+      // a first change holds the owner's lock; no legacy_contact row exists yet
+      const first = legacy.withOwnerLock(owner.id, async (locked) => {
+        await locked.setContact(owner.id, contact.id, 7);
+        await held;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      let secondDone = false;
+      const second = sut.set(auth, { contactId: contact.id, waitDays: 30 }).then((result) => {
+        secondDone = true;
+        return result;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(secondDone).toBe(false);
+
+      release();
+      await first;
+      await expect(second).resolves.toMatchObject({ waitDays: 30 });
+      await expect(legacy.getContact(owner.id)).resolves.toMatchObject({ waitDays: 30 });
+    });
+
     it('is kept when only the wait changes, deleted when the owner names someone else or removes the contact', async () => {
       const services = setup();
       const { ctx, legacy } = services;
