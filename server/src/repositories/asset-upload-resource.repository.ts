@@ -208,25 +208,27 @@ export class AssetUploadResourceRepository {
           }
           rows.push(current);
         }
-        // Media import authority locks the owner for update inside this transaction; a shared lock taken
-        // here would be upgraded, and two imports for one owner would then deadlock. Publishing a verified
-        // upload charges the owner's quota (an update of this row) the same way, so two uploads by one
-        // owner finishing at once would deadlock too.
-        const exclusive =
-          ids.length > 1 ||
-          hasEditConfiguration(tx) ||
-          rows.some(
-            (row) =>
-              ['verified', 'pair-verified'].includes(row.state) ||
-              ['media-import', 'connect'].includes(row.metadata.publication ?? ''),
-          );
+        // Capture and Connect callbacks take FOR UPDATE on the owner row (`CaptureRepository.assertActor`,
+        // `ConnectMediaRepository.current`); take FOR UPDATE upfront so concurrent requests never deadlock
+        // upgrading a weaker owner lock.
+        const fullUpdate = rows.some((row) => ['capture', 'connect'].includes(row.metadata.publication ?? ''));
+        // Media import authority and verified upload publication debit quota (`FOR NO KEY UPDATE`); take
+        // FOR NO KEY UPDATE upfront so two uploads for one owner never deadlock upgrading a shared lock.
+        const noKeyUpdate =
+          !fullUpdate &&
+          (ids.length > 1 ||
+            hasEditConfiguration(tx) ||
+            rows.some(
+              (row) => ['verified', 'pair-verified'].includes(row.state) || row.metadata.publication === 'media-import',
+            ));
         const owner = await tx
           .selectFrom('user')
           .select('id')
           .where('id', '=', ownerId)
           .where('deletedAt', 'is', null)
-          .$if(exclusive, (qb) => qb.forNoKeyUpdate())
-          .$if(!exclusive, (qb) => qb.forKeyShare())
+          .$if(fullUpdate, (qb) => qb.forUpdate())
+          .$if(noKeyUpdate, (qb) => qb.forNoKeyUpdate())
+          .$if(!fullUpdate && !noKeyUpdate, (qb) => qb.forKeyShare())
           .executeTakeFirst();
         if (!owner) {
           throw new NotFoundException('Upload owner unavailable');

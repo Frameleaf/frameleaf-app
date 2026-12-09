@@ -44,19 +44,14 @@ export async function up(db: Kysely<any>): Promise<void> {
     autovacuum_vacuum_scale_factor = 0.02,
     autovacuum_vacuum_threshold = 50
   )`.execute(db);
-  await sql`ALTER TABLE public.job SET (
-    fillfactor = 75,
-    autovacuum_vacuum_scale_factor = 0.02,
-    autovacuum_vacuum_threshold = 50
-  )`.execute(db);
+  // `baseline.sql` already configures `public.job` autovacuum thresholds (`0.02` / `50`); set only `fillfactor`.
+  await sql`ALTER TABLE public.job SET (fillfactor = 75)`.execute(db);
   await sql`ALTER TABLE public.job_attempt SET (fillfactor = 80)`.execute(db);
 }
 
 export async function down(db: Kysely<any>): Promise<void> {
   await sql`ALTER TABLE public.job_attempt RESET (fillfactor)`.execute(db);
-  await sql`ALTER TABLE public.job RESET (fillfactor, autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold)`.execute(
-    db,
-  );
+  await sql`ALTER TABLE public.job RESET (fillfactor)`.execute(db);
   await sql`ALTER TABLE public.media_operation RESET (fillfactor, autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold)`.execute(
     db,
   );

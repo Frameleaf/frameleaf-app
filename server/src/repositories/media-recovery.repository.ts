@@ -32,6 +32,7 @@ import {
   WeeklyIdentityAdoptionContext,
   guardWeeklyIdentityAdoption,
   lockIdentityAdoptionMetadata,
+  weeklyIdentityAdoptionActive,
   weeklyIdentityAdoptionFence,
 } from 'src/repositories/icloud-weekly-adoption-authority.js';
 import { BUDDY_CAPTURE_LOCK, lockFilePath } from 'src/repositories/physical-file.repository.js';
@@ -326,7 +327,14 @@ export class MediaRecoveryRepository {
       async (trx) => {
         const editAuthority = new ICloudEditAuthorityRepository(trx);
         const editItem = await editAuthority.itemHint(trx, input.ownerId, 'icloud-sync', input.resourceId);
-        await this.lockAuthority(trx, input.ownerId, input.verified.sha256, 'key-share');
+        // Weekly identity adoption calls `guardWeeklyIdentityAdoption`, which takes `FOR UPDATE` on `"user"`;
+        // acquire that lock upfront when adoption is active so concurrent mapped reuses never deadlock upgrading.
+        await this.lockAuthority(
+          trx,
+          input.ownerId,
+          input.verified.sha256,
+          weeklyIdentityAdoptionActive() ? 'update' : 'key-share',
+        );
         const reuse = await this.identityReuseAuthority(input, trx as Transaction<DB>);
         if (reuse.required && (!input.weeklyReuse || !reuse.context)) {
           return { outcome: 'retry', reason: 'identity_adoption_unavailable' };
@@ -984,12 +992,14 @@ export class MediaRecoveryRepository {
     trx: Kysely<DB>,
     ownerId: string,
     checksum: Buffer,
-    mode: 'key-share' | 'no-key-update' = 'no-key-update',
+    mode: 'key-share' | 'no-key-update' | 'update' = 'no-key-update',
   ): Promise<void> {
     await sql`SELECT pg_advisory_xact_lock_shared(${BUDDY_CAPTURE_LOCK}::bigint)`.execute(trx);
     await this.lockPath(trx, `icloud-content:${ownerId}:${checksum.toString('hex')}`);
     const query = trx.selectFrom('user').select('id').where('id', '=', ownerId);
-    await (mode === 'key-share' ? query.forKeyShare() : query.forNoKeyUpdate()).executeTakeFirstOrThrow();
+    const locked =
+      mode === 'update' ? query.forUpdate() : mode === 'key-share' ? query.forKeyShare() : query.forNoKeyUpdate();
+    await locked.executeTakeFirstOrThrow();
   }
   private async lockResource(trx: Kysely<DB>, input: RecoveryAuthority): Promise<RecoveryResource | undefined> {
     if (

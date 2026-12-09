@@ -53,6 +53,7 @@ async function lockWorkerAuthority(
   grant: Omit<DesktopWorkerGrant, 'credentialHash'>,
   credentialHash: Buffer | null,
   exclusiveDevice = true,
+  exclusiveSession = false,
 ): Promise<{ ownerId: string; modelKeys: string[]; expiresAt: Date; household: boolean } | undefined> {
   await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${EFFECTIVE_CONFIG_LOCK},0))`.execute(db);
   const credential = credentialHash === null ? sql`true` : sql`w."tokenHash"=${credentialHash}`;
@@ -71,13 +72,14 @@ async function lockWorkerAuthority(
     AND "userId"=${owners[0].id} AND "authorizationEpoch"=${grant.authorizationEpoch}
     AND state='preparing' AND mode='client-worker' AND "revokedAt" IS NULL ${deviceLock}`.execute(db);
   if (devices.length !== 1) return;
+  const sessionLock = exclusiveSession ? sql`FOR NO KEY UPDATE OF w` : sql`FOR SHARE OF w`;
   const { rows } = await sql<{
     modelKeys: string[];
     expiresAt: Date;
   }>`SELECT w."modelKeys", w."expiresAt" FROM desktop_worker_session w
     JOIN session p ON p.id=w."photoSessionId" WHERE w.id=${grant.sessionId} AND w."deviceId"=${grant.deviceId}
     AND ${credential} AND w."authorizationEpoch"=${grant.authorizationEpoch} AND w."revokedAt" IS NULL AND w."expiresAt">clock_timestamp()
-    AND p."userId"=${owners[0].id} AND (p."expiresAt" IS NULL OR p."expiresAt">clock_timestamp()) FOR SHARE OF w`.execute(
+    AND p."userId"=${owners[0].id} AND (p."expiresAt" IS NULL OR p."expiresAt">clock_timestamp()) ${sessionLock}`.execute(
     db,
   );
   return rows[0]
@@ -89,10 +91,16 @@ async function lockWorkerAuthority(
 export async function lockDesktopWorker(
   db: QueryExecutorProvider,
   grant: DesktopWorkerGrant,
-  options: { exclusiveDevice?: boolean } = {},
+  options: { exclusiveDevice?: boolean; exclusiveSession?: boolean } = {},
 ) {
   if (!Buffer.isBuffer(grant.credentialHash) || grant.credentialHash.length !== 32) return;
-  return lockWorkerAuthority(db, grant, grant.credentialHash, options.exclusiveDevice ?? true);
+  return lockWorkerAuthority(
+    db,
+    grant,
+    grant.credentialHash,
+    options.exclusiveDevice ?? true,
+    options.exclusiveSession ?? false,
+  );
 }
 
 /** NAS-only publication checks current authority after a result was staged, independent of token renewal. */
@@ -360,7 +368,7 @@ export class DesktopWorkerRepository {
       };
     }
     return this.db.transaction().execute(async (db) => {
-      if (!(await lockDesktopWorker(db, grant, { exclusiveDevice: false }))) return;
+      if (!(await lockDesktopWorker(db, grant, { exclusiveDevice: false, exclusiveSession: true }))) return;
       const updated = await db
         .updateTable('desktop_worker_session')
         .set({ lastSequence: sequence, lastSeenAt: sql<Date>`clock_timestamp()` })
@@ -375,7 +383,7 @@ export class DesktopWorkerRepository {
 
   rotate(grant: DesktopWorkerGrant, previousHash: Buffer, nextHash: Buffer): Promise<DesktopWorkerSession | undefined> {
     return this.db.transaction().execute(async (db) => {
-      if (!(await lockDesktopWorker(db, grant))) return;
+      if (!(await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true }))) return;
       return db
         .updateTable('desktop_worker_session')
         .set({ tokenHash: nextHash, lastSequence: 0, expiresAt: expires })
