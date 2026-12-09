@@ -90,7 +90,9 @@ describe('AutomationActivity', () => {
             id: 'p2',
             name: null,
             source: null,
-            steps: [{ id: 'b2', kind: 'switch', paths: [{ id: 'p3', name: 'Videos', source: { filter: {} }, steps: [] }] }],
+            steps: [
+              { id: 'b2', kind: 'switch', paths: [{ id: 'p3', name: 'Videos', source: { filter: {} }, steps: [] }] },
+            ],
           },
         ],
       },

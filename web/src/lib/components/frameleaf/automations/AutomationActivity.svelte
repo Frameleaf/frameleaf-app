@@ -167,9 +167,7 @@
     return names;
   });
   const pathLabel = (entry: WorkflowLogEntryDto) =>
-    entry.path
-      ?.map(({ pathId }) => (pathId && pathNames.get(pathId)) || $t('automation_path_none'))
-      .join(' › ');
+    entry.path?.map(({ pathId }) => (pathId && pathNames.get(pathId)) || $t('automation_path_none')).join(' › ');
 
   const resultLabel = (entry: WorkflowLogEntryDto) => {
     if (entry.errorCode === WorkflowRunErrorCode.Unsupported) {
@@ -273,7 +271,9 @@
               </td>
               <td>
                 <strong>{resultLabel(entry)}</strong>
-                {#if entry.path?.length}<small>{$t('automation_activity_path', { values: { path: pathLabel(entry) } })}</small>{/if}
+                {#if entry.path?.length}<small
+                    >{$t('automation_activity_path', { values: { path: pathLabel(entry) } })}</small
+                  >{/if}
                 {#if entry.error}<small class="problem">{entry.error}</small>{/if}
               </td>
               <td>
