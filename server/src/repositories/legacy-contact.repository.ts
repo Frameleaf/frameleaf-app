@@ -124,12 +124,20 @@ export class LegacyContactRepository {
 
   /** A new waiting claim, or undefined when the owner's library already has one waiting. */
   createClaim(values: { ownerId: string; contactId: string; releaseAt: Date }): Promise<LegacyClaim | undefined> {
-    return this.db
-      .insertInto('legacy_claim')
-      .values({ ...values, notifiedAt: new Date() })
-      .onConflict((oc) => oc.column('ownerId').where('outcome', '=', LegacyClaimOutcome.Waiting).doNothing())
-      .returningAll()
-      .executeTakeFirst();
+    return (
+      this.db
+        .insertInto('legacy_claim')
+        .values({ ...values, notifiedAt: new Date() })
+        // the partial unique index is matched by its literal predicate; a bound parameter would not match it
+        .onConflict((oc) =>
+          oc
+            .column('ownerId')
+            .where(sql<boolean>`outcome = 'waiting'`)
+            .doNothing(),
+        )
+        .returningAll()
+        .executeTakeFirst()
+    );
   }
 
   /** The owner refuses a waiting claim; undefined when it is not theirs or no longer waiting. */
