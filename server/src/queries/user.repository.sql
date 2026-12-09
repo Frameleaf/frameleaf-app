@@ -4,7 +4,7 @@
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "profileImagePath",
   "profileChangedAt",
@@ -22,6 +22,7 @@ select
   "quotaUsageInBytes",
   "uploadsPaused",
   "importClaimPending",
+  "username",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -46,7 +47,7 @@ where
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "profileImagePath",
   "profileChangedAt",
@@ -64,6 +65,7 @@ select
   "quotaUsageInBytes",
   "uploadsPaused",
   "importClaimPending",
+  "username",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -88,7 +90,7 @@ where
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "profileImagePath",
   "profileChangedAt",
@@ -106,6 +108,7 @@ select
   "quotaUsageInBytes",
   "uploadsPaused",
   "importClaimPending",
+  "username",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -255,7 +258,7 @@ where
 select
   "id",
   "name",
-  "email",
+  coalesce(email, '') as "email",
   "importClaimPending"
 from
   "user"
@@ -281,7 +284,7 @@ where
   and "status" = $8
 returning
   "id",
-  "email"
+  coalesce(email, '') as "email"
 
 -- UserRepository.setPasswordLink
 update "user"
@@ -300,7 +303,7 @@ returning
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "profileImagePath",
   "profileChangedAt",
@@ -318,6 +321,7 @@ select
   "quotaUsageInBytes",
   "uploadsPaused",
   "importClaimPending",
+  "username",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -338,39 +342,11 @@ where
   "email" = $1
   and "user"."deletedAt" is null
 
--- UserRepository.getByStorageLabel
+-- UserRepository.getByUsername
 select
   "id",
   "name",
-  "email",
-  "avatarColor",
-  "profileImagePath",
-  "profileChangedAt",
-  "clusterGroupId",
-  "createdAt",
-  "updatedAt",
-  "deletedAt",
-  "isAdmin",
-  "status",
-  "oauthId",
-  "profileImagePath",
-  "shouldChangePassword",
-  "storageLabel",
-  "quotaSizeInBytes",
-  "quotaUsageInBytes",
-  "uploadsPaused",
-  "importClaimPending"
-from
-  "user"
-where
-  "user"."storageLabel" = $1
-  and "user"."deletedAt" is null
-
--- UserRepository.getByOAuthId
-select
-  "id",
-  "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "profileImagePath",
   "profileChangedAt",
@@ -388,6 +364,79 @@ select
   "quotaUsageInBytes",
   "uploadsPaused",
   "importClaimPending",
+  "username",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
+          "user_metadata"."key",
+          "user_metadata"."value"
+        from
+          "user_metadata"
+        where
+          "user"."id" = "user_metadata"."userId"
+      ) as agg
+  ) as "metadata"
+from
+  "user"
+where
+  lower("user"."username") = $1
+  and "user"."deletedAt" is null
+
+-- UserRepository.getByStorageLabel
+select
+  "id",
+  "name",
+  coalesce("email", '') as "email",
+  "avatarColor",
+  "profileImagePath",
+  "profileChangedAt",
+  "clusterGroupId",
+  "createdAt",
+  "updatedAt",
+  "deletedAt",
+  "isAdmin",
+  "status",
+  "oauthId",
+  "profileImagePath",
+  "shouldChangePassword",
+  "storageLabel",
+  "quotaSizeInBytes",
+  "quotaUsageInBytes",
+  "uploadsPaused",
+  "importClaimPending",
+  "username"
+from
+  "user"
+where
+  "user"."storageLabel" = $1
+  and "user"."deletedAt" is null
+
+-- UserRepository.getByOAuthId
+select
+  "id",
+  "name",
+  coalesce("email", '') as "email",
+  "avatarColor",
+  "profileImagePath",
+  "profileChangedAt",
+  "clusterGroupId",
+  "createdAt",
+  "updatedAt",
+  "deletedAt",
+  "isAdmin",
+  "status",
+  "oauthId",
+  "profileImagePath",
+  "shouldChangePassword",
+  "storageLabel",
+  "quotaSizeInBytes",
+  "quotaUsageInBytes",
+  "uploadsPaused",
+  "importClaimPending",
+  "username",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -420,7 +469,7 @@ where
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "profileImagePath",
   "profileChangedAt",
@@ -438,6 +487,7 @@ select
   "quotaUsageInBytes",
   "uploadsPaused",
   "importClaimPending",
+  "username",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -461,7 +511,7 @@ order by
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "profileImagePath",
   "profileChangedAt",
@@ -479,6 +529,7 @@ select
   "quotaUsageInBytes",
   "uploadsPaused",
   "importClaimPending",
+  "username",
   (
     select
       coalesce(json_agg(agg), '[]')
@@ -504,7 +555,7 @@ order by
 select
   "id",
   "name",
-  "email",
+  coalesce("email", '') as "email",
   "avatarColor",
   "profileImagePath",
   "profileChangedAt"

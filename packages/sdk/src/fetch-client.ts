@@ -4400,11 +4400,13 @@ export type UserAdminResponseDto = {
     updatedAt: string;
     /** New uploads are paused for this person */
     uploadsPaused: boolean;
+    /** FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email */
+    username?: string | null;
 };
 export type UserAdminCreateDto = {
     avatarColor?: (UserAvatarColor) | null;
-    /** User email */
-    email: string;
+    /** User email; optional when a username is given (FL-790) */
+    email?: string;
     /** Grant admin privileges */
     isAdmin?: boolean;
     /** User name */
@@ -4423,6 +4425,8 @@ export type UserAdminCreateDto = {
     shouldChangePassword?: boolean;
     /** Storage label */
     storageLabel?: string | null;
+    /** Sign-in name, unique ignoring case and without @; needed when there is no email. An account without email needs a password of at least 8 characters */
+    username?: string;
 };
 export type UserAdminDeleteDto = {
     /** The account's email as the administrator typed it to confirm; when sent, the delete is refused unless it matches (case-insensitive) */
@@ -4441,8 +4445,8 @@ export type UserAdminDeleteDto = {
 };
 export type UserAdminUpdateDto = {
     avatarColor?: (UserAvatarColor) | null;
-    /** User email */
-    email?: string;
+    /** User email; null removes it from an account that has a username (FL-790) */
+    email?: string | null;
     /** Grant admin privileges */
     isAdmin?: boolean;
     /** User name */
@@ -4459,6 +4463,8 @@ export type UserAdminUpdateDto = {
     storageLabel?: string | null;
     /** Pause new uploads: what the person has stays, and nothing new can be added until this is turned off */
     uploadsPaused?: boolean;
+    /** Sign-in name, unique ignoring case and without @; null removes it from an account that has an email */
+    username?: string | null;
 };
 export type CalendarHeatmapResponseDto = {
     /** Start date in UTC */
@@ -8961,7 +8967,7 @@ export type ChangePasswordDto = {
 export type LoginCredentialDto = {
     /** What this client can do; "verification" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session. */
     capabilities?: string[];
-    /** User email */
+    /** User email, or the account username (FL-790: a value without @ is a username) */
     email: string;
     /** User password */
     password: string;
@@ -14934,6 +14940,8 @@ export type FrameleafLinkResponseDto = {
     updatedAt: string;
     /** New uploads are paused for this person */
     uploadsPaused: boolean;
+    /** FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email */
+    username?: string | null;
 };
 export type FrameleafLinkConfirmDto = {
     /** The token a preview returned */
@@ -23494,6 +23502,8 @@ export type UserMeResponseDto = {
     updatedAt: string;
     /** New uploads are paused for this person */
     uploadsPaused: boolean;
+    /** FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email */
+    username?: string | null;
 };
 export type UserUpdateMeDto = {
     avatarColor?: (UserAvatarColor) | null;

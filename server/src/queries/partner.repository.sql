@@ -11,7 +11,7 @@ select
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"
@@ -29,7 +29,7 @@ select
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"
@@ -62,7 +62,7 @@ select
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"
@@ -80,7 +80,7 @@ select
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"

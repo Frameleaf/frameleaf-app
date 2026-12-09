@@ -209,7 +209,7 @@ from
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"
@@ -263,7 +263,7 @@ where
           select
             "id",
             "name",
-            "email",
+            coalesce("email", '') as "email",
             "avatarColor",
             "profileImagePath",
             "profileChangedAt"
@@ -410,7 +410,7 @@ from
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"
@@ -565,7 +565,7 @@ from
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"
@@ -629,7 +629,7 @@ select
         select
           "user"."id",
           "user"."name",
-          "user"."email",
+          coalesce("user"."email", '') as "email",
           "user"."isAdmin",
           "user"."quotaUsageInBytes",
           "user"."quotaSizeInBytes",
@@ -689,7 +689,7 @@ select
         select
           "user"."id",
           "user"."name",
-          "user"."email",
+          coalesce("user"."email", '') as "email",
           "user"."isAdmin",
           "user"."quotaUsageInBytes",
           "user"."quotaSizeInBytes",

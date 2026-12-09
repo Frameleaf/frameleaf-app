@@ -121318,6 +121318,11 @@
           "uploadsPaused": {
             "description": "New uploads are paused for this person",
             "type": "boolean"
+          },
+          "username": {
+            "description": "FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -134426,10 +134431,10 @@
             "type": "array"
           },
           "email": {
-            "description": "User email",
+            "description": "User email, or the account username (FL-790: a value without @ is a username)",
             "example": "testuser@email.com",
-            "format": "email",
-            "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+            "maxLength": 320,
+            "minLength": 1,
             "type": "string"
           },
           "password": {
@@ -196900,7 +196905,8 @@
             "nullable": true
           },
           "email": {
-            "description": "User email",
+            "description": "User email; optional when a username is given (FL-790)",
+            "example": "testuser@email.com",
             "format": "email",
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
@@ -196947,10 +196953,13 @@
             "description": "Storage label",
             "nullable": true,
             "type": "string"
+          },
+          "username": {
+            "description": "Sign-in name, unique ignoring case and without @; needed when there is no email. An account without email needs a password of at least 8 characters",
+            "type": "string"
           }
         },
         "required": [
-          "email",
           "name",
           "password"
         ],
@@ -197218,6 +197227,11 @@
           "uploadsPaused": {
             "description": "New uploads are paused for this person",
             "type": "boolean"
+          },
+          "username": {
+            "description": "FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -197270,8 +197284,9 @@
             "nullable": true
           },
           "email": {
-            "description": "User email",
+            "description": "User email; null removes it from an account that has a username (FL-790)",
             "format": "email",
+            "nullable": true,
             "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
             "type": "string"
           },
@@ -197313,6 +197328,11 @@
           "uploadsPaused": {
             "description": "Pause new uploads: what the person has stays, and nothing new can be added until this is turned off",
             "type": "boolean"
+          },
+          "username": {
+            "description": "Sign-in name, unique ignoring case and without @; null removes it from an account that has an email",
+            "nullable": true,
+            "type": "string"
           }
         },
         "type": "object"
@@ -197995,6 +198015,11 @@
           "uploadsPaused": {
             "description": "New uploads are paused for this person",
             "type": "boolean"
+          },
+          "username": {
+            "description": "FL-790: the sign-in name, when the account has one; `email` is an empty string for an account without email",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [

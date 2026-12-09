@@ -62,7 +62,7 @@ select
         select
           "user"."id",
           "user"."name",
-          "user"."email",
+          coalesce("user"."email", '') as "email",
           "user"."isAdmin",
           "user"."quotaUsageInBytes",
           "user"."quotaSizeInBytes",
