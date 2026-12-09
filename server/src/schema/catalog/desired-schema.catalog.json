@@ -34727,6 +34727,234 @@
       "synchronize": true
     },
     {
+      "name": "shared_link",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "shared_link",
+          "nullable": false,
+          "isArray": false,
+          "default": "uuid_generate_v4()",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "description",
+          "tableName": "shared_link",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "userId",
+          "tableName": "shared_link",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "key",
+          "tableName": "shared_link",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "type",
+          "tableName": "shared_link",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "shared_link",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "expiresAt",
+          "tableName": "shared_link",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "allowUpload",
+          "tableName": "shared_link",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "albumId",
+          "tableName": "shared_link",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "allowDownload",
+          "tableName": "shared_link",
+          "nullable": false,
+          "isArray": false,
+          "default": "true",
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "showExif",
+          "tableName": "shared_link",
+          "nullable": false,
+          "isArray": false,
+          "default": "true",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "password",
+          "tableName": "shared_link",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "slug",
+          "tableName": "shared_link",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "shared_link_key_idx",
+          "definition": "CREATE INDEX shared_link_key_idx ON public.shared_link USING btree (key)",
+          "tableName": "shared_link",
+          "columnNames": [
+            "key"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "shared_link_userId_idx",
+          "definition": "CREATE INDEX \"shared_link_userId_idx\" ON public.shared_link USING btree (\"userId\")",
+          "tableName": "shared_link",
+          "columnNames": [
+            "userId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "shared_link_albumId_idx",
+          "definition": "CREATE INDEX \"shared_link_albumId_idx\" ON public.shared_link USING btree (\"albumId\")",
+          "tableName": "shared_link",
+          "columnNames": [
+            "albumId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "unique",
+          "name": "shared_link_key_uq",
+          "definition": "UNIQUE (key)",
+          "tableName": "shared_link",
+          "columnNames": [
+            "key"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "shared_link_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "shared_link",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "shared_link_slug_uq",
+          "definition": "UNIQUE (slug)",
+          "tableName": "shared_link",
+          "columnNames": [
+            "slug"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "shared_link_albumId_fkey",
+          "definition": "FOREIGN KEY (\"albumId\") REFERENCES album(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "shared_link",
+          "columnNames": [
+            "albumId"
+          ],
+          "referenceTableName": "album",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "shared_link_userId_fkey",
+          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "shared_link",
+          "columnNames": [
+            "userId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
       "name": "shared_link_asset",
       "columns": [
         {
@@ -62932,50 +63160,50 @@
       "synchronize": true
     },
     {
-      "name": "shared_link",
+      "name": "asset_reaction",
       "columns": [
         {
           "type": "uuid",
           "primary": false,
           "name": "id",
-          "tableName": "shared_link",
+          "tableName": "asset_reaction",
           "nullable": false,
           "isArray": false,
-          "default": "uuid_generate_v4()",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "description",
-          "tableName": "shared_link",
-          "nullable": true,
-          "isArray": false,
+          "default": "gen_random_uuid()",
           "synchronize": true
         },
         {
           "type": "uuid",
           "primary": false,
           "name": "userId",
-          "tableName": "shared_link",
+          "tableName": "asset_reaction",
           "nullable": false,
           "isArray": false,
           "synchronize": true
         },
         {
-          "type": "bytea",
+          "type": "uuid",
           "primary": false,
-          "name": "key",
-          "tableName": "shared_link",
+          "name": "assetId",
+          "tableName": "asset_reaction",
           "nullable": false,
           "isArray": false,
           "synchronize": true
         },
         {
-          "type": "character varying",
+          "type": "uuid",
           "primary": false,
-          "name": "type",
-          "tableName": "shared_link",
+          "name": "albumId",
+          "tableName": "asset_reaction",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "emoji",
+          "tableName": "asset_reaction",
           "nullable": false,
           "isArray": false,
           "synchronize": true
@@ -62984,186 +63212,80 @@
           "type": "timestamp with time zone",
           "primary": false,
           "name": "createdAt",
-          "tableName": "shared_link",
+          "tableName": "asset_reaction",
           "nullable": false,
           "isArray": false,
           "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "expiresAt",
-          "tableName": "shared_link",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "allowUpload",
-          "tableName": "shared_link",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "albumId",
-          "tableName": "shared_link",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "allowDownload",
-          "tableName": "shared_link",
-          "nullable": false,
-          "isArray": false,
-          "default": "true",
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "showExif",
-          "tableName": "shared_link",
-          "nullable": false,
-          "isArray": false,
-          "default": "true",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "password",
-          "tableName": "shared_link",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "slug",
-          "tableName": "shared_link",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "uploadOnly",
-          "tableName": "shared_link",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "askUploaderName",
-          "tableName": "shared_link",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "uploadLimit",
-          "tableName": "shared_link",
-          "nullable": true,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
           "synchronize": true
         }
       ],
       "indexes": [
         {
-          "name": "shared_link_key_idx",
-          "definition": "CREATE INDEX shared_link_key_idx ON public.shared_link USING btree (key)",
-          "tableName": "shared_link",
+          "name": "asset_reaction_albumId_createdAt_idx",
+          "definition": "CREATE INDEX \"asset_reaction_albumId_createdAt_idx\" ON public.asset_reaction USING btree (\"albumId\", \"createdAt\")",
+          "tableName": "asset_reaction",
           "columnNames": [
-            "key"
+            "albumId",
+            "createdAt"
           ],
           "using": "btree",
           "unique": false,
           "synchronize": true
         },
         {
-          "name": "shared_link_userId_idx",
-          "definition": "CREATE INDEX \"shared_link_userId_idx\" ON public.shared_link USING btree (\"userId\")",
-          "tableName": "shared_link",
+          "name": "asset_reaction_assetId_idx",
+          "definition": "CREATE INDEX \"asset_reaction_assetId_idx\" ON public.asset_reaction USING btree (\"assetId\")",
+          "tableName": "asset_reaction",
           "columnNames": [
-            "userId"
+            "assetId"
           ],
           "using": "btree",
           "unique": false,
           "synchronize": true
         },
         {
-          "name": "shared_link_albumId_idx",
-          "definition": "CREATE INDEX \"shared_link_albumId_idx\" ON public.shared_link USING btree (\"albumId\")",
-          "tableName": "shared_link",
+          "name": "asset_reaction_user_asset_album_uq",
+          "definition": "CREATE UNIQUE INDEX asset_reaction_user_asset_album_uq ON public.asset_reaction USING btree (\"userId\", \"assetId\", COALESCE(\"albumId\", '00000000-0000-0000-0000-000000000000'::uuid))",
+          "tableName": "asset_reaction",
           "columnNames": [
-            "albumId"
+            "userId",
+            "assetId"
           ],
+          "expression": "COALESCE(\"albumId\", '00000000-0000-0000-0000-000000000000'::uuid)",
           "using": "btree",
-          "unique": false,
+          "unique": true,
           "synchronize": true
         }
       ],
       "triggers": [],
       "constraints": [
         {
-          "type": "unique",
-          "name": "shared_link_key_uq",
-          "definition": "UNIQUE (key)",
-          "tableName": "shared_link",
-          "columnNames": [
-            "key"
-          ],
+          "type": "check",
+          "name": "asset_reaction_emoji_check",
+          "definition": "CHECK ((emoji = ANY (ARRAY['❤️'::text, '😂'::text, '😮'::text, '😢'::text, '👍'::text, '🎉'::text])))",
+          "tableName": "asset_reaction",
+          "expression": "((emoji = ANY (ARRAY['❤️'::text, '😂'::text, '😮'::text, '😢'::text, '👍'::text, '🎉'::text])))",
           "synchronize": true
         },
         {
           "type": "primary-key",
-          "name": "shared_link_pkey",
+          "name": "asset_reaction_pkey",
           "definition": "PRIMARY KEY (id)",
-          "tableName": "shared_link",
+          "tableName": "asset_reaction",
           "columnNames": [
             "id"
           ],
           "synchronize": true
         },
         {
-          "type": "unique",
-          "name": "shared_link_slug_uq",
-          "definition": "UNIQUE (slug)",
-          "tableName": "shared_link",
-          "columnNames": [
-            "slug"
-          ],
-          "synchronize": true
-        },
-        {
           "type": "foreign-key",
-          "name": "shared_link_albumId_fkey",
-          "definition": "FOREIGN KEY (\"albumId\") REFERENCES album(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "shared_link",
+          "name": "asset_reaction_userId_fkey",
+          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_reaction",
           "columnNames": [
-            "albumId"
+            "userId"
           ],
-          "referenceTableName": "album",
+          "referenceTableName": "user",
           "referenceColumnNames": [
             "id"
           ],
@@ -63173,13 +63295,29 @@
         },
         {
           "type": "foreign-key",
-          "name": "shared_link_userId_fkey",
-          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "shared_link",
+          "name": "asset_reaction_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_reaction",
           "columnNames": [
-            "userId"
+            "assetId"
           ],
-          "referenceTableName": "user",
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_reaction_albumId_fkey",
+          "definition": "FOREIGN KEY (\"albumId\") REFERENCES album(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_reaction",
+          "columnNames": [
+            "albumId"
+          ],
+          "referenceTableName": "album",
           "referenceColumnNames": [
             "id"
           ],
@@ -63191,97 +63329,49 @@
       "synchronize": true
     },
     {
-      "name": "shared_link_upload",
+      "name": "feed_seen",
       "columns": [
         {
           "type": "uuid",
           "primary": false,
-          "name": "linkId",
-          "tableName": "shared_link_upload",
+          "name": "userId",
+          "tableName": "feed_seen",
           "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "assetId",
-          "tableName": "shared_link_upload",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "uploaderName",
-          "tableName": "shared_link_upload",
-          "nullable": true,
           "isArray": false,
           "synchronize": true
         },
         {
           "type": "timestamp with time zone",
           "primary": false,
-          "name": "createdAt",
-          "tableName": "shared_link_upload",
+          "name": "seenAt",
+          "tableName": "feed_seen",
           "nullable": false,
           "isArray": false,
-          "default": "now()",
           "synchronize": true
         }
       ],
-      "indexes": [
-        {
-          "name": "shared_link_upload_assetId_idx",
-          "definition": "CREATE INDEX \"shared_link_upload_assetId_idx\" ON public.shared_link_upload USING btree (\"assetId\")",
-          "tableName": "shared_link_upload",
-          "columnNames": [
-            "assetId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
+      "indexes": [],
       "triggers": [],
       "constraints": [
         {
           "type": "primary-key",
-          "name": "shared_link_upload_pkey",
-          "definition": "PRIMARY KEY (\"linkId\", \"assetId\")",
-          "tableName": "shared_link_upload",
+          "name": "feed_seen_pkey",
+          "definition": "PRIMARY KEY (\"userId\")",
+          "tableName": "feed_seen",
           "columnNames": [
-            "linkId",
-            "assetId"
+            "userId"
           ],
           "synchronize": true
         },
         {
           "type": "foreign-key",
-          "name": "shared_link_upload_linkId_fkey",
-          "definition": "FOREIGN KEY (\"linkId\") REFERENCES shared_link(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "shared_link_upload",
+          "name": "feed_seen_userId_fkey",
+          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "feed_seen",
           "columnNames": [
-            "linkId"
+            "userId"
           ],
-          "referenceTableName": "shared_link",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "shared_link_upload_assetId_fkey",
-          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "shared_link_upload",
-          "columnNames": [
-            "assetId"
-          ],
-          "referenceTableName": "asset",
+          "referenceTableName": "user",
           "referenceColumnNames": [
             "id"
           ],
