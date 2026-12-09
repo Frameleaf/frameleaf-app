@@ -109,7 +109,6 @@ export class LegacyContactRepository {
     return this.db.deleteFrom('legacy_contact').where('ownerId', '=', ownerId).returningAll().executeTakeFirst();
   }
 
-  /** The named contact accepts; undefined when this person is not the owner's contact. */
   /** The named contact accepts; undefined when they are no longer the named one or had already accepted. */
   async accept(ownerId: string, contactId: string): Promise<LegacyContact | undefined> {
     return this.db

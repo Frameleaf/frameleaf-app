@@ -415,6 +415,8 @@ export class LockedEncryptionService {
           throw error;
         }
       }
+      // another partner proved the owner's passphrase, so the key no longer belongs only to a legacy handover
+      handoverOpened.delete(ownerId);
       lockedKeys.grant(viewerId, ownerId);
       this.publishHeld(ownerId);
     });

@@ -507,7 +507,6 @@ export class LegacyContactService extends BaseService {
     }
   }
 
-  /** One in-app notification in the recipient's language, and with `email` an email too when this server sends email. */
   /** Tells the person in the app and by email; whether either reached them (the notice stored, the email queued). */
   private async notifyUser(userId: string, notice: Notice): Promise<boolean> {
     const user = await this.userRepository.get(userId, {});
