@@ -437,38 +437,71 @@ export class PersonService extends BaseService {
    */
   async getSplitSuggestions(auth: AuthDto): Promise<SplitSuggestionsResponseDto> {
     const options = getHiddenContentQueryOptions(auth);
-    const suggestions: PersonSplitSuggestionDto[] = [];
-    for (const candidate of await this.personRepository.getSplitCandidates(auth.user.id)) {
+    const candidates = (await this.personRepository.getSplitCandidates(auth.user.id)).filter(
       // FL-37: a person suppressed while the session is not unlocked is not there
-      if (isSuppressedWhileLocked(auth, 'person', candidate.personId)) {
-        continue;
+      (candidate) => !isSuppressedWhileLocked(auth, 'person', candidate.personId),
+    );
+    if (candidates.length === 0) {
+      return { suggestions: [] };
+    }
+
+    const personIds = candidates.map((candidate) => candidate.personId);
+    const [people, countsByPerson] = await Promise.all([
+      this.personRepository.getForMergePerson(personIds),
+      this.personRepository.getSplitFaceCountsBatch(
+        candidates.map((candidate) => ({ personGroupId: candidate.personId, faceIds: candidate.faceIds })),
+      ),
+    ]);
+    const personById = new Map(
+      people.filter((person) => person.ownerId === auth.user.id).map((person) => [person.personGroupId, person]),
+    );
+
+    const qualifying = candidates.flatMap((candidate) => {
+      const person = personById.get(candidate.personId);
+      const counts = countsByPerson.get(candidate.personId);
+      if (
+        !person ||
+        !counts ||
+        counts.faceIds.length < FACE_SPLIT_MIN_FACES ||
+        counts.total - counts.faceIds.length < FACE_SPLIT_MIN_FACES
+      ) {
+        return [];
       }
-      const person = await this.personRepository.getByGroupId({
-        ownerId: auth.user.id,
-        personGroupId: candidate.personId,
-      });
-      const { total, faceIds } = await this.personRepository.getSplitFaceCounts(candidate.personId, candidate.faceIds);
-      if (!person || faceIds.length < FACE_SPLIT_MIN_FACES || total - faceIds.length < FACE_SPLIT_MIN_FACES) {
-        continue;
-      }
-      const [personEvidence, otherEvidence] = await Promise.all(
-        [false, true].map(async (other) => {
-          const faces = await this.personRepository.getSplitEvidence(
-            auth.user.id,
-            candidate.personId,
-            faceIds,
-            other,
-            options,
-          );
-          return Promise.all(
-            faces.map(async (face) => ({
-              assetId: face.assetId,
-              faceId: face.faceId,
-              box: await this.displayedFaceBox(face.assetId, face),
-            })),
-          );
-        }),
+      return [{ candidate, person, total: counts.total, faceIds: counts.faceIds }];
+    });
+    if (qualifying.length === 0) {
+      return { suggestions: [] };
+    }
+
+    const evidenceByPerson = await this.personRepository.getSplitEvidenceBatch(
+      auth.user.id,
+      qualifying.map(({ candidate, faceIds }) => ({ personGroupId: candidate.personId, faceIds })),
+      options,
+    );
+    const allAssetIds = [
+      ...new Set(
+        evidenceByPerson.values().flatMap(({ person, other }) => [...person, ...other].map((face) => face.assetId)),
+      ),
+    ];
+    const assets = allAssetIds.length > 0 ? await this.personRepository.getAssetsForFaceBoxes(allAssetIds) : [];
+    const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+
+    const mapEvidence = (faces: Awaited<ReturnType<PersonRepository['getSplitEvidence']>>) =>
+      Promise.all(
+        faces.map(async (face) => ({
+          assetId: face.assetId,
+          faceId: face.faceId,
+          box: await this.displayedFaceBox(face.assetId, face, assetById.get(face.assetId)),
+        })),
       );
+
+    const suggestions: PersonSplitSuggestionDto[] = [];
+    for (const { candidate, person, total, faceIds } of qualifying) {
+      const evidence = evidenceByPerson.get(candidate.personId);
+      const [personEvidence, otherEvidence] = await Promise.all([
+        mapEvidence(evidence?.person ?? []),
+        mapEvidence(evidence?.other ?? []),
+      ]);
       suggestions.push({
         person: mapPerson(person),
         faceCount: faceIds.length,

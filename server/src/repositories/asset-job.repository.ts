@@ -354,6 +354,9 @@ export class AssetJobRepository {
       enqueue: (tx: Transaction<DB>, step: ProcessingFailureStep, id: string) => Promise<void>;
     },
   ) {
+    if (items.length === 0) {
+      return;
+    }
     await this.db.transaction().execute(async (tx) => {
       if (retry) {
         const queues = [...new Set(items.map(({ step }) => retry.queueName(step)))];
@@ -367,35 +370,74 @@ export class AssetJobRepository {
           .execute();
       }
       // Stable locking order makes two overlapping bulk actions safe.
-      const ordered = items.toSorted((a, b) => a.assetId.localeCompare(b.assetId) || a.step.localeCompare(b.step));
-      for (const { assetId, step } of ordered) {
-        const row = await this.visibleProcessingFailures(auth, tx)
-          .where('failure.assetId', '=', assetId)
-          .where('failure.step', '=', step)
-          .select(['failure.attempts', 'failure.dismissedAt', 'failure.quarantinedAt'])
-          .forUpdate('failure')
-          .executeTakeFirst();
-        if (!row) throw new NotFoundException('Processing failure not found');
-        const update = tx
+      const uniqueByKey = new Map<string, { assetId: string; step: ProcessingFailureStep }>();
+      for (const item of items) {
+        uniqueByKey.set(`${item.assetId.toLowerCase()}:${item.step}`, item);
+      }
+      const ordered = uniqueByKey
+        .values()
+        .toArray()
+        .toSorted(
+          (a, b) => a.assetId.toLowerCase().localeCompare(b.assetId.toLowerCase()) || a.step.localeCompare(b.step),
+        );
+      const pairAssetIds = ordered.map(({ assetId }) => assetId);
+      const pairSteps = ordered.map(({ step }) => step);
+      const rows = await this.visibleProcessingFailures(auth, tx)
+        .where(
+          sql<boolean>`(failure."assetId", failure.step) in (select * from unnest(${pairAssetIds}::uuid[], ${pairSteps}::text[]))`,
+        )
+        .select(['failure.assetId', 'failure.step', 'failure.attempts', 'failure.dismissedAt', 'failure.quarantinedAt'])
+        .orderBy('failure.assetId')
+        .orderBy('failure.step')
+        .forUpdate('failure')
+        .execute();
+      if (rows.length !== ordered.length) {
+        throw new NotFoundException('Processing failure not found');
+      }
+      if (!retry) {
+        await tx
           .updateTable('asset_processing_failure')
-          .where('assetId', '=', assetId)
-          .where('step', '=', step);
-        if (!retry) {
-          await update.set({ dismissedAt: new Date() }).execute();
-          continue;
+          .set({ dismissedAt: new Date() })
+          .where(
+            sql<boolean>`("assetId", step) in (select * from unnest(${pairAssetIds}::uuid[], ${pairSteps}::text[]))`,
+          )
+          .execute();
+        return;
+      }
+      const toReset = rows.filter((row) => !(row.attempts === 0 && !row.dismissedAt && !row.quarantinedAt));
+      if (toReset.length === 0) {
+        return;
+      }
+      const resetAssetIds = toReset.map(({ assetId }) => assetId);
+      const resetSteps = toReset.map(({ step }) => step);
+      await tx
+        .updateTable('asset_processing_failure')
+        .set({ attempts: 0, dismissedAt: null, quarantinedAt: null })
+        .where(
+          sql<boolean>`("assetId", step) in (select * from unnest(${resetAssetIds}::uuid[], ${resetSteps}::text[]))`,
+        )
+        .execute();
+      const resetQueues = toReset.map(({ step }) => retry.queueName(step as ProcessingFailureStep));
+      const resetLowerAssetIds = toReset.map(({ assetId }) => assetId.toLowerCase());
+      const { rows: liveRows } = await sql<{ queue: string; name: string; assetId: string }>`
+        select target.queue, target.name, target."assetId"
+        from unnest(${resetQueues}::text[], ${resetSteps}::text[], ${resetLowerAssetIds}::text[])
+          as target(queue, name, "assetId")
+        where exists (
+          select 1 from job
+          where job.queue = target.queue
+            and job.name = target.name
+            and job.state in ('pending', 'waiting', 'active')
+            and lower(job.data->>'id') collate "C" = target."assetId"
+        )
+      `.execute(tx);
+      const liveKeys = new Set(liveRows.map((row) => `${row.queue}:${row.name}:${row.assetId}`));
+      for (const { assetId, step } of toReset) {
+        const typedStep = step as ProcessingFailureStep;
+        const lowerId = assetId.toLowerCase();
+        if (!liveKeys.has(`${retry.queueName(typedStep)}:${typedStep}:${lowerId}`)) {
+          await retry.enqueue(tx, typedStep, lowerId);
         }
-        if (row.attempts === 0 && !row.dismissedAt && !row.quarantinedAt) continue;
-        await update.set({ attempts: 0, dismissedAt: null, quarantinedAt: null }).execute();
-        const live = await tx
-          .selectFrom('job')
-          .select('id')
-          .where('queue', '=', retry.queueName(step))
-          .where('name', '=', step)
-          .where('state', 'in', ['pending', 'waiting', 'active'])
-          .where(sql<boolean>`lower(data->>'id') collate "C" = ${assetId.toLowerCase()}`)
-          .limit(1)
-          .executeTakeFirst();
-        if (!live) await retry.enqueue(tx, step, assetId.toLowerCase());
       }
     });
   }

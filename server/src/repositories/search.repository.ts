@@ -577,33 +577,62 @@ export class SearchRepository {
     userIds: string[],
     libraryScope: LibraryViewScope = LibraryScope.Personal,
   ): Promise<number | null> {
-    const { unrelated, count } = await this.db
-      // Materialized, so only the sampled photos' embeddings are read.
-      .with(
-        (cte) => cte('sample').materialized(),
-        (qb) =>
-          qb
-            .selectFrom('asset')
-            .select('asset.id')
-            .where('asset.ownerId', '=', anyUuid(userIds))
-            .where('asset.deletedAt', 'is', null)
-            // Only what a plain search shows: nothing archived, hidden or Locked is measured.
-            .where(isTimelineVisible('asset'))
-            // the library the search looked in, so a design library never moves a photo search's line
-            .where(libraryScopePredicate(libraryScope))
-            .orderBy('asset.checksum')
-            .limit(UNRELATED_DISTANCE_SAMPLE),
+    if (userIds.length === 0) {
+      return null;
+    }
+    const { rows } = await sql<{ unrelated: number | null; count: string }>`
+      -- Materialized, so only the sampled photos' embeddings are read. Split by libraryId nullability so
+      -- each branch uses its partial (ownerId, [libraryId,] checksum) index instead of sorting the library.
+      with sample as materialized (
+        select candidates.id
+        from (
+          (
+            select sampled.id, sampled.checksum
+            from unnest(${userIds}::uuid[]) as owners(id)
+            cross join lateral (
+              select asset.id, asset.checksum
+              from asset
+              where asset."ownerId" = owners.id
+                and asset."libraryId" is null
+                and asset."deletedAt" is null
+                and ${isTimelineVisible('asset')}
+                and ${libraryScopePredicate(libraryScope)}
+              order by asset.checksum
+              limit ${sql.lit(UNRELATED_DISTANCE_SAMPLE)}
+            ) sampled
+          )
+          union all
+          (
+            select sampled.id, sampled.checksum
+            from unnest(${userIds}::uuid[]) as owners(id)
+            inner join library on library."ownerId" = owners.id
+            cross join lateral (
+              select asset.id, asset.checksum
+              from asset
+              where asset."ownerId" = owners.id
+                and asset."libraryId" = library.id
+                and asset."libraryId" is not null
+                and asset."deletedAt" is null
+                and ${isTimelineVisible('asset')}
+                and ${libraryScopePredicate(libraryScope)}
+              order by asset.checksum
+              limit ${sql.lit(UNRELATED_DISTANCE_SAMPLE)}
+            ) sampled
+          )
+        ) candidates
+        order by candidates.checksum
+        limit ${sql.lit(UNRELATED_DISTANCE_SAMPLE)}
       )
-      .selectFrom('sample')
-      .innerJoin('smart_search', 'smart_search.assetId', 'sample.id')
-      .select([
-        sql<number | null>`percentile_cont(0.9) within group (order by smart_search.embedding <=> ${embedding})`.as(
-          'unrelated',
-        ),
-        (eb) => eb.fn.countAll<number>().as('count'),
-      ])
-      .executeTakeFirstOrThrow();
-    return unrelated === null || Number(count) < UNRELATED_DISTANCE_MIN_SAMPLE ? null : Number(unrelated);
+      select
+        percentile_cont(0.9) within group (order by smart_search.embedding <=> ${embedding}) as unrelated,
+        count(*) as count
+      from sample
+      inner join smart_search on smart_search."assetId" = sample.id
+    `.execute(this.db);
+    const row = rows[0];
+    return !row || row.unrelated === null || Number(row.count) < UNRELATED_DISTANCE_MIN_SAMPLE
+      ? null
+      : Number(row.unrelated);
   }
 
   /**
@@ -1303,16 +1332,58 @@ export class SearchRepository {
     // binary "time + id" key is the same pick as ordering by both, without sorting every row: the
     // timestamp's own 8 bytes with the sign bit flipped (so earlier sorts first, infinities included)
     // then the uuid's 16. FL-1335: a text key from to_char cost a third of Explore's facet request.
-    const cover = options.covers
-      ? sql`max(set_byte(timestamptz_send(m."fileCreatedAt"), 0, get_byte(timestamptz_send(m."fileCreatedAt"), 0) # 128) || uuid_send(m.id))`
-      : sql`null::bytea`;
-    const exifFacet = (field: SearchFacetField, column: string, where: RawBuilder<unknown> = sql`true`) =>
-      sql`select ${field}::text as field, ${trimmed(column)} as value, null::text as label, count(*) as count,
-          ${cover} as cover
-        from matched m
-        inner join asset_exif e on e."assetId" = m.id
-        where ${trimmed(column)} is not null and ${where}
-        group by 2`;
+    // Computed once per matched asset so every facet branch aggregates max(m."coverKey") directly.
+    const coverKeyExpr = sql<Buffer>`set_byte(timestamptz_send(asset."fileCreatedAt"), 0, get_byte(timestamptz_send(asset."fileCreatedAt"), 0) # 128) || uuid_send(asset.id)`;
+    const cover = options.covers ? sql`max(m."coverKey")` : sql`null::bytea`;
+
+    const exifFacetFields: SearchFacetField[] = [
+      SearchFacetField.Rating,
+      SearchFacetField.City,
+      SearchFacetField.Country,
+      SearchFacetField.Make,
+      SearchFacetField.Model,
+      SearchFacetField.LensModel,
+      SearchFacetField.MediaKinds,
+    ];
+    const requestedExifCount = exifFacetFields.filter((field) => wanted.has(field)).length;
+    const useSharedExifCte = requestedExifCount > 1;
+
+    const exifSelectColumns: RawBuilder<unknown>[] = [];
+    if (useSharedExifCte) {
+      if (options.covers) exifSelectColumns.push(sql`m."coverKey"`);
+      if (wanted.has(SearchFacetField.Rating)) exifSelectColumns.push(sql`e.rating`);
+      if (wanted.has(SearchFacetField.City)) exifSelectColumns.push(sql`${trimmed('e.city')} as city`);
+      if (wanted.has(SearchFacetField.Country)) exifSelectColumns.push(sql`${trimmed('e.country')} as country`);
+      if (wanted.has(SearchFacetField.Make)) exifSelectColumns.push(sql`${trimmed('e.make')} as make`);
+      if (wanted.has(SearchFacetField.Model)) exifSelectColumns.push(sql`${trimmed('e.model')} as model`);
+      if (wanted.has(SearchFacetField.LensModel)) {
+        exifSelectColumns.push(sql`${trimmed('e.lensModel')} as "lensModel"`);
+      }
+      if (wanted.has(SearchFacetField.MediaKinds)) exifSelectColumns.push(sql`e."mediaKinds"`);
+    }
+    const exifJoin = wanted.has(SearchFacetField.Rating) ? sql`left join` : sql`inner join`;
+    const matchedExifCte = useSharedExifCte
+      ? sql`, matched_exif as materialized (
+          select ${sql.join(exifSelectColumns, sql`, `)}
+          from matched m
+          ${exifJoin} asset_exif e on e."assetId" = m.id
+        )`
+      : sql``;
+
+    const exifFacet = (field: SearchFacetField, column: string) =>
+      useSharedExifCte
+        ? sql`select ${field}::text as field, ${sql.ref(`m.${column}`)} as value, null::text as label, count(*) as count,
+            ${cover} as cover
+          from matched_exif m
+          where ${sql.ref(`m.${column}`)} is not null
+          group by 2`
+        : sql`select ${field}::text as field, ${trimmed(`e.${column}`)} as value, null::text as label, count(*) as count,
+            ${cover} as cover
+          from matched m
+          inner join asset_exif e on e."assetId" = m.id
+          where ${trimmed(`e.${column}`)} is not null
+          group by 2`;
+
     const parts: Array<[SearchFacetField, RawBuilder<unknown>]> = [
       [
         SearchFacetField.Type,
@@ -1330,26 +1401,38 @@ export class SearchRepository {
       ],
       [
         SearchFacetField.Rating,
-        sql`select ${SearchFacetField.Rating}::text as field,
-            case when e.rating between 1 and 5 then e.rating::text else 'unrated' end as value,
-            null::text as label, count(*) as count, ${cover} as cover
-          from matched m left join asset_exif e on e."assetId" = m.id group by 2`,
+        useSharedExifCte
+          ? sql`select ${SearchFacetField.Rating}::text as field,
+              case when m.rating between 1 and 5 then m.rating::text else 'unrated' end as value,
+              null::text as label, count(*) as count, ${cover} as cover
+            from matched_exif m group by 2`
+          : sql`select ${SearchFacetField.Rating}::text as field,
+              case when e.rating between 1 and 5 then e.rating::text else 'unrated' end as value,
+              null::text as label, count(*) as count, ${cover} as cover
+            from matched m left join asset_exif e on e."assetId" = m.id group by 2`,
       ],
-      [SearchFacetField.City, exifFacet(SearchFacetField.City, 'e.city')],
-      [SearchFacetField.Country, exifFacet(SearchFacetField.Country, 'e.country')],
-      [SearchFacetField.Make, exifFacet(SearchFacetField.Make, 'e.make')],
-      [SearchFacetField.Model, exifFacet(SearchFacetField.Model, 'e.model')],
-      [SearchFacetField.LensModel, exifFacet(SearchFacetField.LensModel, 'e.lensModel')],
+      [SearchFacetField.City, exifFacet(SearchFacetField.City, 'city')],
+      [SearchFacetField.Country, exifFacet(SearchFacetField.Country, 'country')],
+      [SearchFacetField.Make, exifFacet(SearchFacetField.Make, 'make')],
+      [SearchFacetField.Model, exifFacet(SearchFacetField.Model, 'model')],
+      [SearchFacetField.LensModel, exifFacet(SearchFacetField.LensModel, 'lensModel')],
       [
         SearchFacetField.MediaKinds,
         // FL-1284: an asset counts once under each capture kind it has
-        sql`select ${SearchFacetField.MediaKinds}::text as field, k.kind::text as value, null::text as label,
-            count(*) as count, ${cover} as cover
-          from matched m
-          inner join asset_exif e on e."assetId" = m.id
-          cross join lateral unnest(e."mediaKinds") as k(kind)
-          where cardinality(e."mediaKinds") > 0
-          group by 2`,
+        useSharedExifCte
+          ? sql`select ${SearchFacetField.MediaKinds}::text as field, k.kind::text as value, null::text as label,
+              count(*) as count, ${cover} as cover
+            from matched_exif m
+            cross join lateral unnest(m."mediaKinds") as k(kind)
+            where cardinality(m."mediaKinds") > 0
+            group by 2`
+          : sql`select ${SearchFacetField.MediaKinds}::text as field, k.kind::text as value, null::text as label,
+              count(*) as count, ${cover} as cover
+            from matched m
+            inner join asset_exif e on e."assetId" = m.id
+            cross join lateral unnest(e."mediaKinds") as k(kind)
+            where cardinality(e."mediaKinds") > 0
+            group by 2`,
       ],
       [
         SearchFacetField.People,
@@ -1358,7 +1441,7 @@ export class SearchRepository {
         sql`select ${SearchFacetField.People}::text as field, m."personGroupId"::text as value,
             max(nullif(p.name, '')) as label, count(*) as count, ${cover} as cover
           from (
-            select distinct f."personGroupId", m.id, m."fileCreatedAt"
+            select distinct f."personGroupId", m.id${options.covers ? sql`, m."coverKey"` : sql``}
             from matched m
             inner join asset_face f on f."assetId" = m.id and f."deletedAt" is null and f."isVisible" is true
           ) m
@@ -1377,7 +1460,7 @@ export class SearchRepository {
         sql`select ${SearchFacetField.Tags}::text as field, t.id::text as value, max(t.value) as label,
             count(*) as count, ${cover} as cover
           from (
-            select distinct tc.id_ancestor as "tagId", m.id, m."fileCreatedAt"
+            select distinct tc.id_ancestor as "tagId", m.id${options.covers ? sql`, m."coverKey"` : sql``}
             from matched m
             inner join tag_asset ta on ta."assetId" = m.id
             inner join tag_closure tc on tc.id_descendant = ta."tagId"
@@ -1405,6 +1488,10 @@ export class SearchRepository {
       null::bytea as cover
       from matched`;
 
+    const matchedSelection = matched
+      .select(['asset.id', 'asset.ownerId', 'asset.type', 'asset.isFavorite'])
+      .$if(!!options.covers, (qb) => qb.select(coverKeyExpr.as('coverKey')));
+
     const { rows } = await sql<{
       field: SearchFacetField | 'total';
       value: string;
@@ -1412,7 +1499,7 @@ export class SearchRepository {
       count: string;
       cover: string | null;
     }>`
-      with matched as materialized (${matched.select(['asset.id', 'asset.ownerId', 'asset.type', 'asset.isFavorite', 'asset.fileCreatedAt'])}),
+      with matched as materialized (${matchedSelection})${matchedExifCte},
       facet_rows as (${sql.join([...selected, total], sql` union all `)}),
       ranked as (
         select *, row_number() over (partition by field order by count desc, value asc) as rank

@@ -2014,10 +2014,12 @@ describe(AssetService.name, () => {
             asset.ownerId,
             expect.objectContaining({ id: asset.id }),
           );
-          expect(mocks.job.queue).toHaveBeenCalledWith({
-            name: JobName.AssetGenerateThumbnails,
-            data: { id: asset.id, notify: true },
-          });
+          expect(mocks.job.queueAll).toHaveBeenCalledWith([
+            {
+              name: JobName.AssetGenerateThumbnails,
+              data: { id: asset.id, notify: true },
+            },
+          ]);
         }
       },
     );
@@ -2285,11 +2287,13 @@ describe(AssetService.name, () => {
       ]);
       await sut.updateAll(authStub.admin, { ids: [asset.id], dateTimeOriginal: '2020-06-10T19:30:00Z' });
       expect(mocks.asset.updateDateTimeOriginal).toHaveBeenCalledWith([asset.id], undefined, 'UTC', false);
-      expect(mocks.asset.update).toHaveBeenCalledWith({
-        id: asset.id,
-        fileCreatedAt: new Date('2020-06-10T19:30:00Z'),
-        localDateTime: new Date('2020-06-10T19:30:00Z'),
-      });
+      expect(mocks.asset.updateDateTimes).toHaveBeenCalledWith([
+        {
+          id: asset.id,
+          fileCreatedAt: new Date('2020-06-10T19:30:00Z'),
+          localDateTime: new Date('2020-06-10T19:30:00Z'),
+        },
+      ]);
     });
 
     it.each(['-04:00', '-05:00'])('honours the explicit %s offset during a named-zone overlap', async (offset) => {
@@ -2325,11 +2329,13 @@ describe(AssetService.name, () => {
         [],
       );
       expect(mocks.asset.updateDateTimeOriginal).toHaveBeenCalledWith([asset.id], undefined, 'UTC', false);
-      expect(mocks.asset.update).toHaveBeenCalledWith({
-        id: asset.id,
-        fileCreatedAt: new Date('2020-06-10T12:30:00Z'),
-        localDateTime: new Date('2020-06-10T12:30:00Z'),
-      });
+      expect(mocks.asset.updateDateTimes).toHaveBeenCalledWith([
+        {
+          id: asset.id,
+          fileCreatedAt: new Date('2020-06-10T12:30:00Z'),
+          localDateTime: new Date('2020-06-10T12:30:00Z'),
+        },
+      ]);
     });
 
     it('shifts an unknown-zone wall clock by the same amount as its capture instant', async () => {
@@ -2344,11 +2350,13 @@ describe(AssetService.name, () => {
         { assetId: asset.id, dateTimeOriginal: new Date('2020-11-01T08:30:00Z'), timeZone: null },
       ]);
       await sut.updateAll(authStub.admin, { ids: [asset.id], dateTimeRelative: 60 });
-      expect(mocks.asset.update).toHaveBeenCalledWith({
-        id: asset.id,
-        fileCreatedAt: new Date('2020-11-01T08:30:00Z'),
-        localDateTime: new Date('2020-11-01T02:30:00Z'),
-      });
+      expect(mocks.asset.updateDateTimes).toHaveBeenCalledWith([
+        {
+          id: asset.id,
+          fileCreatedAt: new Date('2020-11-01T08:30:00Z'),
+          localDateTime: new Date('2020-11-01T02:30:00Z'),
+        },
+      ]);
     });
 
     it('keeps the final shifted clocks when an absolute date and relative shift are supplied together', async () => {
@@ -2359,9 +2367,9 @@ describe(AssetService.name, () => {
         if (value.localDateTime instanceof Date) asset.localDateTime = value.localDateTime;
       };
       mocks.asset.updateAll.mockImplementation((_ids, value) => Promise.resolve(apply(value)));
-      mocks.asset.update.mockImplementation((value) => {
-        apply(value);
-        return Promise.resolve(getForAsset(asset));
+      mocks.asset.updateDateTimes.mockImplementation((items) => {
+        for (const value of items) apply(value);
+        return Promise.resolve();
       });
       mocks.asset.getByIds.mockImplementation(() => Promise.resolve([asset] as never));
       mocks.asset.updateDateTimeOriginal.mockResolvedValue([
@@ -2390,11 +2398,13 @@ describe(AssetService.name, () => {
         timeZone,
       });
       expect(mocks.asset.updateDateTimeOriginal).toHaveBeenCalledWith(['asset-1'], dateTimeRelative, timeZone, true);
-      expect(mocks.asset.update).toHaveBeenCalledWith({
-        id: 'asset-1',
-        fileCreatedAt: new Date('2020-02-25T04:41:00.000Z'),
-        localDateTime: new Date('2020-02-25T06:41:00.000Z'),
-      });
+      expect(mocks.asset.updateDateTimes).toHaveBeenCalledWith([
+        {
+          id: 'asset-1',
+          fileCreatedAt: new Date('2020-02-25T04:41:00.000Z'),
+          localDateTime: new Date('2020-02-25T06:41:00.000Z'),
+        },
+      ]);
       expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
     });
   });
@@ -2427,7 +2437,9 @@ describe(AssetService.name, () => {
         fileCreatedAt: start,
         localDateTime: start,
       });
-      expect(mocks.asset.update).toHaveBeenCalledWith({ id: 'asset-1', fileCreatedAt: start, localDateTime: start });
+      expect(mocks.asset.updateDateTimes).toHaveBeenCalledWith([
+        { id: 'asset-1', fileCreatedAt: start, localDateTime: start },
+      ]);
     });
 
     it('an exact date is exact again, and a shift is asked of exact photos only', async () => {
@@ -2492,30 +2504,35 @@ describe(AssetService.name, () => {
         sut.shiftDateTimeOriginalFrom(authStub.admin, [{ id: 'asset-1', from: new Date() }], 30),
       ).rejects.toBeInstanceOf(BadRequestException);
 
-      expect(mocks.asset.setDateTimeOriginal).not.toHaveBeenCalled();
+      expect(mocks.asset.setDateTimeOriginals).not.toHaveBeenCalled();
     });
 
     it('sets each item to its recorded start plus the shift, the same way twice', async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.setDateTimeOriginal.mockResolvedValue({
-        assetId: 'asset-1',
-        dateTimeOriginal: new Date('2020-02-25T05:16:00.000Z'),
-      } as never);
+      mocks.asset.setDateTimeOriginals.mockResolvedValue([
+        {
+          assetId: 'asset-1',
+          dateTimeOriginal: new Date('2020-02-25T05:16:00.000Z'),
+          timeZone: null,
+        },
+      ]);
       const items = [{ id: 'asset-1', from: new Date('2020-02-25T04:41:00.000Z') }];
 
       await sut.shiftDateTimeOriginalFrom(authStub.admin, items, 35);
       await sut.shiftDateTimeOriginalFrom(authStub.admin, items, 35);
 
-      expect(mocks.asset.setDateTimeOriginal).toHaveBeenCalledTimes(2);
-      for (const call of mocks.asset.setDateTimeOriginal.mock.calls) {
-        expect(call).toEqual(['asset-1', new Date('2020-02-25T05:16:00.000Z')]);
+      expect(mocks.asset.setDateTimeOriginals).toHaveBeenCalledTimes(2);
+      for (const call of mocks.asset.setDateTimeOriginals.mock.calls) {
+        expect(call).toEqual([[{ assetId: 'asset-1', dateTimeOriginal: new Date('2020-02-25T05:16:00.000Z') }]]);
       }
       expect(mocks.asset.updateDateTimeOriginal).not.toHaveBeenCalled();
-      expect(mocks.asset.update).toHaveBeenCalledWith({
-        id: 'asset-1',
-        fileCreatedAt: new Date('2020-02-25T05:16:00.000Z'),
-        localDateTime: new Date('2020-02-25T05:16:00.000Z'),
-      });
+      expect(mocks.asset.updateDateTimes).toHaveBeenCalledWith([
+        {
+          id: 'asset-1',
+          fileCreatedAt: new Date('2020-02-25T05:16:00.000Z'),
+          localDateTime: new Date('2020-02-25T05:16:00.000Z'),
+        },
+      ]);
       expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
     });
 
@@ -2529,15 +2546,19 @@ describe(AssetService.name, () => {
         });
         mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
         mocks.asset.getByIds.mockImplementation(() => Promise.resolve([asset] as never));
-        mocks.asset.setDateTimeOriginal.mockResolvedValue({
-          assetId: asset.id,
-          dateTimeOriginal: new Date('2020-11-01T08:30:00Z'),
-          timeZone,
-        } as never);
-        mocks.asset.update.mockImplementation((value) => {
-          if (value.fileCreatedAt instanceof Date) asset.fileCreatedAt = value.fileCreatedAt;
-          if (value.localDateTime instanceof Date) asset.localDateTime = value.localDateTime;
-          return Promise.resolve(getForAsset(asset));
+        mocks.asset.setDateTimeOriginals.mockResolvedValue([
+          {
+            assetId: asset.id,
+            dateTimeOriginal: new Date('2020-11-01T08:30:00Z'),
+            timeZone,
+          },
+        ]);
+        mocks.asset.updateDateTimes.mockImplementation((updates) => {
+          for (const value of updates) {
+            asset.fileCreatedAt = value.fileCreatedAt;
+            asset.localDateTime = value.localDateTime;
+          }
+          return Promise.resolve();
         });
         const items = [{ id: asset.id, from: new Date('2020-11-01T07:30:00Z') }];
         await sut.shiftDateTimeOriginalFrom(authStub.admin, items, 60);
@@ -2551,10 +2572,13 @@ describe(AssetService.name, () => {
 
     it("makes the shifted date the owner's on partner copies and passes it to copies that follow (FL-326)", async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.setDateTimeOriginal.mockResolvedValue({
-        assetId: 'asset-1',
-        dateTimeOriginal: new Date('2020-02-25T05:16:00.000Z'),
-      } as never);
+      mocks.asset.setDateTimeOriginals.mockResolvedValue([
+        {
+          assetId: 'asset-1',
+          dateTimeOriginal: new Date('2020-02-25T05:16:00.000Z'),
+          timeZone: null,
+        },
+      ]);
       mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue(['asset-1']);
 
       await sut.shiftDateTimeOriginalFrom(
@@ -2576,6 +2600,47 @@ describe(AssetService.name, () => {
           data: { kind: 'asset', sourceId: 'asset-1', fields: [AssetOriginField.DateTimeOriginal] },
         },
       ]);
+    });
+
+    it('batches multi-item shifts into one setDateTimeOriginals call and one updateDateTimes call while skipping approximate dates', async () => {
+      const exact1 = AssetFactory.create({ id: 'asset-1', dateAccuracy: null });
+      const exact2 = AssetFactory.create({ id: 'asset-2', dateAccuracy: null });
+      const approx = AssetFactory.create({ id: 'asset-3', dateAccuracy: 'year' });
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1', 'asset-2', 'asset-3']));
+      mocks.asset.getByIds.mockResolvedValue([exact1, exact2, approx] as never);
+      mocks.asset.setDateTimeOriginals.mockResolvedValue([
+        { assetId: 'asset-1', dateTimeOriginal: new Date('2020-02-25T05:16:00.000Z'), timeZone: 'UTC' },
+        { assetId: 'asset-2', dateTimeOriginal: new Date('2020-02-26T05:16:00.000Z'), timeZone: 'UTC' },
+      ]);
+
+      await sut.shiftDateTimeOriginalFrom(
+        authStub.admin,
+        [
+          { id: 'asset-1', from: new Date('2020-02-25T04:41:00.000Z') },
+          { id: 'asset-2', from: new Date('2020-02-26T04:41:00.000Z') },
+          { id: 'asset-3', from: new Date('2020-01-01T00:00:00.000Z') },
+        ],
+        35,
+      );
+
+      expect(mocks.asset.setDateTimeOriginals).toHaveBeenCalledExactlyOnceWith([
+        { assetId: 'asset-1', dateTimeOriginal: new Date('2020-02-25T05:16:00.000Z') },
+        { assetId: 'asset-2', dateTimeOriginal: new Date('2020-02-26T05:16:00.000Z') },
+      ]);
+      expect(mocks.asset.updateDateTimes).toHaveBeenCalledExactlyOnceWith([
+        {
+          id: 'asset-1',
+          fileCreatedAt: new Date('2020-02-25T05:16:00.000Z'),
+          localDateTime: new Date('2020-02-25T05:16:00.000Z'),
+        },
+        {
+          id: 'asset-2',
+          fileCreatedAt: new Date('2020-02-26T05:16:00.000Z'),
+          localDateTime: new Date('2020-02-26T05:16:00.000Z'),
+        },
+      ]);
+      expect(mocks.asset.setDateTimeOriginal).not.toHaveBeenCalled();
+      expect(mocks.asset.update).not.toHaveBeenCalled();
     });
   });
 

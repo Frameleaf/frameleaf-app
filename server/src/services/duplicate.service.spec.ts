@@ -844,6 +844,48 @@ describe(DuplicateService.name, () => {
       expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: asset1.id } }]);
     });
 
+    it('combines tag values and EXIF updates into a single updateAllExif call when both are present', async () => {
+      const asset1 = AssetFactory.from().exif({ rating: 5, description: 'Sunset' }).build();
+      const asset2 = AssetFactory.from().exif({ rating: 3, description: 'Beach' }).build();
+
+      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset2.id]));
+      mocks.access.tag.checkOwnerAccess.mockResolvedValue(new Set(['tag-1']));
+      mocks.duplicateRepository.get.mockResolvedValue({
+        duplicateId: 'group-1',
+        assets: [
+          {
+            ...asset1,
+            tags: [
+              {
+                id: 'tag-1',
+                value: 'Vacation',
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                parentId: null,
+                color: null,
+              },
+            ],
+          },
+          asset2,
+        ] as any,
+      });
+
+      const result = await sut.resolve(authStub.admin, {
+        groups: [{ duplicateId: 'group-1', keepAssetIds: [asset1.id], trashAssetIds: [asset2.id] }],
+      });
+
+      expect(result).toEqual([{ id: 'group-1', success: true }]);
+      expect(mocks.asset.updateAllExif).toHaveBeenCalledExactlyOnceWith(
+        [asset1.id],
+        expect.objectContaining({
+          rating: 5,
+          description: 'Sunset\nBeach',
+          tags: ['Vacation'],
+        }),
+      );
+    });
+
     it.each([
       { latitudes: [-0, 0, NaN, Infinity], expected: 0 },
       { latitudes: [12, 12, NaN, -Infinity], expected: 12 },

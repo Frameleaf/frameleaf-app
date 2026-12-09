@@ -397,41 +397,100 @@ offset
 commit
 
 -- SearchRepository.getUnrelatedSearchDistance
+-- Materialized, so only the sampled photos' embeddings are read. Split by libraryId nullability so
+-- each branch uses its partial (ownerId, [libraryId,] checksum) index instead of sorting the library.
 with
-  "sample" as materialized (
+  sample as materialized (
     select
-      "asset"."id"
+      candidates.id
     from
-      "asset"
-    where
-      "asset"."ownerId" = any ($1::uuid[])
-      and "asset"."deletedAt" is null
-      and (
-        "asset"."visibility" = 'timeline'
-        and not exists (
+      (
+        (
           select
-            1
+            sampled.id,
+            sampled.checksum
           from
-            asset_lock
-          where
-            asset_lock."assetId" = "asset"."id"
+            unnest($1::uuid[]) as owners (id)
+            cross join lateral (
+              select
+                asset.id,
+                asset.checksum
+              from
+                asset
+              where
+                asset."ownerId" = owners.id
+                and asset."libraryId" is null
+                and asset."deletedAt" is null
+                and (
+                  "asset"."visibility" = 'timeline'
+                  and not exists (
+                    select
+                      1
+                    from
+                      asset_lock
+                    where
+                      asset_lock."assetId" = "asset"."id"
+                  )
+                )
+                and "asset"."libraryScope" in ($2, $3)
+              order by
+                asset.checksum
+              limit
+                1000
+            ) sampled
         )
-      )
-      and "asset"."libraryScope" in ($2, $3)
+        union all
+        (
+          select
+            sampled.id,
+            sampled.checksum
+          from
+            unnest($4::uuid[]) as owners (id)
+            inner join library on library."ownerId" = owners.id
+            cross join lateral (
+              select
+                asset.id,
+                asset.checksum
+              from
+                asset
+              where
+                asset."ownerId" = owners.id
+                and asset."libraryId" = library.id
+                and asset."libraryId" is not null
+                and asset."deletedAt" is null
+                and (
+                  "asset"."visibility" = 'timeline'
+                  and not exists (
+                    select
+                      1
+                    from
+                      asset_lock
+                    where
+                      asset_lock."assetId" = "asset"."id"
+                  )
+                )
+                and "asset"."libraryScope" in ($5, $6)
+              order by
+                asset.checksum
+              limit
+                1000
+            ) sampled
+        )
+      ) candidates
     order by
-      "asset"."checksum"
+      candidates.checksum
     limit
-      $4
+      1000
   )
 select
   percentile_cont(0.9) within group (
     order by
-      smart_search.embedding <=> $5
-  ) as "unrelated",
-  count(*) as "count"
+      smart_search.embedding <=> $7
+  ) as unrelated,
+  count(*) as count
 from
-  "sample"
-  inner join "smart_search" on "smart_search"."assetId" = "sample"."id"
+  sample
+  inner join smart_search on smart_search."assetId" = sample.id
 
 -- SearchRepository.getNearestSearchDistance
 begin
@@ -6358,7 +6417,11 @@ with
         "asset"."ownerId",
         "asset"."type",
         "asset"."isFavorite",
-        "asset"."fileCreatedAt"
+        set_byte(
+          timestamptz_send (asset."fileCreatedAt"),
+          0,
+          get_byte(timestamptz_send (asset."fileCreatedAt"), 0) # 128
+        ) || uuid_send (asset.id) as "coverKey"
       from
         "asset"
       where
@@ -6400,19 +6463,27 @@ with
         and "asset"."deletedAt" is null
     )
   ),
+  matched_exif as materialized (
+    select
+      m."coverKey",
+      e.rating,
+      nullif(trim("e"."city"), '') as city,
+      nullif(trim("e"."country"), '') as country,
+      nullif(trim("e"."make"), '') as make,
+      nullif(trim("e"."model"), '') as model,
+      nullif(trim("e"."lensModel"), '') as "lensModel",
+      e."mediaKinds"
+    from
+      matched m
+      left join asset_exif e on e."assetId" = m.id
+  ),
   facet_rows as (
     select
       $8::text as field,
       m.type::text as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       matched m
     group by
@@ -6439,13 +6510,7 @@ with
       )::text as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       matched m
     group by
@@ -6454,126 +6519,79 @@ with
     select
       $12::text as field,
       case
-        when e.rating between 1 and 5 then e.rating::text
+        when m.rating between 1 and 5 then m.rating::text
         else 'unrated'
       end as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      left join asset_exif e on e."assetId" = m.id
+      matched_exif m
     group by
       2
     union all
     select
       $13::text as field,
-      nullif(trim("e"."city"), '') as value,
+      "m"."city" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."city"), '') is not null
-      and true
+      "m"."city" is not null
     group by
       2
     union all
     select
       $14::text as field,
-      nullif(trim("e"."country"), '') as value,
+      "m"."country" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."country"), '') is not null
-      and true
+      "m"."country" is not null
     group by
       2
     union all
     select
       $15::text as field,
-      nullif(trim("e"."make"), '') as value,
+      "m"."make" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."make"), '') is not null
-      and true
+      "m"."make" is not null
     group by
       2
     union all
     select
       $16::text as field,
-      nullif(trim("e"."model"), '') as value,
+      "m"."model" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."model"), '') is not null
-      and true
+      "m"."model" is not null
     group by
       2
     union all
     select
       $17::text as field,
-      nullif(trim("e"."lensModel"), '') as value,
+      "m"."lensModel" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."lensModel"), '') is not null
-      and true
+      "m"."lensModel" is not null
     group by
       2
     union all
@@ -6582,19 +6600,12 @@ with
       k.kind::text as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
-      cross join lateral unnest(e."mediaKinds") as k (kind)
+      matched_exif m
+      cross join lateral unnest(m."mediaKinds") as k (kind)
     where
-      cardinality(e."mediaKinds") > 0
+      cardinality(m."mediaKinds") > 0
     group by
       2
     union all
@@ -6603,19 +6614,13 @@ with
       m."personGroupId"::text as value,
       max(nullif(p.name, '')) as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       (
         select distinct
           f."personGroupId",
           m.id,
-          m."fileCreatedAt"
+          m."coverKey"
         from
           matched m
           inner join asset_face f on f."assetId" = m.id
@@ -6635,19 +6640,13 @@ with
       t.id::text as value,
       max(t.value) as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       (
         select distinct
           tc.id_ancestor as "tagId",
           m.id,
-          m."fileCreatedAt"
+          m."coverKey"
         from
           matched m
           inner join tag_asset ta on ta."assetId" = m.id
@@ -6673,13 +6672,7 @@ with
       pet.id::text as value,
       max(nullif(pet.name, '')) as label,
       count(distinct m.id) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       matched m
       inner join pet_observation po on po."assetId" = m.id
@@ -6744,7 +6737,11 @@ with
         "asset"."ownerId",
         "asset"."type",
         "asset"."isFavorite",
-        "asset"."fileCreatedAt"
+        set_byte(
+          timestamptz_send (asset."fileCreatedAt"),
+          0,
+          get_byte(timestamptz_send (asset."fileCreatedAt"), 0) # 128
+        ) || uuid_send (asset.id) as "coverKey"
       from
         "asset"
         left join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
@@ -6805,19 +6802,27 @@ with
         ) = $9
     )
   ),
+  matched_exif as materialized (
+    select
+      m."coverKey",
+      e.rating,
+      nullif(trim("e"."city"), '') as city,
+      nullif(trim("e"."country"), '') as country,
+      nullif(trim("e"."make"), '') as make,
+      nullif(trim("e"."model"), '') as model,
+      nullif(trim("e"."lensModel"), '') as "lensModel",
+      e."mediaKinds"
+    from
+      matched m
+      left join asset_exif e on e."assetId" = m.id
+  ),
   facet_rows as (
     select
       $10::text as field,
       m.type::text as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       matched m
     group by
@@ -6844,13 +6849,7 @@ with
       )::text as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       matched m
     group by
@@ -6859,126 +6858,79 @@ with
     select
       $14::text as field,
       case
-        when e.rating between 1 and 5 then e.rating::text
+        when m.rating between 1 and 5 then m.rating::text
         else 'unrated'
       end as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      left join asset_exif e on e."assetId" = m.id
+      matched_exif m
     group by
       2
     union all
     select
       $15::text as field,
-      nullif(trim("e"."city"), '') as value,
+      "m"."city" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."city"), '') is not null
-      and true
+      "m"."city" is not null
     group by
       2
     union all
     select
       $16::text as field,
-      nullif(trim("e"."country"), '') as value,
+      "m"."country" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."country"), '') is not null
-      and true
+      "m"."country" is not null
     group by
       2
     union all
     select
       $17::text as field,
-      nullif(trim("e"."make"), '') as value,
+      "m"."make" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."make"), '') is not null
-      and true
+      "m"."make" is not null
     group by
       2
     union all
     select
       $18::text as field,
-      nullif(trim("e"."model"), '') as value,
+      "m"."model" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."model"), '') is not null
-      and true
+      "m"."model" is not null
     group by
       2
     union all
     select
       $19::text as field,
-      nullif(trim("e"."lensModel"), '') as value,
+      "m"."lensModel" as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
+      matched_exif m
     where
-      nullif(trim("e"."lensModel"), '') is not null
-      and true
+      "m"."lensModel" is not null
     group by
       2
     union all
@@ -6987,19 +6939,12 @@ with
       k.kind::text as value,
       null::text as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
-      matched m
-      inner join asset_exif e on e."assetId" = m.id
-      cross join lateral unnest(e."mediaKinds") as k (kind)
+      matched_exif m
+      cross join lateral unnest(m."mediaKinds") as k (kind)
     where
-      cardinality(e."mediaKinds") > 0
+      cardinality(m."mediaKinds") > 0
     group by
       2
     union all
@@ -7008,19 +6953,13 @@ with
       m."personGroupId"::text as value,
       max(nullif(p.name, '')) as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       (
         select distinct
           f."personGroupId",
           m.id,
-          m."fileCreatedAt"
+          m."coverKey"
         from
           matched m
           inner join asset_face f on f."assetId" = m.id
@@ -7040,19 +6979,13 @@ with
       t.id::text as value,
       max(t.value) as label,
       count(*) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       (
         select distinct
           tc.id_ancestor as "tagId",
           m.id,
-          m."fileCreatedAt"
+          m."coverKey"
         from
           matched m
           inner join tag_asset ta on ta."assetId" = m.id
@@ -7078,13 +7011,7 @@ with
       pet.id::text as value,
       max(nullif(pet.name, '')) as label,
       count(distinct m.id) as count,
-      max(
-        set_byte(
-          timestamptz_send (m."fileCreatedAt"),
-          0,
-          get_byte(timestamptz_send (m."fileCreatedAt"), 0) # 128
-        ) || uuid_send (m.id)
-      ) as cover
+      max(m."coverKey") as cover
     from
       matched m
       inner join pet_observation po on po."assetId" = m.id

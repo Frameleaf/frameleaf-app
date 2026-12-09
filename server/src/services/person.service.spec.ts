@@ -2314,6 +2314,82 @@ describe(PersonService.name, () => {
     });
   });
 
+  describe('getSplitSuggestions (FL-1385)', () => {
+    it('batches people, face counts, split evidence and face-box assets across multiple candidates without N+1 queries', async () => {
+      const auth = AuthFactory.create();
+      const person1 = PersonFactory.create({ ownerId: auth.user.id, name: 'Alice' });
+      const person2 = PersonFactory.create({ ownerId: auth.user.id, name: 'Bob' });
+      const suppressed = PersonFactory.create({ ownerId: auth.user.id, name: 'Hidden' });
+      const stale = PersonFactory.create({ ownerId: auth.user.id, name: 'Stale' });
+      const authWithSuppression = { ...auth, suppressedPersonIds: [suppressed.personGroupId] };
+
+      mocks.person.getSplitCandidates.mockResolvedValue([
+        { personId: person1.personGroupId, faceIds: ['f1', 'f2', 'f3'], distance: 0.9 },
+        { personId: suppressed.personGroupId, faceIds: ['s1', 's2', 's3'], distance: 0.85 },
+        { personId: stale.personGroupId, faceIds: ['x1', 'x2', 'x3'], distance: 0.8 },
+        { personId: person2.personGroupId, faceIds: ['b1', 'b2', 'b3', 'b4'], distance: 0.75 },
+      ]);
+      mocks.person.getForMergePerson.mockResolvedValue([person1, person2, stale]);
+      mocks.person.getSplitFaceCountsBatch.mockResolvedValue(
+        new Map([
+          [person1.personGroupId, { total: 8, faceIds: ['f1', 'f2', 'f3'] }],
+          // Below FACE_SPLIT_MIN_FACES (3) on the smaller side: excluded
+          [stale.personGroupId, { total: 8, faceIds: ['x1'] }],
+          [person2.personGroupId, { total: 10, faceIds: ['b1', 'b2', 'b3', 'b4'] }],
+        ]),
+      );
+      const makeFace = (personGroupId: string, faceId: string, assetId: string) => ({
+        personGroupId,
+        faceId,
+        assetId,
+        imageWidth: 1000,
+        imageHeight: 1000,
+        boundingBoxX1: 100,
+        boundingBoxY1: 100,
+        boundingBoxX2: 300,
+        boundingBoxY2: 300,
+      });
+      mocks.person.getSplitEvidenceBatch.mockResolvedValue(
+        new Map([
+          [
+            person1.personGroupId,
+            {
+              person: [makeFace(person1.personGroupId, 'p1-main', 'asset-1')],
+              other: [makeFace(person1.personGroupId, 'f1', 'asset-2')],
+            },
+          ],
+          [
+            person2.personGroupId,
+            {
+              person: [makeFace(person2.personGroupId, 'p2-main', 'asset-2')],
+              other: [makeFace(person2.personGroupId, 'b1', 'asset-3')],
+            },
+          ],
+        ]),
+      );
+      mocks.person.getAssetsForFaceBoxes.mockResolvedValue([
+        { id: 'asset-1', exifImageWidth: 1000, exifImageHeight: 1000, orientation: null, edits: [] },
+        { id: 'asset-2', exifImageWidth: 1000, exifImageHeight: 1000, orientation: null, edits: [] },
+        { id: 'asset-3', exifImageWidth: 1000, exifImageHeight: 1000, orientation: null, edits: [] },
+      ] as never);
+
+      const { suggestions } = await sut.getSplitSuggestions(authWithSuppression);
+
+      expect(suggestions).toHaveLength(2);
+      expect(suggestions.map((s) => s.person.id)).toEqual([person1.personGroupId, person2.personGroupId]);
+      expect(suggestions[0]).toMatchObject({ faceCount: 3, totalFaceCount: 8, distance: 0.9 });
+      expect(suggestions[1]).toMatchObject({ faceCount: 4, totalFaceCount: 10, distance: 0.75 });
+      expect(mocks.person.getForMergePerson).toHaveBeenCalledTimes(1);
+      expect(mocks.person.getSplitFaceCountsBatch).toHaveBeenCalledTimes(1);
+      expect(mocks.person.getSplitEvidenceBatch).toHaveBeenCalledTimes(1);
+      expect(mocks.person.getAssetsForFaceBoxes).toHaveBeenCalledExactlyOnceWith(['asset-1', 'asset-2', 'asset-3']);
+      expect(mocks.person.getByGroupId).not.toHaveBeenCalled();
+      expect(mocks.person.getSplitFaceCounts).not.toHaveBeenCalled();
+      expect(mocks.person.getSplitEvidence).not.toHaveBeenCalled();
+      expect(mocks.asset.getForFaces).not.toHaveBeenCalled();
+    });
+  });
+
   describe('setSplitVerdict (FL-1385)', () => {
     const setupSplit = () => {
       const auth = AuthFactory.create();
