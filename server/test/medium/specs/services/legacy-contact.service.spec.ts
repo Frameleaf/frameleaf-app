@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { JobName } from 'src/enum.js';
 import { AccountEventRepository } from 'src/repositories/account-event.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -305,23 +305,35 @@ describe(LegacyContactService.name, () => {
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
 
-      // a first change holds the owner's lock; no legacy_contact row exists yet
-      const first = legacy.withOwnerLock(owner.id, async (locked) => {
-        await locked.setContact(owner.id, contact.id, 7);
+      // a first transaction takes the owner's lock and holds it, before any legacy_contact row exists
+      let locked!: () => void;
+      const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+      const first = legacy.withOwnerLock(owner.id, async () => {
+        locked();
         await held;
       });
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await lockTaken;
+      await expect(legacy.getContact(owner.id)).resolves.toBeUndefined();
+
       let secondDone = false;
       const second = sut.set(auth, { contactId: contact.id, waitDays: 30 }).then((result) => {
         secondDone = true;
         return result;
       });
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      // the second set() is blocked on the owner's advisory lock (it would insert at once without the lock)
+      const waiting = async () => {
+        const { rows } = await sql<{ count: number }>`
+          SELECT count(*)::int AS count FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+            AND cardinality(pg_blocking_pids(pid)) > 0`.execute(ctx.database);
+        return rows[0].count;
+      };
+      await vi.waitFor(async () => expect(await waiting()).toBeGreaterThan(0));
       expect(secondDone).toBe(false);
+      await expect(legacy.getContact(owner.id)).resolves.toBeUndefined();
 
       release();
       await first;
-      await expect(second).resolves.toMatchObject({ waitDays: 30 });
+      await expect(second).resolves.toMatchObject({ contact: { id: contact.id }, waitDays: 30 });
       await expect(legacy.getContact(owner.id)).resolves.toMatchObject({ waitDays: 30 });
     });
 
