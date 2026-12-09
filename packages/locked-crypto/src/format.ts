@@ -149,6 +149,42 @@ export function keyId(publicKey: Buffer): Buffer {
   return createHash('sha256').update(publicKey).digest().subarray(0, KEY_ID_LENGTH);
 }
 
+// ---- Sealed secrets ----
+
+/**
+ * Seals a short secret (a private key) to one X25519 public key, with the same wrap a file
+ * recipient entry uses: key id, ephemeral public key, then the AES-256-GCM ciphertext. `context`
+ * is bound into the key derivation and the tag, so a sealed secret opens only for the purpose it
+ * was made for (FL-833: a legacy contact's copy of an owner's Locked key).
+ */
+export function sealTo(publicKey: Buffer, secret: Buffer, context: string): Buffer {
+  const id = keyId(publicKey);
+  const ephemeral = generateKeyPairSync('x25519');
+  const ephemeralPublic = Buffer.from(ephemeral.publicKey.export({ format: 'jwk' }).x!, 'base64url');
+  const salt = Buffer.from(context, 'utf8');
+  // Nonce 0 is safe: every wrap key comes from a fresh ephemeral key and is used once.
+  const wrapKey = hkdf(sharedSecret(ephemeral.privateKey, publicKey), salt, 'sealed');
+  const sealed = seal(wrapKey, ZERO_NONCE, secret, Buffer.concat([id, ephemeralPublic, salt]));
+  return Buffer.concat([id, ephemeralPublic, sealed]);
+}
+
+/** Opens what `sealTo` made. `WrongSecretError` when it was sealed to another key. */
+export function openSealed(privateKey: Buffer, sealed: Buffer, context: string): Buffer {
+  if (sealed.length < KEY_ID_LENGTH + 32 + TAG) throw new LockedFileCorruptError('The sealed secret is truncated');
+  const id = sealed.subarray(0, KEY_ID_LENGTH);
+  const ephemeral = sealed.subarray(KEY_ID_LENGTH, KEY_ID_LENGTH + 32);
+  if (!id.equals(keyId(publicKeyFromPrivate(privateKey)))) {
+    throw new WrongSecretError('The secret was sealed to another key');
+  }
+  const salt = Buffer.from(context, 'utf8');
+  try {
+    const wrapKey = hkdf(sharedSecret(privateKeyObject(privateKey), ephemeral), salt, 'sealed');
+    return unseal(wrapKey, ZERO_NONCE, sealed.subarray(KEY_ID_LENGTH + 32), Buffer.concat([id, ephemeral, salt]));
+  } catch {
+    throw new LockedFileCorruptError('The sealed secret does not authenticate');
+  }
+}
+
 // ---- Header ----
 
 interface ParsedRecipient {

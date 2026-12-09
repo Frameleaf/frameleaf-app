@@ -189,6 +189,8 @@ const REPEATABLE_JOBS = new Set<JobName>([
   JobName.LockedUnseal,
   JobName.LockedRewrap,
   JobName.LockedSweep,
+  // FL-833: a release marks its claim first and records the partnership after, so a re-run starts only what is missing
+  JobName.LegacyClaimRelease,
   // FL-1337: every write checks the asset and finding it read are unchanged, and a repair, relink or
   // kept file is published under a name fixed by the asset and finding, so a re-run reuses its own
   JobName.MediaHealthFixAsset,
@@ -1610,6 +1612,10 @@ export class JobRepository {
     switch (item.name) {
       case JobName.LandmarkInfer: {
         return item.data?.id ? null : { deduplication: { id: JobName.LandmarkInfer, keepLastIfActive: true } };
+      }
+      case JobName.LegacyClaimRelease: {
+        // FL-833: one daily check at a time; asking again while one waits asks for nothing new
+        return { deduplication: { id: JobName.LegacyClaimRelease, keepLastIfActive: true } };
       }
       case JobName.PlaceNameBackfill: {
         // FL-987: every start and every night asks; one run at a time, and one waiting, is enough
