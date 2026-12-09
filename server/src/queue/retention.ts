@@ -6,7 +6,7 @@ import { dropAttemptEvidence, pruneWorkerStopEvidence } from 'src/utils/attempt-
 
 const RETENTION_CURSOR = 'frameleaf-queue-retention-cursor';
 /** Number of ended job rows inspected per retention page. */
-export const QUEUE_PRUNE_BATCH = 1000;
+export const QUEUE_PRUNE_BATCH = QUEUE_BATCH;
 
 /**
  * Retain open runs' jobs; bound payload/attempt cleanup independently of media execution.
