@@ -1729,10 +1729,10 @@ export class PersonRepository {
   }
   async vacuum({ reindexVectors }: { reindexVectors: boolean }): Promise<void> {
     await sql`VACUUM ANALYZE asset_face, face_search, person`.execute(this.db);
-    await sql`REINDEX TABLE asset_face`.execute(this.db);
-    await sql`REINDEX TABLE person`.execute(this.db);
+    await sql`REINDEX TABLE CONCURRENTLY asset_face`.execute(this.db);
+    await sql`REINDEX TABLE CONCURRENTLY person`.execute(this.db);
     if (reindexVectors) {
-      await sql`REINDEX TABLE face_search`.execute(this.db);
+      await sql`REINDEX TABLE CONCURRENTLY face_search`.execute(this.db);
     }
   }
   @GenerateSql({ params: [[{ id: DummyValue.UUID }], [{ id: DummyValue.UUID_1 }]] })

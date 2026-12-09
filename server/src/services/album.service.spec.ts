@@ -111,27 +111,18 @@ describe(AlbumService.name, () => {
   });
 
   describe('getStatistics', () => {
-    it('should get the album count', async () => {
-      mocks.album.getAll.mockResolvedValue([]);
+    it('should get the album count in a single statistics query', async () => {
+      mocks.album.getStatistics.mockResolvedValue({ owned: 4, shared: 2, notShared: 3 });
       await expect(sut.getStatistics(authStub.admin)).resolves.toEqual({
-        owned: 0,
-        shared: 0,
-        notShared: 0,
+        owned: 4,
+        shared: 2,
+        notShared: 3,
       });
 
-      expect(mocks.album.getAll).toHaveBeenCalledWith(authStub.admin.user.id, {
+      expect(mocks.album.getStatistics).toHaveBeenCalledExactlyOnceWith(authStub.admin.user.id, {
         libraryScope: LibraryScope.Personal,
-        isOwned: true,
       });
-      expect(mocks.album.getAll).toHaveBeenCalledWith(authStub.admin.user.id, {
-        libraryScope: LibraryScope.Personal,
-        isShared: true,
-      });
-      expect(mocks.album.getAll).toHaveBeenCalledWith(authStub.admin.user.id, {
-        libraryScope: LibraryScope.Personal,
-        isOwned: true,
-        isShared: false,
-      });
+      expect(mocks.album.getAll).not.toHaveBeenCalled();
     });
   });
 

@@ -4246,18 +4246,38 @@ export class MediaHealthService {
     // looked for. A changed record (faces, tags, an edit) does not mean changed bytes; a moved or replaced file has
     // a new path or checksum and is read again.
     const verified = await this.mediaHealthRepository.getRecentlyVerified(assets.map(({ id }) => id));
-    for (const asset of assets) {
-      const onlyLookFor =
-        verified.has(asset.id) || (damageChecked && !!changedSince && new Date(asset.updatedAt) <= changedSince);
-      const found = await this.scanAsset(asset, snapshot.missingRunId, onlyLookFor ? null : snapshot.corruptRunId, {
-        checksumScan,
-      });
-      page.checked++;
-      page.lastId = asset.id;
-      if (found === 'missing') {
-        page.missing++;
-      } else if (found === 'corrupt') {
-        page.corrupt++;
+    const existsByIndex = await this.checkFilesExistBounded(assets, 16);
+    const resolveBuffers = this.createResolveBuffers();
+    let scanError: unknown;
+    try {
+      for (const [index, asset] of assets.entries()) {
+        const onlyLookFor =
+          verified.has(asset.id) || (damageChecked && !!changedSince && new Date(asset.updatedAt) <= changedSince);
+        const found = await this.scanAsset(asset, snapshot.missingRunId, onlyLookFor ? null : snapshot.corruptRunId, {
+          checksumScan,
+          sourceExists: existsByIndex[index],
+          resolveBuffers,
+        });
+        page.checked++;
+        page.lastId = asset.id;
+        if (found === 'missing') {
+          page.missing++;
+        } else if (found === 'corrupt') {
+          page.corrupt++;
+        }
+      }
+    } catch (error) {
+      scanError = error;
+      throw error;
+    } finally {
+      if (scanError !== undefined) {
+        await this.flushResolveBuffers(resolveBuffers).catch((flushError) => {
+          this.logger.warn(
+            `Failed to flush buffered media health resolutions after scan error: ${getErrorMessage(flushError)}`,
+          );
+        });
+      } else {
+        await this.flushResolveBuffers(resolveBuffers);
       }
     }
     return page;
@@ -4826,31 +4846,65 @@ export class MediaHealthService {
 
     try {
       const { checksumScan } = await this.careSettings();
+      const resolveBuffers = this.createResolveBuffers();
+      const batch: MediaHealthAsset[] = [];
+      const flushBatch = async () => {
+        if (batch.length === 0) return;
+        const pageAssets = batch.splice(0);
+        const existsByIndex = await this.checkFilesExistBounded(pageAssets, 16);
+        let batchError: unknown;
+        try {
+          for (const [index, asset] of pageAssets.entries()) {
+            checkedAssets++;
+            const found = await this.scanAsset(asset, missingRunId, corruptRunId, {
+              checksumScan,
+              sourceExists: existsByIndex[index],
+              resolveBuffers,
+            });
+            switch (found) {
+              case 'missing': {
+                missingFoundAssets++;
+                break;
+              }
+              case 'corrupt': {
+                corruptFoundAssets++;
+                break;
+              }
+              case 'encrypted': {
+                encryptedAssets++;
+                break;
+              }
+              case 'healthy':
+              case 'busy': {
+                break;
+              }
+            }
+          }
+        } catch (error) {
+          batchError = error;
+          throw error;
+        } finally {
+          if (batchError !== undefined) {
+            await this.flushResolveBuffers(resolveBuffers).catch((flushError) => {
+              this.logger.warn(
+                `Failed to flush buffered media health resolutions after scan error: ${getErrorMessage(flushError)}`,
+              );
+            });
+          } else {
+            await this.flushResolveBuffers(resolveBuffers);
+          }
+        }
+      };
       for await (const asset of this.mediaHealthRepository.streamAssets({
         assetIds: job.assetIds,
         ownerId: job.userId,
       })) {
-        checkedAssets++;
-        const found = await this.scanAsset(asset, missingRunId, corruptRunId, { checksumScan });
-        switch (found) {
-          case 'missing': {
-            missingFoundAssets++;
-            break;
-          }
-          case 'corrupt': {
-            corruptFoundAssets++;
-            break;
-          }
-          case 'encrypted': {
-            encryptedAssets++;
-            break;
-          }
-          case 'healthy':
-          case 'busy': {
-            break;
-          }
+        batch.push(asset);
+        if (batch.length >= 500) {
+          await flushBatch();
         }
       }
+      await flushBatch();
       this.logEncrypted(encryptedAssets);
 
       if (job.userId) {
@@ -4894,6 +4948,46 @@ export class MediaHealthService {
     }
   }
 
+  private createResolveBuffers() {
+    return {
+      missingOnly: [] as MediaHealthAsset[],
+      missingAndCorrupt: [] as MediaHealthAsset[],
+    };
+  }
+
+  private async flushResolveBuffers(buffers: {
+    missingOnly: MediaHealthAsset[];
+    missingAndCorrupt: MediaHealthAsset[];
+  }) {
+    if (buffers.missingOnly.length > 0) {
+      await this.mediaHealthRepository.markResolvedForAssets(
+        [MediaHealthCategory.Missing],
+        buffers.missingOnly.splice(0),
+      );
+    }
+    if (buffers.missingAndCorrupt.length > 0) {
+      await this.mediaHealthRepository.markResolvedForAssets(
+        [MediaHealthCategory.Missing, MediaHealthCategory.Corrupt],
+        buffers.missingAndCorrupt.splice(0),
+      );
+    }
+  }
+
+  private async checkFilesExistBounded(assets: MediaHealthAsset[], concurrency: number): Promise<boolean[]> {
+    const results: boolean[] = Array.from({ length: assets.length }, () => false);
+    if (assets.length === 0) return results;
+    let next = 0;
+    const workers = Array.from({ length: Math.min(concurrency, assets.length) }, async () => {
+      while (true) {
+        const index = next++;
+        if (index >= assets.length) return;
+        results[index] = await this.storageRepository.checkFileExists(assets[index].originalPath, constants.R_OK);
+      }
+    });
+    await Promise.all(workers);
+    return results;
+  }
+
   /**
    * Check one asset: is its original there, and — when damage is part of the run — does it read
    * back intact? Records a missing or damaged finding, or resolves the asset's open ones, and says
@@ -4904,10 +4998,18 @@ export class MediaHealthService {
     asset: MediaHealthAsset,
     missingRunId: string,
     corruptRunId: string | null,
-    { checksumScan = true }: { checksumScan?: boolean } = {},
+    {
+      checksumScan = true,
+      sourceExists,
+      resolveBuffers,
+    }: {
+      checksumScan?: boolean;
+      sourceExists?: boolean;
+      resolveBuffers?: { missingOnly: MediaHealthAsset[]; missingAndCorrupt: MediaHealthAsset[] };
+    } = {},
   ): Promise<'missing' | 'corrupt' | 'healthy' | 'encrypted' | 'busy'> {
-    const sourceExists = await this.storageRepository.checkFileExists(asset.originalPath, constants.R_OK);
-    if (!sourceExists) {
+    const exists = sourceExists ?? (await this.storageRepository.checkFileExists(asset.originalPath, constants.R_OK));
+    if (!exists) {
       if (!(await this.isDriveReachable(asset))) {
         return 'busy';
       }
@@ -4923,12 +5025,20 @@ export class MediaHealthService {
     }
 
     if (!corruptRunId) {
-      await this.mediaHealthRepository.markResolvedForAssets([MediaHealthCategory.Missing], [asset]);
+      if (resolveBuffers) {
+        resolveBuffers.missingOnly.push(asset);
+      } else {
+        await this.mediaHealthRepository.markResolvedForAssets([MediaHealthCategory.Missing], [asset]);
+      }
       return 'healthy';
     }
     if (await this.isEncryptedOriginal(asset)) {
       // FL-721 (spec §8.3): it is there, so not missing; encrypted, so not checked for damage
-      await this.mediaHealthRepository.markResolvedForAssets([MediaHealthCategory.Missing], [asset]);
+      if (resolveBuffers) {
+        resolveBuffers.missingOnly.push(asset);
+      } else {
+        await this.mediaHealthRepository.markResolvedForAssets([MediaHealthCategory.Missing], [asset]);
+      }
       return 'encrypted';
     }
     // "Verify original checksums" off: the scan still reads and decodes every original, but no longer
@@ -4939,10 +5049,14 @@ export class MediaHealthService {
       return 'busy';
     }
     if (!result) {
-      await this.mediaHealthRepository.markResolvedForAssets(
-        [MediaHealthCategory.Missing, MediaHealthCategory.Corrupt],
-        [asset],
-      );
+      if (resolveBuffers) {
+        resolveBuffers.missingAndCorrupt.push(asset);
+      } else {
+        await this.mediaHealthRepository.markResolvedForAssets(
+          [MediaHealthCategory.Missing, MediaHealthCategory.Corrupt],
+          [asset],
+        );
+      }
       return 'healthy';
     }
     if (result.status === MediaHealthStatus.Missing) {
@@ -4959,7 +5073,11 @@ export class MediaHealthService {
       });
       return 'missing';
     }
-    await this.mediaHealthRepository.markResolvedForAssets([MediaHealthCategory.Missing], [asset]);
+    if (resolveBuffers) {
+      resolveBuffers.missingOnly.push(asset);
+    } else {
+      await this.mediaHealthRepository.markResolvedForAssets([MediaHealthCategory.Missing], [asset]);
+    }
 
     await this.recordFileProblem(
       asset,

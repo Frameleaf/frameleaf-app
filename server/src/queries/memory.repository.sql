@@ -28,17 +28,7 @@ where
         )
       )
       and "asset"."deletedAt" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
       and "asset"."libraryScope" in ($2, $3)
       and not exists (
         select
@@ -130,17 +120,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
       offset
         $8
     )
@@ -162,17 +142,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
 
@@ -212,17 +182,7 @@ where
         )
       )
       and "asset"."deletedAt" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
       and "asset"."libraryScope" in ($4, $5)
       and not exists (
         select
@@ -314,17 +274,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
       offset
         $10
     )
@@ -346,17 +296,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
 
@@ -394,17 +334,7 @@ select
             )
           )
           and "asset"."deletedAt" is null
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
           and "asset"."libraryScope" in ($1, $2)
           and not exists (
             select
@@ -487,17 +417,7 @@ where
         )
       )
       and "asset"."deletedAt" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
       and "asset"."libraryScope" in ($6, $7)
       and not exists (
         select
@@ -589,17 +509,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
       offset
         $12
     )
@@ -621,17 +531,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
 order by
@@ -672,17 +572,7 @@ select
             )
           )
           and "asset"."deletedAt" is null
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
           and "asset"."libraryScope" in ($1, $2)
           and not exists (
             select
@@ -773,17 +663,7 @@ where
         )
       )
       and "asset"."deletedAt" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
       and "asset"."libraryScope" in ($8, $9)
       and not exists (
         select
@@ -875,17 +755,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
       offset
         $14
     )
@@ -907,17 +777,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
 order by
@@ -958,17 +818,7 @@ select
             )
           )
           and "asset"."deletedAt" is null
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
           and "asset"."libraryScope" in ($1, $2)
           and not exists (
             select
@@ -1052,17 +902,7 @@ where
         )
       )
       and "asset"."deletedAt" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
       and "asset"."libraryScope" in ($7, $8)
       and not exists (
         select
@@ -1154,17 +994,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
       offset
         $13
     )
@@ -1186,17 +1016,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
 order by
@@ -1237,17 +1057,7 @@ select
             )
           )
           and "asset"."deletedAt" is null
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
           and "asset"."libraryScope" in ($1, $2)
           and not exists (
             select
@@ -1334,17 +1144,7 @@ where
         )
       )
       and "asset"."deletedAt" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
       and "asset"."libraryScope" in ($7, $8)
       and not exists (
         select
@@ -1436,17 +1236,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
       offset
         $13
     )
@@ -1468,17 +1258,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
 order by
@@ -1526,17 +1306,7 @@ select
             )
           )
           and "asset"."deletedAt" is null
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
           and "asset"."libraryScope" in ($1, $2)
           and not exists (
             select
@@ -1619,17 +1389,7 @@ where
         )
       )
       and "asset"."deletedAt" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
       and "asset"."libraryScope" in ($6, $7)
       and not exists (
         select
@@ -1721,17 +1481,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
       offset
         $12
     )
@@ -1753,17 +1503,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
 order by
@@ -1805,17 +1545,7 @@ select
             )
           )
           and "asset"."deletedAt" is null
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
           and "asset"."libraryScope" in ($1, $2)
           and not exists (
             select
@@ -1915,17 +1645,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
       offset
         $8
     )
@@ -1947,17 +1667,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
 
@@ -2002,17 +1712,7 @@ select
             )
           )
           and "asset"."deletedAt" is null
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
           and "asset"."libraryScope" in ($1, $2)
           and not exists (
             select
@@ -2112,17 +1812,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
       offset
         $8
     )
@@ -2144,17 +1834,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
 
@@ -2194,15 +1874,5 @@ where
       where
         asset_lock."assetId" = "asset"."id"
     )
-    or (
-      exists (
-        select
-          1
-        from
-          public.asset as nsfw_asset
-        where
-          nsfw_asset.id = "asset"."id"
-          and nsfw_asset.is_nsfw = true
-      )
-    )
+    or ("asset"."is_nsfw" is true)
   )

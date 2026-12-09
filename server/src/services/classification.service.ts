@@ -417,6 +417,7 @@ export class ClassificationService extends BaseService {
   @OnEvent({ name: 'JobSuccess', workers: [FrameleafWorker.Microservices] })
   async onPalettePublished({ job, response }: ArgOf<'JobSuccess'>) {
     if (job.name !== JobName.AssetPaletteExtract || response !== JobStatus.Success) return;
+    if (!(await this.classificationRepository.hasEnabledRules())) return;
     const asset = await this.assetRepository.getById(job.data.id);
     // Only colour rules can change their answer once a palette is ready.
     if (asset)

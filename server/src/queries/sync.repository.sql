@@ -15,17 +15,7 @@ select
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "album"."albumThumbnailAssetId"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else album."albumThumbnailAssetId"
   end as "thumbnailAssetId",
@@ -239,17 +229,7 @@ select
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "album"."albumThumbnailAssetId"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else album."albumThumbnailAssetId"
   end as "thumbnailAssetId",
@@ -488,17 +468,7 @@ select distinct
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "album"."albumThumbnailAssetId"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else album."albumThumbnailAssetId"
   end as "thumbnailAssetId",
@@ -545,17 +515,7 @@ select distinct
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "album"."albumThumbnailAssetId"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else album."albumThumbnailAssetId"
   end as "thumbnailAssetId",
@@ -637,17 +597,7 @@ select
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "asset"."livePhotoVideoId"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else asset."livePhotoVideoId"
   end as "livePhotoVideoId",
@@ -700,17 +650,7 @@ where
         or scope_member.role != $10
       )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     not exists (
       select
@@ -764,17 +704,7 @@ select
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "asset"."livePhotoVideoId"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else asset."livePhotoVideoId"
   end as "livePhotoVideoId",
@@ -828,17 +758,7 @@ where
         or scope_member.role != $10
       )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     not exists (
       select
@@ -893,17 +813,7 @@ select
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "asset"."livePhotoVideoId"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else asset."livePhotoVideoId"
   end as "livePhotoVideoId",
@@ -955,17 +865,7 @@ where
         or scope_member.role != $9
       )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     not exists (
       select
@@ -1032,17 +932,7 @@ where
         or scope_member.role != $8
       )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     not exists (
       select
@@ -1122,17 +1012,7 @@ where
         or scope_member.role != $8
       )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     not exists (
       select
@@ -1212,17 +1092,7 @@ where
         or scope_member.role != $7
       )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     not exists (
       select
@@ -1276,17 +1146,7 @@ where
         or scope_member.role != $8
       )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     not exists (
       select
@@ -1334,17 +1194,7 @@ where
           )
       )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "album_asset_audit"."id" asc
 
@@ -1375,17 +1225,7 @@ where
         or scope_member.role != $7
       )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     not exists (
       select
@@ -1527,17 +1367,7 @@ select
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "asset"."livePhotoVideoId"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else asset."livePhotoVideoId"
   end as "livePhotoVideoId",
@@ -1592,17 +1422,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     coalesce(asset."localDateTime", '-infinity'::timestamptz),
     asset.id
@@ -1654,17 +1474,7 @@ where
       asset as hidden_content_asset
     where
       hidden_content_asset.id = "asset"."id"
-      and (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "hidden_content_asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and ("hidden_content_asset"."is_nsfw" is true)
   )
 order by
   "asset_metadata"."updateId" asc
@@ -1709,17 +1519,7 @@ select
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "asset"."livePhotoVideoId"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else asset."livePhotoVideoId"
   end as "livePhotoVideoId",
@@ -1761,17 +1561,7 @@ where
   and "asset"."updateId" > $2
   and "asset"."libraryScope" in ($3, $4)
   and "ownerId" = $5
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset"."updateId" asc
 
@@ -1820,17 +1610,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_exif"."updateId" asc
 
@@ -1846,17 +1626,7 @@ where
   and "asset_edit_audit"."id" > $2
   and "asset"."ownerId" = $3
   and "asset"."libraryScope" in ($4, $5)
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_edit_audit"."id" asc
 
@@ -1884,17 +1654,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_edit"."updateId" asc
 
@@ -1910,17 +1670,7 @@ where
   and "asset_face_audit"."id" > $2
   and "asset"."ownerId" = $3
   and "asset"."libraryScope" in ($4, $5)
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_face_audit"."id" asc
 
@@ -1958,17 +1708,7 @@ where
       "user"."id" = $4
   )
   and "asset"."libraryScope" in ($5, $6)
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_face_audit"."id" asc
 
@@ -2003,17 +1743,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_face"."updateId" asc
 
@@ -2070,17 +1800,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     "asset"."deletedAt" is null
     or "asset"."ownerId" = $7::uuid
@@ -2102,17 +1822,7 @@ where
   and "asset"."ownerId" = $3
   and "asset_metadata_audit"."key" != $4
   and "asset"."libraryScope" in ($5, $6)
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_metadata_audit"."id" asc
 
@@ -2139,17 +1849,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_metadata"."updateId" asc
 
@@ -2166,17 +1866,7 @@ where
   and "asset_ocr_audit"."id" > $2
   and "asset"."ownerId" = $3
   and "asset"."libraryScope" in ($4, $5)
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_ocr_audit"."id" asc
 
@@ -2213,17 +1903,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "asset_ocr"."updateId" asc
 
@@ -2308,17 +1988,7 @@ where
     where
       "ownerId" = $3
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "memory_asset_audit"."id" asc
 
@@ -2341,17 +2011,7 @@ where
     where
       "ownerId" = $3
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "memory_asset"."updateId" asc
 
@@ -2423,17 +2083,7 @@ select
         asset as hidden_content_asset
       where
         hidden_content_asset.id = "person_face_asset"."id"
-        and (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_content_asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and ("hidden_content_asset"."is_nsfw" is true)
     ) then null
     else person."faceAssetId"
   end as "faceAssetId"
@@ -2489,17 +2139,7 @@ where
         "asset_face"."personGroupId" = "person"."personGroupId"
         and "asset_face"."deletedAt" is null
         and "asset_face"."isVisible" is true
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
     )
   )
 order by
@@ -2541,17 +2181,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "stack"."updateId" asc
 

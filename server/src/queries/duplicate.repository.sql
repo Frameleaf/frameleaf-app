@@ -27,17 +27,7 @@ where
   and "asset"."duplicateId" is not null
   and "asset"."deletedAt" is null
   and "asset"."stackId" is null
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 group by
   "asset"."duplicateId"
 having
@@ -80,17 +70,7 @@ where
     where
       "asset_exif"."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 group by
   "asset"."duplicateId"
 having
@@ -160,17 +140,7 @@ with
       and "asset"."duplicateId" is not null
       and "asset"."deletedAt" is null
       and "asset"."stackId" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
     group by
       "asset"."duplicateId"
   )
@@ -245,17 +215,7 @@ with
       and "asset"."duplicateId" is not null
       and "asset"."deletedAt" is null
       and "asset"."stackId" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
       and "asset"."duplicateId" in (
         select
           "asset"."duplicateId"
@@ -285,17 +245,7 @@ with
             where
               "asset_exif"."assetId" = "asset"."id"
           )
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
           and "asset"."duplicateId" > $3::uuid
         group by
           "asset"."duplicateId"
@@ -382,17 +332,7 @@ with
       and "asset"."duplicateId" is not null
       and "asset"."deletedAt" is null
       and "asset"."stackId" is null
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
       and "asset"."duplicateId" = any ($2::uuid[])
     group by
       "asset"."duplicateId"
@@ -523,17 +463,7 @@ where
   and "asset"."duplicateId" = $1::uuid
   and "asset"."deletedAt" is null
   and "asset"."stackId" is null
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 group by
   "asset"."duplicateId"
 
@@ -557,6 +487,8 @@ where
 begin
 set
   local hnsw.ef_search = 100
+set
+  local hnsw.iterative_scan = relaxed_order
 with
   "cte" as (
     select

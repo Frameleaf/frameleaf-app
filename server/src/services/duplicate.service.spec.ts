@@ -47,6 +47,7 @@ describe(DuplicateService.name, () => {
     mocks.assetDevelop.getAssetIdsWithHistory.mockResolvedValue(new Set());
     mocks.duplicateRepository.getDamagedIds.mockResolvedValue(new Set());
     mocks.duplicateRepository.findMotionTransfer.mockResolvedValue(undefined);
+    mocks.duplicateRepository.findMotionTransfers.mockResolvedValue(new Map());
     mocks.duplicateRepository.withResolutionLock.mockImplementation((_id, callback) => callback(undefined as never));
     mocks.duplicateRepository.recordICloudSuccessor.mockResolvedValue(undefined as never);
   });
@@ -148,11 +149,40 @@ describe(DuplicateService.name, () => {
       mocks.duplicateRepository.getAll.mockResolvedValue([
         { duplicateId: 'group', assets: [getForDuplicate(jpeg), getForDuplicate(heic)] },
       ]);
-      mocks.duplicateRepository.findMotionTransfer.mockResolvedValue('proven-motion');
+      mocks.duplicateRepository.findMotionTransfers.mockResolvedValue(new Map([[heic.id, 'proven-motion']]));
       const [group] = await sut.getDuplicates(authStub.admin);
       expect(group.suggestedKeepAssetIds).toEqual([heic.id]);
       expect(group.reviewRequiredReasons).toBeUndefined();
       expect(group.assets.find(({ id }) => id === heic.id)?.livePhotoVideoId).toBeNull();
+      expect(mocks.duplicateRepository.findMotionTransfers).toHaveBeenCalledExactlyOnceWith(authStub.admin.user.id, [
+        { keeperId: heic.id, trashIds: [jpeg.id] },
+      ]);
+    });
+
+    it('batches motion transfer lookups across all Live Photo groups on a page', async () => {
+      mocks.duplicateRepository.cleanupSingletonGroups.mockResolvedValue();
+      const heic1 = AssetFactory.from({ originalFileName: 'one.HEIC' }).exif().build();
+      const jpeg1 = AssetFactory.from({ livePhotoVideoId: 'motion-1' }).exif().build();
+      const heic2 = AssetFactory.from({ originalFileName: 'two.HEIC' }).exif().build();
+      const jpeg2 = AssetFactory.from({ livePhotoVideoId: 'motion-2' }).exif().build();
+      mocks.duplicateRepository.getAll.mockResolvedValue([
+        { duplicateId: 'group-1', assets: [getForDuplicate(jpeg1), getForDuplicate(heic1)] },
+        { duplicateId: 'group-2', assets: [getForDuplicate(jpeg2), getForDuplicate(heic2)] },
+      ]);
+      mocks.duplicateRepository.findMotionTransfers.mockResolvedValue(
+        new Map([
+          [heic1.id, 'motion-1'],
+          [heic2.id, 'motion-2'],
+        ]),
+      );
+      const groups = await sut.getDuplicates(authStub.admin);
+      expect(groups).toHaveLength(2);
+      expect(groups.every((g) => g.reviewRequiredReasons === undefined)).toBe(true);
+      expect(mocks.duplicateRepository.findMotionTransfers).toHaveBeenCalledExactlyOnceWith(authStub.admin.user.id, [
+        { keeperId: heic1.id, trashIds: [jpeg1.id] },
+        { keeperId: heic2.id, trashIds: [jpeg2.id] },
+      ]);
+      expect(mocks.duplicateRepository.findMotionTransfer).not.toHaveBeenCalled();
     });
 
     it('reads one page of groups, cleaning up groups of one only before the first page (FL-1795)', async () => {

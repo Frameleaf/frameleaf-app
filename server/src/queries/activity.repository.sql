@@ -64,17 +64,7 @@ where
         asset_lock."assetId" = "asset"."id"
     )
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 order by
   "activity"."createdAt" asc
 
@@ -130,17 +120,7 @@ where
     or "activity"."remoteAuthorId" is not null
   )
   and "activity"."assetId" = $3
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and "activity"."albumId" = $4
   and (
     (

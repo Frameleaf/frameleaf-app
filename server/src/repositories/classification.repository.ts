@@ -126,6 +126,16 @@ export class ClassificationRepository {
     return query.orderBy('album.albumName').orderBy('classification_rule.id').execute();
   }
 
+  async hasEnabledRules(): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('classification_rule')
+      .select('id')
+      .where('enabled', '=', true)
+      .limit(1)
+      .executeTakeFirst();
+    return Boolean(row);
+  }
+
   getEnabledRules(ownerId: string): Promise<ClassificationRuleWithAlbum[]> {
     return this.rules()
       .where('classification_rule.ownerId', '=', ownerId)

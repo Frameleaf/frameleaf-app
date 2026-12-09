@@ -73,6 +73,54 @@ export type ThumbnailOutput = {
   options: Pick<GenerateThumbnailOptions, 'format' | 'quality' | 'progressive' | 'size'>;
 };
 
+export type PersonThumbnailOptions = {
+  box: { x1: number; y1: number; x2: number; y2: number };
+  oldWidth: number;
+  oldHeight: number;
+  format: ImageFormat;
+  quality: number;
+  size: number;
+  zoom?: number;
+};
+
+export const computePersonThumbnailCrop = (
+  dims: { old: ImageDimensions; new: ImageDimensions },
+  box: { x1: number; y1: number; x2: number; y2: number },
+  zoom = 1.1,
+) => {
+  // face bounding boxes can spill outside the image dimensions
+  const clampedX1 = Math.min(Math.max(box.x1, 0), dims.old.width);
+  const clampedY1 = Math.min(Math.max(box.y1, 0), dims.old.height);
+  const clampedX2 = Math.min(Math.max(box.x2, 0), dims.old.width);
+  const clampedY2 = Math.min(Math.max(box.y2, 0), dims.old.height);
+
+  const widthScale = dims.new.width / dims.old.width;
+  const heightScale = dims.new.height / dims.old.height;
+
+  const halfWidth = (widthScale * (clampedX2 - clampedX1)) / 2;
+  const halfHeight = (heightScale * (clampedY2 - clampedY1)) / 2;
+
+  const middleX = Math.round(widthScale * clampedX1 + halfWidth);
+  const middleY = Math.round(heightScale * clampedY1 + halfHeight);
+
+  const targetHalfSize = Math.floor(Math.max(halfWidth, halfHeight) * zoom);
+
+  // get the longest distance from the center of the image without overflowing
+  const newHalfSize = Math.min(
+    middleX - Math.max(0, middleX - targetHalfSize),
+    middleY - Math.max(0, middleY - targetHalfSize),
+    Math.min(dims.new.width - 1, middleX + targetHalfSize) - middleX,
+    Math.min(dims.new.height - 1, middleY + targetHalfSize) - middleY,
+  );
+
+  return {
+    x: middleX - newHalfSize,
+    y: middleY - newHalfSize,
+    width: newHalfSize * 2,
+    height: newHalfSize * 2,
+  };
+};
+
 // Kept local so the subprocess loads no application services, database or decorators.
 const ORIENTATION_TO_SHARP_ROTATION: Record<number, { angle: number; flip?: boolean; flop?: boolean }> = {
   1: { angle: 0 },
@@ -495,7 +543,7 @@ export class SharpOperations {
     }
     this.progress();
     const { data, info } = decoded;
-    const isTransparent = checkTransparency ? (await this.getImageMetadata(input)).isTransparent : false;
+    const isTransparent = checkTransparency ? info.channels === 2 || info.channels === 4 : false;
     const base = { colorspace: decode.colorspace, processInvalidImages: false, raw: info, edits };
     const thumbhash = await this.generateThumbhash(data, base);
     this.progress();
@@ -505,6 +553,43 @@ export class SharpOperations {
       this.progress();
     }
     return { info: this.toRawInfo(info), thumbhash, isTransparent, rung: decoded.rung };
+  }
+
+  async generatePersonThumbnail(
+    input: string | Buffer,
+    decode: DecodeToBufferOptions,
+    options: PersonThumbnailOptions,
+    output: string,
+  ): Promise<{ rung: StillRung }> {
+    const decoded = await this.decodeImage(input, decode).catch((error: unknown) => {
+      throw new SharpDecodeError(error instanceof Error ? error.message : String(error));
+    });
+    if (sharpPayloadBytes(decoded) > this.maxBytes) {
+      throw new SharpResourceLimitError('decoded buffer is too large');
+    }
+    this.progress();
+    const { data, info } = decoded;
+    const crop = computePersonThumbnailCrop(
+      { old: { width: options.oldWidth, height: options.oldHeight }, new: { width: info.width, height: info.height } },
+      options.box,
+      options.zoom ?? 1.1,
+    );
+    await this.generateThumbnail(
+      data,
+      {
+        colorspace: decode.colorspace,
+        format: options.format,
+        raw: info,
+        quality: options.quality,
+        progressive: false,
+        processInvalidImages: false,
+        size: options.size,
+        edits: [{ action: 'crop' as Extract<AssetEditActionItem, { action: 'crop' }>['action'], parameters: crop }],
+      },
+      output,
+    );
+    this.progress();
+    return { rung: decoded.rung };
   }
 
   applyEdits(pipeline: Sharp, edits: AssetEditActionItem[]): Sharp {

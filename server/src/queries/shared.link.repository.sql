@@ -69,17 +69,7 @@ select
             where
               asset_lock."assetId" = "asset"."id"
           )
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
         order by
           "asset"."fileCreatedAt" asc
       ) as agg
@@ -199,17 +189,7 @@ from
             where
               asset_lock."assetId" = "asset"."id"
           )
-          and not (
-            exists (
-              select
-                1
-              from
-                public.asset as nsfw_asset
-              where
-                nsfw_asset.id = "asset"."id"
-                and nsfw_asset.is_nsfw = true
-            )
-          )
+          and not ("asset"."is_nsfw" is true)
         order by
           "asset"."fileCreatedAt" asc
       ) as "assets" on true

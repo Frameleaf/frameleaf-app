@@ -438,6 +438,10 @@ describe('coordinator capacity admission', () => {
       .mockResolvedValueOnce({ pruned: 12, fullPage: false, due: true });
     await coordinate(coordinatorData);
     expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(4);
+    expect(pruneQueueHistoryPage).toHaveBeenNthCalledWith(1, expect.anything(), { housekeeping: true });
+    expect(pruneQueueHistoryPage).toHaveBeenNthCalledWith(2, expect.anything(), { housekeeping: false });
+    expect(pruneQueueHistoryPage).toHaveBeenNthCalledWith(3, expect.anything(), { housekeeping: false });
+    expect(pruneQueueHistoryPage).toHaveBeenNthCalledWith(4, expect.anything(), { housekeeping: false });
   });
 
   it('waits for the next sweep when a full page has nothing due yet', async () => {

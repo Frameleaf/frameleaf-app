@@ -68,6 +68,28 @@ describe(ClassificationService.name, () => {
     mocks.classification.apply.mockResolvedValue({ ...emptyOutcome });
     mocks.classification.findMatches.mockResolvedValue([]);
     mocks.classification.markApplied.mockResolvedValue(new Date());
+    mocks.classification.hasEnabledRules.mockResolvedValue(true);
+  });
+
+  it('skips asset lookup on palette publication when no classification rules are enabled and rechecks immediately when rules become enabled', async () => {
+    const auth = factory.auth();
+    mocks.classification.hasEnabledRules.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    mocks.asset.getById.mockResolvedValue({ id: 'asset', ownerId: auth.user.id } as never);
+    const evaluate = vi.spyOn(sut, 'evaluateAsset').mockResolvedValue();
+
+    await sut.onPalettePublished({
+      job: { name: JobName.AssetPaletteExtract, data: { id: 'asset', sourceRevision: 'rev' } },
+      response: JobStatus.Success,
+    });
+    expect(mocks.asset.getById).not.toHaveBeenCalled();
+
+    // Must never hold a stale negative cache across processes when a rule is later enabled
+    await sut.onPalettePublished({
+      job: { name: JobName.AssetPaletteExtract, data: { id: 'asset', sourceRevision: 'rev' } },
+      response: JobStatus.Success,
+    });
+    expect(mocks.asset.getById).toHaveBeenCalledWith('asset');
+    expect(evaluate).toHaveBeenCalledWith('asset', auth.user.id, expect.any(Function));
   });
 
   it('reevaluates color rules after accepted palette publication', async () => {

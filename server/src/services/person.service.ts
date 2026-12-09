@@ -75,7 +75,7 @@ import {
   SystemMetadataKey,
   VectorIndex,
 } from 'src/enum.js';
-import { advanceJobProgress, deferJobAdoption, publishJobResult } from 'src/queue/context.js';
+import { advanceJobProgress, afterJobCommit, deferJobAdoption, publishJobResult } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { assertPublicationSource, publicationTransaction } from 'src/queue/transaction.js';
@@ -205,9 +205,19 @@ export const mergeProfiles = (
 
 /** FL-1789: a viewer variant in use is counted again daily, so summaries this old belong to one nobody reads. */
 const SUMMARY_ABANDONED_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+/** Debounce window for queuing merge-candidate refreshes after concurrent face recognition commits. */
+const MERGE_CANDIDATES_DEBOUNCE_MS = 30_000;
+const MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS = 1000;
+const MERGE_CANDIDATES_RETRY_DELAYS_MS = [2000, 5000, 15_000] as const;
 
 @Injectable()
 export class PersonService extends BaseService {
+  /** Per-owner timestamp of the last debounced merge-candidates enqueue from facial recognition. */
+  private readonly mergeCandidatesQueuedAt = new Map<string, number>();
+  /** Bounded pending retry timers for failed post-commit merge-candidate enqueues, keyed by ownerId. */
+  private readonly mergeCandidatesRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private shuttingDown = false;
+
   /** FL-455: photos whose face detection is routed to Frameleaf Cloud wait here for a batch. */
   private readonly cloudLibraryQueue = new CloudLibraryQueueWriter(
     () => ({ databaseRepository: this.databaseRepository, systemMetadataRepository: this.systemMetadataRepository }),
@@ -216,6 +226,11 @@ export class PersonService extends BaseService {
 
   @OnEvent({ name: 'AppShutdown' })
   async onShutdownFlushCloudLibraryQueue() {
+    this.shuttingDown = true;
+    for (const timer of this.mergeCandidatesRetryTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.mergeCandidatesRetryTimers.clear();
     try {
       await this.cloudLibraryQueue.flush();
     } catch (error) {
@@ -683,9 +698,93 @@ export class PersonService extends BaseService {
     ]);
   }
 
-  private async refreshIdentities(ownerId: string, change: { personGroupIds?: string[]; assetIds?: string[] }) {
+  private recordMergeCandidatesQueued(ownerId: string, now: number) {
+    if (
+      this.mergeCandidatesQueuedAt.size >= MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS &&
+      !this.mergeCandidatesQueuedAt.has(ownerId)
+    ) {
+      const oldest = this.mergeCandidatesQueuedAt.keys().next().value;
+      if (oldest !== undefined) {
+        this.mergeCandidatesQueuedAt.delete(oldest);
+      }
+    }
+    this.mergeCandidatesQueuedAt.delete(ownerId);
+    this.mergeCandidatesQueuedAt.set(ownerId, now);
+  }
+
+  private clearMergeCandidatesRetry(ownerId: string) {
+    const existing = this.mergeCandidatesRetryTimers.get(ownerId);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      this.mergeCandidatesRetryTimers.delete(ownerId);
+    }
+  }
+
+  private scheduleMergeCandidatesRetry(ownerId: string, attempt = 0) {
+    if (this.shuttingDown || attempt >= MERGE_CANDIDATES_RETRY_DELAYS_MS.length) {
+      return;
+    }
+    if (
+      this.mergeCandidatesRetryTimers.has(ownerId) ||
+      this.mergeCandidatesRetryTimers.size >= MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.mergeCandidatesRetryTimers.delete(ownerId);
+      if (this.shuttingDown) {
+        return;
+      }
+      const now = Date.now();
+      const last = this.mergeCandidatesQueuedAt.get(ownerId);
+      if (last !== undefined && now - last < MERGE_CANDIDATES_DEBOUNCE_MS) {
+        return;
+      }
+      void this.queueMergeCandidates(ownerId)
+        .then(() => {
+          this.recordMergeCandidatesQueued(ownerId, Date.now());
+        })
+        .catch((error) => {
+          this.logger.warn(
+            `Retry ${attempt + 1}/${MERGE_CANDIDATES_RETRY_DELAYS_MS.length} failed to queue merge candidates for ${ownerId}: ${error}`,
+          );
+          this.scheduleMergeCandidatesRetry(ownerId, attempt + 1);
+        });
+    }, MERGE_CANDIDATES_RETRY_DELAYS_MS[attempt]);
+    timer.unref?.();
+    this.mergeCandidatesRetryTimers.set(ownerId, timer);
+  }
+
+  private scheduleMergeCandidatesAfterCommit(ownerId: string) {
+    return afterJobCommit(async () => {
+      const now = Date.now();
+      const last = this.mergeCandidatesQueuedAt.get(ownerId);
+      if (last !== undefined && now - last < MERGE_CANDIDATES_DEBOUNCE_MS) {
+        return;
+      }
+      this.recordMergeCandidatesQueued(ownerId, now);
+      try {
+        await this.queueMergeCandidates(ownerId);
+        this.clearMergeCandidatesRetry(ownerId);
+      } catch (error) {
+        this.mergeCandidatesQueuedAt.delete(ownerId);
+        this.scheduleMergeCandidatesRetry(ownerId, 0);
+        throw error;
+      }
+    });
+  }
+
+  private async refreshIdentities(
+    ownerId: string,
+    change: { personGroupIds?: string[]; assetIds?: string[] },
+    options?: { deferMergeCandidates?: boolean },
+  ) {
     // every face change comes through here: the people it touched may now pair up differently
-    await this.queueMergeCandidates(ownerId);
+    if (options?.deferMergeCandidates) {
+      await this.scheduleMergeCandidatesAfterCommit(ownerId);
+    } else {
+      await this.queueMergeCandidates(ownerId);
+    }
     const personGroupIds = [...new Set(change.personGroupIds)];
     const assetIds = [...new Set(change.assetIds)];
     if (personGroupIds.length === 0 && assetIds.length === 0) {
@@ -2067,22 +2166,24 @@ export class PersonService extends BaseService {
     }
 
     const recognize = async (): Promise<JobStatus> => {
-      let face = await this.personRepository.getFaceForFacialRecognitionJob(id);
+      const tx = publicationTransaction.getStore();
+      if (tx) {
+        const ref = await tx.selectFrom('asset_face').select('assetId').where('id', '=', id).executeTakeFirst();
+        if (!ref) {
+          // The face was removed after this job was queued (re-detection, deleted photo): nothing to recognise.
+          this.logger.debug(`Face ${id} no longer exists, skipping`);
+          return JobStatus.Skipped;
+        }
+        // The row locks close the manual-correction race before group/person creation.
+        await tx.selectFrom('asset').select('id').where('id', '=', ref.assetId).forUpdate().executeTakeFirstOrThrow();
+        await tx.selectFrom('asset_face').select('id').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      }
+
+      const face = await this.personRepository.getFaceForFacialRecognitionJob(id);
       if (!face || !face.asset) {
         // The face was removed after this job was queued (re-detection, deleted photo): nothing to recognise.
         this.logger.debug(`Face ${id} no longer exists, skipping`);
         return JobStatus.Skipped;
-      }
-
-      const tx = publicationTransaction.getStore();
-      if (tx) {
-        // The row locks close the manual-correction race before group/person creation.
-        await tx.selectFrom('asset').select('id').where('id', '=', face.assetId).forUpdate().executeTakeFirstOrThrow();
-        await tx.selectFrom('asset_face').select('id').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
-        face = await this.personRepository.getFaceForFacialRecognitionJob(id);
-        if (!face?.asset) {
-          return JobStatus.Skipped;
-        }
       }
 
       if (face.sourceType !== SourceType.MachineLearning) {
@@ -2216,9 +2317,9 @@ export class PersonService extends BaseService {
         ]);
         // FL-57: a named person now shows in this photo, so its generated text may name the wrong people
         if (person?.name) {
-          await this.refreshIdentities(ownerId, { assetIds: [face.assetId] });
+          await this.refreshIdentities(ownerId, { assetIds: [face.assetId] }, { deferMergeCandidates: true });
         } else {
-          await this.queueMergeCandidates(ownerId);
+          await this.scheduleMergeCandidatesAfterCommit(ownerId);
         }
 
         if (!person && unfeatured) {

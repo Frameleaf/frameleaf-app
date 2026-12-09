@@ -155,20 +155,20 @@ where
 
 -- CloudBackupIndexRepository.getTakenPaths
 select
-  "originalPath" as "path"
+  "originalPath" as "path",
+  "id" as "assetId"
 from
   "asset"
 where
   "originalPath" = any ($1::text[])
-  and "id" != all ($2::uuid[])
 union
 select
-  "path"
+  "path",
+  "assetId"
 from
   "asset_file"
 where
-  "path" = any ($3::text[])
-  and "assetId" != all ($4::uuid[])
+  "path" = any ($2::text[])
 
 -- CloudBackupIndexRepository.getOwnerNames
 select

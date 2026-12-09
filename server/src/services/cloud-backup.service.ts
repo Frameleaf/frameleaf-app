@@ -3652,10 +3652,18 @@ export class CloudBackupService {
       const missing = inPlace
         ? (snapshot.assetIds ?? Object.keys(manifest.assets)).filter((id) => manifest.assets[id] && !library.has(id))
         : [];
-      const taken = await this.index.getTakenPaths(
-        missing.flatMap((id) => manifest.assets[id].files.map((file) => file.path)),
-        missing,
-      );
+      const taken = new Set<string>();
+      for (let at = 0; at < missing.length; at += LIBRARY_STATE_BATCH) {
+        const batch = missing.slice(at, at + LIBRARY_STATE_BATCH);
+        const batchPaths = batch.flatMap((id) => manifest.assets[id].files.map((file) => file.path));
+        if (batchPaths.length === 0) {
+          continue;
+        }
+        // Pass the full missing set so a selected asset in another batch never marks this batch's path as taken.
+        for (const takenPath of await this.index.getTakenPaths(batchPaths, missing)) {
+          taken.add(takenPath);
+        }
+      }
       const takenPaths = new Map(
         missing.map((id) => [
           id,
@@ -3790,6 +3798,19 @@ export class CloudBackupService {
     const made: Array<{ assetId: string; ownerId: string; stack: CloudBackupAssetDetails['stack'] }> = [];
     let { recreated, detailsRestored } = result;
 
+    const originalsByAssetId = new Map<string, CloudBackupRestoreFile>();
+    const sidecarsByAssetId = new Map<string, CloudBackupRestoreFile>();
+    for (const file of files) {
+      if (!file.inPlace || !file.assetId) {
+        continue;
+      }
+      if (file.role === 'original' && !originalsByAssetId.has(file.assetId)) {
+        originalsByAssetId.set(file.assetId, file);
+      } else if (file.role === 'sidecar' && !sidecarsByAssetId.has(file.assetId)) {
+        sidecarsByAssetId.set(file.assetId, file);
+      }
+    }
+
     for (const assetId of assetIds) {
       const asset = manifest.assets[assetId];
       const inLibrary = library.get(assetId);
@@ -3813,13 +3834,13 @@ export class CloudBackupService {
         }
         continue;
       }
-      const original = files.find((file) => file.assetId === assetId && file.role === 'original' && file.inPlace);
+      const original = originalsByAssetId.get(assetId);
       const record = asset.type ? readRecord(asset) : null;
       if (!record || !asset.owner || !original) {
         // a backup made before items were recorded: the file is back in place, without its record
         continue;
       }
-      const sidecar = files.find((file) => file.assetId === assetId && file.role === 'sidecar' && file.inPlace);
+      const sidecar = sidecarsByAssetId.get(assetId);
       const outcome = await this.details.recreate({
         assetId,
         ownerId: asset.owner,

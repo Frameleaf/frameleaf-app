@@ -570,17 +570,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 
 -- AssetRepository.getUploadAssetIdByChecksum
 select
@@ -599,17 +589,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 limit
   $3
 
@@ -1851,15 +1831,7 @@ from
   "asset"
 where
   "asset"."id" = any ($1::uuid[])
-  and exists (
-    select
-      1
-    from
-      public.asset as nsfw_asset
-    where
-      nsfw_asset.id = "asset"."id"
-      and nsfw_asset.is_nsfw = true
-  )
+  and "asset"."is_nsfw" is true
 
 -- AssetRepository.filterNewExternalAssetPaths
 select

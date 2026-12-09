@@ -337,6 +337,7 @@ export class WorkflowExecutionService extends BaseService {
   async onWorkflowEnrichment({ job, response }: ArgOf<'JobSuccess'>) {
     if (response === JobStatus.Skipped || response === JobStatus.Failed) return;
     if (job.name === JobName.FacialRecognition) {
+      if ((await this.enabledWorkflows(WorkflowTrigger.AssetChanged)).size === 0) return;
       const assetId = await this.workflowRepository.getAssetIdForFace(job.data.id);
       if (assetId) await this.onAssetChanged({ assetId, causation: (job.data as { causation?: string[] }).causation });
       return;

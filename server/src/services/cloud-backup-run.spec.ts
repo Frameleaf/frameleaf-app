@@ -491,6 +491,32 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
         broken.read.add(keyPath());
         await expect(run({}, using())).resolves.toMatchObject({ kept: 0, missing: 1, unprotected: 1 });
       });
+
+      it('still detects a skipped sealed derivative when the prior backup omitted its original and no live key file exists', async () => {
+        const pair = generateLockedKeyPair();
+        const sidecar = join(media, 'library', 'a', 'one.jpg.xmp');
+        const plain = join(root, 'plain-sidecar');
+        await writeFile(plain, '<x:xmpmeta/>');
+        await rm(sidecar);
+        await encryptLockedFile(plain, sidecar, [{ publicKey: pair.publicKey }], {
+          assetId: A1,
+          kind: 'sidecar',
+          originalFileName: 'one.jpg.xmp',
+          mime: 'application/xml',
+        });
+        // Remove the original so the prior catalog keeps only the encrypted derivative without an asset checksum.
+        await rm(join(media, 'library', 'a', 'one.jpg'));
+        const first = await run({}, using());
+        expect(first.sealedKeyIds).toHaveLength(1);
+        const firstCatalog = await readVaultCatalog(repository, first.stored.snapshot);
+        expect(firstCatalog.assets[A1].checksum).toBeUndefined();
+        expect(firstCatalog.assets[A1].fileCreatedAt).toBeDefined();
+
+        // On the next backup the encrypted derivative is skipped (unchanged) and no live key file exists for OWNER.
+        const second = await run({}, using());
+        expect(second.skipped).toBeGreaterThan(0);
+        expect(second.sealedKeyIds).toEqual(first.sealedKeyIds);
+      });
     });
   });
 

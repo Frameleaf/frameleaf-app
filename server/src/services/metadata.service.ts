@@ -732,14 +732,18 @@ export class MetadataService extends BaseService {
     const assetWidth = stitchPlan ? stitchPlan.width : validate(isSidewards ? height : width);
     const assetHeight = stitchPlan ? stitchPlan.height : validate(isSidewards ? width : height);
 
+    let importedMetadataJob: boolean | undefined;
+    const isImportedMetadataJob = async () =>
+      (importedMetadataJob ??= await this.jobRepository.isImportedMetadataJob());
+
     // An imported edited video keeps the source's stored size, which older edits left at the pre-edit shape;
     // the edited file it plays is the truth.
     const editedVideoSize =
-      asset.type === AssetType.Video && asset.isEdited && (await this.jobRepository.isImportedMetadataJob())
+      asset.type === AssetType.Video && asset.isEdited && (await isImportedMetadataJob())
         ? await this.getEditedVideoSize(asset.id)
         : undefined;
 
-    if (this.isMotionPhoto(asset, exifTags) && !(await this.jobRepository.isImportedMetadataJob())) {
+    if (this.isMotionPhoto(asset, exifTags) && !(await isImportedMetadataJob())) {
       await this.applyMotionPhotos(source, exifTags, dates, stats);
     }
     await publishJobResult(async () => {
@@ -754,7 +758,7 @@ export class MetadataService extends BaseService {
         throw new Error('Metadata source changed before publication');
       }
       const currentMetadata = await this.assetRepository.getForMetadataExtractionTags(asset.id);
-      const imported = await this.jobRepository.isImportedMetadataJob();
+      const imported = await isImportedMetadataJob();
       // A video edit published since the probe has its own file and has stored its own size.
       const editedSize =
         editedVideoSize && (await this.assetRepository.getForVideo(asset.id))?.editedVideoPath === editedVideoSize.path
@@ -828,8 +832,12 @@ export class MetadataService extends BaseService {
     });
 
     // FL-987: the places behind the names just stored, for showing them in other languages. A side table:
-    // a failure here must never fail the extraction.
-    if (!locationLocked || named) {
+    // a failure here must never fail the extraction. Skip when the photo neither has nor previously had coordinates/place names.
+    const hasLocation = (latitude !== null && longitude !== null) || named;
+    const hadLocation =
+      (typeof previous?.latitude === 'number' && typeof previous?.longitude === 'number') ||
+      Boolean(previous?.city || previous?.state || previous?.country);
+    if ((!locationLocked || named) && (hasLocation || hadLocation)) {
       try {
         await this.mapRepository.linkAssetGeonames({ assetId: asset.id });
       } catch (error) {
@@ -844,7 +852,7 @@ export class MetadataService extends BaseService {
       firstKindScan &&
       exifData.autoStackId &&
       exifData.mediaKinds?.includes('burst') &&
-      !(await this.jobRepository.isImportedMetadataJob())
+      !(await isImportedMetadataJob())
     ) {
       try {
         await this.groupBurst(asset, exifData.autoStackId);

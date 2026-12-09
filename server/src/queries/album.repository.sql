@@ -143,17 +143,7 @@ from
   inner join "album_asset" on "album_asset"."albumId" = "album"."id"
   inner join "asset" on "asset"."id" = "album_asset"."assetId"
 where
-  not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  not ("asset"."is_nsfw" is true)
   and exists (
     select
     from
@@ -1292,17 +1282,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 group by
   "asset"."ownerId"
 order by

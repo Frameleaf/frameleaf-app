@@ -634,6 +634,39 @@ export class AlbumRepository {
       .orderBy('album.createdAt', 'desc')
       .execute();
   }
+  async getStatistics(
+    ownerId: string,
+    options: { libraryScope?: LibraryViewScope } = {},
+  ): Promise<{ owned: number; shared: number; notShared: number }> {
+    const isSharedAlbum = (eb: ExpressionBuilder<DB, 'album' | 'album_user'>) =>
+      eb.or([
+        eb.exists(
+          eb
+            .selectFrom('album_user as au')
+            .whereRef('au.albumId', '=', 'album.id')
+            .where('au.role', '!=', sql.lit(AlbumUserRole.Owner)),
+        ),
+        eb.exists(eb.selectFrom('shared_link').whereRef('shared_link.albumId', '=', 'album.id')),
+      ]);
+    const row = await this.buildListQuery(ownerId, options)
+      .select((eb) => [
+        eb.fn.countAll<number>().filterWhere('album_user.role', '=', sql.lit(AlbumUserRole.Owner)).as('owned'),
+        eb.fn.countAll<number>().filterWhere(isSharedAlbum(eb)).as('shared'),
+        eb.fn
+          .countAll<number>()
+          .filterWhere((eb) =>
+            eb.and([eb('album_user.role', '=', sql.lit(AlbumUserRole.Owner)), eb.not(isSharedAlbum(eb))]),
+          )
+          .as('notShared'),
+      ])
+      .executeTakeFirstOrThrow();
+
+    return {
+      owned: Number(row.owned),
+      shared: Number(row.shared),
+      notShared: Number(row.notShared),
+    };
+  }
   @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true }] })
   async getAll(
     ownerId: string,

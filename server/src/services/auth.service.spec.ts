@@ -1234,6 +1234,91 @@ describe(AuthService.name, () => {
       expect(result.hiddenContent).toEqual(expect.objectContaining({ includeNsfw: false, personIds: ['person-1'] }));
     });
 
+    it('caches user suppression metadata across requests and invalidates on LockedRulesChanged', async () => {
+      const user = UserFactory.create();
+      const session = SessionFactory.create();
+      const sessionWithToken = {
+        id: session.id,
+        updatedAt: session.updatedAt,
+        user,
+        isPendingSyncReset: false,
+        pinExpiresAt: null,
+        appVersion: null,
+        oauthSid: null,
+      };
+      mocks.session.getByToken.mockResolvedValue(sessionWithToken);
+      mocks.user.getMetadata.mockResolvedValue([
+        {
+          key: UserMetadataKey.Preferences,
+          value: { privacy: { suppression: { personIds: ['person-1'], tagIds: [], petIds: [], scope: 'owned' } } },
+        },
+      ] as any);
+
+      const req = {
+        headers: { cookie: 'immich_access_token=auth_token' },
+        queryParams: {},
+        metadata: { adminRoute: false, sharedLinkRoute: false, uri: 'test' },
+      };
+      await sut.authenticate(req);
+      await sut.authenticate(req);
+      expect(mocks.user.getMetadata).toHaveBeenCalledTimes(1);
+
+      sut.onLockedRulesChanged({ userId: user.id });
+      await sut.authenticate(req);
+      expect(mocks.user.getMetadata).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not cache stale suppression metadata when invalidated while getMetadata is in flight', async () => {
+      const user = UserFactory.create();
+      const session = SessionFactory.create();
+      const sessionWithToken = {
+        id: session.id,
+        updatedAt: session.updatedAt,
+        user,
+        isPendingSyncReset: false,
+        pinExpiresAt: null,
+        appVersion: null,
+        oauthSid: null,
+      };
+      mocks.session.getByToken.mockResolvedValue(sessionWithToken);
+
+      const started = Promise.withResolvers<void>();
+      const pending = Promise.withResolvers<any[]>();
+      mocks.user.getMetadata
+        .mockImplementationOnce(() => {
+          started.resolve();
+          return pending.promise;
+        })
+        .mockResolvedValueOnce([
+          {
+            key: UserMetadataKey.Preferences,
+            value: { privacy: { suppression: { personIds: ['person-2'], tagIds: [], petIds: [], scope: 'owned' } } },
+          },
+        ] as any);
+
+      const req = {
+        headers: { cookie: 'immich_access_token=auth_token' },
+        queryParams: {},
+        metadata: { adminRoute: false, sharedLinkRoute: false, uri: 'test' },
+      };
+      const firstRequest = sut.authenticate(req);
+      await started.promise;
+      // Rule update arrives before the stale getMetadata read finishes
+      sut.onLockedRulesChanged({ userId: user.id });
+      pending.resolve([
+        {
+          key: UserMetadataKey.Preferences,
+          value: { privacy: { suppression: { personIds: ['person-1'], tagIds: [], petIds: [], scope: 'owned' } } },
+        },
+      ]);
+      await firstRequest;
+
+      // Subsequent request must NOT receive the stale value from cache
+      const fresh = await sut.authenticate(req);
+      expect(mocks.user.getMetadata).toHaveBeenCalledTimes(2);
+      expect(fresh.hiddenContent).toEqual(expect.objectContaining({ personIds: ['person-2'] }));
+    });
+
     it('should extend a near-expiry elevated PIN session to sixty minutes', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-05-08T12:00:00.000Z'));

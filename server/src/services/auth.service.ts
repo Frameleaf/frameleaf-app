@@ -10,6 +10,7 @@ import {
 import { parseCookie as parse } from 'cookie';
 import { DateTime } from 'luxon';
 import { IncomingHttpHeaders } from 'node:http';
+import type { ArgOf } from 'src/repositories/event.repository.js';
 import {
   FRAMELEAF_MOBILE_REDIRECT,
   FRAMELEAF_MOBILE_REDIRECT_PATH,
@@ -19,6 +20,7 @@ import {
   SALT_ROUNDS,
 } from 'src/constants.js';
 import { AuthSession, AuthSharedLink, AuthUser, UserAdmin } from 'src/database.js';
+import { OnEvent } from 'src/decorators.js';
 import {
   AuthDto,
   AuthOAuthApp,
@@ -287,8 +289,28 @@ const frameleafRedirectUri = (mobileRedirectUri: string): string => {
   return url.href;
 };
 
+const SUPPRESSION_CACHE_TTL_MS = 10_000;
+const SUPPRESSION_CACHE_MAX_SIZE = 1000;
+
 @Injectable()
 export class AuthService extends BaseService {
+  private readonly suppressionCache = new Map<
+    string,
+    { suppression: ReturnType<typeof getPreferences>['privacy']['suppression']; expiresAt: number }
+  >();
+  private suppressionCacheGeneration = 0;
+
+  @OnEvent({ name: 'LockedRulesChanged', server: true })
+  onLockedRulesChanged({ userId }: ArgOf<'LockedRulesChanged'>) {
+    this.suppressionCacheGeneration++;
+    this.suppressionCache.delete(userId);
+  }
+
+  @OnEvent({ name: 'UserDelete', server: true })
+  onUserDeleteInvalidateSuppression({ id }: ArgOf<'UserDelete'>) {
+    this.suppressionCacheGeneration++;
+    this.suppressionCache.delete(id);
+  }
   @Inject(SignInSecurityService)
   private signInSecurity!: SignInSecurityService;
 
@@ -1513,16 +1535,39 @@ export class AuthService extends BaseService {
     return { auth, via };
   }
 
-  private async getHiddenContentFilter(auth: AuthDto, includeNsfw: boolean): Promise<HiddenContentFilter> {
-    const metadata = (await this.userRepository.getMetadata(auth.user.id)) ?? [];
+  private async getUserSuppression(userId: string) {
+    const now = Date.now();
+    const cached = this.suppressionCache.get(userId);
+    if (cached && cached.expiresAt > now) {
+      this.suppressionCache.delete(userId);
+      this.suppressionCache.set(userId, cached);
+      return cached.suppression;
+    }
+    const generation = this.suppressionCacheGeneration;
+    const metadata = (await this.userRepository.getMetadata(userId)) ?? [];
     const suppression = getPreferences(metadata).privacy.suppression;
+    if (this.suppressionCacheGeneration === generation) {
+      if (this.suppressionCache.size >= SUPPRESSION_CACHE_MAX_SIZE && !this.suppressionCache.has(userId)) {
+        const oldest = this.suppressionCache.keys().next().value;
+        if (oldest !== undefined) {
+          this.suppressionCache.delete(oldest);
+        }
+      }
+      this.suppressionCache.delete(userId);
+      this.suppressionCache.set(userId, { suppression, expiresAt: Date.now() + SUPPRESSION_CACHE_TTL_MS });
+    }
+    return suppression;
+  }
+
+  private async getHiddenContentFilter(auth: AuthDto, includeNsfw: boolean): Promise<HiddenContentFilter> {
+    const suppression = await this.getUserSuppression(auth.user.id);
 
     return {
       userId: auth.user.id,
       includeNsfw,
-      tagIds: suppression.tagIds,
-      personIds: suppression.personIds,
-      petIds: suppression.petIds,
+      tagIds: [...suppression.tagIds],
+      personIds: [...suppression.personIds],
+      petIds: [...suppression.petIds],
       scope: suppression.scope,
     };
   }

@@ -4102,6 +4102,120 @@ describe(PersonService.name, () => {
       expect(mocks.person.create).not.toHaveBeenCalled();
       expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
     });
+
+    it('defers and debounces merge-candidate refreshes via afterJobCommit during queued facial recognition', async () => {
+      const asset = AssetFactory.create();
+      const [face1, face2] = [
+        AssetFaceFactory.create({ assetId: asset.id }),
+        AssetFaceFactory.create({ assetId: asset.id }),
+      ];
+      const existingPerson = PersonFactory.create({ ownerId: asset.ownerId });
+      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 2 } } });
+      mocks.search.searchFaces.mockResolvedValue([
+        getForFaceSearch(face1, 0),
+        { id: 'match', personGroupId: existingPerson.personGroupId, distance: 0.2 },
+      ]);
+      mocks.person.getByGroupId.mockResolvedValue(existingPerson);
+      mocks.person.reassignFaces.mockResolvedValue(1);
+      mocks.person.getFaceForFacialRecognitionJob
+        .mockResolvedValueOnce(getForFacialRecognitionJob(face1, asset))
+        .mockResolvedValueOnce(getForFacialRecognitionJob(face2, asset));
+
+      const makeExecution = (): QueueExecution => ({
+        claim: {
+          id: 'fixture',
+          queue: 'fixture',
+          name: 'fixture',
+          data: {},
+          token: 'fixture',
+          workerId: 'fixture',
+          attempt: 1,
+          runId: null,
+          itemKey: null,
+          deadlineMs: 600_000,
+          startedAt: new Date(),
+        },
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        afterCommit: [],
+        buffering: false,
+      });
+
+      const first = makeExecution();
+      await queueExecution.run(first, () => sut.handleRecognizeFaces({ id: face1.id }));
+      await queueExecution.run(first, () => first.adoptions[0]({} as never));
+      // Not queued inside the publication transaction (avoids serializing concurrent workers on one job row)
+      expect(mocks.job.queueOutsideRun).not.toHaveBeenCalled();
+      for (const notify of first.afterCommit ?? []) await notify();
+      expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(1);
+
+      const second = makeExecution();
+      await queueExecution.run(second, () => sut.handleRecognizeFaces({ id: face2.id }));
+      await queueExecution.run(second, () => second.adoptions[0]({} as never));
+      for (const notify of second.afterCommit ?? []) await notify();
+      // Debounced within the 30s window for the same owner
+      expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(1);
+    });
+
+    it('schedules a bounded independent retry when post-commit merge-candidate enqueue fails', async () => {
+      vi.useFakeTimers();
+      try {
+        const asset = AssetFactory.create();
+        const face = AssetFaceFactory.create({ assetId: asset.id });
+        const existingPerson = PersonFactory.create({ ownerId: asset.ownerId });
+        mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 2 } } });
+        mocks.search.searchFaces.mockResolvedValue([
+          getForFaceSearch(face, 0),
+          { id: 'match', personGroupId: existingPerson.personGroupId, distance: 0.2 },
+        ]);
+        mocks.person.getByGroupId.mockResolvedValue(existingPerson);
+        mocks.person.reassignFaces.mockResolvedValue(1);
+        mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(face, asset));
+        mocks.job.queueOutsideRun
+          .mockRejectedValueOnce(new Error('transient db failure'))
+          .mockResolvedValueOnce(undefined);
+
+        const execution: QueueExecution = {
+          claim: {
+            id: 'fixture',
+            queue: 'fixture',
+            name: 'fixture',
+            data: {},
+            token: 'fixture',
+            workerId: 'fixture',
+            attempt: 1,
+            runId: null,
+            itemKey: null,
+            deadlineMs: 600_000,
+            startedAt: new Date(),
+          },
+          signal: new AbortController().signal,
+          progress: vi.fn(),
+          progressUnits: 0,
+          adoptions: [],
+          followups: [],
+          afterCommit: [],
+          buffering: false,
+        };
+
+        await queueExecution.run(execution, () => sut.handleRecognizeFaces({ id: face.id }));
+        await queueExecution.run(execution, () => execution.adoptions[0]({} as never));
+        await expect(execution.afterCommit![0]()).rejects.toThrow('transient db failure');
+        expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(2);
+        expect(mocks.job.queueOutsideRun).toHaveBeenLastCalledWith([
+          { name: JobName.PersonCleanup, data: { mergeCandidatesOwnerId: asset.ownerId } },
+        ]);
+      } finally {
+        await sut.onShutdownFlushCloudLibraryQueue();
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe('getStatistics', () => {

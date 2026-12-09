@@ -49,17 +49,7 @@ where
     )
     or "asset"."ownerId" = $8::uuid
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and "video_moment_frame_embedding"."frameId" != $9::uuid
 order by
   video_moment_frame_embedding.embedding <=> $10
@@ -93,17 +83,7 @@ with
         )
         or "asset"."ownerId" = $6::uuid
       )
-      and not (
-        exists (
-          select
-            1
-          from
-            public.asset as nsfw_asset
-          where
-            nsfw_asset.id = "asset"."id"
-            and nsfw_asset.is_nsfw = true
-        )
-      )
+      and not ("asset"."is_nsfw" is true)
     order by
       md5(video_moment_frame_embedding."frameId"::text)
     limit
@@ -145,17 +125,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
   and (
     "video_moment"."caption" ilike $6
     or "video_moment"."transcript" ilike $7

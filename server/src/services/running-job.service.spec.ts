@@ -112,6 +112,7 @@ describe(RunningJobService.name, () => {
     mocks.memory.searchExports.mockResolvedValue([]);
     mocks.job.observeQueueRun.mockResolvedValue(idle);
     mocks.job.getPausedQueues.mockResolvedValue(new Set());
+    mocks.job.getQueuesWithUnfinishedWork.mockResolvedValue(new Set(Object.values(QueueName)));
     // The real service over a mocked repository: the summary must read jobs exactly as Activity does.
     const operationService = new MediaOperationService(
       mocks.logger as never,
@@ -363,6 +364,23 @@ describe(RunningJobService.name, () => {
       expect(mocks.job.observeQueueRun).not.toHaveBeenCalled();
       expect(result.operations).toHaveLength(1);
       expect(JSON.stringify(result)).not.toContain('private database diagnostic');
+    });
+
+    it('skips observeQueueRun for idle queues reported by getQueuesWithUnfinishedWork', async () => {
+      mocks.job.getQueuesWithUnfinishedWork.mockResolvedValue(new Set([QueueName.ThumbnailGeneration]));
+      mocks.job.observeQueueRun.mockResolvedValue({
+        ...idle,
+        active: 2,
+        waiting: 8,
+        processed: 10,
+        startedAt: new Date('2026-09-23T09:40:00.000Z'),
+      });
+
+      const result = await sut.getRunning(authStub.admin);
+
+      expect(mocks.job.getQueuesWithUnfinishedWork).toHaveBeenCalledExactlyOnceWith(Object.values(QueueName));
+      expect(mocks.job.observeQueueRun).toHaveBeenCalledExactlyOnceWith(QueueName.ThumbnailGeneration);
+      expect(result.queues).toEqual([expect.objectContaining({ name: QueueName.ThumbnailGeneration, active: 2 })]);
     });
 
     it('reports an unavailable queue without losing the viewer’s other work', async () => {

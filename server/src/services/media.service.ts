@@ -1146,11 +1146,14 @@ export class MediaService extends BaseService {
     }
     // FL-721 (spec §8.2): a sealed source is decoded from a plain copy
     const source = data.type === AssetType.Video ? previewPath! : data.originalPath;
-    let sealedSource = false;
-    const { data: decodedImage, info } = await withPlainCopy(source, async (originalPath) => {
+    const thumbnailPath = attemptOutputPath(StorageCore.getPersonThumbnailPath({ ownerId, personGroupId }));
+    this.storageCore.ensureFolders(thumbnailPath);
+
+    const sideways = faceLooksSideways({ x1, y1, x2, y2 });
+    const decoded = await withPlainCopy(source, async (originalPath) => {
       // a sealed source arrives as a plain copy in the Locked scratch folder (it was sealed after the
       // eligibility check above: a Locked photo is never a person's thumbnail)
-      sealedSource = isPlainCopyPath(originalPath);
+      const sealedSource = isPlainCopyPath(originalPath);
       let inputImage: string | Buffer;
       if (data.type === AssetType.Video) {
         inputImage = originalPath;
@@ -1161,43 +1164,61 @@ export class MediaService extends BaseService {
         inputImage = originalPath;
       }
 
-      return this.mediaRepository.decodeImage(inputImage, {
+      const decodeOptions: DecodeToBufferOptions = {
         colorspace: image.colorspace,
         processInvalidImages: readAliasedEnv('FRAMELEAF_PROCESS_INVALID_IMAGES') === 'true',
         // if this is an extracted image, it may not have orientation metadata
         orientation: Buffer.isBuffer(inputImage) && exifOrientation ? Number(exifOrientation) : undefined,
-      });
+      };
+
+      // Crop and encode inside a single Sharp worker call whenever no upright-rotation ML probe is needed,
+      // avoiding transferring an uncompressed decoded image buffer across Node IPC twice.
+      if (!sideways || sealedSource) {
+        await this.mediaRepository.generatePersonThumbnail(
+          inputImage,
+          decodeOptions,
+          {
+            box: { x1, y1, x2, y2 },
+            oldWidth,
+            oldHeight,
+            format: ImageFormat.Jpeg,
+            quality: image.thumbnail.quality,
+            size: FACE_THUMBNAIL_SIZE,
+          },
+          thumbnailPath,
+        );
+        return null;
+      }
+
+      return this.mediaRepository.decodeImage(inputImage, decodeOptions);
     });
 
-    const thumbnailPath = attemptOutputPath(StorageCore.getPersonThumbnailPath({ ownerId, personGroupId }));
-    this.storageCore.ensureFolders(thumbnailPath);
+    if (decoded) {
+      const { data: decodedImage, info } = decoded;
+      const dims = { old: { width: oldWidth, height: oldHeight }, new: { width: info.width, height: info.height } };
+      const baseOptions = {
+        colorspace: image.colorspace,
+        format: ImageFormat.Jpeg,
+        raw: info,
+        quality: image.thumbnail.quality,
+        progressive: false,
+        processInvalidImages: false,
+      };
+      // FL-1383: a face that is sideways in its photo (a scan, someone lying down) is turned upright.
+      // Never for a sealed source: the check writes crops to a scratch folder and shows them to the
+      // face detector, and nothing decrypted from a Locked file may reach a disk (FL-721).
+      const turn = await this.getUprightTurn(decodedImage, baseOptions, this.getCrop(dims, { x1, y1, x2, y2 }, 2));
+      const thumbnailOptions: GenerateThumbnailOptions = {
+        ...baseOptions,
+        size: FACE_THUMBNAIL_SIZE,
+        edits: [
+          { action: AssetEditAction.Crop, parameters: this.getCrop(dims, { x1, y1, x2, y2 }) },
+          ...(turn ? [{ action: AssetEditAction.Rotate as const, parameters: { angle: turn } }] : []),
+        ],
+      };
 
-    const dims = { old: { width: oldWidth, height: oldHeight }, new: { width: info.width, height: info.height } };
-    const baseOptions = {
-      colorspace: image.colorspace,
-      format: ImageFormat.Jpeg,
-      raw: info,
-      quality: image.thumbnail.quality,
-      progressive: false,
-      processInvalidImages: false,
-    };
-    // FL-1383: a face that is sideways in its photo (a scan, someone lying down) is turned upright.
-    // Never for a sealed source: the check writes crops to a scratch folder and shows them to the
-    // face detector, and nothing decrypted from a Locked file may reach a disk (FL-721).
-    const turn =
-      !sealedSource && faceLooksSideways({ x1, y1, x2, y2 })
-        ? await this.getUprightTurn(decodedImage, baseOptions, this.getCrop(dims, { x1, y1, x2, y2 }, 2))
-        : 0;
-    const thumbnailOptions: GenerateThumbnailOptions = {
-      ...baseOptions,
-      size: FACE_THUMBNAIL_SIZE,
-      edits: [
-        { action: AssetEditAction.Crop, parameters: this.getCrop(dims, { x1, y1, x2, y2 }) },
-        ...(turn ? [{ action: AssetEditAction.Rotate as const, parameters: { angle: turn } }] : []),
-      ],
-    };
-
-    await this.mediaRepository.generateThumbnail(decodedImage, thumbnailOptions, thumbnailPath);
+      await this.mediaRepository.generateThumbnail(decodedImage, thumbnailOptions, thumbnailPath);
+    }
     if (
       !deferJobAdoption(async (tx) => {
         await lockFilePath(tx, thumbnailPath);
