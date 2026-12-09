@@ -55,6 +55,7 @@ describe('public queue job compatibility (FL-283)', () => {
       JobName.LockedUnseal,
       JobName.LockedRewrap,
       JobName.LockedSweep,
+      JobName.LegacyClaimRelease,
       JobName.MediaHealthFixAsset,
       JobName.MediaHealthPutBackUpload,
       JobName.WorkflowEventDispatch,

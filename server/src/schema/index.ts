@@ -195,6 +195,7 @@ import { IdenticalFileChangeTable } from 'src/schema/tables/identical-file-chang
 import { ImportConnectionItemTable, ImportConnectionTable } from 'src/schema/tables/import-connection.table.js';
 import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
 import { AssetLandmarkTable, LandmarkAreaTable, LandmarkTable } from 'src/schema/tables/landmark.table.js';
+import { LegacyClaimTable, LegacyContactTable } from 'src/schema/tables/legacy-contact.table.js';
 import { LibraryFolderAlbumAssetTable } from 'src/schema/tables/library-folder-album-asset.table.js';
 import { LibraryFolderAlbumTable } from 'src/schema/tables/library-folder-album.table.js';
 import { LibraryTable } from 'src/schema/tables/library.table.js';
@@ -569,6 +570,8 @@ export class ImmichDatabase {
     AlbumGroupGrantTable,
     AlbumUserSourceTable,
     FaceFolderExclusionTable,
+    LegacyContactTable,
+    LegacyClaimTable,
     UserGuardianTable,
     AssetReactionTable,
     FeedSeenTable,

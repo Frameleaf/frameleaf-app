@@ -102,6 +102,47 @@ describe(LockedKeyHolder.name, () => {
     expect(sut.grantsOf(owner)).toEqual([]);
   });
 
+  it("grantWhileHeld ends at the owner key's own deadline, before any sweep, unless that key is pinned", () => {
+    const ownerKey = generateKeyPair();
+    const viewerKey = generateKeyPair();
+    sut.load(owner, ownerKey.publicKey, ownerKey.privateKey, new Date('2026-10-31T02:00:00Z'));
+    sut.load(viewer, viewerKey.publicKey, viewerKey.privateKey, new Date('2026-10-31T10:00:00Z'));
+    sut.grantWhileHeld(viewer, owner);
+    expect(sut.canRead(viewer, owner)).toBe(true);
+
+    // past the owner's ask-again deadline, the contact's key still live, no sweep yet
+    vi.setSystemTime(new Date('2026-10-31T02:00:00Z'));
+    expect(sut.has(owner)).toBe(true);
+    expect(sut.canRead(viewer, owner)).toBe(false);
+
+    // a pinned owner key (kept while turning off) is not expired by its deadline
+    sut.pin(owner, true);
+    expect(sut.canRead(viewer, owner)).toBe(true);
+  });
+
+  it('grantWhileHeld ends when the viewer locks or their key passes its deadline, before any sweep, and keeps the owner key', () => {
+    const ownerKey = generateKeyPair();
+    const viewerKey = generateKeyPair();
+    sut.load(owner, ownerKey.publicKey, ownerKey.privateKey, null);
+    sut.load(viewer, viewerKey.publicKey, viewerKey.privateKey, new Date('2026-10-31T01:00:00Z'));
+    sut.grantWhileHeld(viewer, owner);
+    expect(sut.canRead(viewer, owner)).toBe(true);
+
+    // past the viewer's deadline, still in the holder (no sweep yet): the grant has ended
+    vi.setSystemTime(new Date('2026-10-31T01:00:00Z'));
+    expect(sut.has(viewer)).toBe(true);
+    expect(sut.canRead(viewer, owner)).toBe(false);
+    expect(sut.canRead(owner, owner)).toBe(true);
+
+    // Lock now: a fresh key, then dropped
+    const again = generateKeyPair();
+    sut.load(viewer, again.publicKey, again.privateKey, null);
+    expect(sut.canRead(viewer, owner)).toBe(true);
+    sut.drop(viewer);
+    expect(sut.canRead(viewer, owner)).toBe(false);
+    expect(sut.has(owner)).toBe(true);
+  });
+
   it('forKeyId finds by the 8-byte id', () => {
     const a = generateKeyPair();
     const b = generateKeyPair();
@@ -166,6 +207,25 @@ describe(LockedKeyHolder.name, () => {
     const { publicKey, privateKey } = generateKeyPair();
     expect(() => sut.load(owner, publicKey, privateKey, new Date('2026-10-30T23:59:59Z'))).toThrow('already expired');
     expect(sut.has(owner)).toBe(false);
+  });
+
+  it('enforces expiry on owner reads and forKeyId before sweep, while preserving pinned keys', () => {
+    const { publicKey, privateKey } = generateKeyPair();
+    const id = keyId(publicKey);
+    sut.load(owner, publicKey, privateKey, new Date('2026-10-31T01:00:00Z'));
+
+    expect(sut.canRead(owner, owner)).toBe(true);
+    expect(sut.forKeyId(id)?.userId).toBe(owner);
+
+    // deadline passes without calling sweep()
+    vi.setSystemTime(new Date('2026-10-31T01:00:01Z'));
+    expect(sut.canRead(owner, owner)).toBe(false);
+    expect(sut.forKeyId(id)).toBeUndefined();
+
+    // pinning keeps an expired key usable while turning encryption off
+    sut.pin(owner, true);
+    expect(sut.canRead(owner, owner)).toBe(true);
+    expect(sut.forKeyId(id)?.userId).toBe(owner);
   });
 
   it('onLoad tells listeners until they unsubscribe', () => {

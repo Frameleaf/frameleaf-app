@@ -377,6 +377,38 @@
       "studio-render-progress-named": {
         "title": "Rendu en cours",
         "body": "{label} · {percent} %"
+      },
+      "legacy-contact-invited": {
+        "title": "Désignation comme contact légataire",
+        "body": "{ownerName} souhaite faire de vous son contact légataire. Acceptez pour pouvoir demander l’accès à sa bibliothèque s’il arrivait quelque chose."
+      },
+      "legacy-contact-accepted": {
+        "title": "Votre contact légataire a accepté",
+        "body": "{contactName} a accepté d’être votre contact légataire."
+      },
+      "legacy-claim": {
+        "title": "{contactName} demande l’accès à votre bibliothèque",
+        "body": "{contactName} a demandé l’accès à votre bibliothèque en tant que contact légataire. Sauf refus de votre part, votre bibliothèque, éléments verrouillés compris, sera partagée avec cette personne le {date}."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} attend toujours l’accès",
+        "body": "{contactName} a demandé l’accès à votre bibliothèque en tant que contact légataire. Sauf refus de votre part, votre bibliothèque, éléments verrouillés compris, sera partagée avec cette personne le {date}."
+      },
+      "legacy-claim-refused": {
+        "title": "Votre demande a été refusée",
+        "body": "{ownerName} a refusé votre demande d’accès à sa bibliothèque."
+      },
+      "legacy-claim-cancelled": {
+        "title": "Votre demande a été annulée",
+        "body": "{ownerName} a modifié ses réglages de contact légataire, votre demande d’accès à sa bibliothèque a donc été annulée."
+      },
+      "legacy-claim-released": {
+        "title": "Vous avez maintenant accès",
+        "body": "La période d’attente est terminée : la bibliothèque de {ownerName} est désormais partagée avec vous. Ses photos et vidéos sont copiées dans votre bibliothèque comme celles d’un partenaire."
+      },
+      "legacy-claim-admin": {
+        "title": "Un contact légataire demande l’accès",
+        "body": "{contactName} a demandé l’accès à la bibliothèque de {ownerName} en tant que contact légataire. Elle sera partagée à la fin de la période d’attente, sauf si {ownerName} refuse."
       }
     }
   },
@@ -758,6 +790,38 @@
       "studio-render-progress-named": {
         "title": "Renderizando",
         "body": "{label} · {percent}%"
+      },
+      "legacy-contact-invited": {
+        "title": "Te han designado como contacto de legado",
+        "body": "{ownerName} quiere que seas su contacto de legado. Acepta para poder solicitar acceso a su biblioteca si le ocurre algo."
+      },
+      "legacy-contact-accepted": {
+        "title": "Tu contacto de legado ha aceptado",
+        "body": "{contactName} ha aceptado ser tu contacto de legado."
+      },
+      "legacy-claim": {
+        "title": "{contactName} ha solicitado acceso a tu biblioteca",
+        "body": "{contactName} ha solicitado acceso a tu biblioteca como tu contacto de legado. Salvo que lo rechaces, tu biblioteca, incluidos los elementos bloqueados, se compartirá con esta persona el {date}."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} sigue esperando acceso",
+        "body": "{contactName} ha solicitado acceso a tu biblioteca como tu contacto de legado. Salvo que lo rechaces, tu biblioteca, incluidos los elementos bloqueados, se compartirá con esta persona el {date}."
+      },
+      "legacy-claim-refused": {
+        "title": "Tu solicitud ha sido rechazada",
+        "body": "{ownerName} ha rechazado tu solicitud de acceso a su biblioteca."
+      },
+      "legacy-claim-cancelled": {
+        "title": "Tu solicitud se ha cancelado",
+        "body": "{ownerName} ha cambiado los ajustes de su contacto de legado, así que tu solicitud de acceso a su biblioteca se ha cancelado."
+      },
+      "legacy-claim-released": {
+        "title": "Ya tienes acceso",
+        "body": "El periodo de espera ha terminado, así que la biblioteca de {ownerName} ya se comparte contigo. Sus fotos y vídeos se copian en tu biblioteca como los de un compañero."
+      },
+      "legacy-claim-admin": {
+        "title": "Un contacto de legado ha solicitado acceso",
+        "body": "{contactName} ha solicitado acceso a la biblioteca de {ownerName} como su contacto de legado. Se compartirá cuando termine el periodo de espera, salvo que {ownerName} lo rechace."
       }
     }
   },
@@ -1139,6 +1203,38 @@
       "studio-render-progress-named": {
         "title": "Wird gerendert",
         "body": "{label} · {percent}%"
+      },
+      "legacy-contact-invited": {
+        "title": "Du wurdest als Nachlasskontakt benannt",
+        "body": "{ownerName} möchte dich als Nachlasskontakt. Nimm an, damit du Zugriff auf die Bibliothek anfragen kannst, falls etwas passiert."
+      },
+      "legacy-contact-accepted": {
+        "title": "Dein Nachlasskontakt hat angenommen",
+        "body": "{contactName} hat angenommen, dein Nachlasskontakt zu sein."
+      },
+      "legacy-claim": {
+        "title": "{contactName} fragt Zugriff auf deine Bibliothek an",
+        "body": "{contactName} hat als dein Nachlasskontakt Zugriff auf deine Bibliothek angefragt. Wenn du nicht ablehnst, wird deine Bibliothek einschließlich gesperrter Elemente am {date} mit dieser Person geteilt."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} wartet weiterhin auf Zugriff",
+        "body": "{contactName} hat als dein Nachlasskontakt Zugriff auf deine Bibliothek angefragt. Wenn du nicht ablehnst, wird deine Bibliothek einschließlich gesperrter Elemente am {date} mit dieser Person geteilt."
+      },
+      "legacy-claim-refused": {
+        "title": "Deine Anfrage wurde abgelehnt",
+        "body": "{ownerName} hat deine Zugriffsanfrage für die Bibliothek abgelehnt."
+      },
+      "legacy-claim-cancelled": {
+        "title": "Deine Anfrage wurde storniert",
+        "body": "{ownerName} hat die Einstellungen für den Nachlasskontakt geändert, daher wurde deine Zugriffsanfrage für die Bibliothek storniert."
+      },
+      "legacy-claim-released": {
+        "title": "Du hast jetzt Zugriff",
+        "body": "Die Wartezeit ist abgelaufen, daher wird die Bibliothek von {ownerName} jetzt mit dir geteilt. Die Fotos und Videos werden wie die eines Partners in deine Bibliothek kopiert."
+      },
+      "legacy-claim-admin": {
+        "title": "Ein Nachlasskontakt fragt Zugriff an",
+        "body": "{contactName} hat als Nachlasskontakt Zugriff auf die Bibliothek von {ownerName} angefragt. Sie wird nach Ablauf der Wartezeit geteilt, sofern {ownerName} nicht ablehnt."
       }
     }
   },
@@ -1520,6 +1616,38 @@
       "studio-render-progress-named": {
         "title": "Rendering in corso",
         "body": "{label} · {percent}%"
+      },
+      "legacy-contact-invited": {
+        "title": "Nomina come contatto erede",
+        "body": "{ownerName} ha scelto te come suo contatto erede. Accetta per poter chiedere l’accesso alla sua libreria se dovesse succedere qualcosa."
+      },
+      "legacy-contact-accepted": {
+        "title": "Il tuo contatto erede ha accettato",
+        "body": "{contactName} ha accettato di essere il tuo contatto erede."
+      },
+      "legacy-claim": {
+        "title": "{contactName} ha chiesto l’accesso alla tua libreria",
+        "body": "{contactName} ha chiesto l’accesso alla tua libreria come tuo contatto erede. Se non rifiuti, la tua libreria, elementi bloccati inclusi, verrà condivisa con questa persona il {date}."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} è ancora in attesa dell’accesso",
+        "body": "{contactName} ha chiesto l’accesso alla tua libreria come tuo contatto erede. Se non rifiuti, la tua libreria, elementi bloccati inclusi, verrà condivisa con questa persona il {date}."
+      },
+      "legacy-claim-refused": {
+        "title": "La tua richiesta è stata rifiutata",
+        "body": "{ownerName} ha rifiutato la tua richiesta di accesso alla sua libreria."
+      },
+      "legacy-claim-cancelled": {
+        "title": "La tua richiesta è stata annullata",
+        "body": "{ownerName} ha modificato le impostazioni del contatto erede, quindi la tua richiesta di accesso alla sua libreria è stata annullata."
+      },
+      "legacy-claim-released": {
+        "title": "Ora hai accesso",
+        "body": "Il periodo di attesa è terminato, quindi la libreria di {ownerName} ora è condivisa con te. Le sue foto e i suoi video vengono copiati nella tua libreria come quelli di un partner."
+      },
+      "legacy-claim-admin": {
+        "title": "Un contatto erede ha chiesto l’accesso",
+        "body": "{contactName} ha chiesto l’accesso alla libreria di {ownerName} come suo contatto erede. Verrà condivisa al termine del periodo di attesa, a meno che {ownerName} non rifiuti."
       }
     }
   },
@@ -1901,6 +2029,38 @@
       "studio-render-progress-named": {
         "title": "A renderizar",
         "body": "{label} · {percent}%"
+      },
+      "legacy-contact-invited": {
+        "title": "Designação como contacto de legado",
+        "body": "{ownerName} designou a sua conta como contacto de legado. Aceite para poder pedir acesso à biblioteca de {ownerName} caso aconteça alguma coisa."
+      },
+      "legacy-contact-accepted": {
+        "title": "O seu contacto de legado aceitou",
+        "body": "{contactName} aceitou ser o seu contacto de legado."
+      },
+      "legacy-claim": {
+        "title": "{contactName} pediu acesso à sua biblioteca",
+        "body": "{contactName} pediu acesso à sua biblioteca como seu contacto de legado. Se não recusar, a sua biblioteca, incluindo os itens bloqueados, será partilhada com esta pessoa a {date}."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} continua a aguardar acesso",
+        "body": "{contactName} pediu acesso à sua biblioteca como seu contacto de legado. Se não recusar, a sua biblioteca, incluindo os itens bloqueados, será partilhada com esta pessoa a {date}."
+      },
+      "legacy-claim-refused": {
+        "title": "O seu pedido foi recusado",
+        "body": "{ownerName} recusou o seu pedido de acesso à biblioteca."
+      },
+      "legacy-claim-cancelled": {
+        "title": "O seu pedido foi cancelado",
+        "body": "{ownerName} alterou as definições do contacto de legado, por isso o seu pedido de acesso à biblioteca foi cancelado."
+      },
+      "legacy-claim-released": {
+        "title": "Já tem acesso",
+        "body": "O período de espera terminou, por isso a biblioteca de {ownerName} está agora partilhada consigo. As fotografias e vídeos são copiados para a sua biblioteca como os de um parceiro."
+      },
+      "legacy-claim-admin": {
+        "title": "Um contacto de legado pediu acesso",
+        "body": "{contactName} pediu acesso à biblioteca de {ownerName} como contacto de legado. Será partilhada quando terminar o período de espera, a menos que {ownerName} recuse."
       }
     }
   },
@@ -2282,6 +2442,38 @@
       "studio-render-progress-named": {
         "title": "Renderen",
         "body": "{label} · {percent}%"
+      },
+      "legacy-contact-invited": {
+        "title": "Je bent aangewezen als nalatenschapscontact",
+        "body": "{ownerName} wil je als nalatenschapscontact. Accepteer om toegang tot de bibliotheek te kunnen vragen als er iets gebeurt."
+      },
+      "legacy-contact-accepted": {
+        "title": "Je nalatenschapscontact heeft geaccepteerd",
+        "body": "{contactName} heeft geaccepteerd je nalatenschapscontact te zijn."
+      },
+      "legacy-claim": {
+        "title": "{contactName} vraagt toegang tot je bibliotheek",
+        "body": "{contactName} heeft als je nalatenschapscontact toegang tot je bibliotheek gevraagd. Tenzij je weigert, wordt je bibliotheek, vergrendelde items inbegrepen, op {date} met deze persoon gedeeld."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} wacht nog steeds op toegang",
+        "body": "{contactName} heeft als je nalatenschapscontact toegang tot je bibliotheek gevraagd. Tenzij je weigert, wordt je bibliotheek, vergrendelde items inbegrepen, op {date} met deze persoon gedeeld."
+      },
+      "legacy-claim-refused": {
+        "title": "Je verzoek is geweigerd",
+        "body": "{ownerName} heeft je verzoek om toegang tot de bibliotheek geweigerd."
+      },
+      "legacy-claim-cancelled": {
+        "title": "Je verzoek is geannuleerd",
+        "body": "{ownerName} heeft de instellingen voor het nalatenschapscontact gewijzigd, dus je verzoek om toegang tot de bibliotheek is geannuleerd."
+      },
+      "legacy-claim-released": {
+        "title": "Je hebt nu toegang",
+        "body": "De wachttijd is voorbij, dus de bibliotheek van {ownerName} wordt nu met je gedeeld. De foto’s en video’s worden naar je bibliotheek gekopieerd zoals die van een partner."
+      },
+      "legacy-claim-admin": {
+        "title": "Een nalatenschapscontact vraagt toegang",
+        "body": "{contactName} heeft als nalatenschapscontact toegang gevraagd tot de bibliotheek van {ownerName}. Die wordt gedeeld als de wachttijd voorbij is, tenzij {ownerName} weigert."
       }
     }
   },
@@ -2663,6 +2855,38 @@
       "studio-render-progress-named": {
         "title": "Renderowanie",
         "body": "{label} · {percent}%"
+      },
+      "legacy-contact-invited": {
+        "title": "Wskazano Cię jako kontakt spadkowy",
+        "body": "{ownerName} wskazuje Cię jako swój kontakt spadkowy. Zaakceptuj, aby móc poprosić o dostęp do biblioteki tej osoby, jeśli coś się stanie."
+      },
+      "legacy-contact-accepted": {
+        "title": "Kontakt spadkowy zaakceptowany",
+        "body": "{contactName} zgadza się być Twoim kontaktem spadkowym."
+      },
+      "legacy-claim": {
+        "title": "{contactName} prosi o dostęp do Twojej biblioteki",
+        "body": "{contactName} jako Twój kontakt spadkowy prosi o dostęp do Twojej biblioteki. Jeśli nie odmówisz, Twoja biblioteka wraz z zablokowanymi elementami zostanie udostępniona tej osobie {date}."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} nadal czeka na dostęp",
+        "body": "{contactName} jako Twój kontakt spadkowy prosi o dostęp do Twojej biblioteki. Jeśli nie odmówisz, Twoja biblioteka wraz z zablokowanymi elementami zostanie udostępniona tej osobie {date}."
+      },
+      "legacy-claim-refused": {
+        "title": "Twoja prośba została odrzucona",
+        "body": "{ownerName} odrzuca Twoją prośbę o dostęp do swojej biblioteki."
+      },
+      "legacy-claim-cancelled": {
+        "title": "Twoja prośba została anulowana",
+        "body": "{ownerName} zmienia ustawienia kontaktu spadkowego, więc Twoja prośba o dostęp do biblioteki została anulowana."
+      },
+      "legacy-claim-released": {
+        "title": "Masz teraz dostęp",
+        "body": "Okres oczekiwania się zakończył, więc biblioteka użytkownika {ownerName} jest teraz Ci udostępniona. Zdjęcia i filmy są kopiowane do Twojej biblioteki jak od partnera."
+      },
+      "legacy-claim-admin": {
+        "title": "Kontakt spadkowy prosi o dostęp",
+        "body": "{contactName} jako kontakt spadkowy prosi o dostęp do biblioteki użytkownika {ownerName}. Zostanie ona udostępniona po zakończeniu okresu oczekiwania, chyba że {ownerName} odmówi."
       }
     }
   },
@@ -3044,6 +3268,38 @@
       "studio-render-progress-named": {
         "title": "Renderar",
         "body": "{label} · {percent}%"
+      },
+      "legacy-contact-invited": {
+        "title": "Du har utsetts till arvskontakt",
+        "body": "{ownerName} vill ha dig som sin arvskontakt. Godkänn för att kunna be om åtkomst till biblioteket om något skulle hända."
+      },
+      "legacy-contact-accepted": {
+        "title": "Din arvskontakt har godkänt",
+        "body": "{contactName} har godkänt att vara din arvskontakt."
+      },
+      "legacy-claim": {
+        "title": "{contactName} ber om åtkomst till ditt bibliotek",
+        "body": "{contactName} har som din arvskontakt bett om åtkomst till ditt bibliotek. Om du inte nekar delas ditt bibliotek, inklusive låsta objekt, med personen den {date}."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} väntar fortfarande på åtkomst",
+        "body": "{contactName} har som din arvskontakt bett om åtkomst till ditt bibliotek. Om du inte nekar delas ditt bibliotek, inklusive låsta objekt, med personen den {date}."
+      },
+      "legacy-claim-refused": {
+        "title": "Din begäran nekades",
+        "body": "{ownerName} nekade din begäran om åtkomst till sitt bibliotek."
+      },
+      "legacy-claim-cancelled": {
+        "title": "Din begäran avbröts",
+        "body": "{ownerName} ändrade inställningarna för arvskontakt, så din begäran om åtkomst till biblioteket avbröts."
+      },
+      "legacy-claim-released": {
+        "title": "Nu har du åtkomst",
+        "body": "Väntetiden är slut, så biblioteket som tillhör {ownerName} delas nu med dig. Foton och videor kopieras till ditt bibliotek som från en partner."
+      },
+      "legacy-claim-admin": {
+        "title": "En arvskontakt ber om åtkomst",
+        "body": "{contactName} har som arvskontakt bett om åtkomst till biblioteket som tillhör {ownerName}. Det delas när väntetiden är slut, om inte {ownerName} nekar."
       }
     }
   },
@@ -3425,6 +3681,38 @@
       "studio-render-progress-named": {
         "title": "Renderer",
         "body": "{label} · {percent}%"
+      },
+      "legacy-contact-invited": {
+        "title": "Du er blevet udpeget som arvekontakt",
+        "body": "{ownerName} vil have dig som sin arvekontakt. Acceptér for at kunne bede om adgang til biblioteket, hvis der skulle ske noget."
+      },
+      "legacy-contact-accepted": {
+        "title": "Din arvekontakt har accepteret",
+        "body": "{contactName} har accepteret at være din arvekontakt."
+      },
+      "legacy-claim": {
+        "title": "{contactName} beder om adgang til dit bibliotek",
+        "body": "{contactName} har som din arvekontakt bedt om adgang til dit bibliotek. Medmindre du afviser, deles dit bibliotek, inklusive låste elementer, med personen den {date}."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} venter stadig på adgang",
+        "body": "{contactName} har som din arvekontakt bedt om adgang til dit bibliotek. Medmindre du afviser, deles dit bibliotek, inklusive låste elementer, med personen den {date}."
+      },
+      "legacy-claim-refused": {
+        "title": "Din anmodning blev afvist",
+        "body": "{ownerName} afviste din anmodning om adgang til sit bibliotek."
+      },
+      "legacy-claim-cancelled": {
+        "title": "Din anmodning blev annulleret",
+        "body": "{ownerName} ændrede indstillingerne for arvekontakt, så din anmodning om adgang til biblioteket blev annulleret."
+      },
+      "legacy-claim-released": {
+        "title": "Du har nu adgang",
+        "body": "Ventetiden er slut, så biblioteket, der tilhører {ownerName}, deles nu med dig. Fotos og videoer kopieres til dit bibliotek som fra en partner."
+      },
+      "legacy-claim-admin": {
+        "title": "En arvekontakt beder om adgang",
+        "body": "{contactName} har som arvekontakt bedt om adgang til biblioteket, der tilhører {ownerName}. Det deles, når ventetiden er slut, medmindre {ownerName} afviser."
       }
     }
   },
@@ -3806,6 +4094,38 @@
       "studio-render-progress-named": {
         "title": "Rendering",
         "body": "{label} · {percent}%"
+      },
+      "legacy-contact-invited": {
+        "title": "Du er utnevnt som arvekontakt",
+        "body": "{ownerName} vil ha deg som sin arvekontakt. Godta for å kunne be om tilgang til biblioteket hvis noe skulle skje."
+      },
+      "legacy-contact-accepted": {
+        "title": "Arvekontakten din har godtatt",
+        "body": "{contactName} har godtatt å være arvekontakten din."
+      },
+      "legacy-claim": {
+        "title": "{contactName} ber om tilgang til biblioteket ditt",
+        "body": "{contactName} har som arvekontakten din bedt om tilgang til biblioteket ditt. Med mindre du avslår, deles biblioteket ditt, inkludert låste elementer, med personen {date}."
+      },
+      "legacy-claim-reminder": {
+        "title": "{contactName} venter fortsatt på tilgang",
+        "body": "{contactName} har som arvekontakten din bedt om tilgang til biblioteket ditt. Med mindre du avslår, deles biblioteket ditt, inkludert låste elementer, med personen {date}."
+      },
+      "legacy-claim-refused": {
+        "title": "Forespørselen din ble avslått",
+        "body": "{ownerName} avslo forespørselen din om tilgang til biblioteket sitt."
+      },
+      "legacy-claim-cancelled": {
+        "title": "Forespørselen din ble kansellert",
+        "body": "{ownerName} endret innstillingene for arvekontakt, så forespørselen din om tilgang til biblioteket ble kansellert."
+      },
+      "legacy-claim-released": {
+        "title": "Du har nå tilgang",
+        "body": "Ventetiden er over, så biblioteket til {ownerName} deles nå med deg. Bildene og videoene kopieres til biblioteket ditt som fra en partner."
+      },
+      "legacy-claim-admin": {
+        "title": "En arvekontakt ber om tilgang",
+        "body": "{contactName} har som arvekontakt bedt om tilgang til biblioteket til {ownerName}. Det deles når ventetiden er over, med mindre {ownerName} avslår."
       }
     }
   }
