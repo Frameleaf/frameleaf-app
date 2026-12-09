@@ -159,13 +159,24 @@ export class UserGroupService extends BaseService {
       }
       for (const userId of removed) {
         // their shared links and the space's feed entry went with the removal; a direct share made since keeps them in
-        if (album?.albumUsers.some(({ user }) => user.id === userId)) {
+        if (await this.stillMember(albumId, userId, album?.albumUsers)) {
           continue;
         }
         this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, null);
         await this.eventRepository.emit('AlbumUserRemove', { albumId, userId, removedById: auth.user.id });
       }
     }
+  }
+
+  /** From the album just read, or, when that read failed, from the membership itself; unknown counts as removed. */
+  private async stillMember(albumId: string, userId: string, albumUsers?: { user: { id: string } }[]) {
+    if (albumUsers) {
+      return albumUsers.some(({ user }) => user.id === userId);
+    }
+    const access = await this.accessRepository.album
+      .checkSharedAlbumAccess(userId, new Set([albumId]), AlbumUserRole.Viewer)
+      .catch(() => new Set<string>());
+    return access.has(albumId);
   }
 
   private sendAccessChange(
