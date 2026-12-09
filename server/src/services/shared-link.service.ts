@@ -25,6 +25,7 @@ import {
   SharedLinkPageResponseDto,
   SharedLinkResponseDto,
   SharedLinkSearchDto,
+  SharedLinkUploadResponseDto,
   isDirectImageLink,
   mapSharedLink,
 } from 'src/dtos/shared-link.dto.js';
@@ -209,11 +210,15 @@ export class SharedLinkService extends BaseService {
         description: dto.description || null,
         password: await this.hashPassword(dto.password),
         expiresAt: dto.expiresAt || (dto.useDefaultExpiry ? await this.defaultExpiresAt(auth) : null),
-        allowUpload: dto.allowUpload ?? true,
-        allowDownload: dto.showMetadata === false ? false : (dto.allowDownload ?? true),
-        showExif: dto.showMetadata ?? true,
+        // FL-887: an upload-only link takes uploads and never hands anything out
+        allowUpload: dto.uploadOnly ? true : (dto.allowUpload ?? true),
+        allowDownload: dto.uploadOnly || dto.showMetadata === false ? false : (dto.allowDownload ?? true),
+        showExif: dto.uploadOnly ? false : (dto.showMetadata ?? true),
         slug: dto.slug || null,
         webSizeOnly: dto.webSizeOnly,
+        uploadOnly: dto.uploadOnly,
+        askUploaderName: dto.askUploaderName,
+        uploadLimit: dto.uploadLimit,
       });
 
       const listed = await this.withAlbumListing(auth, sharedLink);
@@ -251,8 +256,13 @@ export class SharedLinkService extends BaseService {
   async update(auth: AuthDto, id: string, dto: SharedLinkEditDto) {
     const nsfwOptions = this.nsfwOptions(auth);
     const existing = await this.findOrFail(auth.user.id, id, nsfwOptions);
+    const uploadOnly = dto.uploadOnly ?? existing.uploadOnly ?? false;
+    if (uploadOnly && existing.type !== SharedLinkType.Album) {
+      throw new BadRequestException(`uploadOnly can only be used with type ${SharedLinkType.Album}`);
+    }
     // As in create: a link that hides metadata never allows downloads, since a download carries the metadata.
-    const showExif = dto.showMetadata ?? existing.showExif;
+    // FL-887: an upload-only link takes uploads and never hands anything out.
+    const showExif = uploadOnly ? false : (dto.showMetadata ?? existing.showExif);
     try {
       const updatedSharedLink = await this.sharedLinkRepository.update({
         id,
@@ -261,11 +271,14 @@ export class SharedLinkService extends BaseService {
         // the mask a response carries means "unchanged"
         password: dto.password === SHARED_LINK_PASSWORD_MASK ? undefined : await this.hashPassword(dto.password),
         expiresAt: dto.expiresAt,
-        allowUpload: dto.allowUpload,
+        allowUpload: uploadOnly ? true : dto.allowUpload,
         allowDownload: showExif ? dto.allowDownload : false,
-        showExif: dto.showMetadata,
+        showExif: uploadOnly ? false : dto.showMetadata,
         slug: dto.slug === undefined ? undefined : dto.slug || null,
         webSizeOnly: dto.webSizeOnly,
+        uploadOnly: dto.uploadOnly,
+        askUploaderName: dto.askUploaderName,
+        uploadLimit: dto.uploadLimit,
       });
       const sharedLink = nsfwOptions
         ? await this.findOrFail(auth.user.id, id, nsfwOptions)
@@ -274,6 +287,12 @@ export class SharedLinkService extends BaseService {
     } catch (error) {
       this.handleError(error);
     }
+  }
+
+  /** FL-887: what visitors added through the owner's link, newest first, with the names they gave. */
+  async getUploads(auth: AuthDto, id: string): Promise<SharedLinkUploadResponseDto[]> {
+    const sharedLink = await this.findOrFail(auth.user.id, id, this.nsfwOptions(auth));
+    return this.sharedLinkRepository.getUploads(sharedLink.id);
   }
 
   async remove(auth: AuthDto, id: string): Promise<void> {
@@ -411,6 +430,19 @@ export class SharedLinkService extends BaseService {
     }
 
     const config = await this.getConfig({ withCache: true });
+    // FL-887: an upload-only link's preview names the album and shows nothing from it
+    if (auth.sharedLink.uploadOnly) {
+      const link = await this.findOrFail(auth.sharedLink.userId, auth.sharedLink.id, this.visitorOptions(auth));
+      const base =
+        getExternalDomain(config.server, defaultDomain, this.configRepository.getEnv().basePath) ??
+        (await this.getPublicUrl(config.server));
+      return {
+        title: link.album ? link.album.albumName : 'Public Share',
+        description: 'Add your photos and videos',
+        imageUrl: base ? new URL(`${base.replace(/\/+$/, '')}/feature-panel.png`).href : undefined,
+      };
+    }
+
     const sharedLink = await this.applyNsfwPrivacy(
       auth,
       await this.findOrFail(auth.sharedLink.userId, auth.sharedLink.id, this.visitorOptions(auth)),

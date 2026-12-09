@@ -30,6 +30,7 @@ import {
   SharedLinkPageResponseDto,
   SharedLinkResponseDto,
   SharedLinkSearchDto,
+  SharedLinkUploadResponseDto,
 } from 'src/dtos/shared-link.dto.js';
 import { ApiTag, AuthCookie, Permission } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse, GetLoginDetails } from 'src/middleware/auth.guard.js';
@@ -93,7 +94,7 @@ export class SharedLinkController {
   }
 
   @Post('login')
-  @Authenticated({ sharedLink: true, sharedLinkPassword: false })
+  @Authenticated({ sharedLink: true, sharedLinkPassword: false, uploadOnlyLink: true })
   @RateLimited(RATE_LIMITS.sharedLinkLogin)
   @Endpoint({
     summary: 'Shared link login',
@@ -116,7 +117,7 @@ export class SharedLinkController {
   }
 
   @Get('me')
-  @Authenticated({ sharedLink: true, sharedLinkPassword: false })
+  @Authenticated({ sharedLink: true, sharedLinkPassword: false, uploadOnlyLink: true })
   @Endpoint({
     summary: 'Retrieve current shared link',
     description: 'Retrieve the current shared link associated with authentication method.',
@@ -193,6 +194,18 @@ export class SharedLinkController {
   })
   getSharedLinkById(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<SharedLinkResponseDto> {
     return this.service.get(auth, id);
+  }
+
+  @Get(':id/uploads')
+  @Authenticated({ permission: Permission.SharedLinkRead })
+  @Endpoint({
+    summary: 'List what visitors added through a shared link',
+    description:
+      "FL-887: the items visitors added through the owner's link, newest first, with the name each visitor gave. Items in the Trash or in the Locked folder are left out.",
+    history: new HistoryBuilder().added('v3'),
+  })
+  getSharedLinkUploads(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<SharedLinkUploadResponseDto[]> {
+    return this.service.getUploads(auth, id);
   }
 
   @Post()
