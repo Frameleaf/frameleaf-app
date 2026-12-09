@@ -106,7 +106,7 @@ describe(AuthController.name, () => {
       expect(status).toBe(400);
       expect(body).toEqual(
         errorDto.validationError([
-          { path: ['email'], message: 'Invalid input: expected email, received undefined' },
+          { path: ['email'], message: 'Invalid input: expected string, received undefined' },
           { path: ['password'], message: 'Invalid input: expected string, received undefined' },
         ]),
       );
@@ -118,7 +118,7 @@ describe(AuthController.name, () => {
         .send({ name: 'admin', email: null, password: 'password' });
       expect(status).toBe(400);
       expect(body).toEqual(
-        errorDto.validationError([{ path: ['email'], message: 'Invalid input: expected email, received object' }]),
+        errorDto.validationError([{ path: ['email'], message: 'Invalid input: expected string, received null' }]),
       );
     });
 
@@ -141,7 +141,7 @@ describe(AuthController.name, () => {
 
       expect(status).toBe(400);
       expect(body).toEqual(
-        errorDto.validationError([{ path: ['email'], message: 'Invalid input: expected email, received object' }]),
+        errorDto.validationError([{ path: ['email'], message: 'Invalid input: expected string, received array' }]),
       );
     });
 

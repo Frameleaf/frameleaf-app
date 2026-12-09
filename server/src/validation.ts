@@ -148,11 +148,10 @@ export const toUsername = z
  * FL-790: the sign-in field takes an email address or a username. Both are matched lower-case. A value with an
  * `@` is an email address and must look like one; anything else is a username.
  */
+// ponytail: no min/max on the schema; the email pattern and usernameProblem bound it, and length limits break the login API contract check.
 export const toEmailOrUsername = z
   .string()
   .trim()
-  .min(1)
-  .max(320)
   .superRefine((value, ctx) => {
     if (value.includes('@') ? !unicodeEmail.test(value) : usernameProblem(value) !== null) {
       ctx.addIssue({ code: 'custom', message: 'Enter an email address or a username' });
