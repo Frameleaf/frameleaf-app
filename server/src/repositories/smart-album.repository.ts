@@ -5,11 +5,19 @@ import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
-import { withHiddenContentFilter } from 'src/utils/database.js';
+import { hiddenByOwnerRules, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
 
 /** FL-522: sample pictures shown for an album or a change. */
 export const SMART_ALBUM_SAMPLES = 4;
+
+/** FL-856: a person-rule smart album holds the owner's photos of one person; its kind names the person. */
+const PERSON_KIND_PREFIX = 'person:';
+const PERSON_SYNC_CHUNK = 5000;
+export const personAlbumKind = (personGroupId: string) => `${PERSON_KIND_PREFIX}${personGroupId}`;
+/** The person a person-rule kind names, or undefined for a built-in kind. */
+export const personOfAlbumKind = (kind: string): string | undefined =>
+  kind.startsWith(PERSON_KIND_PREFIX) ? kind.slice(PERSON_KIND_PREFIX.length) : undefined;
 
 export type SmartAlbumRulePreview = {
   current: number;
@@ -167,7 +175,7 @@ export class SmartAlbumRepository {
   async addAssetToSmartAlbum(
     smartAlbumId: string,
     assetId: string,
-    matchReason: 'tag' | 'clip' | 'both',
+    matchReason: 'tag' | 'clip' | 'both' | 'person',
   ): Promise<void> {
     await this.db.transaction().execute(async (trx) => {
       const smartAlbum = await this.getRule(smartAlbumId, trx, assetId);
@@ -382,6 +390,166 @@ export class SmartAlbumRepository {
       GROUP BY sa.kind
       ORDER BY sa.kind`.execute(this.db);
     return rows;
+  }
+
+  /** FL-856: the owner's person-rule smart album for this person, if they share the person's photos. */
+  async getPersonAlbum(ownerId: string, personGroupId: string): Promise<{ id: string; albumId: string } | undefined> {
+    return this.db
+      .selectFrom('smart_album')
+      .select(['id', 'albumId'])
+      .where('ownerId', '=', ownerId)
+      .where('kind', '=', personAlbumKind(personGroupId))
+      .executeTakeFirst();
+  }
+
+  /**
+   * FL-856: how many of the owner's photos and videos of this person a person-rule album holds, or would hold:
+   * the same items `syncPersonAlbum` puts in it.
+   */
+  async countPersonAlbumItems(ownerId: string, personGroupId: string, smartAlbumId?: string): Promise<number> {
+    const row = await this.personAlbumItems(this.db, ownerId, personGroupId, smartAlbumId)
+      .select((eb) => eb.fn.countAll<number>().as('count'))
+      .executeTakeFirst();
+    return Number(row?.count ?? 0);
+  }
+
+  /** FL-856: the person-rule albums that may need to change because these items did (their owners' rules). */
+  async getPersonAlbumIdsForAssets(assetIds: string[]): Promise<string[]> {
+    if (assetIds.length === 0) {
+      return [];
+    }
+    const rows = await this.db
+      .selectFrom('smart_album')
+      .select('smart_album.id')
+      .where('smart_album.kind', 'like', `${PERSON_KIND_PREFIX}%`)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('asset')
+            .select('asset.id')
+            .whereRef('asset.ownerId', '=', 'smart_album.ownerId')
+            .where('asset.id', 'in', assetIds),
+        ),
+      )
+      .execute();
+    return rows.map(({ id }) => id);
+  }
+
+  /** FL-856: every person-rule album, or one owner's. */
+  async getPersonAlbumIds(ownerId?: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('smart_album')
+      .select('id')
+      .where('kind', 'like', `${PERSON_KIND_PREFIX}%`)
+      .$if(!!ownerId, (qb) => qb.where('ownerId', '=', ownerId!))
+      .execute();
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * FL-856: bring a person-rule album up to date: it holds exactly the owner's photos and videos the person is
+   * recognised in (a visible face of theirs), not trashed or hidden, never a Locked item or one matching the
+   * owner's Locked rules (FL-446), and never one the owner took out of the album. With `assetIds`, only those
+   * items are looked at. Nothing happens for a built-in smart album.
+   */
+  async syncPersonAlbum(smartAlbumId: string, assetIds?: string[]): Promise<void> {
+    if (assetIds?.length === 0) {
+      return;
+    }
+    await this.db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`person-album:${smartAlbumId}`}))`.execute(trx);
+      const rule = await trx
+        .selectFrom('smart_album')
+        .select(['albumId', 'ownerId', 'kind'])
+        .where('id', '=', smartAlbumId)
+        .executeTakeFirst();
+      const personGroupId = rule && personOfAlbumKind(rule.kind);
+      if (!rule || !personGroupId) {
+        return;
+      }
+      const wanted = await this.personAlbumItems(trx, rule.ownerId, personGroupId, smartAlbumId)
+        .$if(!!assetIds, (qb) => qb.where('asset.id', 'in', assetIds!))
+        .select('asset.id')
+        .execute();
+      const current = await trx
+        .selectFrom('smart_album_asset')
+        .select('assetId')
+        .where('smartAlbumId', '=', smartAlbumId)
+        .$if(!!assetIds, (qb) => qb.where('assetId', 'in', assetIds!))
+        .execute();
+      const wantedIds = new Set(wanted.map(({ id }) => id));
+      const currentIds = new Set(current.map(({ assetId }) => assetId));
+      const stale = [...currentIds].filter((id) => !wantedIds.has(id));
+      const added = [...wantedIds].filter((id) => !currentIds.has(id));
+      for (let index = 0; index < stale.length; index += PERSON_SYNC_CHUNK) {
+        const chunk = stale.slice(index, index + PERSON_SYNC_CHUNK);
+        await trx.deleteFrom('album_asset').where('albumId', '=', rule.albumId).where('assetId', 'in', chunk).execute();
+        await trx
+          .deleteFrom('smart_album_asset')
+          .where('smartAlbumId', '=', smartAlbumId)
+          .where('assetId', 'in', chunk)
+          .execute();
+      }
+      for (let index = 0; index < added.length; index += PERSON_SYNC_CHUNK) {
+        const chunk = added.slice(index, index + PERSON_SYNC_CHUNK);
+        await trx
+          .insertInto('smart_album_asset')
+          .values(chunk.map((assetId) => ({ smartAlbumId, assetId, matchReason: 'person' })))
+          .onConflict((oc) => oc.doNothing())
+          .execute();
+        await trx
+          .insertInto('album_asset')
+          .values(chunk.map((assetId) => ({ albumId: rule.albumId, assetId })))
+          .onConflict((oc) => oc.doNothing())
+          .execute();
+      }
+    });
+  }
+
+  /**
+   * FL-856: stop a person-rule album updating. The rule goes; the album, its items and who it is shared with
+   * stay, as an ordinary album.
+   */
+  async freezePersonAlbum(smartAlbumId: string): Promise<void> {
+    await this.db
+      .deleteFrom('smart_album')
+      .where('id', '=', smartAlbumId)
+      .where('kind', 'like', `${PERSON_KIND_PREFIX}%`)
+      .execute();
+  }
+
+  private personAlbumItems(kysely: Kysely<DB>, ownerId: string, personGroupId: string, smartAlbumId?: string) {
+    return kysely
+      .selectFrom('asset')
+      .where('asset.ownerId', '=', ownerId)
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
+      .where(isNotLocked())
+      .where(sql<boolean>`not ${hiddenByOwnerRules('asset')}`)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('asset_face')
+            .select('asset_face.id')
+            .whereRef('asset_face.assetId', '=', 'asset.id')
+            .where('asset_face.personGroupId', '=', personGroupId)
+            .where('asset_face.deletedAt', 'is', null)
+            .where('asset_face.isVisible', '=', true),
+        ),
+      )
+      .$if(!!smartAlbumId, (qb) =>
+        qb.where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('smart_album_exclusion')
+                .select('smart_album_exclusion.assetId')
+                .whereRef('smart_album_exclusion.assetId', '=', 'asset.id')
+                .where('smart_album_exclusion.smartAlbumId', '=', smartAlbumId!),
+            ),
+          ),
+        ),
+      );
   }
 
   /**

@@ -163,7 +163,9 @@
     "legacy_released_title": "Vous avez maintenant accès",
     "legacy_released_body": "La période d’attente est terminée : la bibliothèque de {ownerName} est désormais partagée avec vous. Ses photos et vidéos sont copiées dans votre bibliothèque comme celles d’un partenaire.",
     "legacy_review_button": "Voir la demande",
-    "legacy_open_button": "Ouvrir Frameleaf"
+    "legacy_open_button": "Ouvrir Frameleaf",
+    "person_share_album_name": "Photos de {name}",
+    "person_share_album_name_unnamed": "Photos partagées"
   },
   "es": {
     "greeting": "¡Hola, {name}!",
@@ -329,7 +331,9 @@
     "legacy_released_title": "Ya tienes acceso",
     "legacy_released_body": "El periodo de espera ha terminado, así que la biblioteca de {ownerName} ya se comparte contigo. Sus fotos y vídeos se copian en tu biblioteca como los de un compañero.",
     "legacy_review_button": "Revisar la solicitud",
-    "legacy_open_button": "Abrir Frameleaf"
+    "legacy_open_button": "Abrir Frameleaf",
+    "person_share_album_name": "Fotos de {name}",
+    "person_share_album_name_unnamed": "Fotos compartidas"
   },
   "de": {
     "greeting": "Hey {name}!",
@@ -495,7 +499,9 @@
     "legacy_released_title": "Du hast jetzt Zugriff",
     "legacy_released_body": "Die Wartezeit ist abgelaufen, daher wird die Bibliothek von {ownerName} jetzt mit dir geteilt. Die Fotos und Videos werden wie die eines Partners in deine Bibliothek kopiert.",
     "legacy_review_button": "Anfrage ansehen",
-    "legacy_open_button": "Frameleaf öffnen"
+    "legacy_open_button": "Frameleaf öffnen",
+    "person_share_album_name": "Fotos von {name}",
+    "person_share_album_name_unnamed": "Geteilte Fotos"
   },
   "it": {
     "greeting": "Ciao {name}!",
@@ -661,7 +667,9 @@
     "legacy_released_title": "Ora hai accesso",
     "legacy_released_body": "Il periodo di attesa è terminato, quindi la libreria di {ownerName} ora è condivisa con te. Le sue foto e i suoi video vengono copiati nella tua libreria come quelli di un partner.",
     "legacy_review_button": "Vedi la richiesta",
-    "legacy_open_button": "Apri Frameleaf"
+    "legacy_open_button": "Apri Frameleaf",
+    "person_share_album_name": "Foto di {name}",
+    "person_share_album_name_unnamed": "Foto condivise"
   },
   "pt": {
     "greeting": "Olá, {name}!",
@@ -827,7 +835,9 @@
     "legacy_released_title": "Já tem acesso",
     "legacy_released_body": "O período de espera terminou, por isso a biblioteca de {ownerName} está agora partilhada consigo. As fotografias e vídeos são copiados para a sua biblioteca como os de um parceiro.",
     "legacy_review_button": "Ver o pedido",
-    "legacy_open_button": "Abrir o Frameleaf"
+    "legacy_open_button": "Abrir o Frameleaf",
+    "person_share_album_name": "Fotos de {name}",
+    "person_share_album_name_unnamed": "Fotos partilhadas"
   },
   "nl": {
     "greeting": "Hoi {name}!",
@@ -993,7 +1003,9 @@
     "legacy_released_title": "Je hebt nu toegang",
     "legacy_released_body": "De wachttijd is voorbij, dus de bibliotheek van {ownerName} wordt nu met je gedeeld. De foto’s en video’s worden naar je bibliotheek gekopieerd zoals die van een partner.",
     "legacy_review_button": "Verzoek bekijken",
-    "legacy_open_button": "Frameleaf openen"
+    "legacy_open_button": "Frameleaf openen",
+    "person_share_album_name": "Foto’s van {name}",
+    "person_share_album_name_unnamed": "Gedeelde foto’s"
   },
   "pl": {
     "greeting": "Cześć, {name}!",
@@ -1159,7 +1171,9 @@
     "legacy_released_title": "Masz teraz dostęp",
     "legacy_released_body": "Okres oczekiwania się zakończył, więc biblioteka użytkownika {ownerName} jest teraz Ci udostępniona. Zdjęcia i filmy są kopiowane do Twojej biblioteki jak od partnera.",
     "legacy_review_button": "Zobacz prośbę",
-    "legacy_open_button": "Otwórz Frameleaf"
+    "legacy_open_button": "Otwórz Frameleaf",
+    "person_share_album_name": "Zdjęcia: {name}",
+    "person_share_album_name_unnamed": "Udostępnione zdjęcia"
   },
   "sv": {
     "greeting": "Hej {name}!",
@@ -1325,7 +1339,9 @@
     "legacy_released_title": "Nu har du åtkomst",
     "legacy_released_body": "Väntetiden är slut, så biblioteket som tillhör {ownerName} delas nu med dig. Foton och videor kopieras till ditt bibliotek som från en partner.",
     "legacy_review_button": "Visa begäran",
-    "legacy_open_button": "Öppna Frameleaf"
+    "legacy_open_button": "Öppna Frameleaf",
+    "person_share_album_name": "Bilder av {name}",
+    "person_share_album_name_unnamed": "Delade bilder"
   },
   "da": {
     "greeting": "Hej {name}!",
@@ -1491,7 +1507,9 @@
     "legacy_released_title": "Du har nu adgang",
     "legacy_released_body": "Ventetiden er slut, så biblioteket, der tilhører {ownerName}, deles nu med dig. Fotos og videoer kopieres til dit bibliotek som fra en partner.",
     "legacy_review_button": "Se anmodningen",
-    "legacy_open_button": "Åbn Frameleaf"
+    "legacy_open_button": "Åbn Frameleaf",
+    "person_share_album_name": "Billeder af {name}",
+    "person_share_album_name_unnamed": "Delte billeder"
   },
   "nb-NO": {
     "greeting": "Hei {name}!",
@@ -1657,6 +1675,8 @@
     "legacy_released_title": "Du har nå tilgang",
     "legacy_released_body": "Ventetiden er over, så biblioteket til {ownerName} deles nå med deg. Bildene og videoene kopieres til biblioteket ditt som fra en partner.",
     "legacy_review_button": "Se forespørselen",
-    "legacy_open_button": "Åpne Frameleaf"
+    "legacy_open_button": "Åpne Frameleaf",
+    "person_share_album_name": "Bilder av {name}",
+    "person_share_album_name_unnamed": "Delte bilder"
   }
 }

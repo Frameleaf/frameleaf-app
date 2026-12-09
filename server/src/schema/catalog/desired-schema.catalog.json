@@ -36253,127 +36253,6 @@
       "synchronize": true
     },
     {
-      "name": "smart_album_asset",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "smartAlbumId",
-          "tableName": "smart_album_asset",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "assetId",
-          "tableName": "smart_album_asset",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "addedAt",
-          "tableName": "smart_album_asset",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "matchReason",
-          "tableName": "smart_album_asset",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "smart_album_asset_assetId_idx",
-          "definition": "CREATE INDEX \"smart_album_asset_assetId_idx\" ON public.smart_album_asset USING btree (\"assetId\")",
-          "tableName": "smart_album_asset",
-          "columnNames": [
-            "assetId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "smart_album_asset_smartAlbumId_idx",
-          "definition": "CREATE INDEX \"smart_album_asset_smartAlbumId_idx\" ON public.smart_album_asset USING btree (\"smartAlbumId\")",
-          "tableName": "smart_album_asset",
-          "columnNames": [
-            "smartAlbumId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
-      "triggers": [],
-      "constraints": [
-        {
-          "type": "check",
-          "name": "smart_album_asset_matchReason_check",
-          "definition": "CHECK ((\"matchReason\" = ANY (ARRAY['tag'::text, 'clip'::text, 'both'::text])))",
-          "tableName": "smart_album_asset",
-          "expression": "((\"matchReason\" = ANY (ARRAY['tag'::text, 'clip'::text, 'both'::text])))",
-          "synchronize": true
-        },
-        {
-          "type": "primary-key",
-          "name": "smart_album_asset_pkey",
-          "definition": "PRIMARY KEY (\"smartAlbumId\", \"assetId\")",
-          "tableName": "smart_album_asset",
-          "columnNames": [
-            "smartAlbumId",
-            "assetId"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "smart_album_asset_assetId_fkey",
-          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON DELETE CASCADE",
-          "tableName": "smart_album_asset",
-          "columnNames": [
-            "assetId"
-          ],
-          "referenceTableName": "asset",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "NO ACTION",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "smart_album_asset_smartAlbumId_fkey",
-          "definition": "FOREIGN KEY (\"smartAlbumId\") REFERENCES smart_album(id) ON DELETE CASCADE",
-          "tableName": "smart_album_asset",
-          "columnNames": [
-            "smartAlbumId"
-          ],
-          "referenceTableName": "smart_album",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "NO ACTION",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "smart_album_exclusion",
       "columns": [
         {
@@ -43886,294 +43765,6 @@
             "assetId"
           ],
           "referenceTableName": "asset",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
-      "name": "person",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "ownerId",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "personGroupId",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "createdAt",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "updatedAt",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "name",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "default": "''::character varying",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "thumbnailPath",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "default": "''::character varying",
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "isHidden",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "date",
-          "primary": false,
-          "name": "birthDate",
-          "tableName": "person",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "faceAssetId",
-          "tableName": "person",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "isFavorite",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "color",
-          "tableName": "person",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "updateId",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "default": "immich_uuid_v7()",
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "isFeaturedFaceManual",
-          "tableName": "person",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "person_personGroupId_idx",
-          "definition": "CREATE INDEX \"person_personGroupId_idx\" ON public.person USING btree (\"personGroupId\")",
-          "tableName": "person",
-          "columnNames": [
-            "personGroupId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "idx_person_name_trigram",
-          "definition": "CREATE INDEX idx_person_name_trigram ON public.person USING gin (f_unaccent((name)::text) gin_trgm_ops)",
-          "tableName": "person",
-          "expression": "f_unaccent((name)::text)",
-          "using": "gin",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "person_updateId_idx",
-          "definition": "CREATE INDEX \"person_updateId_idx\" ON public.person USING btree (\"updateId\")",
-          "tableName": "person",
-          "columnNames": [
-            "updateId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "person_faceAssetId_idx",
-          "definition": "CREATE INDEX \"person_faceAssetId_idx\" ON public.person USING btree (\"faceAssetId\")",
-          "tableName": "person",
-          "columnNames": [
-            "faceAssetId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
-      "triggers": [
-        {
-          "name": "person_delete_audit",
-          "definition": "CREATE TRIGGER person_delete_audit AFTER DELETE ON public.person REFERENCING OLD TABLE AS old FOR EACH STATEMENT WHEN ((pg_trigger_depth() <= 1)) EXECUTE FUNCTION person_delete_audit()",
-          "tableName": "person",
-          "functionName": "person_delete_audit",
-          "referencingOldTableAs": "old",
-          "when": "(pg_trigger_depth() <= 1)",
-          "synchronize": true,
-          "actions": [
-            "delete"
-          ],
-          "timing": "after",
-          "scope": "statement"
-        },
-        {
-          "name": "person_updatedAt",
-          "definition": "CREATE TRIGGER \"person_updatedAt\" BEFORE UPDATE ON public.person FOR EACH ROW EXECUTE FUNCTION updated_at()",
-          "tableName": "person",
-          "functionName": "updated_at",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "update"
-          ],
-          "timing": "before",
-          "scope": "row"
-        },
-        {
-          "name": "person_timeline_change",
-          "definition": "CREATE TRIGGER person_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.person FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
-          "tableName": "person",
-          "functionName": "timeline_change_log",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "insert",
-            "delete",
-            "update"
-          ],
-          "timing": "after",
-          "scope": "statement"
-        }
-      ],
-      "constraints": [
-        {
-          "type": "check",
-          "name": "person_birthDate_chk",
-          "definition": "CHECK ((\"birthDate\" <= CURRENT_DATE))",
-          "tableName": "person",
-          "expression": "((\"birthDate\" <= CURRENT_DATE))",
-          "synchronize": true
-        },
-        {
-          "type": "primary-key",
-          "name": "person_pkey",
-          "definition": "PRIMARY KEY (\"ownerId\", \"personGroupId\")",
-          "tableName": "person",
-          "columnNames": [
-            "ownerId",
-            "personGroupId"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "person_faceAssetId_fkey",
-          "definition": "FOREIGN KEY (\"faceAssetId\") REFERENCES asset_face(id) ON DELETE SET NULL",
-          "tableName": "person",
-          "columnNames": [
-            "faceAssetId"
-          ],
-          "referenceTableName": "asset_face",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "NO ACTION",
-          "onDelete": "SET NULL",
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "person_ownerId_fkey",
-          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "person",
-          "columnNames": [
-            "ownerId"
-          ],
-          "referenceTableName": "user",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "person_personGroupId_fkey",
-          "definition": "FOREIGN KEY (\"personGroupId\") REFERENCES person_group(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "person",
-          "columnNames": [
-            "personGroupId"
-          ],
-          "referenceTableName": "person_group",
           "referenceColumnNames": [
             "id"
           ],
@@ -63113,13 +62704,13 @@
       "synchronize": true
     },
     {
-      "name": "legacy_contact",
+      "name": "person",
       "columns": [
         {
           "type": "uuid",
           "primary": false,
           "name": "ownerId",
-          "tableName": "legacy_contact",
+          "tableName": "person",
           "nullable": false,
           "isArray": false,
           "synchronize": true
@@ -63127,28 +62718,17 @@
         {
           "type": "uuid",
           "primary": false,
-          "name": "contactId",
-          "tableName": "legacy_contact",
+          "name": "personGroupId",
+          "tableName": "person",
           "nullable": false,
           "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "waitDays",
-          "tableName": "legacy_contact",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
           "synchronize": true
         },
         {
           "type": "timestamp with time zone",
           "primary": false,
-          "name": "invitedAt",
-          "tableName": "legacy_contact",
+          "name": "createdAt",
+          "tableName": "person",
           "nullable": false,
           "isArray": false,
           "default": "now()",
@@ -63157,26 +62737,105 @@
         {
           "type": "timestamp with time zone",
           "primary": false,
-          "name": "acceptedAt",
-          "tableName": "legacy_contact",
+          "name": "updatedAt",
+          "tableName": "person",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "name",
+          "tableName": "person",
+          "nullable": false,
+          "isArray": false,
+          "default": "''::character varying",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "thumbnailPath",
+          "tableName": "person",
+          "nullable": false,
+          "isArray": false,
+          "default": "''::character varying",
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "isHidden",
+          "tableName": "person",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "date",
+          "primary": false,
+          "name": "birthDate",
+          "tableName": "person",
           "nullable": true,
           "isArray": false,
           "synchronize": true
         },
         {
-          "type": "bytea",
+          "type": "uuid",
           "primary": false,
-          "name": "lockedKeyWrap",
-          "tableName": "legacy_contact",
+          "name": "faceAssetId",
+          "tableName": "person",
           "nullable": true,
           "isArray": false,
           "synchronize": true
         },
         {
-          "type": "text",
+          "type": "boolean",
           "primary": false,
-          "name": "lockedKeyWrapOwnerKey",
-          "tableName": "legacy_contact",
+          "name": "isFavorite",
+          "tableName": "person",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "color",
+          "tableName": "person",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "updateId",
+          "tableName": "person",
+          "nullable": false,
+          "isArray": false,
+          "default": "immich_uuid_v7()",
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "isFeaturedFaceManual",
+          "tableName": "person",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "linkedUserId",
+          "tableName": "person",
           "nullable": true,
           "isArray": false,
           "synchronize": true
@@ -63184,50 +62843,144 @@
       ],
       "indexes": [
         {
-          "name": "legacy_contact_contactId_idx",
-          "definition": "CREATE INDEX \"legacy_contact_contactId_idx\" ON public.legacy_contact USING btree (\"contactId\")",
-          "tableName": "legacy_contact",
+          "name": "person_linkedUserId_idx",
+          "definition": "CREATE INDEX \"person_linkedUserId_idx\" ON public.person USING btree (\"linkedUserId\")",
+          "tableName": "person",
           "columnNames": [
-            "contactId"
+            "linkedUserId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "person_personGroupId_idx",
+          "definition": "CREATE INDEX \"person_personGroupId_idx\" ON public.person USING btree (\"personGroupId\")",
+          "tableName": "person",
+          "columnNames": [
+            "personGroupId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "idx_person_name_trigram",
+          "definition": "CREATE INDEX idx_person_name_trigram ON public.person USING gin (f_unaccent((name)::text) gin_trgm_ops)",
+          "tableName": "person",
+          "expression": "f_unaccent((name)::text)",
+          "using": "gin",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "person_updateId_idx",
+          "definition": "CREATE INDEX \"person_updateId_idx\" ON public.person USING btree (\"updateId\")",
+          "tableName": "person",
+          "columnNames": [
+            "updateId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "person_faceAssetId_idx",
+          "definition": "CREATE INDEX \"person_faceAssetId_idx\" ON public.person USING btree (\"faceAssetId\")",
+          "tableName": "person",
+          "columnNames": [
+            "faceAssetId"
           ],
           "using": "btree",
           "unique": false,
           "synchronize": true
         }
       ],
-      "triggers": [],
+      "triggers": [
+        {
+          "name": "person_delete_audit",
+          "definition": "CREATE TRIGGER person_delete_audit AFTER DELETE ON public.person REFERENCING OLD TABLE AS old FOR EACH STATEMENT WHEN ((pg_trigger_depth() <= 1)) EXECUTE FUNCTION person_delete_audit()",
+          "tableName": "person",
+          "functionName": "person_delete_audit",
+          "referencingOldTableAs": "old",
+          "when": "(pg_trigger_depth() <= 1)",
+          "synchronize": true,
+          "actions": [
+            "delete"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        },
+        {
+          "name": "person_updatedAt",
+          "definition": "CREATE TRIGGER \"person_updatedAt\" BEFORE UPDATE ON public.person FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "tableName": "person",
+          "functionName": "updated_at",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "update"
+          ],
+          "timing": "before",
+          "scope": "row"
+        },
+        {
+          "name": "person_timeline_change",
+          "definition": "CREATE TRIGGER person_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.person FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "person",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        }
+      ],
       "constraints": [
         {
           "type": "check",
-          "name": "legacy_contact_waitDays_check",
-          "definition": "CHECK ((\"waitDays\" = ANY (ARRAY[7, 14, 30])))",
-          "tableName": "legacy_contact",
-          "expression": "((\"waitDays\" = ANY (ARRAY[7, 14, 30])))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "legacy_contact_not_self_check",
-          "definition": "CHECK ((\"ownerId\" <> \"contactId\"))",
-          "tableName": "legacy_contact",
-          "expression": "((\"ownerId\" <> \"contactId\"))",
+          "name": "person_birthDate_chk",
+          "definition": "CHECK ((\"birthDate\" <= CURRENT_DATE))",
+          "tableName": "person",
+          "expression": "((\"birthDate\" <= CURRENT_DATE))",
           "synchronize": true
         },
         {
           "type": "primary-key",
-          "name": "legacy_contact_pkey",
-          "definition": "PRIMARY KEY (\"ownerId\")",
-          "tableName": "legacy_contact",
+          "name": "person_pkey",
+          "definition": "PRIMARY KEY (\"ownerId\", \"personGroupId\")",
+          "tableName": "person",
           "columnNames": [
-            "ownerId"
+            "ownerId",
+            "personGroupId"
           ],
           "synchronize": true
         },
         {
           "type": "foreign-key",
-          "name": "legacy_contact_ownerId_fkey",
+          "name": "person_faceAssetId_fkey",
+          "definition": "FOREIGN KEY (\"faceAssetId\") REFERENCES asset_face(id) ON DELETE SET NULL",
+          "tableName": "person",
+          "columnNames": [
+            "faceAssetId"
+          ],
+          "referenceTableName": "asset_face",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "NO ACTION",
+          "onDelete": "SET NULL",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "person_ownerId_fkey",
           "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "legacy_contact",
+          "tableName": "person",
           "columnNames": [
             "ownerId"
           ],
@@ -63241,41 +62994,58 @@
         },
         {
           "type": "foreign-key",
-          "name": "legacy_contact_contactId_fkey",
-          "definition": "FOREIGN KEY (\"contactId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "legacy_contact",
+          "name": "person_personGroupId_fkey",
+          "definition": "FOREIGN KEY (\"personGroupId\") REFERENCES person_group(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "person",
           "columnNames": [
-            "contactId"
+            "personGroupId"
+          ],
+          "referenceTableName": "person_group",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "person_linkedUserId_fkey",
+          "definition": "FOREIGN KEY (\"linkedUserId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE SET NULL",
+          "tableName": "person",
+          "columnNames": [
+            "linkedUserId"
           ],
           "referenceTableName": "user",
           "referenceColumnNames": [
             "id"
           ],
           "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
+          "onDelete": "SET NULL",
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "person_ownerId_linkedUserId_uq",
+          "definition": "UNIQUE (\"ownerId\", \"linkedUserId\")",
+          "tableName": "person",
+          "columnNames": [
+            "ownerId",
+            "linkedUserId"
+          ],
           "synchronize": true
         }
       ],
       "synchronize": true
     },
     {
-      "name": "legacy_claim",
+      "name": "smart_album_asset",
       "columns": [
         {
           "type": "uuid",
           "primary": false,
-          "name": "id",
-          "tableName": "legacy_claim",
-          "nullable": false,
-          "isArray": false,
-          "default": "gen_random_uuid()",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "ownerId",
-          "tableName": "legacy_claim",
+          "name": "smartAlbumId",
+          "tableName": "smart_album_asset",
           "nullable": false,
           "isArray": false,
           "synchronize": true
@@ -63283,8 +63053,8 @@
         {
           "type": "uuid",
           "primary": false,
-          "name": "contactId",
-          "tableName": "legacy_claim",
+          "name": "assetId",
+          "tableName": "smart_album_asset",
           "nullable": false,
           "isArray": false,
           "synchronize": true
@@ -63292,122 +63062,43 @@
         {
           "type": "timestamp with time zone",
           "primary": false,
-          "name": "requestedAt",
-          "tableName": "legacy_claim",
+          "name": "addedAt",
+          "tableName": "smart_album_asset",
           "nullable": false,
           "isArray": false,
           "default": "now()",
           "synchronize": true
         },
         {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "releaseAt",
-          "tableName": "legacy_claim",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
           "type": "text",
           "primary": false,
-          "name": "outcome",
-          "tableName": "legacy_claim",
+          "name": "matchReason",
+          "tableName": "smart_album_asset",
           "nullable": false,
-          "isArray": false,
-          "default": "'waiting'::text",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "notifiedAt",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "decidedAt",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "partnerStartedAt",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "bytea",
-          "primary": false,
-          "name": "lockedKeyWrap",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "lockedKeyWrapOwnerKey",
-          "tableName": "legacy_claim",
-          "nullable": true,
           "isArray": false,
           "synchronize": true
         }
       ],
       "indexes": [
         {
-          "name": "legacy_claim_ownerId_idx",
-          "definition": "CREATE INDEX \"legacy_claim_ownerId_idx\" ON public.legacy_claim USING btree (\"ownerId\")",
-          "tableName": "legacy_claim",
+          "name": "smart_album_asset_assetId_idx",
+          "definition": "CREATE INDEX \"smart_album_asset_assetId_idx\" ON public.smart_album_asset USING btree (\"assetId\")",
+          "tableName": "smart_album_asset",
           "columnNames": [
-            "ownerId"
+            "assetId"
           ],
           "using": "btree",
           "unique": false,
           "synchronize": true
         },
         {
-          "name": "legacy_claim_ownerId_waiting_key",
-          "definition": "CREATE UNIQUE INDEX \"legacy_claim_ownerId_waiting_key\" ON public.legacy_claim USING btree (\"ownerId\") WHERE (outcome = 'waiting'::text)",
-          "tableName": "legacy_claim",
+          "name": "smart_album_asset_smartAlbumId_idx",
+          "definition": "CREATE INDEX \"smart_album_asset_smartAlbumId_idx\" ON public.smart_album_asset USING btree (\"smartAlbumId\")",
+          "tableName": "smart_album_asset",
           "columnNames": [
-            "ownerId"
+            "smartAlbumId"
           ],
           "using": "btree",
-          "where": "(outcome = 'waiting'::text)",
-          "unique": true,
-          "synchronize": true
-        },
-        {
-          "name": "legacy_claim_contactId_idx",
-          "definition": "CREATE INDEX \"legacy_claim_contactId_idx\" ON public.legacy_claim USING btree (\"contactId\")",
-          "tableName": "legacy_claim",
-          "columnNames": [
-            "contactId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "legacy_claim_waiting_idx",
-          "definition": "CREATE INDEX legacy_claim_waiting_idx ON public.legacy_claim USING btree (\"releaseAt\") WHERE (outcome = 'waiting'::text)",
-          "tableName": "legacy_claim",
-          "columnNames": [
-            "releaseAt"
-          ],
-          "using": "btree",
-          "where": "(outcome = 'waiting'::text)",
           "unique": false,
           "synchronize": true
         }
@@ -63415,53 +63106,54 @@
       "triggers": [],
       "constraints": [
         {
-          "type": "check",
-          "name": "legacy_claim_outcome_check",
-          "definition": "CHECK ((outcome = ANY (ARRAY['waiting'::text, 'refused'::text, 'released'::text, 'cancelled'::text])))",
-          "tableName": "legacy_claim",
-          "expression": "((outcome = ANY (ARRAY['waiting'::text, 'refused'::text, 'released'::text, 'cancelled'::text])))",
-          "synchronize": true
-        },
-        {
           "type": "primary-key",
-          "name": "legacy_claim_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "legacy_claim",
+          "name": "smart_album_asset_pkey",
+          "definition": "PRIMARY KEY (\"smartAlbumId\", \"assetId\")",
+          "tableName": "smart_album_asset",
           "columnNames": [
-            "id"
+            "smartAlbumId",
+            "assetId"
           ],
           "synchronize": true
         },
         {
           "type": "foreign-key",
-          "name": "legacy_claim_ownerId_fkey",
-          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "legacy_claim",
+          "name": "smart_album_asset_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON DELETE CASCADE",
+          "tableName": "smart_album_asset",
           "columnNames": [
-            "ownerId"
+            "assetId"
           ],
-          "referenceTableName": "user",
+          "referenceTableName": "asset",
           "referenceColumnNames": [
             "id"
           ],
-          "onUpdate": "CASCADE",
+          "onUpdate": "NO ACTION",
           "onDelete": "CASCADE",
           "synchronize": true
         },
         {
           "type": "foreign-key",
-          "name": "legacy_claim_contactId_fkey",
-          "definition": "FOREIGN KEY (\"contactId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "legacy_claim",
+          "name": "smart_album_asset_smartAlbumId_fkey",
+          "definition": "FOREIGN KEY (\"smartAlbumId\") REFERENCES smart_album(id) ON DELETE CASCADE",
+          "tableName": "smart_album_asset",
           "columnNames": [
-            "contactId"
+            "smartAlbumId"
           ],
-          "referenceTableName": "user",
+          "referenceTableName": "smart_album",
           "referenceColumnNames": [
             "id"
           ],
-          "onUpdate": "CASCADE",
+          "onUpdate": "NO ACTION",
           "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "smart_album_asset_matchReason_check",
+          "definition": "CHECK ((\"matchReason\" = ANY (ARRAY['tag'::text, 'clip'::text, 'both'::text, 'person'::text])))",
+          "tableName": "smart_album_asset",
+          "expression": "((\"matchReason\" = ANY (ARRAY['tag'::text, 'clip'::text, 'both'::text, 'person'::text])))",
           "synchronize": true
         }
       ],

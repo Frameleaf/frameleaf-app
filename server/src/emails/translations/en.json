@@ -162,5 +162,7 @@
   "legacy_released_title": "You now have access",
   "legacy_released_body": "The waiting period ended, so {ownerName}'s library is now shared with you. Their photos and videos are copied to your library as a partner's.",
   "legacy_review_button": "Review the request",
-  "legacy_open_button": "Open Frameleaf"
+  "legacy_open_button": "Open Frameleaf",
+  "person_share_album_name": "Photos of {name}",
+  "person_share_album_name_unnamed": "Shared photos"
 }
