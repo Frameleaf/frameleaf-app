@@ -15,13 +15,17 @@
   import type { PluginTemplateResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
+    mdiAccountOffOutline,
     mdiBriefcaseVariantOutline,
     mdiCameraFrontVariant,
     mdiCellphoneScreenshot,
+    mdiCopyright,
     mdiDownloadOutline,
+    mdiFileImageOutline,
     mdiHomeOutline,
     mdiImageMultipleOutline,
     mdiImageSizeSelectSmall,
+    mdiLayersOutline,
     mdiMagnify,
     mdiMapClockOutline,
     mdiMapMarkerRadiusOutline,
@@ -30,11 +34,15 @@
     mdiPanorama,
     mdiPlaySpeed,
     mdiQuadcopter,
+    mdiRing,
     mdiRobotOutline,
     mdiStarOutline,
+    mdiTagRemoveOutline,
+    mdiTextRecognition,
     mdiTimerOutline,
     mdiVideo4kBox,
     mdiWallpaper,
+    mdiWeatherNight,
     mdiWebhook,
   } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -53,13 +61,17 @@
 
   /** The icons the shipped templates name (their `icon` is an @mdi/js export name); any other gets the automation icon. */
   const ICONS: Record<string, string> = {
+    mdiAccountOffOutline,
     mdiBriefcaseVariantOutline,
     mdiCameraFrontVariant,
     mdiCellphoneScreenshot,
+    mdiCopyright,
     mdiDownloadOutline,
+    mdiFileImageOutline,
     mdiHomeOutline,
     mdiImageMultipleOutline,
     mdiImageSizeSelectSmall,
+    mdiLayersOutline,
     mdiMapClockOutline,
     mdiMapMarkerRadiusOutline,
     mdiMessageImageOutline,
@@ -67,10 +79,14 @@
     mdiPanorama,
     mdiPlaySpeed,
     mdiQuadcopter,
+    mdiRing,
     mdiStarOutline,
+    mdiTagRemoveOutline,
+    mdiTextRecognition,
     mdiTimerOutline,
     mdiVideo4kBox,
     mdiWallpaper,
+    mdiWeatherNight,
     mdiWebhook,
   };
   const iconFor = (name: string | undefined) => (name && Object.hasOwn(ICONS, name) ? ICONS[name] : mdiRobotOutline);

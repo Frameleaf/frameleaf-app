@@ -175,7 +175,9 @@ describe('core plugin manifest', () => {
     it('says what it does, not only which photos', () => {
       const description = (template as Template & { description: string }).description;
       // a description that states only the condition reads "Taken with…", "Pictures…", "Video…"
-      expect(description).toMatch(/^(Adds|Archives|Marks|Sends|Every) /);
+      expect(description).toMatch(
+        /^(Adds|Archives|Marks|Sends|Every|Stacks|Moves|Writes|Takes|Tells|Shares|Emails|Notifies|Sets|Fixes|Applies|Exports|Backs|Tags) /,
+      );
       for (const step of template.steps) {
         const albumName = step.config?.albumName;
         if (typeof albumName === 'string' && albumName !== '') {
