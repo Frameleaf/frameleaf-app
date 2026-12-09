@@ -59,6 +59,9 @@
   const load = async () => {
     failed = false;
     const wanted = id;
+    if (group?.id !== wanted) {
+      group = undefined;
+    }
     try {
       const result = await getUserGroupAdmin({ id: wanted });
       if (wanted === id) {
@@ -71,7 +74,9 @@
     }
     try {
       const all = await getAllUserGroupsAdmin();
-      otherNames = all.filter((other) => other.id !== wanted).map(({ name }) => name);
+      if (wanted === id) {
+        otherNames = all.filter((other) => other.id !== wanted).map(({ name }) => name);
+      }
     } catch {
       // Rename still works; the server refuses nothing about names, so a clash is only a hint.
     }
