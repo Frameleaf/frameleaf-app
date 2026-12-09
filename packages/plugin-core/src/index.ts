@@ -357,6 +357,50 @@ const methods = wrapper<Manifest>({
     changes: { asset: { visibility: config.visibility as AssetVisibility } },
   }),
 
+  // FL-1971: library basics
+  assetRemoveFromAlbums: ({ config, data, functions }) => {
+    for (const albumId of config.albumIds) {
+      functions.removeAssetsFromAlbum(albumId, [data.asset.id]);
+    }
+    return {};
+  },
+
+  assetRemoveTags: ({ config, data, functions }) => {
+    const has = new Set(data.asset.tags.map((tag) => tag.id));
+    for (const tagId of config.tags) {
+      if (has.has(tagId)) {
+        functions.removeTagFromAssets(tagId, [data.asset.id]);
+      }
+    }
+    return {};
+  },
+
+  assetSetRating: ({ config, data }) => {
+    const rating = Math.min(5, Math.max(0, Math.round(config.rating)));
+    return data.asset.exifInfo?.rating === rating ? {} : { changes: { asset: { exifInfo: { rating } } } };
+  },
+
+  assetSetDescription: ({ config, data }) => {
+    const current = data.asset.exifInfo?.description ?? '';
+    const description =
+      config.mode === 'append' && current
+        ? `${current}${current.endsWith('\n') ? '' : '\n'}${config.description}`
+        : config.description;
+    return description === current ? {} : { changes: { asset: { exifInfo: { description } } } };
+  },
+
+  assetStack: ({ config, data, functions }) => {
+    functions.stackSimilar({ assetId: data.asset.id, match: config.match, seconds: config.seconds });
+    return {};
+  },
+
+  assetTrash: ({ data, functions }) => {
+    if (!data.asset.deletedAt) {
+      functions.trashAssets([data.asset.id]);
+    }
+    return {};
+  },
+
   webhook: ({ config, data, functions, type, trigger }) => {
     const headers: Record<string, string> = {};
 
@@ -397,6 +441,12 @@ const {
   assetTypeFilter,
   assetVisibility,
   webhook,
+  assetRemoveFromAlbums,
+  assetRemoveTags,
+  assetSetRating,
+  assetSetDescription,
+  assetStack,
+  assetTrash,
 
   // should be empty. ensures that every field is destructured
   ...rest
@@ -417,6 +467,12 @@ export {
   assetTypeFilter,
   assetVisibility,
   webhook,
+  assetRemoveFromAlbums,
+  assetRemoveTags,
+  assetSetRating,
+  assetSetDescription,
+  assetStack,
+  assetTrash,
 };
 
 'All methods must be destructured and exported' satisfies string & typeof rest;

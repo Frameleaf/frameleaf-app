@@ -176,9 +176,10 @@ export function automationSummary(
   return `${clauses.join(', ')}.`;
 }
 
-const LIBRARY_CHANGING_ACTIONS = new Set(['assetLock', 'assetVisibility', 'assetArchive']);
+// FL-1971: moving to the Trash is a big change too (it is never a permanent delete)
+const LIBRARY_CHANGING_ACTIONS = new Set(['assetLock', 'assetVisibility', 'assetArchive', 'assetTrash']);
 
-/** Whether a step that is on hides, locks or archives photos; running it on the library changes them. */
+/** Whether a step that is on hides, locks, archives or trashes photos; running it on the library changes them. */
 export function changesLibraryPhotos(draft: WorkflowDraft, methods: PluginMethodResponseDto[]): boolean {
   return automationParts(draft, methods).actions.some(
     ({ step }) => step.enabled && LIBRARY_CHANGING_ACTIONS.has(findMethod(methods, step.method)?.name ?? ''),
