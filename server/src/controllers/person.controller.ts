@@ -52,6 +52,7 @@ import {
   PersonRelationshipsResponseDto,
   PersonResponseDto,
   PersonSearchDto,
+  PersonShareResponseDto,
   PersonSplitVerdictCreateDto,
   PersonSplitVerdictDeleteDto,
   PersonSplitVerdictResponseDto,
@@ -66,6 +67,7 @@ import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
 import { PersonCategoryService } from 'src/services/person-category.service.js';
+import { PersonLinkService } from 'src/services/person-link.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { sendFile } from 'src/utils/file.js';
@@ -80,6 +82,7 @@ export class PersonController {
     private logger: LoggingRepository,
     private categoryService: PersonCategoryService,
     private relationshipService: PersonRelationshipService,
+    private linkService: PersonLinkService,
   ) {
     this.logger.setContext(PersonController.name);
   }
@@ -422,6 +425,49 @@ export class PersonController {
     @Body() dto: PersonCategoriesSetDto,
   ): Promise<PersonCategoriesResponseDto> {
     return this.categoryService.setPersonCategories(auth, id, dto);
+  }
+
+  @Get(':id/share')
+  @Authenticated({ permission: Permission.PersonRead })
+  @Endpoint({
+    summary: "Get sharing of a person's photos",
+    description:
+      "Whether one of the caller's own people has their photos shared with the account they are linked to, the " +
+      'album that holds them, and how many photos and videos are shared or would be. Locked items and items the ' +
+      "caller's Locked rules hide are never counted or shared.",
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  getPersonShare(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<PersonShareResponseDto> {
+    return this.linkService.getShare(auth, id);
+  }
+
+  @Post(':id/share')
+  @Authenticated({ permission: Permission.PersonUpdate })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Share photos of a person with them',
+    description:
+      "Share the photos and videos of one of the caller's people with the account the person is linked to, as a " +
+      'viewer, in an album the caller owns. New photos of the person are added as they are recognised. Locked items ' +
+      "and items the caller's Locked rules hide never are. Answers 400 when the person is not linked, or is the caller.",
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  createPersonShare(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<PersonShareResponseDto> {
+    return this.linkService.createShare(auth, id);
+  }
+
+  @Delete(':id/share')
+  @Authenticated({ permission: Permission.PersonUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Stop sharing photos of a person',
+    description:
+      "Stop sharing the photos of one of the caller's people with the account they are linked to. The shared album " +
+      'is removed; the photos stay in the library.',
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  deletePersonShare(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
+    return this.linkService.deleteShare(auth, id);
   }
 
   @Get(':id/relationships')

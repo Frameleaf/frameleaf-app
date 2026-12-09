@@ -342,6 +342,24 @@ describe(PartnerPeopleService.name, () => {
       expect(mocks.partnerOrigin.createPersonCopy).not.toHaveBeenCalled();
     });
 
+    it('merges into the person both owners linked to the same account, before comparing faces (FL-856)', async () => {
+      const alexId = newUuid();
+      people.set(`${A}/${PG_A}`, person(A, PG_A, { name: 'Emma', linkedUserId: alexId }));
+      people.set(`${B}/${PG_B}`, person(B, PG_B, { name: 'Em' }));
+      mocks.person.getLinkedPersonGroupId.mockImplementation((ownerId, userId) =>
+        Promise.resolve(ownerId === B && userId === alexId ? PG_B : undefined),
+      );
+
+      await sut.copyFaces(copyInput);
+
+      expect(mocks.search.searchFaces).not.toHaveBeenCalled();
+      expect(links).toEqual([expect.objectContaining({ ownerId: B, personGroupId: PG_B, kind: 'merged' })]);
+      expect(mocks.person.recordFaceCorrections).toHaveBeenCalledWith([
+        expect.objectContaining({ action: 'partner-merge', fromPersonId: PG_A, toPersonId: PG_B }),
+      ]);
+      expect(mocks.partnerOrigin.createPersonCopy).not.toHaveBeenCalled();
+    });
+
     it("never merges into another account's person in the same recognition group", async () => {
       const otherPg = newUuid();
       mocks.search.searchFaces.mockResolvedValue([{ id: newUuid(), personGroupId: otherPg, distance: 0.1 }]);
