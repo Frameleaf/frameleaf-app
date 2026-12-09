@@ -919,7 +919,9 @@
       "categories": ["people", "sharing"],
       "source": {
         "filter": {
-          "isScreenshot": { "eq": false }
+          "isScreenshot": {
+            "eq": false
+          }
         }
       },
       "blanks": [
@@ -1167,6 +1169,132 @@
       ],
       "icon": "mdiTruckDeliveryOutline",
       "categories": ["work"]
+    },
+    {
+      "name": "timezone",
+      "title": "Fix camera clock on trips",
+      "description": "Moves the time of new photos from a camera you choose, for a camera still set to home time",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetShiftTime",
+          "config": {
+            "hours": 1,
+            "minutes": 0
+          }
+        }
+      ],
+      "icon": "mdiClockEditOutline",
+      "categories": ["travel"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "camera",
+          "kind": "text",
+          "label": "Camera model, for example X-T5",
+          "path": "source.filter.model.like"
+        }
+      ]
+    },
+    {
+      "name": "public-share",
+      "title": "Share publicly without location",
+      "description": "Takes the location off photos you tag for sharing in public",
+      "trigger": "AssetTagged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetSetLocation",
+          "config": {
+            "place": "none",
+            "placeIds": []
+          }
+        }
+      ],
+      "icon": "mdiMapMarkerOffOutline",
+      "categories": ["sharing", "safety"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag means public",
+          "path": "source.filter.tagIds.any"
+        }
+      ]
+    },
+    {
+      "name": "raw-preset",
+      "title": "Develop new photos from my camera",
+      "description": "Applies an editing preset you choose to new photos from a camera you choose",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetApplyPreset",
+          "config": {
+            "presetIds": []
+          }
+        }
+      ],
+      "icon": "mdiCameraIris",
+      "categories": ["work"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "camera",
+          "kind": "text",
+          "label": "Camera model, for example X-T5",
+          "path": "source.filter.model.like"
+        },
+        {
+          "key": "preset",
+          "kind": "preset",
+          "label": "Which preset",
+          "path": "steps.0.config.presetIds"
+        }
+      ]
+    },
+    {
+      "name": "board-inspo",
+      "title": "Inspiration to my Board",
+      "description": "Adds photos you tag as inspiration to a Board you choose",
+      "trigger": "AssetTagged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToBoards",
+          "config": {
+            "boardIds": []
+          }
+        }
+      ],
+      "icon": "mdiViewDashboardOutline",
+      "categories": ["work"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag means inspiration",
+          "path": "source.filter.tagIds.any"
+        },
+        {
+          "key": "board",
+          "kind": "board",
+          "label": "Which Board",
+          "path": "steps.0.config.boardIds"
+        }
+      ]
     }
   ],
   "methods": [
@@ -1870,6 +1998,122 @@
           }
         },
         "required": ["subject"]
+      }
+    },
+    {
+      "name": "assetSetLocation",
+      "title": "Set location",
+      "description": "Sets the location to a place you named, or takes the location off",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "place": {
+            "title": "Location",
+            "description": "Where to set it",
+            "type": "string",
+            "enum": ["place", "none"],
+            "enumTitles": ["A place you named", "No location"],
+            "default": "place"
+          },
+          "placeIds": {
+            "title": "Place",
+            "description": "One of the places you named in Settings",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "PlaceId"
+            },
+            "maxItems": 1
+          }
+        },
+        "required": ["place"]
+      }
+    },
+    {
+      "name": "assetShiftTime",
+      "title": "Fix date and time",
+      "description": "Moves the date and time by the hours and minutes you choose, for a camera clock that was wrong",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "hours": {
+            "title": "Hours",
+            "description": "Hours to move it by; below zero moves it earlier",
+            "type": "integer",
+            "minimum": -48,
+            "maximum": 48,
+            "default": 1
+          },
+          "minutes": {
+            "title": "Minutes",
+            "description": "Minutes to move it by; below zero moves it earlier",
+            "type": "integer",
+            "minimum": -59,
+            "maximum": 59,
+            "default": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "assetApplyPreset",
+      "title": "Apply editing preset",
+      "description": "Applies one of your editing presets on top of the photo’s current edit. Videos are left as they are",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "presetIds": {
+            "title": "Preset",
+            "description": "One of the presets you saved in the editor",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "PresetId"
+            },
+            "maxItems": 1
+          }
+        },
+        "required": ["presetIds"]
+      }
+    },
+    {
+      "name": "assetAddToBoards",
+      "title": "Add to Board",
+      "description": "Adds the photo or video to Boards you choose",
+      "types": ["AssetV1"],
+      "hostFunctions": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "boardIds": {
+            "title": "Boards",
+            "description": "The Boards to add it to",
+            "type": "string",
+            "array": true,
+            "uiHint": {
+              "type": "BoardId"
+            }
+          }
+        },
+        "required": ["boardIds"]
+      }
+    },
+    {
+      "name": "backUpToCloud",
+      "title": "Back up to Cloud now",
+      "description": "Starts a Cloud Backup run straight away instead of waiting for the next one. For administrators with Cloud Backup",
+      "types": ["AssetV1", "EventV1"],
+      "hostFunctions": true,
+      "uiHints": ["NeedsCloudBackup"],
+      "schema": {
+        "type": "object",
+        "properties": {}
       }
     }
   ]

@@ -200449,13 +200449,21 @@
               "$ref": "#/components/schemas/WorkflowTriggerResponseDto"
             },
             "type": "array"
+          },
+          "unavailableMethods": {
+            "description": "FL-1973: method keys this account cannot use, for a product it does not have (such as Cloud Backup); leave them out of the editor",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "eventTriggers",
           "otherTemplates",
           "templates",
-          "triggers"
+          "triggers",
+          "unavailableMethods"
         ],
         "type": "object"
       },

@@ -6,7 +6,7 @@ import {
   WorkflowResponse,
   WorkflowTrigger,
 } from '@frameleaf/plugin-sdk';
-import { HttpException, Inject, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, Inject, UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -30,12 +30,16 @@ import {
   WorkflowRunErrorCode,
   WorkflowType,
 } from 'src/enum.js';
+import { PhotoToolsRepository } from 'src/repositories/photo-tools.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
+import { AssetDevelopService } from 'src/services/asset-develop.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { CloudBackupService } from 'src/services/cloud-backup.service.js';
 import { ItemShareService } from 'src/services/item-share.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { NotificationService } from 'src/services/notification.service.js';
+import { normalizePresetSettings } from 'src/services/photo-tools.service.js';
 import { StackService } from 'src/services/stack.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
@@ -149,6 +153,13 @@ export class WorkflowExecutionService extends BaseService {
   /** FL-1347: for the AssetService this builds by hand, as Nest gives one to its own (FL-721, see `BaseService.create`). */
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
+  /** FL-1973: Apply editing preset and Back up to Cloud now use these, which are not built from BaseService. */
+  @Inject(AssetDevelopService)
+  private assetDevelop!: AssetDevelopService;
+  @Inject(CloudBackupService)
+  private cloudBackup!: CloudBackupService;
+  @Inject(PhotoToolsRepository)
+  private photoTools!: PhotoToolsRepository;
   private jwtSecret!: string;
   private enabledByTrigger = new Map<string, { until: number; byOwner: Promise<Map<string, SearchedWorkflow[]>> }>();
 
@@ -531,6 +542,59 @@ export class WorkflowExecutionService extends BaseService {
       notificationService.sendAutomationMessage(authDto, { ...dto, channel: 'email' }),
     );
 
+    // FL-1973: fixes and products
+    const setAssetLocation = this.wrap<[dto: { assetIds: string[]; placeId: string | null }]>(
+      async (authDto, ctx, [dto]) => {
+        let coordinates = { latitude: null as number | null, longitude: null as number | null };
+        if (dto.placeId) {
+          const place = (await this.mapRepository.getUserPlaces(authDto.user.id)).find(({ id }) => id === dto.placeId);
+          if (!place) {
+            throw new BadRequestException('The place this automation sets was deleted. Choose another place.');
+          }
+          coordinates = { latitude: place.latitude, longitude: place.longitude };
+        }
+        await assetService.updateAll(authDto, { ids: dto.assetIds, ...coordinates });
+        return {};
+      },
+    );
+    // each photo moves from the time it was read at, so a step run twice for the same change moves it once
+    const shiftAssetTime = this.wrap<[dto: { items: { id: string; from: string }[]; minutes: number }]>(
+      async (authDto, ctx, [dto]) => {
+        await assetService.shiftDateTimeOriginalFrom(
+          authDto,
+          dto.items.map(({ id, from }) => ({ id, from: new Date(from) })),
+          dto.minutes,
+        );
+        return {};
+      },
+    );
+    // the preset's settings go on top of the photo's current edit, so its crop and other fixes stay
+    const applyPreset = this.wrap<[dto: { assetId: string; presetId: string }]>(async (authDto, ctx, [dto]) => {
+      const preset = await this.photoTools.getPreset(authDto.user.id, dto.presetId);
+      if (!preset) {
+        throw new BadRequestException('The preset this automation applies was deleted. Choose another preset.');
+      }
+      // ponytail: a preset's darktable-only settings (`native`) are not applied here; the shared sliders are
+      const settings = normalizePresetSettings(preset.settings as never);
+      delete settings.native;
+      const current = await this.assetDevelopRepository.getCurrent(dto.assetId);
+      await this.assetDevelop.save(authDto, dto.assetId, {
+        recipe: { version: 1, ...settings } as never,
+        sourceRevisionId: current?.id,
+        label: preset.name,
+        render: true,
+      });
+      return {};
+    });
+    // one run backs up everything new; a run already waiting or running is the answer
+    const backUpToCloud = this.wrap<[]>(async (authDto) => {
+      if (!authDto.user.isAdmin) {
+        throw new ForbiddenException('Only an administrator can start a Cloud Backup.');
+      }
+      await this.cloudBackup.startRun(authDto);
+      return {};
+    });
+
     const functions = {
       searchAlbums,
       createAlbum,
@@ -546,6 +610,10 @@ export class WorkflowExecutionService extends BaseService {
       shareAssets,
       notifyOwner,
       emailOwner,
+      setAssetLocation,
+      shiftAssetTime,
+      applyPreset,
+      backUpToCloud,
     };
 
     const stubs: typeof functions = Object.fromEntries(

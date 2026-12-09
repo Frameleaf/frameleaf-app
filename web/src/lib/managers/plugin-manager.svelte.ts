@@ -116,6 +116,7 @@ class PluginManager {
           templates: templates.map((entry) => ({ ...entry, trigger: WorkflowTrigger[entry.trigger] })),
           eventTriggers: [],
           otherTemplates: [],
+          unavailableMethods: [],
         };
       }),
     ]);
@@ -123,7 +124,9 @@ class PluginManager {
       return;
     }
 
-    this.#methods = methods;
+    // FL-1973: an action for a product this account does not have (such as Cloud Backup) is never offered
+    const unavailable = new Set(discovery.unavailableMethods);
+    this.#methods = methods.filter((method) => !unavailable.has(method.key));
     for (const method of this.#methods) {
       this.#methodMap.set(method.key, method);
     }

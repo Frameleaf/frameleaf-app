@@ -47,6 +47,8 @@ export type WorkflowParameterSchema = {
   required?: string[];
   properties?: Record<string, WorkflowParameterSchema>;
   uiHint?: { type?: string; order?: number };
+  /** FL-1973: most items a list holds; 1 for a single choice such as one preset. */
+  maxItems?: number;
 };
 
 export type WorkflowDraftStep = {

@@ -24320,6 +24320,8 @@ export type WorkflowDiscoveryResponseDto = {
     otherTemplates: PluginOtherTemplateResponseDto[];
     templates: PluginTemplateResponseDto[];
     triggers: WorkflowTriggerResponseDto[];
+    /** FL-1973: method keys this account cannot use, for a product it does not have (such as Cloud Backup); leave them out of the editor */
+    unavailableMethods: string[];
 };
 export type WorkflowPreviewDto = {
     /** Workflow description */

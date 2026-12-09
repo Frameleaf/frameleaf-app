@@ -257,10 +257,14 @@ describe(WorkflowExecutionService.name, () => {
     // Official plugins only import from the official set, so the superset preserves the ABI.
     // FL-1971 onward: Frameleaf's own host functions for the automation actions, also a superset
     const frameleafActions = [
+      'applyPreset',
+      'backUpToCloud',
       'emailOwner',
       'notifyOwner',
       'removeAssetsFromAlbum',
       'removeTagFromAssets',
+      'setAssetLocation',
+      'shiftAssetTime',
       'shareAssets',
       'stackSimilar',
       'trashAssets',

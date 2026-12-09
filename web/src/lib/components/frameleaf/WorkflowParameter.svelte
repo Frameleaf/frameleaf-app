@@ -218,24 +218,30 @@
         </span>
       {/each}
     </div>
-    <div class="wd-field">
-      <Picker
-        label={$t(
-          {
-            TagId: 'frameleaf_workflows.find_tag',
-            AlbumId: 'frameleaf_workflows.find_album',
-            UserId: 'frameleaf_workflows.find_person',
-            SpaceId: 'frameleaf_workflows.find_space',
-          }[referenceKind] as Translations,
-        )}
-        placeholder={$t('frameleaf_workflows.choose_to_add')}
-        options={matches.filter((item) => !entries.includes(item.value))}
-        bind:selectedOption={picked}
-        {disabled}
-        onSearch={searchReferences}
-        onSelect={addReference}
-      />
-    </div>
+    <!-- FL-1973: a single choice (one preset, one place) is changed by removing it first -->
+    {#if !schema.maxItems || entries.length < schema.maxItems}
+      <div class="wd-field">
+        <Picker
+          label={$t(
+            {
+              TagId: 'frameleaf_workflows.find_tag',
+              AlbumId: 'frameleaf_workflows.find_album',
+              UserId: 'frameleaf_workflows.find_person',
+              SpaceId: 'frameleaf_workflows.find_space',
+              PlaceId: 'frameleaf_workflows.find_place',
+              PresetId: 'frameleaf_workflows.find_preset',
+              BoardId: 'frameleaf_workflows.find_board',
+            }[referenceKind] as Translations,
+          )}
+          placeholder={$t('frameleaf_workflows.choose_to_add')}
+          options={matches.filter((item) => !entries.includes(item.value))}
+          bind:selectedOption={picked}
+          {disabled}
+          onSearch={searchReferences}
+          onSelect={addReference}
+        />
+      </div>
+    {/if}
     <details>
       <summary>{$t('frameleaf_workflows.advanced_identifiers')}</summary>
       <textarea
