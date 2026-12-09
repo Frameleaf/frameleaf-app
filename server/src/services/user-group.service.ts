@@ -175,10 +175,11 @@ export class UserGroupService extends BaseService {
     }
     // an owner is not an album user row, so ask both: a removed member may since have been given the album
     const ids = new Set([albumId]);
+    const none = () => new Set<string>();
     const [shared, owned] = await Promise.all([
-      this.accessRepository.album.checkSharedAlbumAccess(userId, ids, AlbumUserRole.Viewer),
-      this.accessRepository.album.checkOwnerAccess(userId, ids),
-    ]).catch(() => [new Set<string>(), new Set<string>()]);
+      this.accessRepository.album.checkSharedAlbumAccess(userId, ids, AlbumUserRole.Viewer).catch(none),
+      this.accessRepository.album.checkOwnerAccess(userId, ids).catch(none),
+    ]);
     return shared.has(albumId) || owned.has(albumId);
   }
 

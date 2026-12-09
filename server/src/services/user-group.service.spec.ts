@@ -262,6 +262,26 @@ describe(UserGroupService.name, () => {
       expect(mocks.websocket.clientSend).not.toHaveBeenCalled();
     });
 
+    it('when the album cannot be read, keeps a restored membership even if the owner check fails', async () => {
+      const auth = AuthFactory.create();
+      const album = AlbumFactory.from().owner(auth.user).build();
+      const kept = newUuid();
+      mocks.access.album.checkOwnerAccess.mockImplementation((userId) =>
+        userId === auth.user.id
+          ? Promise.resolve(new Set([album.id]))
+          : Promise.reject(new Error('owner check failed')),
+      );
+      mocks.albumUser.isUserGroupMember.mockResolvedValue(true);
+      mocks.album.getById.mockRejectedValue(new Error('read failed'));
+      mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({ added: [], removed: [kept], changed: [] });
+      mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set([album.id]));
+
+      await sut.unshareAlbum(auth, group.id, album.id);
+
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AlbumUserRemove', expect.anything());
+      expect(mocks.websocket.clientSend).not.toHaveBeenCalled();
+    });
+
     it('when the album cannot be read, still says nothing of a removal a direct share has since undone', async () => {
       const auth = AuthFactory.create();
       const album = AlbumFactory.from().owner(auth.user).build();
