@@ -27,10 +27,11 @@ import { isLockedKeyUnavailable, withPlainCopy } from 'src/utils/locked-read.js'
 import { mimeTypes } from 'src/utils/mime-types.js';
 
 type Source = NonNullable<Awaited<ReturnType<AssetPaletteRepository['source']>>>;
-const representative = (source: Source) =>
+const representative = (source: Pick<Source, 'type' | 'originalFileName'>) =>
   source.type === AssetType.Video || source.originalFileName.toLowerCase().endsWith('.gif')
     ? ('frame' as const)
     : ('image' as const);
+const RESTORE_BATCH_SIZE = 200;
 
 @Injectable()
 export class AssetPaletteService {
@@ -85,7 +86,29 @@ export class AssetPaletteService {
 
   @OnEvent({ name: 'AssetRestoreAll', workers: [FrameleafWorker.Microservices] })
   async onRestore({ assetIds }: ArgOf<'AssetRestoreAll'>) {
-    for (const id of assetIds) await this.enqueue(id);
+    if (assetIds.length === 0) return;
+    const unique = [...new Set(assetIds)];
+    for (let offset = 0; offset < unique.length; offset += RESTORE_BATCH_SIZE) {
+      const batch = unique.slice(offset, offset + RESTORE_BATCH_SIZE);
+      const pending = await this.palettes.pendingForEnqueue(batch);
+      if (pending.length === 0) continue;
+      const published = await this.palettes.publishPendingBatch(
+        pending.map((item) => ({
+          id: item.id,
+          sourceRevision: item.sourceRevision,
+          ownerOnly: item.hasDevelop,
+          state: this.state(item, 'pending'),
+        })),
+      );
+      if (published.length > 0) {
+        await this.jobs.queueAll(
+          published.map(({ id, sourceRevision }) => ({
+            name: JobName.AssetPaletteExtract,
+            data: { id, sourceRevision },
+          })),
+        );
+      }
+    }
   }
 
   async get(auth: AuthDto, id: string): Promise<AssetPaletteDto> {
@@ -159,7 +182,10 @@ export class AssetPaletteService {
     }
   }
 
-  private state(source: Source, status: AssetPaletteDto['status']): AssetPaletteDto {
+  private state(
+    source: Pick<Source, 'sourceRevision' | 'type' | 'originalFileName'>,
+    status: AssetPaletteDto['status'],
+  ): AssetPaletteDto {
     return {
       version: 1,
       sourceRevision: source.sourceRevision,

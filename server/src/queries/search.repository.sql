@@ -484,6 +484,8 @@ where
 begin
 set
   local hnsw.ef_search = 100
+set
+  local hnsw.iterative_scan = relaxed_order
 with
   "cte" as (
     select

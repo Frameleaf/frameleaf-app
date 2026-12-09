@@ -127,17 +127,7 @@ where
             asset as hidden_content_asset
           where
             hidden_content_asset.id = "tag_asset"."assetId"
-            and (
-              exists (
-                select
-                  1
-                from
-                  public.asset as nsfw_asset
-                where
-                  nsfw_asset.id = "hidden_content_asset"."id"
-                  and nsfw_asset.is_nsfw = true
-              )
-            )
+            and ("hidden_content_asset"."is_nsfw" is true)
         )
         and not exists (
           select

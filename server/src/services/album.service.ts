@@ -122,6 +122,7 @@ const summaryRefreshRunning = new Set<string>();
 const summaryChangesRead = new Map<string, number>();
 let summarySweepAt = 0;
 const SUMMARY_REFRESH_INTERVAL_MS = 15_000;
+const SUMMARY_REFRESH_MAX_ENTRIES = 1000;
 /** Albums recomputed per query. Small enough that no single read of a large library is slow. */
 const SUMMARY_REFRESH_CHUNK = 200;
 /** Recomputed even with no change seen, for hiding rules that change no item. */
@@ -229,6 +230,13 @@ export class AlbumService extends BaseService {
     if (summaryRefreshRunning.has(viewerKey) || (stored.size === albumIds.length && recentlyRefreshed)) {
       return;
     }
+    if (summaryRefreshAt.size >= SUMMARY_REFRESH_MAX_ENTRIES && !summaryRefreshAt.has(viewerKey)) {
+      const oldest = summaryRefreshAt.keys().next().value;
+      if (oldest !== undefined) {
+        summaryRefreshAt.delete(oldest);
+      }
+    }
+    summaryRefreshAt.delete(viewerKey);
     summaryRefreshAt.set(viewerKey, now);
     summaryRefreshRunning.add(viewerKey);
     const refresh = async () => {
@@ -301,21 +309,7 @@ export class AlbumService extends BaseService {
   }
 
   async getStatistics(auth: AuthDto): Promise<AlbumStatisticsResponseDto> {
-    const [owned, shared, notShared] = await Promise.all([
-      this.albumRepository.getAll(auth.user.id, { isOwned: true, libraryScope: LibraryScope.Personal }),
-      this.albumRepository.getAll(auth.user.id, { isShared: true, libraryScope: LibraryScope.Personal }),
-      this.albumRepository.getAll(auth.user.id, {
-        isOwned: true,
-        isShared: false,
-        libraryScope: LibraryScope.Personal,
-      }),
-    ]);
-
-    return {
-      owned: owned.length,
-      shared: shared.length,
-      notShared: notShared.length,
-    };
+    return this.albumRepository.getStatistics(auth.user.id, { libraryScope: LibraryScope.Personal });
   }
 
   /** The add-to-album picker's Recent group. Counts only items this session may see. */

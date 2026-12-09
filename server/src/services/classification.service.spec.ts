@@ -68,6 +68,16 @@ describe(ClassificationService.name, () => {
     mocks.classification.apply.mockResolvedValue({ ...emptyOutcome });
     mocks.classification.findMatches.mockResolvedValue([]);
     mocks.classification.markApplied.mockResolvedValue(new Date());
+    mocks.classification.hasEnabledRules.mockResolvedValue(true);
+  });
+
+  it('skips asset lookup on palette publication when no classification rules are enabled', async () => {
+    mocks.classification.hasEnabledRules.mockResolvedValue(false);
+    await sut.onPalettePublished({
+      job: { name: JobName.AssetPaletteExtract, data: { id: 'asset', sourceRevision: 'rev' } },
+      response: JobStatus.Success,
+    });
+    expect(mocks.asset.getById).not.toHaveBeenCalled();
   });
 
   it('reevaluates color rules after accepted palette publication', async () => {

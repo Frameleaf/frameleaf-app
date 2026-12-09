@@ -3508,7 +3508,7 @@ export class AssetRepository {
         const ranked = new Map(stale.map(({ timeBucket }) => [timeBucket, next.get(timeBucket)!]));
         // A summary that could not be stored is only ranked again after the next start; the request never fails.
         await this.storeTimelineSummary(storedKey, auth.user.id, ranked, next.keys().toArray()).catch(() => {});
-        this.timelineSummaryTouchedAt.set(storedKey, Date.now());
+        this.recordTimelineSummaryTouch(storedKey, Date.now());
       } else if (storedKey) {
         await this.touchTimelineSummary(storedKey, !inMemory).catch(() => {});
       }
@@ -3635,6 +3635,17 @@ export class AssetRepository {
         )
       : undefined;
   }
+  private recordTimelineSummaryTouch(key: string, now: number) {
+    if (this.timelineSummaryTouchedAt.size >= 2000 && !this.timelineSummaryTouchedAt.has(key)) {
+      const oldest = this.timelineSummaryTouchedAt.keys().next().value;
+      if (oldest !== undefined) {
+        this.timelineSummaryTouchedAt.delete(oldest);
+      }
+    }
+    this.timelineSummaryTouchedAt.delete(key);
+    this.timelineSummaryTouchedAt.set(key, now);
+  }
+
   /**
    * FL-1792: marks a stored summary used, so the per-person cap drops the ones nobody reads. Served from
    * memory it does so at most hourly; read back after a start it always does.
@@ -3644,7 +3655,7 @@ export class AssetRepository {
     if (!readFromStore && now - (this.timelineSummaryTouchedAt.get(key) ?? 0) < TIMELINE_SUMMARY_TOUCH_MS) {
       return;
     }
-    this.timelineSummaryTouchedAt.set(key, now);
+    this.recordTimelineSummaryTouch(key, now);
     await this.db
       .updateTable('timeline_summary')
       .set({ usedAt: new Date(now) })

@@ -126,9 +126,18 @@ export class RunningJobService {
     } catch {
       this.logger.warn('Unable to read which queues are paused for the running-jobs summary');
     }
+    let activeNames = names;
+    if (paused) {
+      try {
+        const unfinished = await this.jobRepository.getQueuesWithUnfinishedWork(names);
+        activeNames = names.filter((name) => unfinished.has(name));
+      } catch {
+        this.logger.warn('Unable to read which queues have unfinished work for the running-jobs summary');
+      }
+    }
     const runs: (QueueRunDto | null)[] = [];
-    for (let offset = 0; offset < names.length; offset += QUEUE_READ_BATCH) {
-      const batch = names.slice(offset, offset + QUEUE_READ_BATCH);
+    for (let offset = 0; offset < activeNames.length; offset += QUEUE_READ_BATCH) {
+      const batch = activeNames.slice(offset, offset + QUEUE_READ_BATCH);
       runs.push(...(await Promise.all(batch.map((name) => this.getQueueRun(name, paused, holds)))));
     }
 

@@ -1910,6 +1910,16 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
     ).toEqual([]);
   });
 
+  it('skips getAssetIdForFace on FacialRecognition JobSuccess when no AssetChanged workflows are enabled', async () => {
+    const { sut, mocks } = setup();
+    mocks.workflow.search.mockResolvedValue([]);
+    await sut.onWorkflowEnrichment({
+      job: { name: JobName.FacialRecognition, data: { id: 'face-1' } },
+      response: JobStatus.Success,
+    } as never);
+    expect(mocks.workflow.getAssetIdForFace).not.toHaveBeenCalled();
+  });
+
   it('does not run a "looks like" automation when the photo is added before it has been looked at', async () => {
     const { looksLike, extracted, plain, runsOf, added } = setup();
 

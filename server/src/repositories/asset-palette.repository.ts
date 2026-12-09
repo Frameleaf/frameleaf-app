@@ -124,6 +124,100 @@ export class AssetPaletteRepository {
     return db.isTransaction ? write(db) : db.transaction().execute(write);
   }
 
+  async pendingForEnqueue(ids: string[]): Promise<
+    Array<{
+      id: string;
+      sourceRevision: string;
+      type: AssetType;
+      originalFileName: string;
+      hasDevelop: boolean;
+    }>
+  > {
+    if (ids.length === 0) return [];
+    const revision = assetPaletteRevision();
+    return this.db
+      .selectFrom('asset')
+      .select([
+        'asset.id',
+        'asset.type',
+        'asset.originalFileName',
+        revision.as('sourceRevision'),
+        sql<boolean>`exists (select 1 from asset_develop_revision d where d."assetId" = asset.id and d."ownerId" = asset."ownerId" and d."isCurrent")`.as(
+          'hasDevelop',
+        ),
+      ])
+      .where('asset.id', '=', sql<string>`any(${ids}::uuid[])`)
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.isOffline', '=', false)
+      .where('asset.visibility', '!=', AssetVisibility.Hidden)
+      .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
+      .where(({ not, exists, selectFrom }) =>
+        not(
+          exists(
+            selectFrom('asset_palette')
+              .select('asset_palette.assetId')
+              .whereRef('asset_palette.assetId', '=', 'asset.id')
+              .where('asset_palette.status', '=', 'ready')
+              .where('asset_palette.version', '=', 1)
+              .where('asset_palette.sourceRevision', '=', revision),
+          ),
+        ),
+      )
+      .execute();
+  }
+
+  async publishPendingBatch(
+    items: Array<{ id: string; sourceRevision: string; state: AssetPaletteDto; ownerOnly: boolean }>,
+  ): Promise<Array<{ id: string; sourceRevision: string }>> {
+    if (items.length === 0) return [];
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const sortedIds = byId.keys().toArray().toSorted();
+    return this.db.transaction().execute(async (tx) => {
+      const revision = assetPaletteRevision();
+      const locked = await tx
+        .selectFrom('asset')
+        .select(['asset.id', revision.as('sourceRevision')])
+        .where('asset.id', '=', sql<string>`any(${sortedIds}::uuid[])`)
+        .where('asset.deletedAt', 'is', null)
+        .where('asset.isOffline', '=', false)
+        .where('asset.visibility', '!=', AssetVisibility.Hidden)
+        .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
+        .orderBy('asset.id')
+        .forUpdate()
+        .execute();
+      const matched = locked.filter(({ id, sourceRevision }) => byId.get(id)?.sourceRevision === sourceRevision);
+      if (matched.length === 0) return [];
+      const now = new Date();
+      const rows = matched.map(({ id }) => {
+        const item = byId.get(id)!;
+        const result = AssetPaletteDto.schema.parse(item.state);
+        return { assetId: id, ...result, ownerOnly: item.ownerOnly, updatedAt: now };
+      });
+      await tx
+        .insertInto('asset_palette')
+        .values(rows)
+        .onConflict((oc) =>
+          oc.column('assetId').doUpdateSet((eb) => ({
+            version: eb.ref('excluded.version'),
+            sourceRevision: eb.ref('excluded.sourceRevision'),
+            status: eb.ref('excluded.status'),
+            swatches: eb.ref('excluded.swatches'),
+            hasTransparency: eb.ref('excluded.hasTransparency'),
+            representative: eb.ref('excluded.representative'),
+            ownerOnly: eb.ref('excluded.ownerOnly'),
+            updatedAt: eb.ref('excluded.updatedAt'),
+          })),
+        )
+        .execute();
+      const matchedIds = matched.map(({ id }) => id);
+      await tx
+        .deleteFrom('asset_palette_swatch')
+        .where('assetId', '=', sql<string>`any(${matchedIds}::uuid[])`)
+        .execute();
+      return matched;
+    });
+  }
+
   page(afterId?: string) {
     let query = this.db
       .selectFrom('asset')

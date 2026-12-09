@@ -3456,22 +3456,18 @@ describe(MediaService.name, () => {
     it('should generate a thumbnail even if machine learning is disabled', async () => {
       mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.newThumbnailMiddle);
-      mocks.media.generateThumbnail.mockResolvedValue();
-      mocks.media.decodeImage.mockResolvedValue({
-        data: Buffer.from(''),
-        info: { width: 1000, height: 1000 } as OutputInfo,
-      });
 
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: 'owner-1', personGroupId: 'person-group-1' }),
       ).resolves.toBe(JobStatus.Success);
-      expect(mocks.media.generateThumbnail).toHaveBeenCalled();
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalled();
     });
 
     it('should skip a person not found', async () => {
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: 'owner-1', personGroupId: 'person-group-1' }),
       ).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.media.generatePersonThumbnail).not.toHaveBeenCalled();
       expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
       expect(mocks.person.update).not.toHaveBeenCalled();
     });
@@ -3481,6 +3477,7 @@ describe(MediaService.name, () => {
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
       ).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.media.generatePersonThumbnail).not.toHaveBeenCalled();
       expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
       expect(mocks.person.update).not.toHaveBeenCalled();
     });
@@ -3489,6 +3486,7 @@ describe(MediaService.name, () => {
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: 'owner-1', personGroupId: 'person-group-1' }),
       ).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.media.generatePersonThumbnail).not.toHaveBeenCalled();
       expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
       expect(mocks.person.update).not.toHaveBeenCalled();
     });
@@ -3497,10 +3495,6 @@ describe(MediaService.name, () => {
       const person = PersonFactory.create();
 
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.newThumbnailMiddle);
-      mocks.media.generateThumbnail.mockResolvedValue();
-      const data = Buffer.from('');
-      const info = { width: 1000, height: 1000 } as OutputInfo;
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
 
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
@@ -3514,31 +3508,26 @@ describe(MediaService.name, () => {
         undefined,
       );
       expect(mocks.storage.mkdirSync).toHaveBeenCalledWith(expect.any(String));
-      expect(mocks.media.decodeImage).toHaveBeenCalledWith(personThumbnailStub.newThumbnailMiddle.originalPath, {
-        colorspace: Colorspace.P3,
-        orientation: undefined,
-        processInvalidImages: false,
-      });
-      expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
-        data,
+      expect(mocks.media.decodeImage).not.toHaveBeenCalled();
+      expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledWith(
+        personThumbnailStub.newThumbnailMiddle.originalPath,
         {
           colorspace: Colorspace.P3,
+          orientation: undefined,
+          processInvalidImages: false,
+        },
+        {
+          box: {
+            x1: personThumbnailStub.newThumbnailMiddle.x1,
+            y1: personThumbnailStub.newThumbnailMiddle.y1,
+            x2: personThumbnailStub.newThumbnailMiddle.x2,
+            y2: personThumbnailStub.newThumbnailMiddle.y2,
+          },
+          oldWidth: personThumbnailStub.newThumbnailMiddle.oldWidth,
+          oldHeight: personThumbnailStub.newThumbnailMiddle.oldHeight,
           format: ImageFormat.Jpeg,
           quality: 80,
-          progressive: false,
-          edits: [
-            {
-              action: 'crop',
-              parameters: {
-                height: 274,
-                width: 274,
-                x: 238,
-                y: 163,
-              },
-            },
-          ],
-          raw: info,
-          processInvalidImages: false,
           size: 250,
         },
         expect.any(String),
@@ -3554,10 +3543,6 @@ describe(MediaService.name, () => {
       const person = PersonFactory.create();
 
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.videoThumbnail);
-      mocks.media.generateThumbnail.mockResolvedValue();
-      const data = Buffer.from('');
-      const info = { width: 1000, height: 1000 } as OutputInfo;
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
 
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
@@ -3571,31 +3556,25 @@ describe(MediaService.name, () => {
         undefined,
       );
       expect(mocks.storage.mkdirSync).toHaveBeenCalledWith(expect.any(String));
-      expect(mocks.media.decodeImage).toHaveBeenCalledWith(expect.any(String), {
-        colorspace: Colorspace.P3,
-        orientation: undefined,
-        processInvalidImages: false,
-      });
-      expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
-        data,
+      expect(mocks.media.decodeImage).not.toHaveBeenCalled();
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledWith(
+        personThumbnailStub.videoThumbnail.previewPath,
         {
           colorspace: Colorspace.P3,
+          orientation: undefined,
+          processInvalidImages: false,
+        },
+        {
+          box: {
+            x1: personThumbnailStub.videoThumbnail.x1,
+            y1: personThumbnailStub.videoThumbnail.y1,
+            x2: personThumbnailStub.videoThumbnail.x2,
+            y2: personThumbnailStub.videoThumbnail.y2,
+          },
+          oldWidth: personThumbnailStub.videoThumbnail.oldWidth,
+          oldHeight: personThumbnailStub.videoThumbnail.oldHeight,
           format: ImageFormat.Jpeg,
           quality: 80,
-          progressive: false,
-          edits: [
-            {
-              action: 'crop',
-              parameters: {
-                height: 274,
-                width: 274,
-                x: 238,
-                y: 163,
-              },
-            },
-          ],
-          raw: info,
-          processInvalidImages: false,
           size: 250,
         },
         expect.any(String),
@@ -3676,113 +3655,89 @@ describe(MediaService.name, () => {
 
       it('never checks a sealed source: nothing decrypted from a Locked file is written to scratch (FL-721)', async () => {
         vi.mocked(isPlainCopyPath).mockReturnValueOnce(true);
+        const person = PersonFactory.create();
+        mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(sideways);
 
-        expect((await generate()).edits).toEqual([expect.objectContaining({ action: 'crop' })]);
+        await expect(
+          sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
+        ).resolves.toBe(JobStatus.Success);
+
         expect(mocks.machineLearning.detectFaces).not.toHaveBeenCalled();
-        // only the thumbnail itself was written, no probe crops
-        expect(mocks.media.generateThumbnail).toHaveBeenCalledTimes(1);
+        // only the thumbnail itself was written via single-op crop, no probe crops or raw IPC bounce
+        expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledTimes(1);
+        expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
       });
 
       it('does not ask the face detector about an upright face', async () => {
         mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.newThumbnailMiddle);
-        mocks.media.generateThumbnail.mockResolvedValue();
-        mocks.media.decodeImage.mockResolvedValue({
-          data: Buffer.from(''),
-          info: { width: 1000, height: 1000 } as OutputInfo,
-        });
         const person = PersonFactory.create();
 
         await sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId });
 
         expect(mocks.machineLearning.detectFaces).not.toHaveBeenCalled();
+        expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledTimes(1);
       });
     });
 
-    it('should generate a thumbnail without going negative', async () => {
+    it('should pass bounding box and dimensions for start-edge thumbnails', async () => {
       const person = PersonFactory.create();
 
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.newThumbnailStart);
-      mocks.media.generateThumbnail.mockResolvedValue();
-      const data = Buffer.from('');
-      const info = { width: 2160, height: 3840 } as OutputInfo;
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
 
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
       ).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.media.decodeImage).toHaveBeenCalledWith(personThumbnailStub.newThumbnailStart.originalPath, {
-        colorspace: Colorspace.P3,
-        orientation: undefined,
-        processInvalidImages: false,
-      });
-      expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
-        data,
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledWith(
+        personThumbnailStub.newThumbnailStart.originalPath,
         {
           colorspace: Colorspace.P3,
-          format: ImageFormat.Jpeg,
-          quality: 80,
-          progressive: false,
-          edits: [
-            {
-              action: 'crop',
-              parameters: {
-                height: 510,
-                width: 510,
-                x: 0,
-                y: 85,
-              },
-            },
-          ],
-          raw: info,
+          orientation: undefined,
           processInvalidImages: false,
-          size: 250,
         },
+        expect.objectContaining({
+          box: {
+            x1: personThumbnailStub.newThumbnailStart.x1,
+            y1: personThumbnailStub.newThumbnailStart.y1,
+            x2: personThumbnailStub.newThumbnailStart.x2,
+            y2: personThumbnailStub.newThumbnailStart.y2,
+          },
+          oldWidth: personThumbnailStub.newThumbnailStart.oldWidth,
+          oldHeight: personThumbnailStub.newThumbnailStart.oldHeight,
+          size: 250,
+        }),
         expect.any(String),
       );
     });
 
-    it('should generate a thumbnail without overflowing', async () => {
+    it('should pass bounding box and dimensions for end-edge thumbnails', async () => {
       const person = PersonFactory.create();
 
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.newThumbnailEnd);
       mocks.person.update.mockResolvedValue(person);
-      mocks.media.generateThumbnail.mockResolvedValue();
-      const data = Buffer.from('');
-      const info = { width: 1000, height: 1000 } as OutputInfo;
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
 
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
       ).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.media.decodeImage).toHaveBeenCalledWith(personThumbnailStub.newThumbnailEnd.originalPath, {
-        colorspace: Colorspace.P3,
-        orientation: undefined,
-        processInvalidImages: false,
-      });
-      expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
-        data,
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledWith(
+        personThumbnailStub.newThumbnailEnd.originalPath,
         {
           colorspace: Colorspace.P3,
-          format: ImageFormat.Jpeg,
-          quality: 80,
-          progressive: false,
-          edits: [
-            {
-              action: 'crop',
-              parameters: {
-                height: 408,
-                width: 408,
-                x: 591,
-                y: 591,
-              },
-            },
-          ],
-          raw: info,
+          orientation: undefined,
           processInvalidImages: false,
-          size: 250,
         },
+        expect.objectContaining({
+          box: {
+            x1: personThumbnailStub.newThumbnailEnd.x1,
+            y1: personThumbnailStub.newThumbnailEnd.y1,
+            x2: personThumbnailStub.newThumbnailEnd.x2,
+            y2: personThumbnailStub.newThumbnailEnd.y2,
+          },
+          oldWidth: personThumbnailStub.newThumbnailEnd.oldWidth,
+          oldHeight: personThumbnailStub.newThumbnailEnd.oldHeight,
+          size: 250,
+        }),
         expect.any(String),
       );
     });
@@ -3792,42 +3747,29 @@ describe(MediaService.name, () => {
 
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.negativeCoordinate);
       mocks.person.update.mockResolvedValue(person);
-      mocks.media.generateThumbnail.mockResolvedValue();
-      const data = Buffer.from('');
-      const info = { width: 4624, height: 3080 } as OutputInfo;
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
 
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
       ).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.media.decodeImage).toHaveBeenCalledWith(personThumbnailStub.negativeCoordinate.originalPath, {
-        colorspace: Colorspace.P3,
-        orientation: undefined,
-        processInvalidImages: false,
-      });
-      expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
-        data,
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledWith(
+        personThumbnailStub.negativeCoordinate.originalPath,
         {
           colorspace: Colorspace.P3,
-          format: ImageFormat.Jpeg,
-          quality: 80,
-          progressive: false,
-          edits: [
-            {
-              action: 'crop',
-              parameters: {
-                height: 412,
-                width: 412,
-                x: 0,
-                y: 62,
-              },
-            },
-          ],
-          raw: info,
+          orientation: undefined,
           processInvalidImages: false,
-          size: 250,
         },
+        expect.objectContaining({
+          box: {
+            x1: personThumbnailStub.negativeCoordinate.x1,
+            y1: personThumbnailStub.negativeCoordinate.y1,
+            x2: personThumbnailStub.negativeCoordinate.x2,
+            y2: personThumbnailStub.negativeCoordinate.y2,
+          },
+          oldWidth: personThumbnailStub.negativeCoordinate.oldWidth,
+          oldHeight: personThumbnailStub.negativeCoordinate.oldHeight,
+          size: 250,
+        }),
         expect.any(String),
       );
     });
@@ -3837,42 +3779,29 @@ describe(MediaService.name, () => {
 
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.overflowingCoordinate);
       mocks.person.update.mockResolvedValue(person);
-      mocks.media.generateThumbnail.mockResolvedValue();
-      const data = Buffer.from('');
-      const info = { width: 4624, height: 3080 } as OutputInfo;
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
 
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
       ).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.media.decodeImage).toHaveBeenCalledWith(personThumbnailStub.overflowingCoordinate.originalPath, {
-        colorspace: Colorspace.P3,
-        orientation: undefined,
-        processInvalidImages: false,
-      });
-      expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
-        data,
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledWith(
+        personThumbnailStub.overflowingCoordinate.originalPath,
         {
           colorspace: Colorspace.P3,
-          format: ImageFormat.Jpeg,
-          quality: 80,
-          progressive: false,
-          edits: [
-            {
-              action: 'crop',
-              parameters: {
-                height: 138,
-                width: 138,
-                x: 4485,
-                y: 94,
-              },
-            },
-          ],
-          raw: info,
+          orientation: undefined,
           processInvalidImages: false,
-          size: 250,
         },
+        expect.objectContaining({
+          box: {
+            x1: personThumbnailStub.overflowingCoordinate.x1,
+            y1: personThumbnailStub.overflowingCoordinate.y1,
+            x2: personThumbnailStub.overflowingCoordinate.x2,
+            y2: personThumbnailStub.overflowingCoordinate.y2,
+          },
+          oldWidth: personThumbnailStub.overflowingCoordinate.oldWidth,
+          oldHeight: personThumbnailStub.overflowingCoordinate.oldHeight,
+          size: 250,
+        }),
         expect.any(String),
       );
     });
@@ -3883,12 +3812,8 @@ describe(MediaService.name, () => {
       mocks.systemMetadata.get.mockResolvedValue({ image: { extractEmbedded: true } });
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.rawEmbeddedThumbnail);
       mocks.person.update.mockResolvedValue(person);
-      mocks.media.generateThumbnail.mockResolvedValue();
       const extracted = Buffer.from('');
-      const data = Buffer.from('');
-      const info = { width: 2160, height: 3840 } as OutputInfo;
       mocks.media.extract.mockResolvedValue({ buffer: extracted, format: RawExtractedFormat.Jpeg });
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
       mocks.media.getImageMetadata.mockResolvedValue({ width: 2160, height: 3840, isTransparent: false });
 
       await expect(
@@ -3896,33 +3821,24 @@ describe(MediaService.name, () => {
       ).resolves.toBe(JobStatus.Success);
 
       expect(mocks.media.extract).toHaveBeenCalledWith(personThumbnailStub.rawEmbeddedThumbnail.originalPath);
-      expect(mocks.media.decodeImage).toHaveBeenCalledWith(extracted, {
-        colorspace: Colorspace.P3,
-        orientation: ExifOrientation.Horizontal,
-        processInvalidImages: false,
-      });
-      expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
-        data,
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledWith(
+        extracted,
         {
           colorspace: Colorspace.P3,
-          format: ImageFormat.Jpeg,
-          quality: 80,
-          progressive: false,
-          edits: [
-            {
-              action: 'crop',
-              parameters: {
-                height: 844,
-                width: 844,
-                x: 388,
-                y: 730,
-              },
-            },
-          ],
-          raw: info,
+          orientation: ExifOrientation.Horizontal,
           processInvalidImages: false,
-          size: 250,
         },
+        expect.objectContaining({
+          box: {
+            x1: personThumbnailStub.rawEmbeddedThumbnail.x1,
+            y1: personThumbnailStub.rawEmbeddedThumbnail.y1,
+            x2: personThumbnailStub.rawEmbeddedThumbnail.x2,
+            y2: personThumbnailStub.rawEmbeddedThumbnail.y2,
+          },
+          oldWidth: personThumbnailStub.rawEmbeddedThumbnail.oldWidth,
+          oldHeight: personThumbnailStub.rawEmbeddedThumbnail.oldHeight,
+          size: 250,
+        }),
         expect.any(String),
       );
     });
@@ -3931,17 +3847,13 @@ describe(MediaService.name, () => {
       const person = PersonFactory.create();
 
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.newThumbnailMiddle);
-      mocks.media.generateThumbnail.mockResolvedValue();
-      const data = Buffer.from('');
-      const info = { width: 2160, height: 3840 } as OutputInfo;
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
 
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
       ).resolves.toBe(JobStatus.Success);
 
       expect(mocks.media.extract).not.toHaveBeenCalled();
-      expect(mocks.media.generateThumbnail).toHaveBeenCalled();
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalled();
     });
 
     it('should not use embedded preview if enabled and raw image if not exists', async () => {
@@ -3949,22 +3861,22 @@ describe(MediaService.name, () => {
 
       mocks.systemMetadata.get.mockResolvedValue({ image: { extractEmbedded: true } });
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.rawEmbeddedThumbnail);
-      mocks.media.generateThumbnail.mockResolvedValue();
-      const data = Buffer.from('');
-      const info = { width: 2160, height: 3840 } as OutputInfo;
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
 
       await expect(
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
       ).resolves.toBe(JobStatus.Success);
 
       expect(mocks.media.extract).toHaveBeenCalledWith(personThumbnailStub.rawEmbeddedThumbnail.originalPath);
-      expect(mocks.media.decodeImage).toHaveBeenCalledWith(personThumbnailStub.rawEmbeddedThumbnail.originalPath, {
-        colorspace: Colorspace.P3,
-        orientation: undefined,
-        processInvalidImages: false,
-      });
-      expect(mocks.media.generateThumbnail).toHaveBeenCalled();
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledWith(
+        personThumbnailStub.rawEmbeddedThumbnail.originalPath,
+        {
+          colorspace: Colorspace.P3,
+          orientation: undefined,
+          processInvalidImages: false,
+        },
+        expect.any(Object),
+        expect.any(String),
+      );
     });
 
     it('should not use embedded preview if enabled and raw image if low resolution', async () => {
@@ -3972,11 +3884,7 @@ describe(MediaService.name, () => {
 
       mocks.systemMetadata.get.mockResolvedValue({ image: { extractEmbedded: true } });
       mocks.person.getDataForThumbnailGenerationJob.mockResolvedValue(personThumbnailStub.rawEmbeddedThumbnail);
-      mocks.media.generateThumbnail.mockResolvedValue();
       const extracted = Buffer.from('');
-      const data = Buffer.from('');
-      const info = { width: 1000, height: 1000 } as OutputInfo;
-      mocks.media.decodeImage.mockResolvedValue({ data, info });
       mocks.media.extract.mockResolvedValue({ buffer: extracted, format: RawExtractedFormat.Jpeg });
       mocks.media.getImageMetadata.mockResolvedValue({ width: 1000, height: 1000, isTransparent: false });
 
@@ -3985,12 +3893,16 @@ describe(MediaService.name, () => {
       ).resolves.toBe(JobStatus.Success);
 
       expect(mocks.media.extract).toHaveBeenCalledWith(personThumbnailStub.rawEmbeddedThumbnail.originalPath);
-      expect(mocks.media.decodeImage).toHaveBeenCalledWith(personThumbnailStub.rawEmbeddedThumbnail.originalPath, {
-        colorspace: Colorspace.P3,
-        orientation: undefined,
-        processInvalidImages: false,
-      });
-      expect(mocks.media.generateThumbnail).toHaveBeenCalled();
+      expect(mocks.media.generatePersonThumbnail).toHaveBeenCalledWith(
+        personThumbnailStub.rawEmbeddedThumbnail.originalPath,
+        {
+          colorspace: Colorspace.P3,
+          orientation: undefined,
+          processInvalidImages: false,
+        },
+        expect.any(Object),
+        expect.any(String),
+      );
     });
   });
 

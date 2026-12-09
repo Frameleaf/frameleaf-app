@@ -667,6 +667,7 @@ export class SearchRepository {
 
     return this.db.transaction().execute(async (trx) => {
       await sql`set local hnsw.ef_search = 100`.execute(trx);
+      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
       return await trx
         .with('cte', (qb) =>
           qb

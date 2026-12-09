@@ -10,17 +10,7 @@ from
 where
   "activity"."id" in ($1)
   and "activity"."userId" = $2
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 
 -- AccessRepository.activity.checkAlbumOwnerAccess
 select
@@ -36,17 +26,7 @@ from
   and "album_user"."userId" = $1::uuid
 where
   "activity"."id" in ($2)
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 
 -- AccessRepository.activity.checkCreateAccess
 select
@@ -861,17 +841,7 @@ where
     )
   )
   and "asset"."stackId" is null
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 group by
   "asset"."duplicateId"
 having
@@ -903,17 +873,7 @@ where
           where
             asset_lock."assetId" = "hidden_memory_item"."id"
         )
-        or (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "hidden_memory_item"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        or ("hidden_memory_item"."is_nsfw" is true)
       )
   )
   and (
@@ -945,17 +905,7 @@ where
           )
         )
         and "asset"."deletedAt" is null
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
     )
   )
 
@@ -1063,17 +1013,7 @@ where
         "asset_face"."personGroupId" = "person"."personGroupId"
         and "asset_face"."deletedAt" is null
         and "asset_face"."isVisible" is true
-        and not (
-          exists (
-            select
-              1
-            from
-              public.asset as nsfw_asset
-            where
-              nsfw_asset.id = "asset"."id"
-              and nsfw_asset.is_nsfw = true
-          )
-        )
+        and not ("asset"."is_nsfw" is true)
     )
   )
 
@@ -1095,17 +1035,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 
 -- AccessRepository.partner.checkUpdateAccess
 select
@@ -1135,17 +1065,7 @@ where
   "stack"."id" in ($1)
   and "stack"."ownerId" = $2
   and "primaryAsset"."deletedAt" is null
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "primaryAsset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("primaryAsset"."is_nsfw" is true)
 
 -- AccessRepository.tag.checkOwnerAccess
 select
@@ -1191,17 +1111,7 @@ where
             asset as hidden_content_asset
           where
             hidden_content_asset.id = "tag_asset"."assetId"
-            and (
-              exists (
-                select
-                  1
-                from
-                  public.asset as nsfw_asset
-                where
-                  nsfw_asset.id = "hidden_content_asset"."id"
-                  and nsfw_asset.is_nsfw = true
-              )
-            )
+            and ("hidden_content_asset"."is_nsfw" is true)
         )
         and not exists (
           select

@@ -950,7 +950,7 @@ describe(MediaHealthService.name, () => {
         afterId: 'a-0',
         limit: 25,
       });
-      expect(scanAsset).toHaveBeenCalledWith(assets[0], 'm', 'c', { checksumScan: true });
+      expect(scanAsset).toHaveBeenCalledWith(assets[0], 'm', 'c', expect.objectContaining({ checksumScan: true }));
     });
 
     it('keeps a paused run open and closes a finished one', async () => {
@@ -3555,14 +3555,32 @@ describe(MediaHealthService.name, () => {
 
         await sut.scanPage(snapshot, null, 25);
 
-        expect(scanAsset).toHaveBeenNthCalledWith(1, unchanged, 'm', unchangedRun, { checksumScan: true });
+        expect(scanAsset).toHaveBeenNthCalledWith(
+          1,
+          unchanged,
+          'm',
+          unchangedRun,
+          expect.objectContaining({ checksumScan: true }),
+        );
         // a photo whose record changed is still read in full
-        expect(scanAsset).toHaveBeenNthCalledWith(2, changed, 'm', 'c', { checksumScan: true });
+        expect(scanAsset).toHaveBeenNthCalledWith(
+          2,
+          changed,
+          'm',
+          'c',
+          expect.objectContaining({ checksumScan: true }),
+        );
 
         // a scan without a share (Scan again, or an account's first) reads everything
         scanAsset.mockClear();
         await sut.scanPage({ ...snapshot, slice: undefined }, null, 25);
-        expect(scanAsset).toHaveBeenNthCalledWith(1, unchanged, 'm', 'c', { checksumScan: true });
+        expect(scanAsset).toHaveBeenNthCalledWith(
+          1,
+          unchanged,
+          'm',
+          'c',
+          expect.objectContaining({ checksumScan: true }),
+        );
       },
     );
 

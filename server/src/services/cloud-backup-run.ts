@@ -228,7 +228,8 @@ export class CloudBackupRunner {
         recorded: null,
       }));
 
-    const files = await this.libraryFiles(options, outcome);
+    const lockedOwners = await lockedKeyOwners(options.mediaLocation);
+    const files = await this.libraryFiles(options, outcome, lockedOwners);
     signal.throwIfAborted();
 
     const dumpName = basename(options.dump);
@@ -261,6 +262,7 @@ export class CloudBackupRunner {
               [...keys, ...files],
               databaseKey,
               kept,
+              lockedOwners,
               options,
               outcome,
             );
@@ -300,8 +302,8 @@ export class CloudBackupRunner {
   private async libraryFiles(
     options: Parameters<CloudBackupRunner['run']>[0],
     outcome: { changed: number },
+    lockedOwners: ReadonlySet<string>,
   ): Promise<RunFile[]> {
-    const lockedOwners = await lockedKeyOwners(options.mediaLocation);
     const files: RunFile[] = [];
     let afterId: string | null = null;
     while (true) {
@@ -392,6 +394,7 @@ export class CloudBackupRunner {
     files: RunFile[],
     databaseKey: string,
     kept: ReadonlyMap<string, number>,
+    lockedOwners: ReadonlySet<string>,
     options: Parameters<CloudBackupRunner['run']>[0],
     outcome: Omit<CloudBackupRunOutcome, 'stored' | 'summary'>,
   ): Promise<CloudBackupRunSummary> {
@@ -405,6 +408,8 @@ export class CloudBackupRunner {
     // Read only when something was taken from the previous backup unread. The engine's index is loaded by now.
     let last: Snapshot | undefined;
     let previous: Map<string, CloudBackupManifestFile> | undefined;
+    /** Object keys whose previous catalog record indicates they may be sealed (e.g. restored under an older key). */
+    const previousSealed = new Set<string>();
     /** What the last backup recorded for each file of each item or person, read only when the engine kept files. */
     const recorded = new Map<string, EarlierFile>();
     const earlier = async (tree: string) => {
@@ -416,6 +421,15 @@ export class CloudBackupRunner {
           const catalog = await readVaultCatalog(repository, last);
           for (const file of catalogFiles(catalog)) {
             previous.set(file.objectKey!, file);
+          }
+          for (const asset of Object.values(catalog.assets)) {
+            if (asset.checksum || asset.fileCreatedAt === undefined) {
+              for (const file of asset.files) {
+                if (file.objectKey) {
+                  previousSealed.add(file.objectKey);
+                }
+              }
+            }
           }
           if (kept.size > 0) {
             recordEarlier(catalog, recorded);
@@ -531,8 +545,11 @@ export class CloudBackupRunner {
         }
       } else {
         // not read this run: the file is as the last backup stored it, so it is what the disk holds
-        sealed = file.role === LOCKED_KEY_BACKUP_ROLE ? null : await sealedFileOwnerKeyId(file.path);
         const before = await earlier(file.tree);
+        const mayBeSealed =
+          file.role !== LOCKED_KEY_BACKUP_ROLE &&
+          (file.ownerId === null || lockedOwners.has(file.ownerId) || previousSealed.has(file.tree));
+        sealed = mayBeSealed ? await sealedFileOwnerKeyId(file.path) : null;
         read = before?.size === listed.size ? before : { sha256: await this.hashFile(file.path), size: listed.size };
         outcome.skipped++;
       }
@@ -601,14 +618,19 @@ export class CloudBackupRunner {
         signal.throwIfAborted();
         // A page of whole items: one item's files are never split across two pages.
         let end = at;
-        const ids = new Set<string>();
-        while (end < byItem.length && (ids.size < DETAILS_PAGE || ids.has(byItem[end].assetId))) {
-          ids.add(byItem[end].assetId);
+        const pageFiles = new Map<string, Array<RunFile & { assetId: string }>>();
+        while (end < byItem.length && (pageFiles.size < DETAILS_PAGE || pageFiles.has(byItem[end].assetId))) {
+          const item = byItem[end];
+          const group = pageFiles.get(item.assetId);
+          if (group) {
+            group.push(item);
+          } else {
+            pageFiles.set(item.assetId, [item]);
+          }
           end++;
         }
-        const details = await index.getAssetDetails([...ids]);
-        for (const assetId of ids) {
-          const own = byItem.slice(at, end).filter((file) => file.assetId === assetId);
+        const details = await index.getAssetDetails(pageFiles.keys().toArray());
+        for (const [assetId, own] of pageFiles) {
           const kept: CloudBackupManifestFile[] = [];
           for (const file of own) {
             const entry = await stored(file);

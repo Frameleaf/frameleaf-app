@@ -5,6 +5,8 @@ import { QUEUE_BATCH } from 'src/queue/types.js';
 import { dropAttemptEvidence, pruneWorkerStopEvidence } from 'src/utils/attempt-evidence.js';
 
 const RETENTION_CURSOR = 'frameleaf-queue-retention-cursor';
+/** Number of ended job rows inspected per retention page. */
+export const QUEUE_PRUNE_BATCH = 1000;
 
 /**
  * Retain open runs' jobs; bound payload/attempt cleanup independently of media execution.
@@ -19,9 +21,13 @@ export async function pruneQueueHistory(db: Kysely<any>): Promise<number> {
  * One retention page: how many jobs it deleted, whether it read a full page of candidates (so more history may
  * follow), and whether its newest candidate is old enough to be due (so the history after it may be due too). A full
  * page can delete fewer than a page when some jobs must still be kept.
+ *
+ * Pass `housekeeping: false` for subsequent pages within the same coordinator sweep so per-sweep batch recording
+ * and dead-worker cleanup run once per sweep instead of on every page.
  */
 export async function pruneQueueHistoryPage(
   db: Kysely<any>,
+  { housekeeping = true }: { housekeeping?: boolean } = {},
 ): Promise<{ pruned: number; fullPage: boolean; due: boolean }> {
   return db.transaction().execute(async (tx) => {
     const {
@@ -29,7 +35,9 @@ export async function pruneQueueHistoryPage(
     } = await sql<{ acquired: boolean }>`select pg_try_advisory_xact_lock(-333, 1) acquired`.execute(tx);
     if (!lock.acquired) return { pruned: 0, fullPage: false, due: false };
     // FL-1785: count what each queue finished before any of it is deleted
-    await recordQueueBatches(tx);
+    if (housekeeping) {
+      await recordQueueBatches(tx);
+    }
     const {
       rows: [cursor],
     } = await sql<{
@@ -61,7 +69,7 @@ export async function pruneQueueHistoryPage(
         and "finishedAt" is not null
         and ("finishedAt",id) <= (${through.throughAt}::timestamptz,${through.throughId}::uuid)
         ${continuing && cursor?.finishedAt && cursor.id ? sql`and ("finishedAt",id) > (${cursor.finishedAt}::timestamptz,${cursor.id}::uuid)` : sql``}
-      order by job."finishedAt", id limit ${QUEUE_BATCH}`.execute(tx)
+      order by job."finishedAt", id limit ${QUEUE_PRUNE_BATCH}`.execute(tx)
         ).rows
       : [];
     const last = candidates.at(-1);
@@ -69,7 +77,7 @@ export async function pruneQueueHistoryPage(
     // Cursor and deletion commit together; interruption cannot skip a partially checked page.
     await sql`insert into system_metadata(key,value) values (${RETENTION_CURSOR},
       ${
-        last && candidates.length === QUEUE_BATCH
+        last && candidates.length === QUEUE_PRUNE_BATCH
           ? sql`jsonb_build_object('finishedAt',${last.finishedAt}::timestamptz,'id',${last.id}::uuid,
         'throughAt',${through!.throughAt}::timestamptz,'throughId',${through!.throughId}::uuid)`
           : sql`'{}'::jsonb`
@@ -102,14 +110,16 @@ export async function pruneQueueHistoryPage(
       await dropAttemptEvidence(tx, ids);
       await sql`delete from job where id = any(${ids}::uuid[])`.execute(tx);
     }
-    await sql`delete from job_worker where id in (
-      select w.id from job_worker w where w.state = 'lost' and w."heartbeatAt" < now() - interval '7 days'
-        and not exists(select 1 from job j where j."workerId" = w.id)
-        and not exists(select 1 from job_attempt a where a."workerId" = w.id)
-      order by w."heartbeatAt" limit ${QUEUE_BATCH} for update skip locked
-    )`.execute(tx);
-    await pruneWorkerStopEvidence(tx);
-    return { pruned, fullPage: candidates.length === QUEUE_BATCH, due: !!last?.due };
+    if (housekeeping) {
+      await sql`delete from job_worker where id in (
+        select w.id from job_worker w where w.state = 'lost' and w."heartbeatAt" < now() - interval '7 days'
+          and not exists(select 1 from job j where j."workerId" = w.id)
+          and not exists(select 1 from job_attempt a where a."workerId" = w.id)
+        order by w."heartbeatAt" limit ${QUEUE_BATCH} for update skip locked
+      )`.execute(tx);
+      await pruneWorkerStopEvidence(tx);
+    }
+    return { pruned, fullPage: candidates.length === QUEUE_PRUNE_BATCH, due: !!last?.due };
   });
 }
 

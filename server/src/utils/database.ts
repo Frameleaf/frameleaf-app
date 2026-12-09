@@ -1836,12 +1836,12 @@ export const nsfwAssetIdExists = (assetId: Expression<unknown>) => sql<boolean>`
   select 1 from public.asset as nsfw_asset
   where nsfw_asset.id = ${assetId} and nsfw_asset.is_nsfw = true
 )`;
-const nsfwAssetExists = (assetAlias = 'asset') => nsfwAssetIdExists(sql.ref(`${assetAlias}.id`));
+const nsfwAssetExists = (assetAlias = 'asset') => sql<boolean>`${sql.ref(`${assetAlias}.is_nsfw`)} is true`;
 export function withNsfwAssets<O>(qb: SelectQueryBuilder<DB, any, O>, assetAlias = 'asset') {
   return qb.where(nsfwAssetExists(assetAlias));
 }
 export function withoutNsfwAssets<O>(qb: SelectQueryBuilder<DB, any, O>, assetAlias = 'asset') {
-  return qb.where(sql<boolean>`not ${nsfwAssetExists(assetAlias)}`);
+  return qb.where(sql<boolean>`not (${nsfwAssetExists(assetAlias)})`);
 }
 const nsfwOnlyFilter: HiddenContentFilter = {
   userId: '',
@@ -1856,34 +1856,58 @@ export const getHiddenContentFilter = (options?: HiddenContentQueryOptions): Hid
 };
 const scopedToOwner = (filter: HiddenContentFilter, assetAlias: string) =>
   filter.scope === 'owned' ? sql<boolean>`${sql.ref(`${assetAlias}.ownerId`)} = ${asUuid(filter.userId)}` : sql`true`;
-const hiddenContentAssetExists = (filter: HiddenContentFilter, assetAlias = 'asset') => {
-  const predicates: ReturnType<typeof sql>[] = [];
+const maybeScopedToOwner = (
+  filter: HiddenContentFilter,
+  assetAlias: string,
+  predicate: RawBuilder<boolean>,
+): RawBuilder<boolean> =>
+  filter.scope === 'owned'
+    ? sql<boolean>`(${sql.ref(`${assetAlias}.ownerId`)} = ${asUuid(filter.userId)} and ${predicate})`
+    : predicate;
+const hiddenContentAssetPredicates = (filter: HiddenContentFilter, assetAlias = 'asset') => {
+  const predicates: RawBuilder<boolean>[] = [];
   if (filter.includeNsfw) {
     predicates.push(nsfwAssetExists(assetAlias));
   }
   if (filter.tagIds.length > 0) {
-    predicates.push(sql<boolean>`(${scopedToOwner(filter, assetAlias)} and exists (
+    predicates.push(
+      maybeScopedToOwner(
+        filter,
+        assetAlias,
+        sql<boolean>`exists (
       select 1
       from tag_asset
       inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
       where tag_asset."assetId" = ${sql.ref(`${assetAlias}.id`)}
         and tag_closure.id_ancestor = ${anyUuid(filter.tagIds)}
-    ))`);
+    )`,
+      ),
+    );
   }
   if (filter.personIds.length > 0) {
-    predicates.push(sql<boolean>`(${scopedToOwner(filter, assetAlias)} and exists (
+    predicates.push(
+      maybeScopedToOwner(
+        filter,
+        assetAlias,
+        sql<boolean>`exists (
       select 1
       from asset_face
       where asset_face."assetId" = ${sql.ref(`${assetAlias}.id`)}
         and asset_face."personGroupId" = ${anyUuid(filter.personIds)}
         and asset_face."deletedAt" is null
         and asset_face."isVisible" is true
-    ))`);
+    )`,
+      ),
+    );
   }
   if (filter.petIds.length > 0) {
     // FL-58: only the owner's own confirmed observations of their own pets; a rejected observation
     // or a model proposal (pet_detection/pet_candidate) never suppresses anything
-    predicates.push(sql<boolean>`(${scopedToOwner(filter, assetAlias)} and exists (
+    predicates.push(
+      maybeScopedToOwner(
+        filter,
+        assetAlias,
+        sql<boolean>`exists (
       select 1
       from pet_observation
       inner join pet on pet.id = pet_observation."petId"
@@ -1891,8 +1915,14 @@ const hiddenContentAssetExists = (filter: HiddenContentFilter, assetAlias = 'ass
         and pet_observation."petId" = ${anyUuid(filter.petIds)}
         and pet_observation.state = ${PetObservationState.Confirmed}
         and pet."ownerId" = ${asUuid(filter.userId)}
-    ))`);
+    )`,
+      ),
+    );
   }
+  return predicates;
+};
+const hiddenContentAssetExists = (filter: HiddenContentFilter, assetAlias = 'asset') => {
+  const predicates = hiddenContentAssetPredicates(filter, assetAlias);
   return predicates.length === 0 ? sql<boolean>`false` : sql<boolean>`(${sql.join(predicates, sql` or `)})`;
 };
 const hiddenAssetIdExistsWhere = (assetId: Expression<unknown>, predicate: RawBuilder<boolean>) => sql<boolean>`exists (
@@ -2132,7 +2162,14 @@ export function withoutHiddenContent<QDB, TB extends keyof QDB, O>(
   filter: HiddenContentFilter,
   assetAlias = 'asset',
 ) {
-  return qb.where(sql<boolean>`not ${hiddenContentAssetExists(filter, assetAlias)}`);
+  // De Morgan flattening: NOT (A OR B OR ...) => (NOT A) AND (NOT B) AND ...
+  // Each predicate is guaranteed boolean (never NULL, even across LEFT JOINs), so top-level
+  // NOT EXISTS conjuncts allow PostgreSQL to plan hash/merge anti-joins instead of per-row SubPlans.
+  let next = qb;
+  for (const predicate of hiddenContentAssetPredicates(filter, assetAlias)) {
+    next = next.where(sql<boolean>`not (${predicate})`);
+  }
+  return next;
 }
 export function withHiddenContentFilter<QDB, TB extends keyof QDB, O>(
   qb: SelectQueryBuilder<QDB, TB, O>,

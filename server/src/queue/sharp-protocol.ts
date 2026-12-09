@@ -10,6 +10,7 @@ export const SHARP_OPERATIONS = [
   'decodeImage',
   'extractAssetPalette',
   'generateImageThumbnails',
+  'generatePersonThumbnail',
   'generateThumbnail',
   'writeCloudUpload',
   'writeStrippedStill',

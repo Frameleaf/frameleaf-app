@@ -2,7 +2,7 @@ import { CompiledQuery, Kysely, sql } from 'kysely';
 import { PostgresJSDialect } from 'kysely-postgres-js';
 import { randomUUID } from 'node:crypto';
 import { createQueueClient } from 'src/queue/connection.js';
-import { foldOpenRunsPage, pruneQueueHistory, pruneQueueHistoryPage } from 'src/queue/retention.js';
+import { QUEUE_PRUNE_BATCH, foldOpenRunsPage, pruneQueueHistory, pruneQueueHistoryPage } from 'src/queue/retention.js';
 import { aggregateRun, listRuns, readFolded, readSurroundings } from 'src/queue/run-query.js';
 import { finishRuns } from 'src/queue/run-summary.js';
 import { SqlQueueStore } from 'src/queue/store.js';
@@ -27,12 +27,13 @@ describe('bounded PostgreSQL queue history', () => {
     await db.destroy();
   });
 
-  it('prunes at most 250 jobs per sweep and keeps the counts of a finished run after its jobs are gone', async () => {
+  it('prunes at most one page of jobs per sweep and keeps the counts of a finished run after its jobs are gone', async () => {
     const runId = await store.createRun('retention-fixture', {});
+    const total = QUEUE_PRUNE_BATCH * 2 + 3;
     await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", attempt,
       "runId", "itemKey", "rootItemKey", "finishedAt")
       select gen_random_uuid(), ${queue}, 'thumbnail', '{"source":"private-path"}'::jsonb, 'completed', true, 600000, 1,
-        ${runId}::uuid, n::text, n::text, now() - interval '40 days' from generate_series(1,503) n`.execute(db);
+        ${runId}::uuid, n::text, n::text, now() - interval '40 days' from generate_series(1,${total}) n`.execute(db);
     await sql`insert into job_attempt("jobId", attempt, token, "workerId", outcome, "finishedAt")
       select id, 1, gen_random_uuid(), ${worker}::uuid, 'completed', now() - interval '40 days' from job where queue = ${queue}`.execute(
       db,
@@ -44,11 +45,11 @@ describe('bounded PostgreSQL queue history', () => {
     await sql`delete from system_metadata where key = 'frameleaf-queue-retention-cursor'`.execute(db);
     expect(await finishRuns(db, 10)).toBe(1);
 
-    expect(await pruneQueueHistory(db)).toBe(250);
-    expect(await pruneQueueHistory(db)).toBe(250);
+    expect(await pruneQueueHistory(db)).toBe(QUEUE_PRUNE_BATCH);
+    expect(await pruneQueueHistory(db)).toBe(QUEUE_PRUNE_BATCH);
     expect(await pruneQueueHistory(db)).toBe(3);
     expect(await pruneQueueHistory(db)).toBe(0);
-    expect((await listRuns(db, 10, 0)).find((run) => run.id === runId)).toMatchObject({ total: 503, completed: 503 });
+    expect((await listRuns(db, 10, 0)).find((run) => run.id === runId)).toMatchObject({ total, completed: total });
     expect((await sql<{ count: number }>`select count(*)::int count from job_attempt`.execute(db)).rows[0].count).toBe(
       0,
     );
@@ -254,12 +255,13 @@ describe('bounded PostgreSQL queue history', () => {
   });
 
   it('advances past an ineligible prefix with microsecond timestamps and revisits it after children disappear', async () => {
+    const parents = QUEUE_PRUNE_BATCH * 3;
     await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","finishedAt")
       select md5('parent:' || n)::uuid,${queue},'parent','{}','completed',true,600000,
-        '2026-01-01 00:00:00.123456+00'::timestamptz from generate_series(1,750) n`.execute(db);
+        '2026-01-01 00:00:00.123456+00'::timestamptz from generate_series(1,${parents}) n`.execute(db);
     await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","parentId")
       select md5('child:' || n)::uuid,${queue},'child','{}','pending',true,600000,
-        md5('parent:' || n)::uuid from generate_series(1,750) n`.execute(db);
+        md5('parent:' || n)::uuid from generate_series(1,${parents}) n`.execute(db);
     await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","finishedAt")
       select md5('tail:' || n)::uuid,${queue},'tail','{}','completed',true,600000,
         '2026-01-02 00:00:00.123456+00'::timestamptz from generate_series(1,10) n`.execute(db);
@@ -276,7 +278,7 @@ describe('bounded PostgreSQL queue history', () => {
     expect(positions.size).toBe(3);
     expect(await pruneQueueHistory(db)).toBe(10);
     await sql`delete from job where queue=${queue} and name='child'`.execute(db);
-    for (let page = 0; page < 3; page++) expect(await pruneQueueHistory(db)).toBe(250);
+    for (let page = 0; page < 3; page++) expect(await pruneQueueHistory(db)).toBe(QUEUE_PRUNE_BATCH);
     expect(await pruneQueueHistory(db)).toBe(0);
     expect((await sql`select id from job where queue=${queue}`.execute(db)).rows).toEqual([]);
   });
@@ -294,12 +296,13 @@ describe('bounded PostgreSQL queue history', () => {
     try {
       await new SqlQueueStore(own).initialize([queue], worker);
       // held by children still pending, as the parents of an unfinished photo are
+      const held = QUEUE_PRUNE_BATCH + 50;
       await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","finishedAt")
         select md5('held:' || n)::uuid,${queue},'parent','{}','completed',true,600000,
-          '2026-11-11 21:08:17.509899+00'::timestamptz from generate_series(1,300) n`.execute(own);
+          '2026-11-11 21:08:17.509899+00'::timestamptz from generate_series(1,${held}) n`.execute(own);
       await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","parentId")
         select gen_random_uuid(),${queue},'child','{}','pending',true,600000,md5('held:' || n)::uuid
-        from generate_series(1,300) n`.execute(own);
+        from generate_series(1,${held}) n`.execute(own);
       await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","finishedAt")
         values (gen_random_uuid(),${queue},'due','{}','completed',true,600000,'2026-11-11 21:08:18+00')`.execute(own);
 
@@ -334,25 +337,27 @@ describe('bounded PostgreSQL queue history', () => {
   it('finishes a fixed traversal while new completed work arrives and revisits earlier blocked parents', async () => {
     await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","finishedAt")
       select md5('parent:' || n)::uuid,${queue},'parent','{}','completed',true,600000,
-        '2026-01-01'::timestamptz from generate_series(1,250) n`.execute(db);
+        '2026-01-01'::timestamptz from generate_series(1,${QUEUE_PRUNE_BATCH}) n`.execute(db);
     await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","parentId")
       select md5('child:' || n)::uuid,${queue},'child','{}','pending',true,600000,
-        md5('parent:' || n)::uuid from generate_series(1,250) n`.execute(db);
+        md5('parent:' || n)::uuid from generate_series(1,${QUEUE_PRUNE_BATCH}) n`.execute(db);
     const arrive = async (page: number) => {
       await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","finishedAt")
         select md5(${page}::text || ':' || n)::uuid,${queue},'arrival','{}','completed',true,600000,
-          '2026-01-02'::timestamptz + ${page} * interval '1 day' from generate_series(1,250) n`.execute(db);
+          '2026-01-02'::timestamptz + ${page} * interval '1 day' from generate_series(1,${QUEUE_PRUNE_BATCH}) n`.execute(
+        db,
+      );
     };
     await arrive(0);
     expect(await pruneQueueHistory(db)).toBe(0);
     await arrive(1);
-    expect(await pruneQueueHistory(db)).toBe(250);
+    expect(await pruneQueueHistory(db)).toBe(QUEUE_PRUNE_BATCH);
     await sql`delete from job where queue=${queue} and name='child'`.execute(db);
     await arrive(2);
     expect(await pruneQueueHistory(db)).toBe(0);
-    expect(await pruneQueueHistory(db)).toBe(250);
+    expect(await pruneQueueHistory(db)).toBe(QUEUE_PRUNE_BATCH);
     expect((await sql`select id from job where queue=${queue} and name='parent'`.execute(db)).rows).toEqual([]);
-    expect((await sql`select id from job where queue=${queue}`.execute(db)).rows).toHaveLength(500);
+    expect((await sql`select id from job where queue=${queue}`.execute(db)).rows).toHaveLength(QUEUE_PRUNE_BATCH * 2);
   });
 
   it.each([SCALE_ITEMS / 10, SCALE_ITEMS])(
@@ -403,16 +408,16 @@ describe('bounded PostgreSQL queue history', () => {
           expect(await pruneQueueHistory(observed)).toBe(0);
           expect(await pruneQueueHistory(observed)).toBe(0);
           const firstPage = queries.find(({ sql }) => sql.includes('select id, "finishedAt"::text,'))!;
-          expect(await explain(firstPage)).toBeLessThanOrEqual(250);
+          expect(await explain(firstPage)).toBeLessThanOrEqual(QUEUE_PRUNE_BATCH);
           const locks = queries.filter(
             ({ sql }) => sql.includes('select id from job') && sql.includes('for update skip locked'),
           );
           expect(locks).toHaveLength(2);
-          for (const lock of locks) expect(await explain(lock)).toBeLessThanOrEqual(250);
+          for (const lock of locks) expect(await explain(lock)).toBeLessThanOrEqual(QUEUE_PRUNE_BATCH);
         });
         const pages = queries.filter(({ sql }) => sql.includes('select id, "finishedAt"::text,'));
         expect(pages).toHaveLength(2);
-        for (const page of pages) expect(await explain(page)).toBeLessThanOrEqual(250);
+        for (const page of pages) expect(await explain(page)).toBeLessThanOrEqual(QUEUE_PRUNE_BATCH);
         // The prior eligibility-first selector must exceed the same physical-work budget.
         const unbounded = sql`select j.id from job j
           where j.state in ('completed','failed','cancelled','blocked') and j."latestPending" is null
