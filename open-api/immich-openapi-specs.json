@@ -39874,6 +39874,330 @@
         "x-immich-state": "Deprecated"
       }
     },
+    "/legacy-claims/{id}/refuse": {
+      "post": {
+        "description": "Stops a waiting request from your legacy contact; they are told.",
+        "operationId": "refuseLegacyClaim",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyClaimResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Refuse a request for your library",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      }
+    },
+    "/legacy-contact": {
+      "delete": {
+        "description": "A waiting claim is cancelled.",
+        "operationId": "removeLegacyContact",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove your legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.delete"
+      },
+      "get": {
+        "description": "Your legacy contact, their wait, whether they accepted, and their newest claim on your library.",
+        "operationId": "getLegacyContact",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyContactResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve your legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.read"
+      },
+      "put": {
+        "description": "Names another account on this server as your legacy contact, or changes the wait (7, 14 or 30 days). A waiting claim is cancelled; a different contact must accept again. Needs an unlocked session when your library has a PIN or Locked items.",
+        "operationId": "setLegacyContact",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyContactUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyContactResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Name your legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.create"
+      }
+    },
+    "/legacy-contact/for-me": {
+      "get": {
+        "description": "Everyone who named you, whether you accepted, and your newest claim on each library.",
+        "operationId": "getLegacyContactsForMe",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LegacyContactForMeResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "People who named you as legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.read"
+      }
+    },
+    "/legacy-contact/{ownerId}/accept": {
+      "post": {
+        "description": "Accept before you can ask for access to their library.",
+        "operationId": "acceptLegacyContact",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyContactForMeResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Accept being a legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      }
+    },
+    "/legacy-contact/{ownerId}/claims": {
+      "post": {
+        "description": "As an accepted legacy contact, ask for access. The owner and the administrators are told; unless the owner refuses within the wait, the library is shared with you. Asking again while a request waits returns it.",
+        "operationId": "createLegacyClaim",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyClaimResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Ask for access to a library",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      }
+    },
     "/libraries": {
       "get": {
         "description": "Retrieve a list of external libraries, each with its latest scan.",
@@ -85385,6 +85709,10 @@
     {
       "name": "Map",
       "description": "Map endpoints include supplemental functionality related to geolocation, such as reverse geocoding and retrieving map markers for assets with geolocation data."
+    },
+    {
+      "name": "Legacy contact",
+      "description": "A legacy contact is another account on this server that can ask for access to your library. If you do not refuse within the waiting period, they receive your library as a partner, Locked items included."
     },
     {
       "name": "Media Health",
@@ -130962,6 +131290,206 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "LegacyClaimResponseDto": {
+        "properties": {
+          "decidedAt": {
+            "description": "When the claim was refused, released or cancelled",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "description": "Claim ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`waiting`, `refused`, `released` or `cancelled` (the owner changed their contact)",
+            "type": "string"
+          },
+          "releaseAt": {
+            "description": "When the library is released if the owner does not refuse",
+            "format": "date-time",
+            "type": "string"
+          },
+          "requestedAt": {
+            "description": "When the contact asked for access",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decidedAt",
+          "id",
+          "outcome",
+          "releaseAt",
+          "requestedAt"
+        ],
+        "type": "object"
+      },
+      "LegacyContactForMeResponseDto": {
+        "properties": {
+          "acceptedAt": {
+            "description": "When you accepted; null until you do",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "claim": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LegacyClaimResponseDto"
+              }
+            ],
+            "description": "Your newest claim on their library",
+            "nullable": true
+          },
+          "invitedAt": {
+            "description": "When they named you",
+            "format": "date-time",
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/LegacyPersonDto",
+            "description": "The person who named you"
+          },
+          "waitDays": {
+            "description": "How many days a claim waits",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "acceptedAt",
+          "claim",
+          "invitedAt",
+          "owner",
+          "waitDays"
+        ],
+        "type": "object"
+      },
+      "LegacyContactResponseDto": {
+        "properties": {
+          "acceptedAt": {
+            "description": "When the contact accepted; null until they do",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "claim": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LegacyClaimResponseDto"
+              }
+            ],
+            "description": "The contact's newest claim on your library",
+            "nullable": true
+          },
+          "contact": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LegacyPersonDto"
+              }
+            ],
+            "description": "Your legacy contact, or null when you have none",
+            "nullable": true
+          },
+          "invitedAt": {
+            "description": "When you named this contact",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "waitDays": {
+            "description": "How many days a claim waits",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "acceptedAt",
+          "claim",
+          "contact",
+          "invitedAt",
+          "waitDays"
+        ],
+        "type": "object"
+      },
+      "LegacyContactUpdateDto": {
+        "properties": {
+          "contactId": {
+            "description": "The account on this server to name as legacy contact",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "waitDays": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  7
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  14
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  30
+                ]
+              }
+            ],
+            "description": "How many days a claim waits before the library is released: 7, 14 or 30"
+          }
+        },
+        "required": [
+          "contactId",
+          "waitDays"
+        ],
+        "type": "object"
+      },
+      "LegacyOwnerParamDto": {
+        "properties": {
+          "ownerId": {
+            "description": "The person who named you as legacy contact",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ownerId"
+        ],
+        "type": "object"
+      },
+      "LegacyPersonDto": {
+        "properties": {
+          "id": {
+            "description": "User ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
         "type": "object"
       },
       "LegacyPluginTemplateResponseDto": {

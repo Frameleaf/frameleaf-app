@@ -12881,6 +12881,54 @@ export type QueueCommandDto = {
     /** Include quarantined assets in a forced processing run */
     includeSetAside?: boolean;
 };
+export type LegacyClaimResponseDto = {
+    /** When the claim was refused, released or cancelled */
+    decidedAt: string | null;
+    /** Claim ID */
+    id: string;
+    /** `waiting`, `refused`, `released` or `cancelled` (the owner changed their contact) */
+    outcome: string;
+    /** When the library is released if the owner does not refuse */
+    releaseAt: string;
+    /** When the contact asked for access */
+    requestedAt: string;
+};
+export type LegacyPersonDto = {
+    /** User ID */
+    id: string;
+    /** Display name */
+    name: string;
+};
+export type LegacyContactResponseDto = {
+    /** When the contact accepted; null until they do */
+    acceptedAt: string | null;
+    /** The contact's newest claim on your library */
+    claim: (LegacyClaimResponseDto) | null;
+    /** Your legacy contact, or null when you have none */
+    contact: (LegacyPersonDto) | null;
+    /** When you named this contact */
+    invitedAt: string | null;
+    /** How many days a claim waits */
+    waitDays: number | null;
+};
+export type LegacyContactUpdateDto = {
+    /** The account on this server to name as legacy contact */
+    contactId: string;
+    /** How many days a claim waits before the library is released: 7, 14 or 30 */
+    waitDays: 7 | 14 | 30;
+};
+export type LegacyContactForMeResponseDto = {
+    /** When you accepted; null until you do */
+    acceptedAt: string | null;
+    /** Your newest claim on their library */
+    claim: (LegacyClaimResponseDto) | null;
+    /** When they named you */
+    invitedAt: string;
+    /** The person who named you */
+    owner: LegacyPersonDto;
+    /** How many days a claim waits */
+    waitDays: number;
+};
 export type FolderAlbumOptionsDto = {
     /** With shape level above 1: the folders above the albums become collections */
     collectionsAbove: boolean;
@@ -25313,6 +25361,10 @@ export type LargeAssetSearchDto = {
     /** Include EXIF data in response */
     withExif?: boolean;
 };
+export type LegacyOwnerParamDto = {
+    /** The person who named you as legacy contact */
+    ownerId: string;
+};
 export type LibraryFolderBrowseDto = {
     /** An absolute folder; defaults to the top of the disk */
     path?: string;
@@ -36557,6 +36609,94 @@ export function runQueueCommandLegacy({ name, queueCommandDto }: {
         method: "PUT",
         body: queueCommandDto
     })));
+}
+/**
+ * Refuse a request for your library
+ */
+export function refuseLegacyClaim({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LegacyClaimResponseDto;
+    }>(`/legacy-claims/${encodeURIComponent(id)}/refuse`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Remove your legacy contact
+ */
+export function removeLegacyContact(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/legacy-contact", {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Retrieve your legacy contact
+ */
+export function getLegacyContact(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LegacyContactResponseDto;
+    }>("/legacy-contact", {
+        ...opts
+    }));
+}
+/**
+ * Name your legacy contact
+ */
+export function setLegacyContact({ legacyContactUpdateDto }: {
+    legacyContactUpdateDto: LegacyContactUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LegacyContactResponseDto;
+    }>("/legacy-contact", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: legacyContactUpdateDto
+    })));
+}
+/**
+ * People who named you as legacy contact
+ */
+export function getLegacyContactsForMe(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LegacyContactForMeResponseDto[];
+    }>("/legacy-contact/for-me", {
+        ...opts
+    }));
+}
+/**
+ * Accept being a legacy contact
+ */
+export function acceptLegacyContact({ ownerId }: {
+    ownerId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: LegacyContactForMeResponseDto;
+    }>(`/legacy-contact/${encodeURIComponent(ownerId)}/accept`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Ask for access to a library
+ */
+export function createLegacyClaim({ ownerId }: {
+    ownerId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: LegacyClaimResponseDto;
+    }>(`/legacy-contact/${encodeURIComponent(ownerId)}/claims`, {
+        ...opts,
+        method: "POST"
+    }));
 }
 /**
  * Retrieve libraries
