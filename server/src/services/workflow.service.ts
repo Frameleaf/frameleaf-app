@@ -53,7 +53,13 @@ import {
   resolveWorkflowSource,
   workflowDefinitionHash,
 } from 'src/utils/workflow-source.js';
-import { asPluginKey, getFrameleafEventTriggers, getWorkflowTriggers, isMethodCompatible } from 'src/utils/workflow.js';
+import {
+  asPluginKey,
+  getFrameleafEventTriggers,
+  getNewerPhotoTriggers,
+  getWorkflowTriggers,
+  isMethodCompatible,
+} from 'src/utils/workflow.js';
 
 /** FL-729: the preview checks built-in filters on at most this many matches. */
 const PREVIEW_FILTER_LIMIT = 10_000;
@@ -375,6 +381,7 @@ export class WorkflowService extends BaseService {
       otherTemplates: all.filter(
         (template) => !published(template) && (auth.user.isAdmin || !isFrameleafEventTrigger(template.trigger)),
       ),
+      photoTriggers: getNewerPhotoTriggers(),
       unavailableMethods,
       // FL-819: administrators decide what leaves the server, so only they start workflows on events
       eventTriggers: auth.user.isAdmin ? getFrameleafEventTriggers() : [],

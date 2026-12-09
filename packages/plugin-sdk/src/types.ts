@@ -26,7 +26,8 @@ export type WorkflowEventMap = {
   // [WorkflowType.AssetPersonV1]: AssetPersonV1;
 } & { [K in WorkflowEventType]: unknown };
 
-export type WorkflowEventData<T extends WorkflowEventType> = WorkflowEventMap[T];
+export type WorkflowEventData<T extends WorkflowEventType> =
+  WorkflowEventMap[T];
 
 export enum WorkflowTrigger {
   AssetCreate = 'AssetCreate',
@@ -42,7 +43,18 @@ export enum WorkflowTrigger {
   CloudBackupFailed = 'CloudBackupFailed',
   ClientsGalleryApproved = 'ClientsGalleryApproved',
   CloudJobCompleted = 'CloudJobCompleted',
+  // FL-1974: photo triggers newer than the published enum; discovery lists them in `photoTriggers`
+  PersonNamed = 'PersonNamed',
+  AssetFavorited = 'AssetFavorited',
+  AssetAddedToAlbum = 'AssetAddedToAlbum',
 }
+
+/** FL-1974: triggers for photos kept out of the published `WorkflowTrigger` enum, so strict clients never meet them. */
+export const NEWER_PHOTO_TRIGGERS = [
+  WorkflowTrigger.PersonNamed,
+  WorkflowTrigger.AssetFavorited,
+  WorkflowTrigger.AssetAddedToAlbum,
+] as const;
 
 /** FL-819: the triggers that are Frameleaf events rather than something that happened to a photo. */
 export const FRAMELEAF_EVENT_TRIGGERS = [

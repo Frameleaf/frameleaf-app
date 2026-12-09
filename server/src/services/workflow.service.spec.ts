@@ -98,6 +98,9 @@ describe(WorkflowService.name, () => {
       mocks.plugin.search.mockResolvedValue([
         { name: manifest.name, templates: manifest.templates, methods: manifest.methods },
       ] as never);
+      // an administrator with Cloud Backup is offered every template, Back up to Cloud now included
+      mocks.systemMetadata.get.mockResolvedValue({ frameleafCloud: { cloudBackup: { enabled: true } } });
+      clearConfigCache();
       const admin = await sut.discovery(factory.auth({ user: { isAdmin: true } }));
       const templates = [...admin.templates, ...admin.otherTemplates];
       expect(templates).toHaveLength(manifest.templates.length);
@@ -105,7 +108,9 @@ describe(WorkflowService.name, () => {
       expect(admin.otherTemplates.map(({ trigger }) => trigger)).toContain(WorkflowTrigger.CloudBackupFailed);
       expect(admin.templates.map(({ trigger }) => trigger)).not.toContain(WorkflowTrigger.CloudBackupFailed);
       const member = await sut.discovery(factory.auth({ user: { isAdmin: false } }));
-      expect(member.otherTemplates).toEqual([]);
+      // a member gets the newer photo triggers' templates (FL-1974), never one on a Frameleaf event
+      expect(member.otherTemplates.map(({ trigger }) => trigger)).not.toContain(WorkflowTrigger.CloudBackupFailed);
+      expect(member.otherTemplates.map(({ trigger }) => trigger)).toContain(WorkflowTrigger.AssetFavorited);
       const byName = new Map(templates.map((template) => [template.key.split('#', 2)[1], template]));
       for (const template of manifest.templates) {
         const { name, icon, categories, source, schedule, blanks, suggest } = template;

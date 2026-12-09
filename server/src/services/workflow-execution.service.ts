@@ -888,6 +888,49 @@ export class WorkflowExecutionService extends BaseService {
     }));
   }
 
+  /** FL-1974: the photos' owners' automations for a photo trigger, one queue write per page of photos. */
+  private async onPhotosTrigger(trigger: WorkflowTrigger, assetIds: string[]) {
+    for (let start = 0; start < assetIds.length; start += 500) {
+      const enabled = await this.enabledWorkflows(trigger);
+      if (enabled.size === 0) return;
+      const owners = Map.groupBy(
+        await this.workflowRepository.getAssetOwners(assetIds.slice(start, start + 500)),
+        ({ ownerId }) => ownerId,
+      );
+      const jobs: JobItem[] = [];
+      for (const [ownerId, assets] of owners) {
+        const workflows = enabled.get(ownerId) ?? [];
+        jobs.push(...assets.flatMap(({ id }) => this.assetTriggerJobs(workflows, id)));
+      }
+      await this.jobRepository.queueAll(jobs);
+    }
+  }
+
+  @OnEvent({ name: 'AssetsFavorited' })
+  onAssetsFavorited({ assetIds }: ArgOf<'AssetsFavorited'>) {
+    return this.onPhotosTrigger(WorkflowTrigger.AssetFavorited, assetIds);
+  }
+
+  // ponytail: the album is not passed on to the steps yet ({{album}} comes with definition version 2)
+  @OnEvent({ name: 'AlbumAssetsAdded' })
+  onAlbumAssetsAdded({ assetIds }: ArgOf<'AlbumAssetsAdded'>) {
+    return this.onPhotosTrigger(WorkflowTrigger.AssetAddedToAlbum, assetIds);
+  }
+
+  @OnEvent({ name: 'PersonNamed' })
+  async onPersonNamed({ ownerId, personGroupId }: ArgOf<'PersonNamed'>) {
+    // once for each photo of the person, a page at a time, as a change to a person runs AssetChanged
+    const workflows = (await this.enabledWorkflows(WorkflowTrigger.PersonNamed)).get(ownerId) ?? [];
+    if (workflows.length === 0) return;
+    let after: string | undefined;
+    while (true) {
+      const ids = await this.personRepository.getAssetIdsForPeople(ownerId, [personGroupId], { after, limit: 500 });
+      await this.jobRepository.queueAll(ids.flatMap((assetId) => this.assetTriggerJobs(workflows, assetId)));
+      if (ids.length < 500) return;
+      after = ids.at(-1);
+    }
+  }
+
   @OnEvent({ name: 'AssetTag' })
   async onAssetTagged({ assetId, userId }: ArgOf<'AssetTag'>) {
     await this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetTagged });

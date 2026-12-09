@@ -24281,6 +24281,12 @@ export type PluginOtherTemplateResponseDto = {
     /** Ui hints, for example "smart-album" */
     uiHints: string[];
 };
+export type WorkflowPhotoTriggerResponseDto = {
+    /** Trigger to store on a workflow, for example AssetFavorited */
+    trigger: string;
+    /** Workflow types */
+    types: WorkflowType[];
+};
 export type PluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
@@ -24318,6 +24324,8 @@ export type WorkflowDiscoveryResponseDto = {
     eventTriggers: WorkflowEventTriggerResponseDto[];
     /** FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know */
     otherTemplates: PluginOtherTemplateResponseDto[];
+    /** FL-1974: triggers for photos newer than the WorkflowTrigger enum (a person is named, marked favourite, added to an album), with the trigger as plain text */
+    photoTriggers: WorkflowPhotoTriggerResponseDto[];
     templates: PluginTemplateResponseDto[];
     triggers: WorkflowTriggerResponseDto[];
     /** FL-1973: method keys this account cannot use, for a product it does not have (such as Cloud Backup); leave them out of the editor */

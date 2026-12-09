@@ -1,4 +1,4 @@
-import { FRAMELEAF_EVENT_TRIGGERS, WorkflowTrigger } from '@frameleaf/plugin-sdk';
+import { FRAMELEAF_EVENT_TRIGGERS, NEWER_PHOTO_TRIGGERS, WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import z from 'zod';
 
 // eslint-disable-next-line no-restricted-imports -- Native Node pre-import consumers share pure environment values without application aliases.
@@ -3559,7 +3559,7 @@ export enum ApiTag {
 // automation discovery lists them in `eventTriggers` as plain strings.
 export const WorkflowTriggerSchema = z
   .enum(WorkflowTrigger)
-  .exclude([...FRAMELEAF_EVENT_TRIGGERS])
+  .exclude([...FRAMELEAF_EVENT_TRIGGERS, ...NEWER_PHOTO_TRIGGERS])
   .describe('Plugin trigger type')
   .meta({ id: 'WorkflowTrigger' });
 

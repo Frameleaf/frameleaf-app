@@ -94,6 +94,10 @@ type EventMap = {
   /** Many assets changed at once (a bulk edit or an album add); each owner's workflows are read once. */
   AssetsChanged: [{ assetIds: string[] }];
   PersonChanged: [{ ownerId: string; personGroupId: string }];
+  // FL-1974: automation triggers
+  PersonNamed: [{ ownerId: string; personGroupId: string }];
+  AssetsFavorited: [{ assetIds: string[]; userId: string }];
+  AlbumAssetsAdded: [{ albumId: string; assetIds: string[]; userId: string }];
   AssetTag: [{ assetId: string; userId: string }];
   AssetUntag: [{ assetId: string }];
   AssetHide: [{ assetId: string; userId: string }];

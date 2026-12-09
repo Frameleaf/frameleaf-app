@@ -1463,6 +1463,9 @@ export class AlbumService extends BaseService {
     // Reads the lock as it is after the write, so an add racing a lock still locks its items.
     await this.lockAddedItems(id, newAssetIds);
     await this.emitAssetsChanged(newAssetIds);
+    if (newAssetIds.length > 0) {
+      await this.eventRepository.emit('AlbumAssetsAdded', { albumId: id, assetIds: newAssetIds, userId: auth.user.id });
+    }
     // Putting an item in a rule's smart album by hand is a decision the rule keeps (FL-60).
     await this.classificationRepository.recordAlbumAdditions(id, newAssetIds, auth.user.id);
     if (newAssetIds.length > 0) {
@@ -1586,6 +1589,7 @@ export class AlbumService extends BaseService {
     }
     for (const { albumId, assetIds } of added) {
       await this.classificationRepository.recordAlbumAdditions(albumId, assetIds, auth.user.id);
+      await this.eventRepository.emit('AlbumAssetsAdded', { albumId, assetIds, userId: auth.user.id });
     }
     await this.emitAssetsChanged(albumAssetValues.map((item) => item.assetId));
     for (const event of events) {

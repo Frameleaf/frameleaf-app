@@ -176,7 +176,7 @@ describe('core plugin manifest', () => {
       const description = (template as Template & { description: string }).description;
       // a description that states only the condition reads "Taken with…", "Pictures…", "Video…"
       expect(description).toMatch(
-        /^(Adds|Archives|Marks|Sends|Every|Stacks|Moves|Writes|Takes|Tells|Shares|Emails|Notifies|Sets|Fixes|Applies|Exports|Backs|Tags|Notifies) /,
+        /^(Adds|Archives|Marks|Sends|Every|Stacks|Moves|Writes|Takes|Tells|Shares|Emails|Notifies|Sets|Fixes|Applies|Exports|Backs|Tags|Starts) /,
       );
       for (const step of template.steps) {
         const albumName = step.config?.albumName;

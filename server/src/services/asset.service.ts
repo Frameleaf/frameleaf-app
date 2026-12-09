@@ -493,6 +493,10 @@ export class AssetService extends BaseService {
 
     if (libraryScope !== undefined) await this.afterLibraryScopeChange(result.scopeIds, auth.user.id);
     await this.eventRepository.emit('AssetChanged', { assetId: id });
+    // FL-1974: an automation can start when a photo is marked favourite
+    if (dto.isFavorite === true) {
+      await this.eventRepository.emit('AssetsFavorited', { assetIds: [id], userId: auth.user.id });
+    }
 
     // Locking needs no PIN, but a session without it can no longer read what it just locked (FL-34):
     // answer from the updated row instead of refusing a change that was made.
@@ -994,6 +998,10 @@ export class AssetService extends BaseService {
     // place once unlocked. Upstream removed it from all albums when it moved into the Locked folder.
 
     await this.emitAssetsChanged(ids);
+    // ponytail: photos already marked favourite count again; the bulk write does not read the old mark
+    if (isFavorite === true) {
+      await this.eventRepository.emit('AssetsFavorited', { assetIds: ids, userId: auth.user.id });
+    }
     const sidecarFields = [
       dateTimeOriginal,
       latitude,

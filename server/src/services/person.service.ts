@@ -1254,6 +1254,10 @@ export class PersonService extends BaseService {
     ) {
       await this.eventRepository.emit('PersonChanged', { ownerId, personGroupId });
     }
+    // FL-1974: a person who gets their first name can start an automation for each of their photos
+    if (!current.name && person.name) {
+      await this.eventRepository.emit('PersonNamed', { ownerId, personGroupId });
+    }
 
     if (assetId) {
       await this.jobRepository.queue({ name: JobName.PersonGenerateThumbnail, data: { ownerId, personGroupId } });

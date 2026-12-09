@@ -1,4 +1,4 @@
-import { type FrameleafEventTrigger, WorkflowTrigger } from '@frameleaf/plugin-sdk';
+import { type FrameleafEventTrigger, NEWER_PHOTO_TRIGGERS, WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { WorkflowType } from 'src/enum.js';
 import { PluginMethodSearchResponse } from 'src/repositories/plugin.repository.js';
 import { FRAMELEAF_EVENTS, isFrameleafEventTrigger } from 'src/utils/workflow-event.js';
@@ -16,13 +16,26 @@ export const triggerMap: Record<WorkflowTrigger, WorkflowType[]> = {
   [WorkflowTrigger.CloudBackupFailed]: [WorkflowType.EventV1],
   [WorkflowTrigger.ClientsGalleryApproved]: [WorkflowType.EventV1],
   [WorkflowTrigger.CloudJobCompleted]: [WorkflowType.EventV1],
+  // FL-1974: newer photo triggers
+  [WorkflowTrigger.PersonNamed]: [WorkflowType.AssetV1],
+  [WorkflowTrigger.AssetFavorited]: [WorkflowType.AssetV1],
+  [WorkflowTrigger.AssetAddedToAlbum]: [WorkflowType.AssetV1],
 };
+
+const isNewerPhotoTrigger = (trigger: string) => (NEWER_PHOTO_TRIGGERS as readonly string[]).includes(trigger);
 
 /** The triggers for photos and videos, as the published `WorkflowTrigger` enum lists them. */
 export const getWorkflowTriggers = () =>
   Object.entries(triggerMap)
-    .filter(([trigger]) => !isFrameleafEventTrigger(trigger))
-    .map(([trigger, types]) => ({ trigger: trigger as Exclude<WorkflowTrigger, FrameleafEventTrigger>, types }));
+    .filter(([trigger]) => !isFrameleafEventTrigger(trigger) && !isNewerPhotoTrigger(trigger))
+    .map(([trigger, types]) => ({
+      trigger: trigger as Exclude<WorkflowTrigger, FrameleafEventTrigger | (typeof NEWER_PHOTO_TRIGGERS)[number]>,
+      types,
+    }));
+
+/** FL-1974: the photo triggers newer than the published enum, with the trigger as text. */
+export const getNewerPhotoTriggers = () =>
+  NEWER_PHOTO_TRIGGERS.map((trigger) => ({ trigger, types: triggerMap[trigger] }));
 
 /** FL-819: the Frameleaf event triggers, listed apart so older apps never meet an unknown trigger. */
 export const getFrameleafEventTriggers = () =>

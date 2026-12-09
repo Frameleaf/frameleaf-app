@@ -117,6 +117,7 @@ class PluginManager {
           eventTriggers: [],
           otherTemplates: [],
           unavailableMethods: [],
+          photoTriggers: [],
         };
       }),
     ]);
@@ -131,7 +132,12 @@ class PluginManager {
       this.#methodMap.set(method.key, method);
     }
 
-    this.#triggers = discovery.triggers;
+    // FL-1974: photo triggers newer than the published enum come apart, their trigger as text; they are
+    // offered under "When" like the rest
+    this.#triggers = [
+      ...discovery.triggers,
+      ...((discovery.photoTriggers ?? []) as unknown as WorkflowTriggerResponseDto[]),
+    ];
     // FL-1972: templates on a Frameleaf event or a newer trigger come apart, their trigger as text; the
     // gallery only reads it back into the automation it makes, which takes any trigger as text
     this.#templates = [

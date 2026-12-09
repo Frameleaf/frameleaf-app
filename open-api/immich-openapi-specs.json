@@ -200438,6 +200438,13 @@
             },
             "type": "array"
           },
+          "photoTriggers": {
+            "description": "FL-1974: triggers for photos newer than the WorkflowTrigger enum (a person is named, marked favourite, added to an album), with the trigger as plain text",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowPhotoTriggerResponseDto"
+            },
+            "type": "array"
+          },
           "templates": {
             "items": {
               "$ref": "#/components/schemas/PluginTemplateResponseDto"
@@ -200461,6 +200468,7 @@
         "required": [
           "eventTriggers",
           "otherTemplates",
+          "photoTriggers",
           "templates",
           "triggers",
           "unavailableMethods"
@@ -200586,6 +200594,26 @@
           "id",
           "result",
           "runId"
+        ],
+        "type": "object"
+      },
+      "WorkflowPhotoTriggerResponseDto": {
+        "properties": {
+          "trigger": {
+            "description": "Trigger to store on a workflow, for example AssetFavorited",
+            "type": "string"
+          },
+          "types": {
+            "description": "Workflow types",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowType"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "trigger",
+          "types"
         ],
         "type": "object"
       },
