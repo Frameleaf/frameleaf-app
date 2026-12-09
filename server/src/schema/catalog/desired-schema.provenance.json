@@ -1,7 +1,7 @@
 {
-  "sourceCommit": "6893978856c6cfc19f9c3ae52de919298c694645",
+  "sourceCommit": "c0de4172b6a822bd67a0fe3feba22425fc742ae6",
   "sourceHashes": {
-    "src/enum.ts": "21ed86e86386fabae97a9b99450b79b33166e3b91bd2a629c57d82d99626ba7c",
+    "src/enum.ts": "647876fa8e4960cf14693e5456a08d379ea23d555a319f3791f67c8baedd6ea4",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
     "src/library-import/state-schema.ts": "b4d13d8e68b85c68a14257f56062df1f4efdd7a929918f21af225fa6b4998408",
     "src/queue/schema.ts": "a7562b1877064164778469c46c67f4f16c284d7d2e91d27df0e137ff4f587401",
@@ -216,8 +216,8 @@
     "src/schema/tables/video-moment.table.ts": "bb202390870bb23b50a161d0637d713335cf413e1d9e40d2df87a1a2d665a1cd",
     "src/schema/tables/video-stream.table.ts": "9b737a5664583eac3d8c657111c7e9a2bbc9f9fd7691e8f70aac841eaa59f254",
     "src/schema/tables/workflow-batch.table.ts": "fe571a460b05e70ed664229e8a14e62395ea27c1effd3639fcdb88bd99d10129",
-    "src/schema/tables/workflow-definition.table.ts": "ba3022de8c42c4a6116efa08fde1230f72fbbd4dec7284821f8eb5122c372125",
-    "src/schema/tables/workflow-log-detail.table.ts": "afb7b1a8dbb79d5ac66f93a74d67a83e2835ef8cd89f91bf470c5406e4989a76",
+    "src/schema/tables/workflow-definition.table.ts": "7e44e7806456de20c7e9dd7c3683315a83b4ce4a033b1772c367a193253fca20",
+    "src/schema/tables/workflow-log-detail.table.ts": "3165dbbfe68394df67b50bec8d70c0523cec87dbef850f029eff2517fba230f4",
     "src/schema/tables/workflow-log.table.ts": "9e81736a0ed01cc809058d3a08dd13042a84ac09b187a698fd4460925cfc1b8a",
     "src/schema/tables/workflow-run-step.table.ts": "6162a631775861a8625761127f3938f067b85b580c140b86ceadf4c257658ffb",
     "src/schema/tables/workflow-step.table.ts": "d237f273faa1c32dd3662c0b5b36c2dfb6e7070e79bbb367e88b32f4717f8dee",
@@ -225,6 +225,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "da9cc2bc7b2f4d654d59e609349ebcefda31e1750499afd8bc69a46fa77f5333",
+  "dumpSha256": "f1b5b7dfec321a5b4202aad57ded47ffbb94aea52b6d44ab92f1b8d80fe4bb3a",
   "rawMetadataSha256": "e57f11b373f00c42cd8eb92c67c089388fde44b3d8a1501e46507b8a9e9d362f"
 }
