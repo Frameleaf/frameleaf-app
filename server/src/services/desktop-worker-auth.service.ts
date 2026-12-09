@@ -125,7 +125,17 @@ export class DesktopWorkerAuthService {
     )
       throw invalid();
     if (off) throw policyRequired();
-    const grant = await this.repository.consume(proof.sessionId, hash(token), proof.sequence);
+    const tokenHash = hash(token);
+    const knownGrant =
+      live && typeof live.id === 'string' && typeof live.deviceId === 'string' && Buffer.isBuffer(live.tokenHash)
+        ? {
+            sessionId: live.id,
+            deviceId: live.deviceId,
+            authorizationEpoch: live.authorizationEpoch,
+            credentialHash: Buffer.from(live.tokenHash),
+          }
+        : undefined;
+    const grant = await this.repository.consume(proof.sessionId, tokenHash, proof.sequence, knownGrant);
     if (!grant) throw invalid();
     return grant;
   }

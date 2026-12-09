@@ -746,6 +746,17 @@
       ],
       "indexes": [
         {
+          "name": "asset_checksum_sha1_idx",
+          "definition": "CREATE INDEX asset_checksum_sha1_idx ON public.asset_checksum USING btree (sha1)",
+          "tableName": "asset_checksum",
+          "columnNames": [
+            "sha1"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "asset_checksum_sha256_idx",
           "definition": "CREATE INDEX asset_checksum_sha256_idx ON public.asset_checksum USING btree (sha256)",
           "tableName": "asset_checksum",
@@ -10221,7 +10232,7 @@
         },
         {
           "name": "icloud_weekly_connection_retirement",
-          "definition": "CREATE TRIGGER icloud_weekly_connection_retirement AFTER UPDATE ON public.icloud_connection FOR EACH ROW EXECUTE FUNCTION retire_icloud_weekly_authority()",
+          "definition": "CREATE TRIGGER icloud_weekly_connection_retirement AFTER UPDATE OF config, \"encryptedSession\", \"lastError\", state ON public.icloud_connection FOR EACH ROW EXECUTE FUNCTION retire_icloud_weekly_authority()",
           "tableName": "icloud_connection",
           "functionName": "retire_icloud_weekly_authority",
           "when": null,
@@ -24478,6 +24489,29 @@
         }
       ],
       "indexes": [
+        {
+          "name": "desktop_ml_task_attemptid_idx",
+          "definition": "CREATE INDEX desktop_ml_task_attemptid_idx ON public.desktop_ml_task USING btree (\"attemptId\") WHERE (\"attemptId\" IS NOT NULL)",
+          "tableName": "desktop_ml_task",
+          "columnNames": [
+            "attemptId"
+          ],
+          "using": "btree",
+          "where": "(\"attemptId\" IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "desktop_ml_task_deadlineat_idx",
+          "definition": "CREATE INDEX desktop_ml_task_deadlineat_idx ON public.desktop_ml_task USING btree (\"deadlineAt\")",
+          "tableName": "desktop_ml_task",
+          "columnNames": [
+            "deadlineAt"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
         {
           "name": "desktop_ml_task_modelkey_state_createdat_idx",
           "definition": "CREATE INDEX desktop_ml_task_modelkey_state_createdat_idx ON public.desktop_ml_task USING btree (\"modelKey\", state, \"createdAt\")",
@@ -63467,7 +63501,7 @@
       "triggers": [
         {
           "name": "icloud_weekly_pin_retirement",
-          "definition": "CREATE TRIGGER icloud_weekly_pin_retirement AFTER DELETE OR UPDATE ON public.\"user\" FOR EACH ROW EXECUTE FUNCTION retire_icloud_weekly_authority()",
+          "definition": "CREATE TRIGGER icloud_weekly_pin_retirement AFTER DELETE OR UPDATE OF \"pinCode\", \"deletedAt\" ON public.\"user\" FOR EACH ROW EXECUTE FUNCTION retire_icloud_weekly_authority()",
           "tableName": "user",
           "functionName": "retire_icloud_weekly_authority",
           "when": null,
@@ -64567,7 +64601,7 @@
     },
     {
       "name": "updated_at",
-      "expression": "CREATE OR REPLACE FUNCTION public.updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE\n        clock_timestamp TIMESTAMP := clock_timestamp();\n    BEGIN\n        new.\"updatedAt\" = clock_timestamp;\n        new.\"updateId\" = immich_uuid_v7(clock_timestamp);\n        return new;\n    END;\n  $function$\n",
+      "expression": "CREATE OR REPLACE FUNCTION public.updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n        new.\"updatedAt\" = clock_timestamp();\n        new.\"updateId\" = uuidv7();\n        return new;\n    END;$function$\n",
       "synchronize": true
     },
     {
@@ -64587,7 +64621,7 @@
     },
     {
       "name": "desktop_clip_producer_guard",
-      "expression": "CREATE OR REPLACE FUNCTION public.desktop_clip_producer_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE role text;\n    BEGIN\n      IF TG_TABLE_NAME = 'smart_search_description' THEN role := 'text';\n      ELSIF TG_TABLE_NAME IN ('smart_search', 'asset_video_duplicate_frame', 'video_moment_frame_embedding') THEN role := 'image';\n      ELSE RAISE EXCEPTION 'unsupported_clip_store';\n      END IF;\n      NEW.\"producerAdmissionKey\" := CASE WHEN NEW.\"producerModelKey\" IS NULL THEN 'legacy' ELSE role || ':' || NEW.\"producerModelKey\" END;\n      INSERT INTO public.desktop_clip_producer (key) VALUES (NEW.\"producerAdmissionKey\") ON CONFLICT DO NOTHING;\n      RETURN NEW;\n    END$function$\n",
+      "expression": "CREATE OR REPLACE FUNCTION public.desktop_clip_producer_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE role text;\n    BEGIN\n      IF TG_TABLE_NAME = 'smart_search_description' THEN role := 'text';\n      ELSIF TG_TABLE_NAME IN ('smart_search', 'asset_video_duplicate_frame', 'video_moment_frame_embedding') THEN role := 'image';\n      ELSE RAISE EXCEPTION 'unsupported_clip_store';\n      END IF;\n      NEW.\"producerAdmissionKey\" := CASE WHEN NEW.\"producerModelKey\" IS NULL THEN 'legacy' ELSE role || ':' || NEW.\"producerModelKey\" END;\n      IF NOT EXISTS (SELECT 1 FROM public.desktop_clip_producer WHERE key = NEW.\"producerAdmissionKey\") THEN\n        INSERT INTO public.desktop_clip_producer (key) VALUES (NEW.\"producerAdmissionKey\") ON CONFLICT DO NOTHING;\n      END IF;\n      RETURN NEW;\n    END$function$\n",
       "synchronize": true
     },
     {

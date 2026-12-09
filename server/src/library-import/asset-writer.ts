@@ -172,7 +172,7 @@ export class CanonicalAssetWriter {
             `SELECT u.id FROM public."user" u
           JOIN public.frameleaf_library_import_mapping m ON m.destination_id=u.id
           WHERE m.operation_id=$1::uuid AND m.entity_kind='owner' AND m.source_id=$2 AND u.id=$3::uuid
-          AND u.status='active' AND u."deletedAt" IS NULL FOR UPDATE OF u`,
+          AND u.status='active' AND u."deletedAt" IS NULL FOR NO KEY UPDATE OF u`,
             [this.binding.operationId, asset.ownerId, ownerId],
           );
           if (!owner) return refuse('ASSET_OWNER_MAPPING_REQUIRED');

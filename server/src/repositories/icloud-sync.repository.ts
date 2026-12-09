@@ -880,7 +880,7 @@ export class ICloudSyncRepository {
         AND status IN ('needs-review','preserve-trashed','unsupported','failed')`.execute(db);
 
       const connection =
-        await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id=${connectionId}::uuid FOR UPDATE`
+        await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id=${connectionId}::uuid FOR SHARE`
           .execute(db)
           .then(({ rows }) => rows[0]);
       if (!connection || connection.state !== 'connected') {
@@ -966,29 +966,27 @@ export class ICloudSyncRepository {
         return;
       }
       // Zero-byte rows without a lease contribute to none of these aggregates.
-      // Keep every charged row (including expired/noncurrent recovery) and every lease.
-      const used = await sql<{
+      // Keep every charged row (including expired/noncurrent recovery) and every lease in a single scan.
+      const usage = await sql<{
         bytes: number;
         active: number;
         retained: number;
-      }>`SELECT coalesce(sum("reservedBytes"),0)::float8 AS bytes,
-        count(*) FILTER(WHERE "leaseExpiresAt">now())::int AS active,
-        coalesce(sum("reservedBytes") FILTER(WHERE NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS retained
-        FROM public.icloud_resource WHERE "connectionId"=${connectionId}::uuid AND status NOT IN ('finalized','removed')
-        AND ("reservedBytes">0 OR "leaseExpiresAt" IS NOT NULL)`
-        .execute(db)
-        .then(({ rows }) => rows[0]);
-      const global = await sql<{
-        bytes: number;
-        active: number;
-        retained: number;
-      }>`SELECT coalesce(sum("reservedBytes"),0)::float8 AS bytes,
-        count(*) FILTER(WHERE "leaseExpiresAt">now())::int AS active,
-        coalesce(sum("reservedBytes") FILTER(WHERE NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS retained
+        globalBytes: number;
+        globalActive: number;
+        globalRetained: number;
+      }>`SELECT
+        coalesce(sum("reservedBytes") FILTER(WHERE "connectionId"=${connectionId}::uuid),0)::float8 AS bytes,
+        count(*) FILTER(WHERE "connectionId"=${connectionId}::uuid AND "leaseExpiresAt">now())::int AS active,
+        coalesce(sum("reservedBytes") FILTER(WHERE "connectionId"=${connectionId}::uuid AND NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS retained,
+        coalesce(sum("reservedBytes"),0)::float8 AS "globalBytes",
+        count(*) FILTER(WHERE "leaseExpiresAt">now())::int AS "globalActive",
+        coalesce(sum("reservedBytes") FILTER(WHERE NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS "globalRetained"
         FROM public.icloud_resource WHERE status NOT IN ('finalized','removed')
         AND ("reservedBytes">0 OR "leaseExpiresAt" IS NOT NULL)`
         .execute(db)
         .then(({ rows }) => rows[0]);
+      const used = { bytes: usage.bytes, active: usage.active, retained: usage.retained };
+      const global = { bytes: usage.globalBytes, active: usage.globalActive, retained: usage.globalRetained };
       if (used.active >= connection.config.concurrency || global.active >= maxConcurrency) {
         return;
       }

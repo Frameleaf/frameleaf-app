@@ -99,17 +99,24 @@ export function postgresTuning(bytes: number): { shm_size: string; command: stri
   const shm = Math.min(tierShm, ram / 4);
   // three concurrent parallel hash joins (3 × 6 × work_mem) always fit in shm_size
   const workMem = Math.max(1, Math.min(tierWorkMem, Math.floor(shm / 18)));
-  const sharedBuffers = clamp(ram / 16, Math.min(256, ram / 4), 8 * 1024);
+  const sharedBuffers = clamp(ram / 8, Math.min(256, ram / 4), 16 * 1024);
   const settings = {
     shared_buffers: mb(sharedBuffers),
-    effective_cache_size: mb(Math.min(ram / 4, 32 * 1024)),
-    maintenance_work_mem: mb(clamp(ram / 64, Math.min(128, ram / 8), 2 * 1024)),
+    effective_cache_size: mb(Math.min(ram / 2, 64 * 1024)),
+    maintenance_work_mem: mb(clamp(ram / 32, Math.min(128, ram / 8), 2 * 1024)),
+    autovacuum_work_mem: mb(clamp(ram / 64, Math.min(64, ram / 16), 512)),
     work_mem: mb(workMem),
-    max_wal_size: ram >= 16 * 1024 ? '4GB' : '2GB',
+    max_wal_size: ram >= 32 * 1024 ? '8GB' : ram >= 8 * 1024 ? '4GB' : '2GB',
     random_page_cost: '1.1',
+    effective_io_concurrency: '200',
     wal_compression: 'zstd',
     checkpoint_timeout: '15min',
+    checkpoint_completion_target: '0.9',
     wal_buffers: mb(clamp(sharedBuffers / 8, 1, 64)),
+    autovacuum_naptime: '15s',
+    autovacuum_vacuum_cost_limit: '1000',
+    autovacuum_vacuum_cost_delay: '2ms',
+    log_lock_waits: 'on',
     // The server's own pools can ask for more than the default 100.
     max_connections: '200',
   };
