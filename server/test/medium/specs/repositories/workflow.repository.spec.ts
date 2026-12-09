@@ -98,7 +98,9 @@ describe(WorkflowRepository.name, () => {
     const id = await sut.log(entry);
     expect(id).toMatch(/^[a-f\d-]{36}$/u);
     const logs = await sut.getLogs(workflowId, { limit: 10 });
-    expect(logs).toEqual([{ ...entry, id, createdAt: expect.any(Date), errorCode: null, error: null, step: null }]);
+    expect(logs).toEqual([
+      { ...entry, id, createdAt: expect.any(Date), errorCode: null, error: null, step: null, path: null },
+    ]);
     await expect(sut.log({ ...entry, workflowStepId: randomUUID() })).rejects.toThrow();
     expect(await sut.getLogs(workflowId, { limit: 10 })).toHaveLength(1);
     await ctx.database.deleteFrom('workflow').where('id', '=', workflowId).execute();

@@ -10,6 +10,7 @@ beforeEach(() => {
     templates: [],
     otherTemplates: [],
     unavailableMethods: [],
+    photoTriggers: [],
     eventTriggers: [],
   });
   sdkMock.getWorkflowTriggers.mockResolvedValue([]);
@@ -35,6 +36,7 @@ it('keeps the Frameleaf events an administrator is offered (FL-819)', async () =
     templates: [],
     otherTemplates: [],
     unavailableMethods: [],
+    photoTriggers: [],
     eventTriggers: [{ trigger: 'CloudBackupFailed', event: 'cloud.backup.failed' }],
   });
   await pluginManager.ready();
@@ -111,8 +113,23 @@ it('never offers an action for a product this account does not have (FL-1973)', 
     templates: [],
     otherTemplates: [],
     unavailableMethods: ['core#backUpToCloud'],
+    photoTriggers: [],
     eventTriggers: [],
   });
   await pluginManager.ready();
   expect(pluginManager.methods.map(({ key }) => key)).toEqual(['core#notifyMe']);
+});
+
+it('offers the newer photo triggers under When (FL-1974)', async () => {
+  sdkMock.searchPluginMethods.mockResolvedValue([]);
+  sdkMock.getWorkflowDiscovery.mockResolvedValue({
+    triggers: [],
+    templates: [],
+    otherTemplates: [],
+    unavailableMethods: [],
+    photoTriggers: [{ trigger: 'AssetFavorited', types: ['AssetV1'] }],
+    eventTriggers: [],
+  } as never);
+  await pluginManager.ready();
+  expect(pluginManager.triggers).toEqual([{ trigger: 'AssetFavorited', types: ['AssetV1'] }]);
 });
