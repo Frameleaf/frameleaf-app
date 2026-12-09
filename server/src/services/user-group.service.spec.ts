@@ -224,6 +224,24 @@ describe(UserGroupService.name, () => {
       expect(mocks.websocket.clientSend).not.toHaveBeenCalled();
     });
 
+    it('still ends access when the album cannot be read after a removal', async () => {
+      const auth = AuthFactory.create();
+      const album = AlbumFactory.from().owner(auth.user).build();
+      const removed = newUuid();
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
+      mocks.albumUser.isUserGroupMember.mockResolvedValue(true);
+      mocks.album.getById.mockRejectedValue(new Error('read failed'));
+      mocks.albumUser.reconcileGroupAccess.mockResolvedValueOnce({ added: [], removed: [removed], changed: [] });
+
+      await sut.unshareAlbum(auth, group.id, album.id);
+
+      expect(mocks.event.emit).toHaveBeenCalledWith('AlbumUserRemove', {
+        albumId: album.id,
+        userId: removed,
+        removedById: auth.user.id,
+      });
+    });
+
     it('creates a group with its first members in one write', async () => {
       const auth = AuthFactory.create({ isAdmin: true });
       const member = UserFactory.create();

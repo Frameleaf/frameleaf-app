@@ -145,7 +145,10 @@ export class UserGroupService extends BaseService {
       if (added.length === 0 && removed.length === 0 && changed.length === 0) {
         continue;
       }
-      const album = await this.albumRepository.getById(albumId, { withAssets: false });
+      // the removal is already saved: a failed read here must never stop the events that end the person's access
+      const album = await this.albumRepository.getById(albumId, { withAssets: false }).catch((error: unknown) => {
+        this.logger.warn(`Could not read album ${albumId} after a group access change: ${error}`);
+      });
       const space = album ? isSharedSpace(album) : false;
       for (const { userId, role } of added) {
         await this.eventRepository.emit('AlbumInvite', { id: albumId, userId, senderName: auth.user.name });
