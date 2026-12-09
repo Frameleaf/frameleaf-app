@@ -126,6 +126,8 @@ export class PartnerService extends BaseService {
       throw new BadRequestException('Partner not found');
     }
 
+    // FL-833: a legacy contact release that started this partnership is revoked first, so it is never resumed
+    await this.lockedEncryption.onPartnershipEnding(auth.user.id, sharedWithId);
     await this.partnerRepository.remove(partnerId);
     // FL-326: the former partner keeps every copy received; following and new copies stop
     await stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, auth.user.id, sharedWithId);

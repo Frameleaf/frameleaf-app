@@ -148,11 +148,8 @@ export class LegacyContactService extends BaseService {
    * Owner decision 2026-12-08: a release opens encrypted Locked items only with the sealed key wrap, made at
    * the owner's first unlock after the contact accepts. Never ready while that wrap is missing.
    */
-  private async lockedReady(contact: LegacyContact): Promise<boolean> {
-    if (!contact.acceptedAt) {
-      return false;
-    }
-    return !!contact.lockedKeyWrap || !(await this.lockedEncryption.isOn(contact.ownerId));
+  private lockedReady(contact: LegacyContact): Promise<boolean> {
+    return this.lockedEncryption.legacyLockedReady(contact);
   }
 
   /**
@@ -353,38 +350,56 @@ export class LegacyContactService extends BaseService {
   }
 
   private async release(claim: LegacyClaim): Promise<boolean> {
-    const contact = await this.legacyContactRepository.getContact(claim.ownerId);
-    if (claim.outcome === LegacyClaimOutcome.Waiting) {
-      // a claim always belongs to the current, accepted contact (changing it cancels claims); both still have accounts
-      if (!contact || !sameId(contact.contactId, claim.contactId) || !contact.acceptedAt) {
-        return false;
-      }
-      if (!(await this.legacyContactRepository.markReleased(claim.id))) {
-        return false;
-      }
-    }
-
     const ids = { sharedById: claim.ownerId, sharedWithId: claim.contactId };
-    const existing = await this.partnerRepository.get(ids);
-    if (existing) {
-      // everything in scope, whatever the owner had chosen for this partner before
-      await this.partnerRepository.setScope(ids, null);
-    } else {
-      await this.partnerRepository.create(ids);
+    // under the owner's lock: a contact change, and the revocation removing the partnership records first,
+    // never interleave with starting it
+    const started = await this.legacyContactRepository.withOwnerLock(claim.ownerId, async (locked) => {
+      let current: LegacyClaim | undefined;
+      if (claim.outcome === LegacyClaimOutcome.Waiting) {
+        // a claim always belongs to the current, accepted contact (changing it cancels claims); both still have accounts
+        const contact = await locked.getContact(claim.ownerId);
+        if (!contact || !sameId(contact.contactId, claim.contactId) || !contact.acceptedAt) {
+          return;
+        }
+        current = await locked.markReleased(claim.id);
+      } else {
+        current = await locked.getClaim(claim.id);
+      }
+      // an interrupted release the owner revoked (removed its partnership) is never resumed
+      if (!current || current.outcome !== LegacyClaimOutcome.Released || current.revokedAt) {
+        return;
+      }
+
+      const existing = await this.partnerRepository.get(ids);
+      if (existing) {
+        // everything in scope, whatever the owner had chosen for this partner before
+        await this.partnerRepository.setScope(ids, null);
+      } else {
+        await this.partnerRepository.create(ids);
+      }
+      await startPartnerBackfill(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        claim.ownerId,
+        claim.contactId,
+      );
+      // a wrap made between the release and the partnership reaches the claim before the release is recorded
+      await locked.reconcileClaimWrap(claim.id);
+      return { added: !existing };
+    });
+    if (!started) {
+      return false;
     }
-    await startPartnerBackfill(
-      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
-      claim.ownerId,
-      claim.contactId,
-    );
     await this.lockedEncryption.onPartnershipStarted(claim.ownerId, claim.contactId);
     // the sealed key wrap opens with the contact's key: now if it is open, else at their next unlock
     await this.lockedEncryption.onLegacyClaimReleased(claim.contactId);
     await this.legacyContactRepository.markPartnerStarted(claim.id);
 
+    const contact = await this.legacyContactRepository.getContact(claim.ownerId);
+    // the claim's own contact, who may no longer be the current one when an interrupted release finishes
+    const current = contact && sameId(contact.contactId, claim.contactId) ? contact : undefined;
     const ownerName = contact?.ownerName ?? (await this.userRepository.get(claim.ownerId, {}))?.name ?? 'Someone';
-    const contactName = contact?.contactName ?? (await this.userRepository.get(claim.contactId, {}))?.name ?? '';
-    if (!existing) {
+    const contactName = current?.contactName ?? (await this.userRepository.get(claim.contactId, {}))?.name ?? '';
+    if (started.added) {
       await this.recordAccountEvent({
         userId: claim.ownerId,
         sessionId: null,

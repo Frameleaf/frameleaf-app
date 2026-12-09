@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Expression, ExpressionBuilder, Kysely, Selectable, sql } from 'kysely';
+import { ExpressionBuilder, Kysely, Selectable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { DB } from 'src/schema/index.js';
 import { LegacyClaimTable, LegacyContactTable, LegacyContactTables } from 'src/schema/tables/legacy-contact.table.js';
@@ -122,7 +122,7 @@ export class LegacyContactRepository {
 
   /**
    * Stores the owner's sealed Locked key for this contact: on the contact row while they are the accepted
-   * contact, and on their released claims while the partnership a release started still exists.
+   * contact, and on their released, unrevoked claims while the partnership a release started still exists.
    */
   async setLockedKeyWrap(ownerId: string, contactId: string, wrap: Buffer, ownerKey: string): Promise<void> {
     await this.db
@@ -137,62 +137,112 @@ export class LegacyContactRepository {
       .set({ lockedKeyWrap: wrap, lockedKeyWrapOwnerKey: ownerKey })
       .where('ownerId', '=', ownerId)
       .where('contactId', '=', contactId)
-      .where('outcome', '=', LegacyClaimOutcome.Released)
-      .where((eb) => eb.exists(this.partnership(eb.ref('legacy_claim.ownerId'), eb.ref('legacy_claim.contactId'))))
+      .where((eb) => this.activeRelease(eb))
       .execute();
   }
 
-  private partnership(ownerId: Expression<string>, contactId: Expression<string>) {
-    return this.db
-      .selectFrom('partner')
-      .select('partner.sharedById')
-      .where('partner.sharedById', '=', ownerId)
-      .where('partner.sharedWithId', '=', contactId);
+  /** A released claim the owner has not revoked, whose partnership still exists. */
+  private activeRelease(eb: ExpressionBuilder<LegacyDB, 'legacy_claim'>) {
+    return eb.and([
+      eb('legacy_claim.outcome', '=', LegacyClaimOutcome.Released),
+      eb('legacy_claim.revokedAt', 'is', null),
+      eb.exists(
+        eb
+          .selectFrom('partner')
+          .select('partner.sharedById')
+          .whereRef('partner.sharedById', '=', 'legacy_claim.ownerId')
+          .whereRef('partner.sharedWithId', '=', 'legacy_claim.contactId'),
+      ),
+    ]);
   }
 
-  /** Released claims on this owner's library whose partnership still exists, with their sealed key, if any. */
+  /** Active released claims on this owner's library (see `activeRelease`), with their sealed key, if any. */
   getReleasedClaims(ownerId: string): Promise<LegacyClaim[]> {
     return this.db
       .selectFrom('legacy_claim')
       .selectAll()
       .where('ownerId', '=', ownerId)
+      .where((eb) => this.activeRelease(eb))
+      .execute();
+  }
+
+  /** The owners whose active released claim (see `activeRelease`) holds a sealed key for this contact. */
+  async getReleasedWrapOwners(contactId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('legacy_claim')
+      .select('legacy_claim.ownerId')
+      .distinct()
+      .where('legacy_claim.contactId', '=', contactId)
+      .where('legacy_claim.lockedKeyWrap', 'is not', null)
+      .where((eb) => this.activeRelease(eb))
+      .execute();
+    return rows.map(({ ownerId }) => ownerId);
+  }
+
+  /** This contact's sealed key for the owner, read fresh: only from an active released claim, newest first. */
+  getReleasedWrap(
+    ownerId: string,
+    contactId: string,
+  ): Promise<{ lockedKeyWrap: Buffer; ownerKey: string } | undefined> {
+    return this.db
+      .selectFrom('legacy_claim')
+      .where('legacy_claim.ownerId', '=', ownerId)
+      .where('legacy_claim.contactId', '=', contactId)
+      .where('legacy_claim.lockedKeyWrap', 'is not', null)
+      .where('legacy_claim.lockedKeyWrapOwnerKey', 'is not', null)
+      .where((eb) => this.activeRelease(eb))
+      .select([
+        sql<Buffer>`legacy_claim."lockedKeyWrap"`.as('lockedKeyWrap'),
+        sql<string>`legacy_claim."lockedKeyWrapOwnerKey"`.as('ownerKey'),
+      ])
+      .orderBy('legacy_claim.decidedAt', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+  }
+
+  /**
+   * The owner is removing the partnership a release started: the release is revoked for good (never resumed
+   * or handed over again) and its sealed keys are deleted. Runs before the partner row goes, under the owner lock.
+   */
+  async revokeReleases(ownerId: string, contactId: string): Promise<void> {
+    await this.db
+      .updateTable('legacy_claim')
+      .set((eb) => ({ revokedAt: eb.fn('now'), lockedKeyWrap: null, lockedKeyWrapOwnerKey: null }))
+      .where('ownerId', '=', ownerId)
+      .where('contactId', '=', contactId)
       .where('outcome', '=', LegacyClaimOutcome.Released)
-      .where((eb) => eb.exists(this.partnership(eb.ref('legacy_claim.ownerId'), eb.ref('legacy_claim.contactId'))))
+      .where('revokedAt', 'is', null)
       .execute();
   }
 
   /**
-   * The sealed Locked keys of owners whose library was released to this contact, newest claim per owner,
-   * only while the partnership the release started still exists.
+   * A wrap made after `markReleased` copied none (the owner unlocked before the release's partnership existed)
+   * reaches the claim: copied from the contact row while it is still this contact's. Never for a revoked claim.
    */
-  getReleasedWraps(contactId: string): Promise<Array<{ ownerId: string; lockedKeyWrap: Buffer; ownerKey: string }>> {
-    return this.db
-      .selectFrom('legacy_claim')
-      .where('legacy_claim.contactId', '=', contactId)
-      .where('legacy_claim.outcome', '=', LegacyClaimOutcome.Released)
-      .where('legacy_claim.lockedKeyWrap', 'is not', null)
-      .where('legacy_claim.lockedKeyWrapOwnerKey', 'is not', null)
-      .where((eb) => eb.exists(this.partnership(eb.ref('legacy_claim.ownerId'), eb.ref('legacy_claim.contactId'))))
-      .distinctOn('legacy_claim.ownerId')
-      .select([
-        'legacy_claim.ownerId',
-        sql<Buffer>`legacy_claim."lockedKeyWrap"`.as('lockedKeyWrap'),
-        sql<string>`legacy_claim."lockedKeyWrapOwnerKey"`.as('ownerKey'),
-      ])
-      .orderBy('legacy_claim.ownerId')
-      .orderBy('legacy_claim.decidedAt', 'desc')
+  async reconcileClaimWrap(id: string): Promise<void> {
+    await this.db
+      .updateTable('legacy_claim')
+      .set((eb) => ({
+        lockedKeyWrap: this.claimContact(eb).select('legacy_contact.lockedKeyWrap'),
+        lockedKeyWrapOwnerKey: this.claimContact(eb).select('legacy_contact.lockedKeyWrapOwnerKey'),
+      }))
+      .where('id', '=', id)
+      .where('outcome', '=', LegacyClaimOutcome.Released)
+      .where('revokedAt', 'is', null)
+      .where('lockedKeyWrap', 'is', null)
+      .where((eb) =>
+        eb.exists(
+          this.claimContact(eb).select('legacy_contact.ownerId').where('legacy_contact.lockedKeyWrap', 'is not', null),
+        ),
+      )
       .execute();
   }
 
-  /** The partnership ended: the contact's released copies of the owner's Locked key are deleted. */
-  async clearReleasedWraps(ownerId: string, contactId: string): Promise<void> {
-    await this.db
-      .updateTable('legacy_claim')
-      .set({ lockedKeyWrap: null, lockedKeyWrapOwnerKey: null })
-      .where('ownerId', '=', ownerId)
-      .where('contactId', '=', contactId)
-      .where('lockedKeyWrap', 'is not', null)
-      .execute();
+  private claimContact(eb: ExpressionBuilder<LegacyDB, 'legacy_claim'>) {
+    return eb
+      .selectFrom('legacy_contact')
+      .whereRef('legacy_contact.ownerId', '=', 'legacy_claim.ownerId')
+      .whereRef('legacy_contact.contactId', '=', 'legacy_claim.contactId');
   }
 
   /** Every waiting claim on the owner's library ends as cancelled; returns the claims it ended. */
@@ -260,7 +310,12 @@ export class LegacyContactRepository {
       .where((eb) =>
         eb.or([
           eb.and([eb('outcome', '=', LegacyClaimOutcome.Waiting), eb('releaseAt', '<=', now)]),
-          eb.and([eb('outcome', '=', LegacyClaimOutcome.Released), eb('partnerStartedAt', 'is', null)]),
+          eb.and([
+            eb('outcome', '=', LegacyClaimOutcome.Released),
+            eb('partnerStartedAt', 'is', null),
+            // a release the owner revoked (removed its partnership) is never resumed
+            eb('revokedAt', 'is', null),
+          ]),
         ]),
       )
       .orderBy('releaseAt', 'asc')
@@ -286,11 +341,7 @@ export class LegacyContactRepository {
    * refused or cancelled meanwhile, or its contact is no longer the owner's accepted one.
    */
   markReleased(id: string): Promise<LegacyClaim | undefined> {
-    const current = (eb: ExpressionBuilder<LegacyDB, 'legacy_claim'>) =>
-      eb
-        .selectFrom('legacy_contact')
-        .whereRef('legacy_contact.ownerId', '=', 'legacy_claim.ownerId')
-        .whereRef('legacy_contact.contactId', '=', 'legacy_claim.contactId');
+    const current = (eb: ExpressionBuilder<LegacyDB, 'legacy_claim'>) => this.claimContact(eb);
     return this.db
       .updateTable('legacy_claim')
       .set((eb) => ({

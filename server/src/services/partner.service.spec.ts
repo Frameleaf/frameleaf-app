@@ -241,6 +241,11 @@ describe(PartnerService.name, () => {
       await sut.remove(auth, user2.id);
 
       expect(mocks.partner.remove).toHaveBeenCalledWith({ sharedById: user1.id, sharedWithId: user2.id });
+      // FL-833: a legacy release behind this partnership is revoked first, under the owner lock
+      expect(mocks.legacyContact.revokeReleases).toHaveBeenCalledWith(user1.id, user2.id);
+      expect(mocks.legacyContact.revokeReleases.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.partner.remove.mock.invocationCallOrder[0],
+      );
       expect(mocks.accountEvent.create).toHaveBeenCalledWith(
         expect.objectContaining({ userId: user1.id, action: 'partner-removed', subject: user2.name }),
       );

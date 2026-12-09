@@ -1152,7 +1152,9 @@ describe(LockedEncryptionService.name, () => {
         };
         let contact: Row;
         /** The released claim, which keeps its own copy of the wrap. */
-        let claim: Omit<Row, 'acceptedAt'> | null;
+        let claim: (Omit<Row, 'acceptedAt'> & { revokedAt: Date | null }) | null;
+        /** As `activeRelease` does: released, not revoked, and the partnership exists. */
+        const active = () => (claim && !claim.revokedAt && sharing ? claim : null);
         /** As `LegacyContactRepository.setContact` does: naming someone else starts over, with no wrap. */
         const nameContact = (contactId: string) => {
           contact = { contactId, acceptedAt: null, lockedKeyWrap: null, lockedKeyWrapOwnerKey: null };
@@ -1160,7 +1162,7 @@ describe(LockedEncryptionService.name, () => {
         /** As `markReleased` does: the claim of the accepted contact is released, taking the wrap with it. */
         const release = () => {
           const { contactId, lockedKeyWrap, lockedKeyWrapOwnerKey } = contact;
-          claim = { contactId, lockedKeyWrap, lockedKeyWrapOwnerKey };
+          claim = { contactId, lockedKeyWrap, lockedKeyWrapOwnerKey, revokedAt: null };
         };
         const sealedTo = (id: string, row: { lockedKeyWrap: Buffer | null } | null = contact) =>
           !!row?.lockedKeyWrap?.subarray(0, 8).equals(keyId(publicKeyOf(id)));
@@ -1187,25 +1189,30 @@ describe(LockedEncryptionService.name, () => {
             if (ownerId === userId && contactId === contact.contactId && contact.acceptedAt) {
               Object.assign(contact, values);
             }
-            if (ownerId === userId && contactId === claim?.contactId && sharing) {
-              Object.assign(claim, values);
+            if (ownerId === userId && contactId === active()?.contactId) {
+              Object.assign(claim!, values);
             }
             return Promise.resolve();
           });
           mocks.legacyContact.getReleasedClaims.mockImplementation(() =>
-            Promise.resolve(claim && sharing ? [{ ...claim } as never] : []),
+            Promise.resolve(active() ? [{ ...claim } as never] : []),
           );
-          // ponytail: no partnership filter here (the SQL has one, see the medium spec), so the service's own check runs
-          mocks.legacyContact.getReleasedWraps.mockImplementation((contactId) =>
-            Promise.resolve(
-              claim?.contactId === contactId && claim.lockedKeyWrap
-                ? [{ ownerId: userId, lockedKeyWrap: claim.lockedKeyWrap, ownerKey: claim.lockedKeyWrapOwnerKey! }]
-                : [],
-            ),
+          // ponytail: the owner list has no partnership filter here (the SQL has one, see the medium spec), so the
+          // service's own checks under the owner lock run
+          mocks.legacyContact.getReleasedWrapOwners.mockImplementation((contactId) =>
+            Promise.resolve(claim?.contactId === contactId && claim.lockedKeyWrap ? [userId] : []),
           );
-          mocks.legacyContact.clearReleasedWraps.mockImplementation((_ownerId, contactId) => {
+          mocks.legacyContact.getReleasedWrap.mockImplementation((ownerId, contactId) => {
+            const row = active();
+            return Promise.resolve(
+              ownerId === userId && row?.contactId === contactId && row.lockedKeyWrap
+                ? { lockedKeyWrap: row.lockedKeyWrap, ownerKey: row.lockedKeyWrapOwnerKey! }
+                : undefined,
+            );
+          });
+          mocks.legacyContact.revokeReleases.mockImplementation((_ownerId, contactId) => {
             if (claim?.contactId === contactId) {
-              Object.assign(claim, { lockedKeyWrap: null, lockedKeyWrapOwnerKey: null });
+              Object.assign(claim, { revokedAt: new Date(), lockedKeyWrap: null, lockedKeyWrapOwnerKey: null });
             }
             return Promise.resolve();
           });
@@ -1342,13 +1349,84 @@ describe(LockedEncryptionService.name, () => {
         it('ending the partnership revokes the handover: the wrap is deleted and a later unlock opens nothing', async () => {
           await wrapAndRelease();
 
+          // as PartnerService.remove does: revoke under the owner lock, remove the row, then end the grants
+          await sut.onPartnershipEnding(userId, partnerId);
+          expect(mocks.legacyContact.withOwnerLock).toHaveBeenCalledWith(userId, expect.any(Function));
+          expect(mocks.legacyContact.revokeReleases).toHaveBeenCalledWith(userId, partnerId);
           sharing = false;
           await sut.onPartnershipEnded(userId, partnerId);
-          expect(mocks.legacyContact.clearReleasedWraps).toHaveBeenCalledWith(userId, partnerId);
+          expect(claim!.revokedAt).not.toBeNull();
           expect(claim!.lockedKeyWrap).toBeNull();
 
           await sut.onPinVerified(partnerId, PIN);
           expect(lockedKeys.has(userId)).toBe(false);
+        }, 30_000);
+
+        it('a later ordinary partnership never revives a revoked handover: no new wrap, nothing opened', async () => {
+          await wrapAndRelease();
+          await sut.onPartnershipEnding(userId, partnerId);
+          sharing = false;
+          await sut.onPartnershipEnded(userId, partnerId);
+
+          // the owner adds the same person back as an ordinary partner, and unlocks
+          sharing = true;
+          await sut.onPartnershipStarted(userId, partnerId);
+          mocks.legacyContact.setLockedKeyWrap.mockClear();
+          nameContact(NEW_CONTACT);
+          await sut.onPinVerified(userId, PIN);
+          expect(claim!.lockedKeyWrap).toBeNull();
+          await sut.lock(auth);
+
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.has(userId)).toBe(false);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(false);
+        }, 30_000);
+
+        it('the handover re-reads the wrap under the owner lock: one revoked after the list was read opens nothing', async () => {
+          await wrapAndRelease();
+          // the owner list is read, then the owner revokes before the lock is taken
+          mocks.legacyContact.getReleasedWrapOwners.mockImplementationOnce(async () => {
+            await sut.onPartnershipEnding(userId, partnerId);
+            return [userId];
+          });
+
+          await sut.onPinVerified(partnerId, PIN);
+          expect(mocks.legacyContact.getReleasedWrap).toHaveBeenCalledWith(userId, partnerId);
+          expect(lockedKeys.has(userId)).toBe(false);
+        }, 30_000);
+
+        it('the legacy grant ends when the contact locks, and never closes a key the owner opened', async () => {
+          // new-key branch: the handover opened the owner's key
+          await wrapAndRelease();
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(true);
+          lockedKeys.drop(partnerId);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(false);
+
+          // owner-key-held branch: the owner opened their own key; the contact's Lock now ends only the grant
+          await sut.onPinVerified(userId, PIN);
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(true);
+          lockedKeys.drop(partnerId);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(false);
+          expect(lockedKeys.has(userId)).toBe(true);
+          expect(lockedKeys.canRead(userId, userId)).toBe(true);
+        }, 60_000);
+
+        it("one contact's unreadable key file doesn't stop the wraps of the others", async () => {
+          await wrapAndRelease();
+          // the released claim needs a fresh wrap; the current contact's key file can't be read
+          claim!.lockedKeyWrap = null;
+          nameContact(NEW_CONTACT);
+          contact.acceptedAt = new Date();
+          mocks.legacyContact.getReleasedClaims.mockImplementation(() => Promise.resolve([{ ...claim } as never]));
+          const read = mocks.lockedKey.read.getMockImplementation()!;
+          mocks.lockedKey.read.mockImplementation((id) =>
+            id === NEW_CONTACT ? Promise.reject(new Error('unreadable')) : read(id),
+          );
+
+          await sut.onPinVerified(userId, PIN);
+          expect(sealedTo(partnerId, claim)).toBe(true);
         }, 30_000);
 
         it('a wrap left behind after the partnership ended still opens nothing: the partnership is checked at the handover', async () => {
@@ -1368,12 +1446,11 @@ describe(LockedEncryptionService.name, () => {
             lockedKeyWrap: Buffer.alloc(80),
             ownerKey: 'x',
           };
-          const valid = {
-            ownerId: userId,
-            lockedKeyWrap: claim!.lockedKeyWrap!,
-            ownerKey: claim!.lockedKeyWrapOwnerKey!,
-          };
-          mocks.legacyContact.getReleasedWraps.mockResolvedValue([stale, valid]);
+          const valid = { lockedKeyWrap: claim!.lockedKeyWrap!, ownerKey: claim!.lockedKeyWrapOwnerKey! };
+          mocks.legacyContact.getReleasedWrapOwners.mockResolvedValue([stale.ownerId, userId]);
+          mocks.legacyContact.getReleasedWrap.mockImplementation((ownerId) =>
+            Promise.resolve(ownerId === userId ? valid : stale),
+          );
           mocks.lockedEncryption.getOwnersSharingWith.mockResolvedValue([stale.ownerId, userId]);
           files.set(stale.ownerId, { ...files.get(userId)!, userId: stale.ownerId });
 

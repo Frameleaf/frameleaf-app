@@ -35,6 +35,8 @@ export interface HeldKey {
 type Entry = Omit<HeldKey, 'pinned'> & { grants: Set<string> };
 
 const REDACTED = '[redacted]';
+/** A grant kept only while the viewer's own key is held (`grantWhileHeld`). */
+export const boundGrant = (viewerId: string) => `while-held:${viewerId}`;
 /** DER prefix of a PKCS#8 X25519 private key (RFC 8410), followed by the 32 raw bytes. */
 const PKCS8_X25519_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');
 
@@ -173,6 +175,15 @@ export class LockedKeyHolder {
     this.keys.get(ownerId)?.grants.add(viewerId);
   }
 
+  /**
+   * FL-833: a grant that lasts only while the viewer's own key is held here: it ends the moment the viewer
+   * locks or their key expires, and never closes the owner's key. Stored among the grants with a prefix, so
+   * it reaches the job workers through the existing IPC unchanged.
+   */
+  grantWhileHeld(viewerId: string, ownerId: string): void {
+    this.keys.get(ownerId)?.grants.add(boundGrant(viewerId));
+  }
+
   /** Replaces the owner's grants with exactly these viewers (an IPC `load` is authoritative). */
   setGrants(ownerId: string, viewerIds: string[]): void {
     const entry = this.keys.get(ownerId);
@@ -183,7 +194,12 @@ export class LockedKeyHolder {
 
   canRead(viewerId: string, ownerId: string): boolean {
     const entry = this.keys.get(ownerId);
-    return !!entry && (viewerId === ownerId || entry.grants.has(viewerId));
+    return (
+      !!entry &&
+      (viewerId === ownerId ||
+        entry.grants.has(viewerId) ||
+        (entry.grants.has(boundGrant(viewerId)) && this.keys.has(viewerId)))
+    );
   }
 
   grantsOf(ownerId: string): string[] {

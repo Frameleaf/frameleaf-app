@@ -99,6 +99,13 @@ export class LegacyClaimTable {
 
   @Column({ type: 'text', nullable: true })
   lockedKeyWrapOwnerKey!: string | null;
+
+  /**
+   * When the owner removed the partnership a release started. A revoked release is never resumed or handed
+   * over again, even if the owner later adds the same person as an ordinary partner.
+   */
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  revokedAt!: Timestamp | null;
 }
 
 /**

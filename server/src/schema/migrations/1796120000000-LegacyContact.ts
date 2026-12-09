@@ -34,6 +34,7 @@ export async function up(db: Kysely<any>): Promise<void> {
     "partnerStartedAt" timestamp with time zone,
     "lockedKeyWrap" bytea,
     "lockedKeyWrapOwnerKey" text,
+    "revokedAt" timestamp with time zone,
     CONSTRAINT legacy_claim_pkey PRIMARY KEY (id),
     CONSTRAINT "legacy_claim_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "user" (id) ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT "legacy_claim_contactId_fkey" FOREIGN KEY ("contactId") REFERENCES "user" (id) ON UPDATE CASCADE ON DELETE CASCADE,

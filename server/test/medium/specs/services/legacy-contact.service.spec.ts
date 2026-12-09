@@ -223,21 +223,24 @@ describe(LegacyContactService.name, () => {
       await legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
       expect((await legacy.getContact(ownerId))!.lockedKeyWrap).toEqual(wrap);
 
-      await expect(legacy.getReleasedWraps(contactId)).resolves.toEqual([]);
+      await expect(legacy.getReleasedWrapOwners(contactId)).resolves.toEqual([]);
       // the release takes the wrap onto the claim; it is handed over only while the partnership exists
       await legacy.markReleased(claimId);
       await expect(legacy.getClaim(claimId)).resolves.toMatchObject({
         lockedKeyWrap: wrap,
         lockedKeyWrapOwnerKey: 'owner-key',
       });
-      await expect(legacy.getReleasedWraps(contactId)).resolves.toEqual([]);
+      await expect(legacy.getReleasedWrapOwners(contactId)).resolves.toEqual([]);
+      await expect(legacy.getReleasedWrap(ownerId, contactId)).resolves.toBeUndefined();
       await ctx.newPartner({ sharedById: ownerId, sharedWithId: contactId });
-      await expect(legacy.getReleasedWraps(contactId)).resolves.toEqual([
-        { ownerId, lockedKeyWrap: wrap, ownerKey: 'owner-key' },
-      ]);
+      await expect(legacy.getReleasedWrapOwners(contactId)).resolves.toEqual([ownerId]);
+      await expect(legacy.getReleasedWrap(ownerId, contactId)).resolves.toEqual({
+        lockedKeyWrap: wrap,
+        ownerKey: 'owner-key',
+      });
     });
 
-    it('a released claim keeps its wrap when the contact is replaced or removed; ending the partnership deletes it', async () => {
+    it('a released claim keeps its wrap when the contact is replaced or removed; revoking it deletes it for good', async () => {
       const services = setup();
       const { ctx, legacy } = services;
       const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
@@ -248,16 +251,72 @@ describe(LegacyContactService.name, () => {
 
       await legacy.setContact(ownerId, other.id, 7);
       await legacy.removeContact(ownerId);
-      await expect(legacy.getReleasedWraps(contactId)).resolves.toHaveLength(1);
+      await expect(legacy.getReleasedWrapOwners(contactId)).resolves.toEqual([ownerId]);
       // a later owner unlock can still wrap for the released contact (a new key pair, say)
       await expect(legacy.getReleasedClaims(ownerId)).resolves.toMatchObject([{ contactId }]);
       await legacy.setLockedKeyWrap(ownerId, contactId, Buffer.from('again'), 'owner-key-2');
-      await expect(legacy.getReleasedWraps(contactId)).resolves.toEqual([
-        { ownerId, lockedKeyWrap: Buffer.from('again'), ownerKey: 'owner-key-2' },
-      ]);
+      await expect(legacy.getReleasedWrap(ownerId, contactId)).resolves.toEqual({
+        lockedKeyWrap: Buffer.from('again'),
+        ownerKey: 'owner-key-2',
+      });
 
-      await legacy.clearReleasedWraps(ownerId, contactId);
-      await expect(legacy.getReleasedWraps(contactId)).resolves.toEqual([]);
+      await legacy.revokeReleases(ownerId, contactId);
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({
+        lockedKeyWrap: null,
+        revokedAt: expect.any(Date),
+      });
+      await expect(legacy.getReleasedWrapOwners(contactId)).resolves.toEqual([]);
+      await expect(legacy.getReleasedWrap(ownerId, contactId)).resolves.toBeUndefined();
+      // the partnership still exists here, yet a revoked claim takes no new wrap and is no wrap target
+      await expect(legacy.getReleasedClaims(ownerId)).resolves.toEqual([]);
+      await legacy.setLockedKeyWrap(ownerId, contactId, Buffer.from('revived'), 'owner-key-3');
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({ lockedKeyWrap: null });
+    });
+
+    it('removing the partnership revokes the release: an interrupted release never recreates it, and an ordinary partner added later revives nothing', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+      const ids = { sharedById: ownerId, sharedWithId: contactId };
+      await legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
+      // a run stopped after creating the partnership, before recording it
+      await legacy.markReleased(claimId);
+      await ctx.newPartner(ids);
+
+      // the owner removes the partnership, as PartnerService.remove does: revoke under the lock, then the row
+      await legacy.withOwnerLock(ownerId, (locked) => locked.revokeReleases(ownerId, contactId));
+      await ctx.get(PartnerRepository).remove(ids);
+      await expect(legacy.getDueReleases(new Date())).resolves.not.toContainEqual(
+        expect.objectContaining({ id: claimId }),
+      );
+
+      await sut.handleLegacyClaimRelease();
+      await expect(ctx.get(PartnerRepository).get(ids)).resolves.toBeUndefined();
+      expect((await legacy.getClaim(claimId))!.partnerStartedAt).toBeNull();
+
+      // a later ordinary partnership: still no handover target, nothing to open
+      await ctx.newPartner(ids);
+      await expect(legacy.getReleasedClaims(ownerId)).resolves.toEqual([]);
+      await expect(legacy.getReleasedWrapOwners(contactId)).resolves.toEqual([]);
+    });
+
+    it('a wrap made between the release and its partnership reaches the claim before the release is recorded', async () => {
+      const services = setup();
+      const { sut, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY));
+      // released with no wrap yet; the owner's unlock then wraps before the partnership exists
+      await legacy.markReleased(claimId);
+      await legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
+      expect((await legacy.getClaim(claimId))!.lockedKeyWrap).toBeNull();
+
+      await sut.handleLegacyClaimRelease();
+
+      await expect(legacy.getClaim(claimId)).resolves.toMatchObject({
+        lockedKeyWrap: wrap,
+        lockedKeyWrapOwnerKey: 'owner-key',
+        partnerStartedAt: expect.any(Date),
+      });
+      await expect(legacy.getReleasedWrapOwners(contactId)).resolves.toEqual([ownerId]);
     });
 
     it('a claim is not released once its contact is no longer the accepted one', async () => {
@@ -327,12 +386,15 @@ describe(LegacyContactService.name, () => {
             AND cardinality(pg_blocking_pids(pid)) > 0`.execute(ctx.database);
         return rows[0].count;
       };
-      await vi.waitFor(async () => expect(await waiting()).toBeGreaterThan(0));
-      expect(secondDone).toBe(false);
-      await expect(legacy.getContact(owner.id)).resolves.toBeUndefined();
-
-      release();
-      await first;
+      try {
+        await vi.waitFor(async () => expect(await waiting()).toBeGreaterThan(0));
+        expect(secondDone).toBe(false);
+        await expect(legacy.getContact(owner.id)).resolves.toBeUndefined();
+      } finally {
+        // a failed check never leaves either transaction open
+        release();
+        await Promise.allSettled([first, second]);
+      }
       await expect(second).resolves.toMatchObject({ contact: { id: contact.id }, waitDays: 30 });
       await expect(legacy.getContact(owner.id)).resolves.toMatchObject({ waitDays: 30 });
     });

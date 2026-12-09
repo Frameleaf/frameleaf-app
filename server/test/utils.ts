@@ -535,9 +535,11 @@ export const getMocks = () => {
   mocks.album.getFolderAlbumSources.mockResolvedValue(new Map());
   // FL-833: nobody has a legacy contact unless a test says so
   mocks.legacyContact.getContact.mockResolvedValue(undefined);
-  mocks.legacyContact.getReleasedWraps.mockResolvedValue([]);
+  mocks.legacyContact.getReleasedWrapOwners.mockResolvedValue([]);
+  mocks.legacyContact.getReleasedWrap.mockResolvedValue(undefined);
   mocks.legacyContact.getReleasedClaims.mockResolvedValue([]);
-  mocks.legacyContact.clearReleasedWraps.mockResolvedValue();
+  mocks.legacyContact.withOwnerLock.mockImplementation((_ownerId, work) => work(mocks.legacyContact as never));
+  mocks.legacyContact.revokeReleases.mockResolvedValue();
   mocks.album.getICloudSharedAlbums.mockResolvedValue(new Map());
   mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
   mocks.smartAlbum.getHiddenAlbumIds.mockResolvedValue(new Set());

@@ -1,7 +1,8 @@
+import { keyId as toKeyId } from '@frameleaf/locked-crypto';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { AuthSession } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { JobName, JobStatus, NotificationType, PushEventType } from 'src/enum.js';
+import { AccountEventAction, JobName, JobStatus, NotificationType, PushEventType } from 'src/enum.js';
 import {
   LegacyClaim,
   LegacyClaimOutcome,
@@ -53,6 +54,7 @@ const claimRow = (overrides: Partial<LegacyClaim> = {}): LegacyClaim => ({
   partnerStartedAt: null,
   lockedKeyWrap: null,
   lockedKeyWrapOwnerKey: null,
+  revokedAt: null,
   ...overrides,
 });
 
@@ -82,6 +84,8 @@ describe(LegacyContactService.name, () => {
     legacy.accept.mockResolvedValue(contactRow());
     legacy.markNotified.mockResolvedValue();
     legacy.markPartnerStarted.mockResolvedValue();
+    legacy.reconcileClaimWrap.mockResolvedValue();
+    legacy.getClaim.mockResolvedValue(undefined);
     legacy.getDueReleases.mockResolvedValue([]);
     legacy.getDueReminders.mockResolvedValue([]);
 
@@ -382,16 +386,32 @@ describe(LegacyContactService.name, () => {
   });
 
   describe('lockedReady', () => {
-    it('with Locked encryption on, is false until the owner’s key is wrapped for the contact', async () => {
+    it('with Locked encryption on, is false until a wrap for both current key pairs exists', async () => {
       vi.spyOn(lockedEncryption, 'isOn').mockResolvedValue(true);
+      const ownerFile = { userId: OWNER, publicKey: Buffer.alloc(32, 1).toString('base64') };
+      let contactKey = Buffer.alloc(32, 2);
+      vi.spyOn(lockedEncryption as never, 'readKeyFile').mockImplementation((id: string) =>
+        Promise.resolve(id === OWNER ? ownerFile : { userId: CONTACT, publicKey: contactKey.toString('base64') }),
+      );
       legacy.getContact.mockResolvedValue(contactRow());
       legacy.getNamingMe.mockResolvedValue([contactRow()]);
 
       await expect(sut.get(owner)).resolves.toMatchObject({ lockedReady: false });
       await expect(sut.getForMe(contactAuth)).resolves.toMatchObject([{ lockedReady: false }]);
 
-      legacy.getContact.mockResolvedValue(contactRow({ lockedKeyWrap: Buffer.from('sealed') }));
+      const wrap = Buffer.concat([toKeyId(contactKey), Buffer.alloc(72)]);
+      legacy.getContact.mockResolvedValue(
+        contactRow({ lockedKeyWrap: wrap, lockedKeyWrapOwnerKey: ownerFile.publicKey }),
+      );
       await expect(sut.get(owner)).resolves.toMatchObject({ lockedReady: true });
+
+      // the contact set up a new PIN (a new key pair): the wrap targets the old key, so not ready
+      contactKey = Buffer.alloc(32, 3);
+      await expect(sut.get(owner)).resolves.toMatchObject({ lockedReady: false });
+      // the owner's key pair changed: not ready either
+      contactKey = Buffer.alloc(32, 2);
+      legacy.getContact.mockResolvedValue(contactRow({ lockedKeyWrap: wrap, lockedKeyWrapOwnerKey: 'old' }));
+      await expect(sut.get(owner)).resolves.toMatchObject({ lockedReady: false });
     });
 
     it('with encryption off, is true once the contact accepts; never before', async () => {
@@ -469,7 +489,9 @@ describe(LegacyContactService.name, () => {
     });
 
     it('is idempotent: a released claim with its partnership recorded is not picked up, one without is finished', async () => {
-      legacy.getDueReleases.mockResolvedValue([claimRow({ outcome: LegacyClaimOutcome.Released })]);
+      const released = claimRow({ outcome: LegacyClaimOutcome.Released });
+      legacy.getDueReleases.mockResolvedValue([released]);
+      legacy.getClaim.mockResolvedValue(released);
       mocks.partner.get.mockResolvedValue({} as never);
 
       await sut.handleLegacyClaimRelease();
@@ -477,6 +499,49 @@ describe(LegacyContactService.name, () => {
       expect(legacy.markReleased).not.toHaveBeenCalled();
       expect(mocks.partner.create).not.toHaveBeenCalled();
       expect(legacy.markPartnerStarted).toHaveBeenCalledWith(CLAIM);
+    });
+
+    it('never resumes an interrupted release the owner revoked by removing its partnership', async () => {
+      legacy.getDueReleases.mockResolvedValue([claimRow({ outcome: LegacyClaimOutcome.Released })]);
+      // re-read under the owner lock: the removal revoked it after the job read the list
+      legacy.getClaim.mockResolvedValue(
+        claimRow({ outcome: LegacyClaimOutcome.Released, revokedAt: new Date() as never }),
+      );
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(legacy.withOwnerLock).toHaveBeenCalledWith(OWNER, expect.any(Function));
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+      expect(mocks.partner.setScope).not.toHaveBeenCalled();
+      expect(lockedEncryption.onPartnershipStarted).not.toHaveBeenCalled();
+      expect(legacy.markPartnerStarted).not.toHaveBeenCalled();
+    });
+
+    it('a wrap made before the partnership existed reaches the claim before the release is recorded', async () => {
+      legacy.getDueReleases.mockResolvedValue([claimRow()]);
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.markReleased.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(mocks.partner.create).toHaveBeenCalled();
+      expect(legacy.reconcileClaimWrap).toHaveBeenCalledWith(CLAIM);
+      const reconciled = legacy.reconcileClaimWrap.mock.invocationCallOrder[0];
+      expect(reconciled).toBeGreaterThan(mocks.partner.create.mock.invocationCallOrder[0]);
+      expect(reconciled).toBeLessThan(legacy.markPartnerStarted.mock.invocationCallOrder[0]);
+    });
+
+    it("an interrupted release finished after the contact changed names the claim's own contact in the activity", async () => {
+      const released = claimRow({ outcome: LegacyClaimOutcome.Released });
+      legacy.getDueReleases.mockResolvedValue([released]);
+      legacy.getClaim.mockResolvedValue(released);
+      legacy.getContact.mockResolvedValue(contactRow({ contactId: OTHER, contactName: 'Someone else' }));
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(mocks.accountEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: OWNER, action: AccountEventAction.PartnerAdded, subject: 'Cara' }),
+      );
     });
 
     it('reminds the owner of a waiting claim every 3 days, by email and in the app', async () => {
