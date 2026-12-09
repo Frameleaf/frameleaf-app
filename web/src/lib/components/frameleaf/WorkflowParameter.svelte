@@ -30,7 +30,7 @@
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   let {
     schema,
@@ -226,7 +226,7 @@
             AlbumId: 'frameleaf_workflows.find_album',
             UserId: 'frameleaf_workflows.find_person',
             SpaceId: 'frameleaf_workflows.find_space',
-          }[referenceKind],
+          }[referenceKind] as Translations,
         )}
         placeholder={$t('frameleaf_workflows.choose_to_add')}
         options={matches.filter((item) => !entries.includes(item.value))}
