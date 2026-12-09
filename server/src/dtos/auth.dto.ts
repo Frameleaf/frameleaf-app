@@ -5,7 +5,7 @@ import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
 import { AuthApiKey, AuthSession, AuthSharedLink, AuthUser, UserAdmin } from 'src/database.js';
 import { AuthCookie, UserMetadataKey } from 'src/enum.js';
 import { UserMetadataItem } from 'src/types.js';
-import { toEmail } from 'src/validation.js';
+import { toEmail, toEmailOrUsername } from 'src/validation.js';
 
 export type CookieResponse = {
   isSecure: boolean;
@@ -87,7 +87,9 @@ const stepsField = z
 
 const LoginCredentialSchema = z
   .object({
-    email: toEmail.describe('User email').meta({ example: 'testuser@email.com' }),
+    email: toEmailOrUsername
+      .describe('User email, or the account username (FL-790: a value without @ is a username)')
+      .meta({ example: 'testuser@email.com' }),
     password: z.string().describe('User password').meta({ example: 'password' }),
     rememberMe: z
       .boolean()
@@ -234,6 +236,8 @@ const LogoutResponseSchema = z
 
 const SignUpSchema = LoginCredentialSchema.omit({ rememberMe: true, twoFactor: true, capabilities: true, steps: true })
   .extend({
+    // FL-790: the first administrator still signs up with an email address
+    email: toEmail.describe('User email').meta({ example: 'testuser@email.com' }),
     name: z.string().describe('User name').meta({ example: 'Admin' }),
   })
   .meta({ id: 'SignUpDto' });

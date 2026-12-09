@@ -46,7 +46,7 @@ describe('Connect upgrade from the supported baseline', () => {
 
   it('preserves existing grants and rejects absent policy after applying all three Connect migrations', async () => {
     const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
-    const { user } = await ctx.newUser();
+    const { user } = await ctx.newUserRow();
     const clientId = randomUUID();
     const grantId = randomUUID();
     const accessTokenHash = randomBytes(32);

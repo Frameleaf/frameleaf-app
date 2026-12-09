@@ -35,7 +35,7 @@ from
     select
       "user2"."id",
       "user2"."name",
-      "user2"."email",
+      coalesce("user2"."email", '') as "email",
       "user2"."avatarColor",
       "user2"."profileImagePath",
       "user2"."profileChangedAt"
@@ -93,7 +93,7 @@ returning
         select
           "id",
           "name",
-          "email",
+          coalesce("email", '') as "email",
           "avatarColor",
           "profileImagePath",
           "profileChangedAt"

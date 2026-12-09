@@ -12,6 +12,7 @@ import {
   CacheControl,
   CalendarHeatmapType,
   JobName,
+  JobStatus,
   Permission,
   ServerRole,
   SystemMetadataKey,
@@ -372,6 +373,69 @@ describe(UserService.name, () => {
         id: userStub.admin.id,
         email: '',
       });
+    });
+  });
+
+  describe('child and guest accounts (FL-814)', () => {
+    const child = { ...userStub.user1, id: 'child-id', name: 'Kid', accountKind: 'child' };
+
+    it("shows a child who their guardians are on 'me'", async () => {
+      mocks.user.get.mockResolvedValue(child);
+      mocks.user.getGuardianIds.mockResolvedValue(['guardian-a']);
+
+      await expect(
+        sut.getMe({ ...authStub.user1, user: { ...authStub.user1.user, id: child.id } }),
+      ).resolves.toMatchObject({
+        accountKind: 'child',
+        guardianIds: ['guardian-a'],
+      });
+    });
+
+    it("lets a guardian set their child's password and signs the child out", async () => {
+      mocks.user.get.mockResolvedValue(child);
+      mocks.user.isGuardian.mockResolvedValue(true);
+      mocks.crypto.hashBcrypt.mockResolvedValue('hashed');
+      mocks.user.update.mockResolvedValue(child);
+
+      await sut.setChildPassword(authStub.admin, child.id, { password: 'new-password' });
+
+      expect(mocks.user.isGuardian).toHaveBeenCalledWith(authStub.admin.user.id, child.id);
+      expect(mocks.user.update).toHaveBeenCalledWith(child.id, expect.objectContaining({ password: 'hashed' }));
+      expect(mocks.event.emit).toHaveBeenCalledWith('AuthChangePassword', {
+        userId: child.id,
+        invalidateSessions: true,
+      });
+    });
+
+    it("refuses anyone else setting a child's password", async () => {
+      mocks.user.get.mockResolvedValue(child);
+      mocks.user.isGuardian.mockResolvedValue(false);
+
+      await expect(sut.setChildPassword(authStub.user1, child.id, { password: 'new-password' })).rejects.toThrow(
+        "Only a child account's guardian can set its password",
+      );
+      expect(mocks.user.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses to set the password of an account that is not a child', async () => {
+      mocks.user.isGuardian.mockResolvedValue(true);
+      await expect(
+        sut.setChildPassword(authStub.admin, userStub.user1.id, { password: 'new-password' }),
+      ).rejects.toThrow("Only a child account's guardian can set its password");
+      expect(mocks.user.update).not.toHaveBeenCalled();
+    });
+
+    it('signs out every account whose access ended, deleting nothing', async () => {
+      mocks.user.getAccessEnded.mockResolvedValue([{ id: 'guest-1', name: 'Guest' }]);
+      mocks.session.invalidateAll.mockResolvedValue(['session-1', 'session-2']);
+
+      await expect(sut.handleUserAccessEnd()).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.user.getAccessEnded).toHaveBeenCalledWith(expect.any(Date));
+      expect(mocks.session.invalidateAll).toHaveBeenCalledWith({ userId: 'guest-1' });
+      expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'session-2' });
+      expect(mocks.user.delete).not.toHaveBeenCalled();
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
     });
   });
 

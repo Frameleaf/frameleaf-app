@@ -11095,417 +11095,6 @@
       "synchronize": true
     },
     {
-      "name": "user",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "id",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "uuid_generate_v4()",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "email",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "password",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "pinCode",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "createdAt",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "profileImagePath",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "''::character varying",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "profileImageAssetId",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "isAdmin",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "shouldChangePassword",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "true",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "avatarColor",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "deletedAt",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "oauthId",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "updatedAt",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "storageLabel",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "name",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "''::character varying",
-          "synchronize": true
-        },
-        {
-          "type": "bigint",
-          "primary": false,
-          "name": "quotaSizeInBytes",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "numericPrecision": 64,
-          "numericScale": 0,
-          "synchronize": true
-        },
-        {
-          "type": "bigint",
-          "primary": false,
-          "name": "quotaUsageInBytes",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 64,
-          "numericScale": 0,
-          "default": "0",
-          "synchronize": true
-        },
-        {
-          "type": "character varying",
-          "primary": false,
-          "name": "status",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "'active'::character varying",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "profileChangedAt",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "updateId",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "immich_uuid_v7()",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "clusterGroupId",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "uploadsPaused",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "bytea",
-          "primary": false,
-          "name": "passwordLinkHash",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "passwordLinkExpiresAt",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "importClaimPending",
-          "tableName": "user",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "importOperationId",
-          "tableName": "user",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "user_updateId_idx",
-          "definition": "CREATE INDEX \"user_updateId_idx\" ON public.\"user\" USING btree (\"updateId\")",
-          "tableName": "user",
-          "columnNames": [
-            "updateId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "user_profileImageAssetId_idx",
-          "definition": "CREATE INDEX \"user_profileImageAssetId_idx\" ON public.\"user\" USING btree (\"profileImageAssetId\")",
-          "tableName": "user",
-          "columnNames": [
-            "profileImageAssetId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "user_clusterGroupId_idx",
-          "definition": "CREATE INDEX \"user_clusterGroupId_idx\" ON public.\"user\" USING btree (\"clusterGroupId\")",
-          "tableName": "user",
-          "columnNames": [
-            "clusterGroupId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "user_updatedAt_id_idx",
-          "definition": "CREATE INDEX \"user_updatedAt_id_idx\" ON public.\"user\" USING btree (\"updatedAt\", id)",
-          "tableName": "user",
-          "columnNames": [
-            "updatedAt",
-            "id"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
-      "triggers": [
-        {
-          "name": "icloud_weekly_pin_retirement",
-          "definition": "CREATE TRIGGER icloud_weekly_pin_retirement AFTER DELETE OR UPDATE ON public.\"user\" FOR EACH ROW EXECUTE FUNCTION retire_icloud_weekly_authority()",
-          "tableName": "user",
-          "functionName": "retire_icloud_weekly_authority",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "delete",
-            "update"
-          ],
-          "timing": "after",
-          "scope": "row"
-        },
-        {
-          "name": "user_delete_audit",
-          "definition": "CREATE TRIGGER user_delete_audit AFTER DELETE ON public.\"user\" REFERENCING OLD TABLE AS old FOR EACH STATEMENT WHEN ((pg_trigger_depth() = 0)) EXECUTE FUNCTION user_delete_audit()",
-          "tableName": "user",
-          "functionName": "user_delete_audit",
-          "referencingOldTableAs": "old",
-          "when": "(pg_trigger_depth() = 0)",
-          "synchronize": true,
-          "actions": [
-            "delete"
-          ],
-          "timing": "after",
-          "scope": "statement"
-        },
-        {
-          "name": "user_updatedAt",
-          "definition": "CREATE TRIGGER \"user_updatedAt\" BEFORE UPDATE ON public.\"user\" FOR EACH ROW EXECUTE FUNCTION updated_at()",
-          "tableName": "user",
-          "functionName": "updated_at",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "update"
-          ],
-          "timing": "before",
-          "scope": "row"
-        }
-      ],
-      "constraints": [
-        {
-          "type": "unique",
-          "name": "user_email_uq",
-          "definition": "UNIQUE (email)",
-          "tableName": "user",
-          "columnNames": [
-            "email"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "primary-key",
-          "name": "user_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "user",
-          "columnNames": [
-            "id"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "unique",
-          "name": "user_storageLabel_uq",
-          "definition": "UNIQUE (\"storageLabel\")",
-          "tableName": "user",
-          "columnNames": [
-            "storageLabel"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "user_clusterGroupId_fkey",
-          "definition": "FOREIGN KEY (\"clusterGroupId\") REFERENCES cluster_group(id) ON UPDATE CASCADE",
-          "tableName": "user",
-          "columnNames": [
-            "clusterGroupId"
-          ],
-          "referenceTableName": "cluster_group",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "NO ACTION",
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "user_profileImageAssetId_fkey",
-          "definition": "FOREIGN KEY (\"profileImageAssetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE SET NULL",
-          "tableName": "user",
-          "columnNames": [
-            "profileImageAssetId"
-          ],
-          "referenceTableName": "asset",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "SET NULL",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "user_metadata",
       "columns": [
         {
@@ -63525,61 +63114,264 @@
       "synchronize": true
     },
     {
-      "name": "legacy_contact",
+      "name": "user",
       "columns": [
         {
           "type": "uuid",
           "primary": false,
-          "name": "ownerId",
-          "tableName": "legacy_contact",
+          "name": "id",
+          "tableName": "user",
           "nullable": false,
+          "isArray": false,
+          "default": "uuid_generate_v4()",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "email",
+          "tableName": "user",
+          "nullable": true,
           "isArray": false,
           "synchronize": true
         },
         {
-          "type": "uuid",
+          "type": "character varying",
           "primary": false,
-          "name": "contactId",
-          "tableName": "legacy_contact",
-          "nullable": false,
+          "name": "password",
+          "tableName": "user",
+          "nullable": true,
           "isArray": false,
           "synchronize": true
         },
         {
-          "type": "integer",
+          "type": "character varying",
           "primary": false,
-          "name": "waitDays",
-          "tableName": "legacy_contact",
-          "nullable": false,
+          "name": "pinCode",
+          "tableName": "user",
+          "nullable": true,
           "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
           "synchronize": true
         },
         {
           "type": "timestamp with time zone",
           "primary": false,
-          "name": "invitedAt",
-          "tableName": "legacy_contact",
+          "name": "createdAt",
+          "tableName": "user",
           "nullable": false,
           "isArray": false,
           "default": "now()",
           "synchronize": true
         },
         {
-          "type": "timestamp with time zone",
+          "type": "character varying",
           "primary": false,
-          "name": "acceptedAt",
-          "tableName": "legacy_contact",
+          "name": "profileImagePath",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "''::character varying",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "profileImageAssetId",
+          "tableName": "user",
           "nullable": true,
           "isArray": false,
           "synchronize": true
         },
         {
+          "type": "boolean",
+          "primary": false,
+          "name": "isAdmin",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "shouldChangePassword",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "true",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "avatarColor",
+          "tableName": "user",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "deletedAt",
+          "tableName": "user",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "oauthId",
+          "tableName": "user",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "updatedAt",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "storageLabel",
+          "tableName": "user",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "name",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "''::character varying",
+          "synchronize": true
+        },
+        {
+          "type": "bigint",
+          "primary": false,
+          "name": "quotaSizeInBytes",
+          "tableName": "user",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 64,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "bigint",
+          "primary": false,
+          "name": "quotaUsageInBytes",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 64,
+          "numericScale": 0,
+          "default": "0",
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "status",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "'active'::character varying",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "profileChangedAt",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "updateId",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "immich_uuid_v7()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "clusterGroupId",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "uploadsPaused",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
           "type": "bytea",
           "primary": false,
-          "name": "lockedKeyWrap",
-          "tableName": "legacy_contact",
+          "name": "passwordLinkHash",
+          "tableName": "user",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "passwordLinkExpiresAt",
+          "tableName": "user",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "importClaimPending",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "importOperationId",
+          "tableName": "user",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "character varying",
+          "primary": false,
+          "name": "username",
+          "tableName": "user",
           "nullable": true,
           "isArray": false,
           "synchronize": true
@@ -63587,8 +63379,18 @@
         {
           "type": "text",
           "primary": false,
-          "name": "lockedKeyWrapOwnerKey",
-          "tableName": "legacy_contact",
+          "name": "accountKind",
+          "tableName": "user",
+          "nullable": false,
+          "isArray": false,
+          "default": "'standard'::text",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "accessEndsAt",
+          "tableName": "user",
           "nullable": true,
           "isArray": false,
           "synchronize": true
@@ -63596,98 +63398,187 @@
       ],
       "indexes": [
         {
-          "name": "legacy_contact_contactId_idx",
-          "definition": "CREATE INDEX \"legacy_contact_contactId_idx\" ON public.legacy_contact USING btree (\"contactId\")",
-          "tableName": "legacy_contact",
+          "name": "user_updateId_idx",
+          "definition": "CREATE INDEX \"user_updateId_idx\" ON public.\"user\" USING btree (\"updateId\")",
+          "tableName": "user",
           "columnNames": [
-            "contactId"
+            "updateId"
           ],
           "using": "btree",
           "unique": false,
           "synchronize": true
+        },
+        {
+          "name": "user_username_uq",
+          "definition": "CREATE UNIQUE INDEX user_username_uq ON public.\"user\" USING btree (lower((username)::text))",
+          "tableName": "user",
+          "expression": "lower((username)::text)",
+          "using": "btree",
+          "unique": true,
+          "synchronize": true
+        },
+        {
+          "name": "user_profileImageAssetId_idx",
+          "definition": "CREATE INDEX \"user_profileImageAssetId_idx\" ON public.\"user\" USING btree (\"profileImageAssetId\")",
+          "tableName": "user",
+          "columnNames": [
+            "profileImageAssetId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "user_clusterGroupId_idx",
+          "definition": "CREATE INDEX \"user_clusterGroupId_idx\" ON public.\"user\" USING btree (\"clusterGroupId\")",
+          "tableName": "user",
+          "columnNames": [
+            "clusterGroupId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "user_updatedAt_id_idx",
+          "definition": "CREATE INDEX \"user_updatedAt_id_idx\" ON public.\"user\" USING btree (\"updatedAt\", id)",
+          "tableName": "user",
+          "columnNames": [
+            "updatedAt",
+            "id"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "user_email_uq",
+          "definition": "CREATE UNIQUE INDEX user_email_uq ON public.\"user\" USING btree (email) WHERE (email IS NOT NULL)",
+          "tableName": "user",
+          "columnNames": [
+            "email"
+          ],
+          "using": "btree",
+          "where": "(email IS NOT NULL)",
+          "unique": true,
+          "synchronize": true
         }
       ],
-      "triggers": [],
+      "triggers": [
+        {
+          "name": "icloud_weekly_pin_retirement",
+          "definition": "CREATE TRIGGER icloud_weekly_pin_retirement AFTER DELETE OR UPDATE ON public.\"user\" FOR EACH ROW EXECUTE FUNCTION retire_icloud_weekly_authority()",
+          "tableName": "user",
+          "functionName": "retire_icloud_weekly_authority",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "row"
+        },
+        {
+          "name": "user_delete_audit",
+          "definition": "CREATE TRIGGER user_delete_audit AFTER DELETE ON public.\"user\" REFERENCING OLD TABLE AS old FOR EACH STATEMENT WHEN ((pg_trigger_depth() = 0)) EXECUTE FUNCTION user_delete_audit()",
+          "tableName": "user",
+          "functionName": "user_delete_audit",
+          "referencingOldTableAs": "old",
+          "when": "(pg_trigger_depth() = 0)",
+          "synchronize": true,
+          "actions": [
+            "delete"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        },
+        {
+          "name": "user_updatedAt",
+          "definition": "CREATE TRIGGER \"user_updatedAt\" BEFORE UPDATE ON public.\"user\" FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "tableName": "user",
+          "functionName": "updated_at",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "update"
+          ],
+          "timing": "before",
+          "scope": "row"
+        }
+      ],
       "constraints": [
         {
-          "type": "check",
-          "name": "legacy_contact_waitDays_check",
-          "definition": "CHECK ((\"waitDays\" = ANY (ARRAY[7, 14, 30])))",
-          "tableName": "legacy_contact",
-          "expression": "((\"waitDays\" = ANY (ARRAY[7, 14, 30])))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "legacy_contact_not_self_check",
-          "definition": "CHECK ((\"ownerId\" <> \"contactId\"))",
-          "tableName": "legacy_contact",
-          "expression": "((\"ownerId\" <> \"contactId\"))",
-          "synchronize": true
-        },
-        {
           "type": "primary-key",
-          "name": "legacy_contact_pkey",
-          "definition": "PRIMARY KEY (\"ownerId\")",
-          "tableName": "legacy_contact",
+          "name": "user_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "user",
           "columnNames": [
-            "ownerId"
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "user_storageLabel_uq",
+          "definition": "UNIQUE (\"storageLabel\")",
+          "tableName": "user",
+          "columnNames": [
+            "storageLabel"
           ],
           "synchronize": true
         },
         {
           "type": "foreign-key",
-          "name": "legacy_contact_ownerId_fkey",
-          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "legacy_contact",
+          "name": "user_clusterGroupId_fkey",
+          "definition": "FOREIGN KEY (\"clusterGroupId\") REFERENCES cluster_group(id) ON UPDATE CASCADE",
+          "tableName": "user",
           "columnNames": [
-            "ownerId"
+            "clusterGroupId"
           ],
-          "referenceTableName": "user",
+          "referenceTableName": "cluster_group",
           "referenceColumnNames": [
             "id"
           ],
           "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
+          "onDelete": "NO ACTION",
           "synchronize": true
         },
         {
           "type": "foreign-key",
-          "name": "legacy_contact_contactId_fkey",
-          "definition": "FOREIGN KEY (\"contactId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "legacy_contact",
+          "name": "user_profileImageAssetId_fkey",
+          "definition": "FOREIGN KEY (\"profileImageAssetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE SET NULL",
+          "tableName": "user",
           "columnNames": [
-            "contactId"
+            "profileImageAssetId"
           ],
-          "referenceTableName": "user",
+          "referenceTableName": "asset",
           "referenceColumnNames": [
             "id"
           ],
           "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
+          "onDelete": "SET NULL",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "user_accountKind_check",
+          "definition": "CHECK ((\"accountKind\" = ANY (ARRAY['standard'::text, 'child'::text, 'guest'::text])))",
+          "tableName": "user",
+          "expression": "((\"accountKind\" = ANY (ARRAY['standard'::text, 'child'::text, 'guest'::text])))",
           "synchronize": true
         }
       ],
       "synchronize": true
     },
     {
-      "name": "legacy_claim",
+      "name": "user_guardian",
       "columns": [
         {
           "type": "uuid",
           "primary": false,
-          "name": "id",
-          "tableName": "legacy_claim",
-          "nullable": false,
-          "isArray": false,
-          "default": "gen_random_uuid()",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "ownerId",
-          "tableName": "legacy_claim",
+          "name": "childId",
+          "tableName": "user_guardian",
           "nullable": false,
           "isArray": false,
           "synchronize": true
@@ -63695,8 +63586,8 @@
         {
           "type": "uuid",
           "primary": false,
-          "name": "contactId",
-          "tableName": "legacy_claim",
+          "name": "guardianId",
+          "tableName": "user_guardian",
           "nullable": false,
           "isArray": false,
           "synchronize": true
@@ -63704,131 +63595,23 @@
         {
           "type": "timestamp with time zone",
           "primary": false,
-          "name": "requestedAt",
-          "tableName": "legacy_claim",
+          "name": "createdAt",
+          "tableName": "user_guardian",
           "nullable": false,
           "isArray": false,
           "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "releaseAt",
-          "tableName": "legacy_claim",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "outcome",
-          "tableName": "legacy_claim",
-          "nullable": false,
-          "isArray": false,
-          "default": "'waiting'::text",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "notifiedAt",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "decidedAt",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "partnerStartedAt",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "bytea",
-          "primary": false,
-          "name": "lockedKeyWrap",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "lockedKeyWrapOwnerKey",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "revokedAt",
-          "tableName": "legacy_claim",
-          "nullable": true,
-          "isArray": false,
           "synchronize": true
         }
       ],
       "indexes": [
         {
-          "name": "legacy_claim_contactId_idx",
-          "definition": "CREATE INDEX \"legacy_claim_contactId_idx\" ON public.legacy_claim USING btree (\"contactId\")",
-          "tableName": "legacy_claim",
+          "name": "user_guardian_guardianId_idx",
+          "definition": "CREATE INDEX \"user_guardian_guardianId_idx\" ON public.user_guardian USING btree (\"guardianId\")",
+          "tableName": "user_guardian",
           "columnNames": [
-            "contactId"
+            "guardianId"
           ],
           "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "legacy_claim_ownerId_waiting_key",
-          "definition": "CREATE UNIQUE INDEX \"legacy_claim_ownerId_waiting_key\" ON public.legacy_claim USING btree (\"ownerId\") WHERE (outcome = 'waiting'::text)",
-          "tableName": "legacy_claim",
-          "columnNames": [
-            "ownerId"
-          ],
-          "using": "btree",
-          "where": "(outcome = 'waiting'::text)",
-          "unique": true,
-          "synchronize": true
-        },
-        {
-          "name": "legacy_claim_ownerId_idx",
-          "definition": "CREATE INDEX \"legacy_claim_ownerId_idx\" ON public.legacy_claim USING btree (\"ownerId\")",
-          "tableName": "legacy_claim",
-          "columnNames": [
-            "ownerId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "legacy_claim_waiting_idx",
-          "definition": "CREATE INDEX legacy_claim_waiting_idx ON public.legacy_claim USING btree (\"releaseAt\") WHERE (outcome = 'waiting'::text)",
-          "tableName": "legacy_claim",
-          "columnNames": [
-            "releaseAt"
-          ],
-          "using": "btree",
-          "where": "(outcome = 'waiting'::text)",
           "unique": false,
           "synchronize": true
         }
@@ -63837,29 +63620,30 @@
       "constraints": [
         {
           "type": "check",
-          "name": "legacy_claim_outcome_check",
-          "definition": "CHECK ((outcome = ANY (ARRAY['waiting'::text, 'refused'::text, 'released'::text, 'cancelled'::text])))",
-          "tableName": "legacy_claim",
-          "expression": "((outcome = ANY (ARRAY['waiting'::text, 'refused'::text, 'released'::text, 'cancelled'::text])))",
+          "name": "user_guardian_check",
+          "definition": "CHECK ((\"childId\" <> \"guardianId\"))",
+          "tableName": "user_guardian",
+          "expression": "((\"childId\" <> \"guardianId\"))",
           "synchronize": true
         },
         {
           "type": "primary-key",
-          "name": "legacy_claim_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "legacy_claim",
+          "name": "user_guardian_pkey",
+          "definition": "PRIMARY KEY (\"childId\", \"guardianId\")",
+          "tableName": "user_guardian",
           "columnNames": [
-            "id"
+            "childId",
+            "guardianId"
           ],
           "synchronize": true
         },
         {
           "type": "foreign-key",
-          "name": "legacy_claim_ownerId_fkey",
-          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "legacy_claim",
+          "name": "user_guardian_childId_fkey",
+          "definition": "FOREIGN KEY (\"childId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "user_guardian",
           "columnNames": [
-            "ownerId"
+            "childId"
           ],
           "referenceTableName": "user",
           "referenceColumnNames": [
@@ -63871,11 +63655,11 @@
         },
         {
           "type": "foreign-key",
-          "name": "legacy_claim_contactId_fkey",
-          "definition": "FOREIGN KEY (\"contactId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "legacy_claim",
+          "name": "user_guardian_guardianId_fkey",
+          "definition": "FOREIGN KEY (\"guardianId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "user_guardian",
           "columnNames": [
-            "contactId"
+            "guardianId"
           ],
           "referenceTableName": "user",
           "referenceColumnNames": [

@@ -612,7 +612,8 @@ export class MediaImportRepository {
         .executeTakeFirst())
     )
       throw new NotFoundException('Media item unavailable');
-    return { row, user };
+    // FL-790: an account without email acts with an empty one, as every other user read gives
+    return { row, user: { ...user, email: user.email ?? '' } };
   }
   async fenced<T>(authority: MediaImportAuthority, action: (tx: Transaction<DB>, row: MediaImport) => Promise<T>) {
     return this.db.transaction().execute(async (tx) => {
