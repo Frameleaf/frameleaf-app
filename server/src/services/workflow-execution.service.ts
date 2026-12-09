@@ -579,7 +579,8 @@ export class WorkflowExecutionService extends BaseService {
       delete settings.native;
       const current = await this.assetDevelopRepository.getCurrent(dto.assetId);
       await this.assetDevelop.save(authDto, dto.assetId, {
-        recipe: { version: 1, ...settings } as never,
+        // the edit keeps the contract version of the recipe it is laid on, which saving requires
+        recipe: { ...settings, version: current?.recipe.version ?? 1 } as never,
         sourceRevisionId: current?.id,
         label: preset.name,
         render: true,
@@ -588,7 +589,9 @@ export class WorkflowExecutionService extends BaseService {
     });
     // one run backs up everything new; a run already waiting or running is the answer
     const backUpToCloud = this.wrap<[]>(async (authDto) => {
-      if (!authDto.user.isAdmin) {
+      // plugin auth carries only the owner's id, so whether they are an administrator is read here
+      const owner = await this.userRepository.get(authDto.user.id, {});
+      if (!owner?.isAdmin) {
         throw new ForbiddenException('Only an administrator can start a Cloud Backup.');
       }
       await this.cloudBackup.startRun(authDto);
