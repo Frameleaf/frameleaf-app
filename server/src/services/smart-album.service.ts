@@ -254,6 +254,96 @@ export class SmartAlbumService extends BaseService {
   }
 
   /**
+   * FL-856: person-rule albums ("Share photos of Alex with Alex") follow the faces recognised in the owner's photos.
+   * Items whose faces, lock, visibility or trash state changed are looked at again; a change of the owner's Locked
+   * rules, and the nightly run, look at every item. A refresh never fails the action that fired it: reads of a
+   * shared album leave out Locked and rule-hidden items for anyone but the owner, so a missed refresh only delays.
+   */
+  async refreshPersonAlbumsForAssets(assetIds: string[]): Promise<void> {
+    await this.refreshPersonAlbums(async () => {
+      const ids = [...new Set(assetIds)];
+      for (const smartAlbumId of await this.smartAlbumRepository.getPersonAlbumIdsForAssets(ids)) {
+        await this.smartAlbumRepository.syncPersonAlbum(smartAlbumId, ids);
+      }
+    });
+  }
+
+  async refreshPersonAlbumsForOwner(ownerId?: string): Promise<void> {
+    await this.refreshPersonAlbums(async () => {
+      for (const smartAlbumId of await this.smartAlbumRepository.getPersonAlbumIds(ownerId)) {
+        await this.smartAlbumRepository.syncPersonAlbum(smartAlbumId);
+      }
+    });
+  }
+
+  private async refreshPersonAlbums(action: () => Promise<void>): Promise<void> {
+    try {
+      await action();
+    } catch (error) {
+      this.logger.warn(
+        `Shared photos of a person were not refreshed: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+  }
+
+  // one method per event: `@OnEvent` keeps a single name per method
+  @OnEvent({ name: 'AssetsChanged' })
+  onPersonAssetsChanged({ assetIds }: ArgOf<'AssetsChanged'>) {
+    return this.refreshPersonAlbumsForAssets(assetIds);
+  }
+
+  @OnEvent({ name: 'HouseholdFeedAssets' })
+  onPersonFacesChanged({ assetIds }: ArgOf<'HouseholdFeedAssets'>) {
+    return this.refreshPersonAlbumsForAssets(assetIds);
+  }
+
+  @OnEvent({ name: 'AssetLocked' })
+  onPersonAssetsLocked({ assetIds }: ArgOf<'AssetLocked'>) {
+    return this.refreshPersonAlbumsForAssets(assetIds);
+  }
+
+  @OnEvent({ name: 'AssetLockAll' })
+  onPersonAssetsLockAll({ assetIds }: ArgOf<'AssetLockAll'>) {
+    return this.refreshPersonAlbumsForAssets(assetIds);
+  }
+
+  @OnEvent({ name: 'AssetTrashAll' })
+  onPersonAssetsTrashed({ assetIds }: ArgOf<'AssetTrashAll'>) {
+    return this.refreshPersonAlbumsForAssets(assetIds);
+  }
+
+  @OnEvent({ name: 'AssetRestoreAll' })
+  onPersonAssetsRestored({ assetIds }: ArgOf<'AssetRestoreAll'>) {
+    return this.refreshPersonAlbumsForAssets(assetIds);
+  }
+
+  @OnEvent({ name: 'AssetTrash' })
+  onPersonAssetTrashed({ assetId }: ArgOf<'AssetTrash'>) {
+    return this.refreshPersonAlbumsForAssets([assetId]);
+  }
+
+  @OnEvent({ name: 'AssetHide' })
+  onPersonAssetHidden({ assetId }: ArgOf<'AssetHide'>) {
+    return this.refreshPersonAlbumsForAssets([assetId]);
+  }
+
+  @OnEvent({ name: 'AssetShow' })
+  onPersonAssetShown({ assetId }: ArgOf<'AssetShow'>) {
+    return this.refreshPersonAlbumsForAssets([assetId]);
+  }
+
+  @OnEvent({ name: 'LockedRulesChanged' })
+  onPersonLockedRulesChanged({ userId }: ArgOf<'LockedRulesChanged'>) {
+    return this.refreshPersonAlbumsForOwner(userId);
+  }
+
+  /** Catches what no event reports, such as two people merged. */
+  @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
+  onPersonAlbumsNightly() {
+    return this.refreshPersonAlbumsForOwner();
+  }
+
+  /**
    * Load and L2-normalize the asset's smart_search visual embedding. Returns
    * undefined (after logging) when the asset has no embedding yet or the read
    * fails — CLIP matching is then skipped for this evaluation.
