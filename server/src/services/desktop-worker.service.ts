@@ -12,10 +12,12 @@ import {
   DesktopEmptySchema,
   DesktopFailureSchema,
   DesktopHeartbeatSchema,
+  DesktopReadyModelsSchema,
   DesktopResultSchema,
   DesktopWorkerAckDto,
   DesktopWorkerClaimDto,
   DesktopWorkerHeartbeatDto,
+  DesktopWorkerReadyDto,
 } from 'src/dtos/desktop-worker-job.dto.js';
 import { DesktopSessionDto } from 'src/dtos/desktop-worker.dto.js';
 import { DesktopMlRepository } from 'src/repositories/desktop-ml.repository.js';
@@ -100,6 +102,20 @@ export class DesktopWorkerService {
     return { label: `attempt ${id}${modelKey ? `, ${modelKey}` : ''}`, modelKey };
   }
 
+  registerReady(
+    authorization: string | undefined,
+    proof: string | undefined,
+    payload: string,
+  ): Promise<DesktopWorkerReadyDto> {
+    return this.logged('ready', authorization, proof, 'ready', payload, async (grant, note) => {
+      const request = parse(DesktopReadyModelsSchema, payload);
+      note(`models ${request.modelKeys.slice(0, 8).join(', ')}`);
+      const granted = await this.sessions.registerReadyModels(grant, request.modelKeys);
+      if (!granted) throw new UnauthorizedException('desktop_worker_credential_invalid');
+      return { accepted: true, modelKeys: granted };
+    });
+  }
+
   async claim(
     authorization: string | undefined,
     proof: string | undefined,
@@ -120,50 +136,72 @@ export class DesktopWorkerService {
           throw new ConflictException('desktop_qualification_hold');
         }
       }
+      const maxTasks = request.maxTasks ?? 1;
+      const inlineInputMaxBytes = request.inlineInputMaxBytes ?? 0;
+      const useBatch = maxTasks > 1 || inlineInputMaxBytes > 0;
+      const toTaskDto = (claim: NonNullable<Awaited<ReturnType<DesktopMlRepository['claim']>>>) => ({
+        id: claim.attempt.id,
+        taskId: claim.task.id,
+        deviceId: grant.deviceId,
+        sessionId: grant.sessionId,
+        authorizationEpoch: grant.authorizationEpoch,
+        generation: claim.attempt.generation,
+        qualificationId: claim.qualificationId,
+        qualificationExpiresAt: claim.qualificationExpiresAt ? claim.qualificationExpiresAt.toISOString() : null,
+        // The key this desktop holds the model under (its own runtime revision's key for the same model).
+        modelKey: claim.workerModelKey,
+        configJson: canonicalJson(claim.task.config),
+        configSha256: claim.task.configSha256,
+        inputSha256: claim.task.inputSha256,
+        inputKind: claim.task.inputKind,
+        maxInputBytes: 16 * 1024 * 1024,
+        expiresAt: new Date(claim.attempt.expiresAt).toISOString(),
+        executionDeadline: new Date(claim.task.deadlineAt).toISOString(),
+        ...(claim.inputBase64 !== undefined && { inputBase64: claim.inputBase64 }),
+      });
       const deadline = performance.now() + request.waitMs;
       do {
         signal.throwIfAborted();
-        const claim = await this.broker.claim(grant, request.modelKeys, request.slots);
-        // The desktop hung up while this lease was being made: it will never hear of it. Hand the task
-        // straight back, so another desktop takes it now instead of when the lease runs out.
-        if (claim && !claim.resumed && signal.aborted) {
-          try {
-            // It counts as a hand-back like any other: a desktop that keeps taking leases and hanging up
-            // would otherwise keep its model for ever.
-            if (await this.broker.fail(grant, claim.attempt.id, 'cancelled'))
-              await this.countGivenUp(grant, claim.task.modelKey, 'cancelled');
-          } catch {
-            // The lease then runs out by itself, as it did before.
+        const claims =
+          useBatch && typeof this.broker.claimMany === 'function'
+            ? await this.broker.claimMany(grant, request.modelKeys, {
+                slots: request.slots,
+                maxTasks,
+                inlineInputMaxBytes,
+                ...(inlineInputMaxBytes > 0 &&
+                  typeof this.authority.authorizeTask === 'function' && {
+                    authorizeInput: (task, tx) => this.authority.authorizeTask(task, tx),
+                  }),
+              })
+            : await this.broker.claim(grant, request.modelKeys, request.slots).then((claim) => (claim ? [claim] : []));
+        // The desktop hung up while these leases were being made: it will never hear of them. Hand them
+        // straight back, so another desktop takes them now instead of waiting for leases to run out.
+        if (claims.length > 0 && signal.aborted) {
+          for (const claim of claims) {
+            if (claim.resumed) continue;
+            try {
+              if (await this.broker.fail(grant, claim.attempt.id, 'cancelled'))
+                await this.countGivenUp(grant, claim.task.modelKey, 'cancelled');
+            } catch {
+              // The lease then runs out by itself, as it did before.
+            }
           }
         }
         signal.throwIfAborted();
-        if (claim)
-          return {
-            task: {
-              id: claim.attempt.id,
-              taskId: claim.task.id,
-              deviceId: grant.deviceId,
-              sessionId: grant.sessionId,
-              authorizationEpoch: grant.authorizationEpoch,
-              generation: claim.attempt.generation,
-              qualificationId: claim.qualificationId,
-              qualificationExpiresAt: claim.qualificationExpiresAt.toISOString(),
-              // The key this desktop holds the model under (its own runtime revision's key for the same model).
-              modelKey: claim.workerModelKey,
-              configJson: canonicalJson(claim.task.config),
-              configSha256: claim.task.configSha256,
-              inputSha256: claim.task.inputSha256,
-              inputKind: claim.task.inputKind,
-              maxInputBytes: 16 * 1024 * 1024,
-              expiresAt: new Date(claim.attempt.expiresAt).toISOString(),
-              executionDeadline: new Date(claim.task.deadlineAt).toISOString(),
-            },
-          };
+        if (claims.length > 0) {
+          const mapped = claims.map((claim) => toTaskDto(claim));
+          return useBatch ? { task: mapped[0], tasks: mapped } : { task: mapped[0] };
+        }
         const remaining = deadline - performance.now();
         if (remaining <= 0) break;
-        await setTimeout(Math.min(1000, remaining), undefined, { signal });
+        const waitSlice = Math.min(1000, remaining);
+        if (typeof this.broker.waitForWork === 'function') {
+          await this.broker.waitForWork(waitSlice, signal);
+        } else {
+          await setTimeout(waitSlice, undefined, { signal });
+        }
       } while (performance.now() < deadline);
-      return { task: null };
+      return useBatch ? { task: null, tasks: [] } : { task: null };
     });
   }
 

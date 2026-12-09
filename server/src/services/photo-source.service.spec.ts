@@ -7,7 +7,7 @@ vi.mock('src/utils/access.js', () => ({ requireAccess: vi.fn().mockResolvedValue
 describe('photo source verification admission', () => {
   it.each(['2026-10-16 20:00:00+00', undefined])('refunds only its identified window (%s)', async (windowExpiresAt) => {
     const limits = {
-      hit: vi.fn().mockResolvedValue({ count: 2, resetSeconds: 900, windowExpiresAt }),
+      hit: vi.fn().mockResolvedValue({ count: 5, resetSeconds: 900, windowExpiresAt }),
       release: vi.fn().mockResolvedValue(undefined),
     };
     const id = randomUUID();

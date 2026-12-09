@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type Kysely, type QueryExecutorProvider, type Selectable, type Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import z from 'zod';
 import { SystemMetadataKey } from 'src/enum.js';
 import {
@@ -63,12 +64,20 @@ const taskColumns = [
 export type DesktopMlClaim = {
   task: Omit<Task, 'input'>;
   attempt: Attempt;
-  /** The desktop's own qualification for this task: its id, and the model key the desktop holds the model under. */
-  qualificationId: string;
+  /** Optional legacy qualification id; null when registered directly without qualification. */
+  qualificationId: string | null;
   workerModelKey: string;
-  qualificationExpiresAt: Date;
+  qualificationExpiresAt: Date | null;
   /** The lease this desktop already held, returned again; not one made by this claim. */
   resumed: boolean;
+  /** Optional inline base64 input payload when `inlineInputMaxBytes` was requested and satisfied. */
+  inputBase64?: string;
+};
+export type DesktopMlClaimOptions = {
+  slots?: number;
+  maxTasks?: number;
+  inlineInputMaxBytes?: number;
+  authorizeInput?: (task: TaskMetadata, tx: Transaction<DB>) => Promise<void>;
 };
 export type DesktopFailureCode = 'inference-failed' | 'input-invalid' | 'model-unavailable' | 'cancelled';
 export type DesktopMlRequest = Pick<Task, 'ownerId' | 'modelKey' | 'authorityKey' | 'config' | 'inputKind'> & {
@@ -143,9 +152,62 @@ const sameModel = (taskModelKey: string, held: string) => equivalentDesktopModel
 @Injectable()
 export class DesktopMlRepository {
   private db: Kysely<DesktopMlDatabase>;
+  private readonly events = new EventEmitter();
+  private lastExpiredSweepMs = 0;
 
   constructor(@InjectKysely() db: Kysely<DB>) {
     this.db = db.withTables<DesktopMlTables & DesktopWorkerTables & DesktopQualificationTables>();
+    this.events.setMaxListeners(0);
+  }
+
+  private notifyWork(): void {
+    this.events.emit('work');
+  }
+
+  private notifyResult(taskId: string): void {
+    this.events.emit(`result:${taskId}`);
+  }
+
+  /** Wait until new work is enqueued, `timeoutMs` elapses, or `signal` aborts. */
+  waitForWork(timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    return this.waitForEvent('work', timeoutMs, signal);
+  }
+
+  /** Wait until a specific task completes/fails/cancels, `timeoutMs` elapses, or `signal` aborts. */
+  waitForResult(taskId: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    return this.waitForEvent(`result:${taskId}`, timeoutMs, signal);
+  }
+
+  private waitForEvent(event: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason);
+    }
+    if (timeoutMs <= 0) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.events.off(event, onEvent);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onEvent = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(signal?.reason);
+      };
+      const timer = setTimeout(onEvent, timeoutMs);
+      this.events.once(event, onEvent);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   async create(request: DesktopMlRequest, maxOpenBytes = MAX_OPEN_TASK_BYTES): Promise<TaskMetadata> {
@@ -158,26 +220,44 @@ export class DesktopMlRepository {
     const config = jsonObject.parse(request.config);
     const encoded = canonicalJson(config);
     if (Buffer.byteLength(encoded) > 64 * 1024) throw new Error('desktop_config_too_large');
-    return this.db.transaction().execute(async (db) => {
+    const created = await this.db.transaction().execute(async (db) => {
       // Bound durable transient inputs across API processes, including expired rows awaiting cleanup.
       await sql`select pg_advisory_xact_lock(912740, 1)`.execute(db);
-      await db
-        .deleteFrom('desktop_ml_task')
-        .where('deadlineAt', '<=', sql<Date>`clock_timestamp()`)
-        .execute();
-      const count = await db
+      const nowMs = Date.now();
+      let swept = false;
+      if (nowMs - this.lastExpiredSweepMs >= 30_000) {
+        await db
+          .deleteFrom('desktop_ml_task')
+          .where('deadlineAt', '<=', sql<Date>`clock_timestamp()`)
+          .execute();
+        this.lastExpiredSweepMs = nowMs;
+        swept = true;
+      }
+      let count = await db
         .selectFrom('desktop_ml_task')
         .select(db.fn.countAll<string>().as('count'))
         .select(sql<string>`coalesce(sum(octet_length(input)), 0)`.as('bytes'))
         .where('state', '!=', 'consumed')
         .executeTakeFirstOrThrow();
+      const overLimit = () =>
+        Number(count.count) >= MAX_OPEN_TASKS ||
+        (Number(count.count) > 0 && Number(count.bytes) + request.input.length > maxOpenBytes);
+      if (overLimit() && !swept) {
+        await db
+          .deleteFrom('desktop_ml_task')
+          .where('deadlineAt', '<=', sql<Date>`clock_timestamp()`)
+          .execute();
+        this.lastExpiredSweepMs = Date.now();
+        count = await db
+          .selectFrom('desktop_ml_task')
+          .select(db.fn.countAll<string>().as('count'))
+          .select(sql<string>`coalesce(sum(octet_length(input)), 0)`.as('bytes'))
+          .where('state', '!=', 'consumed')
+          .executeTakeFirstOrThrow();
+      }
       // Bounded by how many and by how much: an input is usually a preview of a few hundred kilobytes, but
       // may be 16 MB, and the count alone would let 256 of those hold 4 GB in the database.
-      if (
-        Number(count.count) >= MAX_OPEN_TASKS ||
-        (Number(count.count) > 0 && Number(count.bytes) + request.input.length > maxOpenBytes)
-      )
-        throw new Error('desktop_broker_busy');
+      if (overLimit()) throw new Error('desktop_broker_busy');
       const row = await db
         .insertInto('desktop_ml_task')
         .values({
@@ -194,90 +274,107 @@ export class DesktopMlRepository {
         .executeTakeFirstOrThrow();
       return row;
     });
+    this.notifyWork();
+    return created;
   }
 
   /**
-   * Leases the oldest task this desktop's qualified models can run.
-   *
-   * Without `slots` a desktop holds one lease: while it holds one, a claim returns that lease again.
-   * With `slots` (how many more tasks the desktop says it can take now) it may hold several: each claim
-   * returns one new lease, never one it already holds, and only while it holds fewer leases of that kind of
-   * work than the administrator's Jobs setting for that work's queue allows.
+   * Leases the oldest task this desktop's ready models can run.
    */
   async claim(grant: DesktopWorkerGrant, modelKeys: string[], slots?: number): Promise<DesktopMlClaim | undefined> {
-    if (modelKeys.length === 0 || modelKeys.length > 64) return;
-    if (slots !== undefined && (!Number.isSafeInteger(slots) || slots < 1)) return;
+    const claims = await this.claimMany(grant, modelKeys, { slots, maxTasks: 1 });
+    return claims[0];
+  }
+
+  /**
+   * Leases up to `maxTasks` tasks in a single transaction directly against the worker session's ready
+   * `modelKeys` (no qualification table join), optionally returning small inputs inline as base64.
+   */
+  async claimMany(
+    grant: DesktopWorkerGrant,
+    modelKeys: string[],
+    options: DesktopMlClaimOptions = {},
+  ): Promise<DesktopMlClaim[]> {
+    if (modelKeys.length === 0 || modelKeys.length > 64) return [];
+    const { slots, inlineInputMaxBytes = 0, authorizeInput } = options;
+    const requestedMax = options.maxTasks ?? 1;
+    if (slots !== undefined && (!Number.isSafeInteger(slots) || slots < 1)) return [];
+    if (!Number.isSafeInteger(requestedMax) || requestedMax < 1 || requestedMax > 16) return [];
+    const multiLease = slots !== undefined || requestedMax > 1;
     return this.db.transaction().execute(async (db) => {
       const worker = await this.device(db, grant);
-      if (!worker) return;
-      modelKeys = modelKeys.filter((key) => worker.modelKeys.includes(key));
-      if (modelKeys.length === 0) return;
+      if (!worker) return [];
+      const readyKeys = modelKeys.filter((key) => worker.modelKeys.includes(key));
+      if (readyKeys.length === 0) return [];
       // FL-1484: a computer that works on everyone's photos at home
       const household = (await desktopHouseholdDevices(db)).includes(grant.deviceId);
-      const qualifications = await db
-        .selectFrom('desktop_worker_qualification')
-        .selectAll()
-        .where('sessionId', '=', grant.sessionId)
-        .where('deviceId', '=', grant.deviceId)
-        .where('authorizationEpoch', '=', grant.authorizationEpoch)
-        .where('modelKey', 'in', modelKeys)
-        .where('expiresAt', '>', sql<Date>`clock_timestamp()`)
-        .execute();
-      if (qualifications.length === 0) return;
-      // The qualifications a new lease may be made under: all of them, or with several leases only those of
-      // work this desktop holds less of than its queue's Jobs setting.
-      let open = qualifications;
-      if (slots !== undefined) {
+      let openKeys = readyKeys;
+      let totalHeld = 0;
+      let limits: Record<string, number> = {};
+      const heldByWorkload = new Map<string, number>();
+      if (multiLease) {
         const held = await this.heldModelKeys(db, grant);
+        totalHeld = held.length;
         // Whatever the settings and the desktop say, one desktop never holds more than this.
-        if (held.length >= MAX_DESKTOP_LEASES) return;
-        const limits = await queueLimits(db);
-        const holding = (workload: string) => held.filter((key) => workloadOf(key) === workload).length;
-        open = qualifications.filter((q) => holding(workloadOf(q.modelKey)) < (limits[workloadOf(q.modelKey)] ?? 1));
-        if (open.length === 0) return;
+        if (totalHeld >= MAX_DESKTOP_LEASES) return [];
+        limits = await queueLimits(db);
+        for (const key of held) {
+          const workload = workloadOf(key);
+          heldByWorkload.set(workload, (heldByWorkload.get(workload) ?? 0) + 1);
+        }
+        openKeys = readyKeys.filter((key) => {
+          const workload = workloadOf(key);
+          return (heldByWorkload.get(workload) ?? 0) < (limits[workload] ?? 1);
+        });
+        if (openKeys.length === 0) return [];
       }
-      const busy =
-        slots !== undefined
-          ? undefined
-          : await db
-              .selectFrom('desktop_ml_attempt as attempt')
-              .innerJoin('desktop_ml_task as task', 'task.attemptId', 'attempt.id')
-              .select(['attempt.id', 'task.modelKey'])
-              .forUpdate('task')
-              .where('attempt.deviceId', '=', grant.deviceId)
-              .where('attempt.authorizationEpoch', '=', grant.authorizationEpoch)
-              .where('attempt.expiresAt', '>', sql<Date>`clock_timestamp()`)
-              .where('attempt.outcome', 'is', null)
-              .where('task.state', '=', 'running')
-              .where('task.deadlineAt', '>', sql<Date>`clock_timestamp()`)
-              .limit(1)
-              .executeTakeFirst();
+      const busy = multiLease
+        ? undefined
+        : await db
+            .selectFrom('desktop_ml_attempt as attempt')
+            .innerJoin('desktop_ml_task as task', 'task.attemptId', 'attempt.id')
+            .select(['attempt.id', 'task.modelKey'])
+            .forUpdate('task')
+            .where('attempt.deviceId', '=', grant.deviceId)
+            .where('attempt.authorizationEpoch', '=', grant.authorizationEpoch)
+            .where('attempt.expiresAt', '>', sql<Date>`clock_timestamp()`)
+            .where('attempt.outcome', 'is', null)
+            .where('task.state', '=', 'running')
+            .where('task.deadlineAt', '>', sql<Date>`clock_timestamp()`)
+            .limit(1)
+            .executeTakeFirst();
       if (busy) {
         const attempt = await db
           .selectFrom('desktop_ml_attempt')
           .selectAll()
           .where('id', '=', busy.id)
           .executeTakeFirstOrThrow();
-        if (attempt.workerSessionId !== grant.sessionId) return;
+        if (attempt.workerSessionId !== grant.sessionId) return [];
         const task = await db
           .selectFrom('desktop_ml_task')
           .select(taskColumns)
           .where('id', '=', attempt.taskId)
           .executeTakeFirstOrThrow();
-        if (task.ownerId !== worker.ownerId && !household) return;
-        const qualification = await this.qualification(db, grant, task);
-        if (!qualification || !modelKeys.includes(qualification.modelKey)) return;
-        return {
-          task,
-          attempt,
-          qualificationId: qualification.id,
-          workerModelKey: qualification.modelKey,
-          qualificationExpiresAt: new Date(qualification.expiresAt),
-          resumed: true,
-        };
+        if (task.ownerId !== worker.ownerId && !household) return [];
+        const matchedKey = readyKeys.find((key) => sameModel(task.modelKey, key));
+        if (!matchedKey) return [];
+        return [
+          {
+            task,
+            attempt,
+            qualificationId: attempt.qualificationId ?? null,
+            workerModelKey: matchedKey,
+            qualificationExpiresAt: null,
+            resumed: true,
+          },
+        ];
       }
 
-      const task = await db
+      const eligibleTaskModelKeys = [...new Set(openKeys.flatMap((key) => [...equivalentDesktopModelKeys(key)]))];
+      const maxBatch = multiLease ? Math.min(requestedMax, slots ?? requestedMax, MAX_DESKTOP_LEASES - totalHeld) : 1;
+      if (maxBatch <= 0) return [];
+
+      const candidates = await db
         .selectFrom('desktop_ml_task')
         .select(taskColumns)
         .$if(!household, (query) => query.where('ownerId', '=', worker.ownerId))
@@ -294,17 +391,7 @@ export class DesktopMlRepository {
             ]),
           ),
         )
-        .where((eb) =>
-          eb.or(
-            open.map((q) =>
-              eb.and([
-                eb('modelKey', 'in', [...equivalentDesktopModelKeys(q.modelKey)]),
-                eb('configSha256', '=', q.configSha256),
-                eb('inputKind', '=', q.inputKind),
-              ]),
-            ),
-          ),
-        )
+        .where('modelKey', 'in', eligibleTaskModelKeys)
         .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
         .where((eb) =>
           eb.or([
@@ -322,56 +409,88 @@ export class DesktopMlRepository {
           ]),
         )
         .orderBy('createdAt', 'asc')
-        .limit(1)
+        .limit(maxBatch)
         .forUpdate()
         .skipLocked()
-        .executeTakeFirst();
-      if (!task) return;
-      const qualification = open.find(
-        (q) =>
-          sameModel(task.modelKey, q.modelKey) &&
-          q.configSha256 === task.configSha256 &&
-          q.inputKind === task.inputKind,
-      )!;
-      if (task.attemptId)
-        await db
-          .updateTable('desktop_ml_attempt')
-          .set({ outcome: 'expired' })
-          .where('id', '=', task.attemptId)
-          .execute();
-      const attempt = await db
-        .insertInto('desktop_ml_attempt')
-        .values({
-          taskId: task.id,
-          deviceId: grant.deviceId,
-          workerSessionId: grant.sessionId,
-          qualificationId: qualification.id,
-          authorizationEpoch: grant.authorizationEpoch,
-          generation: task.generation + 1,
-          // when the lease was made, not when this transaction began: failures are grouped by it
-          createdAt: sql<Date>`clock_timestamp()`,
-          expiresAt: leaseEnd(
-            new Date(task.deadlineAt),
-            new Date(Math.min(new Date(worker.expiresAt).getTime(), new Date(qualification.expiresAt).getTime())),
-          ),
-          outcome: null,
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow();
-      await db
-        .updateTable('desktop_ml_task')
-        .set({ state: 'running', generation: attempt.generation, attemptId: attempt.id })
-        .where('id', '=', task.id)
         .execute();
-      const metadata = task;
-      return {
-        task: { ...metadata, state: 'running', generation: attempt.generation, attemptId: attempt.id },
-        attempt,
-        qualificationId: qualification.id,
-        workerModelKey: qualification.modelKey,
-        qualificationExpiresAt: new Date(qualification.expiresAt),
-        resumed: false,
-      };
+
+      const claims: DesktopMlClaim[] = [];
+      for (const task of candidates) {
+        const workerModelKey = openKeys.find((key) => sameModel(task.modelKey, key));
+        if (!workerModelKey) continue;
+        if (multiLease) {
+          const workload = workloadOf(workerModelKey);
+          const heldCount = heldByWorkload.get(workload) ?? 0;
+          if (heldCount >= (limits[workload] ?? 1) || totalHeld >= MAX_DESKTOP_LEASES) continue;
+          heldByWorkload.set(workload, heldCount + 1);
+          totalHeld += 1;
+        }
+        if (task.attemptId)
+          await db
+            .updateTable('desktop_ml_attempt')
+            .set({ outcome: 'expired' })
+            .where('id', '=', task.attemptId)
+            .execute();
+        const attempt = await db
+          .insertInto('desktop_ml_attempt')
+          .values({
+            taskId: task.id,
+            deviceId: grant.deviceId,
+            workerSessionId: grant.sessionId,
+            qualificationId: null,
+            authorizationEpoch: grant.authorizationEpoch,
+            generation: task.generation + 1,
+            // when the lease was made, not when this transaction began: failures are grouped by it
+            createdAt: sql<Date>`clock_timestamp()`,
+            expiresAt: leaseEnd(new Date(task.deadlineAt), new Date(worker.expiresAt)),
+            outcome: null,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+        await db
+          .updateTable('desktop_ml_task')
+          .set({ state: 'running', generation: attempt.generation, attemptId: attempt.id })
+          .where('id', '=', task.id)
+          .execute();
+        const updatedTask: TaskMetadata = {
+          ...task,
+          state: 'running',
+          generation: attempt.generation,
+          attemptId: attempt.id,
+        };
+        let inputBase64: string | undefined;
+        if (inlineInputMaxBytes > 0) {
+          const inlineRow = await db
+            .selectFrom('desktop_ml_task')
+            .select('input')
+            .where('id', '=', task.id)
+            .where(sql<boolean>`input IS NOT NULL AND octet_length(input) <= ${inlineInputMaxBytes}`)
+            .executeTakeFirst();
+          if (inlineRow?.input) {
+            let authorized = true;
+            if (authorizeInput) {
+              try {
+                await authorizeInput(updatedTask, db);
+              } catch {
+                authorized = false;
+              }
+            }
+            if (authorized) {
+              inputBase64 = inlineRow.input.toString('base64');
+            }
+          }
+        }
+        claims.push({
+          task: updatedTask,
+          attempt,
+          qualificationId: null,
+          workerModelKey,
+          qualificationExpiresAt: null,
+          resumed: false,
+          ...(inputBase64 !== undefined && { inputBase64 }),
+        });
+      }
+      return claims;
     });
   }
 
@@ -430,13 +549,12 @@ export class DesktopMlRepository {
         .where('task.deadlineAt', '>', sql<Date>`clock_timestamp()`)
         .executeTakeFirst();
       if (!pending) return;
-      // Match activation/publication lock order before taking any worker row, then recheck before bytes.
+      // Match activation/publication lock order before taking any worker row, then return bytes within the same transaction.
       await authorize(pending, db);
       return this.withAttempt(
         grant,
         attemptId,
         async (tx, task) => {
-          await authorize(task, tx);
           const row = await tx
             .selectFrom('desktop_ml_task')
             .select('input')
@@ -478,6 +596,7 @@ export class DesktopMlRepository {
     const encoded = canonicalJson(result);
     if (Buffer.byteLength(encoded) > 4 * 1024 * 1024) throw new Error('desktop_result_too_large');
     const resultSha256 = sha256(encoded);
+    let completedTaskId: string | undefined;
     const accepted = await this.withAttempt(grant, attemptId, async (db, task) => {
       validate?.(task, result);
       await db
@@ -486,9 +605,13 @@ export class DesktopMlRepository {
         .where('id', '=', task.id)
         .execute();
       await db.updateTable('desktop_ml_attempt').set({ outcome: 'completed' }).where('id', '=', attemptId).execute();
+      completedTaskId = task.id;
       return true;
     });
-    if (accepted) return true;
+    if (accepted) {
+      if (completedTaskId) this.notifyResult(completedTaskId);
+      return true;
+    }
     return (
       (await this.withAttempt(
         grant,
@@ -509,7 +632,9 @@ export class DesktopMlRepository {
     attemptId: string,
     code: DesktopFailureCode = 'inference-failed',
   ): Promise<boolean> {
-    return (
+    let failedTaskId: string | undefined;
+    let requeued = false;
+    const accepted =
       (await this.withAttempt(grant, attemptId, async (db, task) => {
         let outcome: 'cancelled' | 'failed' = code === 'cancelled' ? 'cancelled' : 'failed';
         if (outcome === 'cancelled') {
@@ -539,9 +664,15 @@ export class DesktopMlRepository {
           })
           .where('id', '=', task.id)
           .execute();
+        failedTaskId = task.id;
+        requeued = !exhausted;
         return true;
-      })) ?? false
-    );
+      })) ?? false;
+    if (accepted) {
+      if (failedTaskId) this.notifyResult(failedTaskId);
+      if (requeued) this.notifyWork();
+    }
+    return accepted;
   }
 
   /** The model key of the task behind one of this desktop's attempts, for the log line of a refusal. */
@@ -561,9 +692,10 @@ export class DesktopMlRepository {
    * of that work until it qualifies again (the next inventory still lists the model), and it cannot qualify
    * for it again until `DESKTOP_REQUALIFY_HOLD_SECONDS` have passed.
    */
-  withdraw(grant: DesktopWorkerGrant, taskModelKey: string): Promise<boolean> {
+  async withdraw(grant: DesktopWorkerGrant, taskModelKey: string): Promise<boolean> {
     const keys = [...equivalentDesktopModelKeys(taskModelKey)];
-    return this.db.transaction().execute(async (db) => {
+    let requeued = false;
+    const withdrawn = await this.db.transaction().execute(async (db) => {
       const worker = await this.device(db, grant);
       if (!worker) return false;
       await db
@@ -579,7 +711,7 @@ export class DesktopMlRepository {
         .where('id', '=', grant.sessionId)
         .execute();
       // The other tasks of this model it still holds go straight back in line for another desktop: without
-      // its qualification it can no longer finish them, and they would wait for their leases to run out.
+      // its model grant it can no longer finish them, and they would wait for their leases to run out.
       // Task rows are locked before attempt rows everywhere in this file (`withAttempt`, `cancel`).
       const { rows: stranded } = await sql<{ id: string; attemptId: string }>`
         SELECT t.id, t."attemptId" FROM desktop_ml_task t JOIN desktop_ml_attempt a ON a.id=t."attemptId"
@@ -590,6 +722,7 @@ export class DesktopMlRepository {
           WHERE id=ANY(${stranded.map((row) => row.attemptId)}::uuid[]) AND outcome IS NULL`.execute(db);
         await sql`UPDATE desktop_ml_task SET state='pending', "attemptId"=NULL
           WHERE id=ANY(${stranded.map((row) => row.id)}::uuid[]) AND state='running'`.execute(db);
+        requeued = true;
       }
       await this.changeFailures(db, (failures, now) => {
         failures[failureKey(grant.deviceId, taskModelKey)] = {
@@ -600,6 +733,8 @@ export class DesktopMlRepository {
       });
       return kept.length !== worker.modelKeys.length;
     });
+    if (requeued) this.notifyWork();
+    return withdrawn;
   }
 
   /**
@@ -804,7 +939,7 @@ export class DesktopMlRepository {
   }
 
   async cancel(id: string): Promise<boolean> {
-    return this.db.transaction().execute(async (db) => {
+    const cancelled = await this.db.transaction().execute(async (db) => {
       const row = await db
         .updateTable('desktop_ml_task')
         .set({ state: 'cancelled', input: null, result: null })
@@ -821,6 +956,8 @@ export class DesktopMlRepository {
           .execute();
       return true;
     });
+    if (cancelled) this.notifyResult(id);
+    return cancelled;
   }
 
   async hasLiveAttempt(id: string): Promise<boolean> {
@@ -828,8 +965,6 @@ export class DesktopMlRepository {
     if (!task) return false;
     const keys = [...equivalentDesktopModelKeys(task.modelKey)];
     const household = householdMatch(await desktopHouseholdDevices(this.db));
-    // The attempt stays live while its desktop holds any current qualification for this model and config:
-    // qualifying again replaces the row the attempt was leased under, and must not end the attempt.
     const { rows } = await sql<{ ownerId: string; isAdmin: boolean }>`
       SELECT u.id AS "ownerId", u."isAdmin" FROM desktop_ml_task t
       JOIN desktop_ml_attempt a ON a.id=t."attemptId" AND a."taskId"=t.id AND a.generation=t.generation
@@ -837,15 +972,12 @@ export class DesktopMlRepository {
       JOIN desktop_device d ON d.id=a."deviceId"
       JOIN "user" u ON u.id=d."userId" AND (u.id=t."ownerId" ${household})
       JOIN session p ON p.id=w."photoSessionId" AND p."userId"=u.id
-      JOIN desktop_worker_qualification q ON q."sessionId"=w.id
-        AND q."deviceId"=d.id AND q."authorizationEpoch"=d."authorizationEpoch"
-        AND q."modelKey"=ANY(${keys}::text[]) AND q."configSha256"=t."configSha256" AND q."inputKind"=t."inputKind"
       WHERE t.id=${id} AND t.state='running' AND t."deadlineAt">clock_timestamp()
         AND a.outcome IS NULL AND a."expiresAt">clock_timestamp()
         AND a."authorizationEpoch"=d."authorizationEpoch" AND w."authorizationEpoch"=d."authorizationEpoch"
         AND w."revokedAt" IS NULL AND w."expiresAt">clock_timestamp()
         AND w."lastSeenAt">${seenSince}
-        AND w."modelKeys" @> jsonb_build_array(q."modelKey") AND q."expiresAt">clock_timestamp()
+        AND w."modelKeys" ?| ${keys}::text[]
         AND d.state='preparing' AND d.mode='client-worker' AND d."revokedAt" IS NULL
         AND u."deletedAt" IS NULL AND (p."expiresAt" IS NULL OR p."expiresAt">clock_timestamp())
       LIMIT 1`.execute(this.db);
@@ -854,9 +986,8 @@ export class DesktopMlRepository {
 
   /**
    * FL-456: one of the owner's approved Frameleaf Desktop helpers, or (FL-1484) a computer that works on
-   * everyone's photos, is online (seen within `DESKTOP_PRESENCE_SECONDS`) and holds a current qualification
-   * for `modelKey` (or the same encoder under its own runtime revision), so a job sent to the helpers now
-   * can be taken.
+   * everyone's photos, is online (seen within `DESKTOP_PRESENCE_SECONDS`) and has `modelKey` (or an
+   * equivalent runtime revision's key) registered as ready on its active session.
    */
   async hasReadyWorker(ownerId: string, modelKey: string, options: { household?: boolean } = {}): Promise<boolean> {
     const household = householdMatch(options.household === false ? [] : await desktopHouseholdDevices(this.db));
@@ -866,12 +997,10 @@ export class DesktopMlRepository {
       JOIN "user" u ON u.id=d."userId" AND u."deletedAt" IS NULL
       JOIN desktop_worker_session w ON w."deviceId"=d.id AND w."authorizationEpoch"=d."authorizationEpoch"
       JOIN session p ON p.id=w."photoSessionId" AND p."userId"=u.id
-      JOIN desktop_worker_qualification q ON q."sessionId"=w.id AND q."deviceId"=d.id
-        AND q."authorizationEpoch"=d."authorizationEpoch" AND q."modelKey"=ANY(${keys}::text[])
       WHERE (d."userId"=${ownerId} ${household}) AND d.state='preparing' AND d.mode='client-worker'
         AND d."revokedAt" IS NULL AND w."revokedAt" IS NULL AND w."expiresAt">clock_timestamp()
         AND w."lastSeenAt">${seenSince}
-        AND w."modelKeys" @> jsonb_build_array(q."modelKey") AND q."expiresAt">clock_timestamp()
+        AND w."modelKeys" ?| ${keys}::text[]
         AND (p."expiresAt" IS NULL OR p."expiresAt">clock_timestamp())
       LIMIT 16`.execute(this.db);
     for (const row of rows) {
@@ -939,9 +1068,7 @@ export class DesktopMlRepository {
         .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
         .forUpdate()
         .executeTakeFirst();
-      const qualification =
-        task && (await this.qualification(db, { ...attempt, sessionId: attempt.workerSessionId }, task));
-      if (!qualification || !worker.modelKeys.includes(qualification.modelKey))
+      if (!task || worker.modelKeys.every((key) => !sameModel(task.modelKey, key)))
         throw new Error('desktop_result_authority_lost');
     };
     if (transaction)
@@ -972,31 +1099,6 @@ export class DesktopMlRepository {
       .where('id', '=', id)
       .where('state', 'in', ['cancelled', 'failed'])
       .execute();
-  }
-
-  /**
-   * This desktop's current qualification for the task's model and config. An attempt is not tied to the row
-   * it was leased under: qualifying again replaces that row with fresh evidence for the same model, and the
-   * attempt in flight goes on under it.
-   */
-  private qualification(
-    db: Transaction<DesktopMlDatabase>,
-    grant: Omit<DesktopWorkerGrant, 'credentialHash'>,
-    task: Pick<Task, 'modelKey' | 'configSha256' | 'inputKind'>,
-  ) {
-    return db
-      .selectFrom('desktop_worker_qualification')
-      .selectAll()
-      .where('sessionId', '=', grant.sessionId)
-      .where('deviceId', '=', grant.deviceId)
-      .where('authorizationEpoch', '=', grant.authorizationEpoch)
-      .where('modelKey', 'in', [...equivalentDesktopModelKeys(task.modelKey)])
-      .where('configSha256', '=', task.configSha256)
-      .where('inputKind', '=', task.inputKind)
-      .where('expiresAt', '>', sql<Date>`clock_timestamp()`)
-      .orderBy('createdAt', 'desc')
-      .limit(1)
-      .executeTakeFirst();
   }
 
   private device(db: Transaction<DesktopMlDatabase>, grant: DesktopWorkerGrant) {
@@ -1034,8 +1136,7 @@ export class DesktopMlRepository {
         .executeTakeFirst();
       if (!task) return;
       if (task.ownerId !== worker.ownerId && !(await desktopHouseholdDevices(db)).includes(grant.deviceId)) return;
-      const qualification = await this.qualification(db, grant, task);
-      if (!qualification || !worker.modelKeys.includes(qualification.modelKey)) return;
+      if (worker.modelKeys.every((key) => !sameModel(task.modelKey, key))) return;
       const live = await db
         .selectFrom('desktop_ml_attempt')
         .select('id')
@@ -1045,11 +1146,7 @@ export class DesktopMlRepository {
         .$if(state === 'running', (query) => query.where('expiresAt', '>', sql<Date>`clock_timestamp()`))
         .executeTakeFirst();
       if (!live) return;
-      return operation(
-        db,
-        task,
-        new Date(Math.min(new Date(worker.expiresAt).getTime(), new Date(qualification.expiresAt).getTime())),
-      );
+      return operation(db, task, new Date(worker.expiresAt));
     };
     return transaction ? execute(transaction) : this.db.transaction().execute(execute);
   }

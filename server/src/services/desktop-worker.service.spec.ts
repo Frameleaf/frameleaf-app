@@ -7,6 +7,7 @@ const grant = { deviceId: 'device', sessionId: 'session', authorizationEpoch: 2,
 const auth = { authenticate: vi.fn(), renew: vi.fn() };
 const broker = {
   claim: vi.fn(),
+  claimMany: vi.fn(),
   input: vi.fn(),
   heartbeatLease: vi.fn(),
   complete: vi.fn(),
@@ -20,7 +21,7 @@ const broker = {
 };
 const warn = vi.spyOn(LoggingRepository.prototype, 'warn').mockImplementation(() => {});
 const warnings = () => warn.mock.calls.map(([message]) => message);
-const sessions = { revoke: vi.fn() };
+const sessions = { revoke: vi.fn(), registerReadyModels: vi.fn() };
 let service: DesktopWorkerService;
 beforeEach(() => {
   vi.resetAllMocks();
@@ -398,4 +399,53 @@ describe('a desktop that keeps failing a model', () => {
     await service.complete('token', 'proof', 'attempt', '{"result":{}}');
     expect(broker.clearFailures).toHaveBeenCalledOnce();
   });
+});
+
+it('registers ready models directly without qualification challenges', async () => {
+  sessions.registerReadyModels.mockResolvedValue(['clip:visual', 'face:buffalo']);
+  const payload = '{"modelKeys":["face:buffalo","clip:visual"]}';
+  const result = await service.registerReady('token', 'proof', payload);
+  expect(auth.authenticate).toHaveBeenCalledWith('token', 'proof', 'ready', payload);
+  expect(sessions.registerReadyModels).toHaveBeenCalledWith(grant, ['face:buffalo', 'clip:visual']);
+  expect(result).toEqual({ accepted: true, modelKeys: ['clip:visual', 'face:buffalo'] });
+});
+
+it('claims batches with inline inputs and nullable qualification fields', async () => {
+  broker.claimMany.mockResolvedValue([
+    {
+      task: {
+        id: 'task-1',
+        modelKey: 'clip:visual',
+        config: { clip: {} },
+        configSha256: 'c1',
+        inputSha256: 'i1',
+        inputKind: 'image',
+        deadlineAt: new Date('2026-10-15T21:00:00Z'),
+      },
+      attempt: {
+        id: 'attempt-1',
+        generation: 1,
+        expiresAt: new Date('2026-10-15T20:59:00Z'),
+      },
+      qualificationId: null,
+      workerModelKey: 'clip:visual',
+      qualificationExpiresAt: null,
+      resumed: false,
+      inputBase64: Buffer.from('thumb').toString('base64'),
+    },
+  ]);
+  const payload = '{"modelKeys":["clip:visual"],"waitMs":0,"maxTasks":8,"inlineInputMaxBytes":524288}';
+  const result = await service.claim('token', 'proof', payload, new AbortController().signal);
+  expect(broker.claimMany).toHaveBeenCalledWith(
+    grant,
+    ['clip:visual'],
+    expect.objectContaining({ maxTasks: 8, inlineInputMaxBytes: 524_288 }),
+  );
+  expect(result.task).toMatchObject({
+    id: 'attempt-1',
+    qualificationId: null,
+    qualificationExpiresAt: null,
+    inputBase64: Buffer.from('thumb').toString('base64'),
+  });
+  expect(result.tasks).toHaveLength(1);
 });

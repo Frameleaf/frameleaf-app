@@ -150,7 +150,7 @@ export class PhotoSourceService {
       throw new ServiceUnavailableException('photo_source_verification_admission_unavailable');
     }
     try {
-      if (hit.count > 1) throw new HttpException('photo_source_verification_busy', 429);
+      if (hit.count > 4) throw new HttpException('photo_source_verification_busy', 429);
       return await operationExecution.run(
         { signal, settled: false, completed: new Map(), progress: () => {}, settle: async () => {} },
         async () => {

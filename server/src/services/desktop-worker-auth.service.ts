@@ -50,11 +50,19 @@ const validSignature = (publicKey: string, message: string, signature: string): 
 @Injectable()
 export class DesktopWorkerAuthService {
   private logger = LoggingRepository.create(DesktopWorkerAuthService.name);
+  private cachedServerId?: string;
 
   constructor(
     private repository: DesktopWorkerRepository,
     private systemMetadataRepository: SystemMetadataRepository,
   ) {}
+
+  private async serverId(): Promise<string> {
+    if (this.cachedServerId) return this.cachedServerId;
+    const value = await stableServerId({ systemMetadataRepository: this.systemMetadataRepository });
+    this.cachedServerId = value;
+    return value;
+  }
 
   issue(auth: AuthDto, input: DesktopSessionRequestDto): Promise<DesktopSessionDto> {
     return logDesktopRefusals(
@@ -68,7 +76,7 @@ export class DesktopWorkerAuthService {
         // Who is asking is settled first: only a request signed by this account's own computer is told that
         // Desktop AI processing is off for the account, as on the signed endpoints.
         const identity = await this.repository.identity(auth.user.id, request.deviceId);
-        const serverId = await stableServerId({ systemMetadataRepository: this.systemMetadataRepository });
+        const serverId = await this.serverId();
         if (!identity) throw invalid();
         if (Math.abs(Date.now() - request.timestamp) > MAX_CLOCK_SKEW_MS) throw expired();
         if (
@@ -110,12 +118,13 @@ export class DesktopWorkerAuthService {
       throw invalid();
     }
     if (Math.abs(Date.now() - proof.timestamp) > MAX_CLOCK_SKEW_MS) throw expired();
-    const live = await this.repository.session(proof.sessionId, hash(token));
+    const tokenHash = hash(token);
+    const live = await this.repository.session(proof.sessionId, tokenHash);
     // A session whose account turned Desktop AI processing off is told so, once its proof has been checked.
-    const off = live ? undefined : await this.repository.policyOff(proof.sessionId, hash(token));
+    const off = live ? undefined : await this.repository.policyOff(proof.sessionId, tokenHash);
     const session = live ?? off;
     if (!session) throw invalid();
-    const serverId = await stableServerId({ systemMetadataRepository: this.systemMetadataRepository });
+    const serverId = await this.serverId();
     if (
       !validSignature(
         session.publicKey,
@@ -125,7 +134,10 @@ export class DesktopWorkerAuthService {
     )
       throw invalid();
     if (off) throw policyRequired();
-    const grant = await this.repository.consume(proof.sessionId, hash(token), proof.sequence);
+    const grant =
+      live && typeof this.repository.consumeLoaded === 'function'
+        ? await this.repository.consumeLoaded(live, proof.sequence)
+        : await this.repository.consume(proof.sessionId, tokenHash, proof.sequence);
     if (!grant) throw invalid();
     return grant;
   }

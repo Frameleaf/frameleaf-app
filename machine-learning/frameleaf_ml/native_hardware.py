@@ -22,6 +22,22 @@ def fingerprint(value: Any) -> str:
 
 # Windows' software renderer is a DirectX adapter too; DirectML on it is the processor, not a GPU.
 _SOFTWARE_ADAPTERS = ("Microsoft Basic Render Driver", "Microsoft Basic Display Adapter")
+_CACHED_PACKAGES: dict[str, str] | None = None
+
+
+def _package_versions() -> dict[str, str]:
+    global _CACHED_PACKAGES
+    if _CACHED_PACKAGES is not None:
+        return dict(_CACHED_PACKAGES)
+    versions: dict[str, str] = {}
+    packages = ("onnxruntime", "onnxruntime-gpu", "onnxruntime-openvino", "onnxruntime-directml", "numpy", "Pillow")
+    for package in (*packages, "tokenizers"):
+        try:
+            versions[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    _CACHED_PACKAGES = versions
+    return dict(versions)
 
 
 def directx_adapters() -> list[str]:
@@ -54,13 +70,6 @@ def snapshot(device_facts: dict[str, Any] | None = None) -> dict[str, Any]:
         device_facts = policy.observer.facts()
     if device_facts is not None:
         validate_facts(device_facts)
-    versions = {}
-    packages = ("onnxruntime", "onnxruntime-gpu", "onnxruntime-openvino", "onnxruntime-directml", "numpy", "Pillow")
-    for package in (*packages, "tokenizers"):
-        try:
-            versions[package] = importlib.metadata.version(package)
-        except importlib.metadata.PackageNotFoundError:
-            pass
     gpus = []
     executable = shutil.which("nvidia-smi")
     if executable:
@@ -86,25 +95,26 @@ def snapshot(device_facts: dict[str, Any] | None = None) -> dict[str, Any]:
                 )
         except (OSError, ValueError, subprocess.SubprocessError):
             gpus = []
-    stable = {
+    providers = sorted(ort.get_available_providers())
+    stable: dict[str, Any] = {
         "system": platform.system(),
         "release": platform.release(),
         "architecture": platform.machine(),
         "processor": platform.processor(),
         "python": platform.python_version(),
         "ort": ort.__version__,
-        "packages": versions,
-        "providers": sorted(ort.get_available_providers()),
+        "packages": _package_versions(),
+        "providers": providers,
         "gpus": gpus,
         "totalMemoryBytes": psutil.virtual_memory().total,
     }
-    if "OpenVINOExecutionProvider" in stable["providers"]:
+    if "OpenVINOExecutionProvider" in providers:
         # What OpenVINO can run on here ("CPU", "GPU.0", "NPU"); only a graphics device is an accelerator.
         devices = sorted(str(device) for device in ort.capi._pybind_state.get_available_openvino_device_ids())
         if len(devices) > 16 or any(not 1 <= len(device) <= 64 or not device.isascii() for device in devices):
             raise ValueError("native_openvino_device_report_invalid")
         stable["openvinoDevices"] = devices
-    if "DmlExecutionProvider" in stable["providers"]:
+    if "DmlExecutionProvider" in providers:
         stable["directxAdapters"] = directx_adapters()
     if device_facts is not None:
         stable["deviceEvidence"] = device_facts

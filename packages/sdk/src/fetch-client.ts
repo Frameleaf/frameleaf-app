@@ -10635,15 +10635,35 @@ export type DesktopWorkerClaimDto = {
         expiresAt: string;
         generation: number;
         id: string;
+        inputBase64?: string;
         inputKind: DesktopInputKind;
         inputSha256: string;
         maxInputBytes: number;
         modelKey: string;
-        qualificationExpiresAt: string;
-        qualificationId: string;
+        qualificationExpiresAt: string | null;
+        qualificationId: string | null;
         sessionId: string;
         taskId: string;
     } | null;
+    tasks?: {
+        authorizationEpoch: number;
+        configJson: string;
+        configSha256: string;
+        deviceId: string;
+        executionDeadline: string;
+        expiresAt: string;
+        generation: number;
+        id: string;
+        inputBase64?: string;
+        inputKind: DesktopInputKind;
+        inputSha256: string;
+        maxInputBytes: number;
+        modelKey: string;
+        qualificationExpiresAt: string | null;
+        qualificationId: string | null;
+        sessionId: string;
+        taskId: string;
+    }[];
 };
 export type DesktopModelInventoryDto = {
     protocolVersion: number;
@@ -10674,6 +10694,10 @@ export type DesktopAcceptedQualificationDto = {
     reportSha256: string;
     runtimeFingerprint: string;
     sessionId: string;
+};
+export type DesktopWorkerReadyDto = {
+    accepted: boolean;
+    modelKeys: string[];
 };
 export type DevelopBatchSummaryDto = {
     createdAt: string;
@@ -35377,6 +35401,25 @@ export function renewDesktopAcceptedQualification({ id, xFrameleafDesktopProof, 
         status: 200;
         data: DesktopAcceptedQualificationDto;
     }>(`/desktop/worker/qualifications/${encodeURIComponent(id)}/renew`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: desktopWorkerPayloadDto,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-desktop-proof": xFrameleafDesktopProof
+        })
+    })));
+}
+/**
+ * Register ready desktop models directly for inference without qualification challenges
+ */
+export function registerDesktopReadyModels({ xFrameleafDesktopProof, desktopWorkerPayloadDto }: {
+    xFrameleafDesktopProof: string;
+    desktopWorkerPayloadDto: DesktopWorkerPayloadDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopWorkerReadyDto;
+    }>("/desktop/worker/ready", oazapfts.json({
         ...opts,
         method: "POST",
         body: desktopWorkerPayloadDto,

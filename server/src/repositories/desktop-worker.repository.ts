@@ -329,10 +329,42 @@ export class DesktopWorkerRepository {
     return session;
   }
 
+  /**
+   * Registers the models this authenticated desktop worker is ready to execute directly, without running
+   * qualification challenges or hourly re-verification.
+   */
+  async registerReadyModels(grant: DesktopWorkerGrant, modelKeys: readonly string[]): Promise<string[] | undefined> {
+    const parsed = models.parse(modelKeys);
+    const keys = [...new Set(parsed)].sort();
+    if (keys.length > 64) return;
+    return this.db.transaction().execute(async (db) => {
+      const worker = await lockDesktopWorker(db, grant);
+      if (!worker) return;
+      await db
+        .updateTable('desktop_worker_session')
+        .set({ modelKeys: sql<string[]>`${keys}::jsonb`, lastSeenAt: sql<Date>`clock_timestamp()` })
+        .where('id', '=', grant.sessionId)
+        .execute();
+      return keys;
+    });
+  }
+
   async consume(id: string, tokenHash: Buffer, sequence: number): Promise<DesktopWorkerGrant | undefined> {
     if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > 2_147_483_647) return;
     const session = await this.session(id, tokenHash);
     if (!session) return;
+    return this.consumeLoaded(session, sequence);
+  }
+
+  /**
+   * Advances sequence and presence for an already-loaded session, avoiding a duplicate `session()` join on
+   * every worker request.
+   */
+  async consumeLoaded(
+    session: { id: string; deviceId: string; authorizationEpoch: number; tokenHash: Buffer },
+    sequence: number,
+  ): Promise<DesktopWorkerGrant | undefined> {
+    if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > 2_147_483_647) return;
     const grant = {
       sessionId: session.id,
       deviceId: session.deviceId,
@@ -344,8 +376,8 @@ export class DesktopWorkerRepository {
       const updated = await db
         .updateTable('desktop_worker_session')
         .set({ lastSequence: sequence, lastSeenAt: sql<Date>`clock_timestamp()` })
-        .where('id', '=', id)
-        .where('tokenHash', '=', tokenHash)
+        .where('id', '=', session.id)
+        .where('tokenHash', '=', grant.credentialHash)
         .where('lastSequence', '<', sequence)
         .returning('id')
         .executeTakeFirst();
