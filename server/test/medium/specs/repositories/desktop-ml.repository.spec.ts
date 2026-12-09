@@ -175,7 +175,12 @@ it('knows when an online, qualified helper of the owner is ready for a model (FL
   // still listed, as not answering
   expect((await listed()).map((helper) => helper.ready)).toEqual([...ownIds].map(() => false));
 
+  // Direct-mode sessions with a registered model key are ready without qualification evidence,
+  // and stop being ready once the model key is removed from the session.
   const unqualified = await setup(false);
+  expect(await unqualified.sut.hasReadyWorker(unqualified.request.ownerId, unqualified.request.modelKey)).toBe(true);
+  await sql`UPDATE desktop_worker_session SET "modelKeys" = '[]'::jsonb
+    WHERE "deviceId" IN (${sql.join(unqualified.grants.map((grant) => grant.deviceId))})`.execute(db);
   expect(await unqualified.sut.hasReadyWorker(unqualified.request.ownerId, unqualified.request.modelKey)).toBe(false);
 });
 

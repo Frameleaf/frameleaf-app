@@ -328,7 +328,7 @@ export class DesktopMlRepository {
       // Preserve real qualification identity for qualification-based workers while allowing direct-mode sessions.
       const liveQualifications = await db
         .selectFrom('desktop_worker_qualification')
-        .select(['id', 'modelKey', 'expiresAt'])
+        .select(['id', 'modelKey', 'configSha256', 'inputKind', 'expiresAt'])
         .where('deviceId', '=', grant.deviceId)
         .where('sessionId', '=', grant.sessionId)
         .where('authorizationEpoch', '=', grant.authorizationEpoch)
@@ -338,6 +338,11 @@ export class DesktopMlRepository {
       const qualificationFor = (key: string) =>
         liveQualifications.find((row) => row.modelKey === key) ??
         liveQualifications.find((row) => sameModel(key, row.modelKey));
+      const matchesKey = (task: Pick<TaskMetadata, 'modelKey' | 'configSha256' | 'inputKind'>, key: string) => {
+        if (!sameModel(task.modelKey, key)) return false;
+        const qual = qualificationFor(key);
+        return !qual || (qual.configSha256 === task.configSha256 && qual.inputKind === task.inputKind);
+      };
       // FL-1484: a computer that works on everyone's photos at home
       const household = worker.household;
       let openKeys = readyKeys;
@@ -388,7 +393,7 @@ export class DesktopMlRepository {
           .where('id', '=', attempt.taskId)
           .executeTakeFirstOrThrow();
         if (task.ownerId !== worker.ownerId && !household) return [];
-        const matchedKey = readyKeys.find((key) => sameModel(task.modelKey, key));
+        const matchedKey = readyKeys.find((key) => matchesKey(task, key));
         if (!matchedKey) return [];
         const qual =
           (attempt.qualificationId
@@ -433,7 +438,22 @@ export class DesktopMlRepository {
               ]),
             ),
           )
-          .where('modelKey', 'in', eligibleTaskModelKeys)
+          .where((eb) => {
+            if (liveQualifications.length === 0) return eb('modelKey', 'in', eligibleTaskModelKeys);
+            return eb.or(
+              openKeys.map((key) => {
+                const equivalents = [...equivalentDesktopModelKeys(key)];
+                const qual = qualificationFor(key);
+                return qual
+                  ? eb.and([
+                      eb('modelKey', 'in', equivalents),
+                      eb('configSha256', '=', qual.configSha256),
+                      eb('inputKind', '=', qual.inputKind),
+                    ])
+                  : eb('modelKey', 'in', equivalents);
+              }),
+            );
+          })
           .$if(claimedTaskIds.length > 0, (query) => query.where('id', 'not in', claimedTaskIds))
           .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
           .where((eb) =>
@@ -460,7 +480,7 @@ export class DesktopMlRepository {
 
         let saturatedAnyWorkload = false;
         for (const task of candidates) {
-          const workerModelKey = openKeys.find((key) => sameModel(task.modelKey, key));
+          const workerModelKey = openKeys.find((key) => matchesKey(task, key));
           if (!workerModelKey) continue;
           if (multiLease) {
             const workload = workloadOf(workerModelKey);
