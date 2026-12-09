@@ -184,13 +184,6 @@
       </div>
     </section>
 
-    {#snippet addPeople()}
-      <Button onclick={() => (picking = true)}>
-        <Icon icon={mdiAccountPlusOutline} size="1.125rem" aria-hidden />
-        {$t('user_group_add_member')}
-      </Button>
-    {/snippet}
-
     <Section title={$t('user_group_members')} description={$t('user_group_members_lead')} action={addPeople}>
       {#if current.members.length > 0}
         <ItemList noMeasure>
@@ -301,6 +294,13 @@
     <Skeleton variant="block" height="12rem" />
   </div>
 {/if}
+
+{#snippet addPeople()}
+  <Button onclick={() => (picking = true)}>
+    <Icon icon={mdiAccountPlusOutline} size="1.125rem" aria-hidden />
+    {$t('user_group_add_member')}
+  </Button>
+{/snippet}
 
 {#snippet deleteBody()}
   <ul class="delete-body">

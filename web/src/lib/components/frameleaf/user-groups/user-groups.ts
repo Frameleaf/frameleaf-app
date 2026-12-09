@@ -1,4 +1,5 @@
 import { AlbumUserRole, type UserResponseDto } from '@frameleaf/sdk';
+import type { MessageFormatter } from 'svelte-i18n';
 
 /**
  * FL-805: household groups (FL-777) on the web. Helpers the Users settings and the share sheets share.
@@ -37,7 +38,7 @@ export const groupColourName = (color?: string | null): GroupColour =>
 export const GROUP_ROLES = [AlbumUserRole.Viewer, AlbumUserRole.Editor] as const;
 export type GroupRole = (typeof GROUP_ROLES)[number];
 
-type Translate = (key: string, options?: { values?: Record<string, unknown> }) => string;
+type Translate = MessageFormatter;
 
 export const groupRoleLabel = ($t: Translate, role: string) =>
   role === AlbumUserRole.Editor ? $t('user_group_role_contributor') : $t('user_group_role_viewer');
