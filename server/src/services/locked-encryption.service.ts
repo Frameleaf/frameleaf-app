@@ -685,13 +685,22 @@ export class LockedEncryptionService {
   // ---- Legacy contact (FL-833, owner decision 2026-12-08: "wrap at naming") ----
 
   /**
-   * FL-833: the owner is about to remove the partnership with `partnerId` (`PartnerService.remove` calls this
-   * before the partner row goes). A release that started it is revoked for good, under the owner lock a
-   * release takes, so an interrupted release never recreates it and a later ordinary partnership never
-   * revives the Locked handover. Throws, so the removal stops, if it can't be recorded.
+   * The one way a partnership ends (partner removal, guardian removal). FL-833: a legacy release that started
+   * it is revoked for good and the partner row deleted in one transaction under the owner lock a release takes,
+   * so an interrupted release never recreates it, a later ordinary partnership never revives the Locked
+   * handover, and a failed delete changes nothing. Then the copies stop (`stopCopies`) and the Locked grants
+   * end; the Locked cleanup runs even when stopping the copies fails, whose error is then thrown.
    */
-  async onPartnershipEnding(ownerId: string, partnerId: string): Promise<void> {
-    await this.legacyContactRepository.withOwnerLock(ownerId, (locked) => locked.revokeReleases(ownerId, partnerId));
+  async removePartnership(ownerId: string, partnerId: string, stopCopies: () => Promise<void>): Promise<void> {
+    await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => {
+      await locked.revokeReleases(ownerId, partnerId);
+      await locked.removePartnership(ownerId, partnerId);
+    });
+    try {
+      await stopCopies();
+    } finally {
+      await this.onPartnershipEnded(ownerId, partnerId);
+    }
   }
 
   /**
@@ -858,11 +867,18 @@ export class LockedEncryptionService {
           if (!handover || !(await this.isPartner(ownerId, contactId))) {
             return false;
           }
-          // the grant lasts only while the contact's own key is held (they lock, or it expires: it ends)
-          if (this.held(ownerId)?.publicKey.toString('base64') === handover.ownerKey) {
+          // the owner's key is open already: the contact is granted it, and who opened it stays as it is. The grant
+          // lasts only while the contact's own key is held (they lock, or it expires: it ends)
+          const grantOnHeld = () => {
+            if (this.held(ownerId)?.publicKey.toString('base64') !== handover.ownerKey) {
+              return false;
+            }
             handoverOpened.get(ownerId)?.add(contactId);
             lockedKeys.grantWhileHeld(contactId, ownerId);
             this.publishHeld(ownerId);
+            return true;
+          };
+          if (grantOnHeld()) {
             return true;
           }
           const ownerFile = await this.readKeyFile(ownerId);
@@ -871,6 +887,11 @@ export class LockedEncryptionService {
             return false;
           }
           const ownerRow = await this.lockedEncryptionRepository.get(ownerId);
+          // the owner may have opened their key during the reads (an Advanced unlock takes no key-file lock):
+          // never replace it, or mark it as the handover's
+          if (grantOnHeld()) {
+            return true;
+          }
           // the contact's key, taken again after the reads (Lock now zeroes the holder's buffer)
           const contactKey = this.held(contactId);
           if (!contactKey) {

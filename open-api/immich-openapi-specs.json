@@ -86842,7 +86842,7 @@
     },
     {
       "name": "Legacy contact",
-      "description": "A legacy contact is another account on this server that can ask for access to your library. If you do not refuse within the waiting period, they receive your library as a partner, Locked items included."
+      "description": "A legacy contact is another account on this server that can ask for access to your library. If you do not refuse within the waiting period, they receive your library as a partner, Locked items included. With Locked encryption on, they can open the encrypted Locked copies only once your Locked key has been sealed for them (see lockedReady); until then they receive the copies but cannot open them."
     },
     {
       "name": "Media Health",
@@ -132786,7 +132786,7 @@
             "type": "string"
           },
           "lockedReady": {
-            "description": "Whether a release would also open their encrypted Locked items for you. False until you accept and, with Locked encryption on, until they next unlock Locked",
+            "description": "Whether a release would also let you open their encrypted Locked copies (you receive the copies either way). False until you accept and, with Locked encryption on, until their Locked key is sealed for both current key pairs, which happens the next time they unlock Locked",
             "type": "boolean"
           },
           "owner": {
@@ -132843,7 +132843,7 @@
             "type": "string"
           },
           "lockedReady": {
-            "description": "Whether a release would also open your encrypted Locked items for the contact. False until they accept and, with Locked encryption on, until you next unlock Locked",
+            "description": "Whether a release would also let the contact open your encrypted Locked copies (they receive the copies either way). False until they accept and, with Locked encryption on, until your Locked key is sealed for both your current key pairs, which happens the next time you unlock Locked",
             "type": "boolean"
           },
           "waitDays": {

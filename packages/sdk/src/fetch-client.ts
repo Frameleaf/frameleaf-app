@@ -13061,7 +13061,7 @@ export type LegacyContactResponseDto = {
     contact: (LegacyPersonDto) | null;
     /** When you named this contact */
     invitedAt: string | null;
-    /** Whether a release would also open your encrypted Locked items for the contact. False until they accept and, with Locked encryption on, until you next unlock Locked */
+    /** Whether a release would also let the contact open your encrypted Locked copies (they receive the copies either way). False until they accept and, with Locked encryption on, until your Locked key is sealed for both your current key pairs, which happens the next time you unlock Locked */
     lockedReady: boolean;
     /** How many days a claim waits */
     waitDays: number | null;
@@ -13079,7 +13079,7 @@ export type LegacyContactForMeResponseDto = {
     claim: (LegacyClaimResponseDto) | null;
     /** When they named you */
     invitedAt: string;
-    /** Whether a release would also open their encrypted Locked items for you. False until you accept and, with Locked encryption on, until they next unlock Locked */
+    /** Whether a release would also let you open their encrypted Locked copies (you receive the copies either way). False until you accept and, with Locked encryption on, until their Locked key is sealed for both current key pairs, which happens the next time they unlock Locked */
     lockedReady: boolean;
     /** The person who named you */
     owner: LegacyPersonDto;

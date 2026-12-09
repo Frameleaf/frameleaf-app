@@ -198,7 +198,11 @@ export class LockedKeyHolder {
       !!entry &&
       (viewerId === ownerId ||
         entry.grants.has(viewerId) ||
-        (entry.grants.has(boundGrant(viewerId)) && this.isLive(viewerId)))
+        // a legacy grant needs both keys live: the contact's, and the owner's own (a pinned key, kept while
+        // turning off, counts as live), checked here rather than left to the next sweep
+        (entry.grants.has(boundGrant(viewerId)) &&
+          this.isLive(viewerId) &&
+          (this.pinned.has(ownerId) || this.isLive(ownerId))))
     );
   }
 

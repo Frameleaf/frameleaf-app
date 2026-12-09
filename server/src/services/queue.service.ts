@@ -751,6 +751,8 @@ export class QueueService extends BaseService {
       { name: JobName.PushBackupStaleCheck },
       // FL-814: accounts whose access ended are signed out every night, whatever the tidy-up step does
       { name: JobName.UserAccessEnd },
+      // FL-833: due legacy claims are released, and waiting ones reminded, every night whatever the tidy-up step does
+      { name: JobName.LegacyClaimRelease },
     );
 
     await this.jobRepository.queueAll(jobs);

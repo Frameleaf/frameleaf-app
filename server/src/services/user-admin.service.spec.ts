@@ -515,7 +515,9 @@ describe(UserAdminService.name, () => {
 
       await sut.update(authStub.admin, child.id, { guardianIds: [guardianB.id] });
 
-      expect(mocks.partner.remove).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardianA.id });
+      // the same removal as PartnerService.remove: a legacy release behind it is revoked with the row
+      expect(mocks.legacyContact.revokeReleases).toHaveBeenCalledWith(child.id, guardianA.id);
+      expect(mocks.legacyContact.removePartnership).toHaveBeenCalledWith(child.id, guardianA.id);
       expect(mocks.partner.create).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardianB.id });
       expect(mocks.user.update).toHaveBeenCalledWith(
         child.id,

@@ -102,6 +102,24 @@ describe(LockedKeyHolder.name, () => {
     expect(sut.grantsOf(owner)).toEqual([]);
   });
 
+  it("grantWhileHeld ends at the owner key's own deadline, before any sweep, unless that key is pinned", () => {
+    const ownerKey = generateKeyPair();
+    const viewerKey = generateKeyPair();
+    sut.load(owner, ownerKey.publicKey, ownerKey.privateKey, new Date('2026-10-31T02:00:00Z'));
+    sut.load(viewer, viewerKey.publicKey, viewerKey.privateKey, new Date('2026-10-31T10:00:00Z'));
+    sut.grantWhileHeld(viewer, owner);
+    expect(sut.canRead(viewer, owner)).toBe(true);
+
+    // past the owner's ask-again deadline, the contact's key still live, no sweep yet
+    vi.setSystemTime(new Date('2026-10-31T02:00:00Z'));
+    expect(sut.has(owner)).toBe(true);
+    expect(sut.canRead(viewer, owner)).toBe(false);
+
+    // a pinned owner key (kept while turning off) is not expired by its deadline
+    sut.pin(owner, true);
+    expect(sut.canRead(viewer, owner)).toBe(true);
+  });
+
   it('grantWhileHeld ends when the viewer locks or their key passes its deadline, before any sweep, and keeps the owner key', () => {
     const ownerKey = generateKeyPair();
     const viewerKey = generateKeyPair();

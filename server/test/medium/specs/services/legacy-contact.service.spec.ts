@@ -70,6 +70,17 @@ const blockedOnAdvisoryLock = async (database: Kysely<DB>) => {
   return rows[0].count;
 };
 
+/**
+ * Waits until the first transaction signals it holds the lock. A failure before then (the transaction or the
+ * lock statement rejecting) surfaces here, and so does `first` finishing without ever signalling.
+ */
+const untilLocked = async (lockTaken: Promise<void>, first: Promise<unknown>) => {
+  const signalled = await Promise.race([lockTaken.then(() => true), first.then(() => false)]);
+  if (!signalled) {
+    throw new Error('the first transaction finished without taking the owner lock');
+  }
+};
+
 beforeAll(async () => {
   defaultDatabase = await getKyselyDB();
 });
@@ -461,19 +472,29 @@ describe(LegacyContactService.name, () => {
       const order: string[] = [];
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const lockTaken = new Promise<void>((resolve) => (locked = resolve));
 
       const first = legacy.withOwnerLock(ownerId, async () => {
+        locked();
         order.push('first');
         await held;
         order.push('first done');
       });
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      const second = legacy.withOwnerLock(ownerId, () => {
-        order.push('second');
-        return Promise.resolve();
-      });
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      release();
+      let second: Promise<void> | undefined;
+      try {
+        // the second starts only once the first holds the lock, and must be seen waiting on it
+        await untilLocked(lockTaken, first);
+        second = legacy.withOwnerLock(ownerId, () => {
+          order.push('second');
+          return Promise.resolve();
+        });
+        await vi.waitFor(async () => expect(await blockedOnAdvisoryLock(services.ctx.database)).toBeGreaterThan(0));
+        expect(order).toEqual(['first']);
+      } finally {
+        release();
+        await Promise.allSettled([first, second]);
+      }
       await Promise.all([first, second]);
 
       expect(order).toEqual(['first', 'first done', 'second']);
@@ -498,7 +519,7 @@ describe(LegacyContactService.name, () => {
       let second: Promise<unknown> | undefined;
       let secondDone = false;
       try {
-        await lockTaken;
+        await untilLocked(lockTaken, first);
         await expect(legacy.getContact(owner.id)).resolves.toBeUndefined();
 
         second = sut.set(auth, { contactId: contact.id, waitDays: 30 }).then((result) => {

@@ -224,7 +224,9 @@ describe(PartnerService.name, () => {
       await sut.remove(AuthFactory.create({ id: user1.id }), user2.id);
 
       // after the row is gone, so the re-wrap no longer counts the partner as a recipient
-      expect(mocks.partner.remove.mock.invocationCallOrder[0]).toBeLessThan(ended.mock.invocationCallOrder[0]);
+      expect(mocks.legacyContact.removePartnership.mock.invocationCallOrder[0]).toBeLessThan(
+        ended.mock.invocationCallOrder[0],
+      );
       expect(ended).toHaveBeenCalledWith(user1.id, user2.id);
     });
   });
@@ -298,7 +300,7 @@ describe(PartnerService.name, () => {
 
       await sut.remove(AuthFactory.create({ id: user1.id }), user2.id);
       expect(mocks.user.isGuardian).not.toHaveBeenCalled();
-      expect(mocks.partner.remove).toHaveBeenCalled();
+      expect(mocks.legacyContact.removePartnership).toHaveBeenCalled();
     });
   });
 
@@ -313,11 +315,12 @@ describe(PartnerService.name, () => {
 
       await sut.remove(auth, user2.id);
 
-      expect(mocks.partner.remove).toHaveBeenCalledWith({ sharedById: user1.id, sharedWithId: user2.id });
-      // FL-833: a legacy release behind this partnership is revoked first, under the owner lock
+      expect(mocks.legacyContact.removePartnership).toHaveBeenCalledWith(user1.id, user2.id);
+      // FL-833: a legacy release behind this partnership is revoked with the row, under the owner lock
+      expect(mocks.legacyContact.withOwnerLock).toHaveBeenCalledWith(user1.id, expect.any(Function));
       expect(mocks.legacyContact.revokeReleases).toHaveBeenCalledWith(user1.id, user2.id);
       expect(mocks.legacyContact.revokeReleases.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.partner.remove.mock.invocationCallOrder[0],
+        mocks.legacyContact.removePartnership.mock.invocationCallOrder[0],
       );
       expect(mocks.accountEvent.create).toHaveBeenCalledWith(
         expect.objectContaining({ userId: user1.id, action: 'partner-removed', subject: user2.name }),

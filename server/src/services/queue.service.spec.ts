@@ -193,6 +193,7 @@ describe(QueueService.name, () => {
         { name: JobName.AnalyticsCollect },
         { name: JobName.PushBackupStaleCheck },
         { name: JobName.UserAccessEnd },
+        { name: JobName.LegacyClaimRelease },
       ]);
     });
 
@@ -232,6 +233,7 @@ describe(QueueService.name, () => {
         { name: JobName.AnalyticsCollect },
         { name: JobName.PushBackupStaleCheck },
         { name: JobName.UserAccessEnd },
+        { name: JobName.LegacyClaimRelease },
       ]);
     });
   });

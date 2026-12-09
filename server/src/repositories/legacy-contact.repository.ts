@@ -110,14 +110,28 @@ export class LegacyContactRepository {
   }
 
   /** The named contact accepts; undefined when this person is not the owner's contact. */
+  /** The named contact accepts; undefined when they are no longer the named one or had already accepted. */
   async accept(ownerId: string, contactId: string): Promise<LegacyContact | undefined> {
     return this.db
       .updateTable('legacy_contact')
-      .set({ acceptedAt: sql<Date>`coalesce("acceptedAt", now())` })
+      .set({ acceptedAt: sql<Date>`now()` })
       .where('ownerId', '=', ownerId)
       .where('contactId', '=', contactId)
+      .where('acceptedAt', 'is', null)
       .returningAll()
       .executeTakeFirst();
+  }
+
+  /**
+   * Deletes the partnership owner → contact. Used with `revokeReleases` in one owner-locked transaction
+   * (`LockedEncryptionService.removePartnership`), so a failed delete leaves the release as it was.
+   */
+  async removePartnership(ownerId: string, contactId: string): Promise<void> {
+    await this.db
+      .deleteFrom('partner')
+      .where('sharedById', '=', ownerId)
+      .where('sharedWithId', '=', contactId)
+      .execute();
   }
 
   /**
@@ -361,7 +375,12 @@ export class LegacyContactRepository {
   }
 
   async markNotified(id: string, at: Date): Promise<void> {
-    await this.db.updateTable('legacy_claim').set({ notifiedAt: at }).where('id', '=', id).execute();
+    await this.db
+      .updateTable('legacy_claim')
+      .set({ notifiedAt: at })
+      .where('id', '=', id)
+      .where('outcome', '=', LegacyClaimOutcome.Waiting)
+      .execute();
   }
 
   /**
@@ -387,11 +406,16 @@ export class LegacyContactRepository {
       .executeTakeFirst();
   }
 
-  async markPartnerStarted(id: string): Promise<void> {
-    await this.db
+  /** The release is recorded as complete, only while it is still active (released, not revoked). */
+  async markPartnerStarted(id: string): Promise<boolean> {
+    const row = await this.db
       .updateTable('legacy_claim')
       .set((eb) => ({ partnerStartedAt: eb.fn('now') }))
       .where('id', '=', id)
-      .execute();
+      .where('outcome', '=', LegacyClaimOutcome.Released)
+      .where('revokedAt', 'is', null)
+      .returning('id')
+      .executeTakeFirst();
+    return !!row;
   }
 }

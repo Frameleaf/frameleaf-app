@@ -83,7 +83,7 @@ describe(LegacyContactService.name, () => {
     legacy.removeContact.mockResolvedValue(contactRow());
     legacy.accept.mockResolvedValue(contactRow());
     legacy.markNotified.mockResolvedValue();
-    legacy.markPartnerStarted.mockResolvedValue();
+    legacy.markPartnerStarted.mockResolvedValue(true);
     legacy.reconcileClaimWrap.mockResolvedValue();
     legacy.revokeUnfinishedReleases.mockResolvedValue([]);
     // the release re-reads its claim under the owner lock, by then released
@@ -249,6 +249,29 @@ describe(LegacyContactService.name, () => {
       expect(lockedEncryption.wrapForLegacyContact).toHaveBeenCalledWith(OWNER);
     });
 
+    it('tells the owner only when this request accepted: not after a replacement, nor on a retry', async () => {
+      legacy.getContact.mockResolvedValue(contactRow({ acceptedAt: null }));
+      legacy.getNamingMe.mockResolvedValue([contactRow()]);
+      // the owner named someone else meanwhile (or it was already accepted): the conditional update finds no row
+      legacy.accept.mockResolvedValue(undefined);
+
+      await sut.accept(contactAuth, OWNER).catch(() => {});
+
+      expect(legacy.accept).toHaveBeenCalledWith(OWNER, CONTACT);
+      expect(notifiedUsers()).toEqual([]);
+    });
+
+    it('notices carry no link to a page that does not exist yet (FL-851)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      legacy.getContact.mockResolvedValue(contactRow({ acceptedAt: null }));
+      legacy.getNamingMe.mockResolvedValue([contactRow()]);
+
+      await sut.accept(contactAuth, OWNER);
+
+      const [{ data }] = mocks.notification.create.mock.calls[0];
+      expect(JSON.parse(data as string)).not.toHaveProperty('link');
+    });
+
     it('someone the owner did not name cannot accept', async () => {
       legacy.getContact.mockResolvedValue(contactRow({ acceptedAt: null }));
       await expect(sut.accept(otherAuth, OWNER)).rejects.toBeInstanceOf(ForbiddenException);
@@ -365,6 +388,8 @@ describe(LegacyContactService.name, () => {
       const result = await sut.refuse(owner, CLAIM);
 
       expect(legacy.refuse).toHaveBeenCalledWith(CLAIM, OWNER);
+      // under the owner lock a reminder takes too
+      expect(legacy.withOwnerLock).toHaveBeenCalledWith(OWNER, expect.any(Function));
       expect(result.outcome).toBe('refused');
       expect(notifiedUsers()).toEqual([CONTACT]);
       expect(mailedTo()).toEqual([`${CONTACT}@example.com`]);
@@ -491,9 +516,19 @@ describe(LegacyContactService.name, () => {
   });
 
   describe('handleLegacyClaimRelease', () => {
-    it('is queued with the overnight jobs', async () => {
-      await sut.onNightlyLegacyClaims();
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LegacyClaimRelease });
+    it('a release the owner revoked before it was recorded is neither recorded nor announced', async () => {
+      legacy.getDueReleases.mockResolvedValue([claimRow()]);
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.markReleased.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
+      // the owner removed the partnership after it started: the conditional completion finds no active release
+      legacy.markPartnerStarted.mockResolvedValue(false);
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(legacy.markPartnerStarted).toHaveBeenCalledWith(CLAIM);
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('PushNotify', expect.anything());
+      expect(notifiedUsers()).toEqual([]);
+      expect(mocks.accountEvent.create).not.toHaveBeenCalled();
     });
 
     it('after the wait with no refusal starts a partnership with everything, Locked included', async () => {
@@ -610,7 +645,9 @@ describe(LegacyContactService.name, () => {
 
     it('reminds the owner of a waiting claim every 3 days, by email and in the app', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
-      legacy.getDueReminders.mockResolvedValue([claimRow({ releaseAt: new Date(Date.now() + 5 * DAY) as never })]);
+      const waiting = claimRow({ releaseAt: new Date(Date.now() + 5 * DAY) as never });
+      legacy.getDueReminders.mockResolvedValue([waiting]);
+      legacy.getClaim.mockResolvedValue(waiting);
       legacy.getContact.mockResolvedValue(contactRow());
       const before = Date.now();
 
@@ -622,6 +659,34 @@ describe(LegacyContactService.name, () => {
       expect(notifiedUsers()).toEqual([OWNER]);
       expect(mailedTo()).toEqual([`${OWNER}@example.com`]);
       expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date));
+      expect(legacy.withOwnerLock).toHaveBeenCalledWith(OWNER, expect.any(Function));
+    });
+
+    it('sends no reminder for a claim refused after the list was read', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      legacy.getDueReminders.mockResolvedValue([claimRow({ releaseAt: new Date(Date.now() + 5 * DAY) as never })]);
+      // re-read under the owner lock: refused meanwhile
+      legacy.getClaim.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Refused }));
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(notifiedUsers()).toEqual([]);
+      expect(mailedTo()).toEqual([]);
+      expect(legacy.markNotified).not.toHaveBeenCalled();
+    });
+
+    it('a reminder that reached the owner by no channel stays due', async () => {
+      const waiting = claimRow({ releaseAt: new Date(Date.now() + 5 * DAY) as never });
+      legacy.getDueReminders.mockResolvedValue([waiting]);
+      legacy.getClaim.mockResolvedValue(waiting);
+      legacy.getContact.mockResolvedValue(contactRow());
+      // the in-app notice fails and email is off
+      mocks.notification.create.mockRejectedValue(new Error('database unavailable'));
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(legacy.markNotified).not.toHaveBeenCalled();
     });
 
     it('owner sign-in during the wait does not refuse: only an explicit refusal stops release', async () => {

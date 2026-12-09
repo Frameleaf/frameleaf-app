@@ -133,12 +133,11 @@ export class PartnerService extends BaseService {
     }
     await this.requireNotGuardianOfChild(auth, sharedWithId);
 
-    // FL-833: a legacy contact release that started this partnership is revoked first, so it is never resumed
-    await this.lockedEncryption.onPartnershipEnding(auth.user.id, sharedWithId);
-    await this.partnerRepository.remove(partnerId);
-    // FL-326: the former partner keeps every copy received; following and new copies stop
-    await stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, auth.user.id, sharedWithId);
-    await this.lockedEncryption.onPartnershipEnded(auth.user.id, sharedWithId);
+    // FL-833: the legacy release behind it is revoked with the row; FL-326: the former partner keeps every copy
+    // received, following and new copies stop; Locked grants end
+    await this.lockedEncryption.removePartnership(auth.user.id, sharedWithId, () =>
+      stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, auth.user.id, sharedWithId),
+    );
     await this.recordAccountEvent({
       userId: auth.user.id,
       sessionId: auth.session?.id ?? null,

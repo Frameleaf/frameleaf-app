@@ -1349,12 +1349,16 @@ describe(LockedEncryptionService.name, () => {
         it('ending the partnership revokes the handover: the wrap is deleted and a later unlock opens nothing', async () => {
           await wrapAndRelease();
 
-          // as PartnerService.remove does: revoke under the owner lock, remove the row, then end the grants
-          await sut.onPartnershipEnding(userId, partnerId);
+          // revoke and delete under the owner lock, stop the copies, then end the grants
+          const stopCopies = vi.fn(() => {
+            sharing = false;
+            return Promise.resolve();
+          });
+          await sut.removePartnership(userId, partnerId, stopCopies);
           expect(mocks.legacyContact.withOwnerLock).toHaveBeenCalledWith(userId, expect.any(Function));
           expect(mocks.legacyContact.revokeReleases).toHaveBeenCalledWith(userId, partnerId);
-          sharing = false;
-          await sut.onPartnershipEnded(userId, partnerId);
+          expect(mocks.legacyContact.removePartnership).toHaveBeenCalledWith(userId, partnerId);
+          expect(stopCopies).toHaveBeenCalled();
           expect(claim!.revokedAt).not.toBeNull();
           expect(claim!.lockedKeyWrap).toBeNull();
 
@@ -1364,9 +1368,10 @@ describe(LockedEncryptionService.name, () => {
 
         it('a later ordinary partnership never revives a revoked handover: no new wrap, nothing opened', async () => {
           await wrapAndRelease();
-          await sut.onPartnershipEnding(userId, partnerId);
-          sharing = false;
-          await sut.onPartnershipEnded(userId, partnerId);
+          await sut.removePartnership(userId, partnerId, () => {
+            sharing = false;
+            return Promise.resolve();
+          });
 
           // the owner adds the same person back as an ordinary partner, and unlocks
           sharing = true;
@@ -1386,7 +1391,7 @@ describe(LockedEncryptionService.name, () => {
           await wrapAndRelease();
           // the owner list is read, then the owner revokes before the lock is taken
           mocks.legacyContact.getReleasedWrapOwners.mockImplementationOnce(async () => {
-            await sut.onPartnershipEnding(userId, partnerId);
+            await sut.removePartnership(userId, partnerId, () => Promise.resolve());
             return [userId];
           });
 
@@ -1394,6 +1399,46 @@ describe(LockedEncryptionService.name, () => {
           expect(mocks.legacyContact.getReleasedWrap).toHaveBeenCalledWith(userId, partnerId);
           expect(lockedKeys.has(userId)).toBe(false);
         }, 30_000);
+
+        it('a failing copy cleanup still ends the Locked grants, and its error is thrown', async () => {
+          await wrapAndRelease();
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(true);
+
+          const failure = new Error('stopFollowing failed');
+          await expect(
+            sut.removePartnership(userId, partnerId, () => {
+              sharing = false;
+              return Promise.reject(failure);
+            }),
+          ).rejects.toBe(failure);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(false);
+        }, 60_000);
+
+        it('a key the owner opens while the handover reads is granted, never replaced or taken over', async () => {
+          await wrapAndRelease();
+          // a copy of the owner's private key, to open it the way an Advanced unlock does (no key-file lock)
+          await sut.onPinVerified(userId, PIN);
+          const ownerPrivate = Buffer.from(lockedKeys.forKeyId(keyId(publicKeyOf(userId)))!.privateKey);
+          await sut.lock(auth);
+          // the owner's unlock lands during the handover's reads
+          mocks.lockedEncryption.get.mockImplementation((id) => {
+            if (id === userId && !lockedKeys.has(userId)) {
+              lockedKeys.load(userId, publicKeyOf(userId), Buffer.from(ownerPrivate), null);
+            }
+            return Promise.resolve(rows.get(id) as never);
+          });
+          await sut.onPinVerified(partnerId, PIN);
+          const opened = lockedKeys.forKeyId(keyId(publicKeyOf(userId)))!;
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(true);
+
+          // the contact locking ends only their grant: the key stays the owner's, the same buffer
+          mocks.session.getPinUnlockedUntil.mockResolvedValueOnce(null);
+          await sut.onSessionsLocked(partnerId);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(false);
+          expect(lockedKeys.has(userId)).toBe(true);
+          expect(lockedKeys.forKeyId(keyId(publicKeyOf(userId)))!.privateKey).toBe(opened.privateKey);
+        }, 60_000);
 
         it('the legacy grant ends when the contact locks, and never closes a key the owner opened', async () => {
           // new-key branch: the handover opened the owner's key
@@ -1442,21 +1487,22 @@ describe(LockedEncryptionService.name, () => {
           const hour = lockedHourMs();
 
           // the contact's key lasts 72 hours, the owner asks again after 2: the owner's key closes at 2
+          // (the clock is frozen, so the expiry is exact however long the handover takes)
+          vi.useFakeTimers({ toFake: ['Date'] });
+          vi.setSystemTime(new Date('2026-12-09T12:00:00.000Z'));
+          const now = Date.now();
           rows.set(userId, { ...rows.get(userId)!, askAgainHours: 2 });
-          mocks.session.getPinUnlockedUntil.mockResolvedValue(new Date(Date.now() + 72 * hour));
-          const before = Date.now();
+          mocks.session.getPinUnlockedUntil.mockResolvedValue(new Date(now + 72 * hour));
           await sut.onPinVerified(partnerId, PIN);
-          const capped = lockedKeys.expiresAt(userId)!.getTime() - before;
-          expect(capped).toBeGreaterThan(hour * 2 - 60_000);
-          expect(capped).toBeLessThanOrEqual(hour * 2 + 1000);
+          expect(lockedKeys.expiresAt(userId)!.getTime()).toBe(now + 2 * hour);
 
           // the owner never asks again and the contact's key lasts far longer: the default window still bounds it
           await contactLocks();
           rows.set(userId, { ...rows.get(userId)!, askAgainHours: null });
           mocks.session.getPinUnlockedUntil.mockResolvedValue(new Date(Date.now() + 1000 * hour));
           await sut.onPinVerified(partnerId, PIN);
-          expect(lockedKeys.expiresAt(userId)).not.toBeNull();
-          expect(lockedKeys.expiresAt(userId)!.getTime() - Date.now()).toBeLessThanOrEqual(hour * 72 + 1000);
+          expect(lockedKeys.expiresAt(userId)!.getTime()).toBe(now + 72 * hour);
+          vi.useRealTimers();
         }, 60_000);
 
         it('a revoked unfinished release ends the legacy grant; a completed one (nothing revoked) keeps it', async () => {

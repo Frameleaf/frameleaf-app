@@ -415,9 +415,10 @@ export class UserAdminService extends BaseService {
       if (!(await this.partnerRepository.get(partnerId))) {
         continue;
       }
-      await this.partnerRepository.remove(partnerId);
-      await stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, child.id, sharedWithId);
-      await this.lockedEncryption.onPartnershipEnded(child.id, sharedWithId);
+      // the same removal as PartnerService.remove: a legacy release behind it is revoked with the row
+      await this.lockedEncryption.removePartnership(child.id, sharedWithId, () =>
+        stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, child.id, sharedWithId),
+      );
       for (const userId of [sharedWithId, child.id]) {
         this.websocketRepository.clientSend('PartnerRevokeV1', userId, partnerId);
       }
