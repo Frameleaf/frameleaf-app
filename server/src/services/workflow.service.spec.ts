@@ -5,6 +5,7 @@ import { PluginManifestDto } from 'src/dtos/plugin-manifest.dto.js';
 import { JobName, WorkflowIssueCode, WorkflowType } from 'src/enum.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
+import { workflowActions } from 'src/utils/workflow-definition.js';
 import { factory, newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -98,6 +99,9 @@ describe(WorkflowService.name, () => {
       mocks.plugin.search.mockResolvedValue([
         { name: manifest.name, templates: manifest.templates, methods: manifest.methods },
       ] as never);
+      // an administrator with Cloud Backup is offered every template, Back up to Cloud now included
+      mocks.systemMetadata.get.mockResolvedValue({ frameleafCloud: { cloudBackup: { enabled: true } } });
+      clearConfigCache();
       const admin = await sut.discovery(factory.auth({ user: { isAdmin: true } }));
       const templates = [...admin.templates, ...admin.otherTemplates];
       expect(templates).toHaveLength(manifest.templates.length);
@@ -105,7 +109,9 @@ describe(WorkflowService.name, () => {
       expect(admin.otherTemplates.map(({ trigger }) => trigger)).toContain(WorkflowTrigger.CloudBackupFailed);
       expect(admin.templates.map(({ trigger }) => trigger)).not.toContain(WorkflowTrigger.CloudBackupFailed);
       const member = await sut.discovery(factory.auth({ user: { isAdmin: false } }));
-      expect(member.otherTemplates).toEqual([]);
+      // a member gets the newer photo triggers' templates (FL-1974), never one on a Frameleaf event
+      expect(member.otherTemplates.map(({ trigger }) => trigger)).not.toContain(WorkflowTrigger.CloudBackupFailed);
+      expect(member.otherTemplates.map(({ trigger }) => trigger)).toContain(WorkflowTrigger.AssetFavorited);
       const byName = new Map(templates.map((template) => [template.key.split('#', 2)[1], template]));
       for (const template of manifest.templates) {
         const { name, icon, categories, source, schedule, blanks, suggest } = template;
@@ -192,7 +198,12 @@ describe(WorkflowService.name, () => {
       expect(dto).toMatchObject({ enabled: false, trigger: WorkflowTrigger.AssetCreate, ownerId: auth.user.id });
       expect(definition.extra).toEqual(imported.extra);
       expect(
-        definition.steps.map(({ method, config, enabled, extra }) => ({ method, config, enabled, extra })),
+        workflowActions(definition.steps).map(({ method, config, enabled, extra }) => ({
+          method,
+          config,
+          enabled,
+          extra,
+        })),
       ).toEqual([
         {
           method: 'immich-plugin-core#assetTypeFilter',
@@ -284,6 +295,31 @@ describe(WorkflowService.name, () => {
       expect(mocks.workflow.update).not.toHaveBeenCalled();
     });
 
+    it('returns the tree of a definition with a block, and refuses a save that would drop it (FL-1975)', async () => {
+      const definition = {
+        version: 2,
+        trigger: WorkflowTrigger.AssetCreate,
+        extra: {},
+        steps: [
+          {
+            id: newUuid(),
+            kind: 'split',
+            name: null,
+            extra: {},
+            paths: [
+              { id: newUuid(), name: null, source: { filter: {} }, extra: {}, steps: [] },
+              { id: newUuid(), name: null, source: null, extra: {}, steps: [] },
+            ],
+          },
+        ],
+      };
+      mocks.workflow.get.mockResolvedValue(stored({ definition }) as never);
+      const response = await sut.get(auth, workflowId);
+      expect(response).toMatchObject({ needsAdvanced: true, steps: [], tree: [{ kind: 'split' }] });
+      await expect(sut.update(auth, workflowId, { steps: [] })).rejects.toThrow(/Advanced/);
+      expect(mocks.workflow.update).not.toHaveBeenCalled();
+    });
+
     it('pauses without re-evaluating or rewriting the definition', async () => {
       mocks.workflow.get.mockResolvedValue(stored({ enabled: true }) as never);
 
@@ -367,7 +403,7 @@ describe(WorkflowService.name, () => {
         const replacement = mocks.workflow.update.mock.calls[0]![2]!.definition;
         expect(replacement.extra).toEqual({ integration: { apiKey: 'workflow-key-1', region: 'eu' } });
         expect(replacement.steps[0]!.extra).toEqual({ remote: { token: 'step-token-1', label: 'hook' } });
-        expect(replacement.steps[0]!.config).toMatchObject({ headerValue: 'Bearer s3cret' });
+        expect(workflowActions(replacement.steps)[0]!.config).toMatchObject({ headerValue: 'Bearer s3cret' });
       });
 
       it('keeps the workflow extra credentials when only the steps are saved', async () => {
@@ -430,7 +466,7 @@ describe(WorkflowService.name, () => {
       });
 
       const replacement = mocks.workflow.update.mock.calls[0]![2];
-      expect(replacement!.definition.steps[0]!.config).toEqual({
+      expect(workflowActions(replacement!.definition.steps)[0]!.config).toEqual({
         url: 'https://hooks.example.test',
         headerName: 'Authorization',
         headerValue: 'Bearer s3cret',
@@ -470,7 +506,7 @@ describe(WorkflowService.name, () => {
         await sut.update(auth, workflowId, {
           steps: [{ id: stepId, method: 'immich-plugin-core#webhook', config: { url: 'https://new.test', secret } }],
         });
-        expect(mocks.workflow.update.mock.calls[0]![2]!.definition.steps[0]!.config).toEqual({
+        expect(workflowActions(mocks.workflow.update.mock.calls[0]![2]!.definition.steps)[0]!.config).toEqual({
           url: 'https://new.test',
           secret,
         });
@@ -485,7 +521,10 @@ describe(WorkflowService.name, () => {
       });
 
       const replacement = mocks.workflow.update.mock.calls[0]![2];
-      expect(replacement!.definition.steps[0]!.config).toEqual({ url: 'https://h.test', headerValue: '' });
+      expect(workflowActions(replacement!.definition.steps)[0]!.config).toEqual({
+        url: 'https://h.test',
+        headerValue: '',
+      });
     });
 
     it('does not hand a credential to a different step or method', async () => {
@@ -494,7 +533,7 @@ describe(WorkflowService.name, () => {
       });
 
       const replacement = mocks.workflow.update.mock.calls[0]![2];
-      expect(replacement!.definition.steps[0]!.config).toEqual({ url: 'https://other.test' });
+      expect(workflowActions(replacement!.definition.steps)[0]!.config).toEqual({ url: 'https://other.test' });
     });
 
     it('keeps two different webhook credentials with their ids when the steps are reordered', async () => {
@@ -523,7 +562,10 @@ describe(WorkflowService.name, () => {
       });
 
       expect(
-        mocks.workflow.update.mock.calls[0]![2]!.definition.steps.map(({ id, config }) => ({ id, config })),
+        workflowActions(mocks.workflow.update.mock.calls[0]![2]!.definition.steps).map(({ id, config }) => ({
+          id,
+          config,
+        })),
       ).toEqual([
         { id: secondId, config: { url: 'https://b.test', headerValue: 'secret-b' } },
         { id: stepId, config: { url: 'https://a.test', headerValue: 'secret-a' } },
@@ -541,7 +583,7 @@ describe(WorkflowService.name, () => {
           { id: stepId, method: 'immich-plugin-core#webhook', config: { url: 'https://other.test' } },
         ],
       });
-      const steps = mocks.workflow.update.mock.calls[0]![2]!.definition.steps;
+      const steps = workflowActions(mocks.workflow.update.mock.calls[0]![2]!.definition.steps);
       expect(steps[0]!.config).toMatchObject({ headerValue: 'Bearer s3cret' });
       expect(steps[1]!.id).not.toBe(stepId);
       expect(steps[1]!.config).toEqual({ url: 'https://other.test' });
@@ -968,7 +1010,10 @@ describe('Frameleaf event workflows (FL-819)', () => {
       const response = await sut.create(admin, unsigned as never);
 
       const [, definition, steps] = mocks.workflow.create.mock.calls[0];
-      expect(definition.steps[0].config).toEqual({ url: 'https://example.com/hook', secret: 'generated-secret' });
+      expect(workflowActions(definition.steps)[0]!.config).toEqual({
+        url: 'https://example.com/hook',
+        secret: 'generated-secret',
+      });
       expect(steps[0].config).toEqual({ url: 'https://example.com/hook', secret: 'generated-secret' });
       expect(response.steps[0]).toMatchObject({ generatedSecret: 'generated-secret', storedSecrets: ['secret'] });
       expect(response.steps[0].config).toEqual({ url: 'https://example.com/hook' });
@@ -988,7 +1033,7 @@ describe('Frameleaf event workflows (FL-819)', () => {
     it('keeps the secret the administrator typed', async () => {
       const { sut, mocks } = signed();
       const response = await sut.create(admin, backupAlert as never);
-      expect(mocks.workflow.create.mock.calls[0][1].steps[0].config).toMatchObject({ secret: 'shh' });
+      expect(workflowActions(mocks.workflow.create.mock.calls[0][1].steps)[0]!.config).toMatchObject({ secret: 'shh' });
       expect(mocks.crypto.randomBytesAsText).not.toHaveBeenCalled();
       expect(response.steps[0]).not.toHaveProperty('generatedSecret');
     });
@@ -996,7 +1041,9 @@ describe('Frameleaf event workflows (FL-819)', () => {
     it('leaves a webhook on a photo unsigned unless its owner adds a secret', async () => {
       const { sut, mocks } = signed();
       await sut.create(admin, { ...unsigned, trigger: WorkflowTrigger.AssetCreate } as never);
-      expect(mocks.workflow.create.mock.calls[0][1].steps[0].config).toEqual({ url: 'https://example.com/hook' });
+      expect(workflowActions(mocks.workflow.create.mock.calls[0][1].steps)[0]!.config).toEqual({
+        url: 'https://example.com/hook',
+      });
     });
 
     it('gives a stored event webhook its secret when the workflow is only enabled', async () => {
@@ -1032,7 +1079,7 @@ describe('Frameleaf event workflows (FL-819)', () => {
       const response = await sut.update(admin, id, { enabled: true });
 
       const replacement = mocks.workflow.update.mock.calls[0][2];
-      expect(replacement!.definition.steps[0].config).toMatchObject({ secret: 'generated-secret' });
+      expect(workflowActions(replacement!.definition.steps)[0]!.config).toMatchObject({ secret: 'generated-secret' });
       expect(replacement!.steps[0].config).toMatchObject({ secret: 'generated-secret' });
       expect(response.steps[0]).toMatchObject({ generatedSecret: 'generated-secret' });
       expect(definition.steps[0].config).not.toHaveProperty('secret');

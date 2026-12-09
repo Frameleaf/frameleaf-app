@@ -27,4 +27,8 @@ export class WorkflowLogDetailTable {
   /** The failure, shortened and with the step's stored credentials removed. */
   @Column({ nullable: true })
   error!: string | null;
+
+  /** FL-1975: the path the photo took at each block it reached, as `{ blockId, pathId }`. */
+  @Column({ type: 'jsonb', nullable: true })
+  path!: Array<{ blockId: string; pathId: string | null }> | null;
 }

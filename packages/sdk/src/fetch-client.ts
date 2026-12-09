@@ -24326,15 +24326,23 @@ export type WorkflowResponseDto = {
     id: string;
     /** What prevents this definition from running on this server; empty when it can run */
     issues: WorkflowIssueDto[];
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow logs run results */
     logging: boolean;
     /** Workflow name */
     name: string | null;
+    /** FL-1975: the definition has a block, so only the Advanced view can edit it */
+    needsAdvanced: boolean;
     nextRunAt?: string | null;
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
-    /** Workflow steps */
+    /** Every action, in order, including those inside blocks */
     steps: WorkflowStepResponseDto[];
+    /** FL-1975: the actions and blocks, when the definition has a block; credentials left out */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Workflow trigger type */
     trigger: string;
     /** Update date */
@@ -24365,6 +24373,8 @@ export type WorkflowCreateDto = {
     extra?: {
         [key: string]: any;
     };
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow logs run results */
     logging?: boolean;
     /** Workflow name */
@@ -24372,6 +24382,10 @@ export type WorkflowCreateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    tree?: {
+        [key: string]: any;
+    }[] | null;
     /** Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled */
     trigger: string;
 };
@@ -24417,6 +24431,12 @@ export type PluginOtherTemplateResponseDto = {
     /** Ui hints, for example "smart-album" */
     uiHints: string[];
 };
+export type WorkflowPhotoTriggerResponseDto = {
+    /** Trigger to store on a workflow, for example AssetFavorited */
+    trigger: string;
+    /** Workflow types */
+    types: WorkflowType[];
+};
 export type PluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
@@ -24454,6 +24474,8 @@ export type WorkflowDiscoveryResponseDto = {
     eventTriggers: WorkflowEventTriggerResponseDto[];
     /** FL-1972: templates whose trigger is not in the WorkflowTrigger enum (Frameleaf events and newer triggers), with the trigger as plain text. Leave out any template whose trigger you do not know */
     otherTemplates: PluginOtherTemplateResponseDto[];
+    /** FL-1974: triggers for photos newer than the WorkflowTrigger enum (a person is named, marked favourite, added to an album), with the trigger as plain text */
+    photoTriggers: WorkflowPhotoTriggerResponseDto[];
     templates: PluginTemplateResponseDto[];
     triggers: WorkflowTriggerResponseDto[];
     /** FL-1973: method keys this account cannot use, for a product it does not have (such as Cloud Backup); leave them out of the editor */
@@ -24468,6 +24490,8 @@ export type WorkflowPreviewDto = {
     extra?: {
         [key: string]: any;
     };
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow logs run results */
     logging?: boolean;
     /** Workflow name */
@@ -24475,6 +24499,10 @@ export type WorkflowPreviewDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    tree?: {
+        [key: string]: any;
+    }[] | null;
     /** Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled */
     trigger: string;
     workflowId?: string;
@@ -24508,6 +24536,8 @@ export type WorkflowUpdateDto = {
     extra?: {
         [key: string]: any;
     };
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow logs run results */
     logging?: boolean;
     /** Workflow name */
@@ -24515,6 +24545,10 @@ export type WorkflowUpdateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    tree?: {
+        [key: string]: any;
+    }[] | null;
     /** Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled */
     trigger?: string;
 };
@@ -24533,6 +24567,11 @@ export type WorkflowBatchResponseDto = {
     updatedAt: string;
     workflowId: string;
 };
+export type WorkflowRunPathDto = {
+    blockId: string;
+    /** The path taken; null when no path took the photo */
+    pathId: string | null;
+};
 export type WorkflowLogEntryDto = {
     /** Workflow run date/time */
     at: string;
@@ -24550,6 +24589,8 @@ export type WorkflowLogEntryDto = {
         /** Method of the step */
         method: string;
     };
+    /** FL-1975: the path the photo took at each block it reached */
+    path?: WorkflowRunPathDto[];
     result: WorkflowResult;
     /** Run ID shared by every attempt of one run */
     runId: string;
@@ -24577,13 +24618,19 @@ export type WorkflowShareResponseDto = {
     extra: {
         [key: string]: any;
     };
+    /** Where each block sits in the Advanced canvas, kept as written */
+    layout?: any;
     /** Workflow name */
     name: string | null;
     nextRunAt?: string | null;
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
-    /** Workflow steps */
+    /** Every action, in order, including those inside blocks */
     steps: WorkflowShareStepDto[];
+    /** FL-1975: the actions and blocks, when the definition has a block */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Workflow trigger type */
     trigger: string;
 };

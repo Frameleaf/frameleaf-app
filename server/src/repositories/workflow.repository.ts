@@ -17,6 +17,7 @@ import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 import { anyUuid, nsfwAssetIdExists, searchAssetBuilder, withTags } from 'src/utils/database.js';
 import { withDatabaseCleanup } from 'src/utils/execution-database.js';
 import { effectiveVisibility } from 'src/utils/locked.js';
+import { mapWorkflowActions } from 'src/utils/workflow-definition.js';
 import { type WorkflowSource, workflowDefinitionHash } from 'src/utils/workflow-source.js';
 
 /** The EXIF fields a workflow plugin receives with an asset (AssetV1). */
@@ -73,6 +74,7 @@ export type WorkflowRunLog = Insertable<WorkflowLogTable> & {
   attempt: number;
   errorCode?: WorkflowRunErrorCode | null;
   error?: string | null;
+  path?: Array<{ blockId: string; pathId: string | null }> | null;
 };
 
 /**
@@ -509,6 +511,7 @@ export class WorkflowRepository {
         'workflow_log_detail.attempt',
         'workflow_log_detail.errorCode',
         'workflow_log_detail.error',
+        'workflow_log_detail.path',
       ])
       .where('workflow_log.workflowId', '=', id)
       .select((eb) => [
@@ -528,12 +531,19 @@ export class WorkflowRepository {
   }
 
   /** Records one run attempt: the shared log entry and what it cannot hold (attempt, failure). */
-  log({ attempt, errorCode, error, ...dto }: WorkflowRunLog) {
+  log({ attempt, errorCode, error, path, ...dto }: WorkflowRunLog) {
     return this.db.transaction().execute(async (tx) => {
       const { id } = await tx.insertInto('workflow_log').values(dto).returning('id').executeTakeFirstOrThrow();
       await tx
         .insertInto('workflow_log_detail')
-        .values({ logId: id, workflowId: dto.workflowId, attempt, errorCode: errorCode ?? null, error: error ?? null })
+        .values({
+          logId: id,
+          workflowId: dto.workflowId,
+          attempt,
+          errorCode: errorCode ?? null,
+          error: error ?? null,
+          path: path ? (JSON.stringify(path) as never) : null,
+        })
         .execute();
       return id;
     });
@@ -634,7 +644,8 @@ export class WorkflowRepository {
       const definition = row.definition as WorkflowDefinitionDocument;
       const updated = {
         ...definition,
-        steps: definition.steps.map((step) => (step.id === stepId ? { ...step, config } : step)),
+        // FL-1975: the step can sit inside a block's path
+        steps: mapWorkflowActions(definition.steps, (step) => (step.id === stepId ? { ...step, config } : step)),
       };
       await tx
         .updateTable('workflow_definition')
