@@ -603,11 +603,11 @@
       }
     },
     {
-      "date": "2026-12-08",
-      "reason": "FL-805: the album share sheet offers household groups (Your groups, via tags), so its wording joins the core messages every page loads; about 0.1 KB on routes that were at their limit",
-      "raised": 22,
-      "bytes": 203530,
       "added": 0,
+      "bytes": 203530,
+      "date": "2026-12-08",
+      "raised": 22,
+      "reason": "FL-805: the album share sheet offers household groups (Your groups, via tags), so its wording joins the core messages every page loads; about 0.1 KB on routes that were at their limit",
       "removed": 0,
       "routes": {
         "/": 9242,
