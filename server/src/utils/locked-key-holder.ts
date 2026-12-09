@@ -157,7 +157,7 @@ export class LockedKeyHolder {
 
   forKeyId(keyId: Buffer): HeldKey | undefined {
     for (const entry of this.keys.values()) {
-      if (entry.keyId.equals(keyId)) {
+      if (entry.keyId.equals(keyId) && this.isUsable(entry.userId)) {
         return this.toHeld(entry);
       }
     }
@@ -194,16 +194,21 @@ export class LockedKeyHolder {
 
   canRead(viewerId: string, ownerId: string): boolean {
     const entry = this.keys.get(ownerId);
+    if (!entry || !this.isUsable(ownerId)) {
+      return false;
+    }
     return (
-      !!entry &&
-      (viewerId === ownerId ||
-        entry.grants.has(viewerId) ||
-        // a legacy grant needs both keys live: the contact's, and the owner's own (a pinned key, kept while
-        // turning off, counts as live), checked here rather than left to the next sweep
-        (entry.grants.has(boundGrant(viewerId)) &&
-          this.isLive(viewerId) &&
-          (this.pinned.has(ownerId) || this.isLive(ownerId))))
+      viewerId === ownerId ||
+      entry.grants.has(viewerId) ||
+      // a legacy grant needs both keys live: the contact's, and the owner's own (a pinned key, kept while
+      // turning off, counts as live), checked here rather than left to the next sweep
+      (entry.grants.has(boundGrant(viewerId)) && this.isLive(viewerId))
     );
+  }
+
+  /** Usable for reads right now: either pinned (kept while turning off) or held and not past its deadline. */
+  private isUsable(userId: string): boolean {
+    return this.pinned.has(userId) || this.isLive(userId);
   }
 
   /** Held and not past its deadline: the sweep may not have dropped an expired key yet. */

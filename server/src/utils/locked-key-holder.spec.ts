@@ -209,6 +209,25 @@ describe(LockedKeyHolder.name, () => {
     expect(sut.has(owner)).toBe(false);
   });
 
+  it('enforces expiry on owner reads and forKeyId before sweep, while preserving pinned keys', () => {
+    const { publicKey, privateKey } = generateKeyPair();
+    const id = keyId(publicKey);
+    sut.load(owner, publicKey, privateKey, new Date('2026-10-31T01:00:00Z'));
+
+    expect(sut.canRead(owner, owner)).toBe(true);
+    expect(sut.forKeyId(id)?.userId).toBe(owner);
+
+    // deadline passes without calling sweep()
+    vi.setSystemTime(new Date('2026-10-31T01:00:01Z'));
+    expect(sut.canRead(owner, owner)).toBe(false);
+    expect(sut.forKeyId(id)).toBeUndefined();
+
+    // pinning keeps an expired key usable while turning encryption off
+    sut.pin(owner, true);
+    expect(sut.canRead(owner, owner)).toBe(true);
+    expect(sut.forKeyId(id)?.userId).toBe(owner);
+  });
+
   it('onLoad tells listeners until they unsubscribe', () => {
     const listener = vi.fn();
     const unsubscribe = sut.onLoad(listener);

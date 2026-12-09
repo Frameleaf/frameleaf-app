@@ -62,10 +62,16 @@ const withClaim = async (
   return { ownerId: owner.id, contactId: contact.id, claimId: claim!.id };
 };
 
-/** How many sessions are waiting on an advisory lock another session holds. */
-const blockedOnAdvisoryLock = async (database: Kysely<DB>) => {
+/** How many sessions are waiting on this owner's advisory lock while another session holds it. */
+const blockedOnAdvisoryLock = async (database: Kysely<DB>, ownerId: string) => {
+  const key = `legacy_contact:${ownerId.toLowerCase()}`;
   const { rows } = await sql<{ count: number }>`
-    SELECT count(*)::int AS count FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+    SELECT count(*)::int AS count FROM pg_locks
+    WHERE locktype = 'advisory'
+      AND NOT granted
+      AND objsubid = 1
+      AND classid = ((hashtext(${key})::bigint >> 32) & 4294967295)::oid
+      AND objid = (hashtext(${key})::bigint & 4294967295)::oid
       AND cardinality(pg_blocking_pids(pid)) > 0`.execute(database);
   return rows[0].count;
 };
@@ -420,7 +426,7 @@ describe(LegacyContactService.name, () => {
         expect(first, 'the release finished before reconciling the wrap').toBe('paused');
         // the owner unlocks now: the wrap write waits on the owner lock instead of missing the claim
         wrapping = legacy.setLockedKeyWrap(ownerId, contactId, wrap, 'owner-key');
-        await vi.waitFor(async () => expect(await blockedOnAdvisoryLock(ctx.database)).toBeGreaterThan(0));
+        await vi.waitFor(async () => expect(await blockedOnAdvisoryLock(ctx.database, ownerId)).toBeGreaterThan(0));
       } finally {
         spy.mockRestore();
         resume();
@@ -489,7 +495,9 @@ describe(LegacyContactService.name, () => {
           order.push('second');
           return Promise.resolve();
         });
-        await vi.waitFor(async () => expect(await blockedOnAdvisoryLock(services.ctx.database)).toBeGreaterThan(0));
+        await vi.waitFor(async () =>
+          expect(await blockedOnAdvisoryLock(services.ctx.database, ownerId)).toBeGreaterThan(0),
+        );
         expect(order).toEqual(['first']);
       } finally {
         release();
@@ -527,7 +535,7 @@ describe(LegacyContactService.name, () => {
           return result;
         });
         // the second set() is blocked on the owner's advisory lock (it would insert at once without the lock)
-        await vi.waitFor(async () => expect(await blockedOnAdvisoryLock(ctx.database)).toBeGreaterThan(0));
+        await vi.waitFor(async () => expect(await blockedOnAdvisoryLock(ctx.database, owner.id)).toBeGreaterThan(0));
         expect(secondDone).toBe(false);
         await expect(legacy.getContact(owner.id)).resolves.toBeUndefined();
       } finally {
