@@ -724,6 +724,8 @@ export class AlbumService extends BaseService {
         ? await this.albumRepository.getContributorCounts(album.id, privacyOptions)
         : undefined,
       coverFollowsNewest: (await this.albumRepository.isCoverFollowingNewest(album.id)) === true,
+      // FL-777: shared links never learn which household groups an album reaches
+      ...(!auth.sharedLink && { groups: await this.albumUserRepository.getAlbumGroups(album.id) }),
       ...(album.isCustomOrder && {
         textCards: (await this.albumRepository.order.getTextCards(album.id)).map((card) => mapTextCard(card)),
       }),
@@ -1757,27 +1759,28 @@ export class AlbumService extends BaseService {
       }
 
       const exists = album.albumUsers.some(({ user: { id } }) => id === userId);
-      if (exists) {
-        continue;
+      if (!exists) {
+        const user = await this.userRepository.get(userId, {});
+        if (!user) {
+          this.logger.debug('Adding user to album failed: user not found');
+          throw new BadRequestException('Invalid user');
+        }
       }
 
-      const user = await this.userRepository.get(userId, {});
-      if (!user) {
-        this.logger.debug('Adding user to album failed: user not found');
-        throw new BadRequestException('Invalid user');
+      // FL-777: one locked write, so group reconciliation never interleaves; group-given access becomes direct
+      const result = await this.albumUserRepository.shareDirectly({
+        albumId: id,
+        userId,
+        role: invitedRole,
+        invitedById: auth.user.id,
+        space,
+      });
+      if (result === 'changed') {
+        // a group-given role the owner has now set directly: an open album page follows without a reload
+        this.sendAccessChange(album, userId, invitedRole);
+      } else if (result === 'added') {
+        await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
       }
-
-      if (space) {
-        await this.albumUserRepository.createInvite({
-          albumId: id,
-          userId,
-          role: invitedRole,
-          invitedById: auth.user.id,
-        });
-      } else {
-        await this.albumUserRepository.create({ userId, albumId: id, role });
-      }
-      await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
     }
 
     const updatedAlbum = await this.findOrFail(id, auth, { withAssets: true });
