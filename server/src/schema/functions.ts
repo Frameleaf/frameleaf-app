@@ -115,7 +115,9 @@ export const asset_exif_landmark_match = registerFunction({
         RETURN NULL;
       END IF;
       BEGIN
-        DELETE FROM public.asset_landmark WHERE "assetId" = NEW."assetId";
+        IF TG_OP <> 'INSERT' THEN
+          DELETE FROM public.asset_landmark WHERE "assetId" = NEW."assetId";
+        END IF;
         IF NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL THEN
           INSERT INTO public.asset_landmark ("assetId", "landmarkId")
           SELECT NEW."assetId", l.id

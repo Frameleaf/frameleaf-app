@@ -32,6 +32,11 @@ import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
   where: '"deletedAt" IS NULL AND "isVisible" IS TRUE',
 })
 @Index({ columns: ['personGroupId', 'assetId'] })
+@Index({
+  name: 'asset_face_correctedAt_idx',
+  columns: ['correctedAt'],
+  where: '"correctedAt" IS NOT NULL',
+})
 @TimelineChangeTrigger('asset_face_timeline_change')
 export class AssetFaceTable {
   @PrimaryGeneratedColumn()
@@ -88,7 +93,7 @@ export class AssetFaceTable {
    * factories — keeps compiling without knowing this column exists; only the
    * explicit reassignment path sets it.
    */
-  @Column({ type: 'timestamp with time zone', nullable: true, default: null, index: true })
+  @Column({ type: 'timestamp with time zone', nullable: true, default: null })
   correctedAt!: Generated<Timestamp | null>;
 
   @DeleteDateColumn()

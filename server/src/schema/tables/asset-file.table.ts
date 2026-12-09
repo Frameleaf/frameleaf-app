@@ -16,6 +16,7 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { connect_event_asset_ready } from 'src/schema/tables/connect-event.table.js';
 import { PhysicalFileTable } from 'src/schema/tables/physical-file.table.js';
 
+// Migration 1796124000000 scopes updates to `UPDATE OF "assetId", type, path, "isEdited"`.
 @Trigger({
   name: 'connect_event_asset_file_ready',
   timing: 'after',
@@ -33,7 +34,8 @@ export class AssetFileTable {
   @PrimaryGeneratedColumn()
   id!: Generated<string>;
 
-  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+  // Covered by asset_file_assetId_type_isEdited_uq leading column (migration 1796124000000)
+  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', index: false })
   assetId!: string;
 
   @CreateDateColumn()

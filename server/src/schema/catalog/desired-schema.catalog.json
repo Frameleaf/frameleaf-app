@@ -8176,17 +8176,6 @@
           "synchronize": true
         },
         {
-          "name": "asset_file_assetId_idx",
-          "definition": "CREATE INDEX \"asset_file_assetId_idx\" ON public.asset_file USING btree (\"assetId\")",
-          "tableName": "asset_file",
-          "columnNames": [
-            "assetId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
           "name": "asset_file_path_frameleaf_idx",
           "definition": "CREATE INDEX asset_file_path_frameleaf_idx ON public.asset_file USING btree (path)",
           "tableName": "asset_file",
@@ -8214,7 +8203,7 @@
         },
         {
           "name": "connect_event_asset_file_ready",
-          "definition": "CREATE TRIGGER connect_event_asset_file_ready AFTER INSERT OR UPDATE ON public.asset_file FOR EACH ROW EXECUTE FUNCTION connect_event_asset_ready()",
+          "definition": "CREATE TRIGGER connect_event_asset_file_ready AFTER INSERT OR UPDATE OF \"assetId\", type, path, \"isEdited\" ON public.asset_file FOR EACH ROW EXECUTE FUNCTION connect_event_asset_ready()",
           "tableName": "asset_file",
           "functionName": "connect_event_asset_ready",
           "when": null,
@@ -15622,6 +15611,17 @@
           "using": "hnsw",
           "unique": false,
           "synchronize": true
+        },
+        {
+          "name": "smart_search_description_producer_admission_key_idx",
+          "definition": "CREATE INDEX smart_search_description_producer_admission_key_idx ON public.smart_search_description USING btree (\"producerAdmissionKey\")",
+          "tableName": "smart_search_description",
+          "columnNames": [
+            "producerAdmissionKey"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
         }
       ],
       "triggers": [
@@ -15745,6 +15745,17 @@
             "embedding"
           ],
           "using": "hnsw",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "smart_search_producer_admission_key_idx",
+          "definition": "CREATE INDEX smart_search_producer_admission_key_idx ON public.smart_search USING btree (\"producerAdmissionKey\")",
+          "tableName": "smart_search",
+          "columnNames": [
+            "producerAdmissionKey"
+          ],
+          "using": "btree",
           "unique": false,
           "synchronize": true
         }
@@ -16969,29 +16980,6 @@
       ],
       "indexes": [
         {
-          "name": "tag_asset_assetId_idx",
-          "definition": "CREATE INDEX \"tag_asset_assetId_idx\" ON public.tag_asset USING btree (\"assetId\")",
-          "tableName": "tag_asset",
-          "columnNames": [
-            "assetId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "tag_asset_assetId_tagId_idx",
-          "definition": "CREATE INDEX \"tag_asset_assetId_tagId_idx\" ON public.tag_asset USING btree (\"assetId\", \"tagId\")",
-          "tableName": "tag_asset",
-          "columnNames": [
-            "assetId",
-            "tagId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
           "name": "tag_asset_tagId_idx",
           "definition": "CREATE INDEX \"tag_asset_tagId_idx\" ON public.tag_asset USING btree (\"tagId\")",
           "tableName": "tag_asset",
@@ -17370,6 +17358,17 @@
             "embedding"
           ],
           "using": "hnsw",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "video_moment_frame_embedding_producer_admission_key_idx",
+          "definition": "CREATE INDEX video_moment_frame_embedding_producer_admission_key_idx ON public.video_moment_frame_embedding USING btree (\"producerAdmissionKey\")",
+          "tableName": "video_moment_frame_embedding",
+          "columnNames": [
+            "producerAdmissionKey"
+          ],
+          "using": "btree",
           "unique": false,
           "synchronize": true
         }
@@ -45420,6 +45419,19 @@
           "where": "(origin IS NOT NULL)",
           "unique": false,
           "synchronize": true
+        },
+        {
+          "name": "job_run_holds_dirty_idx",
+          "definition": "CREATE INDEX job_run_holds_dirty_idx ON public.job_run USING btree (\"createdAt\", id) WHERE ((selection ->> 'holdsDirty'::text) = 'true'::text)",
+          "tableName": "job_run",
+          "columnNames": [
+            "createdAt",
+            "id"
+          ],
+          "using": "btree",
+          "where": "((selection ->> 'holdsDirty'::text) = 'true'::text)",
+          "unique": false,
+          "synchronize": true
         }
       ],
       "triggers": [],
@@ -47363,10 +47375,11 @@
         },
         {
           "name": "IDX_asset_exif_gist_earthcoord",
-          "definition": "CREATE INDEX \"IDX_asset_exif_gist_earthcoord\" ON public.asset_exif USING gist (ll_to_earth_public(latitude, longitude))",
+          "definition": "CREATE INDEX \"IDX_asset_exif_gist_earthcoord\" ON public.asset_exif USING gist (ll_to_earth_public(latitude, longitude)) WHERE ((latitude IS NOT NULL) AND (longitude IS NOT NULL))",
           "tableName": "asset_exif",
           "expression": "ll_to_earth_public(latitude, longitude)",
           "using": "gist",
+          "where": "((latitude IS NOT NULL) AND (longitude IS NOT NULL))",
           "unique": false,
           "synchronize": true
         },
@@ -47414,6 +47427,20 @@
           "using": "btree",
           "unique": false,
           "synchronize": true
+        },
+        {
+          "name": "asset_exif_lat_lon_idx",
+          "definition": "CREATE INDEX asset_exif_lat_lon_idx ON public.asset_exif USING btree (latitude, longitude, \"assetId\") WHERE ((latitude IS NOT NULL) AND (longitude IS NOT NULL))",
+          "tableName": "asset_exif",
+          "columnNames": [
+            "latitude",
+            "longitude",
+            "assetId"
+          ],
+          "using": "btree",
+          "where": "((latitude IS NOT NULL) AND (longitude IS NOT NULL))",
+          "unique": false,
+          "synchronize": true
         }
       ],
       "triggers": [
@@ -47432,7 +47459,7 @@
         },
         {
           "name": "asset_exif_landmark_match_update",
-          "definition": "CREATE TRIGGER asset_exif_landmark_match_update AFTER UPDATE ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION asset_exif_landmark_match()",
+          "definition": "CREATE TRIGGER asset_exif_landmark_match_update AFTER UPDATE OF latitude, longitude ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION asset_exif_landmark_match()",
           "tableName": "asset_exif",
           "functionName": "asset_exif_landmark_match",
           "when": null,
@@ -51911,12 +51938,13 @@
         },
         {
           "name": "asset_face_correctedAt_idx",
-          "definition": "CREATE INDEX \"asset_face_correctedAt_idx\" ON public.asset_face USING btree (\"correctedAt\")",
+          "definition": "CREATE INDEX \"asset_face_correctedAt_idx\" ON public.asset_face USING btree (\"correctedAt\") WHERE (\"correctedAt\" IS NOT NULL)",
           "tableName": "asset_face",
           "columnNames": [
             "correctedAt"
           ],
           "using": "btree",
+          "where": "(\"correctedAt\" IS NOT NULL)",
           "unique": false,
           "synchronize": true
         },
@@ -52086,17 +52114,6 @@
         }
       ],
       "indexes": [
-        {
-          "name": "album_asset_albumId_idx",
-          "definition": "CREATE INDEX \"album_asset_albumId_idx\" ON public.album_asset USING btree (\"albumId\")",
-          "tableName": "album_asset",
-          "columnNames": [
-            "albumId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
         {
           "name": "album_asset_position_idx",
           "definition": "CREATE INDEX album_asset_position_idx ON public.album_asset USING btree (\"albumId\", \"position\")",
@@ -58279,12 +58296,13 @@
         },
         {
           "name": "asset_duplicateId_idx",
-          "definition": "CREATE INDEX \"asset_duplicateId_idx\" ON public.asset USING btree (\"duplicateId\")",
+          "definition": "CREATE INDEX \"asset_duplicateId_idx\" ON public.asset USING btree (\"duplicateId\") WHERE (\"duplicateId\" IS NOT NULL)",
           "tableName": "asset",
           "columnNames": [
             "duplicateId"
           ],
           "using": "btree",
+          "where": "(\"duplicateId\" IS NOT NULL)",
           "unique": false,
           "synchronize": true
         },
@@ -58370,23 +58388,25 @@
         },
         {
           "name": "asset_stackId_idx",
-          "definition": "CREATE INDEX \"asset_stackId_idx\" ON public.asset USING btree (\"stackId\")",
+          "definition": "CREATE INDEX \"asset_stackId_idx\" ON public.asset USING btree (\"stackId\") WHERE (\"stackId\" IS NOT NULL)",
           "tableName": "asset",
           "columnNames": [
             "stackId"
           ],
           "using": "btree",
+          "where": "(\"stackId\" IS NOT NULL)",
           "unique": false,
           "synchronize": true
         },
         {
           "name": "asset_livePhotoVideoId_idx",
-          "definition": "CREATE INDEX \"asset_livePhotoVideoId_idx\" ON public.asset USING btree (\"livePhotoVideoId\")",
+          "definition": "CREATE INDEX \"asset_livePhotoVideoId_idx\" ON public.asset USING btree (\"livePhotoVideoId\") WHERE (\"livePhotoVideoId\" IS NOT NULL)",
           "tableName": "asset",
           "columnNames": [
             "livePhotoVideoId"
           ],
           "using": "btree",
+          "where": "(\"livePhotoVideoId\" IS NOT NULL)",
           "unique": false,
           "synchronize": true
         },
@@ -58458,12 +58478,13 @@
         },
         {
           "name": "asset_physicalOriginalFileId_idx",
-          "definition": "CREATE INDEX \"asset_physicalOriginalFileId_idx\" ON public.asset USING btree (\"physicalOriginalFileId\")",
+          "definition": "CREATE INDEX \"asset_physicalOriginalFileId_idx\" ON public.asset USING btree (\"physicalOriginalFileId\") WHERE (\"physicalOriginalFileId\" IS NOT NULL)",
           "tableName": "asset",
           "columnNames": [
             "physicalOriginalFileId"
           ],
           "using": "btree",
+          "where": "(\"physicalOriginalFileId\" IS NOT NULL)",
           "unique": false,
           "synchronize": true
         },
@@ -58521,13 +58542,30 @@
           "synchronize": true
         },
         {
-          "name": "asset_ownerId_idx",
-          "definition": "CREATE INDEX \"asset_ownerId_idx\" ON public.asset USING btree (\"ownerId\")",
+          "name": "asset_owner_deleted_at_idx",
+          "definition": "CREATE INDEX asset_owner_deleted_at_idx ON public.asset USING btree (\"ownerId\", \"deletedAt\", id) WHERE (\"deletedAt\" IS NOT NULL)",
           "tableName": "asset",
           "columnNames": [
-            "ownerId"
+            "ownerId",
+            "deletedAt",
+            "id"
           ],
           "using": "btree",
+          "where": "(\"deletedAt\" IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_status_non_active_idx",
+          "definition": "CREATE INDEX asset_status_non_active_idx ON public.asset USING btree (status, \"ownerId\", id) WHERE (status <> 'active'::assets_status_enum)",
+          "tableName": "asset",
+          "columnNames": [
+            "status",
+            "ownerId",
+            "id"
+          ],
+          "using": "btree",
+          "where": "(status <> 'active'::assets_status_enum)",
           "unique": false,
           "synchronize": true
         }
@@ -61959,7 +61997,7 @@
       "triggers": [
         {
           "name": "connect_event_metadata_ready",
-          "definition": "CREATE TRIGGER connect_event_metadata_ready AFTER INSERT OR UPDATE ON public.asset_job_status FOR EACH ROW EXECUTE FUNCTION connect_event_asset_ready()",
+          "definition": "CREATE TRIGGER connect_event_metadata_ready AFTER INSERT OR UPDATE OF \"metadataExtractedAt\" ON public.asset_job_status FOR EACH ROW EXECUTE FUNCTION connect_event_asset_ready()",
           "tableName": "asset_job_status",
           "functionName": "connect_event_asset_ready",
           "when": null,
@@ -64556,7 +64594,7 @@
     },
     {
       "name": "asset_exif_landmark_match",
-      "expression": "CREATE OR REPLACE FUNCTION public.asset_exif_landmark_match()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n      IF TG_OP = 'UPDATE' AND OLD.latitude IS NOT DISTINCT FROM NEW.latitude\n        AND OLD.longitude IS NOT DISTINCT FROM NEW.longitude THEN\n        RETURN NULL;\n      END IF;\n      IF TG_OP = 'INSERT' AND (NEW.latitude IS NULL OR NEW.longitude IS NULL) THEN\n        RETURN NULL;\n      END IF;\n      BEGIN\n        DELETE FROM public.asset_landmark WHERE \"assetId\" = NEW.\"assetId\";\n        IF NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL THEN\n          INSERT INTO public.asset_landmark (\"assetId\", \"landmarkId\")\n          SELECT NEW.\"assetId\", l.id\n          FROM public.landmark l\n          WHERE public.earth_box(public.ll_to_earth_public(NEW.latitude, NEW.longitude), 200000)\n              OPERATOR(public.@>) public.ll_to_earth_public(l.latitude, l.longitude)\n            AND public.earth_distance(\n              public.ll_to_earth_public(NEW.latitude, NEW.longitude),\n              public.ll_to_earth_public(l.latitude, l.longitude)) <= l.\"radiusM\"\n            AND (NOT EXISTS (SELECT FROM public.landmark_area a WHERE a.\"landmarkId\" = l.id)\n              OR EXISTS (SELECT FROM public.landmark_area a\n                WHERE a.\"landmarkId\" = l.id AND a.area @> point(NEW.longitude, NEW.latitude)))\n          ON CONFLICT DO NOTHING;\n        END IF;\n      EXCEPTION WHEN OTHERS THEN\n        RAISE WARNING 'asset_exif_landmark_match: %', SQLERRM;\n      END;\n      RETURN NULL;\n    END$function$\n",
+      "expression": "CREATE OR REPLACE FUNCTION public.asset_exif_landmark_match()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n      IF TG_OP = 'UPDATE' AND OLD.latitude IS NOT DISTINCT FROM NEW.latitude\n        AND OLD.longitude IS NOT DISTINCT FROM NEW.longitude THEN\n        RETURN NULL;\n      END IF;\n      IF TG_OP = 'INSERT' AND (NEW.latitude IS NULL OR NEW.longitude IS NULL) THEN\n        RETURN NULL;\n      END IF;\n      BEGIN\n        IF TG_OP <> 'INSERT' THEN\n          DELETE FROM public.asset_landmark WHERE \"assetId\" = NEW.\"assetId\";\n        END IF;\n        IF NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL THEN\n          INSERT INTO public.asset_landmark (\"assetId\", \"landmarkId\")\n          SELECT NEW.\"assetId\", l.id\n          FROM public.landmark l\n          WHERE public.earth_box(public.ll_to_earth_public(NEW.latitude, NEW.longitude), 200000)\n              OPERATOR(public.@>) public.ll_to_earth_public(l.latitude, l.longitude)\n            AND public.earth_distance(\n              public.ll_to_earth_public(NEW.latitude, NEW.longitude),\n              public.ll_to_earth_public(l.latitude, l.longitude)) <= l.\"radiusM\"\n            AND (NOT EXISTS (SELECT FROM public.landmark_area a WHERE a.\"landmarkId\" = l.id)\n              OR EXISTS (SELECT FROM public.landmark_area a\n                WHERE a.\"landmarkId\" = l.id AND a.area @> point(NEW.longitude, NEW.latitude)))\n          ON CONFLICT DO NOTHING;\n        END IF;\n      EXCEPTION WHEN OTHERS THEN\n        RAISE WARNING 'asset_exif_landmark_match: %', SQLERRM;\n      END;\n      RETURN NULL;\n    END$function$\n",
       "synchronize": true
     },
     {
@@ -64686,7 +64724,7 @@
     },
     {
       "name": "connect_event_asset_ready",
-      "expression": "CREATE OR REPLACE FUNCTION public.connect_event_asset_ready()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE asset_owner uuid; ready_id uuid;\n    BEGIN\n      IF TG_TABLE_NAME='asset_file' THEN\n        IF NEW.type NOT IN ('preview','thumbnail') OR NEW.\"isEdited\" THEN RETURN NEW; END IF;\n      ELSIF TG_TABLE_NAME='asset_job_status' THEN\n        -- Only a newly set metadataExtractedAt can make an asset ready; other status writes skip the asset lock.\n        IF NEW.\"metadataExtractedAt\" IS NULL THEN RETURN NEW; END IF;\n        IF TG_OP='UPDATE' THEN\n          IF OLD.\"metadataExtractedAt\" IS NOT NULL THEN RETURN NEW; END IF;\n        END IF;\n      END IF;\n      SELECT \"ownerId\" INTO asset_owner FROM asset WHERE id=NEW.\"assetId\" AND type IN ('IMAGE','VIDEO') FOR NO KEY UPDATE;\n      IF asset_owner IS NULL THEN RETURN NEW; END IF;\n      IF EXISTS (SELECT 1 FROM asset_job_status WHERE \"assetId\"=NEW.\"assetId\" AND \"metadataExtractedAt\" IS NOT NULL)\n        AND EXISTS (SELECT 1 FROM asset_file WHERE \"assetId\"=NEW.\"assetId\" AND type='preview' AND NOT \"isEdited\" AND path<>'')\n        AND EXISTS (SELECT 1 FROM asset_file WHERE \"assetId\"=NEW.\"assetId\" AND type='thumbnail' AND NOT \"isEdited\" AND path<>'') THEN\n        INSERT INTO connect_asset_ready (\"assetId\") VALUES (NEW.\"assetId\") ON CONFLICT DO NOTHING RETURNING \"assetId\" INTO ready_id;\n        IF ready_id IS NOT NULL THEN\n          PERFORM connect_event_append(asset_owner,'asset.ready:'||ready_id,'asset.ready',ready_id,NULL,NULL,NULL);\n        END IF;\n      END IF;\n      RETURN NEW;\n    END$function$\n",
+      "expression": "CREATE OR REPLACE FUNCTION public.connect_event_asset_ready()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE asset_owner uuid; ready_id uuid;\n    BEGIN\n      IF TG_TABLE_NAME='asset_file' THEN\n        IF NEW.type NOT IN ('preview','thumbnail') OR NEW.\"isEdited\" OR NEW.path = '' THEN RETURN NEW; END IF;\n      ELSIF TG_TABLE_NAME='asset_job_status' THEN\n        -- Only a newly set metadataExtractedAt can make an asset ready; other status writes skip the asset lock.\n        IF NEW.\"metadataExtractedAt\" IS NULL THEN RETURN NEW; END IF;\n        IF TG_OP='UPDATE' THEN\n          IF OLD.\"metadataExtractedAt\" IS NOT NULL THEN RETURN NEW; END IF;\n        END IF;\n      END IF;\n      IF EXISTS (SELECT 1 FROM connect_asset_ready WHERE \"assetId\"=NEW.\"assetId\") THEN RETURN NEW; END IF;\n      SELECT \"ownerId\" INTO asset_owner FROM asset WHERE id=NEW.\"assetId\" AND type IN ('IMAGE','VIDEO') FOR NO KEY UPDATE;\n      IF asset_owner IS NULL THEN RETURN NEW; END IF;\n      IF EXISTS (SELECT 1 FROM asset_job_status WHERE \"assetId\"=NEW.\"assetId\" AND \"metadataExtractedAt\" IS NOT NULL)\n        AND EXISTS (SELECT 1 FROM asset_file WHERE \"assetId\"=NEW.\"assetId\" AND type='preview' AND NOT \"isEdited\" AND path<>'')\n        AND EXISTS (SELECT 1 FROM asset_file WHERE \"assetId\"=NEW.\"assetId\" AND type='thumbnail' AND NOT \"isEdited\" AND path<>'') THEN\n        INSERT INTO connect_asset_ready (\"assetId\") VALUES (NEW.\"assetId\") ON CONFLICT DO NOTHING RETURNING \"assetId\" INTO ready_id;\n        IF ready_id IS NOT NULL THEN\n          PERFORM connect_event_append(asset_owner,'asset.ready:'||ready_id,'asset.ready',ready_id,NULL,NULL,NULL);\n        END IF;\n      END IF;\n      RETURN NEW;\n    END$function$\n",
       "synchronize": true
     },
     {
@@ -64741,7 +64779,7 @@
     },
     {
       "name": "connect_event_album_added",
-      "expression": "CREATE OR REPLACE FUNCTION public.connect_event_album_added()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE owner_id uuid;\n    BEGIN\n      FOR owner_id IN SELECT DISTINCT a.\"ownerId\" FROM inserted_album_asset n JOIN asset a ON a.id=n.\"assetId\" ORDER BY 1 LOOP\n        INSERT INTO connect_event_stream (\"ownerId\") VALUES (owner_id) ON CONFLICT DO NOTHING;\n        PERFORM 1 FROM connect_event_stream WHERE \"ownerId\"=owner_id FOR UPDATE;\n        WITH pending AS MATERIALIZED (\n          SELECT s.source,s.\"assetId\",s.\"albumId\",row_number() OVER () AS ordinal\n          FROM (SELECT 'album.asset.added:'||n.\"albumId\"||':'||n.\"assetId\"||':'||n.\"updateId\" AS source,n.\"assetId\",n.\"albumId\"\n            FROM inserted_album_asset n JOIN asset a ON a.id=n.\"assetId\" WHERE a.\"ownerId\"=owner_id) s\n          WHERE NOT EXISTS (SELECT 1 FROM connect_event e WHERE e.\"ownerId\"=owner_id AND e.\"sourceId\"=s.source)\n        ), moved AS (\n          UPDATE connect_event_stream SET position=position+(SELECT count(*) FROM pending)\n          WHERE \"ownerId\"=owner_id AND EXISTS (SELECT 1 FROM pending)\n          RETURNING position-(SELECT count(*) FROM pending) AS base\n        )\n        INSERT INTO connect_event (\"ownerId\",position,\"sourceId\",event,\"assetId\",\"albumId\",\"versionId\",format)\n          SELECT owner_id,moved.base+pending.ordinal,pending.source,'album.asset.added',pending.\"assetId\",pending.\"albumId\",NULL,NULL\n          FROM pending CROSS JOIN moved;\n      END LOOP;\n      RETURN NULL;\n    END$function$\n",
+      "expression": "CREATE OR REPLACE FUNCTION public.connect_event_album_added()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE owner_id uuid;\n    BEGIN\n      FOR owner_id IN SELECT DISTINCT a.\"ownerId\" FROM inserted_album_asset n JOIN asset a ON a.id=n.\"assetId\" ORDER BY 1 LOOP\n        PERFORM 1 FROM connect_event_stream WHERE \"ownerId\"=owner_id FOR UPDATE;\n        IF NOT FOUND THEN\n          INSERT INTO connect_event_stream (\"ownerId\") VALUES (owner_id) ON CONFLICT DO NOTHING;\n          PERFORM 1 FROM connect_event_stream WHERE \"ownerId\"=owner_id FOR UPDATE;\n        END IF;\n        WITH pending AS MATERIALIZED (\n          SELECT s.source,s.\"assetId\",s.\"albumId\",row_number() OVER () AS ordinal\n          FROM (SELECT 'album.asset.added:'||n.\"albumId\"||':'||n.\"assetId\"||':'||n.\"updateId\" AS source,n.\"assetId\",n.\"albumId\"\n            FROM inserted_album_asset n JOIN asset a ON a.id=n.\"assetId\" WHERE a.\"ownerId\"=owner_id) s\n          WHERE NOT EXISTS (SELECT 1 FROM connect_event e WHERE e.\"ownerId\"=owner_id AND e.\"sourceId\"=s.source)\n        ), moved AS (\n          UPDATE connect_event_stream SET position=position+(SELECT count(*) FROM pending)\n          WHERE \"ownerId\"=owner_id AND EXISTS (SELECT 1 FROM pending)\n          RETURNING position-(SELECT count(*) FROM pending) AS base\n        )\n        INSERT INTO connect_event (\"ownerId\",position,\"sourceId\",event,\"assetId\",\"albumId\",\"versionId\",format)\n          SELECT owner_id,moved.base+pending.ordinal,pending.source,'album.asset.added',pending.\"assetId\",pending.\"albumId\",NULL,NULL\n          FROM pending CROSS JOIN moved;\n      END LOOP;\n      RETURN NULL;\n    END$function$\n",
       "synchronize": true
     },
     {
@@ -64781,7 +64819,7 @@
     },
     {
       "name": "connect_event_append",
-      "expression": "CREATE OR REPLACE FUNCTION public.connect_event_append(p_owner uuid, p_source text, p_event text, p_asset uuid, p_album uuid, p_version uuid, p_format text)\n RETURNS void\n LANGUAGE plpgsql\nAS $function$\n    DECLARE next_position bigint;\n    BEGIN\n      INSERT INTO connect_event_stream (\"ownerId\") VALUES (p_owner) ON CONFLICT DO NOTHING;\n      PERFORM 1 FROM connect_event_stream WHERE \"ownerId\"=p_owner FOR UPDATE;\n      IF EXISTS (SELECT 1 FROM connect_event WHERE \"ownerId\"=p_owner AND \"sourceId\"=p_source) THEN RETURN; END IF;\n      UPDATE connect_event_stream SET position=position+1 WHERE \"ownerId\"=p_owner RETURNING position INTO next_position;\n      INSERT INTO connect_event (\"ownerId\",position,\"sourceId\",event,\"assetId\",\"albumId\",\"versionId\",format)\n        VALUES (p_owner,next_position,p_source,p_event,p_asset,p_album,p_version,p_format);\n    END$function$\n",
+      "expression": "CREATE OR REPLACE FUNCTION public.connect_event_append(p_owner uuid, p_source text, p_event text, p_asset uuid, p_album uuid, p_version uuid, p_format text)\n RETURNS void\n LANGUAGE plpgsql\nAS $function$\n    DECLARE next_position bigint;\n    BEGIN\n      IF EXISTS (SELECT 1 FROM connect_event WHERE \"ownerId\"=p_owner AND \"sourceId\"=p_source) THEN RETURN; END IF;\n      PERFORM 1 FROM connect_event_stream WHERE \"ownerId\"=p_owner FOR UPDATE;\n      IF NOT FOUND THEN\n        INSERT INTO connect_event_stream (\"ownerId\") VALUES (p_owner) ON CONFLICT DO NOTHING;\n        PERFORM 1 FROM connect_event_stream WHERE \"ownerId\"=p_owner FOR UPDATE;\n      END IF;\n      IF EXISTS (SELECT 1 FROM connect_event WHERE \"ownerId\"=p_owner AND \"sourceId\"=p_source) THEN RETURN; END IF;\n      UPDATE connect_event_stream SET position=position+1 WHERE \"ownerId\"=p_owner RETURNING position INTO next_position;\n      INSERT INTO connect_event (\"ownerId\",position,\"sourceId\",event,\"assetId\",\"albumId\",\"versionId\",format)\n        VALUES (p_owner,next_position,p_source,p_event,p_asset,p_album,p_version,p_format);\n    END$function$\n",
       "synchronize": true
     }
   ],

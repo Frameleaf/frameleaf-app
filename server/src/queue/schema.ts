@@ -19,6 +19,7 @@ export async function createQueueSchema(db: Kysely<any>) {
       "ownerId" uuid, origin text, label text, "itemCount" integer
     );
     create index job_run_origin on job_run("ownerId", "createdAt") where origin is not null;
+    create index job_run_holds_dirty_idx on job_run("createdAt", id) where selection->>'holdsDirty' = 'true';
     create table job (
       id uuid primary key, queue text not null references job_queue(name), name text not null,
       data jsonb not null, state text not null default 'pending',

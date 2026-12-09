@@ -12,6 +12,10 @@ import { DesktopClipProducerTable } from 'src/schema/tables/desktop-clip-index.t
   with: `ef_construction = 300, m = 16`,
   synchronize: false,
 })
+@Index({
+  name: 'smart_search_producer_admission_key_idx',
+  columns: ['producerAdmissionKey'],
+})
 @Check({
   name: 'smart_search_producer_key_check',
   expression: `"producerModelKey" IS NULL OR "producerModelKey" ~ '^clip:[a-f0-9]{64}$'`,
@@ -39,6 +43,7 @@ export class SmartSearchTable {
     default: 'legacy',
     onDelete: 'RESTRICT',
     onUpdate: 'RESTRICT',
+    index: false,
   })
   producerAdmissionKey!: Generated<string>;
 }

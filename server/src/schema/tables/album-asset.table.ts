@@ -54,7 +54,14 @@ import { connect_event_album_added } from 'src/schema/tables/connect-event.table
 })
 @TimelineChangeTrigger('album_asset_timeline_change')
 export class AlbumAssetTable {
-  @ForeignKeyColumn(() => AlbumTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false, primary: true })
+  // Covered by album_asset_pkey ("albumId", "assetId") leading column (migration 1796124000000)
+  @ForeignKeyColumn(() => AlbumTable, {
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+    nullable: false,
+    primary: true,
+    index: false,
+  })
   albumId!: string;
 
   @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false, primary: true })

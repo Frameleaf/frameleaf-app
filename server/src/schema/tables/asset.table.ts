@@ -144,6 +144,37 @@ import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
   columns: ['is_nsfw'],
   where: 'is_nsfw = true',
 })
+// Partial indexes backing Trash queries and non-active status lookups (migration 1796124000000).
+@Index({
+  name: 'asset_owner_deleted_at_idx',
+  columns: ['ownerId', 'deletedAt', 'id'],
+  where: '"deletedAt" IS NOT NULL',
+})
+@Index({
+  name: 'asset_status_non_active_idx',
+  columns: ['status', 'ownerId', 'id'],
+  where: `status <> 'active'::assets_status_enum`,
+})
+@Index({
+  name: 'asset_duplicateId_idx',
+  columns: ['duplicateId'],
+  where: '"duplicateId" IS NOT NULL',
+})
+@Index({
+  name: 'asset_stackId_idx',
+  columns: ['stackId'],
+  where: '"stackId" IS NOT NULL',
+})
+@Index({
+  name: 'asset_livePhotoVideoId_idx',
+  columns: ['livePhotoVideoId'],
+  where: '"livePhotoVideoId" IS NOT NULL',
+})
+@Index({
+  name: 'asset_physicalOriginalFileId_idx',
+  columns: ['physicalOriginalFileId'],
+  where: '"physicalOriginalFileId" IS NOT NULL',
+})
 // For all assets, each originalpath must be unique per user and library
 @TimelineChangeTrigger('asset_timeline_change')
 export class AssetTable {
@@ -153,7 +184,8 @@ export class AssetTable {
   @PrimaryGeneratedColumn()
   id!: Generated<string>;
 
-  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false })
+  // Covered by unconditional asset_owner_scope_idx ("ownerId", "libraryScope") (migration 1796124000000)
+  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false, index: false })
   ownerId!: string;
 
   @Column()
@@ -169,7 +201,12 @@ export class AssetTable {
   @Column({ nullable: true })
   libraryPath!: string | null;
 
-  @ForeignKeyColumn(() => PhysicalFileTable, { nullable: true, onDelete: 'SET NULL', onUpdate: 'CASCADE', index: true })
+  @ForeignKeyColumn(() => PhysicalFileTable, {
+    nullable: true,
+    onDelete: 'SET NULL',
+    onUpdate: 'CASCADE',
+    index: false,
+  })
   physicalOriginalFileId!: string | null;
 
   @Column({ type: 'timestamp with time zone', index: true })
@@ -190,7 +227,7 @@ export class AssetTable {
   @Column({ enum: asset_checksum_algorithm_enum })
   checksumAlgorithm!: ChecksumAlgorithm;
 
-  @ForeignKeyColumn(() => AssetTable, { nullable: true, onUpdate: 'CASCADE', onDelete: 'SET NULL' })
+  @ForeignKeyColumn(() => AssetTable, { nullable: true, onUpdate: 'CASCADE', onDelete: 'SET NULL', index: false })
   livePhotoVideoId!: string | null;
 
   @UpdateDateColumn()
@@ -234,10 +271,10 @@ export class AssetTable {
   @Column({ type: 'text', nullable: true })
   dateDetail!: DateDetail | null;
 
-  @ForeignKeyColumn(() => StackTable, { nullable: true, onDelete: 'SET NULL', onUpdate: 'CASCADE' })
+  @ForeignKeyColumn(() => StackTable, { nullable: true, onDelete: 'SET NULL', onUpdate: 'CASCADE', index: false })
   stackId!: string | null;
 
-  @Column({ type: 'uuid', nullable: true, index: true })
+  @Column({ type: 'uuid', nullable: true })
   duplicateId!: string | null;
 
   @Column({ enum: assets_status_enum, default: AssetStatus.Active })

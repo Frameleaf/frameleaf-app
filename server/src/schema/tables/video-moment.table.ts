@@ -164,6 +164,10 @@ export class VideoMomentFrameTable {
   with: `ef_construction = 300, m = 16`,
   synchronize: false,
 })
+@Index({
+  name: 'video_moment_frame_embedding_producer_admission_key_idx',
+  columns: ['producerAdmissionKey'],
+})
 @Check({
   name: 'video_moment_frame_embedding_producer_key_check',
   expression: `"producerModelKey" IS NULL OR "producerModelKey" ~ '^clip:[a-f0-9]{64}$'`,
@@ -193,6 +197,7 @@ export class VideoMomentFrameEmbeddingTable {
     default: 'legacy',
     onDelete: 'RESTRICT',
     onUpdate: 'RESTRICT',
+    index: false,
   })
   producerAdmissionKey!: Generated<string>;
 }
