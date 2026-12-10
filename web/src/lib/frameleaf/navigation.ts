@@ -16,6 +16,7 @@ import {
   mdiLinkVariant,
   mdiMapMarkerMultipleOutline,
   mdiMovieEditOutline,
+  mdiNewspaperVariantOutline,
   mdiProgressClock,
   mdiRobotOutline,
   mdiShieldCheckOutline,
@@ -131,6 +132,7 @@ const LIBRARY_ROOTS = [
   Route.documents(),
   Route.albums(),
   Route.sharing(),
+  Route.feed(),
   Route.explore(),
   Route.search(),
 ].map((route) => pathOf(route));
@@ -239,6 +241,7 @@ export type RailDestinationId =
   | 'folders'
   | 'documents'
   | 'allShared'
+  | 'feed'
   | 'trash'
   | 'libraryCare'
   | 'automations'
@@ -410,10 +413,8 @@ export const buildRailSections = (
     {
       id: 'spaces',
       labelKey: 'frameleaf_shared_spaces',
-      // A plain heading with one entry per space and per partner library (LibraryRail.jsx); the
-      // rail renders them from `tree.spaces` and the account's partners. There is no "All shared
-      // spaces" entry: the Albums page lists every space.
-      destinations: [],
+      // FL-861: Family feed heads the shared spaces section; the rail fills each space beneath it.
+      destinations: [destination('feed', 'frameleaf_feed_title', mdiNewspaperVariantOutline, Route.feed())],
     },
     {
       id: 'footer',

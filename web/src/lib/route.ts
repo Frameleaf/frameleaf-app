@@ -176,6 +176,8 @@ const routes = {
 
   // sharing
   sharing: () => '/sharing',
+  /** FL-861: family feed of new shared photos, partner arrivals, comments, likes and reactions. */
+  feed: () => '/feed',
   /** One shared space: its photos, linked albums, people, places, activity and members. */
   viewSharedSpace: ({ id }: { id: string }) => `/sharing/${id}`,
   /** One item in a shared space's own viewer; next and previous stay inside the space. */

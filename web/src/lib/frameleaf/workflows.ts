@@ -51,6 +51,9 @@ export type WorkflowParameterSchema = {
   maxItems?: number;
 };
 
+export type WorkflowBlockKind = 'split' | 'switch';
+export const WORKFLOW_BLOCK_KINDS: readonly WorkflowBlockKind[] = ['split', 'switch'];
+
 export type WorkflowDraftStep = {
   /** The server's step id; keeps a stored credential that the draft leaves out. */
   id?: string;
@@ -62,6 +65,26 @@ export type WorkflowDraftStep = {
   storedSecrets: string[];
 };
 
+export type WorkflowDraftPath = {
+  id?: string;
+  name: string | null;
+  source: WorkflowSourceDto | null;
+  steps: WorkflowDraftNode[];
+  extra: Record<string, unknown>;
+};
+
+export type WorkflowDraftBlock = {
+  id?: string;
+  kind: string;
+  name: string | null;
+  paths: WorkflowDraftPath[];
+  extra: Record<string, unknown>;
+};
+
+export type WorkflowDraftNode = WorkflowDraftStep | WorkflowDraftBlock;
+
+export const isDraftBlock = (node: WorkflowDraftNode): node is WorkflowDraftBlock => 'kind' in node;
+
 export type WorkflowDraft = {
   source?: WorkflowSourceDto | null;
   schedule?: WorkflowScheduleDto | null;
@@ -72,9 +95,50 @@ export type WorkflowDraft = {
   logging: boolean;
   extra: Record<string, unknown>;
   steps: WorkflowDraftStep[];
+  /** FL-1975: present whenever the definition contains at least one block (If / otherwise or Choose a path). */
+  tree?: WorkflowDraftNode[];
+  /** FL-1975: optional Advanced editor layout metadata, kept unchanged through round-trips. */
+  layout?: unknown;
 };
 
-export type WorkflowProblem = { step?: number; message: string };
+export type WorkflowProblem = { step?: number; blockId?: string; unavailable?: boolean; message: string };
+
+/** The ordered top-level nodes of a draft: its tree when it has blocks, else its flat steps. */
+export const draftNodes = (draft: Pick<WorkflowDraft, 'steps' | 'tree'>): WorkflowDraftNode[] =>
+  draft.tree ?? draft.steps;
+
+/** Every action step in DFS pre-order, matching the server's `workflowActions`. */
+export const flattenWorkflowActions = (nodes: readonly WorkflowDraftNode[]): WorkflowDraftStep[] =>
+  nodes.flatMap((node) =>
+    isDraftBlock(node) ? node.paths.flatMap((path) => flattenWorkflowActions(path.steps)) : [node],
+  );
+
+/** Every action step in a draft, in DFS pre-order. */
+export const draftActions = (draft: Pick<WorkflowDraft, 'steps' | 'tree'>): WorkflowDraftStep[] =>
+  draft.tree ? flattenWorkflowActions(draft.tree) : draft.steps;
+
+/** Whether a tree (or draft) contains any block and therefore requires Advanced to edit. */
+export const nodesHaveBlocks = (nodes: readonly WorkflowDraftNode[]): boolean =>
+  nodes.some((node) => isDraftBlock(node));
+export const draftHasBlocks = (draft: Pick<WorkflowDraft, 'steps' | 'tree'>): boolean =>
+  nodesHaveBlocks(draftNodes(draft));
+
+/** Total actions + blocks in a tree, matching the server's 100-step limit counter. */
+export const countTreeNodes = (nodes: readonly WorkflowDraftNode[]): number =>
+  nodes.reduce(
+    (total, node) =>
+      total + 1 + (isDraftBlock(node) ? node.paths.reduce((sum, path) => sum + countTreeNodes(path.steps), 0) : 0),
+    0,
+  );
+
+/** Replaces the draft's tree; drops `tree` when no blocks remain so flat drafts stay canonical. */
+export function withDraftTree(draft: WorkflowDraft, nodes: WorkflowDraftNode[]): WorkflowDraft {
+  if (nodesHaveBlocks(nodes)) {
+    return { ...draft, tree: nodes, steps: flattenWorkflowActions(nodes) };
+  }
+  const { tree: _, ...rest } = draft;
+  return { ...rest, steps: nodes as WorkflowDraftStep[] };
+}
 
 /** First-party issue codes translate; local schema validation retains the actionable field detail. */
 export function workflowIssueMessage(issue: WorkflowIssueDto, localProblems: readonly WorkflowProblem[] = []): string {
@@ -85,6 +149,9 @@ export function workflowIssueMessage(issue: WorkflowIssueDto, localProblems: rea
       return translate('frameleaf_workflows.validation_trigger_unavailable');
     }
     case 'method_unavailable': {
+      if (issue.step === undefined && issue.message) {
+        return issue.message;
+      }
       return translate('frameleaf_workflows.validation_method_unavailable', { values: { step } });
     }
     case 'method_incompatible': {
@@ -125,9 +192,14 @@ const KNOWN_WORKFLOW_KEYS = new Set([
   'enabled',
   'logging',
   'steps',
+  'tree',
+  'layout',
+  'needsAdvanced',
   'extra',
 ]);
 const KNOWN_STEP_KEYS = new Set(['id', 'method', 'config', 'enabled', 'extra', 'storedSecrets']);
+const KNOWN_BLOCK_KEYS = new Set(['id', 'kind', 'name', 'paths', 'extra']);
+const KNOWN_PATH_KEYS = new Set(['id', 'name', 'source', 'steps', 'extra']);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null &&
@@ -146,11 +218,77 @@ const split = (value: Record<string, unknown>, known: Set<string>) =>
 // ---------------------------------------------------------------------------------------------------
 // Parsing, import and export
 
+const isRawBlock = (node: Record<string, unknown>) => Object.hasOwn(node, 'kind');
+
+const textOrNull = (value: unknown): string | null => {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
+export const isWorkflowSourceShape = (value: unknown): value is WorkflowSourceDto =>
+  isPlainObject(value) &&
+  isPlainObject(value.filter) &&
+  Object.keys(value).every((key) => ['filter', 'semantic', 'rollingDates', 'imageEnrichment'].includes(key)) &&
+  (value.rollingDates === undefined ||
+    (Array.isArray(value.rollingDates) &&
+      value.rollingDates.every(
+        (item) => isPlainObject(item) && typeof item.field === 'string' && typeof item.days === 'number',
+      )));
+
+function validateRawNodes(nodes: unknown[], counted: { count: number }) {
+  for (const node of nodes) {
+    if (!isPlainObject(node)) {
+      throw new Error(get(t)('frameleaf_workflows.validation_method_required'));
+    }
+    if (++counted.count > WORKFLOW_LIMITS.steps) {
+      throw new Error(get(t)('frameleaf_workflows.validation_definition_shape'));
+    }
+    if (isRawBlock(node)) {
+      if (typeof node.kind !== 'string' || !node.kind.trim()) {
+        throw new Error(get(t)('frameleaf_workflows.validation_definition_shape'));
+      }
+      if (node.name !== undefined && node.name !== null && typeof node.name !== 'string') {
+        throw new Error(get(t)('frameleaf_workflows.validation_field_text', { values: { field: 'name' } }));
+      }
+      if (!Array.isArray(node.paths)) {
+        throw new TypeError(get(t)('frameleaf_workflows.validation_definition_shape'));
+      }
+      for (const path of node.paths) {
+        if (!isPlainObject(path) || !Array.isArray(path.steps)) {
+          throw new Error(get(t)('frameleaf_workflows.validation_definition_shape'));
+        }
+        if (path.name !== undefined && path.name !== null && typeof path.name !== 'string') {
+          throw new Error(get(t)('frameleaf_workflows.validation_field_text', { values: { field: 'name' } }));
+        }
+        if (path.source !== undefined && path.source !== null && !isPlainObject(path.source)) {
+          throw new Error(get(t)('frameleaf_workflows.validation_definition_shape'));
+        }
+        validateRawNodes(path.steps, counted);
+      }
+      continue;
+    }
+    if (typeof node.method !== 'string' || !node.method.trim()) {
+      throw new Error(get(t)('frameleaf_workflows.validation_method_required'));
+    }
+    if (node.config !== undefined && node.config !== null && !isPlainObject(node.config)) {
+      throw new Error(get(t)('frameleaf_workflows.validation_parameters_object'));
+    }
+    if (node.enabled !== undefined && typeof node.enabled !== 'boolean') {
+      throw new Error(get(t)('frameleaf_workflows.validation_step_enabled_boolean'));
+    }
+  }
+}
+
 /**
  * A workflow definition from text or a parsed value: ordinary JSON, within the size limits, with a
- * trigger and ordered steps that each name a method. Unknown fields are kept.
+ * trigger and ordered steps (or a FL-1975 tree) that each name a method or block. Unknown fields are kept.
  */
-export function parseWorkflowDefinition(raw: unknown): Record<string, unknown> & { trigger: string; steps: unknown[] } {
+export function parseWorkflowDefinition(
+  raw: unknown,
+): Record<string, unknown> & { trigger: string; steps: unknown[]; tree?: unknown[] } {
   if (typeof raw === 'string' && raw.length > WORKFLOW_LIMITS.bytes) {
     throw new Error(get(t)('frameleaf_workflows.validation_definition_size'));
   }
@@ -191,12 +329,14 @@ export function parseWorkflowDefinition(raw: unknown): Record<string, unknown> &
     throw new Error(get(t)('frameleaf_workflows.validation_definition_json'));
   };
   check(value, 0);
+  const hasSteps = isPlainObject(value) && Array.isArray(value.steps);
+  const hasTree = isPlainObject(value) && Array.isArray(value.tree);
   if (
     !isPlainObject(value) ||
     typeof value.trigger !== 'string' ||
     !value.trigger ||
-    !Array.isArray(value.steps) ||
-    value.steps.length > WORKFLOW_LIMITS.steps
+    (!hasSteps && !hasTree) ||
+    (value.tree !== undefined && value.tree !== null && !Array.isArray(value.tree))
   ) {
     throw new Error(get(t)('frameleaf_workflows.validation_definition_shape'));
   }
@@ -210,39 +350,29 @@ export function parseWorkflowDefinition(raw: unknown): Record<string, unknown> &
       throw new Error(get(t)('frameleaf_workflows.validation_field_boolean', { values: { field: key } }));
     }
   }
-  for (const step of value.steps) {
-    if (!isPlainObject(step) || typeof step.method !== 'string' || !step.method.trim()) {
-      throw new Error(get(t)('frameleaf_workflows.validation_method_required'));
-    }
-    if (step.config !== undefined && step.config !== null && !isPlainObject(step.config)) {
-      throw new Error(get(t)('frameleaf_workflows.validation_parameters_object'));
-    }
-    if (step.enabled !== undefined && typeof step.enabled !== 'boolean') {
-      throw new Error(get(t)('frameleaf_workflows.validation_step_enabled_boolean'));
-    }
-  }
+  const sourceNodes = (hasTree ? value.tree : value.steps) as unknown[];
+  validateRawNodes(sourceNodes, { count: 0 });
   if (JSON.stringify(value).length > WORKFLOW_LIMITS.bytes) {
     throw new Error(get(t)('frameleaf_workflows.validation_definition_size'));
   }
-  return cloneJson(value) as Record<string, unknown> & { trigger: string; steps: unknown[] };
+  const cloned = cloneJson(value) as Record<string, unknown> & { trigger: string; steps: unknown[]; tree?: unknown[] };
+  if (!Array.isArray(cloned.steps)) {
+    cloned.steps = [];
+  }
+  return cloned;
 }
 
 /** A draft from a complete definition document, keeping every field this app does not use. */
 export function draftFromDocument(raw: unknown, previous?: WorkflowDraft): WorkflowDraft {
   const value = parseWorkflowDefinition(raw);
-  const hasSource =
-    value.source === null ||
-    (isPlainObject(value.source) &&
-      isPlainObject(value.source.filter) &&
-      Object.keys(value.source).every((key) =>
-        ['filter', 'semantic', 'rollingDates', 'imageEnrichment'].includes(key),
-      ));
+  const hasSource = value.source === null || isWorkflowSourceShape(value.source);
   const hasSchedule =
     value.schedule === null ||
     (isPlainObject(value.schedule) &&
       typeof value.schedule.cron === 'string' &&
       Object.keys(value.schedule).every((key) => key === 'cron'));
-  const previousById = new Map(previous?.steps.filter((step) => step.id).map((step) => [step.id, step]));
+  const previousActions = previous ? draftActions(previous) : [];
+  const previousById = new Map(previousActions.filter((step) => step.id).map((step) => [step.id, step]));
   const signedWebhooks = new Set(
     [...previousById.values()]
       .filter((step) => step.method.endsWith('#webhook') && step.storedSecrets.includes('secret'))
@@ -250,38 +380,64 @@ export function draftFromDocument(raw: unknown, previous?: WorkflowDraft): Workf
   );
   const signedStepMessage = get(t)('frameleaf_workflows.validation_signed_step');
   const seenIds = new Set<string>();
-  const steps = (value.steps as Record<string, unknown>[]).map((step) => {
-    const id = typeof step.id === 'string' ? step.id : undefined;
-    const before = id && !seenIds.has(id) ? previousById.get(id) : undefined;
-    const signedWebhook = id && signedWebhooks.has(id);
-    if (signedWebhook && (!before || before.method !== step.method)) {
-      throw new Error(signedStepMessage);
-    }
-    if (id) {
-      seenIds.add(id);
-    }
-    // The server uses the signed webhook's ID to require explicit credential replacement or removal when fields change.
-    const same =
-      before &&
-      before.method === step.method &&
-      (signedWebhook ||
-        JSON.stringify(withoutCredentials(before.config)) === JSON.stringify(withoutCredentials(step.config ?? null)));
-    return {
-      id: same ? before.id : undefined,
-      method: step.method as string,
-      config: (step.config as Record<string, unknown> | null | undefined) ?? null,
-      enabled: step.enabled !== false,
-      extra: { ...(isPlainObject(step.extra) && step.extra), ...split(step, KNOWN_STEP_KEYS) },
-      storedSecrets: same ? before.storedSecrets : [],
-    };
-  });
+
+  const parseNodes = (rawNodes: Record<string, unknown>[]): WorkflowDraftNode[] =>
+    rawNodes.map((node) => {
+      if (isRawBlock(node)) {
+        const blockId = typeof node.id === 'string' && node.id.trim() ? node.id : undefined;
+        return {
+          ...(blockId && { id: blockId }),
+          kind: (node.kind as string).trim(),
+          name: textOrNull(node.name),
+          paths: (node.paths as Record<string, unknown>[]).map((path) => {
+            const pathId = typeof path.id === 'string' && path.id.trim() ? path.id : undefined;
+            return {
+              ...(pathId && { id: pathId }),
+              name: textOrNull(path.name),
+              source: isPlainObject(path.source) ? (cloneJson(path.source) as WorkflowSourceDto) : null,
+              steps: parseNodes(path.steps as Record<string, unknown>[]),
+              extra: { ...(isPlainObject(path.extra) && path.extra), ...split(path, KNOWN_PATH_KEYS) },
+            };
+          }),
+          extra: { ...(isPlainObject(node.extra) && node.extra), ...split(node, KNOWN_BLOCK_KEYS) },
+        };
+      }
+      const id = typeof node.id === 'string' ? node.id : undefined;
+      const before = id && !seenIds.has(id) ? previousById.get(id) : undefined;
+      const signedWebhook = id && signedWebhooks.has(id);
+      if (signedWebhook && (!before || before.method !== node.method)) {
+        throw new Error(signedStepMessage);
+      }
+      if (id) {
+        seenIds.add(id);
+      }
+      // The server uses the signed webhook's ID to require explicit credential replacement or removal when fields change.
+      const same =
+        before &&
+        before.method === node.method &&
+        (signedWebhook ||
+          JSON.stringify(withoutCredentials(before.config)) ===
+            JSON.stringify(withoutCredentials(node.config ?? null)));
+      return {
+        id: same ? before.id : undefined,
+        method: node.method as string,
+        config: (node.config as Record<string, unknown> | null | undefined) ?? null,
+        enabled: node.enabled !== false,
+        extra: { ...(isPlainObject(node.extra) && node.extra), ...split(node, KNOWN_STEP_KEYS) },
+        storedSecrets: same ? before.storedSecrets : [],
+      };
+    });
+
+  const parsedNodes = parseNodes((Array.isArray(value.tree) ? value.tree : value.steps) as Record<string, unknown>[]);
   if ([...signedWebhooks].some((id) => id && !seenIds.has(id))) {
     throw new Error(signedStepMessage);
   }
+  const hasBlocks = nodesHaveBlocks(parsedNodes);
   return {
     name: (value.name as string | null | undefined) ?? null,
     ...(hasSource && { source: value.source as WorkflowSourceDto | null }),
     ...(hasSchedule && { schedule: value.schedule as WorkflowScheduleDto | null }),
+    ...(value.layout !== undefined && { layout: cloneJson(value.layout) }),
     description: (value.description as string | null | undefined) ?? null,
     trigger: value.trigger,
     enabled: value.enabled === true,
@@ -292,12 +448,61 @@ export function draftFromDocument(raw: unknown, previous?: WorkflowDraft): Workf
       ...(value.source !== undefined && !hasSource && { source: value.source }),
       ...(value.schedule !== undefined && !hasSchedule && { schedule: value.schedule }),
     },
-    steps,
+    steps: hasBlocks ? flattenWorkflowActions(parsedNodes) : (parsedNodes as WorkflowDraftStep[]),
+    ...(hasBlocks && { tree: parsedNodes }),
   };
 }
 
+const serializeTreeForDocument = (nodes: readonly WorkflowDraftNode[], portable = false): Record<string, unknown>[] =>
+  nodes.map((node) => {
+    const extra = portable ? (withoutCredentials(node.extra) as Record<string, unknown>) : node.extra;
+    if (isDraftBlock(node)) {
+      return {
+        ...extra,
+        ...(node.id && { id: node.id }),
+        kind: node.kind,
+        ...(node.name !== null && { name: node.name }),
+        paths: node.paths.map((path) => ({
+          ...(portable ? (withoutCredentials(path.extra) as Record<string, unknown>) : path.extra),
+          ...(path.id && { id: path.id }),
+          ...(path.name !== null && { name: path.name }),
+          source: path.source ? cloneJson(path.source) : null,
+          steps: serializeTreeForDocument(path.steps, portable),
+        })),
+      };
+    }
+    return {
+      ...extra,
+      ...(!portable && node.id && { id: node.id }),
+      method: node.method,
+      config: portable ? withoutCredentials(node.config) : node.config,
+      ...(!node.enabled && { enabled: false }),
+    };
+  });
+
+const serializeTreeForDto = (nodes: readonly WorkflowDraftNode[]): Record<string, unknown>[] =>
+  nodes.map((node) => {
+    if (isDraftBlock(node)) {
+      return {
+        ...(node.id && { id: node.id }),
+        kind: node.kind,
+        name: node.name,
+        paths: node.paths.map((path) => ({
+          ...(path.id && { id: path.id }),
+          name: path.name,
+          source: path.source ? cloneJson(path.source) : null,
+          steps: serializeTreeForDto(path.steps),
+          extra: cloneJson(path.extra),
+        })),
+        extra: cloneJson(node.extra),
+      };
+    }
+    return toStepDto(node);
+  });
+
 /** The complete definition as one document: additional fields inline, as they were imported. */
 export function draftToDocument(draft: WorkflowDraft): Record<string, unknown> {
+  const actions = draftActions(draft);
   return {
     ...draft.extra,
     ...((draft.source !== undefined || draft.schedule !== undefined) && {
@@ -310,18 +515,20 @@ export function draftToDocument(draft: WorkflowDraft): Record<string, unknown> {
     }),
     ...(draft.source !== undefined && { source: cloneJson(draft.source) }),
     ...(draft.schedule !== undefined && { schedule: cloneJson(draft.schedule) }),
+    ...(draft.layout !== undefined && { layout: cloneJson(draft.layout) }),
     name: draft.name,
     description: draft.description,
     trigger: draft.trigger,
     enabled: draft.enabled,
     logging: draft.logging,
-    steps: draft.steps.map((step) => ({
+    steps: actions.map((step) => ({
       ...step.extra,
       ...(step.id && { id: step.id }),
       method: step.method,
       config: step.config,
       ...(!step.enabled && { enabled: false }),
     })),
+    ...(draftHasBlocks(draft) && { tree: serializeTreeForDocument(draftNodes(draft)) }),
   };
 }
 
@@ -342,14 +549,45 @@ const withoutCredentials = (value: unknown): unknown => {
 /** The draft as a portable file: paused, with any credential typed into it left out. */
 export function exportDraft(draft: WorkflowDraft): Record<string, unknown> {
   const { enabled: _, ...document } = draftToDocument(draft);
+  delete document.tree;
   return {
     ...document,
     steps: (document.steps as Record<string, unknown>[]).map(({ id: _, ...step }) => ({
       ...step,
       config: withoutCredentials(step.config),
     })),
+    ...(draftHasBlocks(draft) && { tree: serializeTreeForDocument(draftNodes(draft), true) }),
   };
 }
+
+const exportShareTreeNodes = (nodes: Record<string, unknown>[]): Record<string, unknown>[] =>
+  nodes.map((node) => {
+    const extra = isPlainObject(node.extra)
+      ? (withoutCredentials(cloneJson(node.extra)) as Record<string, unknown>)
+      : {};
+    if (isRawBlock(node)) {
+      const paths = Array.isArray(node.paths) ? (node.paths as Record<string, unknown>[]) : [];
+      return {
+        ...extra,
+        ...(typeof node.id === 'string' && { id: node.id }),
+        kind: node.kind,
+        ...(typeof node.name === 'string' && node.name.trim() && { name: node.name }),
+        paths: paths.map((path) => ({
+          ...(isPlainObject(path.extra) && (withoutCredentials(cloneJson(path.extra)) as Record<string, unknown>)),
+          ...(typeof path.id === 'string' && { id: path.id }),
+          ...(typeof path.name === 'string' && path.name.trim() && { name: path.name }),
+          source: isPlainObject(path.source) ? cloneJson(path.source) : null,
+          steps: Array.isArray(path.steps) ? exportShareTreeNodes(path.steps as Record<string, unknown>[]) : [],
+        })),
+      };
+    }
+    return {
+      ...extra,
+      method: node.method,
+      config: withoutCredentials(cloneJson(node.config ?? null)),
+      ...(node.enabled === false && { enabled: false }),
+    };
+  });
 
 /** The portable file for a stored workflow: no ids, no stored credentials, every additional field. */
 export function exportDocument(share: WorkflowShareResponseDto): Record<string, unknown> {
@@ -365,6 +603,7 @@ export function exportDocument(share: WorkflowShareResponseDto): Record<string, 
     }),
     ...(share.source !== undefined && { source: cloneJson(share.source) }),
     ...(share.schedule !== undefined && { schedule: cloneJson(share.schedule) }),
+    ...(share.layout !== undefined && { layout: cloneJson(share.layout) }),
     name: share.name,
     description: share.description,
     trigger: share.trigger,
@@ -374,27 +613,64 @@ export function exportDocument(share: WorkflowShareResponseDto): Record<string, 
       config: step.config,
       ...(step.enabled === false && { enabled: false }),
     })),
+    ...(Array.isArray(share.tree) && share.tree.length > 0 && { tree: exportShareTreeNodes(share.tree) }),
   };
 }
 
+const parseResponseTree = (nodes: Record<string, unknown>[]): WorkflowDraftNode[] =>
+  nodes.map((node) => {
+    if (isRawBlock(node)) {
+      const paths = Array.isArray(node.paths) ? (node.paths as Record<string, unknown>[]) : [];
+      return {
+        ...(typeof node.id === 'string' && { id: node.id }),
+        kind: String(node.kind),
+        name: textOrNull(node.name),
+        paths: paths.map((path) => ({
+          ...(typeof path.id === 'string' && { id: path.id }),
+          name: textOrNull(path.name),
+          source: isPlainObject(path.source) ? (cloneJson(path.source) as WorkflowSourceDto) : null,
+          steps: Array.isArray(path.steps) ? parseResponseTree(path.steps as Record<string, unknown>[]) : [],
+          extra: isPlainObject(path.extra) ? cloneJson(path.extra) : {},
+        })),
+        extra: isPlainObject(node.extra) ? cloneJson(node.extra) : {},
+      };
+    }
+    return {
+      ...(typeof node.id === 'string' && { id: node.id }),
+      method: String(node.method),
+      config: isPlainObject(node.config) ? cloneJson(node.config) : null,
+      enabled: node.enabled !== false,
+      extra: isPlainObject(node.extra) ? cloneJson(node.extra) : {},
+      storedSecrets: Array.isArray(node.storedSecrets)
+        ? node.storedSecrets.filter((item): item is string => typeof item === 'string')
+        : [],
+    };
+  });
+
 export function draftFromWorkflow(workflow: WorkflowResponseDto): WorkflowDraft {
+  const tree = Array.isArray(workflow.tree) && workflow.tree.length > 0 ? parseResponseTree(workflow.tree) : undefined;
+  const hasBlocks = tree !== undefined && nodesHaveBlocks(tree);
   return {
     name: workflow.name,
     ...(workflow.source !== undefined && { source: cloneJson(workflow.source) }),
     ...(workflow.schedule !== undefined && { schedule: cloneJson(workflow.schedule) }),
+    ...(workflow.layout !== undefined && { layout: cloneJson(workflow.layout) }),
     description: workflow.description,
     trigger: workflow.trigger,
     enabled: workflow.enabled,
     logging: workflow.logging,
     extra: cloneJson(workflow.extra),
-    steps: workflow.steps.map((step) => ({
-      id: step.id,
-      method: step.method,
-      config: cloneJson(step.config),
-      enabled: step.enabled,
-      extra: cloneJson(step.extra),
-      storedSecrets: step.storedSecrets,
-    })),
+    steps: hasBlocks
+      ? flattenWorkflowActions(tree)
+      : workflow.steps.map((step) => ({
+          id: step.id,
+          method: step.method,
+          config: cloneJson(step.config),
+          enabled: step.enabled,
+          extra: cloneJson(step.extra),
+          storedSecrets: step.storedSecrets,
+        })),
+    ...(hasBlocks && { tree }),
   };
 }
 
@@ -416,19 +692,26 @@ const toStepDto = (step: WorkflowDraftStep): WorkflowStepDto => ({
   extra: step.extra,
 });
 
-export const draftToCreateDto = (draft: WorkflowDraft): WorkflowCreateDto => ({
-  ...(draft.source !== undefined && { source: cloneJson(draft.source) }),
-  ...(draft.schedule !== undefined && { schedule: cloneJson(draft.schedule) }),
-  name: draft.name,
-  description: draft.description,
-  trigger: draft.trigger,
-  enabled: draft.enabled,
-  logging: draft.logging,
-  extra: draft.extra,
-  steps: draft.steps.map((step) => toStepDto(step)),
-});
+export const draftToCreateDto = (draft: WorkflowDraft, options?: { sendTree?: boolean }): WorkflowCreateDto => {
+  const hasBlocks = draftHasBlocks(draft);
+  const actions = draftActions(draft);
+  return {
+    ...(draft.source !== undefined && { source: cloneJson(draft.source) }),
+    ...(draft.schedule !== undefined && { schedule: cloneJson(draft.schedule) }),
+    ...(draft.layout !== undefined && { layout: cloneJson(draft.layout) }),
+    name: draft.name,
+    description: draft.description,
+    trigger: draft.trigger,
+    enabled: draft.enabled,
+    logging: draft.logging,
+    extra: draft.extra,
+    steps: actions.map((step) => toStepDto(step)),
+    ...((hasBlocks || options?.sendTree) && { tree: serializeTreeForDto(draftNodes(draft)) }),
+  };
+};
 
-export const draftToUpdateDto = (draft: WorkflowDraft): WorkflowUpdateDto => draftToCreateDto(draft);
+export const draftToUpdateDto = (draft: WorkflowDraft, options?: { sendTree?: boolean }): WorkflowUpdateDto =>
+  draftToCreateDto(draft, options);
 
 /** A workflow file chosen for import, as a paused draft. */
 export function importWorkflowFile(text: string, size: number): WorkflowDraft {
@@ -593,9 +876,15 @@ export function findMethod(methods: PluginMethodResponseDto[], method: string) {
   return match ? methods.find((item) => item.key === `${match[1]}#${match[2]}`) : undefined;
 }
 
-/** What stops a draft from running with the installed methods and triggers; every step counts. */
+const collectBlocks = (nodes: readonly WorkflowDraftNode[]): WorkflowDraftBlock[] =>
+  nodes.flatMap((node) =>
+    isDraftBlock(node) ? [node, ...node.paths.flatMap((path) => collectBlocks(path.steps))] : [],
+  );
+
+/** What stops a draft from running with the installed methods and triggers; every step and block counts. */
 export function workflowProblems(
-  draft: Pick<WorkflowDraft, 'trigger' | 'steps' | 'source' | 'schedule'>,
+  draft: Pick<WorkflowDraft, 'trigger' | 'steps' | 'tree' | 'source' | 'schedule'> &
+    Partial<Pick<WorkflowDraft, 'enabled'>>,
   methods: PluginMethodResponseDto[],
   triggers: WorkflowTriggerResponseDto[],
   eventTriggers: WorkflowEventTriggerResponseDto[] = [],
@@ -617,7 +906,56 @@ export function workflowProblems(
   if (trigger && draft.trigger === 'Schedule' && !draft.schedule) {
     problems.push({ message: get(t)('frameleaf_workflows.validation_schedule_required') });
   }
-  for (const [index, step] of draft.steps.entries()) {
+  const nodes = draftNodes(draft);
+  if (countTreeNodes(nodes) > WORKFLOW_LIMITS.steps) {
+    problems.push({ message: get(t)('frameleaf_workflows.validation_definition_shape') });
+  }
+  const blocks = collectBlocks(nodes);
+  const unsupportedActions = new Set<WorkflowDraftStep>();
+  if (blocks.length > 0) {
+    const supportsPhotos = !!trigger && trigger.types.includes('AssetV1' as (typeof trigger.types)[number]);
+    if (!supportsPhotos) {
+      problems.push({ message: get(t)('automation_problem_blocks_need_photo_trigger') });
+    }
+    for (const block of blocks) {
+      if (!WORKFLOW_BLOCK_KINDS.includes(block.kind as WorkflowBlockKind)) {
+        problems.push({
+          blockId: block.id,
+          unavailable: true,
+          message: get(t)('automation_problem_block_unavailable', { values: { kind: block.kind } }),
+        });
+        for (const path of block.paths) {
+          for (const action of flattenWorkflowActions(path.steps)) {
+            unsupportedActions.add(action);
+          }
+        }
+        continue;
+      }
+      if (block.kind === 'split') {
+        if (block.paths.length !== 2 || !block.paths[0].source || block.paths[1].source !== null) {
+          problems.push({ blockId: block.id, message: get(t)('automation_problem_split_shape') });
+          continue;
+        }
+      } else if (
+        block.kind === 'switch' &&
+        (block.paths.length < 2 || block.paths.slice(0, -1).some((path) => !path.source))
+      ) {
+        problems.push({ blockId: block.id, message: get(t)('automation_problem_switch_shape') });
+        continue;
+      }
+      for (const path of block.paths) {
+        if (path.source !== null && !isWorkflowSourceShape(path.source)) {
+          problems.push({ blockId: block.id, message: get(t)('automation_problem_path_source') });
+          break;
+        }
+      }
+    }
+  }
+  for (const [index, step] of draftActions(draft).entries()) {
+    // Hidden actions inside unsupported blocks are preserved opaquely on paused saves.
+    if (!draft.enabled && unsupportedActions.has(step)) {
+      continue;
+    }
     const label = get(t)('frameleaf_workflows.validation_step', { values: { number: index + 1 } });
     const method = findMethod(methods, step.method);
     if (!method) {
@@ -670,7 +1008,7 @@ export type WorkflowPreviewStep = {
  * running still needs the server's workflow service (owner decision FL-146: client-side dry run).
  */
 export function previewWorkflow(
-  draft: Pick<WorkflowDraft, 'trigger' | 'steps' | 'source' | 'schedule'>,
+  draft: Pick<WorkflowDraft, 'trigger' | 'steps' | 'tree' | 'source' | 'schedule'>,
   methods: PluginMethodResponseDto[],
   triggers: WorkflowTriggerResponseDto[],
   eventTriggers: WorkflowEventTriggerResponseDto[] = [],
@@ -681,7 +1019,7 @@ export function previewWorkflow(
   }
   return {
     problems,
-    steps: draft.steps.map((step, index) => ({
+    steps: draftActions(draft).map((step, index) => ({
       index,
       method: step.method,
       title: findMethod(methods, step.method)?.title,

@@ -26,29 +26,61 @@
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { handleCreateUserAdmin } from '$lib/services/user-admin.service';
   import { copyToClipboard } from '$lib/utils';
-  import { getConfig, UserAvatarColor, type UserAdminResponseDto } from '@frameleaf/sdk';
+  import { AccountKind, getConfig, searchUsersAdmin, UserAvatarColor, type UserAdminResponseDto } from '@frameleaf/sdk';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
-  let { onDone }: { onDone: (created?: UserAdminResponseDto) => void } = $props();
+  let {
+    users: providedUsers,
+    onDone,
+  }: {
+    users?: UserAdminResponseDto[];
+    onDone: (created?: UserAdminResponseDto) => void;
+  } = $props();
 
+  const MAX_USERNAME_LENGTH = 64;
   /** Letters and digits that cannot be misread for one another. */
   const ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const makePassword = () =>
     [...crypto.getRandomValues(new Uint32Array(14))].map((value) => ALPHABET[value % ALPHABET.length]).join('');
 
+  let loadedUsers = $state<UserAdminResponseDto[]>([]);
+  const allUsers = $derived(providedUsers ?? loadedUsers);
+  const adultCandidates = $derived(allUsers.filter((item) => !item.deletedAt && item.accountKind !== 'child'));
+
   let name = $state('');
   let email = $state('');
+  let username = $state('');
+  let accountKind = $state<AccountKind>(AccountKind.Standard);
+  let guardianIds = $state<string[]>([]);
+  let accessEndsDate = $state('');
   let isAdmin = $state(false);
   let space = $state<number | null>(null);
+  let spaceTouched = $state(false);
   /** The server's "Space for new people", which the help names; `space` is this person's own. */
   let newSpace = $state<number | null>(null);
   let storageLabel = $state('');
   type First = 'link' | 'password' | 'provider';
   const emailOn = $derived(featureFlagsManager.value.email);
+  const trimmedEmail = $derived(email.trim());
+  const trimmedUsername = $derived(username.trim());
+  const hasEmail = $derived(trimmedEmail.includes('@'));
+  const usernameInvalid = $derived(
+    trimmedUsername.length > 0 && (trimmedUsername.includes('@') || trimmedUsername.length > MAX_USERNAME_LENGTH),
+  );
+  const canEmail = $derived(emailOn && hasEmail);
   let chosenFirst = $state<First>();
-  /** The prototype starts on "Email them a link"; without email set up, on a temporary password. */
-  const first = $derived<First>(chosenFirst ?? (emailOn ? 'link' : 'password'));
+  /** The prototype starts on "Email them a link"; without email set up (or without an email address), on a temporary password. */
+  const first = $derived.by<First>(() => {
+    if (!hasEmail) {
+      return 'password';
+    }
+    const candidate = chosenFirst ?? (canEmail ? 'link' : 'password');
+    if (candidate === 'link' && !canEmail) {
+      return 'password';
+    }
+    return candidate;
+  });
   /** The prototype's colours, in its order; "Green" first, as it starts. */
   const COLOURS = [
     [UserAvatarColor.Green, 'frameleaf_userpage_colour_green'],
@@ -62,45 +94,95 @@
   ] as const;
   let colour = $state<UserAvatarColor>(UserAvatarColor.Green);
   let notify = $state(false);
-  /** The email belongs to another account: said on the field until it is changed. */
+  /** The email or username belongs to another account: said on the field until it is changed. */
   let emailTaken = $state(false);
+  let usernameTaken = $state(false);
   let saving = $state(false);
   /** After adding: who, and the temporary password to pass on (shown once). */
   let added = $state<{ user: UserAdminResponseDto; password?: string; link?: boolean }>();
   let copied = $state(false);
 
   const providerOn = $derived(featureFlagsManager.value.oauth);
-  const valid = $derived(name.trim().length > 0 && email.includes('@'));
+  const valid = $derived(
+    name.trim().length > 0 &&
+      (hasEmail || (trimmedUsername.length > 0 && !usernameInvalid)) &&
+      (!trimmedEmail || hasEmail) &&
+      !usernameInvalid &&
+      (accountKind !== AccountKind.Child || guardianIds.length > 0),
+  );
+
+  const setAccountKind = (kind: AccountKind) => {
+    accountKind = kind;
+    if (kind === AccountKind.Child) {
+      isAdmin = false;
+    }
+    if (kind === AccountKind.Guest && !spaceTouched) {
+      space = 0;
+    } else if (kind !== AccountKind.Guest && !spaceTouched) {
+      space = newSpace;
+    }
+  };
+
+  const toggleGuardian = (id: string) => {
+    guardianIds = guardianIds.includes(id) ? guardianIds.filter((other) => other !== id) : [...guardianIds, id];
+  };
 
   onMount(() => {
     void (async () => {
       try {
-        space = newSpace = (await getConfig()).user.newUserStorageQuota ?? null;
+        const defaultQuota = (await getConfig()).user.newUserStorageQuota ?? null;
+        newSpace = defaultQuota;
+        if (!spaceTouched && accountKind !== AccountKind.Guest) {
+          space = defaultQuota;
+        }
       } catch {
         // stays "No limit"; the server applies "Space for new people" only when nothing is chosen
       }
     })();
+    if (!providedUsers) {
+      void (async () => {
+        try {
+          const list = await searchUsersAdmin({ withDeleted: false });
+          if (Array.isArray(list)) {
+            loadedUsers = list;
+          }
+        } catch {
+          // guardians remain empty if the user list cannot be loaded
+        }
+      })();
+    }
   });
 
   const add = async () => {
     saving = true;
     try {
       const password = first === 'password' ? makePassword() : undefined;
+      const accessEndsAt =
+        accountKind === AccountKind.Guest && accessEndsDate
+          ? new Date(`${accessEndsDate}T23:59:59`).toISOString()
+          : undefined;
       const user = await handleCreateUserAdmin(
         {
           name: name.trim(),
-          email: email.trim(),
-          isAdmin,
+          ...(trimmedEmail && { email: trimmedEmail }),
+          ...(trimmedUsername && { username: trimmedUsername }),
+          ...(accountKind !== AccountKind.Standard && { accountKind }),
+          ...(accountKind === AccountKind.Child && { guardianIds }),
+          ...(accessEndsAt && { accessEndsAt }),
+          isAdmin: accountKind === AccountKind.Child ? false : isAdmin,
           avatarColor: colour,
-          quotaSizeInBytes: bytesOfGb(space),
+          quotaSizeInBytes: accountKind === AccountKind.Guest && !spaceTouched ? 0 : bytesOfGb(space),
           storageLabel: storageLabel.trim() || null,
           // with a link or a sign-in provider no password is set: the server accepts an empty one only then
           password: password ?? '',
-          // without email set up there is nothing to send it with
-          ...(password && { shouldChangePassword: true, notify: notify && emailOn }),
+          // without email set up (or without an email address) there is nothing to send it with
+          ...(password && { shouldChangePassword: true, notify: notify && canEmail }),
           ...(first === 'link' && { passwordLink: true }),
         },
-        { onEmailTaken: () => (emailTaken = true) },
+        {
+          onEmailTaken: () => (emailTaken = true),
+          onUsernameTaken: () => (usernameTaken = true),
+        },
       );
       if (user) {
         added = { user, password, link: first === 'link' };
@@ -149,7 +231,7 @@
           onChange={(value) => (name = value)}
         />
       </Row>
-      <Row label={$t('frameleaf_userpage_email')} help={$t('frameleaf_userpage_email_help')}>
+      <Row label={$t('frameleaf_userpage_email')} help={$t('frameleaf_userpage_email_optional_help')}>
         <div class="field">
           <Field
             wide
@@ -169,24 +251,102 @@
           {/if}
         </div>
       </Row>
-      <Row label={$t('frameleaf_userpage_role')} help={$t('frameleaf_userpage_role_help')}>
+      <Row label={$t('frameleaf_userpage_username')} help={$t('frameleaf_userpage_username_help')}>
+        <div class="field">
+          <Field
+            label={$t('frameleaf_userpage_username')}
+            value={username}
+            placeholder="alex"
+            invalid={usernameTaken || usernameInvalid}
+            describedBy={usernameTaken || usernameInvalid ? 'add-person-username-error' : undefined}
+            onChange={(value) => {
+              username = value;
+              usernameTaken = false;
+            }}
+          />
+          {#if usernameTaken}
+            <p id="add-person-username-error" class="error" role="alert">{$t('frameleaf_userpage_username_taken')}</p>
+          {:else if usernameInvalid}
+            <p id="add-person-username-error" class="error" role="alert">{$t('frameleaf_userpage_username_invalid')}</p>
+          {/if}
+        </div>
+      </Row>
+      <Row
+        label={$t('frameleaf_userpage_kind')}
+        help={accountKind === AccountKind.Child
+          ? $t('frameleaf_userpage_kind_child_help')
+          : accountKind === AccountKind.Guest
+            ? $t('frameleaf_userpage_kind_guest_help')
+            : $t('frameleaf_userpage_kind_standard_help')}
+      >
         <SegmentedControl
-          label={$t('frameleaf_userpage_role')}
-          value={isAdmin ? 'admin' : 'member'}
+          label={$t('frameleaf_userpage_kind')}
+          value={accountKind}
           options={[
-            { value: 'member', label: $t('frameleaf_userpage_role_member') },
-            { value: 'admin', label: $t('frameleaf_userpage_role_admin') },
+            { value: AccountKind.Standard, label: $t('frameleaf_userpage_kind_standard') },
+            { value: AccountKind.Child, label: $t('frameleaf_userpage_kind_child') },
+            { value: AccountKind.Guest, label: $t('frameleaf_userpage_kind_guest') },
           ]}
-          onChange={(value) => (isAdmin = value === 'admin')}
+          onChange={(value) => setAccountKind(value as AccountKind)}
         />
       </Row>
+      {#if accountKind === AccountKind.Child}
+        <Row label={$t('frameleaf_userpage_guardians')} help={$t('frameleaf_userpage_guardians_help')}>
+          {#if adultCandidates.length === 0}
+            <p class="hint">{$t('frameleaf_userpage_guardians_none')}</p>
+          {:else}
+            <div class="guardians" role="group" aria-label={$t('frameleaf_userpage_guardians')}>
+              {#each adultCandidates as candidate (candidate.id)}
+                <label class="guardian-option">
+                  <input
+                    type="checkbox"
+                    checked={guardianIds.includes(candidate.id)}
+                    onchange={() => toggleGuardian(candidate.id)}
+                  />
+                  <span>{candidate.name}</span>
+                </label>
+              {/each}
+            </div>
+          {/if}
+        </Row>
+      {/if}
+      {#if accountKind === AccountKind.Guest}
+        <Row label={$t('frameleaf_userpage_access_ends')} help={$t('frameleaf_userpage_access_ends_help')}>
+          <input
+            type="date"
+            class="date-input"
+            aria-label={$t('frameleaf_userpage_access_ends')}
+            bind:value={accessEndsDate}
+          />
+        </Row>
+      {/if}
+      {#if accountKind !== AccountKind.Child}
+        <Row label={$t('frameleaf_userpage_role')} help={$t('frameleaf_userpage_role_help')}>
+          <SegmentedControl
+            label={$t('frameleaf_userpage_role')}
+            value={isAdmin ? 'admin' : 'member'}
+            options={[
+              { value: 'member', label: $t('frameleaf_userpage_role_member') },
+              { value: 'admin', label: $t('frameleaf_userpage_role_admin') },
+            ]}
+            onChange={(value) => (isAdmin = value === 'admin')}
+          />
+        </Row>
+      {/if}
       <Row
         label={$t('frameleaf_userpage_space')}
         help={$t('frameleaf_userpage_space_add_help', {
           values: { space: newSpace === null ? $t('frameleaf_userpage_space_none') : spaceWords(newSpace) },
         })}
       >
-        <SpacePicker label={$t('frameleaf_userpage_space')} value={space} onChange={(value) => (space = value)} />
+        <SpacePicker
+          label={$t('frameleaf_userpage_space')}
+          value={space}
+          onChange={(value) => {
+            space = value;
+            spaceTouched = true;
+          }}
+        />
       </Row>
       <Row
         label={$t('frameleaf_userpage_first')}
@@ -200,9 +360,9 @@
           label={$t('frameleaf_userpage_first')}
           value={first}
           options={[
-            ...(emailOn ? [{ value: 'link', label: $t('frameleaf_userpage_first_link') }] : []),
+            ...(canEmail ? [{ value: 'link', label: $t('frameleaf_userpage_first_link') }] : []),
             { value: 'password', label: $t('frameleaf_userpage_first_password') },
-            ...(providerOn ? [{ value: 'provider', label: $t('frameleaf_userpage_first_provider') }] : []),
+            ...(providerOn && hasEmail ? [{ value: 'provider', label: $t('frameleaf_userpage_first_provider') }] : []),
           ]}
           onChange={(value) => (chosenFirst = value as First)}
         />
@@ -210,12 +370,12 @@
       {#if first === 'password'}
         <Row
           label={$t('frameleaf_userpage_notify')}
-          help={emailOn ? $t('frameleaf_userpage_notify_help') : $t('frameleaf_userpage_notify_no_email')}
+          help={canEmail ? $t('frameleaf_userpage_notify_help') : $t('frameleaf_userpage_notify_no_email')}
         >
           <Switch
             label={$t('frameleaf_userpage_notify')}
-            checked={notify && emailOn}
-            held={!emailOn}
+            checked={notify && canEmail}
+            held={!canEmail}
             onChange={(value) => (notify = value)}
           />
         </Row>
@@ -314,5 +474,37 @@
     margin: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
+  }
+  .guardians {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
+    justify-content: flex-end;
+  }
+  .guardian-option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-height: var(--fl-control-height);
+    padding: 0 var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-canvas);
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    cursor: pointer;
+  }
+  .date-input {
+    height: var(--fl-control-height);
+    padding: 0 var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-canvas);
+    color: var(--fl-text);
+    font: inherit;
+  }
+  .date-input:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
   }
 </style>

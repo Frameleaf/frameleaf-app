@@ -57,6 +57,7 @@
     "/documents/[[photos=photos]]/[[assetId=id]]",
     "/explore",
     "/favorites/[[photos=photos]]/[[assetId=id]]",
+    "/feed",
     "/folders/[[photos=photos]]/[[assetId=id]]",
     "/link",
     "/locked/[[photos=photos]]/[[assetId=id]]",

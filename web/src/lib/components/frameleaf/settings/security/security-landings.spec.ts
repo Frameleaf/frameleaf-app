@@ -15,6 +15,15 @@ const sdk = vi.hoisted(() => ({
   getFrameleafAccountLink: vi.fn(),
   getOAuthAppGrants: vi.fn(),
   getMyActivity: vi.fn(),
+  getLegacyContact: vi.fn().mockResolvedValue({
+    contact: null,
+    waitDays: null,
+    invitedAt: null,
+    acceptedAt: null,
+    claim: null,
+    lockedReady: false,
+  }),
+  getLegacyContactsForMe: vi.fn().mockResolvedValue([]),
 }));
 const cloud = vi.hoisted(() => ({ status: null as unknown }));
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));

@@ -9,6 +9,8 @@ import type { MessageFormatter } from 'svelte-i18n';
 import { activeFilterFields, emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import {
   cloneJson,
+  draftActions,
+  draftHasBlocks,
   emptyDraft,
   findMethod,
   isFilterMethod,
@@ -34,7 +36,7 @@ const plain = ($t: Translator): Translate => $t as unknown as Translate;
 /** Filter steps are conditions; any other step, including one whose method is not installed, is an action. */
 export function automationParts(draft: WorkflowDraft, methods: PluginMethodResponseDto[]): AutomationParts {
   const parts: AutomationParts = { conditions: [], actions: [] };
-  for (const [index, step] of draft.steps.entries()) {
+  for (const [index, step] of draftActions(draft).entries()) {
     (isFilterMethod(findMethod(methods, step.method)) ? parts.conditions : parts.actions).push({ index, step });
   }
   return parts;
@@ -167,7 +169,7 @@ export function automationSummary(
     clauses.push($t('automation_summary_matches', { values: { count: conditions } }));
   }
   if (titles.length === 0) {
-    clauses.push($t('automation_summary_no_actions'));
+    clauses.push($t(draftHasBlocks(draft) ? 'automation_summary_branches' : 'automation_summary_no_actions'));
   } else if (titles.length === 1) {
     clauses.push(titles[0]);
   } else {

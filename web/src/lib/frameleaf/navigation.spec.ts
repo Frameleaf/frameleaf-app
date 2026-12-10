@@ -186,6 +186,7 @@ describe('Frameleaf rail destinations', () => {
       'documents',
       'allAlbums',
       'allShared',
+      'feed',
       'libraryCare',
       'automations',
       'settings',

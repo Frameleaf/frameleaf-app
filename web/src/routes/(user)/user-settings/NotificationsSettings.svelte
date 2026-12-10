@@ -69,16 +69,19 @@
       </Notice>
     {/if}
 
+    {@const hasEmail = !!authManager.user.email}
     <Section title={$t('frameleaf_notify_yours_email')}>
       <Row
         label={$t('frameleaf_notify_yours_send')}
-        help={$t('frameleaf_notify_yours_send_help', { values: { email: authManager.user.email } })}
+        help={hasEmail
+          ? $t('frameleaf_notify_yours_send_help', { values: { email: authManager.user.email } })
+          : $t('frameleaf_notify_yours_no_email_help')}
         link={{ text: $t('frameleaf_notify_yours_change_address'), href: commandCenterUrl('preferences', 'account') }}
       >
         <Switch
           label={$t('frameleaf_notify_yours_send')}
-          checked={mine}
-          held={!serverSends}
+          checked={hasEmail && mine}
+          held={!serverSends || !hasEmail}
           onChange={(value) => store.setEmailNotifications(value)}
         />
       </Row>

@@ -35,6 +35,7 @@ export const RESERVED_BASE_PATHS: ReadonlySet<string> = new Set([
   'documents',
   'explore',
   'favorites',
+  'feed',
   'folders',
   'link',
   'locked',

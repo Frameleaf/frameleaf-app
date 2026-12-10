@@ -297,7 +297,7 @@ test.describe('Personal access (FL-67)', () => {
     await deleteSession({ id: current!.id }, { headers: asBearerAuth(survivor.accessToken) });
 
     await expect(page).toHaveURL(/\/auth\/login/);
-    await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Email or username', { exact: true })).toBeVisible();
     const { status } = await request(app).get('/users/me').set('Authorization', `Bearer ${user.accessToken}`);
     expect(status).toBe(401);
   });

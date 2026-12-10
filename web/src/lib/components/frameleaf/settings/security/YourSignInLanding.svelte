@@ -36,6 +36,8 @@
     getApiKeys,
     getAuthStatus,
     getFrameleafAccountLink,
+    getLegacyContact,
+    getLegacyContactsForMe,
     getLockedEncryption,
     getMyActivity,
     getOAuthAppGrants,
@@ -44,6 +46,8 @@
     type ApiKeyResponseDto,
     type AuthStatusResponseDto,
     type FrameleafAccountLinkResponseDto,
+    type LegacyContactForMeResponseDto,
+    type LegacyContactResponseDto,
     type LockedEncryptionStatusResponseDto,
     type OAuthAppGrantDto,
     type SessionResponseDto,
@@ -62,7 +66,29 @@
   let encryption = $state<LockedEncryptionStatusResponseDto | null>(null);
   let apps = $state<OAuthAppGrantDto[] | null>(null);
   let activity = $state<ActivityEvent[] | null>(null);
+  let legacy = $state<LegacyContactResponseDto | null>(null);
+  let legacyForMe = $state<LegacyContactForMeResponseDto[] | null>(null);
   onMount(() => {
+    void (async () => {
+      try {
+        const value = await getLegacyContact();
+        if (value) {
+          legacy = value;
+        }
+      } catch {
+        // the row says what the page holds instead
+      }
+    })();
+    void (async () => {
+      try {
+        const value = await getLegacyContactsForMe();
+        if (Array.isArray(value)) {
+          legacyForMe = value;
+        }
+      } catch {
+        // the row says what the page holds instead
+      }
+    })();
     // FL-824: the account activity row says when you last signed in, or that sign-ins did not work
     void (async () => {
       try {
@@ -155,7 +181,7 @@
         return frameleaf?.linked
           ? $t(password ? 'frameleaf_privacy_ways_password_frameleaf' : 'frameleaf_privacy_ways_frameleaf')
           : $t(password ? 'frameleaf_privacy_ways_password' : 'frameleaf_privacy_password_none', {
-              values: { email: authManager.user.email },
+              values: { email: authManager.user.email || authManager.user.username || '' },
             });
       }
       case 'authorized-devices': {
@@ -193,6 +219,24 @@
             : $t('frameleaf_account_activity_row_last_on', {
                 values: { day: activityDay($t, last.createdAt, now, $locale) },
               });
+      }
+      case 'legacy-contact': {
+        if (!legacy && !legacyForMe) {
+          return fallback;
+        }
+        if (legacy?.claim?.outcome === 'waiting' && legacy.contact) {
+          return $t('frameleaf_legacy_row_claim_waiting', { values: { name: legacy.contact.name } });
+        }
+        const pending = legacyForMe?.filter((entry) => !entry.acceptedAt).length ?? 0;
+        if (pending > 0) {
+          return $t('frameleaf_legacy_row_invites_pending', { values: { count: pending } });
+        }
+        if (legacy?.contact) {
+          return legacy.acceptedAt
+            ? $t('frameleaf_legacy_row_set', { values: { name: legacy.contact.name } })
+            : $t('frameleaf_legacy_row_waiting_accept', { values: { name: legacy.contact.name } });
+        }
+        return $t('frameleaf_legacy_row_none');
       }
       case 'user-pin-code-settings': {
         return auth ? $t(auth.pinCode ? 'frameleaf_privacy_pin_set' : 'frameleaf_privacy_pin_none') : fallback;
@@ -251,6 +295,18 @@
           return 'off';
         }
         return recentFailures(activity, new Date()) ? 'warn' : 'good';
+      }
+      case 'legacy-contact': {
+        if (legacy?.claim?.outcome === 'waiting') {
+          return 'warn';
+        }
+        if (legacyForMe?.some((entry) => !entry.acceptedAt)) {
+          return 'warn';
+        }
+        if (legacy?.contact) {
+          return legacy.acceptedAt ? 'good' : 'warn';
+        }
+        return 'off';
       }
       case 'user-pin-code-settings': {
         return auth?.pinCode ? 'good' : 'off';
@@ -314,6 +370,7 @@
       ...row('authorized-devices'),
       ...row('connected-apps'),
       ...row('account-activity'),
+      ...row('legacy-contact'),
     ])}
     <Advanced>
       {@render items(row('api-keys'))}

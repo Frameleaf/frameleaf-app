@@ -4,6 +4,7 @@
   import SpaceCommentComposer from '$lib/components/frameleaf/SpaceCommentComposer.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
+  import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
   import {
     groupCommentThreads,
     replyPrefill,
@@ -409,6 +410,10 @@
           : $t('frameleaf_album_activity_like_count', { values: { count: likes.count } })}
       </span>
     </div>
+  {/if}
+
+  {#if assetId}
+    <AssetReactionsBar {assetId} albumId={spaceId} disabled={!canComment} />
   {/if}
 
   {#if failed}

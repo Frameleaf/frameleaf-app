@@ -44,8 +44,8 @@
         return;
       }
       await updateMyUser({ userUpdateMeDto: { password } });
-      // Changing the password ends this session: the sign-in page says so and fills the email in.
-      setAuthNotice({ kind: 'password-changed', email: authManager.user.email });
+      // Changing the password ends this session: the sign-in page says so and fills the sign-in name in.
+      setAuthNotice({ kind: 'password-changed', email: authManager.user.email || authManager.user.username || '' });
       await goto(Route.logout());
     } catch (error) {
       errorMessage = getServerErrorMessage(error) || $t('frameleaf_auth_change_password_failed');
@@ -73,7 +73,7 @@
       <div class="auth-field">
         <label for="account-email">{$t('frameleaf_auth_account')}</label><input
           id="account-email"
-          value={authManager.user.email}
+          value={authManager.user.email || authManager.user.username || ''}
           readonly
           autocomplete="username"
         />

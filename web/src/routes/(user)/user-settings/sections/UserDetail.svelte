@@ -27,9 +27,10 @@
 
   type Props = {
     id: string;
+    users?: UserAdminResponseDto[];
   };
 
-  const { id }: Props = $props();
+  const { id, users }: Props = $props();
 
   let data = $state<UserDetailData | null>();
   let reload = $state(0);
@@ -125,8 +126,15 @@
       title={user.name}
       description={$t('frameleaf_users_person_description', {
         values: {
-          email: user.email,
-          role: user.isAdmin ? $t('frameleaf_users_role_admin') : $t('frameleaf_userpage_role_member'),
+          email: user.email || user.username || '',
+          role:
+            user.accountKind === 'child'
+              ? $t('frameleaf_userpage_kind_child')
+              : user.accountKind === 'guest'
+                ? $t('frameleaf_userpage_kind_guest')
+                : user.isAdmin
+                  ? $t('frameleaf_users_role_admin')
+                  : $t('frameleaf_userpage_role_member'),
           date: formatDate(new Date(user.createdAt), { day: 'numeric', month: 'short', year: 'numeric' }, $locale),
         },
       })}
@@ -146,6 +154,7 @@
     {#key user.id}
       <PersonPage
         {user}
+        {users}
         preferences={userPreferences}
         sessions={userSessions}
         savePreferences={(update) => updateUserPreferencesAdmin({ id: user.id, userPreferencesUpdateDto: update })}

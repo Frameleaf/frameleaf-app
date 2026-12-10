@@ -13,7 +13,7 @@ import {
 } from '$lib/components/frameleaf/settings/people/space';
 import en from '../../../../../../../i18n/en.json';
 
-vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: { user: { id: 'admin-1' } } }));
+vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: { authenticated: true, user: { id: 'admin-1' } } }));
 const flags = vi.hoisted(() => ({ oauth: false, configFile: false, email: false }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: flags } }));
 vi.mock('$lib/components/frameleaf/AccountSecurityPanel.svelte', () => ({ default: () => {} }));
@@ -230,5 +230,88 @@ describe('Users as People (FL-516)', () => {
       await screen.findByText('An email with a link to choose a password is on its way to alex@example.test.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Their temporary password')).not.toBeInTheDocument();
+  });
+
+  it('adds a username-only child account with a guardian and temporary password (FL-790, FL-814)', async () => {
+    flags.email = true;
+    const adult = user({ id: 'parent-1', name: 'Taylor', email: 'taylor@example.test', accountKind: 'standard' });
+    sdkMock.getConfig.mockResolvedValue({ user: { newUserStorageQuota: null } } as never);
+    sdkMock.createUserAdmin.mockResolvedValue(
+      user({ id: 'kid-1', name: 'Sam', email: '', username: 'sam', accountKind: 'child', guardianIds: ['parent-1'] }),
+    );
+    render(AddPerson, { users: [adult], onDone: vi.fn() });
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Sam' } });
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Username' }), { target: { value: 'sam' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Child' }));
+
+    // Child requires at least one guardian
+    expect(screen.getByRole('button', { name: 'Add person' })).toBeDisabled();
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Taylor' }));
+    expect(screen.getByRole('button', { name: 'Add person' })).not.toBeDisabled();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
+    expect(sdkMock.createUserAdmin).toHaveBeenCalledWith({
+      userAdminCreateDto: expect.objectContaining({
+        name: 'Sam',
+        username: 'sam',
+        accountKind: 'child',
+        guardianIds: ['parent-1'],
+        isAdmin: false,
+      }),
+    });
+    expect(sdkMock.createUserAdmin.mock.calls[0][0].userAdminCreateDto).not.toHaveProperty('email');
+    expect(sdkMock.createUserAdmin.mock.calls[0][0].userAdminCreateDto.password.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('adds a guest account with an end date and zero default space (FL-814)', async () => {
+    sdkMock.getConfig.mockResolvedValue({ user: { newUserStorageQuota: 50 } } as never);
+    sdkMock.createUserAdmin.mockResolvedValue(
+      user({ id: 'guest-1', name: 'Pat', email: 'pat@example.test', accountKind: 'guest' }),
+    );
+    render(AddPerson, { users: [], onDone: vi.fn() });
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Pat' } });
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'pat@example.test' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Guest' }));
+    await fireEvent.input(screen.getByLabelText('Access ends on'), { target: { value: '2027-01-15' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
+
+    expect(sdkMock.createUserAdmin).toHaveBeenCalledWith({
+      userAdminCreateDto: expect.objectContaining({
+        accountKind: 'guest',
+        quotaSizeInBytes: 0,
+        accessEndsAt: expect.stringMatching(/^2027-01-1[56]T/),
+      }),
+    });
+  });
+
+  it('lets a guardian set a child account password on PersonPage (FL-814)', async () => {
+    sdkMock.setChildPassword.mockResolvedValue(undefined as never);
+    render(PersonPage, {
+      user: user({
+        id: 'kid-1',
+        name: 'Sam',
+        email: '',
+        username: 'sam',
+        accountKind: 'child',
+        guardianIds: ['admin-1'],
+      }),
+      users: [user({ id: 'admin-1', name: 'Admin', email: 'admin@example.test', isAdmin: true })],
+      preferences,
+      sessions: [],
+      savePreferences: vi.fn(),
+      loadPreferences: vi.fn(),
+    });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Set child password' }));
+    await fireEvent.input(screen.getByLabelText('New password (8+ characters)'), {
+      target: { value: 'sunshine-123' },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sdkMock.setChildPassword).toHaveBeenCalledWith({
+      id: 'kid-1',
+      userChildPasswordDto: { password: 'sunshine-123' },
+    });
   });
 });
